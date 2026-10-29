@@ -1,0 +1,190 @@
+"""Keyboard, mouse, clipboard, and windows on this X11 desktop."""
+
+from __future__ import annotations
+
+import subprocess
+import time
+from dataclasses import dataclass
+
+
+class DesktopError(RuntimeError):
+    pass
+
+
+@dataclass
+class Window:
+    id: int
+    title: str
+    cls: str
+
+
+class Desktop:
+    def __init__(self, display: str | None = None):
+        self.display = display
+
+    def active_window(self) -> Window | None:
+        wid = self._id("getactivewindow")
+        if wid is None:
+            return None
+        return self.describe(wid)
+
+    def describe(self, wid: int) -> Window:
+        return Window(id=wid, title=self.title(wid), cls=self.window_class(wid))
+
+    def title(self, wid: int) -> str:
+        result = self._run(["xdotool", "getwindowname", str(wid)])
+        return result.stdout.decode(errors="replace").strip()
+
+    def window_class(self, wid: int) -> str:
+        result = self._run(["xdotool", "getwindowclassname", str(wid)])
+        return result.stdout.decode(errors="replace").strip()
+
+    def activate(self, wid: int) -> None:
+        self._run(["xdotool", "windowactivate", "--sync", str(wid)])
+        time.sleep(0.15)
+
+    def resize(self, wid: int, width: int, height: int) -> None:
+        self._run(["xdotool", "windowsize", str(wid), str(width), str(height)])
+
+    def move(self, wid: int, x: int, y: int) -> None:
+        self._run(["xdotool", "windowmove", str(wid), str(x), str(y)])
+
+    def geometry(self, wid: int) -> tuple[int, int, int, int]:
+        result = self._run(["xdotool", "getwindowgeometry", "--shell", str(wid)])
+        values = {}
+        for line in result.stdout.decode(errors="replace").splitlines():
+            if "=" in line:
+                key, value = line.split("=", 1)
+                values[key] = int(value)
+        return values.get("X", 0), values.get("Y", 0), values.get("WIDTH", 0), values.get("HEIGHT", 0)
+
+    def area(self, wid: int) -> int:
+        _, _, width, height = self.geometry(wid)
+        return width * height
+
+    def pid(self, wid: int) -> int:
+        result = self._run(["xdotool", "getwindowpid", str(wid)])
+        return int(result.stdout.decode().strip() or "0")
+
+    def click(self, x: int, y: int, window: int | None = None) -> None:
+        if window is None:
+            args = ["xdotool", "mousemove", "--sync", str(int(x)), str(int(y)), "click", "1"]
+        else:
+            # Coordinates are inside the window image, not the whole screen.
+            args = ["xdotool", "mousemove", "--window", str(window), "--sync", str(int(x)), str(int(y)), "click", "1"]
+        self._run(args)
+        time.sleep(0.15)
+
+    def click_word(self, window: int, word) -> None:
+        self.click(word.left + word.width // 2, word.top + word.height // 2, window=window)
+
+    def key(self, combo: str) -> None:
+        self._run(["xdotool", "key", "--clearmodifiers", combo])
+        time.sleep(0.08)
+
+    def clipboard_text(self) -> str:
+        result = subprocess.run(
+            ["xclip", "-selection", "clipboard", "-o"],
+            capture_output=True,
+            check=False,
+        )
+        if result.returncode != 0:
+            return ""
+        return result.stdout.decode("utf-8", errors="replace")
+
+    def set_clipboard_text(self, text: str) -> None:
+        data = text.encode("utf-8")
+        for selection in ("clipboard", "primary"):
+            subprocess.run(
+                ["xclip", "-selection", selection, "-i"],
+                input=data,
+                check=False,
+            )
+
+    def paste_text(self, text: str) -> bool:
+        """Paste into the focused window and put the old clipboard back."""
+        if text == "":
+            return False
+        return self._paste(text)
+
+    def type_text(self, text: str) -> None:
+        if text == "":
+            return
+        # Keystrokes keep the text inside the focused window. Paste is the
+        # fallback for characters this keyboard layout cannot type.
+        if text.isascii() and "\n" not in text:
+            self._run(["xdotool", "type", "--delay", "8", "--clearmodifiers", text])
+            return
+        if self._paste(text):
+            if "\n" in text:
+                return
+        lines = text.split("\n")
+        for index, line in enumerate(lines):
+            if line and line.isascii():
+                self._run(["xdotool", "type", "--delay", "8", "--clearmodifiers", line])
+            elif line:
+                self._paste(line)
+            if index < len(lines) - 1:
+                self.key("Return")
+
+    def windows_by_class(self, cls: str) -> list[int]:
+        return self._search("--class", cls)
+
+    def windows_by_name(self, token: str) -> list[int]:
+        return self._search("--name", token)
+
+    def firefox_windows(self) -> list[int]:
+        return self.windows_by_class("firefox")
+
+    def largest_firefox(self) -> int | None:
+        windows = self.firefox_windows()
+        if not windows:
+            return None
+        return max(windows, key=self.area)
+
+    def _paste(self, text: str) -> bool:
+        try:
+            previous = subprocess.run(
+                ["xclip", "-selection", "clipboard", "-o"],
+                capture_output=True,
+                check=False,
+            )
+            for selection in ("clipboard", "primary"):
+                subprocess.run(
+                    ["xclip", "-selection", selection, "-i"],
+                    input=text.encode("utf-8"),
+                    check=True,
+                )
+            time.sleep(0.05)
+            self.key("ctrl+v")
+            time.sleep(0.12)
+            if previous.returncode == 0:
+                subprocess.run(
+                    ["xclip", "-selection", "clipboard", "-i"],
+                    input=previous.stdout,
+                    check=False,
+                )
+            return True
+        except (OSError, subprocess.CalledProcessError):
+            return False
+
+    def _search(self, flag: str, value: str) -> list[int]:
+        result = self._run(["xdotool", "search", flag, value])
+        found = []
+        for line in result.stdout.decode().split():
+            try:
+                found.append(int(line))
+            except ValueError:
+                continue
+        return found
+
+    def _id(self, *args: str) -> int | None:
+        result = self._run(["xdotool", *args])
+        text = result.stdout.decode().strip()
+        if result.returncode != 0 or not text.isdigit():
+            return None
+        return int(text)
+
+    def _run(self, args: list[str]) -> subprocess.CompletedProcess:
+        env = None
+        return subprocess.run(args, capture_output=True, env=env, check=False)
