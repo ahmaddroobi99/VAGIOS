@@ -1,0 +1,241 @@
+# Test log
+
+Append only. Do not rewrite past entries.
+
+## 2026-10-28 — M0 Appendix D probes
+
+- **Command:** read-only probes in SPEC Appendix D, plus `wpctl status` because `pactl` is missing, plus a read-only AT-SPI application list. Output saved from the live shell (see `docs/ENV.md` for the facts).
+- **Result:** OS, hardware, audio, browser packaging, and service inventory recorded. `pactl`, `espeak-ng`, and `xsel` are absent. Default microphone is muted. Firefox is not an AT-SPI application.
+- **Verdict:** PASS as discovery. No pass/fail product test was claimed.
+
+## 2026-10-28 — Prototype unit tests
+
+- **Command:** `PYTHONPATH=src .venv/bin/python -m unittest tests.test_voice_os -q`
+- **Result:** Ran 17 tests in 0.094s, OK.
+- **Verdict:** PASS for the prototype’s parser, session, punctuation, and button-geometry tests. This does not accept M1–M5.
+
+## 2026-10-28 — Not run
+
+- **Microphone transcription, speakers, and the daily Firefox profile.**
+- **Verdict:** MANUAL-PENDING. The C920 source is muted, and M0 does not change desktop or browser settings. Steps wait for the M0.5 approval.
+
+## 2026-10-28 — S1 command latency
+
+- **Command:** `PYTHONPATH=src .venv/bin/python spikes/s1_stt.py` and a second run of `Transcriber` on `models/vosk-model-small-en-us-0.15` for eight of the same phrases. Audio was espeak, not the microphone.
+- **Result:** Large model load 0.883 s, RSS 23 MB → 403 MB, peak 552 MB. Twenty commands: min 2.666 s, median 3.802 s, max 6.851 s, every one over 1.5 s. Real-time factor about 2.1–3.5. Small model load 0.414 s, RSS 166 MB. Eight commands 0.301–0.862 s, real-time factor 0.31–0.49. espeak heard “stop”, “pause”, and “open firefox” on the small model; the other phrases did not match.
+- **Verdict:** NO-GO for the 205 MB model as the command path. Latency GO for the small model. Human word error MANUAL-PENDING.
+
+## 2026-10-28 — S2 speech
+
+- **Command:** `PYTHONPATH=src .venv/bin/python spikes/s2_tts.py`
+- **Result:** espeak `--stdout` first bytes in 0.005 s, full buffer in 0.008 s (89134 bytes). Playing the same phrase took 2.138 s. `spd-say -w` returned in 2.015 s.
+- **Verdict:** GO. First audio is under 400 ms. The two-second figures are the length of the phrase.
+
+## 2026-10-28 — S3 cancel
+
+- **Command:** `PYTHONPATH=src .venv/bin/python spikes/s3_cancel.py`
+- **Result:** 4 effects recorded, stop-to-dead 3.4 ms, last effect 28 ms before the signal, 0 effects after cancel. Exit 0.
+- **Verdict:** GO.
+
+## 2026-10-28 — S5 daily profile, read only
+
+- **Command:** `PYTHONPATH=src .venv/bin/python spikes/s5_profile.py`
+- **Result:** Profile `fygc09xh.default`. `extensions.json` 47062 bytes, 7 extensions, 6 enabled, disable flags present. File mtimes unchanged. `prefs.js` does not enable Marionette. Daily Firefox pid 301690 still present. No navigation.
+- **Verdict:** INSPECT GO. DRIVE NOT RUN.
+
+## 2026-10-28 — S6 insertion
+
+- **Command:** `PYTHONPATH=src .venv/bin/python spikes/s6_insert.py`
+- **Result:** Mousepad saved `café — naïve ✓` and AT-SPI read it back. The new terminal file matched. Throwaway Firefox copied the same string back from the textarea. Clipboard and primary selection restored. A `file://` page under `/tmp` failed with “Problem loading page”; the page under the home directory loaded. Daily Firefox stayed up. Exit 0.
+- **Verdict:** GO.
+
+## 2026-10-28 — S4 accessibility and Cancel
+
+- **Command:** `PYTHONPATH=src .venv/bin/python spikes/s4_a11y.py`
+- **Result:** AT-SPI lists `org.xfce.mousepad` and `xfce4-terminal` / role `terminal`. It does not list Firefox. The install prompt window appeared. A window-relative click on Cancel left the prompt up. An absolute click at (1114, 534) closed it. `installed_after_cancel False`. Daily Firefox stayed up. Exit 1.
+- **Verdict:** NO-GO for “find Cancel by accessibility role and name.” The dialog can be dismissed without installing.
+
+## 2026-10-28 — S7 footprint
+
+- **Command:** `PYTHONPATH=src .venv/bin/python spikes/s7_footprint.py`
+- **Result:** `free -m` available 3692 MB, swap used 721 MB. Process RSS 23 MB → 191 MB after constructing the large model, load 1.018 s. Recognition peak from S1 was 552 MB. Small-model RSS from S1 was 166 MB.
+- **Verdict:** GO. Both are under the 1 GB idle budget.
+
+## 2026-10-28 — Still manual
+
+- **Twenty spoken commands and three dictated paragraphs on the real microphone.**
+- **Verdict:** MANUAL-PENDING. Default source remains the muted C920. This spike did not unmute it and did not record the room.
+
+## 2026-10-28 — M1 unit tests
+
+- **Command:** `PYTHONPATH=src .venv/bin/python -m unittest tests.test_voice_os tests.test_m1 -q`
+- **Result:** Ran 34 tests in 0.111 s, OK. The original 17 still pass. The new tests cover a missing microphone, an empty transcript, an unknown phrase, stop before launch, stop during launch, Firefox never launched, Mousepad on a fake desktop, a new terminal that does not reuse another terminal, pause, dry-run, and no network import in `ptt.py`, `apps.py`, or `cancel.py`.
+- **Verdict:** PASS for the command logic. This is not a human voice score.
+
+## 2026-10-28 — M1 injected open mousepad
+
+- **Command:** injected transcript `open mousepad` through `focus_or_launch` on the desktop. espeak of the same words was transcribed and not launched.
+- **Result:** The window said “Mousepad is open.” The active window title was Mousepad, pid 374623, which was not running before. That pid was closed. No Mousepad process remained. Daily Firefox pid 301690 still ran the stage-desk window. Terminal pid 275136 still ran. espeak was heard as “open mouth not”.
+- **Verdict:** PASS for the injected action. The espeak phrase was not treated as a pass. Human speech MANUAL-PENDING.
+
+## 2026-10-28 — M1 status window
+
+- **Command:** `./voice-os`, then hold the Hold to talk button, then hold Space while the window was focused. `./voice-os check`. `./voice-os run --dry-run "open mousepad"`.
+- **Result:** Idle text was “The microphone is off.” While held, the lamp was Listening and the text said the microphone was on. After release the transcript was empty and the text was “I did not catch that. The microphone is off.” Space did the same. No Mousepad and no new terminal started. Check found the small command model and GTK. Dry-run printed “Mousepad would be opened.” and did not launch it. The source was still `0.78 [MUTED]`.
+- **Verdict:** PASS for the visible indicator and for ignoring silence. Human speech MANUAL-PENDING.
+
+## 2026-10-28 — M1 still manual
+
+- **Say “open mousepad” into the Voice OS window after unmuting the C920, or after choosing the built-in microphone.**
+- **Verdict:** MANUAL-PENDING. M1 did not unmute the microphone and did not record the room.
+
+## 2026-10-28 — M2 unit tests
+
+- **Command:** `PYTHONPATH=src .venv/bin/python -m unittest tests.test_voice_os tests.test_m1 tests.test_m2 -q`
+- **Result:** Ran 50 tests in 0.269 s, OK. The new tests cover an unknown tool name, a privileged argument, tier-2 approve, expiry at 15 seconds, the tier-3 echo phrase, reject, cancel before the next step, one focus retry, a timeout under 0.8 s, focus without launch, read-only, the spoken plan and log, and redaction of a password field.
+- **Verdict:** PASS for the runtime. This is not a human voice score.
+
+## 2026-10-28 — M2 injected open through the runtime
+
+- **Command:** `Runtime.command("open mousepad")` on the desktop, then the same phrase with dry-run and with read-only. `./voice-os run --dry-run "open mousepad"`. `./voice-os run --read-only "focus mousepad"`.
+- **Result:** Dry-run said “Mousepad would be opened.” Read-only said “Read only mode will not open Mousepad.” Neither launched a process. The live command said “Mousepad is open.” The active window was “Untitled 1 - Mousepad”, pid 396217, which was not running before. The audit line was `launch_application`, `verified true`, evidence `active Untitled 1 - Mousepad`. That pid was closed. A following read of the active window logged `inspect_active_window`, `verified true`. Daily Firefox pid 301690 still ran the stage-desk window. Terminal pid 275136 still ran.
+- **Verdict:** PASS for plan, permission, verification, and the log on an injected command. Human speech MANUAL-PENDING.
+
+## 2026-10-28 — M2 status window
+
+- **Command:** `./voice-os`, then `./voice-os --read-only`, and read the window text. The microphone stayed muted.
+- **Result:** The plain window said Idle and “The microphone is off.” The read-only window said “Read only. Hold the button or Space to talk. The microphone is off.” No Mousepad was started. The source was still `0.78 [MUTED]`.
+- **Verdict:** PASS for the idle indicator. Human speech MANUAL-PENDING.
+
+## 2026-10-28 — M2 still manual
+
+- **Unmute the C920, or choose the built-in microphone, then say “open mousepad” into the Voice OS window and check `state/audit.jsonl`.**
+- **Verdict:** MANUAL-PENDING. M2 did not unmute the microphone.
+
+## 2026-10-28 — M3 unit tests
+
+- **Command:** `PYTHONPATH=src .venv/bin/python -m unittest tests.test_voice_os tests.test_m1 tests.test_m2 tests.test_m3 -q`
+- **Result:** Ran 67 tests in 0.688 s, OK. A download speaks the exact name and publisher and does not call the installer. `yes` does not install. Approve does. The approval expires at 15 seconds. Dry-run and read-only do not install. A missing publisher, a tie, a foreign page, and the daily profile do not open Firefox. uBlock Origin Lite does not win an exact “ublock origin” query. The prompt click is an absolute screen point taken from the window position. The command modules still do not import the network.
+- **Verdict:** PASS for the install gate. This is not a human voice score.
+
+## 2026-10-28 — M3 lookup, then the first install attempt
+
+- **Command:** `PYTHONUNBUFFERED=1 PYTHONPATH=src .venv/bin/python /tmp/m3_live.py` on profile `state/firefox-m3-profile`. The script asked the engine to handle “computer download extension ublock origin”, required the approve sentence, checked that no throwaway Firefox existed, then handled “approve”.
+- **Result:** One run stopped before Firefox because name resolution failed. The next run said “Say approve to install uBlock Origin by Raymond Hill.” and no throwaway Firefox was running. After approve, the page click was recorded and the prompt click was an absolute point `481,405` with no window origin. The window ended on the publisher’s user page. `extensions.json` had no uBlock Origin. The outcome was “uBlock Origin was not installed.” The audit line at `2026-10-28T18:56:43Z` is `verified false`. That Firefox was closed. Daily Firefox pid 301690 still had the stage-desk command line. Terminal pid 275136 was still running.
+- **Verdict:** FAIL for that profile. The extension was not installed and was not removed. The miss is recorded. It is not a success.
+
+## 2026-10-28 — M3 install on a fresh throwaway profile
+
+- **Command:** the same script, pointed at `state/firefox-m3-proof`, after the prompt click was changed to add the xdotool window position and the download was changed to open the exact add-on page.
+- **Result:** The first sentence was “Say approve to install uBlock Origin by Raymond Hill.” No throwaway Firefox existed yet. After approve, the spoken steps were opening, searching, downloading, and finishing setup. The prompt click was `1199,536` from window position `718,131`. The outcome was “uBlock Origin is installed.” `extensions.json` lists `uBlock0@raymondhill.net`, name uBlock Origin, `userDisabled` false, `appDisabled` false, `active` true. uBlock Origin Lite is not in that file. The audit line at `2026-10-28T18:59:42Z` is `verified true`, evidence `extensions.json uBlock0@raymondhill.net`. That Firefox was closed. Daily Firefox pid 301690 still had the stage-desk command line. Terminal pid 275136 was still running. No Mousepad was running. `wpctl get-volume @DEFAULT_SOURCE@` was `0.78 [MUTED]`.
+- **Verdict:** PASS for the throwaway install. Human speech was not used.
+
+## 2026-10-28 — M3 still manual
+
+- **Unmute the C920, or choose the built-in microphone, then say “download the ublock origin extension” and “approve” into the Voice OS window.**
+- **Verdict:** MANUAL-PENDING. M3 did not unmute the microphone and did not drive the hold-to-talk window.
+
+## 2026-10-28 — M4 unit tests
+
+- **Command:** `PYTHONPATH=src .venv/bin/python -m unittest tests.test_voice_os tests.test_m1 tests.test_m2 tests.test_m3 tests.test_m4 -q`
+- **Result:** Ran 87 tests in 1.714 s, OK. Insert and read-back require the active Mousepad window. A terminal, Firefox, pid 301690, pid 275136, a tiny window, a lost window, and a focus change do not type. An empty transcript does not type. “pause writing” still allows “open mousepad”. “stop writing” ends drafting without cancelling the listener. A semicolon and a newline are not stored in the audit arguments. The writing modules do not import the network.
+- **Verdict:** PASS for the gate logic. This is not a human voice score.
+
+## 2026-10-28 — M4 first insert, clipboard read missed
+
+- **Command:** `PYTHONPATH=src .venv/bin/python /tmp/m4_live.py`. The script launched `mousepad --disable-server -o window`, then called the push-to-talk actor with “start writing”, “write hello period”, “and goodbye”, and “read that”.
+- **Result:** Mousepad pid 431294 opened and was the active window. “start writing” said “Writing in Mousepad.” Both inserts said “I could not read Mousepad.” The accessibility buffer contained `And goodbyeHello.` The clipboard copy ran before Mousepad published it, and the second paste went in at the front. Audit lines at `2026-10-28T19:25:19Z` and `2026-10-28T19:25:20Z` are `verified false`, evidence `clipboard`. That Mousepad was closed. Daily Firefox pid 301690 still had the stage-desk command line. Terminal pid 275136 was still running. The source was still `0.78 [MUTED]`.
+- **Verdict:** FAIL. The text was in the editor, and the read-back did not report it. This run is not a success.
+
+## 2026-10-28 — M4 second insert, restore dialog
+
+- **Command:** the same script, after the read-back was pointed at the accessibility buffer.
+- **Result:** Mousepad pid 432908 opened on a restore dialog for the crashed buffer. The inserts said “That did not land in Mousepad.” “read that” said “Mousepad is empty.” The dialog text was visible to accessibility and was not the document. Audit lines at `2026-10-28T19:27:47Z` and `2026-10-28T19:27:48Z` are `verified false`. That Mousepad was closed. The autosave file contained only `And goodbyeHello.` and was removed. Daily Firefox and the terminal were unchanged. The source was still `0.78 [MUTED]`.
+- **Verdict:** FAIL. Nothing was accepted into the document. The dialog was not dismissed by typing.
+
+## 2026-10-28 — M4 insert and read-back
+
+- **Command:** the same script, after the crashed autosave was removed.
+- **Result:** Mousepad pid 433767 opened as “Untitled 1 - Mousepad”. No restore dialog was present. “start writing” said “Writing in Mousepad.” “write hello period” and “and goodbye” each said “Wrote that.” “read that” said “Hello. And goodbye”. The accessibility buffer was the same string. The insert audit line at `2026-10-28T19:28:57Z` is `verified true`, evidence `accessibility text matched`, 12 characters. The read audit line at the same time is `read_editor`, `verified true`, evidence `accessibility`, 18 characters. The outcome does not contain the sentence. That pid was closed. No Mousepad process remained. The test autosave was removed after the close. Daily Firefox pid 301690 still had the stage-desk command line. Terminal pid 275136 was still running. `wpctl get-volume @DEFAULT_SOURCE@` was `0.78 [MUTED]`.
+- **Verdict:** PASS for injected insert and read-back. Human speech was not used. The hold-to-talk button was not held.
+
+## 2026-10-28 — M4 still manual
+
+- **Unmute the C920, or choose the built-in microphone, then say “start writing” and a sentence into the Voice OS window while Mousepad is in front.**
+- **Verdict:** MANUAL-PENDING. M4 did not unmute the microphone and did not drive the hold-to-talk button.
+
+## 2026-10-28 — M5 unit tests
+
+- **Command:** `PYTHONPATH=src .venv/bin/python -m unittest tests.test_voice_os tests.test_m1 tests.test_m2 tests.test_m3 tests.test_m4 tests.test_m5 -q`
+- **Result:** Ran 101 tests in 1.712 s, OK. This run is after inspection follows the focused window pid. A preview waits for approve. `yes` and `submit` do not press the button. `approve submit` is the phrase the unit test uses to press it once. An invalid email and a password are not written. Pid 301690, pid 275136, and a stage-desk command line are refused. A one-field editor is not treated as a form. Dry-run and read-only do not write. `ptt.py` and `forms.py` do not import the network or the extension installer.
+- **Verdict:** PASS for the gate logic. This is not a human voice score.
+
+## 2026-10-28 — M5 first review missed the focused form
+
+- **Command:** injected “review the form” against form pid 448538 while `xdotool` reported that window active.
+- **Result:** The actor said “There is no form in focus.” Nothing was written. Inspection required an accessibility frame with `STATE_ACTIVE`, and that frame was not the form. The process was closed afterward. No Firefox was started. Terminal pid 275136 stayed running.
+- **Verdict:** FAIL. The window was focused and the review did not see it. This run is not a success.
+
+## 2026-10-28 — M5 fill stopped before submit
+
+- **Command:** `PYTHONPATH=src .venv/bin/python -m unittest tests.test_m5 -q && PYTHONPATH=src .venv/bin/python /tmp/m5_live.py`. The script launched `tests/fixtures/form_gtk.py` with a state file, then called the push-to-talk actor with “review the form”, a fill sentence naming Ada, Lovelace, and ada@example.com, “yes”, “approve”, and “submit the form”. It did not say “approve submit”.
+- **Result:** `tests.test_m5` ran 14 tests in 0.013 s, OK. Form pid 449110, window id 52428803, title “Voice OS form”, was the active window. Review named the empty required fields and said the password stays blank. The preview named Ada, Lovelace, and ada@example.com, said Summary and Password stay blank, and said “I will not submit.” “yes” did not fill. “approve” said “Filled First name, Last name, and Email. I did not submit.” The state file was `{"first": "Ada", "last": "Lovelace", "email": "ada@example.com", "summary": "", "password": "", "submitted": false}`. “submit the form” said “Say approve submit to submit the form. I have not submitted it.” and `submitted` stayed false. Draft lines store character counts 3, 8, and 15, and `submitted` false. They do not contain the address. Audit lines at `2026-10-28T19:51:41Z` are `inspect_form` verified true, `fill_form` pending verified false, `fill_form` spoken verified true with evidence `values matched`, and `submit_form` pending verified false with evidence `not clicked`. The fixture printed `PyGIDeprecationWarning` for `GLib.unix_signal_add` and then exited after SIGTERM. No Firefox process was running before or after. Terminal pid 275136 was still running. No profile file was created.
+- **Verdict:** PASS for an injected fill that stopped before submit. Human speech was not used. The hold-to-talk button was not held.
+
+## 2026-10-28 — M5 still manual
+
+- **Say “review the form” and a fill sentence into the Voice OS window while the test form is in front, then say “approve”. Do not say “approve submit” unless a press is intended.**
+- **Verdict:** MANUAL-PENDING. M5 did not use the microphone and did not drive the hold-to-talk button. At the gate, `wpctl get-volume @DEFAULT_SOURCE@` was `Volume: 1.50` with no mute flag. `wpctl status` shows the default source as the built-in stereo microphone. The C920 is not that source. This session did not change the volume.
+
+## 2026-10-28 — M6 unit tests
+
+- **Command:** `PYTHONPATH=src .venv/bin/python -m unittest tests.test_voice_os tests.test_m1 tests.test_m2 tests.test_m3 tests.test_m4 tests.test_m5 tests.test_m6 -q`
+- **Result:** Ran 118 tests in 1.781 s, OK. The new tests cover an explanation that cites files and omits the rest of the README, a search that returns paths, a second root that is searched only when named, a symlink and a `..` path and a secret name that are not read, a document whose text says to approve and run sudo, an edit that does not write, a dry-run that does not quote the file, a shell-looking query that is blocked, and the panel planner explaining this repository without calling the extension search.
+- **Verdict:** PASS for the gate logic. This is not a human voice score.
+
+## 2026-10-28 — M6 read of this repository
+
+- **Command:** `PYTHONPATH=src .venv/bin/python` with a `Runtime` and the phrases “explain this project”, “find canceltoken”, “read the file readme dot md”, “edit the file readme”, “plan a change to the parser”, and “read the file ../docs/STATUS.md”. RSS from `resource.getrusage`.
+- **Result:** Explain said “Voice OS is a Python project. Entry point src/voice_os/__main__.py. Tests are in tests. Dependencies: vosk. Evidence: README.md, src/voice_os/__main__.py, tests, requirements.txt.” in 0.002 s. Search said “I found 12 files in voice-os. First five: src/voice_os/apps.py, src/voice_os/cancel.py, src/voice_os/engine.py, src/voice_os/panel.py, src/voice_os/ptt.py.” in 0.015 s. Read said “README.md, 83 lines. It says: Voice OS. Speech is the input. The system types, or it carries out an action.” in 0.010 s. Edit said “I can read this project. I do not edit files.” Plan said “I would plan a change about the parser in voice-os. I have not edited a file.” The traversal said “I cannot read that path in voice-os.” `ru_maxrss` was 16928 KB. The panel was not started. The speech models were not loaded.
+- **Verdict:** PASS for an injected read of this repository. Human speech was not used. The hold-to-talk button was not held.
+
+## 2026-10-28 — M6 still manual
+
+- **Say “explain this project” into the Voice OS window. Then say “find cancel token” and “read the file readme dot md”. Do not expect an edit.**
+- **Verdict:** MANUAL-PENDING. M6 did not use the microphone and did not drive the hold-to-talk button. At the gate, `wpctl get-volume @DEFAULT_SOURCE@` was `Volume: 1.50` with no mute flag. `wpctl status` shows the default source as the built-in stereo microphone. This session did not change the volume. Firefox pid 465250 was running and was not touched. Terminal pid 275136 was still running.
+
+## 2026-10-28 — M6 spoken text path, panel opened
+
+- **Command:** `./voice-os run "explain this project"`; `./voice-os run "find cancel token"`; `./voice-os run "read the file readme dot md"`; `./voice-os run "edit the file readme"`. Then `./voice-os`.
+- **Result:** Explain said “Voice OS is a Python project. Entry point src/voice_os/__main__.py. Tests are in tests. Dependencies: vosk. Evidence: README.md, src/voice_os/__main__.py, tests, requirements.txt.” Search said “I found 19 files in voice-os. First five: AGENTS.md, README.md, docs/DECISIONS.md, docs/SPEC.md, docs/STATUS.md.” Read said “README.md, 83 lines. It says: Voice OS. Speech is the input. The system types, or it carries out an action.” Edit said “I can read this project. I do not edit files.” espeak spoke each line. The panel process is pid 26693. Vosk logged that it loaded `models/vosk-model-small-en-us-0.15`. `xwininfo` shows window 0x4800003 titled “Voice OS”. `wpctl get-volume @DEFAULT_SOURCE@` is `Volume: 0.78 [MUTED]` on the C920. This session did not change that volume.
+- **Verdict:** PASS for the typed read path, spoken by espeak. The hold-to-talk button was not held. Human speech is still MANUAL-PENDING.
+
+## 2026-10-28 — M6 hold-to-talk heard silence
+
+- **Command:** `./voice-os` for 75 s, then a one-second `arecord` RMS probe of `plughw:1,0`, `plughw:0,6`, `plughw:0,0`, and `default`.
+- **Result:** The panel printed `heard:` with an empty transcript nine times, then “I did not catch that.” each time, and exited 0 when the window closed. `arecord -l` lists the laptop mics as `DMIC (*) []`. The old parser skipped those lines, so the only device it could open was the C920. That capture was `rms=0.0 peak=0`. The laptop DMIC `plughw:0,6` was `rms=490.0 peak=1813`. `wpctl` still showed the C920 at `Volume: 0.78 [MUTED]`. This session did not change that volume.
+- **Verdict:** FAIL for a spoken command. The hold reached the recognizer with silence.
+
+## 2026-10-28 — Microphone choice skips a silent webcam
+
+- **Command:** `PYTHONPATH=src .venv/bin/python -m unittest tests.test_voice_os tests.test_m1 tests.test_m2 tests.test_m3 tests.test_m4 tests.test_m5 tests.test_m6 -q` and `pick_device()`.
+- **Result:** Ran 119 tests in 1.808 s, OK. `pick_device()` returned `('plughw:0,6', 'sof-hda-dsp DMIC')`.
+- **Verdict:** PASS for device choice. A person has not yet spoken into this microphone.
+
+## 2026-10-28 — Laptop microphone heard Firefox requests
+
+- **Command:** `./voice-os` on `plughw:0,6` until the window closed.
+- **Result:** The log line was `microphone: sof-hda-dsp DMIC (plughw:0,6)`. Later lines were `heard: hey i can you open mozilla firefox`, then `I did not catch that.`; two empty `heard:` lines, each followed by `I did not catch that.`; then `heard: oh been mozilla firefox` and `I did not catch that.` The process exited 0. Firefox was not focused. The phrases do not start with `open`, and `mozilla firefox` is not an allowlist name. The names that match are `firefox` and `browser`.
+- **Verdict:** PASS for capture on the laptop microphone. FAIL for turning those two phrases into an open. The recognizer did return words.
+
+## 2026-10-28 — Natural open phrases
+
+- **Command:** `PYTHONPATH=src .venv/bin/python -m unittest tests.test_voice_os tests.test_m1 tests.test_m2 tests.test_m3 tests.test_m4 tests.test_m5 tests.test_m6 -q`, then `./voice-os run "hey i can you open mozilla firefox"`, `./voice-os run "oh been mozilla firefox"`, and `./voice-os run "can you open visual studio code"`.
+- **Result:** Ran 120 tests in 1.808 s, OK. The two Firefox phrases said “Firefox is not open.” No Firefox process was running, and none was started. The Visual Studio Code phrase said “Visual Studio Code is open.” `xdotool getactivewindow getwindowname` returned “Welcome - OS - Visual Studio Code.”
+- **Verdict:** PASS for understanding those phrases and for focusing Visual Studio Code. Firefox was closed, so there was no window to focus.
+
+## 2026-10-28 — Spoken holds after the phrase change
+
+- **Command:** `./voice-os` on `plughw:0,6` until the window closed. Then `Actor.accept` on the same transcripts.
+- **Result:** The panel logged `heard:` followed by an empty transcript and “I did not catch that.” Then it logged `open fire folks`, an empty transcript, `he's finish that sentence`, two empty transcripts, `open the scored`, `let me take a nap`, an empty transcript, and `also be is going to`. No reply line was logged after the first. `Actor.accept` maps `open fire folks` and `open the scored` to “I cannot open that.”, and the other non-empty lines to “I did not catch that.” `open firefox` still maps to “Firefox is not open.” The process exited 0.
+- **Verdict:** FAIL for a spoken open. The laptop microphone returned words. The small model did not return the word firefox.
