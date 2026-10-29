@@ -1,0 +1,34 @@
+"""One planned task. The permission check does not trust these fields alone."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+
+@dataclass
+class Step:
+    id: str
+    capability: str
+    arguments: dict
+    expects: str
+    timeout_s: float
+    retry_limit: int
+    idempotent: bool
+    recovery: str
+    on_cancel: str
+
+
+@dataclass
+class Task:
+    id: str
+    goal: str
+    risk: int
+    steps: list[Step]
+    status: str = "planned"
+    evidence: list[str] = field(default_factory=list)
+
+
+def describe(task: Task) -> str:
+    state = task.status.replace("_", " ")
+    goal = task.goal.strip().rstrip(".")
+    return f"Plan: {goal}. {state}."
