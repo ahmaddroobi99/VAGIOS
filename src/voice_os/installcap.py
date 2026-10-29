@@ -1,0 +1,162 @@
+"""Install one named extension after a spoken approve. This module may use the network."""
+
+from __future__ import annotations
+
+import uuid
+from pathlib import Path
+
+from voice_os.amo import Addon, AddonLookupError, choose
+from voice_os.cancel import Cancelled
+from voice_os.extension import (
+    ActionError,
+    ExtensionInstaller,
+    _extension_active,
+    allowed_page,
+    safe_profile,
+)
+from voice_os.parse import parse
+from voice_os.registry import CAPABILITIES, Capability
+from voice_os.runtime import plan
+from voice_os.screen import Screen
+from voice_os.task import Step, Task
+from voice_os.text import normalize
+
+_ARGUMENTS = frozenset({"query", "name", "slug", "guid", "publisher", "profile"})
+
+
+def browser_capabilities() -> dict[str, Capability]:
+    return {**CAPABILITIES, "install_extension": INSTALL_EXTENSION}
+
+
+def browser_planner(profile: str | None = None, chooser=None):
+    """Resolve the listing first. The browser stays closed until approve."""
+    pick = chooser or choose
+    stash: dict = {}
+
+    def planner(text: str) -> Task | str | None:
+        base = plan(text)
+        if base is not None:
+            return base
+        command = parse(normalize(text).strip(" ?.!"))
+        if command.name != "download_extension":
+            return None
+        safe = safe_profile(profile)
+        if safe is None:
+            return "I will not install into the daily Firefox profile."
+        try:
+            addon = pick(command.query)
+        except AddonLookupError as exc:
+            return str(exc)
+        if not isinstance(addon, Addon):
+            return "No extension matched that name."
+        if not (addon.publisher or "").strip():
+            return f"I will not install {addon.name} without a publisher."
+        if not (addon.guid or "").strip():
+            return f"I will not install {addon.name} without an id."
+        if not allowed_page(addon.page_url):
+            return "I will not open that page."
+        if _extension_active(Path(safe), addon.guid):
+            return f"{addon.name} is already installed."
+        stash["addon"] = addon
+        return install_task(addon, safe, command.query)
+
+    planner.stash = stash
+    return planner
+
+
+def install_task(addon: Addon, profile: str, query: str) -> Task:
+    arguments = {
+        "query": query.strip() or addon.name,
+        "name": addon.name,
+        "slug": addon.slug.strip() or "extension",
+        "guid": addon.guid,
+        "publisher": addon.publisher,
+        "profile": profile,
+    }
+    return Task(
+        id=uuid.uuid4().hex[:12],
+        goal=f"install {addon.name} by {addon.publisher}",
+        risk=INSTALL_EXTENSION.tier,
+        steps=[
+            Step(
+                id="install_extension-1",
+                capability="install_extension",
+                arguments=arguments,
+                expects="The extension is enabled in the throwaway profile.",
+                timeout_s=INSTALL_EXTENSION.timeout_s,
+                retry_limit=INSTALL_EXTENSION.retry_limit,
+                idempotent=False,
+                recovery="Stop and say what failed. Do not remove an extension that is already installed.",
+                on_cancel="Kill the throwaway Firefox process group and do not click another window.",
+            )
+        ],
+    )
+
+
+def run_install(arguments: dict, ctx) -> str:
+    try:
+        return _install(arguments, ctx)
+    except Cancelled:
+        raise
+    except Exception as exc:
+        text = str(exc).strip()
+        return text or "That did not finish."
+
+
+def verify_install(arguments: dict, ctx, said: str) -> tuple[bool, str]:
+    name = str(arguments.get("name") or "")
+    guid = str(arguments.get("guid") or "")
+    profile = Path(str(arguments.get("profile") or ""))
+    if said == f"{name} is already installed.":
+        if guid and _extension_active(profile, guid):
+            return True, "already installed"
+        return False, "not in extensions.json"
+    if said != f"{name} is installed.":
+        return False, said or "not installed"
+    if guid and _extension_active(profile, guid):
+        return True, f"extensions.json {guid}"
+    installer = getattr(ctx, "installer", None)
+    if installer is not None and not isinstance(installer, ExtensionInstaller):
+        return True, "installer reported installed"
+    return False, "extensions.json did not show the extension enabled"
+
+
+def _install(arguments: dict, ctx) -> str:
+    profile = safe_profile(str(arguments.get("profile") or ""))
+    if profile is None:
+        return "I will not install into the daily Firefox profile."
+    stash = getattr(ctx, "addon_stash", None) or {}
+    addon = stash.get("addon")
+    if not isinstance(addon, Addon):
+        return "I will not install that extension."
+    if addon.guid != arguments.get("guid") or addon.name != arguments.get("name"):
+        return "I will not install that extension."
+    if addon.publisher != arguments.get("publisher"):
+        return "I will not install that extension."
+    if not allowed_page(addon.page_url):
+        return "I will not open that page."
+    if _extension_active(Path(profile), addon.guid):
+        return f"{addon.name} is already installed."
+    installer = getattr(ctx, "installer", None)
+    if installer is not None and not isinstance(installer, ExtensionInstaller):
+        return installer.install_addon(addon)
+    screen = getattr(ctx, "screen", None) or Screen(ctx.desktop)
+    speaker = getattr(ctx, "speaker", None) or (lambda _text: None)
+    real = ExtensionInstaller(ctx.desktop, screen, speaker, profile=profile)
+    real.cancel = getattr(ctx, "cancel", None)
+    try:
+        return real.install_addon(addon)
+    except ActionError as exc:
+        return str(exc)
+
+
+INSTALL_EXTENSION = Capability(
+    name="install_extension",
+    tier=2,
+    timeout_s=180.0,
+    retry_limit=0,
+    idempotent=False,
+    arguments=_ARGUMENTS,
+    run=run_install,
+    verify=verify_install,
+)
