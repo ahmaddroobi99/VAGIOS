@@ -6,7 +6,8 @@
 
 ## Published
 
-- The title check, the token lock, the copied AIOS specification, and the Phase 0 drafts are committed for `origin/main`. Tokens are unchanged. M7 has not started.
+- `origin/main` is 52 commits, ending at `3112dbe`. That push added the title check, the token lock, the copied AIOS specification, and the Phase 0 drafts. Tokens are unchanged. M7 has not started.
+- 325 open pull requests on the GitHub account were squash-merged. A search after that found 85 still open, 7 of them drafts. The rest are repositories this account cannot merge, or pull requests with conflicts. `aios` #2 and ClassroomOS #4 and #5 are merged. `aios` #1 is blocked by the branch policy. Admin override was not used.
 
 ## Verified
 

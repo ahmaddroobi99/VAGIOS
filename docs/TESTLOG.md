@@ -389,3 +389,9 @@ Append only. Do not rewrite past entries.
 - **Command:** `rg -n -A 6 '"terms"|"privacy"' src/voice_os/sites.py` and `ps -p 74004,83618,89073,35539 -o pid,cmd`.
 - **Result:** YouTube terms is still token `YouTube` at `https://www.youtube.com/t/terms`. YouTube privacy is still token `YouTube` at `https://www.youtube.com/t/privacy`. No source file was edited. Daily Firefox pid 35539 was up. Throwaway pids 74004, 83618, and 89073 were up. They were not signaled.
 - **Verdict:** PASS as a read of the locked tokens. No page was opened. M7 did not start.
+
+## 2026-10-29 — Push and merge open pull requests
+
+- **Command:** `git push origin main`. Then two passes of `gh pr merge --squash` over open pull requests in `ahmaddroobi99` repositories, skipping drafts. A second pass covered pull requests that were still open and that this account can merge. `aios` #1 was updated and a squash merge was tried again.
+- **Result:** Push `1671741..3112dbe` on `https://github.com/ahmaddroobi99/voice-os.git`. History is 52 commits. First pass: merged 182, failed 72, drafts 7. Second pass: merged 143, failed 35. Combined merges 325. The last `gh search prs --owner ahmaddroobi99 --state open` returned 85, 7 of them drafts. Failures were missing permission, merge conflicts, or a required check. `aios` #2, ClassroomOS #4, and ClassroomOS #5 are merged. `aios` #1 is open and blocked by the base branch policy. Admin override was not used.
+- **Verdict:** PASS for the voice-os push and for the merges GitHub accepted. PARTIAL for the account: 85 pull requests stayed open. M7 did not start. No Voice OS source file was edited.

@@ -254,3 +254,10 @@ Append only. The stack is not locked. Locking waits on M0.5 measurements.
 - **Alternatives:** Leave the notes unpushed. Merge only voice-os pull requests. Mark drafts ready and merge them too.
 - **Reason:** You asked to push and to merge every open pull request. voice-os had no open pull request. The account has open pull requests in other repositories, mostly dependency bumps.
 - **Evidence:** `docs/TESTLOG.md` after the push and the merge run. `docs/SPEC.md` was not edited.
+
+## 2026-10-29 — Push landed and open pull requests were merged where GitHub allowed
+
+- **Decision:** The token lock and the Phase 0 drafts are on `origin/main` at `3112dbe`. Pull requests were squash-merged when GitHub allowed it. Drafts stayed drafts. Required checks and branch protections were not bypassed. M7 does not start.
+- **Alternatives:** Leave the account's pull requests open. Use administrator override on blocked pull requests.
+- **Reason:** You asked to push and to merge every open pull request. voice-os had none. The account had 261, then dependency updates opened more after the first merges.
+- **Evidence:** `docs/TESTLOG.md`. Push `1671741..3112dbe`. First pass merged 182. Second pass merged 143. The last search found 85 still open, 7 of them drafts. `aios` #1 stayed blocked. `docs/SPEC.md` was not edited.
