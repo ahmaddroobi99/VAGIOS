@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>fields</title>
+<body style="font-family: sans-serif; font-size: 28px;">
+<p>
+  <label for="a">First field</label>
+  <input id="a" autofocus style="font-size: 28px;">
+</p>
+<p>
+  <label for="b">Second field</label>
+  <input id="b" style="font-size: 28px;">
+</p>
+<p>
+  <button id="budget" type="button" style="font-size: 32px;">Budget</button>
+  <button id="notes" type="button" style="font-size: 32px;">Notes</button>
+</p>
+<script>
+const a = document.getElementById("a");
+const b = document.getElementById("b");
+let sheet = "";
+function sync() {
+  document.title = "fields|" + sheet + "|" + a.value + "|" + b.value;
+}
+a.addEventListener("input", sync);
+b.addEventListener("input", sync);
+document.getElementById("budget").onclick = function () { sheet = "budget"; sync(); };
+document.getElementById("notes").onclick = function () { sheet = "notes"; sync(); };
+sync();
+</script>
+</body>
