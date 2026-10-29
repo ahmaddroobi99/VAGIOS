@@ -1,0 +1,605 @@
+"""Download a Firefox extension in three clicks, then finish the install."""
+
+from __future__ import annotations
+
+import json
+import os
+import signal
+import subprocess
+import time
+from pathlib import Path
+from urllib.parse import urlparse
+
+from voice_os.amo import Addon, AddonLookupError, choose
+from voice_os.paths import DEBUG, STATE
+from voice_os.desktop import Desktop
+from voice_os.screen import (
+    Screen,
+    Word,
+    choose_confirm_button,
+    choose_page_add_button,
+    find_photon_buttons,
+    find_phrase,
+    find_phrases,
+    save_debug,
+)
+
+HOME = "https://addons.mozilla.org/en-US/firefox/extensions/"
+SEARCH = "https://addons.mozilla.org/en-US/firefox/search/?q="
+THROWAWAY_PROFILE = STATE / "firefox-m3-profile"
+# The daily window that was already open when this milestone started.
+_DAILY_PIDS = {301690}
+_DAILY_CMDLINE = "stage-desk/index.html"
+
+
+class ActionError(RuntimeError):
+    pass
+
+
+class ExtensionInstaller:
+    def __init__(self, desktop: Desktop, screen: Screen, speaker, profile: str | None = None):
+        self.desktop = desktop
+        self.screen = screen
+        self.speaker = speaker
+        self.profile = profile
+        self.cancel = None
+        self.proc: subprocess.Popen | None = None
+        self.wid: int | None = None
+        self.addon: Addon | None = None
+
+    def install(self, query: str) -> str:
+        try:
+            addon = choose(query)
+        except AddonLookupError as exc:
+            raise ActionError(str(exc)) from exc
+        if not (addon.publisher or "").strip():
+            raise ActionError(f"I will not install {addon.name} without a publisher.")
+        return self.install_addon(addon)
+
+    def install_addon(self, addon: Addon) -> str:
+        self._check()
+        if not (addon.publisher or "").strip():
+            raise ActionError(f"I will not install {addon.name} without a publisher.")
+        if not addon.guid:
+            raise ActionError(f"I will not install {addon.name} without an id.")
+        safe = safe_profile(self.profile)
+        if safe is None:
+            raise ActionError("I will not install into the daily Firefox profile.")
+        if not allowed_page(addon.page_url):
+            raise ActionError("I will not open that page.")
+        self.profile = safe
+        self.addon = addon
+        try:
+            self._open()
+            self._search(addon)
+            self._download(addon)
+            self._settle(addon)
+        except Exception:
+            self._stop_ours()
+            raise
+        return f"{addon.name} is installed."
+
+    def finish(self, pending: dict | None) -> str:
+        # Do not click a Firefox window that is already open. That window may be the daily one.
+        if not pending:
+            return "There is no extension waiting to finish."
+        return "Say approve to install the extension."
+
+    def _check(self) -> None:
+        if self.cancel is not None:
+            self.cancel.check()
+
+    def _require_focus(self) -> None:
+        assert self.wid is not None
+        self._check()
+        self.desktop.activate(self.wid)
+        active = self.desktop.active_window()
+        if active is None or active.id != self.wid:
+            raise ActionError("The throwaway Firefox window did not take focus.")
+
+    def _open(self) -> None:
+        safe = safe_profile(self.profile)
+        if safe is None:
+            raise ActionError("I will not install into the daily Firefox profile.")
+        self.profile = safe
+        self._check()
+        self.speaker("Opening the browser to extensions.")
+        before = set(self.desktop.firefox_windows())
+        Path(self.profile).mkdir(parents=True, exist_ok=True)
+        command = launch_command(self.profile)
+        DEBUG.mkdir(parents=True, exist_ok=True)
+        log = open(DEBUG / "firefox.log", "ab")
+        try:
+            self.proc = subprocess.Popen(command, stdout=log, stderr=log, start_new_session=True)
+        except Exception:
+            log.close()
+            raise
+        if self.cancel is not None:
+            self.cancel.track(self.proc)
+        try:
+            self.wid = self._wait_for_window(before)
+            self._assert_profile(self.wid)
+        except Exception:
+            self._stop_ours()
+            raise
+        if self.profile:
+            self.desktop.resize(self.wid, 1280, 820)
+            self.desktop.move(self.wid, 40, 30)
+        self.desktop.activate(self.wid)
+        # Let the launch URL paint before any key is sent. A new profile is slow.
+        if not self._wait_title("add-ons for firefox", timeout=40):
+            self._go(HOME)
+            if not self._wait_title("add-ons for firefox", timeout=20):
+                save_debug(self.wid, self.screen, "open-failed")
+                raise ActionError(f"The extensions page did not open. The window said: {self.desktop.title(self.wid)}")
+
+    def _search(self, addon: Addon) -> None:
+        self._check()
+        self.speaker(f"Searching for {addon.name}.")
+        assert self.wid is not None
+        self._require_focus()
+        words = self._read()
+        box = find_phrase(words, "search for add ons") or find_phrase(words, "search add ons")
+        box = (
+            find_phrase(words, "search for addons")
+            or find_phrase(words, "search addons")
+            or box
+        )
+        if box is not None:
+            self.desktop.click_word(self.wid, box)
+            time.sleep(0.15)
+            self.desktop.key("ctrl+a")
+            self.desktop.type_text(addon.name)
+            self.desktop.key("Return")
+        else:
+            self._go(SEARCH + _query(addon.name))
+        if not self._wait_title(addon.name, timeout=20):
+            save_debug(self.wid, self.screen, "search-failed")
+            raise ActionError(f"The search for {addon.name} did not show up.")
+
+    def _download(self, addon: Addon) -> None:
+        self._check()
+        self.speaker(f"Downloading {addon.name}.")
+        assert self.wid is not None
+        self.desktop.activate(self.wid)
+        if self._installed(addon):
+            return
+        # Open the listing that was named at approve. A search-result click can hit the
+        # publisher link, or a longer name such as uBlock Origin Lite.
+        if not allowed_page(addon.page_url):
+            raise ActionError("I will not open that page.")
+        self._go(addon.page_url)
+        if not self._wait_addon_page(addon):
+            save_debug(self.wid, self.screen, "download-failed")
+            raise ActionError(f"The page for {addon.name} did not open.")
+        # The button is white on blue. Give the page a few paints before falling back.
+        for _ in range(4):
+            if self._click_add_button():
+                return
+            time.sleep(0.6)
+        if addon.download_url and allowed_page(addon.download_url):
+            self._go(addon.download_url)
+            return
+        save_debug(self.wid, self.screen, "download-failed")
+        raise ActionError(f"Could not find the download for {addon.name}.")
+
+    def _settle(self, addon: Addon) -> None:
+        self.speaker(f"Finishing setup for {addon.name}.")
+        assert self.wid is not None
+        deadline = time.time() + 40
+        clicked_confirm = 0
+        clicked_page = 0
+        # The page click already happened. Let the install prompt paint before clicking again.
+        page_wait_until = time.time() + 3
+        while time.time() < deadline:
+            self._check()
+            if self._installed(addon):
+                self._dismiss_done()
+                return
+            # The install prompt is its own small window. It is not drawn inside the page.
+            prompt = self._find_prompt()
+            if prompt is not None and clicked_confirm < 3 and self._click_prompt(prompt):
+                clicked_confirm += 1
+                time.sleep(1.2)
+                continue
+            words = self._read()
+            confirm = _confirm_add(words) or choose_confirm_button(find_photon_buttons(DEBUG / "latest.png"))
+            if confirm is not None and clicked_confirm < 3:
+                self._note(f"confirm click {confirm.left},{confirm.top} {confirm.width}x{confirm.height}")
+                self.desktop.click_word(self.wid, confirm)
+                clicked_confirm += 1
+                time.sleep(1.2)
+                continue
+            if clicked_page < 1 and time.time() >= page_wait_until:
+                clicked_page += 1
+                if self._click_add_button():
+                    page_wait_until = time.time() + 3
+                    time.sleep(1.2)
+                    continue
+            time.sleep(0.6)
+        if self._installed(addon):
+            self._dismiss_done()
+            return
+        save_debug(self.wid, self.screen, "settle-failed")
+        raise ActionError(f"{addon.name} was not installed.")
+
+    def _dismiss_done(self) -> None:
+        words = self._read()
+        for label in ("okay", "ok"):
+            for word in words:
+                if word.text.lower() == label and word.top < 500:
+                    self.desktop.click_word(self.wid, word)
+                    return
+
+    def _find_prompt(self) -> int | None:
+        owner = _profile_pid(Path(self.profile)) if self.profile else None
+        for wid in self.desktop.firefox_windows():
+            if wid == self.wid:
+                continue
+            window_pid = self.desktop.pid(wid)
+            if is_daily_firefox_pid(window_pid):
+                continue
+            if owner is not None and not _same_process_tree(window_pid, owner):
+                continue
+            _, _, width, height = self.desktop.geometry(wid)
+            if 280 <= width <= 700 and 200 <= height <= 620:
+                return wid
+        return None
+
+    def _click_prompt(self, wid: int) -> bool:
+        # The install prompt is an override-redirect window. A window-relative click misses it.
+        self._check()
+        words = self.screen.words(wid)
+        confirm = _confirm_add(words)
+        if confirm is None:
+            confirm = choose_confirm_button(find_photon_buttons(DEBUG / "latest.png"))
+        if confirm is None or confirm.text.lower() == "cancel":
+            self._note(f"prompt {wid} had no Add button")
+            return False
+        # xwininfo's origin was 0,0 for this prompt, so a "screen" click landed on the page.
+        # xdotool's window position is the origin that reached the prompt before.
+        local = Word(
+            text=confirm.text,
+            left=confirm.left,
+            top=confirm.top,
+            width=confirm.width,
+            height=confirm.height,
+            conf=confirm.conf,
+            line=confirm.line,
+        )
+        geometry = self.desktop.geometry(wid)
+        point = prompt_screen_point(local, geometry)
+        if point is None:
+            self._note(f"prompt {wid} point fell outside {geometry}")
+            return False
+        self._note(f"prompt absolute {wid} {point[0]},{point[1]} from {geometry[0]},{geometry[1]}")
+        self._check()
+        self.desktop.click(point[0], point[1])
+        time.sleep(0.4)
+        return True
+
+    def _click_add_button(self) -> bool:
+        assert self.wid is not None
+        self._check()
+        words = self._read()
+        hits = [hit for hit in find_phrases(words, "add to firefox") if hit.conf >= 20]
+        button = None
+        if hits:
+            _, _, _, height = self.desktop.geometry(self.wid)
+            upper = [hit for hit in hits if hit.top < height * 0.6] or hits
+            button = sorted(upper, key=lambda item: item.top)[0]
+        if button is None:
+            image = DEBUG / "latest.png"
+            button = choose_page_add_button(find_photon_buttons(image), _image_height(image))
+        if button is None:
+            self._note("add button not found")
+            return False
+        self._note(f"add click {button.left},{button.top} {button.width}x{button.height}")
+        self.desktop.activate(self.wid)
+        self.desktop.click_word(self.wid, button)
+        time.sleep(0.4)
+        return True
+
+    def _note(self, text: str) -> None:
+        DEBUG.mkdir(parents=True, exist_ok=True)
+        with (DEBUG / "install.log").open("a", encoding="utf-8") as handle:
+            handle.write(text + "\n")
+
+    def _go(self, url: str) -> None:
+        assert self.wid is not None
+        self._check()
+        if not allowed_page(url):
+            raise ActionError("I will not open that page.")
+        self._require_focus()
+        self.desktop.key("ctrl+l")
+        time.sleep(0.1)
+        self.desktop.type_text(url)
+        time.sleep(0.1)
+        self.desktop.key("Return")
+
+    def _wait_addon_page(self, addon: Addon, timeout: float = 18) -> bool:
+        assert self.wid is not None
+        end = time.time() + timeout
+        name = _fold(addon.name)
+        while time.time() < end:
+            title = _fold(self.desktop.title(self.wid))
+            if "search results" not in title and name in title and "extension" in title:
+                time.sleep(0.5)
+                return True
+            time.sleep(0.35)
+        return False
+
+    def _wait_title(self, needle: str, timeout: float) -> str:
+        assert self.wid is not None
+        end = time.time() + timeout
+        wanted = _fold(needle)
+        while time.time() < end:
+            title = self.desktop.title(self.wid)
+            if wanted in _fold(title):
+                time.sleep(0.4)
+                return title
+            time.sleep(0.35)
+        return ""
+
+    def _wait_for_window(self, before: set[int]) -> int:
+        end = time.time() + 40
+        fallback = None
+        while time.time() < end:
+            fresh = [wid for wid in self.desktop.firefox_windows() if wid not in before]
+            if not fresh:
+                time.sleep(0.3)
+                continue
+            ready = [wid for wid in fresh if _is_page_title(self.desktop.title(wid))]
+            fallback = max(fresh, key=self.desktop.area)
+            if ready:
+                return max(ready, key=self.desktop.area)
+            time.sleep(0.4)
+        if fallback is not None:
+            return fallback
+        raise ActionError("Firefox did not open a window for that profile.")
+
+    def _assert_profile(self, wid: int) -> None:
+        if not self.profile:
+            raise ActionError("I will not install into the daily Firefox profile.")
+        owner = _profile_pid(Path(self.profile))
+        window_pid = self.desktop.pid(wid)
+        deadline = time.time() + 15
+        while owner is None and time.time() < deadline:
+            self._check()
+            time.sleep(0.3)
+            owner = _profile_pid(Path(self.profile))
+        if is_daily_firefox_pid(window_pid) or (owner is not None and is_daily_firefox_pid(owner)):
+            raise ActionError("Refusing to control the daily Firefox window.")
+        if owner is None or not _same_process_tree(window_pid, owner):
+            raise ActionError("Refusing to control a Firefox window that is not the requested profile.")
+
+    def _stop_ours(self) -> None:
+        proc = self.proc
+        if proc is None or proc.poll() is not None:
+            return
+        if is_daily_firefox_pid(proc.pid):
+            return
+        try:
+            os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
+        except OSError:
+            return
+
+    def _read(self) -> list[Word]:
+        assert self.wid is not None
+        return self.screen.words(self.wid)
+
+    def _installed(self, addon: Addon) -> bool:
+        # Only the requested profile. Never the daily profile's extensions.json.
+        if not addon.guid or not self.profile:
+            return False
+        return _extension_active(Path(self.profile), addon.guid)
+
+
+def pending_payload(addon: Addon) -> dict:
+    return {
+        "name": addon.name,
+        "slug": addon.slug,
+        "guid": addon.guid,
+        "page_url": addon.page_url,
+        "download_url": addon.download_url,
+        "publisher": addon.publisher,
+    }
+
+
+def launch_command(profile: str) -> list[str]:
+    return ["firefox", "--no-remote", "--profile", profile, "--new-tab", HOME]
+
+
+def prompt_point(word: Word, origin: tuple[int, int]) -> tuple[int, int]:
+    """Absolute screen point. The install prompt ignores a window-relative click."""
+    if word.origin_x or word.origin_y:
+        return word.cx, word.cy
+    origin_x, origin_y = origin
+    return origin_x + word.left + word.width // 2, origin_y + word.top + word.height // 2
+
+
+def prompt_screen_point(word: Word, geometry: tuple[int, int, int, int]) -> tuple[int, int] | None:
+    """Screen point from xdotool's window position plus the image center.
+
+    The image origin is ignored. On this prompt it was 0,0, and the click hit the page.
+    """
+    origin_x, origin_y, width, height = geometry
+    if width <= 0 or height <= 0:
+        return None
+    x = origin_x + word.left + word.width // 2
+    y = origin_y + word.top + word.height // 2
+    if not (origin_x <= x < origin_x + width and origin_y <= y < origin_y + height):
+        return None
+    return x, y
+
+
+def safe_profile(requested: str | None) -> str | None:
+    """A profile under this project, never the daily Firefox profile."""
+    path = Path(requested).expanduser() if requested else THROWAWAY_PROFILE
+    try:
+        resolved = path.resolve()
+    except OSError:
+        return None
+    if _under_daily_firefox(resolved):
+        return None
+    text = str(resolved)
+    if any(mark in text for mark in ("\n", ";", "|", "&", "$", "`")):
+        return None
+    return text
+
+
+def _under_daily_firefox(path: Path) -> bool:
+    if "fygc09xh.default" in path.parts:
+        return True
+    roots = (
+        Path.home() / "snap/firefox/common/.mozilla/firefox",
+        Path.home() / ".mozilla/firefox",
+    )
+    for root in roots:
+        try:
+            path.relative_to(root.resolve())
+        except (OSError, ValueError):
+            continue
+        return True
+    return False
+
+
+def is_daily_firefox_pid(pid: int) -> bool:
+    if pid in _DAILY_PIDS:
+        return True
+    if pid <= 0:
+        return False
+    try:
+        raw = Path(f"/proc/{pid}/cmdline").read_bytes()
+    except OSError:
+        return False
+    text = raw.replace(b"\x00", b" ").decode("utf-8", "replace")
+    return _DAILY_CMDLINE in text
+
+
+def allowed_page(url: str) -> bool:
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return False
+    return parsed.scheme == "https" and (parsed.hostname or "").lower() == "addons.mozilla.org"
+
+
+def _is_page_title(title: str) -> bool:
+    folded = _fold(title)
+    if folded in {"", "firefox", "mozilla firefox", "firefox_firefox"}:
+        return False
+    return True
+
+
+def _image_height(path: Path) -> int:
+    if not path.exists():
+        return 820
+    try:
+        from PIL import Image
+    except ImportError:
+        return 820
+    with Image.open(path) as image:
+        return image.size[1]
+
+
+def _fold(text: str) -> str:
+    for dash in ("-", "–", "—", "‑"):
+        text = text.replace(dash, " ")
+    return " ".join(text.lower().split())
+
+
+def _query(name: str) -> str:
+    from urllib.parse import quote_plus
+
+    return quote_plus(name)
+
+
+def _confirm_add(words: list[Word]) -> Word | None:
+    adds = [word for word in words if word.text.lower() == "add" and word.top < 420 and word.conf >= 30]
+    cancels = [word for word in words if word.text.lower() == "cancel" and word.top < 420]
+    for add in adds:
+        for cancel in cancels:
+            if abs(add.top - cancel.top) < 50 and add.left > cancel.left:
+                return add
+    return None
+
+
+def _profiles(explicit: str | None) -> list[Path]:
+    if explicit:
+        return [Path(explicit)]
+    found = []
+    for ini in (
+        Path.home() / "snap/firefox/common/.mozilla/firefox/profiles.ini",
+        Path.home() / ".mozilla/firefox/profiles.ini",
+    ):
+        if not ini.exists():
+            continue
+        root = ini.parent
+        current_path = ""
+        default = False
+        for line in ini.read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.startswith("[") and current_path:
+                if default:
+                    found.append(root / current_path)
+                current_path = ""
+                default = False
+            if line.startswith("Path="):
+                current_path = line.split("=", 1)[1].strip()
+            if line.strip() == "Default=1":
+                default = True
+        if default and current_path:
+            found.append(root / current_path)
+    return found
+
+
+def _extension_active(profile: Path, guid: str) -> bool:
+    path = profile / "extensions.json"
+    if not path.exists():
+        return False
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    for addon in data.get("addons") or []:
+        if addon.get("id") != guid:
+            continue
+        if addon.get("type") not in (None, "extension"):
+            continue
+        if addon.get("userDisabled") or addon.get("appDisabled"):
+            return False
+        return True
+    return False
+
+
+def _profile_pid(profile: Path) -> int | None:
+    lock = profile / "lock"
+    try:
+        target = os.readlink(lock)
+    except OSError:
+        return None
+    tail = target.split(":")[-1]
+    digits = "".join(ch for ch in tail if ch.isdigit())
+    if not digits:
+        return None
+    return int(digits)
+
+
+def _same_process_tree(pid: int, ancestor: int) -> bool:
+    seen = set()
+    while pid and pid not in seen and pid > 0:
+        if pid == ancestor:
+            return True
+        seen.add(pid)
+        status = Path(f"/proc/{pid}/status")
+        try:
+            text = status.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return False
+        ppid = 0
+        for line in text.splitlines():
+            if line.startswith("PPid:"):
+                ppid = int(line.split()[1])
+                break
+        pid = ppid
+    return False
