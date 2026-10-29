@@ -1,0 +1,152 @@
+"""Voice OS command line."""
+
+from __future__ import annotations
+
+import argparse
+import shutil
+import subprocess
+import sys
+
+from voice_os.audit import AuditLog
+from voice_os.engine import Engine
+from voice_os.listen import capture_devices, run_text, run_voice
+from voice_os.paths import AUDIT, COMMAND_MODEL, MODEL, SESSION
+from voice_os.stt import Transcriber, ensure_model
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="voice-os", description="Voice in. Actions out.")
+    parser.add_argument("--dry-run", action="store_true", help="Plan the action and do not touch the desktop.")
+    parser.add_argument("--read-only", action="store_true", help="Allow reads of the window and approved files.")
+    parser.add_argument("--profile", help="Throwaway Firefox profile. The daily profile is refused.")
+    sub = parser.add_subparsers(dest="command")
+
+    sub.add_parser("panel", help="Show the push-to-talk window. This is the default.")
+    sub.add_parser("listen", help="Open-microphone mode from the prototype. Say computer, then the request.")
+    sub.add_parser("check", help="Check the microphone, speech model, and desktop tools.")
+
+    run = sub.add_parser("run", help="Run one phrase as if it had been spoken.")
+    run.add_argument("--dry-run", action="store_true", help="Plan the action and do not touch the desktop.")
+    run.add_argument("--read-only", action="store_true", help="Allow reads of the window and approved files.")
+    run.add_argument("--profile", help="Throwaway Firefox profile. The daily profile is refused.")
+    run.add_argument("phrase", nargs="+")
+
+    args = parser.parse_args(argv)
+    command = args.command or "panel"
+    try:
+        if command == "check":
+            return _check()
+        if command == "run":
+            return _run(
+                " ".join(args.phrase),
+                dry_run=args.dry_run,
+                read_only=args.read_only,
+                profile=args.profile,
+            )
+        if command == "listen":
+            if args.dry_run:
+                print(
+                    'Listening has nothing to dry-run. Use: ./voice-os run --dry-run "open mousepad"',
+                    file=sys.stderr,
+                )
+                return 2
+            return _listen(profile=args.profile)
+        if args.dry_run:
+            print(
+                'The status window has nothing to dry-run. Use: ./voice-os run --dry-run "open mousepad"',
+                file=sys.stderr,
+            )
+            return 2
+        return _panel(read_only=args.read_only)
+    except KeyboardInterrupt:
+        print("\nStopped.", flush=True)
+        return 0
+    except Exception as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+
+
+def _panel(read_only: bool = False) -> int:
+    from voice_os.panel import run_panel
+
+    return run_panel(read_only=read_only)
+
+
+def _listen(profile: str | None) -> int:
+    ensure_model()
+    engine = Engine(_speak, profile=profile)
+    run_voice(engine, Transcriber(), _speak)
+    return 0
+
+
+def _run(phrase: str, *, dry_run: bool, read_only: bool, profile: str | None) -> int:
+    engine = Engine(
+        _speak,
+        dry_run=dry_run,
+        read_only=read_only,
+        audit=AuditLog(AUDIT),
+        profile=profile,
+    )
+    outcome = run_text(engine, phrase, _speak)
+    return 0 if not outcome.say.lower().startswith("could not") and "did not" not in outcome.say.lower() else 1
+
+
+def _check() -> int:
+    ok = True
+    print(f"Session file: {SESSION}")
+    if (COMMAND_MODEL / "conf").is_dir():
+        print(f"Command model: {COMMAND_MODEL}")
+    else:
+        print(f"Command model: missing at {COMMAND_MODEL}")
+        ok = False
+    if (MODEL / "conf").is_dir():
+        print(f"Speech model: {MODEL}")
+    else:
+        print("Speech model: missing. It downloads on the first listen.")
+        ok = False
+    for tool in ("arecord", "xdotool", "tesseract", "xclip", "espeak", "firefox", "import"):
+        found = shutil.which(tool)
+        print(f"{tool}: {found or 'MISSING'}")
+        if not found:
+            ok = False
+    devices = capture_devices()
+    if devices:
+        for device_id, label in devices:
+            print(f"Microphone: {label} ({device_id})")
+    else:
+        print("Microphone: none listed")
+        ok = False
+    try:
+        import pyatspi  # noqa: F401
+
+        print("Accessibility: available")
+    except Exception:
+        print("Accessibility: not available, field resume will use the keyboard")
+    try:
+        import gi
+
+        gi.require_version("Gtk", "3.0")
+        from gi.repository import Gtk  # noqa: F401
+
+        print("GTK: available")
+    except Exception:
+        print("GTK: MISSING")
+        ok = False
+    return 0 if ok else 1
+
+
+def _speak(text: str) -> None:
+    if not text:
+        return
+    print(text, flush=True)
+    if shutil.which("espeak"):
+        subprocess.run(
+            ["espeak", "-s", "155", text],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+
+
+if __name__ == "__main__":
+    sys.exit(main())
