@@ -371,3 +371,21 @@ Append only. Do not rewrite past entries.
 - **Command:** `PYTHONPATH=src .venv/bin/python -m unittest tests.test_voice_os tests.test_m1 tests.test_m2 tests.test_m3 tests.test_m4 tests.test_m5 tests.test_m6 -q`
 - **Result:** Ran 145 tests in 2.210 s, OK.
 - **Verdict:** PASS for the unit tests. This run did not speak, did not open Firefox, and did not start M7.
+
+## 2026-10-29 — Live titles for the section addresses
+
+- **Command:** `DISPLAY=:0.0 PYTHONPATH=src .venv/bin/python -u /tmp/section_titles.py`, stopped after GitHub settings because the throwaway profile stayed locked. Then `DISPLAY=:0.0 PYTHONPATH=src .venv/bin/python -u /tmp/section_titles_rest.py` for the remaining addresses, each in its own throwaway profile. `wpctl status` was read afterward.
+- **Result:** The daily Firefox pid 35539 kept the title `OS-req-Claudi/inbox/AIOS — Voice-First AI Operating Layer Build Specification.md at main · ahmaddroobi99/OS-req-Claudi — Original profile — Mozilla Firefox`. Forty addresses were read. The site token was in the window title for 38. YouTube terms: window `Terms of Service — Mozilla Firefox`, place `https://www.youtube.com/t/terms`. YouTube privacy: window `Privacy Policy – Privacy & Terms – Google — Mozilla Firefox`, place host `policies.google.com`. YouTube about redirected to `about.youtube` and the title was `About YouTube - YouTube — Mozilla Firefox`. YouTube home, history, trending, and liked showed `YouTube — Mozilla Firefox`. Shorts showed `- YouTube — Mozilla Firefox`. Logged-out Gmail showed `Gmail: Secure, AI-Powered Email for Everyone | Google Workspace — Mozilla Firefox` on `workspace.google.com`. Drive showed `Google Drive: Sign-in — Mozilla Firefox` on `accounts.google.com`. Calendar showed `Shareable Online Calendar and Scheduling - Google Calendar — Mozilla Firefox` on `workspace.google.com`. GitHub explore showed `Explore GitHub · GitHub — Mozilla Firefox`. GitHub notifications, pull requests, and settings showed `Sign in to GitHub · GitHub — Mozilla Firefox`. Wikipedia contents, current events, and about showed those names on `en.wikipedia.org`. Random showed `Lasiopetalum rufum - Wikipedia — Mozilla Firefox`. Docs showed `Google Docs: Sign-in — Mozilla Firefox`. Colab showed `Google Colab — Mozilla Firefox`. ChatGPT showed `ChatGPT: Chat, Work, Create & Code with AI — Mozilla Firefox`. Claude showed `Claude — Mozilla Firefox`. Source 60, HD Pro Webcam C920 Analog Stereo, was `vol: 0.78 MUTED`.
+- **Verdict:** PASS as a logged-out window-title reading. The daily profile was not navigated. Signed-in titles are MANUAL-PENDING. Three throwaway processes remained, pids 74004, 83618, and 89073, with no window. Signaling them returned permission denied. M7 was not started.
+
+## 2026-10-29 — AIOS Phase 0 requirement draft check
+
+- **Command:** a Python check over `docs/aios-requirements/P00-setup/CAP-*.md` that every `REQ-PPCC.NN` has one matching `AT-PPCC.NN`, IDs are unique and match the capability, and each capability has a functional, a performance, and a safety requirement.
+- **Result:** CAP-0001 has 7 requirements, CAP-0002 has 5, CAP-0003 has 6, CAP-0004 has 7, CAP-0005 has 5. Priorities: 26 must, 4 should, 0 could. Types: F 13, P 5, S 6, V 1, U 1, M 3, R 1. Total 30. The check printed `OK`.
+- **Verdict:** PASS for that id check. The drafts are not reviewed. No product test ran. M7 did not start. Ollama was not installed.
+
+## 2026-10-29 — Section tokens kept
+
+- **Command:** `rg -n -A 6 '"terms"|"privacy"' src/voice_os/sites.py` and `ps -p 74004,83618,89073,35539 -o pid,cmd`.
+- **Result:** YouTube terms is still token `YouTube` at `https://www.youtube.com/t/terms`. YouTube privacy is still token `YouTube` at `https://www.youtube.com/t/privacy`. No source file was edited. Daily Firefox pid 35539 was up. Throwaway pids 74004, 83618, and 89073 were up. They were not signaled.
+- **Verdict:** PASS as a read of the locked tokens. No page was opened. M7 did not start.

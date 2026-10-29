@@ -226,3 +226,31 @@ Append only. The stack is not locked. Locking waits on M0.5 measurements.
 - **Alternatives:** Leave the work uncommitted. Put it in one commit. Force-push a rewritten 50-commit history.
 - **Reason:** You asked to push the new version in 50 commits. Three commits reach 50 and keep one concern each: the page library, the window and voice, and the notes.
 - **Evidence:** `docs/TESTLOG.md`. 145 tests passed in 2.210 s before these commits. `docs/SPEC.md` was not edited.
+
+## 2026-10-29 — Live titles for the section addresses
+
+- **Decision:** Your reply `A` runs the live title check and does not start M7. Each section address is opened in a throwaway Firefox with `--no-remote`. The daily Firefox is not focused and receives no keys. The tokens stay as they are. YouTube terms and YouTube privacy already fail closed when the title lacks `YouTube`. Signed-in titles are not inferred from the logged-out windows.
+- **Alternatives:** Read the titles in the daily Firefox. Change the YouTube terms token to `Terms of Service` and stop opening YouTube privacy. Start M7.
+- **Reason:** The title token is the site name. On a logged-out window that name is present for 38 of the 40 addresses, including sign-in and marketing pages, so it does not prove which section opened. YouTube terms stayed on `youtube.com/t/terms` and the title was `Terms of Service`. YouTube privacy redirected to `policies.google.com`. A signed-in window can use a different title, so the logged-out title is not a new token.
+- **Evidence:** `docs/TESTLOG.md`. Daily pid 35539 kept the GitHub file title. `wpctl status` showed source 60, HD Pro Webcam C920 Analog Stereo, `vol: 0.78 MUTED`. The volume was not changed. `docs/SPEC.md` was not edited.
+
+## 2026-10-29 — Draft AIOS Phase 0 requirements, do not start the build
+
+- **Decision:** The new document is the AIOS build specification copied into this repo on 2026-10-29. This session writes the Phase 0 capability drafts in `docs/aios-requirements/` and does not edit the specification. Spec phases 1–15 are not drafted. Voice OS M7 does not start. The product checkout `/home/ahmad/Desktop/aios` is not changed, and Ollama, swap, and model downloads stay unapproved.
+- **Alternatives:** Start spec phase 1. Start Voice OS M7. Rewrite the specification to remove the Section L-2 versus Section 13 tree conflict. Copy the drafts into the `aios` repo.
+- **Reason:** The playbook says an agent drafts one phase and the owner reviews it. A vague request to work on the document is not approval to pass the Phase 0 gate. The Phase 0 gate still names a printed tier, an answer from the planner, and a Section 13 tree. The planner has not answered.
+- **Evidence:** `docs/TESTLOG.md` entry for the requirement-id check. The specification file was left byte-for-byte as copied.
+
+## 2026-10-29 — Keep the section title tokens
+
+- **Decision:** Your reply `A keep them` locks the section tokens. YouTube terms and YouTube privacy keep the token `YouTube`, so a window whose title lacks that word stays fail-closed. No source file changes. M7 does not start. The Phase 0 drafts are not continued.
+- **Alternatives:** Match YouTube terms on `Terms of Service` and stop opening YouTube privacy. Read the titles in the daily Firefox.
+- **Reason:** The logged-out titles are not signed-in titles. Changing a token from that reading would guess the signed-in window. Fail-closed is the measured result for the two pages whose titles lacked `YouTube`.
+- **Evidence:** `docs/TESTLOG.md`. `rg` showed the token `YouTube` on both sections, with the same two addresses. `docs/SPEC.md` was not edited.
+
+## 2026-10-29 — Publish the token lock and merge open pull requests
+
+- **Decision:** Your reply to push publishes the title-check notes, the token lock, the copied AIOS specification, and the Phase 0 drafts on `origin/main`. Open pull requests on the GitHub account are merged when GitHub allows the merge. Drafts stay drafts. Tokens stay `YouTube`. M7 does not start, and the Phase 0 gate is not passed.
+- **Alternatives:** Leave the notes unpushed. Merge only voice-os pull requests. Mark drafts ready and merge them too.
+- **Reason:** You asked to push and to merge every open pull request. voice-os had no open pull request. The account has open pull requests in other repositories, mostly dependency bumps.
+- **Evidence:** `docs/TESTLOG.md` after the push and the merge run. `docs/SPEC.md` was not edited.
