@@ -239,3 +239,45 @@ Append only. Do not rewrite past entries.
 - **Command:** `./voice-os` on `plughw:0,6` until the window closed. Then `Actor.accept` on the same transcripts.
 - **Result:** The panel logged `heard:` followed by an empty transcript and “I did not catch that.” Then it logged `open fire folks`, an empty transcript, `he's finish that sentence`, two empty transcripts, `open the scored`, `let me take a nap`, an empty transcript, and `also be is going to`. No reply line was logged after the first. `Actor.accept` maps `open fire folks` and `open the scored` to “I cannot open that.”, and the other non-empty lines to “I did not catch that.” `open firefox` still maps to “Firefox is not open.” The process exited 0.
 - **Verdict:** FAIL for a spoken open. The laptop microphone returned words. The small model did not return the word firefox.
+
+## 2026-10-28 — Command grammar on espeak audio
+
+- **Command:** `PYTHONPATH=src .venv/bin/python -m unittest tests.test_voice_os tests.test_m1 tests.test_m2 tests.test_m3 tests.test_m4 tests.test_m5 tests.test_m6 -q`. Then espeak wavs of six phrases, transcribed with and without `command_grammar()` on `models/vosk-model-small-en-us-0.15`.
+- **Result:** Ran 120 tests in 1.823 s, OK. espeak “open firefox” was `open firefox` both ways. espeak “open fire folks” was `open fire votes` free and `open fire folks` with the grammar. espeak “open visual studio code” and “explain this project” matched both ways. espeak “let me take a nap” was `that lead a co op` free and `[unk]` with the grammar. espeak “read the file readme dot md” was `read the i'll read me not the` free and `read the file read me dot md` with the grammar. The model warned that `vscode` and `readme` are missing from its vocabulary.
+- **Verdict:** PASS for the grammar on these synthetic clips. A person has not spoken into the grammar yet.
+
+## 2026-10-28 — Spoken holds with the command grammar
+
+- **Command:** `./voice-os` on `plughw:0,6` until the window closed.
+- **Result:** One hold was `heard: open vs code` and the reply was `Visual Studio Code is open.` Another was `heard: oh been fire folks` and the reply was `Firefox is not open.` Empty transcripts replied `I did not catch that.` Three transcripts, `oh been you [unk] vs code`, `oh been you [unk] open vs code`, and `oh been firefox`, have no reply line in the log. The process exited 0.
+- **Verdict:** PASS for a spoken “open vs code”. PASS for understanding “oh been fire folks” as Firefox. Firefox was not started. The three transcripts with no reply line are unexplained.
+
+## 2026-10-28 — Status questions
+
+- **Command:** `PYTHONPATH=src .venv/bin/python -m unittest tests.test_voice_os tests.test_m1 tests.test_m2 tests.test_m3 tests.test_m4 tests.test_m5 tests.test_m6 -q`
+- **Result:** Ran 121 tests in 1.814 s, OK. The new test asks the status questions on a fake desktop and does not spawn a process. “what did you hear” repeats “open calculator”. A tier-2 pending task is described and not run. “what failed” speaks the unverified outcome. “cancel everything” says “Cancelled.”
+- **Verdict:** PASS for the questions against the fake desktop. A person has not spoken them into the window.
+
+## 2026-10-28 — Safe undo and typed status answers
+
+- **Command:** `PYTHONPATH=src .venv/bin/python -m unittest tests.test_voice_os tests.test_m1 tests.test_m2 tests.test_m3 tests.test_m4 tests.test_m5 tests.test_m6 -q`, then `./voice-os run "what did you hear"`, `./voice-os run "undo last action"`, `./voice-os run "why do you need approval"`, and `./voice-os run "what are you about to do"`.
+- **Result:** Ran 122 tests in 1.903 s, OK. The four runs printed “I have not heard anything.”, “There is no safe undo.”, “Nothing is waiting for approval.”, and “I am not about to do anything.” Exit code 0 for each. ruff and mypy are not installed in `.venv`, so they were not run.
+- **Verdict:** PASS for undo and the status answers on a fake desktop, and for those four typed phrases. A person has not spoken “undo last action” into the window. No application was launched by these four phrases.
+
+## 2026-10-28 — Spoken holds after undo and the status lines
+
+- **Command:** `DISPLAY=:0.0 ./voice-os` until the window closed. Log: `/tmp/voice-os-panel.log`.
+- **Result:** The microphone line was `sof-hda-dsp DMIC (plughw:0,6)`. The window was `0x4800003`, 420×360. Holds and replies: `open terminal` / `Terminal is open.`; `oh been vs code` / `Visual Studio Code is open.`; `oh been firefox` / `Firefox is open.`; `oh been md this` / `I did not catch that.`; an empty transcript / `I did not catch that.`; `oh been [unk]` / `I did not catch that.`; `oh been [unk] did code` / `I did not catch that.`; an empty transcript / `I did not catch that.`; `open terminal` / `Terminal is open.`; `writing [unk]` / `I did not catch that.` The process exited 0. Firefox was already running before this window opened. The status questions and `undo last action` do not appear as transcripts.
+- **Verdict:** PASS for spoken open of the terminal, Visual Studio Code, and an already-open Firefox. FAIL for hearing the new status questions and undo in this session. The recognizer returned other words.
+
+## 2026-10-28 — Allowlisted pages
+
+- **Command:** `PYTHONPATH=src .venv/bin/python -m unittest tests.test_voice_os tests.test_m1 tests.test_m2 tests.test_m3 tests.test_m4 tests.test_m5 tests.test_m6 -q`, then `./voice-os run --dry-run "open grok"`, `./voice-os run --dry-run "open rock"`, `./voice-os run --dry-run "search the web for cats"`, and `./voice-os run --read-only "open claude"`. `pgrep -x firefox` before and after.
+- **Result:** Ran 128 tests in 1.901 s, OK. Dry run said “Grok would be opened.” twice and “I would search the web for cats.” Read only said “Read only mode will not open Claude.” Firefox pid stayed 50958.
+- **Verdict:** PASS for the allowlist, the DuckDuckGo search, and page dictation that does not press Enter, all on a fake desktop. PASS for the four typed phrases not launching Firefox. A person has not spoken `open rock` into the window.
+
+## 2026-10-28 — Spoken page opens
+
+- **Command:** `DISPLAY=:0.0 ./voice-os` until the window closed. Log: `/tmp/voice-os-panel.log`.
+- **Result:** Microphone `sof-hda-dsp DMIC (plughw:0,6)`. Holds and replies: `open terminal` / `Terminal is open.`; `oh been firefox` / `Firefox is open.`; `oh been chat gee pee tee` / `ChatGPT is open.`; `writing search [unk] open chat gee pee tee` / `I did not catch that.`; `oh been google doc can` / `Google Docs is open.`; `oh been grow did can` / `I did not catch that.`; `oh been grow rock` / `Grok is open.` Then `open [unk]`, `oh been [unk] go`, and two empty transcripts each logged `reply:` with no sentence. The process exited 0.
+- **Verdict:** PASS for spoken one-step open of ChatGPT, Google Docs, and Grok. FAIL for hearing a web search in this session. The four trailing holds produced no spoken reply.

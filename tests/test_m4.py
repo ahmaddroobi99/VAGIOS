@@ -214,6 +214,11 @@ class InsertTests(unittest.TestCase):
         actor.accept("write hello period")
         self.assertEqual(actor.accept("scratch that"), "Scratched that.")
         self.assertEqual(desk.keys.count("ctrl+z"), 1)
+        actor.accept("write hello again")
+        self.assertEqual(actor.accept("undo last action"), "Scratched that.")
+        self.assertEqual(desk.keys.count("ctrl+z"), 2)
+        self.assertEqual(actor.accept("undo last action"), "There is no safe undo.")
+        self.assertEqual(desk.keys.count("ctrl+z"), 2)
         record = actor.runtime.audit.records[-1]
         self.assertEqual(record["capability"], "scratch_text")
         self.assertEqual(record["arguments"], {"target": "mousepad", "chars": 0})

@@ -13,6 +13,7 @@ from voice_os.files import FileIntent, FileLibrary, interpret, load_library
 from voice_os.parse import parse
 from voice_os.policy import gate
 from voice_os.registry import CAPABILITIES, validate, tier_for
+from voice_os.sites import resolve_site, web_query
 from voice_os.task import Step, Task, describe
 from voice_os.text import normalize
 
@@ -248,6 +249,27 @@ def plan(text: str, library: FileLibrary | None = None) -> Task | str | None:
     if norm in {"read the screen", "what is open", "what window is this"}:
         return _task("Read the active window.", 0, "inspect_active_window", {}, "The active window title is read.")
     command = parse(norm)
+    if command.name == "open_site":
+        site = resolve_site(command.target)
+        if site is None:
+            return "I cannot open that page."
+        return _task(
+            f"Open {site.label}.",
+            1,
+            "open_site",
+            {"site": site.key},
+            f"{site.label} is the active page.",
+        )
+    if command.name == "search_web":
+        if web_query(command.query) is None:
+            return "Say what to search for."
+        return _task(
+            f"Search the web for {command.query}.",
+            1,
+            "search_web",
+            {"query": command.query},
+            "The search page is visible.",
+        )
     if command.name != "open_app":
         return None
     app = resolve_app(command.target)
@@ -345,6 +367,12 @@ def _preview(task: Task, step: Step) -> str:
         return f"I would read {step.arguments.get('path', 'that file')} and I would not change a file."
     if step.capability == "plan_change":
         return f"I would plan a change in {step.arguments.get('project', 'the project')} and I would not edit a file."
+    if step.capability == "open_site":
+        site = resolve_site(str(step.arguments.get("site", "")))
+        label = site.label if site is not None else "That page"
+        return f"{label} would be opened."
+    if step.capability == "search_web":
+        return f"I would search the web for {step.arguments.get('query', 'that')}."
     if step.capability == "install_extension":
         name = str(step.arguments.get("name") or "the extension")
         publisher = str(step.arguments.get("publisher") or "").strip()
@@ -357,6 +385,12 @@ def _preview(task: Task, step: Step) -> str:
 
 
 def _blocked(task: Task, step: Step) -> str:
+    if step.capability == "open_site":
+        site = resolve_site(str(step.arguments.get("site", "")))
+        label = site.label if site is not None else "that page"
+        return f"Read only mode will not open {label}."
+    if step.capability == "search_web":
+        return "Read only mode will not search the web."
     if step.capability == "install_extension":
         name = str(step.arguments.get("name") or "an extension")
         return f"Read only mode will not install {name}."

@@ -57,10 +57,12 @@ class Transcriber:
         self._model = Model(str(path))
         self._recognizer = KaldiRecognizer
 
-    def transcribe(self, pcm: bytes, rate: int = 16000) -> str:
+    def transcribe(self, pcm: bytes, rate: int = 16000, grammar: str | None = None) -> str:
         if not pcm:
             return ""
         recognizer = self._recognizer(self._model, rate)
+        if grammar:
+            recognizer.SetGrammar(grammar)
         parts: list[str] = []
         step = 8000
         for start in range(0, len(pcm), step):

@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
 
 from voice_os.apps import _ALIASES, resolve_app
 from voice_os.files import file_command
+from voice_os.sites import SPOKEN, resolve_site, web_match
 from voice_os.text import normalize, number_word
 
 WAKES = (
@@ -29,7 +31,7 @@ _ACTION_TAIL = re.compile(
 _WRITE = re.compile(r"^(?:please\s+)?(?:write|type|dictate)\s+(.+)$")
 _START = re.compile(r"^(?:please\s+)?(?:start writing|start dictation|start dictating)$")
 _FINISH = re.compile(r"^(?:please\s+)?(?:make it all set|finish setup|finish install|finish the install)$")
-_OPEN = re.compile(r"(?:^|\s)(switch to|open|focus|show)\s+(?:the\s+)?(.+)$")
+_OPEN = re.compile(r"(?:^|\s)(switch to|go to|open|focus|show)\s+(?:the\s+)?(.+)$")
 # Words heard before "open" in the failed holds, plus ordinary polite lead-in.
 # "not" is absent on purpose, so "do not open firefox" is not an open command.
 _FILLER = frozenset(
@@ -110,6 +112,11 @@ def parse(text: str) -> Command:
     if control is not None:
         return control
 
+    web = web_match(norm)
+    if web is not None:
+        _kind, query = web
+        return Command("action", name="search_web", query=query, text=norm.strip(" ?.!"))
+
     action = _ACTION.match(norm) or _ACTION_TAIL.match(norm)
     if action:
         query = _clean_query(action.group(1))
@@ -147,15 +154,90 @@ def _open_command(norm: str) -> Command | None:
             continue
         if not target:
             continue
-        if verb == "show" and resolve_app(target) is None:
+        app = resolve_app(target)
+        site = resolve_site(target)
+        if verb == "show" and app is None and site is None:
             continue
+        if site is not None and app is None:
+            return Command("action", name="open_site", target=site.key, text=norm)
         mode = "focus" if verb == "focus" else "launch"
         return Command("control", name="open_app", target=target, extra={"mode": mode})
     kept = [word for word in norm.split() if word not in _FILLER]
     phrase = " ".join(kept)
     if phrase in _ALIASES:
         return Command("control", name="open_app", target=phrase, extra={"mode": "launch"})
+    site = resolve_site(phrase)
+    if site is not None:
+        return Command("action", name="open_site", target=site.key, text=norm)
     return None
+
+
+def command_phrases() -> list[str]:
+    """Phrases the command recognizer is allowed to prefer.
+
+    ``[unk]`` stays available so an unrelated sentence is not forced into
+    one of these commands.
+    """
+    fixed = (
+        "stop",
+        "cancel",
+        "pause listening",
+        "resume listening",
+        "approve",
+        "reject",
+        "approve submit",
+        "show the plan",
+        "show the log",
+        "read the screen",
+        "explain this project",
+        "find cancel token",
+        "read the file readme",
+        "read the file readme dot md",
+        "plan a change",
+        "edit the file readme",
+        "start writing",
+        "stop writing",
+        "pause writing",
+        "resume writing",
+        "scratch that",
+        "review the form",
+        "submit the form",
+        "show me the fields that still need information",
+        "what did you hear",
+        "what are you about to do",
+        "why do you need approval",
+        "what failed",
+        "show the current plan",
+        "repeat the last result",
+        "repeat that",
+        "what are you doing",
+        "undo last action",
+        "cancel everything",
+        *SPOKEN,
+        "hey i can you open mozilla firefox",
+        "oh been mozilla firefox",
+    )
+    phrases: list[str] = []
+    seen: set[str] = set()
+
+    def add(phrase: str) -> None:
+        if phrase not in seen:
+            seen.add(phrase)
+            phrases.append(phrase)
+
+    for phrase in fixed:
+        add(phrase)
+    for alias in _ALIASES:
+        add(f"open {alias}")
+        add(f"open the {alias}")
+        add(f"focus {alias}")
+        add(f"can you open {alias}")
+    return phrases
+
+
+def command_grammar() -> str:
+    """JSON grammar for the small command model, including unknown speech."""
+    return json.dumps([*command_phrases(), "[unk]"])
 
 
 def is_control_or_action(command: Command) -> bool:

@@ -25,6 +25,13 @@ _COLORS = {
 }
 
 
+def _clip(text: str, limit: int = 160) -> str:
+    words = " ".join(text.split())
+    if len(words) <= limit:
+        return words
+    return words[: limit - 3].rstrip() + "..."
+
+
 def run_panel(read_only: bool = False) -> int:
     if not os.environ.get("DISPLAY"):
         print("The status window needs a graphical session.", file=sys.stderr)
@@ -67,7 +74,7 @@ class Panel:
         )
         self.actor.runtime.addon_stash = planner.stash
         self.actor.runtime.speaker = lambda text: print(text, flush=True) if text else None
-        self.actor.runtime.on_plan = lambda text: self._idle_show("Working", text)
+        self.actor.runtime.on_plan = lambda text: self._idle_plan(text)
         self.transcriber = None
         self.model_error = ""
         self.device: tuple[str, str] | None = None
@@ -77,7 +84,7 @@ class Panel:
         self._closed = False
 
         self.window = Gtk.Window(title="Voice OS")
-        self.window.set_default_size(380, 210)
+        self.window.set_default_size(420, 360)
         self.window.set_keep_above(True)
         self.window.set_resizable(False)
         self.window.move(48, 48)
@@ -98,6 +105,22 @@ class Panel:
         self.detail.set_xalign(0)
         self.detail.set_line_wrap(True)
         self.detail.set_max_width_chars(42)
+        self.heard_line = Gtk.Label(label="Heard: nothing yet.")
+        self.heard_line.set_xalign(0)
+        self.heard_line.set_line_wrap(True)
+        self.heard_line.set_max_width_chars(48)
+        self.plan_line = Gtk.Label(label="Plan: none")
+        self.plan_line.set_xalign(0)
+        self.plan_line.set_line_wrap(True)
+        self.plan_line.set_max_width_chars(48)
+        self.approval_line = Gtk.Label(label="Approval: none")
+        self.approval_line.set_xalign(0)
+        self.approval_line.set_line_wrap(True)
+        self.approval_line.set_max_width_chars(48)
+        self.last_line = Gtk.Label(label="Last: nothing yet.")
+        self.last_line.set_xalign(0)
+        self.last_line.set_line_wrap(True)
+        self.last_line.set_max_width_chars(48)
         self.talk = Gtk.Button(label="Hold to talk")
         self.talk.connect("pressed", lambda *_: self._begin())
         self.talk.connect("released", lambda *_: self._end())
@@ -113,7 +136,17 @@ class Panel:
             button.connect("key-release-event", self._key_release)
         row.pack_start(self.stop, True, True, 0)
         row.pack_start(self.pause, True, True, 0)
-        for child in (self.lamp, self.state, self.detail, self.talk, row):
+        for child in (
+            self.lamp,
+            self.state,
+            self.heard_line,
+            self.plan_line,
+            self.approval_line,
+            self.last_line,
+            self.detail,
+            self.talk,
+            row,
+        ):
             box.pack_start(child, False, False, 0)
         self.window.add(box)
         self._show("Idle", "Loading the speech model. The microphone is off.")
@@ -129,6 +162,7 @@ class Panel:
         self.cancel.cancel()
         self.actor.phase = "idle"
         self._show("Idle", "Stopped. The microphone is off.")
+        self._apply_board()
 
     def toggle_pause(self) -> None:
         if self.actor.paused:
@@ -136,12 +170,14 @@ class Panel:
             self.actor.phase = "idle"
             self.pause.set_label("Pause")
             self._show("Idle", "Listening resumed. The microphone is off.")
+            self._apply_board()
             return
         self.holding = False
         self.actor.paused = True
         self.actor.phase = "paused"
         self.pause.set_label("Resume")
         self._show("Paused", "Paused. The microphone is off.")
+        self._apply_board()
 
     def _begin(self) -> None:
         if self._closed or self._worker_alive:
@@ -227,11 +263,27 @@ class Panel:
         if audio is None:
             return self.actor.accept("", microphone_open=False)
         self._idle_show("Working", "Transcribing. The microphone is off.")
-        heard = self.transcriber.transcribe(audio) if audio else ""
+        grammar = None
+        if audio and not self.actor.writer.drafting and not self.actor.page.drafting:
+            from voice_os.parse import command_grammar
+
+            grammar = command_grammar()
+        heard = self.transcriber.transcribe(audio, grammar=grammar) if audio else ""
+        if audio and grammar:
+            from voice_os.sites import bare_web_search, salvage_search
+
+            if bare_web_search(heard):
+                free = self.transcriber.transcribe(audio)
+                print(f"heard free: {free}", flush=True)
+                heard = salvage_search(heard, free)
         print(f"heard: {heard}", flush=True)
+        self._set_heard(heard)
         if token.cancelled:
             return "Stopped."
-        return self.actor.accept(heard)
+        said = self.actor.accept(heard)
+        print(f"reply: {said}", flush=True)
+        self._idle_board()
+        return said
 
     def _speak(self, text: str, token: CancelToken) -> None:
         self.actor.phase = "speaking"
@@ -282,6 +334,29 @@ class Panel:
         if self.device is not None:
             print(f"microphone: {self.device[1]} ({self.device[0]})", flush=True)
         self._idle_show("Idle", self._hint())
+
+    def _idle_plan(self, text: str) -> None:
+        self._idle_show("Working", text)
+        self._idle_board()
+
+    def _idle_board(self) -> None:
+        from gi.repository import GLib
+
+        GLib.idle_add(self._apply_board)
+
+    def _apply_board(self) -> bool:
+        plan, approval, last = self.actor.board_lines()
+        shown = plan if plan.lower().startswith("plan:") else f"Plan: {plan}"
+        self.plan_line.set_text(_clip(shown))
+        self.approval_line.set_text(f"Approval: {_clip(approval)}")
+        self.last_line.set_text(f"Last: {_clip(last)}")
+        return False
+
+    def _set_heard(self, heard: str) -> None:
+        shown = heard.strip() or "nothing"
+        from gi.repository import GLib
+
+        GLib.idle_add(self.heard_line.set_text, f"Heard: {shown}")
 
     def _hint(self) -> str:
         prefix = "Read only. " if self.actor.runtime.read_only else ""

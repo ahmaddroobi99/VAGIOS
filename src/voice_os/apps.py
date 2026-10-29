@@ -67,6 +67,9 @@ _ALIASES = {
     "mozilla": "firefox",
     "mozilla firefox": "firefox",
     "mozilla browser": "firefox",
+    # The small model heard "open firefox" as "open fire folks" on 2026-10-28.
+    "fire fox": "firefox",
+    "fire folks": "firefox",
     "vscode": "vscode",
     "vs code": "vscode",
     "visual studio": "vscode",

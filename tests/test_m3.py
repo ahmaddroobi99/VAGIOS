@@ -338,6 +338,111 @@ class GateTests(unittest.TestCase):
             self.assertIn("did not show", evidence)
 
 
+class SiteTests(unittest.TestCase):
+    def test_spoken_names_resolve_to_fixed_pages(self):
+        from voice_os.parse import command_grammar, parse
+        from voice_os.sites import salvage_search
+
+        self.assertEqual(parse("open grok").name, "open_site")
+        self.assertEqual(parse("open grok").target, "grok")
+        self.assertEqual(parse("open rock").target, "grok")
+        self.assertEqual(parse("oh been grow rock").target, "grok")
+        self.assertEqual(parse("open chat gee pee tee").target, "chatgpt")
+        self.assertEqual(parse("open claude").target, "claude")
+        self.assertEqual(parse("open google docs").target, "docs")
+        self.assertEqual(parse("open co lab").target, "colab")
+        self.assertEqual(parse("go to claude").target, "claude")
+        self.assertEqual(parse("do not open grok").kind, "dictation")
+        self.assertEqual(parse("open firefox").name, "open_app")
+        search = parse("search the web for cats")
+        self.assertEqual(search.name, "search_web")
+        self.assertEqual(search.query, "cats")
+        self.assertEqual(parse("search the web").query, "")
+        self.assertEqual(parse("find cancel token").name, "search_approved_files")
+        self.assertEqual(
+            salvage_search("search the web for", "search the web for cats"),
+            "search the web for cats",
+        )
+        grammar = json.loads(command_grammar())
+        self.assertNotIn("open grok", grammar)
+        self.assertIn("open rock", grammar)
+        self.assertEqual(grammar[-1], "[unk]")
+
+    def test_open_grok_is_one_firefox_tab(self):
+        desk = Desk()
+        desk.add("firefox", "Mozilla Firefox")
+        spawned = []
+
+        def spawn(argv):
+            spawned.append(tuple(argv))
+            desk.windows[0]["title"] = "Grok — Mozilla Firefox"
+            return None
+
+        actor = Actor(desk, CancelToken(), spawn=spawn)
+        self.assertEqual(actor.accept("open rock"), "Grok is open.")
+        self.assertEqual(spawned, [("firefox", "--new-tab", "https://grok.com/")])
+        self.assertEqual(actor.accept("open grok"), "Grok is open.")
+        self.assertEqual(len(spawned), 1)
+
+    def test_open_firefox_still_does_not_launch(self):
+        spawned = []
+        actor = Actor(Desk(), CancelToken(), spawn=lambda argv: spawned.append(tuple(argv)))
+        self.assertEqual(actor.accept("open firefox"), "Firefox is not open.")
+        self.assertEqual(spawned, [])
+
+    def test_dry_run_and_read_only_do_not_open_a_page(self):
+        spawned = []
+        dry = Actor(Desk(), CancelToken(), dry_run=True, spawn=lambda argv: spawned.append(argv))
+        self.assertEqual(dry.accept("open claude"), "Claude would be opened.")
+        locked = Actor(Desk(), CancelToken(), read_only=True, spawn=lambda argv: spawned.append(argv))
+        self.assertEqual(locked.accept("search the web for cats"), "Read only mode will not search the web.")
+        self.assertEqual(locked.accept("open docs"), "Read only mode will not open Google Docs.")
+        self.assertEqual(spawned, [])
+
+    def test_search_refuses_a_url_and_opens_duckduckgo(self):
+        from voice_os.sites import search_target
+
+        self.assertIsNone(search_target("https://evil.example"))
+        self.assertIsNone(search_target("cats; rm"))
+        desk = Desk()
+        spawned = []
+
+        def spawn(argv):
+            spawned.append(tuple(argv))
+            desk.add("firefox", "cats at DuckDuckGo")
+            return None
+
+        actor = Actor(desk, CancelToken(), spawn=spawn)
+        self.assertEqual(actor.accept("search the web for cats"), "Searching the web for cats.")
+        self.assertEqual(spawned, [("firefox", "--new-tab", "https://duckduckgo.com/?q=cats")])
+
+    def test_dictation_on_a_page_does_not_press_enter(self):
+        desk = Desk()
+        wid = desk.add("firefox", "Claude — Mozilla Firefox")
+        desk.activate(wid)
+        desk.keys = []
+        desk.pastes = []
+
+        def paste_text(text):
+            desk.pastes.append(text)
+            return True
+
+        def key(combo):
+            desk.keys.append(combo)
+
+        desk.paste_text = paste_text
+        desk.key = key
+        actor = Actor(desk, CancelToken(), spawn=lambda argv: (_ for _ in ()).throw(AssertionError("launched")))
+        said = actor.accept("start writing")
+        self.assertIn("Writing in Claude", said)
+        self.assertIn("I will not press Enter", said)
+        self.assertEqual(actor.accept("hello there"), "Typed into Claude. I cannot read the page back.")
+        self.assertEqual(desk.pastes, ["Hello there"])
+        self.assertEqual(actor.accept("enter"), "I will not press Enter on this page.")
+        self.assertEqual(actor.accept("undo last action"), "There is no safe undo on the page.")
+        self.assertEqual(desk.keys, [])
+
+
 class IsolationTests(unittest.TestCase):
     def test_command_modules_still_do_not_import_the_network(self):
         import ast

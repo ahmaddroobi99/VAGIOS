@@ -7,6 +7,7 @@ from typing import Callable
 
 from voice_os.apps import _candidates, focus_or_launch, resolve_app
 from voice_os.files import explain_report, plan_report, read_report, search_report
+from voice_os.sites import open_https, resolve_site, search_target
 
 _PRIVILEGED = {"sudo", "root", "shell", "command", "argv"}
 
@@ -35,6 +36,10 @@ def validate(capability: Capability, arguments: dict) -> str | None:
             return "bad argument"
     if "app" in arguments and resolve_app(arguments["app"]) is None:
         return "app is not allowlisted"
+    if "site" in arguments and resolve_site(arguments["site"]) is None:
+        return "site is not allowlisted"
+    if capability.name == "search_web" and search_target(arguments.get("query", "")) is None:
+        return "bad argument"
     return None
 
 
@@ -77,6 +82,67 @@ def verify_window(arguments: dict, ctx, said: str) -> tuple[bool, str]:
     if active is not None and active.id in found:
         return True, f"active {active.title or active.id}"
     return False, "active window did not match"
+
+
+def run_open_site(arguments: dict, ctx) -> str:
+    site = resolve_site(arguments["site"])
+    if site is None:
+        return "I cannot open that page."
+    return open_https(
+        site.url,
+        site.label,
+        site.title_token,
+        ctx.desktop,
+        ctx.cancel,
+        dry_run=ctx.dry_run,
+        spawn=ctx.spawn,
+    )
+
+
+def verify_open_site(arguments: dict, ctx, said: str) -> tuple[bool, str]:
+    site = resolve_site(arguments["site"])
+    if site is None:
+        return False, "unknown site"
+    if said != f"{site.label} is open.":
+        return False, said
+    active = ctx.desktop.active_window()
+    title = "" if active is None else (active.title or "")
+    if site.title_token.casefold() not in title.casefold():
+        return False, "title did not match"
+    return True, title
+
+
+def run_search_web(arguments: dict, ctx) -> str:
+    target = search_target(arguments["query"])
+    if target is None:
+        return "Say what to search for."
+    url, label, token = target
+    said = open_https(
+        url,
+        label,
+        token,
+        ctx.desktop,
+        ctx.cancel,
+        dry_run=ctx.dry_run,
+        spawn=ctx.spawn,
+        reuse=False,
+    )
+    if said == f"{label} is open.":
+        return f"Searching the web for {arguments['query']}."
+    if said == f"{label} would be opened.":
+        return f"I would search the web for {arguments['query']}."
+    return said
+
+
+def verify_search_web(arguments: dict, ctx, said: str) -> tuple[bool, str]:
+    query = arguments["query"]
+    if said != f"Searching the web for {query}.":
+        return False, said
+    active = ctx.desktop.active_window()
+    title = "" if active is None else (active.title or "")
+    if query.casefold() not in title.casefold() or "duckduckgo" not in title.casefold():
+        return False, "title did not match"
+    return True, title or "search"
 
 
 def run_inspect(_arguments: dict, ctx) -> str:
@@ -184,5 +250,11 @@ CAPABILITIES: dict[str, Capability] = {
     ),
     "plan_change": _spec(
         "plan_change", 0, frozenset({"project", "topic"}), run_plan, verify_plan, 2.0, 0
+    ),
+    "open_site": _spec(
+        "open_site", 1, frozenset({"site"}), run_open_site, verify_open_site, 10.0, 0
+    ),
+    "search_web": _spec(
+        "search_web", 1, frozenset({"query"}), run_search_web, verify_search_web, 10.0, 0
     ),
 }

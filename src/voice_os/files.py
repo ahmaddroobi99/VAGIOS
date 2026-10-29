@@ -119,6 +119,9 @@ def load_library(path: Path | None = None, base: Path | None = None) -> FileLibr
 def file_command(text: str) -> tuple[str, str]:
     """Return a file-command kind and its remainder, or ('', '')."""
     norm = re.sub(r"^please\s+", "", text.strip(" ?.!"))
+    # "search the web" is a page, not a scan of approved files.
+    if norm.startswith("search the web"):
+        return "", ""
     if norm in _THIS:
         return "explain_project", ""
     named = _NAMED.match(norm)

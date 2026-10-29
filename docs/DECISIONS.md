@@ -107,3 +107,31 @@ Append only. The stack is not locked. Locking waits on M0.5 measurements.
 - **Alternatives:** Require the verb to be the first word. Start the daily Firefox when it is closed. Treat every sentence that mentions Firefox as an open command.
 - **Reason:** The laptop microphone heard “hey i can you open mozilla firefox” and “oh been mozilla firefox”, and both were answered “I did not catch that.”
 - **Evidence:** `docs/TESTLOG.md`. 120 tests passed. The same two phrases then said “Firefox is not open.” “can you open visual studio code” said “Visual Studio Code is open.” and the active window was “Welcome - OS - Visual Studio Code.”
+
+## 2026-10-28 — Bias the command recognizer and accept “fire folks”
+
+- **Decision:** While not dictating, the push-to-talk window gives the small model a grammar of the command phrases plus `[unk]`. `fire folks` and `fire fox` mean Firefox. A transcript that is only `[unk]` is treated as silence. The grammar change is local and is not in the 45 commits that were pushed.
+- **Alternatives:** Leave recognition unconstrained. Force a command even when the speech matches none of the phrases.
+- **Reason:** A live hold heard “open fire folks” for Firefox. espeak audio of an unrelated sentence stayed `[unk]` under the grammar, and “open firefox”, “explain this project”, and “open visual studio code” still came back as those phrases.
+- **Evidence:** `docs/TESTLOG.md`. 120 tests passed. The small model accepted the grammar. `vscode` and `readme` are not in its vocabulary, so those exact words are ignored inside a grammar phrase. “visual studio code” is in the vocabulary.
+
+## 2026-10-28 — Status questions from the spec
+
+- **Decision:** The push-to-talk window answers “what did you hear”, “what are you about to do”, “why do you need approval”, “what failed”, “show the current plan”, “repeat the last result”, and “cancel everything”. The window shows the transcript. These questions do not launch an application. M7 has not started.
+- **Alternatives:** Start the reliability matrix and screenshot support. Leave the questions as “I did not catch that.”
+- **Reason:** You asked for the other features. SPEC §12 lists these questions. Proofreading and a model download stay out.
+- **Evidence:** `docs/TESTLOG.md`. 121 tests passed.
+
+## 2026-10-28 — Safe undo and the same answers when typed
+
+- **Decision:** “undo last action” scratches the last dictated phrase, and only that. An open, a focus, a file read, and a step waiting for approval are not undone. The window shows the plan, a waiting approval, and the last reply. `./voice-os run` uses the same actor as the window. Each typed run is a new process.
+- **Alternatives:** Undo the last open by closing the window. Leave `./voice-os run` on the older engine sentence. Start M7.
+- **Reason:** SPEC §4.2 asks for undo only when a safe undo exists. SPEC §12 asks for the plan and the pending approval on the panel. A typed check of the status questions was still speaking the generic help sentence.
+- **Evidence:** `docs/TESTLOG.md`. 122 tests passed. The four typed phrases returned the actor sentences. No application was launched for those phrases.
+
+## 2026-10-28 — One-step open for five pages
+
+- **Decision:** “open grok”, and the spoken stand-in “open rock”, opens https://grok.com/ in Firefox. The same one-step open covers Claude, ChatGPT, Google Docs, and Colab. “search the web for …” opens that query on DuckDuckGo. The address is chosen in code from that list. “open firefox” still does not start Firefox. Dictation on one of those pages pastes text and never presses Enter. Extension download still waits for approve and still uses the throwaway profile.
+- **Alternatives:** Open any spoken URL. Start a blank Firefox for “open firefox”. Press Enter so a chat sends in the same step. Install marketplace extensions into the daily profile.
+- **Reason:** You asked for one step from “open grok” and the same for Docs, Colab, ChatGPT, and Claude, then dictation on the page. The small model has no word for grok, chatgpt, or colab. Enter on those pages would send a chat or run a Colab cell.
+- **Evidence:** `docs/TESTLOG.md`. 128 tests passed. The dry-run phrases did not change Firefox pid 50958.

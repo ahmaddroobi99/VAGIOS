@@ -27,6 +27,19 @@ class AuditLog:
                 handle.write(json.dumps(clean, ensure_ascii=True) + "\n")
         return clean
 
+    def last_failure(self) -> str:
+        for item in reversed(self.records):
+            if item.get("verified") is not False:
+                continue
+            outcome = str(item.get("outcome") or "").strip()
+            if not outcome:
+                continue
+            evidence = str(item.get("evidence") or "").strip()
+            if evidence and evidence not in outcome:
+                return f"{outcome} Evidence: {evidence}."
+            return outcome
+        return "Nothing has failed."
+
     def latest(self) -> str:
         if not self.records:
             return "There is no log."

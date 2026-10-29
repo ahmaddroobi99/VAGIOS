@@ -9,7 +9,7 @@ import sys
 
 from voice_os.audit import AuditLog
 from voice_os.engine import Engine
-from voice_os.listen import capture_devices, run_text, run_voice
+from voice_os.listen import capture_devices, run_voice
 from voice_os.paths import AUDIT, COMMAND_MODEL, MODEL, SESSION
 from voice_os.stt import Transcriber, ensure_model
 
@@ -79,16 +79,48 @@ def _listen(profile: str | None) -> int:
     return 0
 
 
-def _run(phrase: str, *, dry_run: bool, read_only: bool, profile: str | None) -> int:
-    engine = Engine(
-        _speak,
+def answer_phrase(
+    phrase: str,
+    *,
+    dry_run: bool = False,
+    read_only: bool = False,
+    profile: str | None = None,
+    desktop=None,
+    audit=None,
+    spawn=None,
+) -> str:
+    """One typed phrase through the same actor the window uses."""
+    from voice_os.cancel import CancelToken
+    from voice_os.desktop import Desktop
+    from voice_os.installcap import browser_capabilities, browser_planner
+    from voice_os.paths import STATE
+    from voice_os.ptt import Actor
+
+    planner = browser_planner(profile)
+    actor = Actor(
+        desktop if desktop is not None else Desktop(),
+        CancelToken(),
         dry_run=dry_run,
         read_only=read_only,
-        audit=AuditLog(AUDIT),
-        profile=profile,
+        spawn=spawn,
+        audit=audit if audit is not None else AuditLog(AUDIT),
+        capabilities=browser_capabilities(),
+        planner=planner,
+        drafts=STATE / "form-drafts.jsonl",
+        profile=STATE / "profile.json",
     )
-    outcome = run_text(engine, phrase, _speak)
-    return 0 if not outcome.say.lower().startswith("could not") and "did not" not in outcome.say.lower() else 1
+    actor.runtime.addon_stash = planner.stash
+    return actor.accept(phrase)
+
+
+def _run(phrase: str, *, dry_run: bool, read_only: bool, profile: str | None) -> int:
+    print(f"heard: {phrase}", flush=True)
+    said = answer_phrase(phrase, dry_run=dry_run, read_only=read_only, profile=profile)
+    _speak(said)
+    lowered = said.lower()
+    if lowered.startswith("could not") or "did not" in lowered:
+        return 1
+    return 0
 
 
 def _check() -> int:

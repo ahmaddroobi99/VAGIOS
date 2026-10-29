@@ -19,6 +19,12 @@ open terminal
 open firefox
 open mozilla firefox
 open vscode
+open rock
+open claude
+open chat gee pee tee
+open google docs
+open co lab
+search the web for cats
 focus mousepad
 read the screen
 show the plan
@@ -35,6 +41,7 @@ read that
 pause writing
 resume writing
 scratch that
+undo last action
 stop writing
 review the form
 show me the fields that still need information
@@ -43,6 +50,13 @@ fill the form from my profile
 change email to ada at example dot com
 submit the form
 approve submit
+what did you hear
+what are you about to do
+why do you need approval
+what failed
+show the current plan
+repeat the last result
+cancel everything
 explain this project
 find cancel token
 read the file readme dot md
@@ -50,11 +64,19 @@ plan a change
 edit the file readme
 ```
 
+`open rock` opens https://grok.com/ in Firefox. The small speech model does not know the word grok, and it hears that name as rock. `open claude` opens Claude. `open chat gee pee tee` opens ChatGPT. `open google docs` opens Google Docs. `open co lab` opens Colab. Each of those is one step, and the address comes from that list. `open firefox` still only focuses a Firefox window that is already open. It does not start a new one. `search the web for cats` opens that search on DuckDuckGo. A phrase that is not one of these pages is refused.
+
+`start writing` while one of those pages is in front types into that window. It does not press Enter, so it does not send a chat or run a Colab cell. Click the text field first if the cursor is not there. `undo last action` will not press Ctrl+Z on a web page.
+
 `open firefox` focuses a Firefox window that is already open. It does not start a new one. Words in front still count, as in “can you open mozilla firefox”. A phrase that is only the name counts too, so a misheard “oh been mozilla firefox” focuses Firefox. `open vscode` focuses Visual Studio Code, or starts it when that window is absent. `focus` never starts a program. Any other program name is refused.
 
-`start writing` inserts the next phrase only when Mousepad is the active window. It says “Writing in Mousepad.” `write hello period` inserts “Hello.” into that window. `read that` reads the editor back. `stop writing` ends that mode. `pause writing` pauses inserts and still allows “open mousepad”. A terminal, Firefox, a tiny placeholder, or a missing window is not typed into. Proofreading is not included.
+`start writing` inserts the next phrase when Mousepad is the active window. It says “Writing in Mousepad.” `write hello period` inserts “Hello.” into that window. `read that` reads the editor back. `stop writing` ends that mode. `pause writing` pauses inserts and still allows “open mousepad”. A terminal, a tiny placeholder, or a missing window is not typed into. On Grok, Claude, ChatGPT, Docs, or Colab, `start writing` types into that page and does not press Enter. Proofreading is not included.
 
 `review the form` names the fields in the focused window. `fill the form my first name is ada` previews the values and waits. Say `approve` to write them. That approval fills the named fields and does not press Submit. `yes` does not fill. `change email to ada at example dot com` replaces the preview before you approve. `submit the form` only asks for `approve submit`. That exact phrase is the one that presses the button. A password field stays blank. A field you did not name stays blank. `fill the form from my profile` reads `state/profile.json` when you have written that file. Voice OS does not create it and does not invent a name or an email. The form it can fill is a local window whose fields are exposed to accessibility. It does not fill a Firefox page.
+
+`what did you hear` repeats the last transcript. `what are you about to do` and `why do you need approval` describe a step that is waiting. `what failed` reads the last unverified log line. `cancel everything` stops the current action. `undo last action` removes the last dictated phrase when one exists. An open, a focus, and a file read are left as they are, and the reply is “There is no safe undo.” The window keeps the transcript, the plan, a waiting approval, and the last reply on their own lines.
+
+`./voice-os run "what did you hear"` uses that same actor. Each run is a new process, so a fresh run has not heard an earlier phrase. The window remembers across holds.
 
 `explain this project` reads only the roots in `config/approved-roots.txt`. The default root is this repository, named `voice-os`. It names the entry point, the test directory, and the dependency file, and it cites those paths. `find cancel token` lists matching paths inside that root. `read the file readme dot md` summarizes that one file. `plan a change` speaks a plan and does not edit. `edit the file readme` is refused. A path outside the root, a path in `state/` or `models/`, and a secret-looking file are not read. Text inside a file is quoted. It cannot approve an action or add a command.
 

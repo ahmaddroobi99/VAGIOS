@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import json
 import os
 import signal
 import subprocess
@@ -86,10 +87,25 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(resolve_app(heard.target).key, "firefox")
         self.assertEqual(parse("oh been mozilla firefox").target, "mozilla firefox")
         self.assertEqual(parse("can you open vscode").target, "vscode")
+        self.assertEqual(parse("open fire folks").target, "fire folks")
+        self.assertEqual(resolve_app("fire folks").key, "firefox")
+        self.assertEqual(resolve_app("fire fox").key, "firefox")
         self.assertEqual(resolve_app("visual studio code").key, "vscode")
         self.assertEqual(parse("do not open firefox").kind, "dictation")
         self.assertEqual(parse("show me the fields that still need information").kind, "dictation")
         self.assertIsNone(resolve_app("calculator"))
+        from voice_os.parse import command_grammar
+
+        grammar = json.loads(command_grammar())
+        self.assertIn("open firefox", grammar)
+        self.assertIn("can you open visual studio code", grammar)
+        self.assertIn("[unk]", grammar)
+        self.assertIn("undo last action", grammar)
+        self.assertIn("open rock", grammar)
+        self.assertIn("open claude", grammar)
+        self.assertIn("search the web for", grammar)
+        self.assertIn("what are you doing", grammar)
+        self.assertEqual(grammar[-1], "[unk]")
 
     def test_command_model_is_the_small_one(self):
         self.assertEqual(COMMAND_MODEL.name, "vosk-model-small-en-us-0.15")
@@ -111,6 +127,7 @@ class ActorTests(unittest.TestCase):
         actor = Actor(desk, CancelToken(), spawn=lambda argv: spawned.append(argv))
         self.assertEqual(actor.accept(""), "I did not catch that.")
         self.assertEqual(actor.accept(None), "I did not catch that.")
+        self.assertEqual(actor.accept("[unk]"), "I did not catch that.")
         self.assertEqual(spawned, [])
 
     def test_unrecognized_phrase_does_not_launch(self):
@@ -132,7 +149,8 @@ class ActorTests(unittest.TestCase):
         self.assertEqual(actor.accept("hey i can you open mozilla firefox"), "Firefox is open.")
         self.assertEqual(actor.accept("oh been mozilla firefox"), "Firefox is open.")
         self.assertEqual(actor.accept("can you open visual studio code"), "Visual Studio Code is open.")
-        self.assertEqual(desk.activated, [firefox, firefox, code])
+        self.assertEqual(actor.accept("open fire folks"), "Firefox is open.")
+        self.assertEqual(desk.activated, [firefox, firefox, code, firefox])
         self.assertEqual(spawned, [])
 
     def test_stop_before_launch(self):
@@ -227,14 +245,86 @@ class ActorTests(unittest.TestCase):
         self.assertEqual(actor.accept("open mousepad"), "")
         self.assertEqual(actor.accept(None), "")
         self.assertEqual(spawned, [])
+        self.assertEqual(actor.accept("what did you hear"), "I heard pause listening.")
+        self.assertEqual(actor.accept("undo last action"), "There is no safe undo.")
         self.assertEqual(actor.accept("resume listening"), "Listening resumed.")
         self.assertEqual(actor.accept("open mousepad"), "Mousepad is open.")
         self.assertEqual(len(spawned), 1)
+
+    def test_status_questions_do_not_launch(self):
+        desk = Desk()
+        spawned = []
+        actor = Actor(desk, CancelToken(), spawn=lambda argv: spawned.append(argv))
+        self.assertEqual(actor.accept("what did you hear"), "I have not heard anything.")
+        self.assertEqual(actor.accept("open calculator"), "I cannot open that.")
+        self.assertEqual(actor.accept("what did you hear"), "I heard open calculator.")
+        self.assertEqual(actor.accept("what are you about to do"), "I am not about to do anything.")
+        self.assertEqual(actor.accept("why do you need approval"), "Nothing is waiting for approval.")
+        self.assertEqual(actor.accept("what failed"), "Nothing has failed.")
+        actor.runtime.plan_text = "Plan: Open Mousepad. planned."
+        self.assertEqual(actor.accept("show the current plan"), "Plan: Open Mousepad. planned.")
+        self.assertEqual(actor.accept("repeat the last result"), "Plan: Open Mousepad. planned.")
+        actor.runtime.audit.append(
+            {
+                "capability": "launch_application",
+                "outcome": "Firefox is not open.",
+                "verified": False,
+                "evidence": "no window",
+            }
+        )
+        self.assertEqual(
+            actor.accept("what failed"),
+            "Firefox is not open. Evidence: no window.",
+        )
+        self.assertEqual(actor.accept("what did you hear"), "I heard open calculator.")
+        from voice_os.task import Task
+
+        actor.runtime.pending = Task(id="1", goal="Install uBlock Origin.", risk=2, steps=[])
+        self.assertEqual(
+            actor.accept("why do you need approval"),
+            "Tier 2. Install uBlock Origin waits for approval. I have not done it.",
+        )
+        self.assertEqual(
+            actor.accept("what are you about to do"),
+            "I am about to Install uBlock Origin. Say approve or reject.",
+        )
+        plan, approval, _last = actor.board_lines()
+        self.assertEqual(plan, "Plan: Open Mousepad. planned.")
+        self.assertIn("Install uBlock Origin", approval)
+        self.assertEqual(actor.accept("undo last action"), "There is no safe undo.")
+        self.assertIsNotNone(actor.runtime.pending)
+        actor.runtime.pending = None
+        self.assertEqual(actor.accept("cancel everything"), "Cancelled.")
+        self.assertEqual(actor.board_lines()[1], "none")
+        self.assertEqual(spawned, [])
 
     def test_dry_run_does_not_launch(self):
         spawned = []
         actor = Actor(Desk(), CancelToken(), dry_run=True, spawn=lambda argv: spawned.append(argv))
         self.assertEqual(actor.accept("open mousepad"), "Mousepad would be opened.")
+        self.assertEqual(spawned, [])
+
+    def test_typed_phrase_uses_the_same_answers(self):
+        from voice_os.__main__ import answer_phrase
+        from voice_os.audit import AuditLog
+
+        spawned = []
+        desk = Desk()
+        heard = answer_phrase(
+            "what did you hear",
+            desktop=desk,
+            audit=AuditLog(),
+            spawn=lambda argv: spawned.append(argv),
+        )
+        undone = answer_phrase(
+            "undo last action",
+            desktop=desk,
+            audit=AuditLog(),
+            spawn=lambda argv: spawned.append(argv),
+        )
+        self.assertEqual(heard, "I have not heard anything.")
+        self.assertEqual(undone, "There is no safe undo.")
+        self.assertNotIn("I can write", undone)
         self.assertEqual(spawned, [])
 
     def test_repeat_and_status_do_not_launch(self):
