@@ -353,5 +353,61 @@ class ChooseTests(unittest.TestCase):
         self.assertIsNone(_addon({"slug": "slopblock-origin", "guid": "x", "url": "https://addons.mozilla.org/en-US/firefox/addon/slopblock-origin/"}))
 
 
+class SpeechTests(unittest.TestCase):
+    def test_amy_is_the_reply_voice_when_the_files_exist(self) -> None:
+        from voice_os.speech import speak_argv
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            model = root / "en_US-amy-medium.onnx"
+            model.write_bytes(b"voice")
+            (root / "en_US-amy-medium.onnx.json").write_text("{}", encoding="utf-8")
+            piper = root / "piper"
+            piper.write_text("#!/bin/sh\n", encoding="utf-8")
+            piper.chmod(0o755)
+            argv = speak_argv("Hello there", piper=piper, model=model)
+        self.assertEqual(argv[0], str(piper))
+        self.assertIn("-m", argv)
+        self.assertIn(str(model), argv)
+        self.assertNotIn("Hello there", argv)
+
+    def test_espeak_speaks_when_amy_is_missing(self) -> None:
+        from voice_os.speech import speak_argv
+
+        argv = speak_argv(
+            "Hello there",
+            piper=Path("/tmp/voice-os-no-piper"),
+            model=Path("/tmp/voice-os-no-amy.onnx"),
+        )
+        self.assertEqual(argv[:3], ["espeak", "-s", "155"])
+        self.assertEqual(argv[-1], "Hello there")
+
+    def test_ryan_is_the_soundcloud_voice_and_amy_can_return(self) -> None:
+        from tests.test_m1 import Desk
+        from voice_os import speech
+        from voice_os.cancel import CancelToken
+        from voice_os.parse import command_grammar
+        from voice_os.ptt import Actor
+
+        previous = speech._ACTIVE
+        try:
+            said = speech.use_voice("ryan")
+            self.assertEqual(said, "Ryan is speaking.")
+            argv = speech.speak_argv("Hello there")
+            self.assertTrue(any(item.endswith("en_US-ryan-medium.onnx") for item in argv))
+            self.assertNotIn("Hello there", argv)
+            self.assertEqual(speech.voice_label(), "Ryan (en_US-ryan-medium)")
+            actor = Actor(Desk(), CancelToken())
+            self.assertEqual(actor.accept("amy voice"), "Amy is speaking.")
+            self.assertTrue(any(item.endswith("en_US-amy-medium.onnx") for item in speech.speak_argv("ready")))
+            self.assertEqual(actor.accept("sound cloud voice"), "Ryan is speaking.")
+            self.assertEqual(speech.voice_label(), "Ryan (en_US-ryan-medium)")
+            self.assertIn("sound cloud voice", command_grammar())
+            self.assertIn("amy voice", command_grammar())
+        finally:
+            speech._ACTIVE = previous
+            speech._ENGINE.reset()
+
+
 if __name__ == "__main__":
     unittest.main()

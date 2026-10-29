@@ -131,6 +131,20 @@ class InsertTests(unittest.TestCase):
         self.assertEqual(read["outcome"], "Read Mousepad.")
         self.assertNotIn("Hello", json.dumps(read))
 
+    def test_words_after_mousepad_opens_are_typed(self):
+        desk = Pad()
+        wid = desk.add("mousepad", "Untitled 1 - Mousepad")
+        actor = _actor(desk, spawn=lambda argv: (_ for _ in ()).throw(AssertionError(argv)))
+        self.assertEqual(actor.accept("open mousepad"), "Mousepad is open.")
+        self.assertEqual(actor.site_mode, "mousepad")
+        self.assertEqual(actor.accept("hello period"), "Wrote that.")
+        self.assertEqual(desk.pastes, ["Hello."])
+        self.assertEqual(desk.body[wid], "Hello.")
+        self.assertFalse(actor.writer.drafting)
+        found = actor.accept("find cancel token")
+        self.assertNotIn("Wrote", found)
+        self.assertEqual(desk.pastes, ["Hello."])
+
     def test_later_hold_inserts_until_stop_writing(self):
         desk = Pad()
         wid = desk.add("mousepad", "Untitled 1 - Mousepad")

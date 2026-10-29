@@ -9,7 +9,10 @@ from voice_os.audit import AuditLog
 from voice_os.cancel import CancelToken
 from voice_os.forms import FormSession
 from voice_os.runtime import Runtime
-from voice_os.sites import PageDraft, help_speech
+from voice_os.apps import resolve_app
+from voice_os.parse import parse
+from voice_os.sites import SITES, PageDraft, has_text_field, help_speech, site_followup
+from voice_os.speech import use_voice
 from voice_os.text import normalize
 from voice_os.writing import Writer
 
@@ -48,6 +51,11 @@ _UNDO = {"undo last action", "undo the last action"}
 _READ = {"read that", "read back", "read it back"}
 _SCRATCH = {"scratch that", "undo that", "delete that"}
 _START = {"start writing", "start dictation", "start dictating"}
+_RYAN_VOICE = {"sound cloud voice", "use ryan", "ryan voice"}
+_AMY_VOICE = {"amy voice", "use amy"}
+_BRAINSTORM = {"start a brainstorm", "brainstorm"}
+_GATHER = {"gather requirements"}
+_APPLY_NOTES = {"apply the notes"}
 _WRITE = re.compile(r"^(?:please\s+)?(?:write|type|dictate)\s+(.+)$")
 _PAGE_ENTER = {"new line", "newline", "enter", "send", "send it", "submit", "submit it"}
 _DURING_PAUSE = (
@@ -96,6 +104,13 @@ class Actor:
         self.dry_run = dry_run
         self.spawn = spawn
         self.paused = False
+        self.site_mode = ""
+        self.site_query = ""
+        self.site_kind = ""
+        self.addon_wait = ""
+        self.session = ""
+        self.ideas: list[str] = []
+        self.requirements: list[str] = []
         self.last = ""
         self.heard = ""
         self.phase = "idle"
@@ -152,6 +167,13 @@ class Actor:
             self.runtime.pending = None
             self.cancel.cancel()
             self.paused = False
+            self.site_mode = ""
+            self.site_query = ""
+            self.site_kind = ""
+            self.addon_wait = ""
+            self.session = ""
+            self.ideas.clear()
+            self.requirements.clear()
             self.phase = "idle"
             if text in _CANCEL_ALL:
                 return self._say("Cancelled.")
@@ -209,7 +231,12 @@ class Actor:
         if text == "approve submit" and self.forms.submit_pid and not echo:
             return self._say(self.forms.confirm_submit())
         if text in _APPROVE and self.runtime.pending:
-            return self._say(self.runtime.approve(text))
+            said = self._say(self.runtime.approve(text))
+            if "GitHub is open." in said:
+                self.site_mode = "github"
+                self.site_query = ""
+                self.site_kind = ""
+            return said
         if text in _APPROVE and self.forms.pending is not None:
             return self._say(self.forms.approve_fill())
         if text in _APPROVE or echo:
@@ -234,6 +261,10 @@ class Actor:
             if page is not None:
                 return self._logged(page)
             return self._logged(self.writer.start())
+        if text in {"new email", "write an email", "gmail compose"}:
+            said = self._say(self.runtime.command(text))
+            self._note_site(said, text)
+            return said
         written = _WRITE.match(text)
         if written and self.page.drafting:
             if written.group(1) in _PAGE_ENTER:
@@ -241,6 +272,22 @@ class Actor:
             return self._logged(self.page.insert(written.group(1)))
         if written:
             return self._logged(self.writer.insert(written.group(1)))
+        if text in _RYAN_VOICE or text in _AMY_VOICE:
+            return self._say(use_voice("ryan" if text in _RYAN_VOICE else "amy"))
+        if text in _BRAINSTORM or text in _GATHER or text in _APPLY_NOTES:
+            self.addon_wait = ""
+            return self._session_command(text)
+        if self.session and (text.startswith("idea ") or text.startswith("requirement ")):
+            self.addon_wait = ""
+            return self._say(self._prefixed_note(text))
+        if (
+            self.session
+            and not self.site_mode
+            and not self.page.drafting
+            and not self.writer.drafting
+            and parse(text).kind == "dictation"
+        ):
+            return self._say(self._note_session(text))
         if self.page.drafting and text in _PAGE_ENTER:
             return self._say("I will not press Enter on this page.")
         if self.page.drafting and self.page.paused:
@@ -254,7 +301,127 @@ class Actor:
             return self._say(said)
         if self.writer.drafting:
             return self._logged(self.writer.insert(text))
-        return self._say(self.runtime.command(text))
+        if self.addon_wait:
+            goal = self.addon_wait
+            command = parse(text)
+            if command.name in {"open_app", "open_site", "open_section", "download_extension"} or command.kind == "control":
+                self.addon_wait = ""
+            else:
+                self.addon_wait = ""
+                if goal == "github":
+                    text = f"download the app called {text} and open git"
+                else:
+                    text = f"download the app called {text}"
+        follow = site_followup(self.site_mode, text, self.site_query, self.site_kind) if self.site_mode else None
+        if follow is not None and follow.startswith("say:"):
+            return self._say(follow[4:])
+        if follow is not None and follow.startswith("write:"):
+            return self._type_follow(follow[6:])
+        said = self._say(self.runtime.command(follow or text))
+        self._note_site(said, follow or text)
+        if said == "Say which add-on to download. I cannot install a desktop program.":
+            heard = follow or text
+            self.addon_wait = "github" if "open git" in heard else "install"
+        return said
+
+    @property
+    def maps_ready(self) -> bool:
+        return self.site_mode == "maps"
+
+    def _note_site(self, said: str, phrase: str) -> None:
+        if said.startswith(("I would ", "Read only", "Say what", "I will not", "That timed", "I cannot", "I did not")):
+            return
+        if "did not open" in said or said.endswith(" is not open."):
+            return
+        command = parse(normalize(phrase))
+        if command.name == "search_maps" and said.startswith("Searching Google Maps for "):
+            self.site_mode = "maps"
+            self.site_query = command.query
+            self.site_kind = ""
+            return
+        if command.name == "search_site" and said.startswith("Searching "):
+            self.site_mode = command.target
+            self.site_query = command.query
+            self.site_kind = str(command.extra.get("kind") or "")
+            return
+        if command.name == "search_github" and said.startswith("Searching GitHub"):
+            self.site_mode = "github"
+            self.site_query = command.query
+            self.site_kind = str(command.extra.get("kind") or "repositories")
+            return
+        if command.name == "search_web" and said.startswith("Searching the web for "):
+            self.site_mode = "web"
+            self.site_query = command.query
+            self.site_kind = ""
+            return
+        if command.name == "open_library" and said.endswith(" is open."):
+            self.site_mode = "youtube"
+            self.site_kind = command.target
+            return
+        if command.name == "open_section" and " is open." in said:
+            self.site_mode = command.target
+            self.site_kind = str(command.extra.get("section") or "")
+            return
+        if command.name == "open_site" and said.endswith(" is open."):
+            self.site_mode = command.target
+            self.site_query = ""
+            self.site_kind = ""
+            return
+        if command.name == "open_app" and said.endswith(" is open."):
+            app = resolve_app(command.target)
+            self.site_mode = "" if app is None else app.key
+            self.site_query = ""
+            self.site_kind = ""
+
+    def _type_follow(self, spoken: str) -> str:
+        if self.site_mode == "mousepad":
+            return self._type_mousepad(spoken)
+        compose = self.site_mode == "gmail" and self.site_kind == "compose"
+        if not has_text_field(self.site_mode) and not compose:
+            return self._say("I did not catch that.")
+        if (
+            self.page.site is None
+            or self.page.site.key != self.site_mode
+            or not self.page.drafting
+            or self.page.composing != compose
+        ):
+            started = self.page.start_on(self.site_mode, compose=compose)
+            self._logged(started)
+            if "could not" in started.said or not started.verified:
+                self.page.drafting = False
+                self.page.composing = False
+                return self._say(started.said)
+        result = self._logged(self.page.insert(spoken))
+        self.page.drafting = False
+        return result
+
+    def _type_mousepad(self, spoken: str) -> str:
+        if not self.writer.drafting:
+            wid = self._mousepad_id()
+            if wid is not None:
+                try:
+                    self.desktop.activate(wid)
+                except Exception:
+                    pass
+            started = self.writer.start()
+            self._logged(started)
+            if not started.verified:
+                return self._say(started.said)
+        result = self._logged(self.writer.insert(spoken))
+        self.writer.drafting = False
+        return result
+
+    def _mousepad_id(self) -> int | None:
+        try:
+            found = list(self.desktop.windows_by_class("mousepad"))
+        except Exception:
+            return None
+        if not found:
+            return None
+        try:
+            return max(found, key=self.desktop.area)
+        except Exception:
+            return found[0]
 
     def _remember(self, text: str) -> None:
         if text and text not in _HEARD | _ABOUT | _WHY | _FAILED | _REPEAT | _PLAN | _LOG | _STATUS | _HELP:
@@ -299,16 +466,76 @@ class Actor:
         """One line for the window. It does not launch anything."""
         if self.paused or self.phase == "paused":
             return "Say resume listening."
+        if self.addon_wait == "github":
+            return "Say the add-on name. After it installs, GitHub opens."
+        if self.addon_wait:
+            return "Say the add-on name."
         if self.runtime.pending is not None or self.forms.pending is not None:
             return "Say approve or reject."
+        if not self.site_mode and self.session == "requirements":
+            return "Say the next requirement, or say apply the notes. I will not press Enter."
+        if not self.site_mode and self.session == "ideas":
+            return "Say the next idea, or say gather requirements."
         if self.page.drafting and self.page.site is not None:
             return f"Speak in {self.page.site.label}. Enter is not pressed."
         if self.writer.drafting:
             return "Speak the next sentence. It goes into Mousepad."
+        if self.maps_ready:
+            return "Say a place, such as home, downtown, or beach."
+        if self.site_mode == "youtube":
+            if self.site_query:
+                return (
+                    f"Say another topic, or say channels, playlists, history, or shorts. "
+                    f"Say left panel or footer for the names. The last topic is {self.site_query}."
+                )
+            return "Say a topic for YouTube. Then say channels, playlists, history, or shorts."
+        if self.site_mode == "github":
+            return "Say what to search for on GitHub, or say code, issues, users, notifications, or pulls."
+        if self.site_mode == "wikipedia":
+            return "Say what to look up on Wikipedia, or say contents, random, or about."
+        if self.site_mode == "drive":
+            return "Say what to search for on Google Drive, or say my drive, recent, starred, or trash."
+        if self.site_mode == "calendar":
+            return "Say what to search for on Google Calendar, or say day, week, or month."
+        if self.site_mode == "gmail":
+            if self.site_kind == "compose":
+                return (
+                    "Say the message. I click the message box. "
+                    "I will not send it and I will not press Enter."
+                )
+            return (
+                "Say what to search for in Gmail, or say new email to dictate. "
+                "Say inbox, sent, or trash. I will not send mail."
+            )
+        if self.site_mode == "web":
+            return "Say what to search for on the web."
+        if has_text_field(self.site_mode):
+            label = SITES[self.site_mode].label
+            if self.site_mode in {"grok", "chatgpt", "claude"}:
+                return (
+                    f"Say the words to type in {label}. I will not press Enter. "
+                    "Say new chat or left panel. I will not click a menu."
+                )
+            if self.site_mode in {"docs", "colab"}:
+                return (
+                    f"Say the words to type in {label}. I will not press Enter. "
+                    "Say home or recent. I will not click a menu."
+                )
+            return f"Say the words to type in {label}. I will not press Enter."
+        if self.site_mode == "mousepad":
+            return "Say the words to type in Mousepad."
+        if self.site_mode == "terminal":
+            return "I will not type into the terminal."
+        if self.site_mode == "vscode":
+            return "I will not type into Visual Studio Code."
+        if self.site_mode == "firefox":
+            return "Say which page to open, such as you tube, maps, or git hub."
         try:
             site = self.page.focused_site()
         except Exception:
             site = None
+        if site is not None and has_text_field(site.key):
+            return f"Say start writing. I will click the text field in {site.label}."
         if site is not None:
             return f"Click the text field in {site.label}, then say start writing."
         return "Hold the button and say a phrase from the list."
@@ -321,6 +548,82 @@ class Actor:
         if self.phase == "speaking":
             return "Voice OS is speaking."
         return "Voice OS is idle."
+
+    def _session_command(self, text: str) -> str:
+        if text in _BRAINSTORM:
+            self.session = "ideas"
+            return self._say(
+                "Brainstorm started. Say the ideas. "
+                "If a page is open, say idea and then the words. "
+                "Say gather requirements when you want to sort them. Nothing is sent."
+            )
+        if text in _GATHER:
+            if not self.ideas:
+                self.session = "ideas"
+                return self._say("Say one idea first. Then say gather requirements.")
+            self.session = "requirements"
+            listed = ". ".join(self.ideas[:4])
+            return self._say(
+                f"Ideas so far. {listed}. Say the requirements. "
+                "Say apply the notes to place them. I will not press Enter."
+            )
+        return self._apply_notes()
+
+    def _prefixed_note(self, text: str) -> str:
+        if text.startswith("requirement "):
+            return self._add_note(self.requirements, text[len("requirement ") :], "Requirement", "apply the notes")
+        return self._add_note(self.ideas, text[len("idea ") :], "Idea", "gather requirements")
+
+    def _note_session(self, text: str) -> str:
+        if self.session == "requirements":
+            return self._add_note(self.requirements, text, "Requirement", "apply the notes")
+        return self._add_note(self.ideas, text, "Idea", "gather requirements")
+
+    def _add_note(self, bucket: list[str], body: str, label: str, nxt: str) -> str:
+        clean = " ".join(body.split())
+        if not clean:
+            return f"Say {label.lower()} and then the words."
+        if len(bucket) >= 12:
+            return f"That is enough. Say {nxt}."
+        if len(clean) > 160:
+            clean = clean[:157].rstrip() + "..."
+        bucket.append(clean)
+        return f"{label} noted. {len(bucket)} so far. Say another, or say {nxt}."
+
+    def _apply_notes(self) -> str:
+        if not self.ideas and not self.requirements:
+            return self._say("There are no notes yet. Say start a brainstorm.")
+        if self.runtime.read_only:
+            return self._say("Read only mode will not type the notes.")
+        parts: list[str] = []
+        if self.ideas:
+            parts.append("Ideas. " + ". ".join(self.ideas))
+        if self.requirements:
+            parts.append("Requirements. " + ". ".join(self.requirements))
+        body = " ".join(parts)
+        if len(body) > 600:
+            body = body[:597].rstrip() + "..."
+        target = self.site_mode
+        compose = target == "gmail" and self.site_kind == "compose"
+        names = {
+            "grok": "Grok",
+            "chatgpt": "ChatGPT",
+            "claude": "Claude",
+            "docs": "Google Docs",
+            "colab": "Colab",
+            "mousepad": "Mousepad",
+            "gmail": "Gmail",
+        }
+        if target == "mousepad" or compose or has_text_field(target):
+            if self.runtime.dry_run:
+                where = names.get(target, "the page")
+                return self._say(f"I would type the notes into {where}. I would not press Enter.")
+            return self._type_follow(body)
+        shown = body if len(body) <= 240 else body[:237].rstrip() + "..."
+        return self._say(
+            f"{shown} No text field is open, so I did not type this. "
+            "Say new email, or open chat, docs, or co lab. Then say apply the notes."
+        )
 
     def _say(self, text: str) -> str:
         if text:

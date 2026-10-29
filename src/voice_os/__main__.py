@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import argparse
 import shutil
-import subprocess
 import sys
 
 from voice_os.audit import AuditLog
 from voice_os.engine import Engine
 from voice_os.listen import capture_devices, run_voice
 from voice_os.paths import AUDIT, COMMAND_MODEL, MODEL, SESSION
+from voice_os.speech import speak, voice_label
 from voice_os.stt import Transcriber, ensure_model
 
 
@@ -141,6 +141,7 @@ def _check() -> int:
         print(f"{tool}: {found or 'MISSING'}")
         if not found:
             ok = False
+    print(f"Voice: {voice_label()}")
     devices = capture_devices()
     if devices:
         for device_id, label in devices:
@@ -171,13 +172,7 @@ def _speak(text: str) -> None:
     if not text:
         return
     print(text, flush=True)
-    if shutil.which("espeak"):
-        subprocess.run(
-            ["espeak", "-s", "155", text],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            check=False,
-        )
+    speak(text)
 
 
 if __name__ == "__main__":

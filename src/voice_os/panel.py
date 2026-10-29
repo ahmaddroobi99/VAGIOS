@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import os
-import shutil
-import subprocess
 import sys
 import threading
 import time
@@ -16,6 +14,7 @@ from voice_os.listen import pick_device, record_held
 from voice_os.paths import AUDIT, COMMAND_MODEL, STATE
 from voice_os.ptt import Actor
 from voice_os.sites import guide_markup
+from voice_os.speech import speak
 
 _COLORS = {
     "Idle": "#9aa0a6",
@@ -30,18 +29,31 @@ def _style(gdk, gtk) -> None:
     provider = gtk.CssProvider()
     provider.load_from_data(
         b"""
-        window { background: #202124; }
-        label { color: #e8eaed; }
-        frame { color: #9aa0a6; }
-        label.guide { color: #bdc1c6; }
-        label.next { color: #8ab4f8; }
-        button.talk {
-            background: #8ab4f8;
-            color: #202124;
-            font-weight: bold;
-            padding: 8px;
+        window.voice-os { background-color: #111111; }
+        window.voice-os label { color: #ffffff; }
+        window.voice-os label.muted { color: #aaaaaa; }
+        window.voice-os label.next { color: #ff5500; }
+        window.voice-os label.guide { color: #cccccc; }
+        window.voice-os textview, window.voice-os textview text {
+            background-color: #1c1c1c;
+            color: #ffffff;
         }
-        button.talk:active { background: #d93025; color: #ffffff; }
+        window.voice-os button.talk {
+            background: #ff5500;
+            color: #ffffff;
+            font-weight: bold;
+            border-radius: 18px;
+            padding: 12px;
+        }
+        window.voice-os button.talk label { color: #ffffff; }
+        window.voice-os button.talk:active { background: #e5484d; color: #ffffff; }
+        window.voice-os button.talk:active label { color: #ffffff; }
+        window.voice-os button.quiet {
+            background: #222222;
+            color: #ffffff;
+            border-radius: 10px;
+        }
+        window.voice-os button.quiet label { color: #ffffff; }
         """
     )
     gtk.StyleContext.add_provider_for_screen(
@@ -112,43 +124,80 @@ class Panel:
         self._closed = False
 
         self.window = Gtk.Window(title="Voice OS")
-        self.window.set_default_size(460, 640)
+        self.window.set_default_size(440, 740)
         self.window.set_keep_above(True)
         self.window.move(48, 48)
+        self.window.get_style_context().add_class("voice-os")
+        self._shown_last = ""
         _style(Gdk, Gtk)
         self.window.connect("destroy", self._on_destroy)
         self.window.connect("key-press-event", self._key_press)
         self.window.connect("key-release-event", self._key_release)
 
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        box.set_margin_top(12)
-        box.set_margin_bottom(12)
-        box.set_margin_start(12)
-        box.set_margin_end(12)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        box.set_margin_top(16)
+        box.set_margin_bottom(16)
+        box.set_margin_start(16)
+        box.set_margin_end(16)
         self.lamp = Gtk.Label()
         self.lamp.set_xalign(0)
+        self.wordmark = Gtk.Label()
+        self.wordmark.set_xalign(0)
+        self.wordmark.set_markup('<span weight="bold" size="large">Voice OS</span>')
+        self.wave = Gtk.Label()
+        self.wave.set_markup('<span foreground="#ff5500" size="large">▁▃▅▇▅▃▁</span>')
+        self.voice_name = Gtk.Label()
+        self.voice_name.set_xalign(0)
+        self.voice_name.set_markup('<span foreground="#ff5500" weight="bold">Ryan</span>')
         self.state = Gtk.Label()
-        self.state.set_xalign(0)
+        self.state.set_xalign(1)
+        self.state.get_style_context().add_class("muted")
+        header = Gtk.Box(spacing=8)
+        header.pack_start(self.lamp, False, False, 0)
+        header.pack_start(self.wave, False, False, 0)
+        header.pack_start(self.wordmark, False, False, 0)
+        header.pack_start(self.voice_name, True, True, 0)
+        header.pack_end(self.state, False, False, 0)
         self.detail = Gtk.Label()
         self.detail.set_xalign(0)
         self.detail.set_line_wrap(True)
         self.detail.set_max_width_chars(42)
+        self.detail.get_style_context().add_class("muted")
+        self.transcript = Gtk.TextView()
+        self.transcript.set_editable(False)
+        self.transcript.set_cursor_visible(False)
+        self.transcript.set_wrap_mode(Gtk.WrapMode.WORD)
+        self.transcript.set_left_margin(12)
+        self.transcript.set_right_margin(12)
+        self.transcript.set_top_margin(12)
+        self.transcript.set_bottom_margin(12)
+        self.transcript.get_buffer().set_text(
+            "Hold to talk.\nWhat you say, and what I do, shows up here."
+        )
+        thread = Gtk.ScrolledWindow()
+        thread.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        thread.set_min_content_height(240)
+        thread.add(self.transcript)
         self.heard_line = Gtk.Label(label="Heard: nothing yet.")
         self.heard_line.set_xalign(0)
         self.heard_line.set_line_wrap(True)
         self.heard_line.set_max_width_chars(48)
+        self.heard_line.get_style_context().add_class("muted")
         self.plan_line = Gtk.Label(label="Plan: none")
         self.plan_line.set_xalign(0)
         self.plan_line.set_line_wrap(True)
         self.plan_line.set_max_width_chars(48)
+        self.plan_line.get_style_context().add_class("muted")
         self.approval_line = Gtk.Label(label="Approval: none")
         self.approval_line.set_xalign(0)
         self.approval_line.set_line_wrap(True)
         self.approval_line.set_max_width_chars(48)
+        self.approval_line.get_style_context().add_class("muted")
         self.last_line = Gtk.Label(label="Last: nothing yet.")
         self.last_line.set_xalign(0)
         self.last_line.set_line_wrap(True)
         self.last_line.set_max_width_chars(48)
+        self.last_line.get_style_context().add_class("muted")
         self.next_line = Gtk.Label(label="Next: Hold the button and say a phrase from the list.")
         self.next_line.set_xalign(0)
         self.next_line.set_line_wrap(True)
@@ -162,41 +211,43 @@ class Panel:
         self.guide.get_style_context().add_class("guide")
         scroll = Gtk.ScrolledWindow()
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        scroll.set_min_content_height(180)
+        scroll.set_min_content_height(140)
         scroll.add(self.guide)
-        frame = Gtk.Frame(label="You can say")
-        frame.add(scroll)
+        phrases = Gtk.Expander(label="Phrases")
+        phrases.add(scroll)
         self.talk = Gtk.Button(label="Hold to talk")
         self.talk.get_style_context().add_class("talk")
-        self.talk.set_size_request(-1, 46)
+        self.talk.set_size_request(-1, 52)
         self.talk.connect("pressed", lambda *_: self._begin())
         self.talk.connect("released", lambda *_: self._end())
         self.talk.connect("key-press-event", self._key_press)
         self.talk.connect("key-release-event", self._key_release)
         row = Gtk.Box(spacing=8)
         self.stop = Gtk.Button(label="Stop")
+        self.stop.get_style_context().add_class("quiet")
         self.stop.connect("clicked", lambda *_: self.stop_now())
         self.pause = Gtk.Button(label="Pause")
+        self.pause.get_style_context().add_class("quiet")
         self.pause.connect("clicked", lambda *_: self.toggle_pause())
         for button in (self.stop, self.pause):
             button.connect("key-press-event", self._key_press)
             button.connect("key-release-event", self._key_release)
         row.pack_start(self.stop, True, True, 0)
         row.pack_start(self.pause, True, True, 0)
-        for child in (
-            self.lamp,
-            self.state,
-            self.heard_line,
-            self.next_line,
-            self.last_line,
-            self.plan_line,
-            self.approval_line,
-            frame,
-            self.detail,
-            self.talk,
-            row,
+        for child, expand in (
+            (header, False),
+            (self.detail, False),
+            (thread, True),
+            (self.next_line, False),
+            (self.heard_line, False),
+            (self.last_line, False),
+            (self.plan_line, False),
+            (self.approval_line, False),
+            (self.talk, False),
+            (row, False),
+            (phrases, False),
         ):
-            box.pack_start(child, False, False, 0)
+            box.pack_start(child, expand, expand, 0)
         self.window.add(box)
         self._show("Idle", "Loading the speech model. The microphone is off.")
 
@@ -313,15 +364,23 @@ class Panel:
             return self.actor.accept("", microphone_open=False)
         self._idle_show("Working", "Transcribing. The microphone is off.")
         grammar = None
-        if audio and not self.actor.writer.drafting and not self.actor.page.drafting:
+        # After a page is open, the next words are free speech. The command list would drop them.
+        if (
+            audio
+            and not self.actor.writer.drafting
+            and not self.actor.page.drafting
+            and not self.actor.site_mode
+            and not self.actor.addon_wait
+            and not self.actor.session
+        ):
             from voice_os.parse import command_grammar
 
             grammar = command_grammar()
         heard = self.transcriber.transcribe(audio, grammar=grammar) if audio else ""
         if audio and grammar:
-            from voice_os.sites import bare_web_search, salvage_search
+            from voice_os.sites import needs_query_pass, salvage_search
 
-            if bare_web_search(heard):
+            if needs_query_pass(heard):
                 free = self.transcriber.transcribe(audio)
                 print(f"heard free: {free}", flush=True)
                 heard = salvage_search(heard, free)
@@ -338,31 +397,15 @@ class Panel:
         self.actor.phase = "speaking"
         self._idle_show("Speaking", text)
         print(text, flush=True)
-        if token.cancelled or not text or not shutil.which("espeak"):
+        if token.cancelled or not text:
             return
-        process = subprocess.Popen(
-            ["espeak", "-s", "155", text],
-            start_new_session=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        token.track(process)
-        while process.poll() is None:
-            if token.cancelled:
-                break
-            time.sleep(0.05)
-        token.untrack(process)
+        speak(text, token)
 
     def _confirm(self, text: str) -> None:
         self._idle_show("Idle", text)
         print(text, flush=True)
-        if text and shutil.which("espeak"):
-            subprocess.run(
-                ["espeak", "-s", "155", text],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                check=False,
-            )
+        if text:
+            speak(text)
 
     def _load_model(self) -> None:
         path = COMMAND_MODEL
@@ -400,13 +443,39 @@ class Panel:
         self.approval_line.set_text(f"Approval: {_clip(approval)}")
         self.last_line.set_text(f"Last: {_clip(last)}")
         self.next_line.set_text(f"Next: {_clip(self.actor.next_step(), 180)}")
+        from voice_os.speech import voice_label
+
+        who = voice_label().split(" ", 1)[0]
+        self.voice_name.set_markup(f'<span foreground="#ff5500" weight="bold">{who}</span>')
+        if last and last != "nothing yet" and last != self._shown_last:
+            self._append_turn("Voice OS", last)
+            self._shown_last = last
         return False
 
     def _set_heard(self, heard: str) -> None:
         shown = heard.strip() or "nothing"
         from gi.repository import GLib
 
-        GLib.idle_add(self.heard_line.set_text, f"Heard: {shown}")
+        GLib.idle_add(self._show_heard, shown)
+
+    def _show_heard(self, shown: str) -> bool:
+        self.heard_line.set_text(f"Heard: {shown}")
+        if shown and shown != "nothing":
+            self._append_turn("You", shown)
+        return False
+
+    def _append_turn(self, who: str, text: str) -> None:
+        clean = _clip(text, 500)
+        if not clean:
+            return
+        buf = self.transcript.get_buffer()
+        end = buf.get_end_iter()
+        if buf.get_char_count():
+            buf.insert(end, "\n\n")
+            end = buf.get_end_iter()
+        buf.insert(end, f"{who}\n{clean}")
+        mark = buf.create_mark(None, buf.get_end_iter(), False)
+        self.transcript.scroll_mark_onscreen(mark)
 
     def _hint(self) -> str:
         prefix = "Read only. " if self.actor.runtime.read_only else ""
