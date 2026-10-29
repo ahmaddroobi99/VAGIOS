@@ -15,6 +15,7 @@ from voice_os.desktop import Desktop
 from voice_os.listen import pick_device, record_held
 from voice_os.paths import AUDIT, COMMAND_MODEL, STATE
 from voice_os.ptt import Actor
+from voice_os.sites import guide_markup
 
 _COLORS = {
     "Idle": "#9aa0a6",
@@ -23,6 +24,31 @@ _COLORS = {
     "Speaking": "#1a73e8",
     "Paused": "#e37400",
 }
+
+
+def _style(gdk, gtk) -> None:
+    provider = gtk.CssProvider()
+    provider.load_from_data(
+        b"""
+        window { background: #202124; }
+        label { color: #e8eaed; }
+        frame { color: #9aa0a6; }
+        label.guide { color: #bdc1c6; }
+        label.next { color: #8ab4f8; }
+        button.talk {
+            background: #8ab4f8;
+            color: #202124;
+            font-weight: bold;
+            padding: 8px;
+        }
+        button.talk:active { background: #d93025; color: #ffffff; }
+        """
+    )
+    gtk.StyleContext.add_provider_for_screen(
+        gdk.Screen.get_default(),
+        provider,
+        gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
+    )
 
 
 def _clip(text: str, limit: int = 160) -> str:
@@ -39,6 +65,7 @@ def run_panel(read_only: bool = False) -> int:
     try:
         import gi
 
+        gi.require_version("Gdk", "3.0")
         gi.require_version("Gtk", "3.0")
         from gi.repository import Gtk
     except Exception as exc:
@@ -53,6 +80,7 @@ class Panel:
     def __init__(self, read_only: bool = False) -> None:
         import gi
 
+        gi.require_version("Gdk", "3.0")
         gi.require_version("Gtk", "3.0")
         from gi.repository import Gdk, Gtk
 
@@ -84,10 +112,10 @@ class Panel:
         self._closed = False
 
         self.window = Gtk.Window(title="Voice OS")
-        self.window.set_default_size(420, 360)
+        self.window.set_default_size(460, 640)
         self.window.set_keep_above(True)
-        self.window.set_resizable(False)
         self.window.move(48, 48)
+        _style(Gdk, Gtk)
         self.window.connect("destroy", self._on_destroy)
         self.window.connect("key-press-event", self._key_press)
         self.window.connect("key-release-event", self._key_release)
@@ -121,7 +149,26 @@ class Panel:
         self.last_line.set_xalign(0)
         self.last_line.set_line_wrap(True)
         self.last_line.set_max_width_chars(48)
+        self.next_line = Gtk.Label(label="Next: Hold the button and say a phrase from the list.")
+        self.next_line.set_xalign(0)
+        self.next_line.set_line_wrap(True)
+        self.next_line.set_max_width_chars(48)
+        self.next_line.get_style_context().add_class("next")
+        self.guide = Gtk.Label()
+        self.guide.set_xalign(0)
+        self.guide.set_line_wrap(False)
+        self.guide.set_selectable(True)
+        self.guide.set_markup(guide_markup())
+        self.guide.get_style_context().add_class("guide")
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroll.set_min_content_height(180)
+        scroll.add(self.guide)
+        frame = Gtk.Frame(label="You can say")
+        frame.add(scroll)
         self.talk = Gtk.Button(label="Hold to talk")
+        self.talk.get_style_context().add_class("talk")
+        self.talk.set_size_request(-1, 46)
         self.talk.connect("pressed", lambda *_: self._begin())
         self.talk.connect("released", lambda *_: self._end())
         self.talk.connect("key-press-event", self._key_press)
@@ -140,9 +187,11 @@ class Panel:
             self.lamp,
             self.state,
             self.heard_line,
+            self.next_line,
+            self.last_line,
             self.plan_line,
             self.approval_line,
-            self.last_line,
+            frame,
             self.detail,
             self.talk,
             row,
@@ -350,6 +399,7 @@ class Panel:
         self.plan_line.set_text(_clip(shown))
         self.approval_line.set_text(f"Approval: {_clip(approval)}")
         self.last_line.set_text(f"Last: {_clip(last)}")
+        self.next_line.set_text(f"Next: {_clip(self.actor.next_step(), 180)}")
         return False
 
     def _set_heard(self, heard: str) -> None:

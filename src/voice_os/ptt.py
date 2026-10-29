@@ -9,7 +9,7 @@ from voice_os.audit import AuditLog
 from voice_os.cancel import CancelToken
 from voice_os.forms import FormSession
 from voice_os.runtime import Runtime
-from voice_os.sites import PageDraft
+from voice_os.sites import PageDraft, help_speech
 from voice_os.text import normalize
 from voice_os.writing import Writer
 
@@ -42,6 +42,7 @@ _HEARD = {"what did you hear", "what did you hear me say"}
 _ABOUT = {"what are you about to do", "what are you going to do"}
 _WHY = {"why do you need approval", "why approval"}
 _FAILED = {"what failed", "what went wrong"}
+_HELP = {"help", "what can i say", "what can you do", "what can you say"}
 _CANCEL_ALL = {"cancel everything"}
 _UNDO = {"undo last action", "undo the last action"}
 _READ = {"read that", "read back", "read it back"}
@@ -62,6 +63,7 @@ _DURING_PAUSE = (
     | _STATUS
     | _REPEAT
     | _UNDO
+    | _HELP
     | _PAUSE_WRITING
     | _RESUME_WRITING
 )
@@ -155,11 +157,13 @@ class Actor:
                 return self._say("Cancelled.")
             return self._say("Stopped.")
         if not text or transcript is None:
-            if self.paused or self.runtime.pending:
-                return ""
+            if self.paused:
+                return self._say("Voice OS is paused.")
+            if self.runtime.pending:
+                return self._say("Say approve or reject.")
             return self._say("I did not catch that.")
         if self.paused and text not in _DURING_PAUSE:
-            return ""
+            return self._say("Voice OS is paused. Say resume listening.")
         self._remember(text)
         if text in _PAUSE:
             self.paused = True
@@ -175,6 +179,8 @@ class Actor:
             return self._say("Listening resumed.")
         if text in _STATUS:
             return self._say(self.status_line())
+        if text in _HELP:
+            return self._say(help_speech())
         if text in _HEARD:
             return self._say(self.heard_line())
         if text in _ABOUT:
@@ -251,7 +257,7 @@ class Actor:
         return self._say(self.runtime.command(text))
 
     def _remember(self, text: str) -> None:
-        if text and text not in _HEARD | _ABOUT | _WHY | _FAILED | _REPEAT | _PLAN | _LOG | _STATUS:
+        if text and text not in _HEARD | _ABOUT | _WHY | _FAILED | _REPEAT | _PLAN | _LOG | _STATUS | _HELP:
             self.heard = text
 
     def heard_line(self) -> str:
@@ -288,6 +294,24 @@ class Actor:
             approval = "none"
         last = self.last.strip() or "nothing yet"
         return plan, approval, last
+
+    def next_step(self) -> str:
+        """One line for the window. It does not launch anything."""
+        if self.paused or self.phase == "paused":
+            return "Say resume listening."
+        if self.runtime.pending is not None or self.forms.pending is not None:
+            return "Say approve or reject."
+        if self.page.drafting and self.page.site is not None:
+            return f"Speak in {self.page.site.label}. Enter is not pressed."
+        if self.writer.drafting:
+            return "Speak the next sentence. It goes into Mousepad."
+        try:
+            site = self.page.focused_site()
+        except Exception:
+            site = None
+        if site is not None:
+            return f"Click the text field in {site.label}, then say start writing."
+        return "Hold the button and say a phrase from the list."
 
     def status_line(self) -> str:
         if self.paused or self.phase == "paused":

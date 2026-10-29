@@ -68,6 +68,55 @@ SITES: dict[str, Site] = {
         "Colab",
         ("colab", "co lab", "coal lab", "college lab"),
     ),
+    "github": Site(
+        "github",
+        "GitHub",
+        "https://github.com/",
+        "GitHub",
+        ("github", "git hub"),
+    ),
+    "youtube": Site(
+        "youtube",
+        "YouTube",
+        "https://www.youtube.com/",
+        "YouTube",
+        ("youtube", "you tube"),
+    ),
+    "gmail": Site(
+        "gmail",
+        "Gmail",
+        "https://mail.google.com/",
+        "Gmail",
+        ("gmail", "mail"),
+    ),
+    "wikipedia": Site(
+        "wikipedia",
+        "Wikipedia",
+        "https://www.wikipedia.org/",
+        "Wikipedia",
+        ("wikipedia", "wiki"),
+    ),
+    "maps": Site(
+        "maps",
+        "Google Maps",
+        "https://maps.google.com/",
+        "Google Maps",
+        ("maps", "google maps"),
+    ),
+    "calendar": Site(
+        "calendar",
+        "Google Calendar",
+        "https://calendar.google.com/",
+        "Google Calendar",
+        ("calendar", "google calendar"),
+    ),
+    "drive": Site(
+        "drive",
+        "Google Drive",
+        "https://drive.google.com/",
+        "Google Drive",
+        ("google drive", "drive"),
+    ),
 }
 
 _BY_ALIAS = {alias: site.key for site in SITES.values() for alias in site.aliases}
@@ -79,6 +128,13 @@ _HOSTS = frozenset(
         "docs.google.com",
         "colab.research.google.com",
         "duckduckgo.com",
+        "github.com",
+        "www.youtube.com",
+        "mail.google.com",
+        "www.wikipedia.org",
+        "maps.google.com",
+        "calendar.google.com",
+        "drive.google.com",
     }
 )
 # Phrases whose every word is in the small model. Out-of-vocabulary
@@ -103,8 +159,59 @@ SPOKEN = (
     "go to chat",
     "go to docs",
     "go to co lab",
+    "open git hub",
+    "open github",
+    "open you tube",
+    "open youtube",
+    "open gmail",
+    "open mail",
+    "open wikipedia",
+    "open wiki",
+    "open maps",
+    "open google maps",
+    "open calendar",
+    "open google calendar",
+    "open google drive",
+    "open drive",
+    "what can i say",
+    "help",
     "download the you block origin extension",
 )
+
+# Shown in the window. The spoken help uses the same list.
+GUIDE = (
+    ("open rock", "Grok"),
+    ("open claude", "Claude"),
+    ("open chat gee pee tee", "ChatGPT"),
+    ("open google docs", "Google Docs"),
+    ("open co lab", "Colab"),
+    ("open git hub", "GitHub"),
+    ("open you tube", "YouTube"),
+    ("open gmail", "Gmail"),
+    ("open wikipedia", "Wikipedia"),
+    ("open maps", "Google Maps"),
+    ("open calendar", "Google Calendar"),
+    ("open google drive", "Google Drive"),
+    ("search the web for cats", "DuckDuckGo"),
+    ("start writing", "Type, and do not press Enter"),
+    ("what did you hear", "Repeat the last transcript"),
+    ("what can I say", "Hear this list"),
+)
+
+
+def guide_markup() -> str:
+    return "\n".join(f"<b>{phrase}</b>    {meaning}" for phrase, meaning in GUIDE)
+
+
+def help_speech() -> str:
+    return (
+        "Say open rock for Grok, open claude, open chat gee pee tee, "
+        "open google docs, open co lab, open git hub, open you tube, open gmail, "
+        "open wikipedia, or open maps. "
+        "Say search the web for, then the words. "
+        "Say start writing on a page. I will not press Enter. "
+        "The window lists every phrase."
+    )
 
 
 def resolve_site(phrase: str) -> Site | None:

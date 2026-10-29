@@ -281,3 +281,9 @@ Append only. Do not rewrite past entries.
 - **Command:** `DISPLAY=:0.0 ./voice-os` until the window closed. Log: `/tmp/voice-os-panel.log`.
 - **Result:** Microphone `sof-hda-dsp DMIC (plughw:0,6)`. Holds and replies: `open terminal` / `Terminal is open.`; `oh been firefox` / `Firefox is open.`; `oh been chat gee pee tee` / `ChatGPT is open.`; `writing search [unk] open chat gee pee tee` / `I did not catch that.`; `oh been google doc can` / `Google Docs is open.`; `oh been grow did can` / `I did not catch that.`; `oh been grow rock` / `Grok is open.` Then `open [unk]`, `oh been [unk] go`, and two empty transcripts each logged `reply:` with no sentence. The process exited 0.
 - **Verdict:** PASS for spoken one-step open of ChatGPT, Google Docs, and Grok. FAIL for hearing a web search in this session. The four trailing holds produced no spoken reply.
+
+## 2026-10-28 — Phrase list and more pages
+
+- **Command:** `PYTHONPATH=src .venv/bin/python -m unittest tests.test_voice_os tests.test_m1 tests.test_m2 tests.test_m3 tests.test_m4 tests.test_m5 tests.test_m6 -q`. Then `./voice-os run --dry-run "open git hub"` and `./voice-os run --dry-run "what can i say"`. Then a Python build of `Panel` that destroyed the window without `gtk.main`.
+- **Result:** Ran 129 tests in 1.915 s, OK. Dry run said “GitHub would be opened.” and the help sentence that starts “Say open rock for Grok”. Firefox pid stayed 78318. The built window’s guide contained `open rock`, `open git hub`, and `open gmail`, and the next line started with `Next:`.
+- **Verdict:** PASS for help, the pause sentence, and the extra allowlisted pages on a fake desktop. PASS for the two typed dry runs. The new window layout has not been used by a person.

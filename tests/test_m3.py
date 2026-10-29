@@ -351,6 +351,12 @@ class SiteTests(unittest.TestCase):
         self.assertEqual(parse("open claude").target, "claude")
         self.assertEqual(parse("open google docs").target, "docs")
         self.assertEqual(parse("open co lab").target, "colab")
+        self.assertEqual(parse("open git hub").target, "github")
+        self.assertEqual(parse("open you tube").target, "youtube")
+        self.assertEqual(parse("open gmail").target, "gmail")
+        self.assertEqual(parse("open wikipedia").target, "wikipedia")
+        self.assertEqual(parse("open maps").target, "maps")
+        self.assertEqual(parse("what can i say").kind, "dictation")
         self.assertEqual(parse("go to claude").target, "claude")
         self.assertEqual(parse("do not open grok").kind, "dictation")
         self.assertEqual(parse("open firefox").name, "open_app")
@@ -366,6 +372,8 @@ class SiteTests(unittest.TestCase):
         grammar = json.loads(command_grammar())
         self.assertNotIn("open grok", grammar)
         self.assertIn("open rock", grammar)
+        self.assertIn("open git hub", grammar)
+        self.assertIn("what can i say", grammar)
         self.assertEqual(grammar[-1], "[unk]")
 
     def test_open_grok_is_one_firefox_tab(self):
@@ -441,6 +449,17 @@ class SiteTests(unittest.TestCase):
         self.assertEqual(actor.accept("enter"), "I will not press Enter on this page.")
         self.assertEqual(actor.accept("undo last action"), "There is no safe undo on the page.")
         self.assertEqual(desk.keys, [])
+
+    def test_help_and_pause_do_not_launch(self):
+        spawned = []
+        actor = Actor(Desk(), CancelToken(), spawn=lambda argv: spawned.append(tuple(argv)))
+        said = actor.accept("what can i say")
+        self.assertIn("open rock", said)
+        self.assertIn("I will not press Enter", said)
+        self.assertEqual(actor.accept("pause listening"), "Paused.")
+        self.assertEqual(actor.accept("open git hub"), "Voice OS is paused. Say resume listening.")
+        self.assertEqual(actor.next_step(), "Say resume listening.")
+        self.assertEqual(spawned, [])
 
 
 class IsolationTests(unittest.TestCase):

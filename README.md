@@ -64,7 +64,7 @@ plan a change
 edit the file readme
 ```
 
-`open rock` opens https://grok.com/ in Firefox. The small speech model does not know the word grok, and it hears that name as rock. `open claude` opens Claude. `open chat gee pee tee` opens ChatGPT. `open google docs` opens Google Docs. `open co lab` opens Colab. Each of those is one step, and the address comes from that list. `open firefox` still only focuses a Firefox window that is already open. It does not start a new one. `search the web for cats` opens that search on DuckDuckGo. A phrase that is not one of these pages is refused.
+`open rock` opens https://grok.com/ in Firefox. The small speech model does not know the word grok, and it hears that name as rock. `open claude` opens Claude. `open chat gee pee tee` opens ChatGPT. `open google docs` opens Google Docs. `open co lab` opens Colab. `open git hub`, `open you tube`, `open gmail`, `open wikipedia`, `open maps`, `open calendar`, and `open google drive` open those pages the same way. Each address comes from that list. `open firefox` still only focuses a Firefox window that is already open. It does not start a new one. `search the web for cats` opens that search on DuckDuckGo. A phrase that is not one of these pages is refused. `what can I say` speaks the list. The window shows the same list, the next step, and a reply when listening is paused.
 
 `start writing` while one of those pages is in front types into that window. It does not press Enter, so it does not send a chat or run a Colab cell. Click the text field first if the cursor is not there. `undo last action` will not press Ctrl+Z on a web page.
 

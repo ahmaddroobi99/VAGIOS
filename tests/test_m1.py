@@ -242,8 +242,11 @@ class ActorTests(unittest.TestCase):
 
         actor = Actor(desk, CancelToken(), spawn=spawn)
         self.assertEqual(actor.accept("pause listening"), "Paused.")
-        self.assertEqual(actor.accept("open mousepad"), "")
-        self.assertEqual(actor.accept(None), "")
+        self.assertEqual(
+            actor.accept("open mousepad"),
+            "Voice OS is paused. Say resume listening.",
+        )
+        self.assertEqual(actor.accept(None), "Voice OS is paused.")
         self.assertEqual(spawned, [])
         self.assertEqual(actor.accept("what did you hear"), "I heard pause listening.")
         self.assertEqual(actor.accept("undo last action"), "There is no safe undo.")

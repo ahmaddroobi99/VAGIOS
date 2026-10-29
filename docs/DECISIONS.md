@@ -135,3 +135,10 @@ Append only. The stack is not locked. Locking waits on M0.5 measurements.
 - **Alternatives:** Open any spoken URL. Start a blank Firefox for “open firefox”. Press Enter so a chat sends in the same step. Install marketplace extensions into the daily profile.
 - **Reason:** You asked for one step from “open grok” and the same for Docs, Colab, ChatGPT, and Claude, then dictation on the page. The small model has no word for grok, chatgpt, or colab. Enter on those pages would send a chat or run a Colab cell.
 - **Evidence:** `docs/TESTLOG.md`. 128 tests passed. The dry-run phrases did not change Firefox pid 50958.
+
+## 2026-10-28 — Clearer window and a larger page list
+
+- **Decision:** The window shows the phrases it can hear, the next step, and a reply when listening is paused. “what can I say” speaks that list. GitHub, YouTube, Gmail, Wikipedia, Google Maps, Google Calendar, and Google Drive join the same one-step allowlist. Enter is still not pressed on a page.
+- **Alternatives:** Leave a paused hold silent. Open any spoken site. Hide the phrase list.
+- **Reason:** Four holds after Grok opened produced no spoken reply. The names the model can hear were not on the window. You asked for a clearer window and more features.
+- **Evidence:** `docs/TESTLOG.md`. 129 tests passed. Dry run of “open git hub” and “what can i say” did not change Firefox pid 78318. The window widgets were built and then destroyed.
