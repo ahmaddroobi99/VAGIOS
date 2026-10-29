@@ -1,0 +1,170 @@
+"""Open or focus an allowlisted application. Nothing else is launched."""
+
+from __future__ import annotations
+
+import subprocess
+import time
+from dataclasses import dataclass
+
+from voice_os.cancel import CancelToken
+from voice_os.desktop import Window
+from voice_os.text import normalize
+
+
+@dataclass(frozen=True)
+class App:
+    key: str
+    label: str
+    classes: tuple[str, ...]
+    # Empty means focus a window that is already open. Never start Firefox.
+    launch: tuple[str, ...]
+    # When set, only a window whose title contains this token is ours.
+    # That keeps a new terminal away from the user's own terminal.
+    title_token: str = ""
+
+
+APPS: dict[str, App] = {
+    "mousepad": App(
+        key="mousepad",
+        label="Mousepad",
+        classes=("mousepad",),
+        launch=("mousepad", "--disable-server", "-o", "window"),
+    ),
+    "terminal": App(
+        key="terminal",
+        label="Terminal",
+        classes=("xfce4-terminal",),
+        # --disable-server does not attach to the terminal the user already has open.
+        launch=(
+            "xfce4-terminal",
+            "--disable-server",
+            "--dynamic-title-mode=none",
+            "--title=Voice OS terminal",
+        ),
+        title_token="Voice OS terminal",
+    ),
+    "firefox": App(
+        key="firefox",
+        label="Firefox",
+        classes=("firefox",),
+        launch=(),
+    ),
+    "vscode": App(
+        key="vscode",
+        label="Visual Studio Code",
+        classes=("code",),
+        launch=("code",),
+        title_token="Visual Studio Code",
+    ),
+}
+
+_ALIASES = {
+    "mousepad": "mousepad",
+    "text editor": "mousepad",
+    "terminal": "terminal",
+    "firefox": "firefox",
+    "browser": "firefox",
+    "mozilla": "firefox",
+    "mozilla firefox": "firefox",
+    "mozilla browser": "firefox",
+    "vscode": "vscode",
+    "vs code": "vscode",
+    "visual studio": "vscode",
+    "visual studio code": "vscode",
+}
+# Words that can sit around an app name without naming a different program.
+_EDGE = frozenset({"please", "now", "just", "up", "my", "the", "a", "an", "me", "to", "for"})
+
+
+def resolve_app(phrase: str) -> App | None:
+    """Match an allowlisted name. Extra polite words around that name still match."""
+    words = normalize(phrase).strip(" ?.!").split()
+    while words and words[0] in _EDGE:
+        words.pop(0)
+    while words and words[-1] in _EDGE:
+        words.pop()
+    key = _ALIASES.get(" ".join(words))
+    if key is None:
+        return None
+    return APPS[key]
+
+
+def focus_or_launch(
+    app: App,
+    desktop,
+    cancel: CancelToken,
+    *,
+    dry_run: bool = False,
+    spawn=None,
+) -> str:
+    """Focus the app, or launch it when the allowlist says to. Stop means no further step."""
+    cancel.check()
+    if dry_run:
+        return f"{app.label} would be opened."
+    found = _candidates(desktop, app)
+    if not found and app.launch:
+        cancel.check()
+        process = _spawn(app, spawn)
+        if process is not None:
+            cancel.track(process)
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            cancel.check()
+            found = _candidates(desktop, app)
+            if found:
+                break
+            time.sleep(0.1)
+    if not found:
+        if not app.launch:
+            return f"{app.label} is not open."
+        return f"{app.label} did not open."
+    return _focus(desktop, app, found, cancel)
+
+
+def _spawn(app: App, spawn) -> subprocess.Popen | None:
+    launcher = spawn or _default_spawn
+    return launcher(app.launch)
+
+
+def _default_spawn(argv: tuple[str, ...]) -> subprocess.Popen:
+    return subprocess.Popen(
+        list(argv),
+        start_new_session=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+
+def _candidates(desktop, app: App) -> list[int]:
+    if app.title_token:
+        ids = desktop.windows_by_name(app.title_token)
+    else:
+        ids = []
+        for cls in app.classes:
+            ids.extend(desktop.windows_by_class(cls))
+    found = []
+    seen = set()
+    for wid in ids:
+        if wid in seen:
+            continue
+        seen.add(wid)
+        _x, _y, width, height = desktop.geometry(wid)
+        # Mousepad also maps a tiny placeholder. Skip it.
+        if width <= 100 or height <= 100:
+            continue
+        if app.title_token and app.title_token not in desktop.title(wid):
+            continue
+        found.append(wid)
+    return found
+
+
+def _focus(desktop, app: App, found: list[int], cancel: CancelToken) -> str:
+    cancel.check()
+    wid = max(found, key=desktop.area)
+    desktop.activate(wid)
+    cancel.check()
+    active = desktop.active_window()
+    # This xdotool has no getwindowclassname. The active id is the check.
+    if not isinstance(active, Window) or active.id != wid:
+        return f"{app.label} did not take focus."
+    return f"{app.label} is open."
