@@ -142,3 +142,87 @@ Append only. The stack is not locked. Locking waits on M0.5 measurements.
 - **Alternatives:** Leave a paused hold silent. Open any spoken site. Hide the phrase list.
 - **Reason:** Four holds after Grok opened produced no spoken reply. The names the model can hear were not on the window. You asked for a clearer window and more features.
 - **Evidence:** `docs/TESTLOG.md`. 129 tests passed. Dry run of “open git hub” and “what can i say” did not change Firefox pid 78318. The window widgets were built and then destroyed.
+
+## 2026-10-29 — Click the AI text field and search GitHub
+
+- **Decision:** On Grok, Claude, ChatGPT, Google Docs, and Colab, `start writing` presses Escape and clicks a fixed point in that window, then pastes. The chat point is the left side of the bottom box. Docs is the page body. Colab is the cell, to the right of the run button. Enter, Return, and Ctrl+Z are not sent. Other pages are still paste-only. `search git hub for` opens `https://github.com/search` with the query. `code`, `issues`, or `users` before `for` selects that list. The host and the list are chosen in code. The window title checked is the list name GitHub shows, because that title does not contain the query.
+- **Alternatives:** Leave the cursor wherever Firefox focused it. Press Enter so the chat sends. Open a spoken GitHub URL. Use the `/` search shortcut, which would submit on Enter.
+- **Reason:** You asked for dictation into those text fields and a GitHub search. Snap Firefox is not in the accessibility tree, so the field is aimed by a window-relative click. A click on Send or the Colab run button would submit, so the point stays off those controls.
+- **Evidence:** `docs/TESTLOG.md`. 131 tests passed. The dry-run GitHub phrases did not start Firefox. The click and the paste were checked on a fake desktop.
+
+## 2026-10-29 — A named page is not a file search
+
+- **Decision:** `search claude` and `search google maps`, and the same shape for the other allowlisted pages, open that page. `search the web` and `search git hub` stay searches. `find cancel token` stays a project search. A page open waits up to 18 seconds and focuses the Firefox window only after its title matches. The step limit is 22 seconds, so a slow snap Firefox can finish instead of being reported as timed out.
+- **Alternatives:** Leave `search claude` as a scan of the repository. Keep the 6 second poll and the 10 second limit.
+- **Reason:** A spoken session heard `open you tube` and the YouTube window did open, but the reply was “That timed out.” The same session heard `search google maps` and `search claude`, and both searched the project files.
+- **Evidence:** `docs/TESTLOG.md`. 133 tests passed. The live window title was `YouTube — Original profile — Mozilla Firefox`.
+
+## 2026-10-29 — Places on Google Maps
+
+- **Decision:** `search google maps for beach` opens `https://maps.google.com/maps?q=beach`. The same form takes `home`, `downtown`, and any other place of up to six words. After Maps has opened in this session, the next place words, or `search for` plus those words, search Maps. `search google maps` with no place still opens the map. `find cancel token` still searches the project. The command list is off while Maps is the remembered page, so a place is not dropped.
+- **Alternatives:** Paste the place into the Maps box and press Enter. Treat `beach` as a project-file search. Allow any spoken address.
+- **Reason:** You asked to search places such as home, downtown, and beach after Google Maps is open. Enter would not run a Maps search from a paste, and the command list drops words that are not in its phrases.
+- **Evidence:** `docs/TESTLOG.md`. 134 tests passed. Dry run said “I would search Google Maps for beach.” and “I would search Google Maps for home downtown.” Those runs did not open Firefox.
+
+## 2026-10-29 — Each open page takes the next words
+
+- **Decision:** After YouTube, Wikipedia, Google Drive, Google Calendar, Gmail, GitHub, or a chat page has opened, the next words do that page’s next step. YouTube search opens `https://www.youtube.com/results?search_query=`. `channels` and `playlists` add YouTube’s public results filter for the same topic. `watch later` opens `playlist?list=WL`. `my subscriptions` and `my playlists` open those two feeds. Subscribe, Save, Add to playlist, a numbered suggestion, and download are spoken refusals. They are not clicks. Wikipedia, Drive, Calendar, and Gmail search stay on those hosts. Gmail does not send mail. GitHub’s next words search repositories, and `code`, `issues`, or `users` switches the list. The next words on Grok, Claude, ChatGPT, Docs, or Colab are pasted into the text field. Enter is not pressed. A terminal is not typed into. Maps places stay as they were. `find cancel token` still searches the project. The command list is off while a page is remembered.
+- **Alternatives:** Type into the YouTube box and press Enter. Click Subscribe, Save, or one of the playlists by a guessed coordinate. Call the YouTube API. Install a downloader.
+- **Reason:** You asked for the next step on every site, including YouTube search, channels, playlists, watch later, subscribe, save, and download. Snap Firefox is not in the accessibility tree, so a button or a playlist name cannot be read. A click or a download would be a guess. The results address runs the search without pressing Enter.
+- **Evidence:** `docs/TESTLOG.md`. 139 tests passed. Dry run spoke the YouTube, Wikipedia, Gmail, Drive, and Calendar lines and did not open Firefox.
+
+## 2026-10-29 — Replies use Amy
+
+- **Decision:** Spoken replies use the Piper voice Amy, `en_US-amy-medium`. The weights are the file already at `ClassroomOS/services/classroom-api/data/voices/en_US-amy-medium.onnx`. One Piper process loads that file for the life of the Voice OS process. espeak speaks only if that file, Piper, or aplay is missing. Nothing was downloaded and ClassroomOS was not modified.
+- **Alternatives:** Keep the default espeak voice. Use Lessac, the other installed Piper voice. Download the Kokoro voice `af_heart` named in the AIOS spec.
+- **Reason:** You asked for the assistant voice from a few days ago and then chose Amy. That file was added on 27 Oct. No saved message named a voice, so the other two stayed unused.
+- **Evidence:** `docs/TESTLOG.md`. 141 tests passed. One process spoke “Voice OS is using Amy.” in 4.379 s the first time and 2.485 s the next time.
+
+## 2026-10-29 — Page sections open by address
+
+- **Decision:** After a page is open, a known left-panel or footer name opens a fixed https address on that same host. YouTube opens home, shorts, history, trending, liked videos, about, terms, and privacy. Gmail opens inbox, starred, sent, drafts, spam, and trash. Drive opens home, my drive, shared, recent, starred, and trash. Calendar opens day, week, month, year, and schedule. GitHub opens home, notifications, explore, pull requests, and settings. Wikipedia opens contents, current events, a random article, about, and the main page. Docs and Colab open their home page. ChatGPT and Claude `new chat` open that site’s new-chat address. Grok has no trusted new-chat address, so that phrase is refused. `menu`, `drop down`, `left panel`, and `footer` are spoken and are not clicks. A link that would leave the allowlisted host is not opened. Gmail trash says it will not delete mail. Drive trash says it will not delete files. GitHub settings says it will not change them. Maps `home` stays a place search. GitHub `code`, `issues`, and `users` stay the search lists. An exact section name wins over pasting or searching that same word. `find cancel token` still searches the project.
+- **Alternatives:** Click a guessed point on the left rail, the footer, or a dropdown. Add a browser API that can read the page.
+- **Reason:** You asked to move through the left panels, the dropdowns, and the footers. Snap Firefox is not in the accessibility tree, so a menu button cannot be seen. A same-host address is the step that can be checked. A click would be a guess.
+- **Evidence:** `docs/TESTLOG.md`. 142 tests passed. Dry run of the section phrases did not open Firefox.
+
+## 2026-10-29 — Stay here and leave the C920 muted
+
+- **Decision:** Your reply `1A 2A` locks both recommended choices. M7 does not start until you approve it. The window keeps using the laptop microphone. The C920 stays muted.
+- **Alternatives:** Start M7 now. Unmute the C920.
+- **Reason:** You picked the two recommended letters. M7 is the reliability matrix, screenshots, and a model download, and that download is a gate of its own. The C920 was already muted, and the window already hears the laptop mic.
+- **Evidence:** `docs/TESTLOG.md`. `wpctl get-volume 74` returned `Volume: 0.78 [MUTED]`. The volume was not changed.
+
+## 2026-10-29 — Download an add-on, then open GitHub
+
+- **Decision:** `download the app and open git` installs one named Firefox add-on into the throwaway profile, then opens GitHub. The install still waits for the spoken word approve. `yes` does not install. A missing name asks which add-on and installs nothing. `open git` opens GitHub. No desktop program is installed, and no apt or sudo command is used. The browser’s own install can take a minute or two. GitHub opens only after that install is verified.
+- **Alternatives:** Install an arbitrary desktop app. Open GitHub before the install is verified. Skip the spoken approve.
+- **Reason:** You asked for a download that runs the whole process and finishes by opening Git after a minute or two. The only download Voice OS can do without a system package install is the existing add-on installer. GitHub is the allowlisted page for “open git.”
+- **Evidence:** `docs/TESTLOG.md`. 143 tests passed. Dry run did not open Firefox.
+
+## 2026-10-29 — The window loads the add-on chain
+
+- **Decision:** The hold-to-talk window was restarted onto the add-on-then-GitHub code so the spoken path can be tried. No second window was started. M7 still waits. The C920 stays muted.
+- **Alternatives:** Leave the window down. Start M7. Unmute the C920.
+- **Reason:** The chain was already unit-tested. The previous window had been stopped before the name follow-up was loaded.
+- **Evidence:** `docs/TESTLOG.md`. One process, pid 518048. The log said `microphone: sof-hda-dsp DMIC (plughw:0,6)` and did not say “Ignoring word missing.”
+
+## 2026-10-29 — Dictate a new email, then keep the other pages on voice
+
+- **Decision:** `new email` opens Gmail’s full-screen compose page. The next words are pasted into the message box. Send, reply, and Enter stay refused. Escape is not pressed there, because Escape closes the message. Maps, YouTube, ChatGPT, Grok, Claude, Docs, and Colab keep the voice actions they already had. `start a brainstorm`, `gather requirements`, and `apply the notes` collect spoken notes and paste them only into a known text field. The window’s main surface is that conversation. The phrase list is tucked under Phrases. The microphone still comes on only while Hold to talk or Space is held.
+- **Alternatives:** Click Send. Press Escape before the paste. Install a desktop mail program. Turn the microphone on all the time. Guess a click on a YouTube suggestion or a Maps pin.
+- **Reason:** You asked for dictation after a new email, for Maps, YouTube, and ChatGPT to run from voice, and for the window to follow a current assistant layout. The safe whole path is compose, dictate, and stop before send. Brainstorm and requirements stay on this machine until you say apply.
+- **Evidence:** `docs/TESTLOG.md`. 144 tests passed. Dry run did not open Firefox. The idle window was captured after restart.
+
+## 2026-10-29 — Ryan speaks, and the window is black and orange
+
+- **Decision:** Spoken replies use Ryan, `en_US-ryan-medium`, the male Piper file already on this computer. The window uses a black background, an orange waveform, and an orange Hold to talk button. Say `amy voice` to use Amy again. Say `sound cloud voice` to use Ryan. espeak remains the fallback. Nothing was downloaded and ClassroomOS was not modified.
+- **Alternatives:** Keep Amy as the only voice. Download a new voice and call it SoundCloud. Recolor the window and leave Amy speaking.
+- **Reason:** You asked for a new voice in a SoundCloud theme. SoundCloud does not publish a voice file. Ryan was already installed and unused. The orange and black colors are the theme. The listening lamp stays red only while the microphone is on.
+- **Evidence:** `docs/TESTLOG.md`. 145 tests passed. One process spoke “Voice OS is using Ryan.” in 4.097 s. The idle window was captured after restart.
+
+## 2026-10-29 — Publish the page and voice work as 50 commits
+
+- **Decision:** The page searches, sections, next-word follow-ups, Ryan voice, and black-orange window go to `origin/main` as three commits on top of the 47 already there. The history is 50 commits. Published history is not rewritten. M7 does not start.
+- **Alternatives:** Leave the work uncommitted. Put it in one commit. Force-push a rewritten 50-commit history.
+- **Reason:** You asked to push the new version in 50 commits. Three commits reach 50 and keep one concern each: the page library, the window and voice, and the notes.
+- **Evidence:** `docs/TESTLOG.md`. 145 tests passed in 2.210 s before these commits. `docs/SPEC.md` was not edited.

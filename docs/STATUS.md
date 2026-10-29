@@ -1,22 +1,24 @@
 # Status
 
-**Milestone:** M6 is built. The window lists sayable phrases. More pages are allowlisted. M7 has not started.
+**Milestone:** M6 is built. Page follow-ups and Ryan are in the 50-commit history. M7 has not started.
 
-**Approval in force:** You asked to push to GitHub and to improve the window, the UX, and the features. The microphone was not changed.
+**Approval in force:** Your reply was 1A and 2A. Stay here until you approve M7. Keep the laptop mic and leave the C920 muted. Amy is still on disk. Say `amy voice` to use her.
+
+## Published
+
+- `main` is 50 commits. The last three are the page library, the Ryan window, and these notes. The first 47 were already on `origin/main`.
 
 ## Verified
 
-- `PYTHONPATH=src .venv/bin/python -m unittest tests.test_voice_os tests.test_m1 tests.test_m2 tests.test_m3 tests.test_m4 tests.test_m5 tests.test_m6 -q` ran 129 tests in 1.915 s, OK.
-- A paused hold now says “Voice OS is paused. Say resume listening.” `what can i say` speaks the phrase list. `./voice-os run --dry-run "open git hub"` said “GitHub would be opened.” Firefox pid 78318 was unchanged.
-- The window builds with the phrase list, a next-step line, and a Hold to talk button. It was not left open during this check.
+- `PYTHONPATH=src .venv/bin/python -m unittest tests.test_voice_os tests.test_m1 tests.test_m2 tests.test_m3 tests.test_m4 tests.test_m5 tests.test_m6 -q` ran 145 tests in 2.210 s, OK. This is the run before the push.
+- `voice_label()` was `Ryan (en_US-ryan-medium)`. One process spoke “Voice OS is using Ryan.” in 4.097 s. The file is the existing `en_US-ryan-medium.onnx`.
+- On a fake actor, `amy voice` selects Amy and `sound cloud voice` selects Ryan. Neither downloads a file.
+- An earlier window of this code was pid 546031, parent 546028, `microphone: sof-hda-dsp DMIC (plughw:0,6)`. This session did not re-check that process. The idle window was black, the Hold to talk button was orange, the name Ryan was shown, and the lamp was not red.
 
 ## Not claimed
 
-A person has not spoken the new page names or used the new window layout yet. Page text still cannot be read back. Proofreading and M7 are not started.
+SoundCloud does not publish this voice. A person has not spoken `sound cloud voice` into the window. The first reply in a new process waits while Ryan loads. The C920 was not changed. Proofreading and M7 are not started. Live titles for the new section names were not checked in this push.
 
-## Gate
+## Next
 
-Reply with a letter:
-
-1. Next milestone — A. Stay here until you approve M7 (recommended). B. Start M7 now.
-2. The microphone — A. Keep the laptop mic and leave the C920 muted (recommended). B. Unmute the C920.
+Wait for approval. Do not start M7. The open choice is a checked live page title, or a deeper read-only project map that still refuses edits.

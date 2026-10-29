@@ -287,3 +287,87 @@ Append only. Do not rewrite past entries.
 - **Command:** `PYTHONPATH=src .venv/bin/python -m unittest tests.test_voice_os tests.test_m1 tests.test_m2 tests.test_m3 tests.test_m4 tests.test_m5 tests.test_m6 -q`. Then `./voice-os run --dry-run "open git hub"` and `./voice-os run --dry-run "what can i say"`. Then a Python build of `Panel` that destroyed the window without `gtk.main`.
 - **Result:** Ran 129 tests in 1.915 s, OK. Dry run said “GitHub would be opened.” and the help sentence that starts “Say open rock for Grok”. Firefox pid stayed 78318. The built window’s guide contained `open rock`, `open git hub`, and `open gmail`, and the next line started with `Next:`.
 - **Verdict:** PASS for help, the pause sentence, and the extra allowlisted pages on a fake desktop. PASS for the two typed dry runs. The new window layout has not been used by a person.
+
+## 2026-10-29 — Text field click and GitHub search
+
+- **Command:** `PYTHONPATH=src .venv/bin/python -m unittest tests.test_voice_os tests.test_m1 tests.test_m2 tests.test_m3 tests.test_m4 tests.test_m5 tests.test_m6 -q`. Then `./voice-os run --dry-run "search git hub for voice os"`, `./voice-os run --dry-run "search git hub code for voice os"`, `./voice-os run --dry-run "search git hub issues for cancel token"`, and `./voice-os run --read-only "search git hub users for ahmad"`. `pgrep -af firefox` before and after.
+- **Result:** Ran 131 tests in 1.923 s, OK. Dry run said “I would search GitHub repositories for voice os.”, “I would search GitHub code for voice os.”, and “I would search GitHub issues for cancel token.” Read only said “Read only mode will not search GitHub.” Each exit code was 0. No Firefox process was listed before or after. The text-field click was asserted on a fake desktop: Escape only, a window-relative click, paste of “Hello there”, and no Return.
+- **Verdict:** PASS for GitHub search and for aiming the text field, both without driving a real browser. MANUAL-PENDING: a person has not spoken `search git hub for` or `start writing` on a live AI page. The click point was not confirmed against a live composer.
+
+## 2026-10-29 — Spoken holds after the text-field change
+
+- **Command:** `DISPLAY=:0.0 ./voice-os` until the window closed. Log: `/tmp/voice-os-panel.log`.
+- **Result:** Microphone `sof-hda-dsp DMIC (plughw:0,6)`. Holds and replies: `open you tube` / `That timed out.`; `search google maps` / `I found 6 files in voice-os.`; `search [unk] terminal` / `Voice OS is paused. Say resume listening.`; `search claude` / `I found 8 files in voice-os.` The process exited 0. Firefox was not running at the start. After the timeout it was running as `firefox --new-tab https://www.youtube.com/`, and one window title was `YouTube — Original profile — Mozilla Firefox`.
+- **Verdict:** FAIL for the spoken reply on YouTube. The page did open, and the 10 second limit fired while snap Firefox was still starting. FAIL for `search google maps` and `search claude`: both scanned the project files. The paused hold was a pause, and the next hold ran again.
+
+## 2026-10-29 — Wait for the page title, and open a named page
+
+- **Command:** `PYTHONPATH=src .venv/bin/python -m unittest tests.test_voice_os tests.test_m1 tests.test_m2 tests.test_m3 tests.test_m4 tests.test_m5 tests.test_m6 -q`
+- **Result:** Ran 133 tests in 1.935 s, OK. `search claude` and `search google maps` plan an allowlisted open. The YouTube wait focuses only after the title contains YouTube. `find cancel token` and `search the web for cats` stay as they were.
+- **Verdict:** PASS on the fake desktop. The live YouTube window from the earlier hold was left running. A person has not retried the phrases.
+
+## 2026-10-29 — Google Maps places
+
+- **Command:** `PYTHONPATH=src .venv/bin/python -m unittest tests.test_voice_os tests.test_m1 tests.test_m2 tests.test_m3 tests.test_m4 tests.test_m5 tests.test_m6 -q`. Then `./voice-os run --dry-run "search google maps for beach"`, `./voice-os run --dry-run "search google maps for home downtown"`, and `./voice-os run --dry-run "search google maps"`.
+- **Result:** Ran 134 tests in 1.951 s, OK. On the fake desktop, `beach` does nothing until Maps is open, then `beach`, `search for downtown`, and `home downtown beach` open `https://maps.google.com/maps?q=` with those words. `find cancel token` does not open Maps. Dry run said “I would search Google Maps for beach.”, “I would search Google Maps for home downtown.”, and “Google Maps would be opened.” Each exit code was 0.
+- **Verdict:** PASS on the fake desktop and for the three typed dry runs. A person has not spoken a place into the window. The live Maps title was not checked.
+
+## 2026-10-29 — Next step on each open page
+
+- **Command:** `PYTHONPATH=src .venv/bin/python -m unittest tests.test_voice_os tests.test_m1 tests.test_m2 tests.test_m3 tests.test_m4 tests.test_m5 tests.test_m6 -q`. Then `./voice-os run --dry-run` for `search you tube for cats`, `search you tube channels for music`, `search you tube playlists for music`, `watch later`, `my playlists`, `search wikipedia for voice os`, `search gmail for invoices`, `search google drive for budget`, `search calendar for meeting`, `subscribe`, and `search google maps for beach`.
+- **Result:** Ran 139 tests in 2.149 s, OK. Dry run said “I would search YouTube videos for cats.”, “I would search YouTube channels for music.”, “I would search YouTube playlists for music.”, “Watch later would be opened.”, “Your playlists would be opened.”, “I would search Wikipedia for voice os.”, “I would search Gmail for invoices. I will not send mail.”, “I would search Google Drive for budget.”, “I would search Google Calendar for meeting.”, and “I would search Google Maps for beach.” `subscribe` with no page open said “I did not catch that.” and exited 1. The other dry runs exited 0. None of them opened Firefox. On the fake desktop, `cats` searches YouTube only after YouTube is open, then `channels` and `playlists` reuse it. Subscribe, save, add to a playlist, the first video, and download do not spawn. `find cancel token` does not open YouTube.
+- **Verdict:** PASS on the fake desktop and for those typed dry runs. A person has not spoken the phrases. The live titles were not checked. Subscribe, Save, a playlist choice, a suggestion, and download were not clicked.
+
+## 2026-10-29 — Amy speaks the replies
+
+- **Command:** `PYTHONPATH=src .venv/bin/python -m unittest tests.test_voice_os tests.test_m1 tests.test_m2 tests.test_m3 tests.test_m4 tests.test_m5 tests.test_m6 -q`. Then one process called `speak("Voice OS is using Amy.")` twice. Piper was the existing `en_US-amy-medium.onnx`. No package was installed.
+- **Result:** Ran 141 tests in 2.133 s, OK. The label was `Amy (en_US-amy-medium)`. The first reply took 4.379 s. The second took 2.485 s. Both calls returned. A missing model still selects `espeak -s 155`.
+- **Verdict:** PASS for the voice choice and for those two played replies. The first reply in a new process waits while Amy loads. The time until the first sound was not measured separately.
+
+## 2026-10-29 — Left panels and footers open by address
+
+- **Command:** `PYTHONPATH=src .venv/bin/python -m unittest tests.test_voice_os tests.test_m1 tests.test_m2 tests.test_m3 tests.test_m4 tests.test_m5 tests.test_m6 -q`. Then `./voice-os run --dry-run "you tube history"`, `./voice-os run --dry-run "gmail trash"`, and `./voice-os run --dry-run "calendar week"`.
+- **Result:** Ran 142 tests in 2.129 s, OK. On the fake desktop, `history` after YouTube opens `https://www.youtube.com/feed/history` and `channels` still searches the last topic. `gmail trash` says “Gmail trash is open. I will not delete mail.” `home` on Maps still searches a place. `menu`, `left panel`, and `footer` do not spawn. `new chat` on Claude opens `https://claude.ai/new` and does not press Enter. `new chat` on Grok does not click. `find cancel token` does not open a page. Dry run said “YouTube History would be opened.”, “Gmail trash would be opened. I will not delete mail.”, and “Calendar week would be opened.” Each exit code was 0. None of them opened Firefox.
+- **Verdict:** PASS on the fake desktop and for those three typed dry runs. A person has not spoken the section names. The live page titles were not checked. A dropdown was not clicked.
+
+## 2026-10-29 — Gate reply 1A and 2A
+
+- **Command:** `wpctl get-volume 74`
+- **Result:** `Volume: 0.78 [MUTED]`. Source 74 is HD Pro Webcam C920 Analog Stereo. The command only read the volume.
+- **Verdict:** PASS as a read of the mute. The C920 was not unmuted. M7 was not started.
+
+## 2026-10-29 — Download an add-on, then open GitHub
+
+- **Command:** `PYTHONPATH=src .venv/bin/python -m unittest tests.test_voice_os tests.test_m1 tests.test_m2 tests.test_m3 tests.test_m4 tests.test_m5 tests.test_m6 -q`. Then `./voice-os run --dry-run "open git"` and `./voice-os run --dry-run "download the app and open git"`.
+- **Result:** Ran 143 tests in 2.201 s, OK. On the fake desktop, a named add-on waits for approve, installs into the throwaway profile, and then opens `https://github.com/`. `yes` does not install. A phrase with no add-on name installs nothing. Dry run said “GitHub would be opened.” and “Say which add-on to download. I cannot install a desktop program.” Both exit codes were 0. Neither opened Firefox.
+- **Verdict:** PASS on the fake desktop and for those two typed dry runs. A person has not spoken the phrases. A real add-on was not installed.
+
+## 2026-10-29 — The add-on name can be the next hold
+
+- **Command:** `PYTHONPATH=src .venv/bin/python -m unittest tests.test_voice_os tests.test_m1 tests.test_m2 tests.test_m3 tests.test_m4 tests.test_m5 tests.test_m6 -q`
+- **Result:** Ran 143 tests in 2.247 s, OK. On the fake desktop, `download the app and open git` asks for the name. The next phrase `you block origin` waits for approve. `yes` does not install. `approve` installs into the throwaway profile and opens `https://github.com/`.
+- **Verdict:** PASS on the fake desktop. A person has not spoken the phrases. A real add-on was not installed.
+
+## 2026-10-29 — Window restarted onto the add-on chain
+
+- **Command:** `ps -eo pid,ppid,cmd` filtered for voice_os, then `DISPLAY=:0.0 ./voice-os`, then the same process list and `wpctl get-volume 74`.
+- **Result:** No voice_os process was running before the start. After it, one process: pid 518048, parent 518045, `/home/ahmad/Desktop/OS/.venv/bin/python -m voice_os`. The log said `microphone: sof-hda-dsp DMIC (plughw:0,6)`. It did not say “Ignoring word missing.” `wpctl get-volume 74` returned `Volume: 0.78 [MUTED]`. The volume was not changed. Firefox was not launched.
+- **Verdict:** MANUAL-PENDING. The window is up. A person has not spoken “download the app and open git”, the add-on name, and “approve”. A real add-on was not installed.
+
+## 2026-10-29 — New email dictation, brainstorm, and the window
+
+- **Command:** `PYTHONPATH=src .venv/bin/python -m unittest tests.test_voice_os tests.test_m1 tests.test_m2 tests.test_m3 tests.test_m4 tests.test_m5 tests.test_m6 -q`. Then `./voice-os run --dry-run "new email"` and `./voice-os run --dry-run "start a brainstorm"`. Then one `DISPLAY=:0.0 ./voice-os` after the previous window was stopped.
+- **Result:** Ran 144 tests in 2.209 s, OK. On the fake desktop, `new email` opens `https://mail.google.com/mail/?view=cm&fs=1`, the next words paste into the message box, and send, reply, Escape, and Enter do not run. `apply the notes` with no text field types nothing. The same notes paste into ChatGPT without Enter. Read only does not type them. Both dry runs exited 0 and did not open Firefox. The new window is pid 532996. The log said `microphone: sof-hda-dsp DMIC (plughw:0,6)` and did not say “Ignoring word missing.” A capture of the idle window shows the conversation area, Hold to talk, and the Phrases list closed. The lamp is not red while idle.
+- **Verdict:** PASS on the fake desktop, the two typed dry runs, and the idle window. MANUAL-PENDING for a spoken new email and a spoken brainstorm. A real message was not dictated or sent.
+
+## 2026-10-29 — Ryan and the black and orange window
+
+- **Command:** `PYTHONPATH=src .venv/bin/python -m unittest tests.test_voice_os tests.test_m1 tests.test_m2 tests.test_m3 tests.test_m4 tests.test_m5 tests.test_m6 -q`. Then one process called `speak("Voice OS is using Ryan.")`. Then one `DISPLAY=:0.0 ./voice-os` after the previous window was stopped.
+- **Result:** Ran 145 tests in 2.214 s, OK. The label was `Ryan (en_US-ryan-medium)`. The reply took 4.097 s and returned. On a fake actor, `amy voice` said “Amy is speaking.” and `sound cloud voice` said “Ryan is speaking.” No file was downloaded. The new window is pid 546031. The log said `microphone: sof-hda-dsp DMIC (plughw:0,6)` and did not say “Ignoring word missing.” A capture of the idle window shows a black background, an orange Hold to talk button, the name Ryan, and a lamp that is not red.
+- **Verdict:** PASS for the voice file, that one played reply, and the idle window. MANUAL-PENDING for hearing Ryan answer a spoken hold. The first reply in a new process waits while Ryan loads.
+
+## 2026-10-29 — Tests before the 50-commit push
+
+- **Command:** `PYTHONPATH=src .venv/bin/python -m unittest tests.test_voice_os tests.test_m1 tests.test_m2 tests.test_m3 tests.test_m4 tests.test_m5 tests.test_m6 -q`
+- **Result:** Ran 145 tests in 2.210 s, OK.
+- **Verdict:** PASS for the unit tests. This run did not speak, did not open Firefox, and did not start M7.
