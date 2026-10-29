@@ -1,0 +1,318 @@
+"""Read words on a window and turn them into a click point."""
+
+from __future__ import annotations
+
+import subprocess
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from voice_os.desktop import Desktop
+from voice_os.paths import DEBUG
+
+
+@dataclass
+class Word:
+    text: str
+    left: int
+    top: int
+    width: int
+    height: int
+    conf: float
+    line: tuple[int, int, int]
+    origin_x: int = 0
+    origin_y: int = 0
+
+    @property
+    def cx(self) -> int:
+        return self.origin_x + self.left + self.width // 2
+
+    @property
+    def cy(self) -> int:
+        return self.origin_y + self.top + self.height // 2
+
+
+def find_phrase(words: list[Word], phrase: str) -> Word | None:
+    matches = find_phrases(words, phrase)
+    if not matches:
+        return None
+    return sorted(matches, key=lambda item: (item.top, item.left))[0]
+
+
+def _token(text: str) -> str:
+    return (
+        text.lower()
+        .replace("-", "")
+        .replace("–", "")
+        .replace("—", "")
+        .replace("'", "")
+    )
+
+
+def find_phrases(words: list[Word], phrase: str) -> list[Word]:
+    tokens = [_token(part) for part in phrase.split() if _token(part)]
+    if not tokens:
+        return []
+    lines: dict[tuple[int, int, int], list[Word]] = {}
+    for word in words:
+        if word.conf < 15 or not word.text.strip():
+            continue
+        lines.setdefault(word.line, []).append(word)
+    found = []
+    for line_words in lines.values():
+        ordered = sorted(line_words, key=lambda item: item.left)
+        texts = [_token(item.text) for item in ordered]
+        for start in range(len(texts) - len(tokens) + 1):
+            if texts[start : start + len(tokens)] != tokens:
+                continue
+            chunk = ordered[start : start + len(tokens)]
+            found.append(_union(chunk, phrase))
+    return found
+
+
+def best_name_hit(words: list[Word], name: str) -> Word | None:
+    """Pick the heading that is this add-on, not a longer name that starts the same way."""
+    tokens = name.lower().split()
+    if not tokens:
+        return None
+    lines: dict[tuple[int, int, int], list[Word]] = {}
+    for word in words:
+        if word.conf < 0 or not word.text.strip():
+            continue
+        lines.setdefault(word.line, []).append(word)
+    ranked: list[tuple[int, int, Word]] = []
+    for line_words in lines.values():
+        ordered = sorted(line_words, key=lambda item: item.left)
+        texts = [_token(item.text) for item in ordered]
+        joined = " ".join(part for part in texts if part)
+        target = " ".join(_token(part) for part in tokens)
+        if joined == target:
+            score = 0
+        elif joined.startswith(target + " "):
+            score = 50 + len(joined)
+        else:
+            continue
+        ranked.append((score, ordered[0].top, _union(ordered[: len(tokens)] if joined != target else ordered, name)))
+    if not ranked:
+        return find_phrase(words, name)
+    ranked.sort(key=lambda item: (item[0], item[1]))
+    return ranked[0][2]
+
+
+class Screen:
+    def __init__(self, desktop: Desktop):
+        self.desktop = desktop
+
+    def words(self, wid: int) -> list[Word]:
+        path = DEBUG / "latest.png"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.capture(wid, path)
+        origin_x, origin_y = _frame_origin(wid)
+        return read_tsv(ocr(path), origin_x, origin_y)
+
+    def capture(self, wid: int, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            subprocess.run(
+                ["import", "-silent", "-window", str(wid), str(path)],
+                check=False,
+                capture_output=True,
+                timeout=8,
+            )
+        except subprocess.TimeoutExpired:
+            return
+
+    def see(self, wid: int, phrase: str) -> Word | None:
+        return find_phrase(self.words(wid), phrase)
+
+
+def _frame_origin(wid: int) -> tuple[int, int]:
+    """Top-left of the window frame, which is what a window screenshot starts at.
+
+    xdotool's geometry is the client area, inset by the title bar. Adding that
+    inset again puts clicks below the widget the text was read from.
+    """
+    result = subprocess.run(["xwininfo", "-id", str(wid)], capture_output=True, text=True, check=False)
+    absolute_x = absolute_y = relative_x = relative_y = 0
+    for line in result.stdout.splitlines():
+        text = line.strip()
+        if text.startswith("Absolute upper-left X:"):
+            absolute_x = int(text.split()[-1])
+        elif text.startswith("Absolute upper-left Y:"):
+            absolute_y = int(text.split()[-1])
+        elif text.startswith("Relative upper-left X:"):
+            relative_x = int(text.split()[-1])
+        elif text.startswith("Relative upper-left Y:"):
+            relative_y = int(text.split()[-1])
+    return absolute_x - relative_x, absolute_y - relative_y
+
+
+def ocr(path: Path) -> str:
+    result = subprocess.run(
+        ["tesseract", str(path), "stdout", "--psm", "3", "tsv"],
+        capture_output=True,
+        text=True,
+        timeout=40,
+        check=False,
+    )
+    return result.stdout or ""
+
+
+def read_tsv(tsv: str, origin_x: int = 0, origin_y: int = 0) -> list[Word]:
+    words = []
+    for line in tsv.splitlines()[1:]:
+        parts = line.split("\t")
+        if len(parts) < 12:
+            continue
+        if parts[0] != "5":
+            continue
+        text = parts[11].strip()
+        if not text:
+            continue
+        try:
+            conf = float(parts[10])
+            word = Word(
+                text=text,
+                left=int(parts[6]),
+                top=int(parts[7]),
+                width=int(parts[8]),
+                height=int(parts[9]),
+                conf=conf,
+                line=(int(parts[2]), int(parts[3]), int(parts[4])),
+                origin_x=origin_x,
+                origin_y=origin_y,
+            )
+        except ValueError:
+            continue
+        words.append(word)
+    return words
+
+
+def save_debug(wid: int, screen: Screen, label: str) -> None:
+    stamp = time.strftime("%H%M%S")
+    path = DEBUG / f"{stamp}-{label}.png"
+    screen.capture(wid, path)
+
+
+def _is_photon_blue(red: int, green: int, blue: int) -> bool:
+    """Filled Firefox blue, including the darker shade used while the pointer is on the button.
+
+    Rest is #0060df (0, 96, 223). Hover is #003eaa (0, 62, 170). The install prompt's
+    Add button is #3584e4 (53, 132, 228). White lettering on all three is invisible to
+    Tesseract. Links that use the same blue are only a few pixels tall, so the button
+    filter keeps the filled rectangle and drops the text.
+    """
+    return red < 80 and 40 <= green <= 180 and 150 <= blue <= 255 and (blue - green) >= 40 and blue > red + 40
+
+
+def find_photon_buttons(path: Path) -> list[Word]:
+    """Filled Photon-blue rectangles in a window screenshot. Coordinates match that image."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return []
+    if not path.exists():
+        return []
+    image = Image.open(path).convert("RGB")
+    width, height = image.size
+    pixels = image.load()
+    stride = 2
+    grid_w = (width + stride - 1) // stride
+    grid_h = (height + stride - 1) // stride
+    grid = [bytearray(grid_w) for _ in range(grid_h)]
+    for gy in range(grid_h):
+        y = min(gy * stride, height - 1)
+        row = grid[gy]
+        for gx in range(grid_w):
+            x = min(gx * stride, width - 1)
+            red, green, blue = pixels[x, y]
+            if _is_photon_blue(red, green, blue):
+                row[gx] = 1
+    seen = [bytearray(grid_w) for _ in range(grid_h)]
+    buttons: list[Word] = []
+    for gy in range(grid_h):
+        for gx in range(grid_w):
+            if not grid[gy][gx] or seen[gy][gx]:
+                continue
+            stack = [(gx, gy)]
+            seen[gy][gx] = 1
+            cells = 0
+            min_x = max_x = gx
+            min_y = max_y = gy
+            while stack:
+                x, y = stack.pop()
+                cells += 1
+                if x < min_x:
+                    min_x = x
+                if x > max_x:
+                    max_x = x
+                if y < min_y:
+                    min_y = y
+                if y > max_y:
+                    max_y = y
+                for nx, ny in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
+                    if nx < 0 or ny < 0 or nx >= grid_w or ny >= grid_h:
+                        continue
+                    if grid[ny][nx] and not seen[ny][nx]:
+                        seen[ny][nx] = 1
+                        stack.append((nx, ny))
+            box_w = (max_x - min_x + 1) * stride
+            box_h = (max_y - min_y + 1) * stride
+            if box_w < 48 or box_h < 22 or box_h > 110:
+                continue
+            if cells * stride * stride < box_w * box_h * 0.45:
+                continue
+            buttons.append(
+                Word(
+                    text="button",
+                    left=min_x * stride,
+                    top=min_y * stride,
+                    width=box_w,
+                    height=box_h,
+                    conf=100,
+                    line=(0, 0, 0),
+                )
+            )
+    return buttons
+
+
+def choose_page_add_button(buttons: list[Word], image_height: int) -> Word | None:
+    """The wide Add to Firefox button on an add-on page, under the browser chrome."""
+    candidates = [
+        button
+        for button in buttons
+        if button.width >= 280 and 36 <= button.height <= 96 and 160 <= button.top <= image_height * 0.72
+    ]
+    if not candidates:
+        return None
+    return max(candidates, key=lambda button: button.width * button.height)
+
+
+def choose_confirm_button(buttons: list[Word]) -> Word | None:
+    """The small blue Add on the install prompt. Cancel is gray, so the blue one is Add."""
+    candidates = [
+        button
+        for button in buttons
+        if 36 <= button.width <= 260 and 20 <= button.height <= 70 and button.top < 560
+    ]
+    if not candidates:
+        return None
+    return max(candidates, key=lambda button: button.left)
+
+
+def _union(chunk: list[Word], phrase: str) -> Word:
+    left = min(item.left for item in chunk)
+    top = min(item.top for item in chunk)
+    right = max(item.left + item.width for item in chunk)
+    bottom = max(item.top + item.height for item in chunk)
+    return Word(
+        text=phrase,
+        left=left,
+        top=top,
+        width=right - left,
+        height=bottom - top,
+        conf=min(item.conf for item in chunk),
+        line=chunk[0].line,
+        origin_x=chunk[0].origin_x,
+        origin_y=chunk[0].origin_y,
+    )
