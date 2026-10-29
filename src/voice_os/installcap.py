@@ -40,6 +40,8 @@ def browser_planner(profile: str | None = None, chooser=None):
         command = parse(normalize(text).strip(" ?.!"))
         if command.name != "download_extension":
             return None
+        if not (command.query or "").strip():
+            return "Say which add-on to download. I cannot install a desktop program."
         safe = safe_profile(profile)
         if safe is None:
             return "I will not install into the daily Firefox profile."
@@ -58,13 +60,14 @@ def browser_planner(profile: str | None = None, chooser=None):
         if _extension_active(Path(safe), addon.guid):
             return f"{addon.name} is already installed."
         stash["addon"] = addon
-        return install_task(addon, safe, command.query)
+        open_after = "github" if command.extra.get("open_git") == "github" else ""
+        return install_task(addon, safe, command.query, open_after)
 
     planner.stash = stash
     return planner
 
 
-def install_task(addon: Addon, profile: str, query: str) -> Task:
+def install_task(addon: Addon, profile: str, query: str, open_after: str = "") -> Task:
     arguments = {
         "query": query.strip() or addon.name,
         "name": addon.name,
@@ -73,23 +76,41 @@ def install_task(addon: Addon, profile: str, query: str) -> Task:
         "publisher": addon.publisher,
         "profile": profile,
     }
+    goal = f"install {addon.name} by {addon.publisher}"
+    steps = [
+        Step(
+            id="install_extension-1",
+            capability="install_extension",
+            arguments=arguments,
+            expects="The extension is enabled in the throwaway profile.",
+            timeout_s=INSTALL_EXTENSION.timeout_s,
+            retry_limit=INSTALL_EXTENSION.retry_limit,
+            idempotent=False,
+            recovery="Stop and say what failed. Do not remove an extension that is already installed.",
+            on_cancel="Kill the throwaway Firefox process group and do not click another window.",
+        )
+    ]
+    if open_after == "github":
+        opened = CAPABILITIES["open_site"]
+        goal = f"{goal}. This can take a minute or two, then open GitHub"
+        steps.append(
+            Step(
+                id="open_site-2",
+                capability="open_site",
+                arguments={"site": "github"},
+                expects="GitHub is the active page.",
+                timeout_s=opened.timeout_s,
+                retry_limit=opened.retry_limit,
+                idempotent=opened.idempotent,
+                recovery="Stop and say what failed.",
+                on_cancel="Do not open another page.",
+            )
+        )
     return Task(
         id=uuid.uuid4().hex[:12],
-        goal=f"install {addon.name} by {addon.publisher}",
+        goal=goal,
         risk=INSTALL_EXTENSION.tier,
-        steps=[
-            Step(
-                id="install_extension-1",
-                capability="install_extension",
-                arguments=arguments,
-                expects="The extension is enabled in the throwaway profile.",
-                timeout_s=INSTALL_EXTENSION.timeout_s,
-                retry_limit=INSTALL_EXTENSION.retry_limit,
-                idempotent=False,
-                recovery="Stop and say what failed. Do not remove an extension that is already installed.",
-                on_cancel="Kill the throwaway Firefox process group and do not click another window.",
-            )
-        ],
+        steps=steps,
     )
 
 

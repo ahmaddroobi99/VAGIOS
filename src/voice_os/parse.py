@@ -8,7 +8,21 @@ from dataclasses import dataclass, field
 
 from voice_os.apps import _ALIASES, resolve_app
 from voice_os.files import file_command
-from voice_os.sites import SPOKEN, resolve_site, web_match
+from voice_os.sites import (
+    SPOKEN,
+    calendar_match,
+    drive_match,
+    github_match,
+    gmail_match,
+    library_match,
+    maps_match,
+    named_page_search,
+    resolve_site,
+    section_match,
+    web_match,
+    wiki_match,
+    youtube_match,
+)
 from voice_os.text import normalize, number_word
 
 WAKES = (
@@ -31,6 +45,14 @@ _ACTION_TAIL = re.compile(
 _WRITE = re.compile(r"^(?:please\s+)?(?:write|type|dictate)\s+(.+)$")
 _START = re.compile(r"^(?:please\s+)?(?:start writing|start dictation|start dictating)$")
 _FINISH = re.compile(r"^(?:please\s+)?(?:make it all set|finish setup|finish install|finish the install)$")
+# "and open git" is the last step of a download. It is not a separate open.
+_OPEN_GIT = re.compile(
+    r"^(?P<body>.+?)\s+(?:and|then)\s+open\s+(?:the\s+)?(?:git hub|github|git)$"
+)
+_APP = re.compile(
+    r"^(?:please\s+)?(?:download|install)\s+(?:the\s+)?app"
+    r"(?:\s+(?:called\s+|named\s+)?(?P<name>.+))?$"
+)
 _OPEN = re.compile(r"(?:^|\s)(switch to|go to|open|focus|show)\s+(?:the\s+)?(.+)$")
 # Words heard before "open" in the failed holds, plus ordinary polite lead-in.
 # "not" is absent on purpose, so "do not open firefox" is not an open command.
@@ -112,16 +134,75 @@ def parse(text: str) -> Command:
     if control is not None:
         return control
 
+    github = github_match(norm)
+    if github is not None:
+        kind, query = github
+        return Command(
+            "action",
+            name="search_github",
+            query=query,
+            extra={"kind": kind},
+            text=norm.strip(" ?.!"),
+        )
+
     web = web_match(norm)
     if web is not None:
         _kind, query = web
         return Command("action", name="search_web", query=query, text=norm.strip(" ?.!"))
 
-    action = _ACTION.match(norm) or _ACTION_TAIL.match(norm)
-    if action:
-        query = _clean_query(action.group(1))
-        if query:
-            return Command("action", name="download_extension", query=query)
+    place = maps_match(norm)
+    if place is not None:
+        return Command("action", name="search_maps", query=place, text=norm.strip(" ?.!"))
+
+    tube = youtube_match(norm)
+    if tube is not None:
+        kind, query = tube
+        return Command(
+            "action",
+            name="search_site",
+            target="youtube",
+            query=query,
+            extra={"kind": kind},
+            text=norm.strip(" ?.!"),
+        )
+    for matcher, site in (
+        (wiki_match, "wikipedia"),
+        (drive_match, "drive"),
+        (calendar_match, "calendar"),
+        (gmail_match, "gmail"),
+    ):
+        found = matcher(norm)
+        if found is not None:
+            return Command(
+                "action",
+                name="search_site",
+                target=site,
+                query=found,
+                extra={"kind": "search"},
+                text=norm.strip(" ?.!"),
+            )
+    listed = library_match(norm)
+    if listed is not None:
+        return Command("action", name="open_library", target=listed, text=norm.strip(" ?.!"))
+
+    section = section_match(norm)
+    if section is not None:
+        site, key = section
+        return Command(
+            "action",
+            name="open_section",
+            target=site,
+            extra={"section": key},
+            text=norm.strip(" ?.!"),
+        )
+
+    page = named_page_search(norm)
+    if page is not None:
+        return Command("action", name="open_site", target=page.key, text=norm.strip(" ?.!"))
+
+    download = _download_command(norm)
+    if download is not None:
+        return download
 
     kind, _rest = file_command(norm)
     if kind:
@@ -160,6 +241,8 @@ def _open_command(norm: str) -> Command | None:
             continue
         if site is not None and app is None:
             return Command("action", name="open_site", target=site.key, text=norm)
+        if target == "git" and app is None and site is None:
+            return Command("action", name="open_site", target="github", text=norm)
         mode = "focus" if verb == "focus" else "launch"
         return Command("control", name="open_app", target=target, extra={"mode": mode})
     kept = [word for word in norm.split() if word not in _FILLER]
@@ -169,7 +252,35 @@ def _open_command(norm: str) -> Command | None:
     site = resolve_site(phrase)
     if site is not None:
         return Command("action", name="open_site", target=site.key, text=norm)
+    if phrase == "git":
+        return Command("action", name="open_site", target="github", text=norm)
     return None
+
+
+def _download_command(norm: str) -> Command | None:
+    """A Firefox add-on download. ``and open git`` adds GitHub as the last step.
+
+    A desktop program is not installed. An empty name asks which add-on.
+    """
+    body = norm
+    open_git = False
+    if norm.startswith(("download", "install", "add ", "get ", "please ")):
+        match = _OPEN_GIT.match(norm)
+        if match is not None:
+            body = match.group("body").strip()
+            open_git = True
+    extra = {"open_git": "github"} if open_git else {}
+    action = _ACTION.match(body) or _ACTION_TAIL.match(body)
+    if action:
+        query = _clean_query(action.group(1))
+        if query:
+            return Command("action", name="download_extension", query=query, extra=extra)
+        return None
+    app = _APP.match(body)
+    if app is None:
+        return None
+    query = _clean_query(app.group("name") or "")
+    return Command("action", name="download_extension", query=query, extra=extra)
 
 
 def command_phrases() -> list[str]:

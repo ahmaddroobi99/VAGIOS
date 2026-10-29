@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from voice_os.paths import ROOT
+from voice_os.sites import reserved_search
 
 CONFIG = ROOT / "config" / "approved-roots.txt"
 SKIP_DIRS = frozenset(
@@ -119,8 +120,8 @@ def load_library(path: Path | None = None, base: Path | None = None) -> FileLibr
 def file_command(text: str) -> tuple[str, str]:
     """Return a file-command kind and its remainder, or ('', '')."""
     norm = re.sub(r"^please\s+", "", text.strip(" ?.!"))
-    # "search the web" is a page, not a scan of approved files.
-    if norm.startswith("search the web"):
+    # These open a page. They are not a scan of approved files.
+    if reserved_search(norm):
         return "", ""
     if norm in _THIS:
         return "explain_project", ""

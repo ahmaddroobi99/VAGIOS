@@ -7,7 +7,22 @@ from typing import Callable
 
 from voice_os.apps import _candidates, focus_or_launch, resolve_app
 from voice_os.files import explain_report, plan_report, read_report, search_report
-from voice_os.sites import open_https, resolve_site, search_target
+from voice_os.sites import (
+    ask_search_line,
+    blocked_search_line,
+    github_target,
+    library_target,
+    maps_target,
+    open_https,
+    resolve_site,
+    search_target,
+    searching_line,
+    section_opened_line,
+    section_target,
+    section_would_line,
+    site_search_target,
+    would_search_line,
+)
 
 _PRIVILEGED = {"sudo", "root", "shell", "command", "argv"}
 
@@ -39,6 +54,22 @@ def validate(capability: Capability, arguments: dict) -> str | None:
     if "site" in arguments and resolve_site(arguments["site"]) is None:
         return "site is not allowlisted"
     if capability.name == "search_web" and search_target(arguments.get("query", "")) is None:
+        return "bad argument"
+    if capability.name == "search_github" and github_target(
+        arguments.get("query", ""), arguments.get("kind", "")
+    ) is None:
+        return "bad argument"
+    if capability.name == "search_maps" and maps_target(arguments.get("query", "")) is None:
+        return "bad argument"
+    if capability.name == "search_site" and site_search_target(
+        arguments.get("site", ""), arguments.get("kind", ""), arguments.get("query", "")
+    ) is None:
+        return "bad argument"
+    if capability.name == "open_library" and library_target(arguments.get("page", "")) is None:
+        return "bad argument"
+    if capability.name == "open_section" and section_target(
+        arguments.get("site", ""), arguments.get("section", "")
+    ) is None:
         return "bad argument"
     return None
 
@@ -143,6 +174,194 @@ def verify_search_web(arguments: dict, ctx, said: str) -> tuple[bool, str]:
     if query.casefold() not in title.casefold() or "duckduckgo" not in title.casefold():
         return False, "title did not match"
     return True, title or "search"
+
+
+def run_search_github(arguments: dict, ctx) -> str:
+    target = github_target(arguments["query"], arguments["kind"])
+    if target is None:
+        return "Say what to search for on GitHub."
+    url, label, token = target
+    said = open_https(
+        url,
+        label,
+        token,
+        ctx.desktop,
+        ctx.cancel,
+        dry_run=ctx.dry_run,
+        spawn=ctx.spawn,
+        reuse=False,
+    )
+    if said == f"{label} is open.":
+        return f"Searching {label}."
+    if said == f"{label} would be opened.":
+        return f"I would search {label}."
+    return said
+
+
+def run_search_maps(arguments: dict, ctx) -> str:
+    target = maps_target(arguments["query"])
+    if target is None:
+        return "Say what to search for on Google Maps."
+    url, label, token = target
+    said = open_https(
+        url,
+        label,
+        token,
+        ctx.desktop,
+        ctx.cancel,
+        dry_run=ctx.dry_run,
+        spawn=ctx.spawn,
+        reuse=False,
+    )
+    if said == f"{label} is open.":
+        return f"Searching Google Maps for {arguments['query']}."
+    if said == f"{label} would be opened.":
+        return f"I would search Google Maps for {arguments['query']}."
+    return said
+
+
+def run_search_site(arguments: dict, ctx) -> str:
+    site = arguments["site"]
+    kind = arguments["kind"]
+    query = arguments["query"]
+    target = site_search_target(site, kind, query)
+    if target is None:
+        return ask_search_line(site)
+    url, label, token = target
+    said = open_https(
+        url,
+        label,
+        token,
+        ctx.desktop,
+        ctx.cancel,
+        dry_run=ctx.dry_run,
+        spawn=ctx.spawn,
+        reuse=False,
+    )
+    if said == f"{label} is open.":
+        return searching_line(site, kind, query)
+    if said == f"{label} would be opened.":
+        return would_search_line(site, kind, query)
+    return said
+
+
+def verify_search_site(arguments: dict, ctx, said: str) -> tuple[bool, str]:
+    site = arguments["site"]
+    kind = arguments["kind"]
+    query = arguments["query"]
+    if said != searching_line(site, kind, query):
+        return False, said
+    active = ctx.desktop.active_window()
+    title = "" if active is None else (active.title or "")
+    folded = title.casefold()
+    if site == "youtube":
+        if query.casefold() not in folded or "youtube" not in folded:
+            return False, "title did not match"
+    elif site == "wikipedia":
+        if query.casefold() not in folded or "wikipedia" not in folded:
+            return False, "title did not match"
+    elif site == "drive" and "drive" not in folded:
+        return False, "title did not match"
+    elif site == "calendar" and "calendar" not in folded:
+        return False, "title did not match"
+    elif site == "gmail" and "gmail" not in folded:
+        return False, "title did not match"
+    return True, title or site
+
+
+def run_open_library(arguments: dict, ctx) -> str:
+    target = library_target(arguments["page"])
+    if target is None:
+        return "I cannot open that page."
+    url, label, token = target
+    return open_https(
+        url,
+        label,
+        token,
+        ctx.desktop,
+        ctx.cancel,
+        dry_run=ctx.dry_run,
+        spawn=ctx.spawn,
+        reuse=False,
+    )
+
+
+def run_open_section(arguments: dict, ctx) -> str:
+    target = section_target(arguments["site"], arguments["section"])
+    if target is None:
+        return "I cannot open that page."
+    url, label, token, note = target
+    said = open_https(
+        url,
+        label,
+        token,
+        ctx.desktop,
+        ctx.cancel,
+        dry_run=ctx.dry_run,
+        spawn=ctx.spawn,
+        reuse=False,
+    )
+    if said == f"{label} is open.":
+        return section_opened_line(label, note)
+    if said == f"{label} would be opened.":
+        return section_would_line(label, note)
+    return said
+
+
+def verify_open_section(arguments: dict, ctx, said: str) -> tuple[bool, str]:
+    target = section_target(arguments["site"], arguments["section"])
+    if target is None:
+        return False, "unknown page"
+    _url, label, token, note = target
+    if said != section_opened_line(label, note):
+        return False, said
+    active = ctx.desktop.active_window()
+    title = "" if active is None else (active.title or "")
+    if token.casefold() not in title.casefold():
+        return False, "title did not match"
+    return True, title or label
+
+
+def verify_open_library(arguments: dict, ctx, said: str) -> tuple[bool, str]:
+    target = library_target(arguments["page"])
+    if target is None:
+        return False, "unknown page"
+    _url, label, token = target
+    if said != f"{label} is open.":
+        return False, said
+    active = ctx.desktop.active_window()
+    title = "" if active is None else (active.title or "")
+    if token.casefold() not in title.casefold():
+        return False, "title did not match"
+    return True, title or label
+
+
+def verify_search_maps(arguments: dict, ctx, said: str) -> tuple[bool, str]:
+    query = arguments["query"]
+    if said != f"Searching Google Maps for {query}.":
+        return False, said
+    active = ctx.desktop.active_window()
+    title = "" if active is None else (active.title or "")
+    folded = title.casefold()
+    if query.casefold() not in folded or "google maps" not in folded:
+        return False, "title did not match"
+    return True, title or "maps"
+
+
+def verify_search_github(arguments: dict, ctx, said: str) -> tuple[bool, str]:
+    target = github_target(arguments["query"], arguments["kind"])
+    if target is None:
+        return False, "bad argument"
+    _url, label, token = target
+    if said != f"Searching {label}.":
+        return False, said
+    active = ctx.desktop.active_window()
+    title = "" if active is None else (active.title or "")
+    # The live title is "Repository search results · GitHub" and does not include the query.
+    folded = title.casefold()
+    if token.casefold() not in folded or "github" not in folded:
+        return False, "title did not match"
+    return True, title or "github search"
 
 
 def run_inspect(_arguments: dict, ctx) -> str:
@@ -252,9 +471,42 @@ CAPABILITIES: dict[str, Capability] = {
         "plan_change", 0, frozenset({"project", "topic"}), run_plan, verify_plan, 2.0, 0
     ),
     "open_site": _spec(
-        "open_site", 1, frozenset({"site"}), run_open_site, verify_open_site, 10.0, 0
+        "open_site", 1, frozenset({"site"}), run_open_site, verify_open_site, 22.0, 0
     ),
     "search_web": _spec(
-        "search_web", 1, frozenset({"query"}), run_search_web, verify_search_web, 10.0, 0
+        "search_web", 1, frozenset({"query"}), run_search_web, verify_search_web, 22.0, 0
+    ),
+    "search_github": _spec(
+        "search_github",
+        1,
+        frozenset({"query", "kind"}),
+        run_search_github,
+        verify_search_github,
+        22.0,
+        0,
+    ),
+    "search_maps": _spec(
+        "search_maps", 1, frozenset({"query"}), run_search_maps, verify_search_maps, 22.0, 0
+    ),
+    "search_site": _spec(
+        "search_site",
+        1,
+        frozenset({"site", "kind", "query"}),
+        run_search_site,
+        verify_search_site,
+        22.0,
+        0,
+    ),
+    "open_library": _spec(
+        "open_library", 1, frozenset({"page"}), run_open_library, verify_open_library, 22.0, 0
+    ),
+    "open_section": _spec(
+        "open_section",
+        1,
+        frozenset({"site", "section"}),
+        run_open_section,
+        verify_open_section,
+        22.0,
+        0,
     ),
 }

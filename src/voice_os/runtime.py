@@ -13,7 +13,20 @@ from voice_os.files import FileIntent, FileLibrary, interpret, load_library
 from voice_os.parse import parse
 from voice_os.policy import gate
 from voice_os.registry import CAPABILITIES, validate, tier_for
-from voice_os.sites import resolve_site, web_query
+from voice_os.sites import (
+    ask_search_line,
+    blocked_search_line,
+    github_target,
+    library_target,
+    maps_target,
+    resolve_site,
+    section_blocked_line,
+    section_target,
+    section_would_line,
+    site_search_target,
+    web_query,
+    would_search_line,
+)
 from voice_os.task import Step, Task, describe
 from voice_os.text import normalize
 
@@ -96,14 +109,18 @@ class Runtime:
         self._clear_pending()
         try:
             said = self._run(task, task.steps[index], "spoken")
+            parts = [said]
             if task.status == "verified":
                 for cursor in range(index + 1, len(task.steps)):
                     self.cancel.check()
                     said = self._begin_step(task, cursor, task.steps[cursor])
+                    parts.append(said)
                     if task.status != "verified":
                         break
             self.plan_text = describe(task)
-            return said
+            if len(parts) == 1:
+                return parts[0]
+            return " ".join(part.strip() for part in parts if part.strip())
         except Cancelled:
             task.status = "cancelled"
             self.plan_text = describe(task)
@@ -270,6 +287,60 @@ def plan(text: str, library: FileLibrary | None = None) -> Task | str | None:
             {"query": command.query},
             "The search page is visible.",
         )
+    if command.name == "search_maps":
+        if maps_target(command.query) is None:
+            return "Say what to search for on Google Maps."
+        return _task(
+            f"Search Google Maps for {command.query}.",
+            1,
+            "search_maps",
+            {"query": command.query},
+            "The Google Maps search is visible.",
+        )
+    if command.name == "search_github":
+        kind = str(command.extra.get("kind") or "")
+        if github_target(command.query, kind) is None:
+            return "Say what to search for on GitHub."
+        return _task(
+            f"Search GitHub for {command.query}.",
+            1,
+            "search_github",
+            {"query": command.query, "kind": kind},
+            "The GitHub search page is visible.",
+        )
+    if command.name == "search_site":
+        kind = str(command.extra.get("kind") or "")
+        if site_search_target(command.target, kind, command.query) is None:
+            return ask_search_line(command.target)
+        return _task(
+            f"Search {command.target} for {command.query}.",
+            1,
+            "search_site",
+            {"site": command.target, "kind": kind, "query": command.query},
+            "The search page is visible.",
+        )
+    if command.name == "open_library":
+        listed = library_target(command.target)
+        if listed is None:
+            return "I cannot open that page."
+        return _task(
+            f"Open {listed[1]}.",
+            1,
+            "open_library",
+            {"page": command.target},
+            f"{listed[1]} is the active page.",
+        )
+    if command.name == "open_section":
+        listed = section_target(command.target, str(command.extra.get("section") or ""))
+        if listed is None:
+            return "I cannot open that page."
+        return _task(
+            f"Open {listed[1]}.",
+            1,
+            "open_section",
+            {"site": command.target, "section": str(command.extra.get("section") or "")},
+            f"{listed[1]} is the active page.",
+        )
     if command.name != "open_app":
         return None
     app = resolve_app(command.target)
@@ -373,11 +444,40 @@ def _preview(task: Task, step: Step) -> str:
         return f"{label} would be opened."
     if step.capability == "search_web":
         return f"I would search the web for {step.arguments.get('query', 'that')}."
+    if step.capability == "search_maps":
+        return f"I would search Google Maps for {step.arguments.get('query', 'that')}."
+    if step.capability == "search_github":
+        target = github_target(str(step.arguments.get("query", "")), str(step.arguments.get("kind", "")))
+        if target is None:
+            return "I would search GitHub."
+        return f"I would search {target[1]}."
+    if step.capability == "search_site":
+        return would_search_line(
+            str(step.arguments.get("site", "")),
+            str(step.arguments.get("kind", "")),
+            str(step.arguments.get("query", "")),
+        )
+    if step.capability == "open_library":
+        listed = library_target(str(step.arguments.get("page", "")))
+        label = listed[1] if listed is not None else "That page"
+        return f"{label} would be opened."
+    if step.capability == "open_section":
+        listed = section_target(
+            str(step.arguments.get("site", "")), str(step.arguments.get("section", ""))
+        )
+        if listed is None:
+            return "That page would be opened."
+        return section_would_line(listed[1], listed[3])
     if step.capability == "install_extension":
         name = str(step.arguments.get("name") or "the extension")
         publisher = str(step.arguments.get("publisher") or "").strip()
         who = f"{name} by {publisher}" if publisher else name
-        return f"I would install {who}. The browser would not open."
+        line = f"I would install {who}. The browser would not open."
+        if any(
+            item.capability == "open_site" and item.arguments.get("site") == "github" for item in task.steps
+        ):
+            return line + " Then GitHub would be opened."
+        return line
     app = resolve_app(str(step.arguments.get("app", "")))
     if app is None:
         return f"I would run {task.goal}."
@@ -391,6 +491,22 @@ def _blocked(task: Task, step: Step) -> str:
         return f"Read only mode will not open {label}."
     if step.capability == "search_web":
         return "Read only mode will not search the web."
+    if step.capability == "search_maps":
+        return "Read only mode will not search Google Maps."
+    if step.capability == "search_github":
+        return "Read only mode will not search GitHub."
+    if step.capability == "search_site":
+        return blocked_search_line(str(step.arguments.get("site", "")))
+    if step.capability == "open_library":
+        listed = library_target(str(step.arguments.get("page", "")))
+        label = listed[1] if listed is not None else "that page"
+        return f"Read only mode will not open {label}."
+    if step.capability == "open_section":
+        listed = section_target(
+            str(step.arguments.get("site", "")), str(step.arguments.get("section", ""))
+        )
+        label = listed[1] if listed is not None else "that page"
+        return section_blocked_line(label)
     if step.capability == "install_extension":
         name = str(step.arguments.get("name") or "an extension")
         return f"Read only mode will not install {name}."

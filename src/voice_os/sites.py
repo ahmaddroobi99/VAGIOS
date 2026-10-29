@@ -13,6 +13,7 @@ import time
 import urllib.parse
 from dataclasses import dataclass
 
+from voice_os.apps import resolve_app
 from voice_os.cancel import CancelToken
 from voice_os.desktop import Window
 from voice_os.text import apply_punctuation, normalize
@@ -20,6 +21,67 @@ from voice_os.writing import WriteResult
 
 _QUERY = re.compile(r"[A-Za-z0-9]+(?: [A-Za-z0-9]+)*")
 _WEB = re.compile(r"^(?:please\s+)?search\s+the\s+web(?:\s+for\s+(?P<query>.+))?$")
+_PAGE_SEARCH = re.compile(r"^(?:please\s+)?search\s+(?P<rest>.+)$")
+_MAPS = re.compile(
+    r"^(?:please\s+)?search\s+(?:google\s+maps|maps)(?P<tail>\s+for(?:\s+(?P<query>.+))?)?$"
+)
+_GITHUB = re.compile(
+    r"^(?:please\s+)?search\s+(?:git\s+hub|github)"
+    r"(?:\s+(?P<kind>code|issues|issue|users|user|people|repositories|repos|repository))?"
+    r"(?:\s+for(?:\s+(?P<query>.+))?)?$"
+)
+# A kind word with no "for" still opens the home page. "search you tube for" asks for the topic.
+_YOUTUBE = re.compile(
+    r"^(?:please\s+)?search\s+(?:you\s+tube|youtube)"
+    r"(?:\s+(?P<kind>videos|video|channels|channel|playlists|playlist))?"
+    r"(?P<tail>\s+for(?:\s+(?P<query>.+))?)?$"
+)
+_WIKI = re.compile(
+    r"^(?:please\s+)?search\s+(?:wikipedia|wiki)(?P<tail>\s+for(?:\s+(?P<query>.+))?)?$"
+)
+_DRIVE = re.compile(
+    r"^(?:please\s+)?search\s+(?:google\s+drive|drive)(?P<tail>\s+for(?:\s+(?P<query>.+))?)?$"
+)
+_CALENDAR = re.compile(
+    r"^(?:please\s+)?search\s+(?:google\s+calendar|calendar)(?P<tail>\s+for(?:\s+(?P<query>.+))?)?$"
+)
+_GMAIL = re.compile(
+    r"^(?:please\s+)?search\s+(?:gmail|mail)(?P<tail>\s+for(?:\s+(?P<query>.+))?)?$"
+)
+_LIBRARY = re.compile(
+    r"^(?:please\s+)?(?:open\s+|go to\s+|show\s+)?"
+    r"(?P<page>watch later|my subscriptions|my playlists|my playlist)$"
+)
+# Spoken kind words become one of four GitHub result lists. The address is not spoken.
+_KINDS = {
+    "code": "code",
+    "issue": "issues",
+    "issues": "issues",
+    "people": "users",
+    "repository": "repositories",
+    "repositories": "repositories",
+    "repos": "repositories",
+    "user": "users",
+    "users": "users",
+}
+# GitHub's window title names the list. It does not include the query.
+_GITHUB_TITLE = {
+    "repositories": ("repositories", "Repository search results"),
+    "code": ("code", "Code search results"),
+    "issues": ("issues", "Issue search results"),
+    "users": ("people", "User search results"),
+}
+# Where the writing surface sits inside the Firefox window.
+# Chat points stay in the left of the bottom composer, away from Send.
+# Docs is the page body. Colab is the cell editor, right of the run button.
+# x is a fraction of the width. "bottom" is pixels above the bottom edge.
+_FIELDS: dict[str, tuple[float, str, float]] = {
+    "grok": (0.30, "bottom", 120),
+    "chatgpt": (0.30, "bottom", 120),
+    "claude": (0.30, "bottom", 130),
+    "docs": (0.50, "ratio", 0.46),
+    "colab": (0.56, "ratio", 0.40),
+}
 
 
 @dataclass(frozen=True)
@@ -154,6 +216,56 @@ SPOKEN = (
     "open college lab",
     "search the web",
     "search the web for",
+    "search git hub",
+    "search git hub for",
+    "search github",
+    "search github for",
+    "search git hub code",
+    "search git hub code for",
+    "search git hub issues",
+    "search git hub issues for",
+    "search git hub users",
+    "search git hub users for",
+    "search git hub people",
+    "search git hub people for",
+    "search rock",
+    "search claude",
+    "search chat",
+    "search google docs",
+    "search co lab",
+    "search google maps",
+    "search google maps for",
+    "search maps for",
+    "search you tube",
+    "search you tube for",
+    "search you tube videos for",
+    "search you tube channels for",
+    "search you tube playlists for",
+    "search gmail",
+    "search gmail for",
+    "search wikipedia",
+    "search wikipedia for",
+    "search wiki for",
+    "search calendar",
+    "search calendar for",
+    "search google drive",
+    "search google drive for",
+    "search drive for",
+    "watch later",
+    "my playlists",
+    "my playlist",
+    "my subscriptions",
+    "you tube history",
+    "you tube shorts",
+    "you tube home",
+    "gmail inbox",
+    "gmail trash",
+    "git hub notifications",
+    "pull requests",
+    "wikipedia contents",
+    "calendar week",
+    "my drive",
+    "drive trash",
     "go to rock",
     "go to claude",
     "go to chat",
@@ -176,6 +288,18 @@ SPOKEN = (
     "what can i say",
     "help",
     "download the you block origin extension",
+    "download the you block origin extension and open git",
+    "download the app and open git",
+    "download the app and open git hub",
+    "open git",
+    "new email",
+    "write an email",
+    "gmail compose",
+    "start a brainstorm",
+    "gather requirements",
+    "apply the notes",
+    "sound cloud voice",
+    "amy voice",
 )
 
 # Shown in the window. The spoken help uses the same list.
@@ -193,7 +317,33 @@ GUIDE = (
     ("open calendar", "Google Calendar"),
     ("open google drive", "Google Drive"),
     ("search the web for cats", "DuckDuckGo"),
-    ("start writing", "Type, and do not press Enter"),
+    ("search git hub for voice os", "GitHub repositories"),
+    ("search git hub code for voice os", "GitHub code"),
+    ("search git hub issues for voice os", "GitHub issues"),
+    ("search git hub users for voice os", "GitHub people"),
+    ("search claude", "Claude"),
+    ("search google maps", "Google Maps"),
+    ("search google maps for beach", "A place on Google Maps"),
+    ("search you tube for cats", "YouTube videos"),
+    ("channels", "YouTube channels for the last topic"),
+    ("playlists", "YouTube playlists for the last topic"),
+    ("watch later", "The Watch later list"),
+    ("my playlists", "The playlist list. One is not picked"),
+    ("search wikipedia for voice os", "A Wikipedia article"),
+    ("search gmail for invoices", "Gmail search. Mail is not sent"),
+    ("you tube history", "YouTube History"),
+    ("gmail inbox", "Gmail inbox"),
+    ("left panel", "The sections on this page. Nothing is clicked"),
+    ("footer", "Footer links that stay on this site"),
+    ("menu", "Refused. A menu is not clicked"),
+    ("download the app and open git", "An add-on, after approve, then GitHub"),
+    ("open git", "GitHub"),
+    ("new email", "Gmail compose. The next words are the message. Mail is not sent"),
+    ("start a brainstorm", "Ideas, then requirements, then apply"),
+    ("apply the notes", "Paste the notes. Enter is not pressed"),
+    ("sound cloud voice", "Ryan, the male voice already on this computer"),
+    ("amy voice", "Amy"),
+    ("start writing", "I click the text field. Do not press Enter"),
     ("what did you hear", "Repeat the last transcript"),
     ("what can I say", "Hear this list"),
 )
@@ -209,9 +359,1155 @@ def help_speech() -> str:
         "open google docs, open co lab, open git hub, open you tube, open gmail, "
         "open wikipedia, or open maps. "
         "Say search the web for, then the words. "
-        "Say start writing on a page. I will not press Enter. "
+        "Say search git hub for, then the words. "
+        "Say search git hub code for, issues for, or users for, to choose the list. "
+        "Say search claude or search google maps to open that page. "
+        "Then say a place, such as home, downtown, or beach. "
+        "Or say search google maps for, then the place. "
+        "After YouTube is open, say the topic. "
+        "Say channels or playlists for that topic. "
+        "Say watch later, my subscriptions, or my playlists to open those lists. "
+        "I cannot see Subscribe, Save, your playlists, or the suggestions, so I will not click them. "
+        "I will not download a video. "
+        "After Wikipedia, Drive, Calendar, or Gmail is open, say what to search for. "
+        "Say new email to open a message and dictate it. I click the message box. "
+        "I will not send mail. "
+        "Say start a brainstorm, then the ideas. Say gather requirements, then the requirements. "
+        "Say apply the notes to paste them into chat, docs, colab, or the new email. "
+        "I will not press Enter. "
+        "After GitHub is open, say the words, or say code, issues, or users. "
+        "After a page is open, say a section such as history, inbox, or day. "
+        "Say left panel or footer to hear the names. "
+        "I will not click a menu. A link that leaves the site stays closed. "
+        "After Grok, Claude, ChatGPT, Docs, or Colab is open, the next words are typed. "
+        "I click the text field. I will not press Enter. "
+        "Say download the app and open git to install a Firefox add-on, then open GitHub. "
+        "Say the add-on name. I cannot install a desktop program. "
+        "It waits for approve and can take a minute or two. "
+        "Say sound cloud voice for Ryan. Say amy voice for Amy. "
         "The window lists every phrase."
     )
+
+
+def maps_match(norm: str) -> str | None:
+    """Return the place words after ``search google maps for``.
+
+    ``None`` means this is not a place search. ``search google maps`` with no
+    ``for`` still opens the map. An empty string means the place was left out.
+    """
+    match = _MAPS.match(norm)
+    if match is None or match.group("tail") is None:
+        return None
+    return (match.group("query") or "").strip()
+
+
+def maps_target(query: str) -> tuple[str, str, str] | None:
+    """Return the Maps address, the spoken label, and the title token.
+
+    The host is always maps.google.com. The place is not taken as an address.
+    """
+    cleaned = web_query(query)
+    if cleaned is None:
+        return None
+    quoted = urllib.parse.quote_plus(cleaned)
+    url = f"https://maps.google.com/maps?q={quoted}"
+    return url, f"Google Maps for {cleaned}", f"{cleaned} - Google Maps"
+
+
+def maps_followup(norm: str) -> str | None:
+    """Turn a place spoken after Maps is open into a Maps search.
+
+    A command such as open, find, or search the web is left alone.
+    """
+    if maps_match(norm) is not None:
+        return None
+    if _fixed_search(norm):
+        return None
+    if norm.startswith(("search the web", "search git hub", "search github", "search files")):
+        return None
+    if named_page_search(norm) is not None:
+        return None
+    if norm.startswith(
+        (
+            "open ",
+            "focus ",
+            "show ",
+            "go to ",
+            "switch to ",
+            "explain ",
+            "read ",
+            "plan ",
+            "edit ",
+            "find ",
+            "pause",
+            "resume",
+            "stop",
+            "cancel",
+            "approve",
+            "reject",
+            "what ",
+            "why ",
+            "help",
+            "start ",
+            "undo ",
+            "download ",
+            "install ",
+            "submit ",
+            "review ",
+            "repeat ",
+        )
+    ):
+        return None
+    rest = norm
+    for prefix in ("search for ", "search "):
+        if norm.startswith(prefix):
+            rest = norm[len(prefix) :].strip()
+            break
+    cleaned = web_query(rest)
+    if cleaned is None or len(cleaned.split()) > 6:
+        return None
+    return f"search google maps for {cleaned}"
+
+
+# YouTube's public results filters. Videos is the default and has no sp value.
+# Channels and playlists are the documented sp values for those two result tabs.
+_YOUTUBE_KIND = {
+    "video": "videos",
+    "videos": "videos",
+    "channel": "channels",
+    "channels": "channels",
+    "playlist": "playlists",
+    "playlists": "playlists",
+}
+_YOUTUBE_FILTER = {
+    "videos": "",
+    "channels": "&sp=EgIQAg%3D%3D",
+    "playlists": "&sp=EgIQAw%3D%3D",
+}
+_LIBRARY_KEY = {
+    "watch later": "watch_later",
+    "my subscriptions": "subscriptions",
+    "my playlists": "playlists",
+    "my playlist": "playlists",
+}
+_SEARCH_NAME = {
+    "youtube": "YouTube",
+    "wikipedia": "Wikipedia",
+    "drive": "Google Drive",
+    "calendar": "Google Calendar",
+    "gmail": "Gmail",
+}
+_ENTER_WORDS = {"new line", "newline", "enter", "send", "send it", "submit", "submit it"}
+_PICK = re.compile(
+    r"^(?:please\s+)?(?:choose|pick|select|play|open|go to)?\s*"
+    r"(?:the\s+)?(?:first|second|third|fourth|fifth|next|number|suggestion|suggestions)\b"
+)
+_LEAVE = (
+    "open ",
+    "focus ",
+    "show ",
+    "go to ",
+    "switch to ",
+    "explain ",
+    "read ",
+    "plan ",
+    "edit ",
+    "find ",
+    "pause",
+    "resume",
+    "stop",
+    "cancel",
+    "approve",
+    "reject",
+    "what ",
+    "why ",
+    "help",
+    "start ",
+    "undo ",
+    "install ",
+    "submit ",
+    "review ",
+    "repeat ",
+    "search the web",
+    "search git hub",
+    "search github",
+    "search files",
+)
+
+
+def _for_query(match: re.Match[str] | None) -> str | None:
+    if match is None or match.group("tail") is None:
+        return None
+    return (match.group("query") or "").strip()
+
+
+def youtube_match(norm: str) -> tuple[str, str] | None:
+    """Return (kind, query). No ``for`` and no kind means the YouTube home page."""
+    match = _YOUTUBE.match(norm)
+    if match is None:
+        return None
+    kind = _YOUTUBE_KIND.get(match.group("kind") or "", "videos")
+    if match.group("tail") is None and match.group("kind") is None:
+        return None
+    return kind, (match.group("query") or "").strip()
+
+
+def wiki_match(norm: str) -> str | None:
+    return _for_query(_WIKI.match(norm))
+
+
+def drive_match(norm: str) -> str | None:
+    return _for_query(_DRIVE.match(norm))
+
+
+def calendar_match(norm: str) -> str | None:
+    return _for_query(_CALENDAR.match(norm))
+
+
+def gmail_match(norm: str) -> str | None:
+    return _for_query(_GMAIL.match(norm))
+
+
+def library_match(norm: str) -> str | None:
+    """Return a fixed YouTube list key, or None. The address is not spoken."""
+    match = _LIBRARY.match(norm)
+    if match is None:
+        return None
+    return _LIBRARY_KEY.get(match.group("page"))
+
+
+def _fixed_search(norm: str) -> bool:
+    return (
+        youtube_match(norm) is not None
+        or wiki_match(norm) is not None
+        or drive_match(norm) is not None
+        or calendar_match(norm) is not None
+        or gmail_match(norm) is not None
+        or library_match(norm) is not None
+    )
+
+
+def reserved_search(norm: str) -> bool:
+    """True when the phrase opens or searches a fixed page, not the project files."""
+    if norm.startswith(("search the web", "search git hub", "search github")):
+        return True
+    return maps_match(norm) is not None or named_page_search(norm) is not None or _fixed_search(norm)
+
+
+def site_search_target(site: str, kind: str, query: str) -> tuple[str, str, str] | None:
+    """Return the address, the spoken label, and the title token for one site search.
+
+    The host is one of the allowlisted pages. The query is not taken as an address.
+    """
+    cleaned = web_query(query)
+    if cleaned is None:
+        return None
+    quoted = urllib.parse.quote_plus(cleaned)
+    if site == "youtube" and kind in _YOUTUBE_FILTER:
+        url = f"https://www.youtube.com/results?search_query={quoted}{_YOUTUBE_FILTER[kind]}"
+        return url, f"YouTube {kind} for {cleaned}", f"{cleaned} - YouTube"
+    if site == "wikipedia" and kind == "search":
+        url = f"https://www.wikipedia.org/w/index.php?search={quoted}"
+        return url, f"Wikipedia for {cleaned}", f"{cleaned} - Wikipedia"
+    if site == "drive" and kind == "search":
+        url = f"https://drive.google.com/drive/search?q={quoted}"
+        return url, f"Google Drive for {cleaned}", "Google Drive"
+    if site == "calendar" and kind == "search":
+        url = f"https://calendar.google.com/calendar/u/0/r/search?q={quoted}"
+        return url, f"Google Calendar for {cleaned}", "Google Calendar"
+    if site == "gmail" and kind == "search":
+        url = f"https://mail.google.com/mail/u/0/#search/{quoted}"
+        return url, f"Gmail for {cleaned}", "Gmail"
+    return None
+
+
+def library_target(page: str) -> tuple[str, str, str] | None:
+    """Return the address, the spoken label, and the title token for one YouTube list."""
+    table = {
+        "watch_later": ("https://www.youtube.com/playlist?list=WL", "Watch later", "Watch later"),
+        "subscriptions": (
+            "https://www.youtube.com/feed/subscriptions",
+            "Subscriptions",
+            "Subscriptions",
+        ),
+        "playlists": ("https://www.youtube.com/feed/playlists", "Your playlists", "Playlists"),
+    }
+    return table.get(page)
+
+
+@dataclass(frozen=True)
+class Section:
+    """One same-host part of a page. The address is fixed in code."""
+
+    site: str
+    key: str
+    url: str
+    label: str
+    token: str
+    phrase: str
+    follow: tuple[str, ...]
+    spoken: tuple[str, ...]
+    note: str = ""
+
+
+# Left panels and footers that have a stable address on the same host.
+# A menu that is only a button is not listed, and it is not clicked.
+# Maps has no home section: "home" stays a place search.
+SECTIONS: tuple[Section, ...] = (
+    Section(
+        "youtube",
+        "home",
+        "https://www.youtube.com/",
+        "YouTube home",
+        "YouTube",
+        "you tube home",
+        ("home", "you tube home", "youtube home"),
+        ("you tube home", "youtube home"),
+    ),
+    Section(
+        "youtube",
+        "shorts",
+        "https://www.youtube.com/shorts",
+        "YouTube Shorts",
+        "YouTube",
+        "you tube shorts",
+        ("shorts", "you tube shorts", "youtube shorts"),
+        ("you tube shorts", "youtube shorts"),
+    ),
+    Section(
+        "youtube",
+        "history",
+        "https://www.youtube.com/feed/history",
+        "YouTube History",
+        "YouTube",
+        "you tube history",
+        ("history", "you tube history", "youtube history"),
+        ("you tube history", "youtube history"),
+    ),
+    Section(
+        "youtube",
+        "trending",
+        "https://www.youtube.com/feed/trending",
+        "Trending",
+        "YouTube",
+        "you tube trending",
+        ("trending", "you tube trending", "youtube trending"),
+        ("you tube trending", "youtube trending"),
+    ),
+    Section(
+        "youtube",
+        "liked",
+        "https://www.youtube.com/playlist?list=LL",
+        "Liked videos",
+        "YouTube",
+        "you tube liked",
+        ("liked", "liked videos", "you tube liked", "youtube liked"),
+        ("you tube liked", "youtube liked"),
+    ),
+    Section(
+        "youtube",
+        "about",
+        "https://www.youtube.com/about/",
+        "YouTube about",
+        "YouTube",
+        "you tube about",
+        ("about", "you tube about", "youtube about"),
+        ("you tube about", "youtube about"),
+    ),
+    Section(
+        "youtube",
+        "terms",
+        "https://www.youtube.com/t/terms",
+        "YouTube terms",
+        "YouTube",
+        "you tube terms",
+        ("terms", "you tube terms", "youtube terms"),
+        ("you tube terms", "youtube terms"),
+    ),
+    Section(
+        "youtube",
+        "privacy",
+        "https://www.youtube.com/t/privacy",
+        "YouTube privacy",
+        "YouTube",
+        "you tube privacy",
+        ("privacy", "you tube privacy", "youtube privacy"),
+        ("you tube privacy", "youtube privacy"),
+    ),
+    Section(
+        "gmail",
+        "inbox",
+        "https://mail.google.com/mail/u/0/#inbox",
+        "Gmail inbox",
+        "Gmail",
+        "gmail inbox",
+        ("inbox", "gmail inbox", "mail inbox"),
+        ("gmail inbox", "mail inbox"),
+    ),
+    Section(
+        "gmail",
+        "starred",
+        "https://mail.google.com/mail/u/0/#starred",
+        "Gmail starred",
+        "Gmail",
+        "gmail starred",
+        ("starred", "gmail starred", "mail starred"),
+        ("gmail starred", "mail starred"),
+    ),
+    Section(
+        "gmail",
+        "sent",
+        "https://mail.google.com/mail/u/0/#sent",
+        "Gmail sent",
+        "Gmail",
+        "gmail sent",
+        ("sent", "gmail sent", "mail sent"),
+        ("gmail sent", "mail sent"),
+    ),
+    Section(
+        "gmail",
+        "drafts",
+        "https://mail.google.com/mail/u/0/#drafts",
+        "Gmail drafts",
+        "Gmail",
+        "gmail drafts",
+        ("drafts", "gmail drafts", "mail drafts"),
+        ("gmail drafts", "mail drafts"),
+    ),
+    Section(
+        "gmail",
+        "spam",
+        "https://mail.google.com/mail/u/0/#spam",
+        "Gmail spam",
+        "Gmail",
+        "gmail spam",
+        ("spam", "gmail spam", "mail spam"),
+        ("gmail spam", "mail spam"),
+    ),
+    Section(
+        "gmail",
+        "compose",
+        "https://mail.google.com/mail/?view=cm&fs=1",
+        "New email",
+        "Gmail",
+        "new email",
+        ("new email", "compose", "write an email", "new mail", "gmail compose"),
+        ("new email", "write an email", "gmail compose"),
+        "Say the message. I will not send it.",
+    ),
+    Section(
+        "gmail",
+        "trash",
+        "https://mail.google.com/mail/u/0/#trash",
+        "Gmail trash",
+        "Gmail",
+        "gmail trash",
+        ("trash", "gmail trash", "mail trash"),
+        ("gmail trash", "mail trash"),
+        "I will not delete mail.",
+    ),
+    Section(
+        "drive",
+        "home",
+        "https://drive.google.com/drive/home",
+        "Drive home",
+        "Google Drive",
+        "drive home",
+        ("home", "drive home", "google drive home"),
+        ("drive home", "google drive home"),
+    ),
+    Section(
+        "drive",
+        "my_drive",
+        "https://drive.google.com/drive/my-drive",
+        "My Drive",
+        "Google Drive",
+        "my drive",
+        ("my drive",),
+        ("my drive",),
+    ),
+    Section(
+        "drive",
+        "shared",
+        "https://drive.google.com/drive/shared-with-me",
+        "Shared with me",
+        "Google Drive",
+        "drive shared",
+        ("shared", "shared with me", "drive shared"),
+        ("drive shared", "shared with me", "google drive shared"),
+    ),
+    Section(
+        "drive",
+        "recent",
+        "https://drive.google.com/drive/recent",
+        "Drive recent",
+        "Google Drive",
+        "drive recent",
+        ("recent", "drive recent", "google drive recent"),
+        ("drive recent", "google drive recent"),
+    ),
+    Section(
+        "drive",
+        "starred",
+        "https://drive.google.com/drive/starred",
+        "Drive starred",
+        "Google Drive",
+        "drive starred",
+        ("starred", "drive starred", "google drive starred"),
+        ("drive starred", "google drive starred"),
+    ),
+    Section(
+        "drive",
+        "trash",
+        "https://drive.google.com/drive/trash",
+        "Drive trash",
+        "Google Drive",
+        "drive trash",
+        ("trash", "drive trash", "google drive trash"),
+        ("drive trash", "google drive trash"),
+        "I will not delete files.",
+    ),
+    Section(
+        "calendar",
+        "day",
+        "https://calendar.google.com/calendar/u/0/r/day",
+        "Calendar day",
+        "Google Calendar",
+        "calendar day",
+        ("day", "calendar day", "google calendar day"),
+        ("calendar day", "google calendar day"),
+    ),
+    Section(
+        "calendar",
+        "week",
+        "https://calendar.google.com/calendar/u/0/r/week",
+        "Calendar week",
+        "Google Calendar",
+        "calendar week",
+        ("week", "calendar week", "google calendar week"),
+        ("calendar week", "google calendar week"),
+    ),
+    Section(
+        "calendar",
+        "month",
+        "https://calendar.google.com/calendar/u/0/r/month",
+        "Calendar month",
+        "Google Calendar",
+        "calendar month",
+        ("month", "calendar month", "google calendar month"),
+        ("calendar month", "google calendar month"),
+    ),
+    Section(
+        "calendar",
+        "year",
+        "https://calendar.google.com/calendar/u/0/r/year",
+        "Calendar year",
+        "Google Calendar",
+        "calendar year",
+        ("year", "calendar year", "google calendar year"),
+        ("calendar year", "google calendar year"),
+    ),
+    Section(
+        "calendar",
+        "schedule",
+        "https://calendar.google.com/calendar/u/0/r/agenda",
+        "Calendar schedule",
+        "Google Calendar",
+        "calendar schedule",
+        ("schedule", "calendar schedule", "google calendar schedule"),
+        ("calendar schedule", "google calendar schedule"),
+    ),
+    Section(
+        "github",
+        "home",
+        "https://github.com/",
+        "GitHub home",
+        "GitHub",
+        "git hub home",
+        ("home", "git hub home", "github home"),
+        ("git hub home", "github home"),
+    ),
+    Section(
+        "github",
+        "notifications",
+        "https://github.com/notifications",
+        "GitHub notifications",
+        "GitHub",
+        "git hub notifications",
+        ("notifications", "git hub notifications", "github notifications"),
+        ("git hub notifications", "github notifications"),
+    ),
+    Section(
+        "github",
+        "explore",
+        "https://github.com/explore",
+        "GitHub explore",
+        "GitHub",
+        "git hub explore",
+        ("explore", "git hub explore", "github explore"),
+        ("git hub explore", "github explore"),
+    ),
+    Section(
+        "github",
+        "pulls",
+        "https://github.com/pulls",
+        "Pull requests",
+        "GitHub",
+        "pull requests",
+        ("pulls", "pull requests", "git hub pulls", "git hub pull requests"),
+        ("pull requests", "git hub pulls", "git hub pull requests"),
+    ),
+    Section(
+        "github",
+        "settings",
+        "https://github.com/settings/profile",
+        "GitHub settings",
+        "GitHub",
+        "git hub settings",
+        ("settings", "git hub settings", "github settings"),
+        ("git hub settings", "github settings"),
+        "I will not change them.",
+    ),
+    Section(
+        "wikipedia",
+        "contents",
+        "https://www.wikipedia.org/wiki/Wikipedia:Contents",
+        "Wikipedia contents",
+        "Wikipedia",
+        "wikipedia contents",
+        ("contents", "wikipedia contents", "wiki contents"),
+        ("wikipedia contents", "wiki contents"),
+    ),
+    Section(
+        "wikipedia",
+        "current",
+        "https://www.wikipedia.org/wiki/Portal:Current_events",
+        "Current events",
+        "Wikipedia",
+        "wikipedia current events",
+        ("current events", "wikipedia current events", "wiki current events"),
+        ("wikipedia current events", "wiki current events"),
+    ),
+    Section(
+        "wikipedia",
+        "random",
+        "https://www.wikipedia.org/wiki/Special:Random",
+        "Random article",
+        "Wikipedia",
+        "wikipedia random",
+        ("random", "random article", "wikipedia random", "wiki random"),
+        ("wikipedia random", "wiki random"),
+    ),
+    Section(
+        "wikipedia",
+        "about",
+        "https://www.wikipedia.org/wiki/Wikipedia:About",
+        "Wikipedia about",
+        "Wikipedia",
+        "wikipedia about",
+        ("about", "wikipedia about", "wiki about"),
+        ("wikipedia about", "wiki about"),
+    ),
+    Section(
+        "wikipedia",
+        "home",
+        "https://www.wikipedia.org/wiki/Main_Page",
+        "Wikipedia home",
+        "Wikipedia",
+        "wikipedia home",
+        ("home", "main page", "wikipedia home", "wiki home", "wikipedia main page"),
+        ("wikipedia home", "wiki home", "wikipedia main page", "wiki main page"),
+    ),
+    Section(
+        "docs",
+        "home",
+        "https://docs.google.com/document/u/0/",
+        "Docs home",
+        "Docs",
+        "docs home",
+        ("home", "docs home", "google docs home"),
+        ("docs home", "google docs home"),
+    ),
+    Section(
+        "docs",
+        "recent",
+        "https://docs.google.com/document/u/0/",
+        "Docs recent",
+        "Docs",
+        "docs recent",
+        ("recent", "docs recent", "google docs recent"),
+        ("docs recent", "google docs recent"),
+    ),
+    Section(
+        "colab",
+        "home",
+        "https://colab.research.google.com/",
+        "Colab home",
+        "Colab",
+        "co lab home",
+        ("home", "co lab home", "colab home"),
+        ("co lab home", "colab home"),
+    ),
+    Section(
+        "colab",
+        "recent",
+        "https://colab.research.google.com/",
+        "Colab recent",
+        "Colab",
+        "co lab recent",
+        ("recent", "co lab recent", "colab recent"),
+        ("co lab recent", "colab recent"),
+    ),
+    Section(
+        "chatgpt",
+        "new",
+        "https://chatgpt.com/",
+        "New chat",
+        "ChatGPT",
+        "chat gee pee tee new chat",
+        ("new chat", "chat gee pee tee new chat"),
+        ("chat gee pee tee new chat",),
+    ),
+    Section(
+        "claude",
+        "new",
+        "https://claude.ai/new",
+        "New chat",
+        "Claude",
+        "claude new chat",
+        ("new chat", "claude new chat"),
+        ("claude new chat",),
+    ),
+)
+
+_BY_SECTION = {(row.site, row.key): row for row in SECTIONS}
+_FOLLOW: dict[tuple[str, str], Section] = {}
+_GLOBAL: dict[str, Section] = {}
+for _row in SECTIONS:
+    _host = urllib.parse.urlparse(_row.url).hostname or ""
+    if urllib.parse.urlparse(_row.url).scheme != "https" or _host not in _HOSTS:
+        raise RuntimeError(_row.url)
+    for _phrase in _row.follow:
+        if (_row.site, _phrase) in _FOLLOW:
+            raise RuntimeError(_phrase)
+        _FOLLOW[(_row.site, _phrase)] = _row
+    for _phrase in _row.spoken:
+        if _phrase in _GLOBAL:
+            raise RuntimeError(_phrase)
+        _GLOBAL[_phrase] = _row
+    if _GLOBAL.get(_row.phrase) is not _row:
+        raise RuntimeError(_row.phrase)
+
+
+def section_target(site: str, section: str) -> tuple[str, str, str, str] | None:
+    """Return the address, label, title token, and honesty note for one section."""
+    found = _BY_SECTION.get((site, section))
+    if found is None:
+        return None
+    return found.url, found.label, found.token, found.note
+
+
+def section_opened_line(label: str, note: str) -> str:
+    line = f"{label} is open."
+    return f"{line} {note}" if note else line
+
+
+def section_would_line(label: str, note: str) -> str:
+    line = f"{label} would be opened."
+    return f"{line} {note}" if note else line
+
+
+def section_blocked_line(label: str) -> str:
+    return f"Read only mode will not open {label}."
+
+
+def section_match(norm: str) -> tuple[str, str] | None:
+    """Return (site, section) when the phrase names that part of a page.
+
+    A bare word such as home or inbox is not enough. The site name has to be
+    in the phrase. site_followup matches the bare word only while that page
+    is already open.
+    """
+    for candidate in (norm, _strip_nav(norm)):
+        found = _GLOBAL.get(candidate)
+        if found is not None:
+            return found.site, found.key
+    return None
+
+
+def search_body(site: str, kind: str, query: str) -> str:
+    if site == "youtube":
+        return f"YouTube {kind} for {query}"
+    if site == "wikipedia":
+        return f"Wikipedia for {query}"
+    if site == "drive":
+        return f"Google Drive for {query}"
+    if site == "calendar":
+        return f"Google Calendar for {query}"
+    if site == "gmail":
+        return f"Gmail for {query}"
+    return "that page"
+
+
+def searching_line(site: str, kind: str, query: str) -> str:
+    line = f"Searching {search_body(site, kind, query)}."
+    if site == "gmail":
+        return line + " I will not send mail."
+    return line
+
+
+def would_search_line(site: str, kind: str, query: str) -> str:
+    line = f"I would search {search_body(site, kind, query)}."
+    if site == "gmail":
+        return line + " I will not send mail."
+    return line
+
+
+def blocked_search_line(site: str) -> str:
+    name = _SEARCH_NAME.get(site, "that page")
+    line = f"Read only mode will not search {name}."
+    if site == "gmail":
+        return line + " I will not send mail."
+    return line
+
+
+def ask_search_line(site: str) -> str:
+    name = _SEARCH_NAME.get(site, "that page")
+    return f"Say what to search for on {name}."
+
+
+def _bare_words(norm: str) -> str | None:
+    rest = norm
+    for prefix in ("search for ", "search "):
+        if norm.startswith(prefix):
+            rest = norm[len(prefix) :].strip()
+            break
+    cleaned = web_query(rest)
+    if cleaned is None or len(cleaned.split()) > 6:
+        return None
+    return cleaned
+
+
+def _phrase_kind(norm: str) -> str:
+    from voice_os.parse import parse as parse_phrase
+
+    return parse_phrase(norm).kind
+
+
+def _hands_off(norm: str) -> bool:
+    """True when the phrase is a real command and must not become a site follow-up."""
+    if reserved_search(norm) or norm.startswith(_LEAVE):
+        return True
+    if "extension" in norm and norm.startswith("download"):
+        return True
+    # "oh been mozilla firefox" is an open. The verb is not the first word.
+    from voice_os.parse import parse as parse_phrase
+
+    command = parse_phrase(norm)
+    return command.name in {
+        "open_app",
+        "open_site",
+        "open_section",
+        "download_extension",
+    } or command.kind == "control"
+
+
+def _youtube_refusal(norm: str) -> str | None:
+    if "extension" in norm:
+        return None
+    if norm.startswith(("download the app", "download app", "install the app", "install app")):
+        return None
+    if norm in {"subscribe", "unsubscribe"} or norm.startswith(("subscribe ", "unsubscribe ")):
+        return "I cannot see the Subscribe button, so I will not click it."
+    if norm == "save" or norm.startswith("save "):
+        return "I cannot see Save, so I will not click it. Say watch later to open that list."
+    if norm == "add" or norm.startswith("add "):
+        return "I cannot see your playlists, so I will not pick one. Say my playlists to open the list."
+    if norm == "download" or norm.startswith("download "):
+        return "I will not download from YouTube."
+    return None
+
+
+def _youtube_special(norm: str, query: str) -> str | None:
+    refusal = _youtube_refusal(norm)
+    if refusal is not None:
+        return "say:" + refusal
+    if _PICK.search(norm):
+        return "say:I cannot see the suggestions. Say the topic words instead."
+    if norm == "subscriptions":
+        return "open my subscriptions"
+    kind = _YOUTUBE_KIND.get(norm)
+    if kind is None:
+        return None
+    if web_query(query) is None:
+        return "say:Say what to search for on YouTube."
+    if kind == "videos":
+        return f"search you tube for {query}"
+    return f"search you tube {kind} for {query}"
+
+
+def _github_switch(norm: str, query: str) -> str | None:
+    single = {
+        "code": "code",
+        "issues": "issues",
+        "issue": "issues",
+        "users": "users",
+        "user": "users",
+        "people": "people",
+        "repositories": "",
+        "repos": "",
+    }
+    if norm in single:
+        if web_query(query) is None:
+            return "say:Say what to search for on GitHub."
+        slot = single[norm]
+        extra = f" {slot}" if slot else ""
+        return f"search git hub{extra} for {query}"
+    match = re.match(r"^(code|issues|issue|users|user|people)\s+(.+)$", norm)
+    if match is None:
+        return None
+    cleaned = web_query(match.group(2))
+    if cleaned is None:
+        return None
+    slot = {"code": "code", "issues": "issues", "issue": "issues", "users": "users", "user": "users", "people": "people"}[
+        match.group(1)
+    ]
+    return f"search git hub {slot} for {cleaned}"
+
+
+_NAV_LEAD = (
+    "please ",
+    "open the ",
+    "go to the ",
+    "show the ",
+    "open ",
+    "go to ",
+    "show ",
+    "the ",
+)
+_MENU_WORDS = {
+    "menu",
+    "drop down",
+    "dropdown",
+    "drop down menu",
+    "dropdown menu",
+    "account menu",
+    "more",
+}
+_PANEL_WORDS = {"left panel", "side panel"}
+_FOOTER_WORDS = {"footer"}
+
+
+def _strip_nav(norm: str) -> str:
+    """Drop a leading open, go to, show, please, or the. Leave the rest."""
+    rest = norm.strip()
+    changed = True
+    while changed and rest:
+        changed = False
+        for prefix in _NAV_LEAD:
+            if rest.startswith(prefix):
+                rest = rest[len(prefix) :].strip()
+                changed = True
+                break
+    return rest
+
+
+def _menu_line(mode: str) -> str:
+    lines = {
+        "youtube": "I cannot see that menu, so I will not click it. Say history, shorts, or footer.",
+        "gmail": (
+            "I cannot see that menu, so I will not click it. "
+            "Say new email to dictate, or say inbox, sent, or trash. I will not send mail."
+        ),
+        "drive": (
+            "I cannot see that menu, so I will not click it. "
+            "Say my drive, recent, or trash. I will not delete files."
+        ),
+        "calendar": (
+            "I cannot see that menu, so I will not click it. "
+            "Say day, week, or month. I will not create an event."
+        ),
+        "github": (
+            "I cannot see that menu, so I will not click it. "
+            "Say notifications, pulls, or settings. I will not change settings."
+        ),
+        "wikipedia": "I cannot see that menu, so I will not click it. Say contents, random, or about.",
+        "docs": (
+            "I cannot see that menu, so I will not click it. "
+            "Say home or recent. I will not open a spreadsheet."
+        ),
+        "colab": "I cannot see that menu, so I will not click it. Say home.",
+        "maps": (
+            "I cannot see that menu, so I will not click it. "
+            "Say a place, such as home, downtown, or beach."
+        ),
+        "web": "I cannot see that menu, so I will not click it. Say what to search for.",
+        "grok": "I cannot see that menu, so I will not click it. I will not click the side panel.",
+        "chatgpt": "I cannot see that menu, so I will not click it. Say new chat. I will not press Enter.",
+        "claude": "I cannot see that menu, so I will not click it. Say new chat. I will not press Enter.",
+    }
+    return lines.get(mode, "I cannot see that menu, so I will not click it.")
+
+
+def _panel_line(mode: str) -> str:
+    lines = {
+        "youtube": (
+            "The left panel opens home, shorts, history, trending, and liked videos. "
+            "Say watch later or my playlists for those lists."
+        ),
+        "gmail": (
+            "The left panel opens inbox, starred, sent, drafts, spam, and trash. "
+            "Say new email to dictate a message. I will not send mail."
+        ),
+        "drive": (
+            "The left panel opens my drive, shared, recent, starred, and trash. "
+            "I will not delete files."
+        ),
+        "calendar": "Say day, week, month, year, or schedule. I will not create an event.",
+        "github": "The left panel opens home, notifications, explore, and pull requests.",
+        "wikipedia": "Say contents, random, about, or main page.",
+        "docs": "Say home or recent to open the document list. I will not open a spreadsheet.",
+        "colab": "Say home to open Colab. I cannot see the side panel, so I will not click it.",
+        "maps": (
+            "I cannot see the side panel, so I will not click it. "
+            "Say a place, such as home, downtown, or beach."
+        ),
+        "web": "I cannot see the side panel, so I will not click it. Say what to search for.",
+        "grok": "I cannot see the side panel, so I will not click it.",
+        "chatgpt": "I cannot see the side panel, so I will not click it. Say new chat.",
+        "claude": "I cannot see the side panel, so I will not click it. Say new chat.",
+    }
+    return lines.get(mode, "I cannot see the side panel, so I will not click it.")
+
+
+def _footer_line(mode: str) -> str:
+    lines = {
+        "youtube": (
+            "The footer opens about, terms, and privacy. "
+            "A link that leaves YouTube will not be opened."
+        ),
+        "gmail": "A link that leaves Gmail will not be opened. Say inbox, sent, drafts, or trash.",
+        "drive": "A link that leaves Google Drive will not be opened. Say my drive, recent, or trash.",
+        "calendar": "A link that leaves Google Calendar will not be opened. Say day, week, or month.",
+        "github": (
+            "Say settings to open that page. I will not change them. "
+            "A link that leaves GitHub will not be opened."
+        ),
+        "wikipedia": "The footer opens about. A link that leaves Wikipedia will not be opened.",
+        "docs": "A link that leaves Google Docs will not be opened. Say home or recent.",
+        "colab": "A link that leaves Colab will not be opened.",
+        "maps": (
+            "A link that leaves Google Maps will not be opened. "
+            "Say a place, such as home, downtown, or beach."
+        ),
+        "web": "A link that leaves the search page will not be opened. Say what to search for.",
+        "grok": "A link that leaves Grok will not be opened. I will not click a menu.",
+        "chatgpt": "A link that leaves ChatGPT will not be opened. I will not click a menu.",
+        "claude": "A link that leaves Claude will not be opened. I will not click a menu.",
+    }
+    return lines.get(mode, "A link that leaves this site will not be opened.")
+
+
+def _chrome_follow(mode: str, norm: str) -> str | None:
+    """Open a known section, or say why a menu will not be clicked.
+
+    Exact section names win over a search or a paste of that same word.
+    """
+    if mode in {"mousepad", "terminal", "vscode", "firefox"}:
+        return None
+    stripped = _strip_nav(norm)
+    if mode == "grok" and stripped == "new chat":
+        return "say:I cannot see the side panel, so I will not click it."
+    if stripped in _MENU_WORDS:
+        return "say:" + _menu_line(mode)
+    if stripped in _PANEL_WORDS:
+        return "say:" + _panel_line(mode)
+    if stripped in _FOOTER_WORDS:
+        return "say:" + _footer_line(mode)
+    found = _FOLLOW.get((mode, stripped))
+    if found is None:
+        return None
+    return found.phrase
+
+
+def site_followup(mode: str, norm: str, query: str = "", kind: str = "") -> str | None:
+    """Turn the next words into that page's next step.
+
+    ``None`` means the original phrase stands. ``say:`` is spoken and is not a task.
+    ``write:`` is pasted into the remembered page. Anything else is a command phrase.
+    """
+    if not mode:
+        return None
+    if mode == "youtube":
+        special = _youtube_special(norm, query)
+        if special is not None:
+            return special
+    if mode == "gmail" and (norm in {"send", "send it", "reply", "reply all"} or norm.startswith(("send ", "reply "))):
+        return "say:I will not send mail."
+    if mode == "calendar" and (norm in {"new event", "create event", "add event"} or norm.startswith(("new event", "create event"))):
+        return "say:I will not create an event. Say what to search for on Google Calendar."
+    if mode == "drive" and (norm.startswith(("delete", "share ", "move ")) or norm in {"share", "delete"}):
+        return "say:I will not change files on Google Drive. Say what to search for."
+    if mode == "docs" and (norm == "share" or norm.startswith("share ")):
+        return "say:I will not share this document."
+    if mode == "colab" and norm in {"run", "run it", "run the cell", "run cell"}:
+        return "say:I will not press Enter on this page."
+    if mode in _FIELDS and norm in _ENTER_WORDS:
+        return "say:I will not press Enter on this page."
+    if mode == "github":
+        switched = _github_switch(norm, query)
+        if switched is not None:
+            return switched
+    chrome = _chrome_follow(mode, norm)
+    if chrome is not None:
+        return chrome
+    if _hands_off(norm):
+        return None
+    if mode == "gmail" and kind == "compose":
+        if not norm or len(norm) > 240 or _phrase_kind(norm) != "dictation":
+            return None
+        return "write:" + norm
+    if mode == "maps":
+        return maps_followup(norm)
+    phrases = {
+        "youtube": "search you tube for",
+        "github": "search git hub for",
+        "wikipedia": "search wikipedia for",
+        "drive": "search google drive for",
+        "calendar": "search calendar for",
+        "gmail": "search gmail for",
+        "web": "search the web for",
+    }
+    if mode in phrases:
+        cleaned = _bare_words(norm)
+        if cleaned is None:
+            return None
+        return f"{phrases[mode]} {cleaned}"
+    if mode in _FIELDS or mode == "mousepad":
+        if not norm or len(norm) > 240:
+            return None
+        return "write:" + norm
+    if mode == "terminal":
+        return "say:I will not type into the terminal."
+    if mode == "vscode":
+        return "say:I will not type into Visual Studio Code."
+    if mode == "firefox":
+        if resolve_site(norm) is not None or resolve_app(norm) is not None:
+            return None
+        return "say:Say which page to open, such as you tube, maps, or git hub."
+    return None
+
+
+def named_page_search(norm: str) -> Site | None:
+    """Return a page when the phrase is exactly ``search <that page>``.
+
+    ``search the web`` and ``search git hub`` are handled before this.
+    A file search keeps any other ``search`` phrase.
+    """
+    match = _PAGE_SEARCH.match(norm)
+    if match is None:
+        return None
+    return resolve_site(match.group("rest"))
 
 
 def resolve_site(phrase: str) -> Site | None:
@@ -245,20 +1541,183 @@ def search_target(query: str) -> tuple[str, str, str] | None:
     return f"https://duckduckgo.com/?q={quoted}", f"Search for {cleaned}", f"{cleaned} at DuckDuckGo"
 
 
+def github_match(norm: str) -> tuple[str, str] | None:
+    """Return (kind, query) for a GitHub search phrase. An empty query asks for the words."""
+    match = _GITHUB.match(norm)
+    if match is None:
+        return None
+    kind = _KINDS.get(match.group("kind") or "", "repositories")
+    return kind, (match.group("query") or "").strip()
+
+
+def github_target(query: str, kind: str) -> tuple[str, str, str] | None:
+    """Return the GitHub search address, the spoken label, and the title token.
+
+    The host is always github.com. The kind is one of four lists chosen here.
+    A spoken address cannot replace either one.
+    """
+    cleaned = web_query(query)
+    named = _GITHUB_TITLE.get(kind)
+    if cleaned is None or named is None:
+        return None
+    spoken, token = named
+    quoted = urllib.parse.quote_plus(cleaned)
+    url = f"https://github.com/search?q={quoted}&type={kind}"
+    return url, f"GitHub {spoken} for {cleaned}", token
+
+
 def bare_web_search(text: str) -> bool:
     heard = " ".join(normalize(text).replace("[unk]", " ").split())
     return heard in {"search the web", "search the web for", "search for"}
 
 
+def bare_github_search(text: str) -> bool:
+    heard = " ".join(normalize(text).replace("[unk]", " ").split())
+    parsed = github_match(heard)
+    if parsed is None:
+        return False
+    _kind, query = parsed
+    return query == ""
+
+
+def bare_maps_search(text: str) -> bool:
+    heard = " ".join(normalize(text).replace("[unk]", " ").split())
+    return maps_match(heard) == ""
+
+
+def bare_youtube_search(text: str) -> bool:
+    heard = " ".join(normalize(text).replace("[unk]", " ").split())
+    parsed = youtube_match(heard)
+    return parsed is not None and parsed[1] == ""
+
+
+def bare_fixed_search(text: str) -> str | None:
+    """Return the phrase to rebuild when the grammar kept ``search … for`` and dropped the words."""
+    heard = " ".join(normalize(text).replace("[unk]", " ").split())
+    options = (
+        ("search wikipedia for", wiki_match, "search wikipedia for"),
+        ("search wiki for", wiki_match, "search wiki for"),
+        ("search google drive for", drive_match, "search google drive for"),
+        ("search drive for", drive_match, "search drive for"),
+        ("search google calendar for", calendar_match, "search google calendar for"),
+        ("search calendar for", calendar_match, "search calendar for"),
+        ("search gmail for", gmail_match, "search gmail for"),
+        ("search mail for", gmail_match, "search gmail for"),
+    )
+    for exact, matcher, rewrite in options:
+        if heard == exact and matcher(heard) == "":
+            return rewrite
+    return None
+
+
+def needs_query_pass(text: str) -> bool:
+    """True when the command grammar kept the verb and dropped the query."""
+    return (
+        bare_web_search(text)
+        or bare_github_search(text)
+        or bare_maps_search(text)
+        or bare_youtube_search(text)
+        or bare_fixed_search(text) is not None
+    )
+
+
+def _youtube_phrase(kind: str, query: str) -> str:
+    if kind == "videos":
+        return f"search you tube for {query}"
+    return f"search you tube {kind} for {query}"
+
+
 def salvage_search(grammar_heard: str, free_heard: str) -> str:
     """Keep a command-grammar hit unless it ate the words after 'search for'."""
-    if not bare_web_search(grammar_heard):
+    if bare_maps_search(grammar_heard):
+        free = " ".join(normalize(free_heard).split())
+        for prefix in ("search google maps for ", "search maps for ", "search for "):
+            if free.startswith(prefix):
+                cleaned = web_query(free[len(prefix) :])
+                if cleaned is not None:
+                    return f"search google maps for {cleaned}"
+        cleaned = web_query(free)
+        if cleaned is not None and not free.startswith("search "):
+            return f"search google maps for {cleaned}"
+        return grammar_heard
+    if bare_youtube_search(grammar_heard):
+        free = " ".join(normalize(free_heard).split())
+        parsed = youtube_match(free)
+        if parsed is not None and web_query(parsed[1]) is not None:
+            return _youtube_phrase(parsed[0], web_query(parsed[1]) or "")
+        for prefix in ("search you tube for ", "search youtube for ", "search for "):
+            if free.startswith(prefix):
+                cleaned = web_query(free[len(prefix) :])
+                if cleaned is not None:
+                    return f"search you tube for {cleaned}"
+        cleaned = web_query(free)
+        if cleaned is not None and not free.startswith("search "):
+            return f"search you tube for {cleaned}"
+        return grammar_heard
+    fixed = bare_fixed_search(grammar_heard)
+    if fixed is not None:
+        free = " ".join(normalize(free_heard).split())
+        prefix = fixed + " "
+        if free.startswith(prefix) and web_query(free[len(prefix) :]) is not None:
+            return f"{fixed} {web_query(free[len(prefix) :])}"
+        cleaned = web_query(free)
+        if cleaned is not None and not free.startswith("search "):
+            return f"{fixed} {cleaned}"
+        return grammar_heard
+    if bare_web_search(grammar_heard):
+        free = " ".join(normalize(free_heard).split())
+        for prefix in ("search the web for ", "search for ", "look up "):
+            if free.startswith(prefix) and web_query(free[len(prefix) :]) is not None:
+                return f"search the web for {web_query(free[len(prefix) :])}"
+        return grammar_heard
+    if not bare_github_search(grammar_heard):
         return grammar_heard
     free = " ".join(normalize(free_heard).split())
-    for prefix in ("search the web for ", "search for ", "look up "):
-        if free.startswith(prefix) and web_query(free[len(prefix) :]) is not None:
-            return f"search the web for {web_query(free[len(prefix) :])}"
-    return grammar_heard
+    parsed = github_match(free)
+    if parsed is None:
+        return grammar_heard
+    kind, query = parsed
+    cleaned = web_query(query)
+    if cleaned is None:
+        return grammar_heard
+    slot = {"repositories": "", "code": " code", "issues": " issues", "users": " users"}[kind]
+    return f"search git hub{slot} for {cleaned}"
+
+
+def has_text_field(key: str) -> bool:
+    return key in _FIELDS
+
+
+def compose_point(width: int, height: int) -> tuple[int, int] | None:
+    """A point in the full-screen Gmail message box.
+
+    To and Subject sit in the top band. Send sits along the bottom.
+    The point stays in the middle of the message and never returns a key.
+    """
+    if width < 480 or height < 360:
+        return None
+    x = int(width * 0.38)
+    y = int(height * 0.52)
+    x = min(max(x, 96), width - 160)
+    y = min(max(y, 200), height - 120)
+    return x, y
+
+
+def field_point(key: str, width: int, height: int) -> tuple[int, int] | None:
+    """A window-relative point on the writing surface, or None when it is unknown.
+
+    The point stays inside the page and off the right edge, where chat pages
+    put Send. A click is not Enter, and this function never returns a key.
+    """
+    spec = _FIELDS.get(key)
+    if spec is None or width < 480 or height < 360:
+        return None
+    x_frac, mode, y_value = spec
+    x = int(width * x_frac)
+    y = height - int(y_value) if mode == "bottom" else int(height * y_value)
+    x = min(max(x, 96), width - 160)
+    y = min(max(y, 160), height - 48)
+    return x, y
 
 
 def open_https(
@@ -285,21 +1744,30 @@ def open_https(
     process = (spawn or _spawn)(argv)
     if process is not None:
         cancel.track(process)
-    deadline = time.monotonic() + 6
+    # A cold snap Firefox can take longer than a few seconds to show the title.
+    # Focus only after the title matches, so a half-started window is not activated.
+    deadline = time.monotonic() + 18
     while True:
         cancel.check()
-        found = _firefox_ids(desktop)
-        if found:
-            wid = max(found, key=desktop.area)
-            desktop.activate(wid)
-            active = desktop.active_window()
-            title = "" if active is None else (active.title or "")
-            focused = isinstance(active, Window) and active.id == wid and _firefox_window(desktop, active)
-            if focused and title_token.casefold() in title.casefold():
-                return f"{label} is open."
+        match_id = _matching_id(desktop, title_token)
+        if match_id is not None:
+            try:
+                desktop.activate(match_id)
+            except Exception:
+                match_id = None
+            if match_id is not None:
+                active = desktop.active_window()
+                title = "" if active is None else (active.title or "")
+                focused = (
+                    isinstance(active, Window)
+                    and active.id == match_id
+                    and _firefox_window(desktop, active)
+                )
+                if focused and title_token.casefold() in title.casefold():
+                    return f"{label} is open."
         if time.monotonic() >= deadline:
             break
-        time.sleep(0.1)
+        time.sleep(0.2)
     return f"{label} did not open."
 
 
@@ -330,6 +1798,24 @@ def _focus_matching(desktop, title_token: str, cancel: CancelToken) -> bool:
     return False
 
 
+def _matching_id(desktop, title_token: str) -> int | None:
+    token = title_token.casefold()
+    found = [wid for wid in _firefox_ids(desktop) if token in _window_title(desktop, wid).casefold()]
+    if not found:
+        return None
+    try:
+        return max(found, key=desktop.area)
+    except Exception:
+        return found[0]
+
+
+def _window_title(desktop, wid: int) -> str:
+    try:
+        return desktop.title(wid) or ""
+    except Exception:
+        return ""
+
+
 def _firefox_ids(desktop) -> list[int]:
     try:
         return list(desktop.windows_by_class("firefox"))
@@ -350,6 +1836,7 @@ class PageDraft:
         self.desktop = desktop
         self.drafting = False
         self.paused = False
+        self.composing = False
         self.window_id: int | None = None
         self.site: Site | None = None
         self.chunks: list[str] = []
@@ -357,6 +1844,7 @@ class PageDraft:
     def abandon(self) -> None:
         self.drafting = False
         self.paused = False
+        self.composing = False
         self.window_id = None
         self.site = None
         self.chunks.clear()
@@ -372,17 +1860,75 @@ class PageDraft:
         active = self.desktop.active_window()
         if site is None or not isinstance(active, Window):
             return None
+        if site.key == "gmail":
+            return WriteResult(
+                "Say new email. I will not click the inbox. I will not send mail.",
+                False,
+                "gmail inbox is not a compose field",
+                "start_writing",
+                log=False,
+            )
         self.site = site
         self.window_id = active.id
         self.drafting = True
         self.paused = False
+        self.composing = False
+        if has_text_field(site.key):
+            if self._aim():
+                sentence = f"Writing in {site.label}. I clicked the text field. I will not press Enter."
+            else:
+                sentence = f"Writing in {site.label}. I could not click the text field. I will not press Enter."
+        else:
+            sentence = (
+                f"Writing in {site.label}. Click the text field if the cursor is not there. "
+                "I will not press Enter."
+            )
         return WriteResult(
-            f"Writing in {site.label}. Click the text field if the cursor is not there. I will not press Enter.",
+            sentence,
             True,
             active.title or site.label,
             "start_writing",
             goal=f"Write in {site.label}.",
         )
+
+    def start_on(self, key: str, compose: bool = False) -> WriteResult:
+        """Aim a remembered page. The Voice OS window is usually the one in front."""
+        site = SITES.get(key)
+        if site is None:
+            return WriteResult("I could not find that page.", False, "unknown site", "start_writing", log=False)
+        if key == "gmail" and not compose:
+            return WriteResult(
+                "Say new email. I will not click the inbox. I will not send mail.",
+                False,
+                "gmail inbox is not a compose field",
+                "start_writing",
+                log=False,
+            )
+        match_id = _matching_id(self.desktop, site.title_token)
+        if match_id is None:
+            return WriteResult(f"I could not find {site.label}.", False, "no window", "start_writing")
+        self.site = site
+        self.window_id = match_id
+        self.drafting = True
+        self.paused = False
+        self.composing = bool(compose and key == "gmail")
+        if self.composing:
+            if self._aim(escape=False):
+                sentence = "Writing in Gmail. I clicked the message box. I will not send it."
+            else:
+                sentence = "Writing in Gmail. I could not click the message box. I will not send it."
+            return WriteResult(sentence, True, site.label, "start_writing", goal="Write in Gmail.")
+        if has_text_field(site.key):
+            if self._aim():
+                sentence = f"Writing in {site.label}. I clicked the text field. I will not press Enter."
+            else:
+                sentence = f"Writing in {site.label}. I could not click the text field. I will not press Enter."
+        else:
+            sentence = (
+                f"Writing in {site.label}. Click the text field if the cursor is not there. "
+                "I will not press Enter."
+            )
+        return WriteResult(sentence, True, site.label, "start_writing", goal=f"Write in {site.label}.")
 
     def pause(self) -> str:
         if not self.drafting:
@@ -405,8 +1951,28 @@ class PageDraft:
         text = apply_punctuation(spoken).replace("\n", " ").strip()
         if not text:
             return WriteResult("I did not catch that.", False, "empty", "insert_text", log=False)
-        if not self._still():
-            return WriteResult(f"{site.label} is not in focus.", False, "focus refused", "insert_text")
+        if site.key == "gmail":
+            if not self.composing or not self._aim(escape=False):
+                return WriteResult(
+                    "I could not aim the message box in Gmail. I will not send it.",
+                    False,
+                    "aim refused",
+                    "insert_text",
+                )
+            evidence = "aimed the message box and pasted into Gmail"
+        elif has_text_field(site.key):
+            if not self._aim():
+                return WriteResult(
+                    f"I could not aim the text field in {site.label}.",
+                    False,
+                    "aim refused",
+                    "insert_text",
+                )
+            evidence = f"aimed the text field and pasted into {site.title_token}"
+        else:
+            if not self._still():
+                return WriteResult(f"{site.label} is not in focus.", False, "focus refused", "insert_text")
+            evidence = f"pasted into {site.title_token}"
         try:
             pasted = self.desktop.paste_text(text)
         except Exception:
@@ -414,15 +1980,59 @@ class PageDraft:
         if not pasted or not self._still():
             return WriteResult(f"That did not land in {site.label}.", False, "paste failed", "insert_text")
         self.chunks.append(text)
+        said = f"Typed into {site.label}. I cannot read the page back."
+        if site.key == "gmail":
+            said = "Typed into Gmail. I cannot read the page back. I will not send it."
         return WriteResult(
-            f"Typed into {site.label}. I cannot read the page back.",
+            said,
             True,
-            f"pasted into {site.title_token}",
+            evidence,
             "insert_text",
             chars=len(text),
             goal=f"Type into {site.label}.",
             outcome=f"Typed into {site.label}.",
         )
+
+    def _aim(self, *, escape: bool = True) -> bool:
+        """Click the writing surface. Never press Enter, Return, or a send key.
+
+        Gmail compose does not get Escape. Escape closes that message.
+        """
+        if self.site is None or self.window_id is None:
+            return False
+        gmail_message = self.site.key == "gmail" and self.composing
+        if not gmail_message and not has_text_field(self.site.key):
+            return False
+        if not self._still():
+            return False
+        try:
+            _x, _y, width, height = self.desktop.geometry(self.window_id)
+        except Exception:
+            return False
+        point = compose_point(width, height) if gmail_message else field_point(self.site.key, width, height)
+        if point is None:
+            return False
+        if gmail_message:
+            escape = False
+        if escape and not self._safe_key("Escape"):
+            return False
+        if not self._still():
+            return False
+        try:
+            self.desktop.click(point[0], point[1], window=self.window_id)
+        except Exception:
+            return False
+        return self._still()
+
+    def _safe_key(self, combo: str) -> bool:
+        folded = combo.casefold()
+        if "return" in folded or "enter" in folded:
+            return False
+        try:
+            self.desktop.key(combo)
+        except Exception:
+            return False
+        return True
 
     def _still(self) -> bool:
         if self.window_id is None or self.site is None:
