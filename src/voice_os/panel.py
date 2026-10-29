@@ -1,0 +1,311 @@
+"""Visible push-to-talk window. The microphone is on only while the button is held."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+
+from voice_os.audit import AuditLog
+from voice_os.cancel import CancelToken
+from voice_os.desktop import Desktop
+from voice_os.listen import pick_device, record_held
+from voice_os.paths import AUDIT, COMMAND_MODEL, STATE
+from voice_os.ptt import Actor
+
+_COLORS = {
+    "Idle": "#9aa0a6",
+    "Listening": "#d93025",
+    "Working": "#e37400",
+    "Speaking": "#1a73e8",
+    "Paused": "#e37400",
+}
+
+
+def run_panel(read_only: bool = False) -> int:
+    if not os.environ.get("DISPLAY"):
+        print("The status window needs a graphical session.", file=sys.stderr)
+        return 1
+    try:
+        import gi
+
+        gi.require_version("Gtk", "3.0")
+        from gi.repository import Gtk
+    except Exception as exc:
+        print(f"The status window needs GTK 3, which did not load: {exc}", file=sys.stderr)
+        return 1
+    panel = Panel(read_only=read_only)
+    panel.run()
+    return 0
+
+
+class Panel:
+    def __init__(self, read_only: bool = False) -> None:
+        import gi
+
+        gi.require_version("Gtk", "3.0")
+        from gi.repository import Gdk, Gtk
+
+        self._gtk = Gtk
+        self._gdk = Gdk
+        from voice_os.installcap import browser_capabilities, browser_planner
+
+        self.cancel = CancelToken()
+        planner = browser_planner()
+        self.actor = Actor(
+            Desktop(),
+            self.cancel,
+            audit=AuditLog(AUDIT),
+            read_only=read_only,
+            capabilities=browser_capabilities(),
+            planner=planner,
+            drafts=STATE / "form-drafts.jsonl",
+            profile=STATE / "profile.json",
+        )
+        self.actor.runtime.addon_stash = planner.stash
+        self.actor.runtime.speaker = lambda text: print(text, flush=True) if text else None
+        self.actor.runtime.on_plan = lambda text: self._idle_show("Working", text)
+        self.transcriber = None
+        self.model_error = ""
+        self.device: tuple[str, str] | None = None
+        self.holding = False
+        self._space_down = False
+        self._worker_alive = False
+        self._closed = False
+
+        self.window = Gtk.Window(title="Voice OS")
+        self.window.set_default_size(380, 210)
+        self.window.set_keep_above(True)
+        self.window.set_resizable(False)
+        self.window.move(48, 48)
+        self.window.connect("destroy", self._on_destroy)
+        self.window.connect("key-press-event", self._key_press)
+        self.window.connect("key-release-event", self._key_release)
+
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        box.set_margin_top(12)
+        box.set_margin_bottom(12)
+        box.set_margin_start(12)
+        box.set_margin_end(12)
+        self.lamp = Gtk.Label()
+        self.lamp.set_xalign(0)
+        self.state = Gtk.Label()
+        self.state.set_xalign(0)
+        self.detail = Gtk.Label()
+        self.detail.set_xalign(0)
+        self.detail.set_line_wrap(True)
+        self.detail.set_max_width_chars(42)
+        self.talk = Gtk.Button(label="Hold to talk")
+        self.talk.connect("pressed", lambda *_: self._begin())
+        self.talk.connect("released", lambda *_: self._end())
+        self.talk.connect("key-press-event", self._key_press)
+        self.talk.connect("key-release-event", self._key_release)
+        row = Gtk.Box(spacing=8)
+        self.stop = Gtk.Button(label="Stop")
+        self.stop.connect("clicked", lambda *_: self.stop_now())
+        self.pause = Gtk.Button(label="Pause")
+        self.pause.connect("clicked", lambda *_: self.toggle_pause())
+        for button in (self.stop, self.pause):
+            button.connect("key-press-event", self._key_press)
+            button.connect("key-release-event", self._key_release)
+        row.pack_start(self.stop, True, True, 0)
+        row.pack_start(self.pause, True, True, 0)
+        for child in (self.lamp, self.state, self.detail, self.talk, row):
+            box.pack_start(child, False, False, 0)
+        self.window.add(box)
+        self._show("Idle", "Loading the speech model. The microphone is off.")
+
+    def run(self) -> None:
+        threading.Thread(target=self._load_model, daemon=True).start()
+        self.window.show_all()
+        self._gtk.main()
+
+    def stop_now(self) -> None:
+        self.holding = False
+        self._space_down = False
+        self.cancel.cancel()
+        self.actor.phase = "idle"
+        self._show("Idle", "Stopped. The microphone is off.")
+
+    def toggle_pause(self) -> None:
+        if self.actor.paused:
+            self.actor.paused = False
+            self.actor.phase = "idle"
+            self.pause.set_label("Pause")
+            self._show("Idle", "Listening resumed. The microphone is off.")
+            return
+        self.holding = False
+        self.actor.paused = True
+        self.actor.phase = "paused"
+        self.pause.set_label("Resume")
+        self._show("Paused", "Paused. The microphone is off.")
+
+    def _begin(self) -> None:
+        if self._closed or self._worker_alive:
+            return
+        self._worker_alive = True
+        self.holding = True
+        self.cancel = CancelToken()
+        self.actor.use_cancel(self.cancel)
+        self.actor.phase = "listening"
+        self._show("Listening", "Recording. Release to send. The microphone is on.")
+        token = self.cancel
+        threading.Thread(target=self._worker, args=(token,), daemon=True).start()
+
+    def _end(self) -> None:
+        self.holding = False
+
+    def _key_press(self, _widget, event) -> bool:
+        if event.keyval != self._gdk.KEY_space:
+            return False
+        if self._space_down:
+            return True
+        self._space_down = True
+        self._begin()
+        return True
+
+    def _key_release(self, _widget, event) -> bool:
+        if event.keyval != self._gdk.KEY_space:
+            return False
+        self._space_down = False
+        self._end()
+        return True
+
+    def _worker(self, token: CancelToken) -> None:
+        said = ""
+        try:
+            said = self._listen_and_act(token)
+            if said and token.cancelled:
+                # Confirm the stop. Do not track this speech or the token kills it.
+                self._confirm(said)
+            elif said:
+                self._speak(said, token)
+        except Exception as exc:
+            print(str(exc), file=sys.stderr)
+            said = "That did not finish."
+        finally:
+            self.holding = False
+            self._worker_alive = False
+        if self._closed:
+            return
+        if token.cancelled:
+            self._idle_show("Idle", "Stopped. The microphone is off.")
+        elif self.actor.paused:
+            self._idle_show("Paused", "Paused. The microphone is off.")
+        elif said:
+            self._idle_show("Idle", f"{said} The microphone is off.")
+        else:
+            self._idle_show("Idle", self._hint())
+
+    def _listen_and_act(self, token: CancelToken) -> str:
+        if self.model_error:
+            return self.model_error
+        if self.transcriber is None:
+            return "The speech model is still loading."
+        if token.cancelled:
+            return "Stopped."
+        if not self.holding:
+            return ""
+        if self.device is None:
+            self.device = pick_device()
+        if token.cancelled:
+            return "Stopped."
+        if not self.holding:
+            return ""
+        if self.device is None:
+            return self.actor.accept("", microphone_open=False)
+        audio = record_held(
+            self.device[0],
+            lambda: self.holding and not token.cancelled,
+            token,
+        )
+        if token.cancelled:
+            return "Stopped."
+        if audio is None:
+            return self.actor.accept("", microphone_open=False)
+        self._idle_show("Working", "Transcribing. The microphone is off.")
+        heard = self.transcriber.transcribe(audio) if audio else ""
+        print(f"heard: {heard}", flush=True)
+        if token.cancelled:
+            return "Stopped."
+        return self.actor.accept(heard)
+
+    def _speak(self, text: str, token: CancelToken) -> None:
+        self.actor.phase = "speaking"
+        self._idle_show("Speaking", text)
+        print(text, flush=True)
+        if token.cancelled or not text or not shutil.which("espeak"):
+            return
+        process = subprocess.Popen(
+            ["espeak", "-s", "155", text],
+            start_new_session=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        token.track(process)
+        while process.poll() is None:
+            if token.cancelled:
+                break
+            time.sleep(0.05)
+        token.untrack(process)
+
+    def _confirm(self, text: str) -> None:
+        self._idle_show("Idle", text)
+        print(text, flush=True)
+        if text and shutil.which("espeak"):
+            subprocess.run(
+                ["espeak", "-s", "155", text],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+
+    def _load_model(self) -> None:
+        path = COMMAND_MODEL
+        if not (path / "conf").is_dir():
+            self.model_error = "The speech model is missing."
+            self._idle_show("Idle", self.model_error + " The microphone is off.")
+            return
+        try:
+            from voice_os.stt import Transcriber
+
+            self.transcriber = Transcriber(path)
+        except Exception as exc:
+            self.model_error = "The speech model did not load."
+            print(str(exc), file=sys.stderr)
+            self._idle_show("Idle", self.model_error + " The microphone is off.")
+            return
+        self.device = pick_device()
+        if self.device is not None:
+            print(f"microphone: {self.device[1]} ({self.device[0]})", flush=True)
+        self._idle_show("Idle", self._hint())
+
+    def _hint(self) -> str:
+        prefix = "Read only. " if self.actor.runtime.read_only else ""
+        if self.device is None:
+            mic = "No microphone is available. "
+        else:
+            mic = f"Microphone: {self.device[1]}. "
+        return prefix + mic + "Hold the button or Space to talk. The microphone is off."
+
+    def _show(self, state: str, detail: str) -> None:
+        color = _COLORS.get(state, "#9aa0a6")
+        self.lamp.set_markup(f'<span size="xx-large" foreground="{color}">●</span>')
+        self.state.set_text(state)
+        self.detail.set_text(detail)
+
+    def _idle_show(self, state: str, detail: str) -> None:
+        from gi.repository import GLib
+
+        GLib.idle_add(self._show, state, detail)
+
+    def _on_destroy(self, *_args) -> None:
+        self._closed = True
+        self.holding = False
+        self.cancel.cancel()
+        self._gtk.main_quit()
+
+
