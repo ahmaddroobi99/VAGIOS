@@ -1,0 +1,381 @@
+"""Insert text into Mousepad and read it back. This module does not use the network."""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+from voice_os.text import apply_punctuation
+
+# These processes are never typed into. The check is local on purpose:
+# this module must not import the browser installer.
+_BLOCKED_PIDS = {301690, 275136}
+_DAILY_MARK = "stage-desk/index.html"
+_SENTINEL = "\u2063voice-os\u2063"
+
+
+@dataclass(frozen=True)
+class WriteResult:
+    said: str
+    verified: bool
+    evidence: str
+    capability: str
+    chars: int = 0
+    log: bool = True
+    outcome: str = ""
+    goal: str = "Write in Mousepad."
+    tier: int = 1
+
+    @property
+    def logged_outcome(self) -> str:
+        return self.outcome or self.said
+
+
+class Writer:
+    """Type only when the active window id is a real Mousepad window."""
+
+    def __init__(self, desktop, *, dry_run: bool = False, read_only: bool = False, command_line=None, reader=None):
+        self.desktop = desktop
+        self.dry_run = dry_run
+        self.read_only = read_only
+        self.command_line = command_line or _proc_cmdline
+        self.reader = reader if reader is not None else _atspi_text
+        self.drafting = False
+        self.paused = False
+        self.window_id: int | None = None
+        self.chunks: list[str] = []
+
+    def start(self) -> WriteResult:
+        wid = self._active_candidate()
+        if wid is None:
+            return WriteResult("The editor is not in focus.", False, "focus refused", "start_writing")
+        self.window_id = wid
+        self.drafting = True
+        self.paused = False
+        return WriteResult("Writing in Mousepad.", True, "active mousepad", "start_writing")
+
+    def stop(self) -> WriteResult:
+        self.abandon()
+        return WriteResult("Stopped writing.", True, "drafting ended", "stop_writing", goal="Stop writing.")
+
+    def pause(self) -> str:
+        if not self.drafting:
+            return "Writing is not started."
+        self.paused = True
+        return "Writing paused."
+
+    def resume(self) -> str:
+        if not self.drafting:
+            return "Writing is not started."
+        self.paused = False
+        return "Writing resumed."
+
+    def abandon(self) -> None:
+        self.drafting = False
+        self.paused = False
+        self.window_id = None
+        self.chunks.clear()
+
+    def insert(self, spoken: str) -> WriteResult:
+        if self.drafting and self.paused:
+            return WriteResult("Writing is paused.", False, "paused", "insert_text", log=False)
+        text = self._shape(spoken)
+        if not text.strip(" \t"):
+            return WriteResult("I did not catch that.", False, "empty", "insert_text", log=False)
+        if self.dry_run:
+            if not self._preview_ok():
+                return WriteResult("The editor is not in focus.", False, "focus refused", "insert_text")
+            return WriteResult(
+                "I would write that in Mousepad.",
+                False,
+                "dry-run",
+                "insert_text",
+                chars=len(text),
+            )
+        wid, error = self._lock()
+        if error:
+            return self._refused(error)
+        if self.read_only:
+            return WriteResult("Read only mode will not type.", False, "read-only", "insert_text", chars=len(text))
+        if not self._deliver(wid, text):
+            return WriteResult("The editor is not in focus.", False, "focus refused", "insert_text", chars=len(text))
+        time.sleep(0.1)
+        copied, source = self._read_editor(wid)
+        if copied is None:
+            return WriteResult("I could not read Mousepad.", False, source, "insert_text", chars=len(text))
+        if not _contains(copied, text):
+            return WriteResult("That did not land in Mousepad.", False, "editor read-back differed", "insert_text", chars=len(text))
+        if self.drafting:
+            self.chunks.append(text)
+        evidence = "accessibility text matched" if source == "accessibility" else "editor read-back matched"
+        return WriteResult("Wrote that.", True, evidence, "insert_text", chars=len(text))
+
+    def read_back(self) -> WriteResult:
+        if self.dry_run:
+            return WriteResult(
+                "I would read Mousepad.",
+                False,
+                "dry-run",
+                "read_editor",
+                goal="Read Mousepad.",
+                tier=0,
+                outcome="I would read Mousepad.",
+            )
+        wid, error = self._lock()
+        if error:
+            result = self._refused(error)
+            return WriteResult(result.said, False, result.evidence, "read_editor", goal="Read Mousepad.", tier=0)
+        copied, source = self._read_editor(wid)
+        if copied is None:
+            return WriteResult(
+                "I could not read Mousepad.",
+                False,
+                source,
+                "read_editor",
+                goal="Read Mousepad.",
+                tier=0,
+            )
+        shown = copied.replace("\r\n", "\n").rstrip("\n")
+        if shown == "":
+            said = "Mousepad is empty."
+        elif len(shown) > 500:
+            said = shown[:500].rstrip() + " and more."
+        else:
+            said = shown
+        return WriteResult(
+            said,
+            True,
+            source,
+            "read_editor",
+            chars=len(shown),
+            goal="Read Mousepad.",
+            tier=0,
+            outcome="Read Mousepad." if shown else "Mousepad is empty.",
+        )
+
+    def scratch(self) -> WriteResult:
+        if not self.chunks:
+            return WriteResult("Nothing to scratch.", False, "empty", "scratch_text", log=False)
+        if self.dry_run:
+            return WriteResult("I would scratch that.", False, "dry-run", "scratch_text", goal="Scratch the last phrase.")
+        if self.read_only:
+            return WriteResult("Read only mode will not type.", False, "read-only", "scratch_text", goal="Scratch the last phrase.")
+        wid, error = self._lock()
+        if error:
+            result = self._refused(error)
+            return WriteResult(result.said, False, result.evidence, "scratch_text", goal="Scratch the last phrase.")
+        if not self._key(wid, "ctrl+z"):
+            return WriteResult("The editor is not in focus.", False, "focus refused", "scratch_text", goal="Scratch the last phrase.")
+        self.chunks.pop()
+        return WriteResult("Scratched that.", True, "ctrl+z", "scratch_text", goal="Scratch the last phrase.")
+
+    def _shape(self, spoken: str) -> str:
+        text = apply_punctuation(spoken)
+        if not text:
+            return ""
+        if self.chunks and not self.chunks[-1][-1].isspace() and text[0] not in ".,!?;:\n":
+            return " " + text
+        return text
+
+    def _preview_ok(self) -> bool:
+        if self.window_id is not None and self.window_id in self._candidates():
+            return True
+        return self._active_candidate() is not None
+
+    def _refused(self, error: str) -> WriteResult:
+        evidence = "window gone" if error == "The editor is gone." else "focus refused"
+        return WriteResult(error, False, evidence, "insert_text")
+
+    def _lock(self) -> tuple[int | None, str]:
+        if self.window_id is not None:
+            if self.window_id not in self._candidates():
+                self.abandon()
+                return None, "The editor is gone."
+            try:
+                self.desktop.activate(self.window_id)
+            except Exception:
+                return None, "The editor is not in focus."
+            if not self._still(self.window_id):
+                return None, "The editor is not in focus."
+            return self.window_id, ""
+        wid = self._active_candidate()
+        if wid is None:
+            return None, "The editor is not in focus."
+        return wid, ""
+
+    def _deliver(self, wid: int, text: str) -> bool:
+        if not self._still(wid):
+            return False
+        try:
+            delivered = self.desktop.paste_text(text)
+        except Exception:
+            return False
+        return delivered is not False
+
+    def _copy(self, wid: int) -> str | None:
+        try:
+            previous = self.desktop.clipboard_text()
+        except Exception:
+            previous = ""
+        try:
+            if not self._key(wid, "ctrl+a"):
+                return None
+            try:
+                self.desktop.set_clipboard_text(_SENTINEL)
+            except Exception:
+                return None
+            if not self._key(wid, "ctrl+c"):
+                return None
+            copied = self.desktop.clipboard_text()
+            for _ in range(5):
+                if copied != _SENTINEL:
+                    break
+                time.sleep(0.05)
+                copied = self.desktop.clipboard_text()
+            if copied == _SENTINEL:
+                self._key(wid, "End")
+                return None
+            self._key(wid, "End")
+            return copied
+        finally:
+            try:
+                self.desktop.set_clipboard_text(previous)
+            except Exception:
+                pass
+
+    def _key(self, wid: int, combo: str) -> bool:
+        if not self._still(wid):
+            return False
+        try:
+            self.desktop.key(combo)
+        except Exception:
+            return False
+        return True
+
+    def _read_editor(self, wid: int) -> tuple[str | None, str]:
+        found = self._editor_text(wid)
+        if found is not None:
+            return found, "accessibility"
+        return self._copy(wid), "clipboard"
+
+    def _editor_text(self, wid: int) -> str | None:
+        try:
+            pid = int(self.desktop.pid(wid))
+        except Exception:
+            return None
+        if "mousepad" not in self.command_line(pid):
+            return None
+        try:
+            return self.reader(pid)
+        except Exception:
+            return None
+
+    def _still(self, wid: int) -> bool:
+        if wid not in self._candidates():
+            return False
+        try:
+            active = self.desktop.active_window()
+        except Exception:
+            return False
+        return active is not None and active.id == wid
+
+    def _active_candidate(self) -> int | None:
+        try:
+            active = self.desktop.active_window()
+        except Exception:
+            return None
+        if active is None:
+            return None
+        if active.id not in self._candidates():
+            return None
+        return active.id
+
+    def _candidates(self) -> list[int]:
+        try:
+            windows = self.desktop.windows_by_class("mousepad")
+        except Exception:
+            return []
+        found = []
+        for wid in windows:
+            try:
+                _x, _y, width, height = self.desktop.geometry(wid)
+                pid = int(self.desktop.pid(wid))
+            except Exception:
+                continue
+            if width <= 100 or height <= 100 or pid <= 0:
+                continue
+            if pid in _BLOCKED_PIDS or _DAILY_MARK in self.command_line(pid):
+                continue
+            found.append(wid)
+        return found
+
+
+def _atspi_text(pid: int) -> str | None:
+    """Read Mousepad's own text buffer. None means the tree is not available."""
+    try:
+        import pyatspi
+    except Exception:
+        return None
+    try:
+        desktop = pyatspi.Registry.getDesktop(0)
+    except Exception:
+        return None
+    app = None
+    for candidate in desktop:
+        try:
+            if int(candidate.get_process_id()) == pid:
+                app = candidate
+                break
+        except Exception:
+            continue
+    if app is None:
+        return None
+    chunks: list[str] = []
+    stack = [app]
+    seen = 0
+    while stack and seen < 500:
+        node = stack.pop()
+        seen += 1
+        try:
+            count = node.childCount
+        except Exception:
+            continue
+        if _is_editable(node, pyatspi):
+            try:
+                text = node.queryText()
+                chunks.append(text.getText(0, text.characterCount))
+            except Exception:
+                pass
+        for index in range(min(count, 40)):
+            try:
+                stack.append(node.getChildAtIndex(index))
+            except Exception:
+                continue
+    if not chunks:
+        return ""
+    return max(chunks, key=len)
+
+
+def _is_editable(node, pyatspi) -> bool:
+    try:
+        role = node.getRole()
+        state = node.getState()
+        if state.contains(pyatspi.STATE_EDITABLE):
+            return True
+        return role == pyatspi.ROLE_TEXT
+    except Exception:
+        return False
+
+
+def _contains(copied: str, text: str) -> bool:
+    raw = copied.replace("\r\n", "\n")
+    return text in raw or text in raw.rstrip("\n")
+
+
+def _proc_cmdline(pid: int) -> str:
+    try:
+        raw = Path(f"/proc/{pid}/cmdline").read_bytes()
+    except OSError:
+        return ""
+    return raw.replace(b"\x00", b" ").decode("utf-8", errors="replace")
