@@ -1,0 +1,674 @@
+"""Inspect a form, preview a fill, and stop before submit. This module does not use the network."""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from voice_os.text import apply_punctuation, normalize
+
+_BLOCKED_PIDS = {301690, 275136}
+_DAILY_MARK = "stage-desk/index.html"
+_APPROVAL_SECONDS = 15.0
+_SUBMIT_NAMES = {"submit", "apply", "send", "purchase"}
+_ALIASES = {
+    "first name": "First name",
+    "last name": "Last name",
+    "email": "Email",
+    "e mail": "Email",
+    "summary": "Summary",
+    "phone": "Phone",
+    "password": "Password",
+}
+_PROFILE_KEYS = {
+    "first_name": "First name",
+    "last_name": "Last name",
+    "email": "Email",
+    "summary": "Summary",
+}
+_EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+_FILL = re.compile(r"^(?:please\s+)?fill(?:\s+in)?\s+(?:this|the)\s+form(?:\s+(.+))?$")
+_CHANGE = re.compile(r"^(?:please\s+)?change\s+(.+?)\s+to\s+(.+)$")
+_REVIEW = {
+    "review the form",
+    "review all fields",
+    "show the fields",
+    "show me the fields",
+}
+_MISSING = {
+    "show me the fields that still need information",
+    "what is missing",
+    "which fields are blank",
+}
+_SUBMIT = {"submit", "submit the form", "submit this form", "send the form"}
+
+
+@dataclass
+class Field:
+    label: str
+    kind: str
+    required: bool
+    value: str
+    set_text: object = None
+
+
+@dataclass
+class Button:
+    label: str
+    press: object = None
+
+
+@dataclass
+class Snapshot:
+    title: str
+    pid: int
+    fields: list[Field] = field(default_factory=list)
+    buttons: list[Button] = field(default_factory=list)
+    unlabeled: int = 0
+
+
+@dataclass
+class Proposal:
+    pid: int
+    title: str
+    changes: dict[str, str]
+    speech: str
+    until: float
+
+
+def pid_allowed(pid: int, command_line) -> bool:
+    if pid in _BLOCKED_PIDS or pid <= 0:
+        return False
+    try:
+        text = command_line(pid)
+    except Exception:
+        text = ""
+    return _DAILY_MARK not in text
+
+
+def parse_facts(spoken: str) -> dict[str, str]:
+    """Pull 'my label is value' pairs out of one spoken sentence."""
+    text = normalize(spoken)
+    keys = sorted(_ALIASES, key=len, reverse=True)
+    pattern = "|".join(re.escape(key) for key in keys)
+    finder = re.compile(rf"(?:my\s+)?({pattern})\s+is\s+")
+    found = list(finder.finditer(text))
+    facts: dict[str, str] = {}
+    for index, match in enumerate(found):
+        start = match.end()
+        end = found[index + 1].start() if index + 1 < len(found) else len(text)
+        raw = text[start:end].strip(" .,")
+        if not raw:
+            continue
+        label = _ALIASES[match.group(1)]
+        facts[label] = _present(label, raw)
+    return facts
+
+
+def load_profile(path: Path | None) -> dict[str, str] | None:
+    if path is None or not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    facts: dict[str, str] = {}
+    for key, label in _PROFILE_KEYS.items():
+        value = data.get(key)
+        if isinstance(value, str) and value.strip():
+            facts[label] = _present(label, value.strip())
+    return facts
+
+
+class FormSession:
+    def __init__(
+        self,
+        audit,
+        *,
+        clock=time.monotonic,
+        dry_run: bool = False,
+        read_only: bool = False,
+        command_line=None,
+        inspect=None,
+        drafts: Path | None = None,
+        profile: Path | None = None,
+        desktop=None,
+    ):
+        self.audit = audit
+        self.clock = clock
+        self.dry_run = dry_run
+        self.read_only = read_only
+        self.command_line = command_line or _proc_cmdline
+        self.desktop = desktop
+        self.inspect = inspect or (lambda: inspect_active(self.command_line, self.desktop))
+        self.drafts = drafts
+        self.profile = profile
+        self.pending: Proposal | None = None
+        self.submit_pid = 0
+        self.submit_until = 0.0
+        self._version = 0
+
+    def clear(self) -> None:
+        self.pending = None
+        self.submit_pid = 0
+        self.submit_until = 0.0
+
+    def fill_waiting(self) -> bool:
+        return self.pending is not None and self.clock() <= self.pending.until
+
+    def submit_waiting(self) -> bool:
+        return self.submit_pid != 0 and self.clock() <= self.submit_until
+
+    def approve_fill(self) -> str:
+        if self.pending is None:
+            return "There is nothing to approve."
+        if self.clock() > self.pending.until:
+            self.pending = None
+            return "That approval expired."
+        proposal = self.pending
+        self.pending = None
+        if self.dry_run or self.read_only:
+            self._log("fill_form", 2, "The form was not changed.", False, "not applied", 0, "", "rejected")
+            return "Read only mode will not fill the form." if self.read_only else "The form would not change."
+        try:
+            current = self.inspect()
+        except FormNote as exc:
+            return exc.message
+        if current.pid != proposal.pid or not pid_allowed(current.pid, self.command_line):
+            self._log("fill_form", 2, "The form is not in focus.", False, "focus refused", 0, "", "rejected")
+            return "The form is not in focus."
+        filled: list[str] = []
+        failed: list[str] = []
+        for label, value in proposal.changes.items():
+            match = _find(current, label)
+            if match is None or match.kind == "password" or not callable(match.set_text):
+                failed.append(label)
+                continue
+            if match.value == value:
+                filled.append(label)
+                continue
+            if not match.set_text(value):
+                failed.append(label)
+                continue
+            filled.append(label)
+        verified = not failed and bool(filled)
+        evidence = "values matched" if verified else "value differed"
+        self._log("fill_form", 2, f"Filled {len(filled)} fields.", verified, evidence, len(filled), ",".join(filled), "spoken")
+        self._save("fill", proposal.title, proposal.changes, [])
+        if failed:
+            names = ", ".join(failed)
+            return f"{names} did not keep the value. I did not submit."
+        names = _join(filled) if filled else "nothing"
+        return f"Filled {names}. I did not submit."
+
+    def confirm_submit(self) -> str:
+        if not self.submit_waiting():
+            self.submit_pid = 0
+            return "There is nothing to submit."
+        pid = self.submit_pid
+        self.submit_pid = 0
+        self.submit_until = 0.0
+        if self.dry_run or self.read_only:
+            self._log("submit_form", 3, "The form was not submitted.", False, "not clicked", 0, "", "rejected")
+            return "Read only mode will not submit the form." if self.read_only else "The form would not be submitted."
+        try:
+            current = self.inspect()
+        except FormNote as exc:
+            return exc.message
+        if current.pid != pid or not pid_allowed(current.pid, self.command_line):
+            self._log("submit_form", 3, "The form is not in focus.", False, "focus refused", 0, "", "rejected")
+            return "The form is not in focus."
+        button = _submit_button(current)
+        if button is None or not callable(button.press):
+            self._log("submit_form", 3, "There is no submit button.", False, "not clicked", 0, "", "rejected")
+            return "There is no submit button."
+        clicked = bool(button.press())
+        self._log(
+            "submit_form",
+            3,
+            "Submitted the form." if clicked else "The submit button did not run.",
+            clicked,
+            "submit clicked" if clicked else "not clicked",
+            0,
+            "",
+            "spoken",
+        )
+        return "Submitted the form." if clicked else "The submit button did not run."
+
+    def handle(self, text: str) -> str | None:
+        self._drop_expired()
+        if text in _REVIEW:
+            return self._review(only_missing=False)
+        if text in _MISSING:
+            return self._review(only_missing=True)
+        if text in _SUBMIT:
+            return self._arm_submit()
+        changed = _CHANGE.match(text)
+        if changed and self.pending is not None:
+            return self._change(changed.group(1), changed.group(2))
+        filled = _FILL.match(text)
+        if filled:
+            return self._propose(filled.group(1) or "")
+        if self.pending is not None or self.submit_pid:
+            return "Say approve or reject."
+        return None
+
+    def _propose(self, rest: str) -> str:
+        if "from my profile" in rest or rest.strip() in {"from my approved profile", "from my profile"}:
+            facts = load_profile(self.profile)
+            if facts is None:
+                return "There is no approved profile."
+        else:
+            facts = parse_facts(rest)
+        try:
+            current = self.inspect()
+        except FormNote as exc:
+            return exc.message
+        problem = self._guard(current)
+        if problem:
+            return problem
+        if self.read_only:
+            self._log("fill_form", 2, "Read only mode will not fill the form.", False, "read-only", 0, "", "rejected")
+            return "Read only mode will not fill the form."
+        speech, changes = _plan(current, facts)
+        if self.dry_run:
+            self._log("fill_form", 2, "Preview ready.", False, "dry-run", len(changes), ",".join(changes), "not_required")
+            return f"{speech} The form would not change."
+        self.pending = Proposal(
+            pid=current.pid,
+            title=current.title,
+            changes=changes,
+            speech=speech,
+            until=self.clock() + _APPROVAL_SECONDS,
+        )
+        self.submit_pid = 0
+        self._save("preview", current.title, changes, [item.label for item in current.fields if item.label not in changes])
+        self._log("fill_form", 2, "Preview ready.", False, "not submitted", len(changes), ",".join(changes), "pending")
+        return speech
+
+    def _change(self, label: str, value: str) -> str:
+        if self.pending is None:
+            return "There is no form waiting."
+        facts = parse_facts(f"my {label} is {value}")
+        if not facts:
+            return "I do not know that field."
+        try:
+            current = self.inspect()
+        except FormNote as exc:
+            return exc.message
+        if current.pid != self.pending.pid:
+            self.pending = None
+            return "The form is not in focus."
+        merged = dict(self.pending.changes)
+        notes: list[str] = []
+        for key, item in facts.items():
+            if _find(current, key) is None:
+                notes.append(f"I have no {key} field.")
+                continue
+            if key == "Password" or _find(current, key).kind == "password":
+                notes.append("Password stays blank.")
+                merged.pop(key, None)
+                continue
+            if key == "Email" and not _EMAIL.match(item):
+                merged.pop(key, None)
+                notes.append("Email is not valid. It stays blank.")
+                continue
+            merged[key] = item
+        speech, changes = _plan_changes(current, merged, notes)
+        self.pending = Proposal(
+            pid=current.pid,
+            title=current.title,
+            changes=changes,
+            speech=speech,
+            until=self.clock() + _APPROVAL_SECONDS,
+        )
+        self._save("preview", current.title, changes, [])
+        return speech
+
+    def _arm_submit(self) -> str:
+        if self.pending is not None:
+            return "Approve the fill before submitting."
+        try:
+            current = self.inspect()
+        except FormNote as exc:
+            return exc.message
+        problem = self._guard(current)
+        if problem:
+            return problem
+        if _submit_button(current) is None:
+            return "There is no submit button."
+        if self.read_only:
+            return "Read only mode will not submit the form."
+        if self.dry_run:
+            return "The form would not be submitted."
+        self.submit_pid = current.pid
+        self.submit_until = self.clock() + _APPROVAL_SECONDS
+        self._log("submit_form", 3, "Waiting for approve submit.", False, "not clicked", 0, "", "pending")
+        return "Say approve submit to submit the form. I have not submitted it."
+
+    def _review(self, *, only_missing: bool) -> str:
+        try:
+            current = self.inspect()
+        except FormNote as exc:
+            return exc.message
+        problem = self._guard(current)
+        if problem:
+            return problem
+        if not _is_form(current):
+            return "There is no form in focus."
+        lines = []
+        for item in current.fields:
+            if item.kind == "password":
+                if not only_missing:
+                    lines.append("Password stays blank.")
+                continue
+            if item.value.strip():
+                if not only_missing:
+                    shown = item.value if item.kind != "password" else ""
+                    lines.append(f"{item.label} is {shown}.")
+                continue
+            if item.required or not only_missing:
+                if only_missing and not item.required:
+                    continue
+                tail = ", required" if item.required and not only_missing else ""
+                if only_missing:
+                    lines.append(item.label)
+                else:
+                    lines.append(f"{item.label} is empty{tail}.")
+        if current.unlabeled and not only_missing:
+            lines.append("One field has no label. I will not fill it." if current.unlabeled == 1 else f"{current.unlabeled} fields have no label. I will not fill them.")
+        if only_missing:
+            if not lines:
+                said = "No required field is blank."
+            else:
+                said = f"{_join(lines)} still need information."
+        else:
+            said = " ".join(lines) if lines else "There is no form in focus."
+        self._log("inspect_form", 0, "Reviewed the form.", True, "labels", len(current.fields), "", "not_required")
+        return said
+
+    def _guard(self, current: Snapshot) -> str:
+        if not pid_allowed(current.pid, self.command_line):
+            return "The form is not in focus."
+        if not _is_form(current):
+            return "There is no form in focus."
+        return ""
+
+    def _drop_expired(self) -> None:
+        now = self.clock()
+        if self.pending is not None and now > self.pending.until:
+            self.pending = None
+        if self.submit_pid and now > self.submit_until:
+            self.submit_pid = 0
+            self.submit_until = 0.0
+
+    def _save(self, action: str, title: str, changes: dict[str, str], blank: list[str]) -> None:
+        if self.drafts is None:
+            return
+        self._version += 1
+        record = {
+            "version": self._version,
+            "action": action,
+            "title": title,
+            "fields": {label: len(value) for label, value in changes.items()},
+            "blank": blank,
+            "submitted": False,
+        }
+        self.drafts.parent.mkdir(parents=True, exist_ok=True)
+        with self.drafts.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record, ensure_ascii=True) + "\n")
+
+    def _log(
+        self,
+        capability: str,
+        tier: int,
+        outcome: str,
+        verified: bool,
+        evidence: str,
+        count: int,
+        labels: str,
+        approval: str,
+    ) -> None:
+        if self.audit is None:
+            return
+        self.audit.append(
+            {
+                "task_id": "",
+                "goal": "Fill the form." if capability != "inspect_form" else "Review the form.",
+                "step_id": f"{capability}-1",
+                "capability": capability,
+                "arguments": {"target": "form", "count": str(count), "labels": labels},
+                "tier": tier,
+                "approval": approval,
+                "outcome": outcome,
+                "verified": verified,
+                "evidence": evidence,
+                "dry_run": self.dry_run,
+                "read_only": self.read_only,
+            }
+        )
+
+
+class FormNote(Exception):
+    def __init__(self, message: str):
+        super().__init__(message)
+        self.message = message
+
+
+def inspect_active(command_line, desktop=None) -> Snapshot:
+    try:
+        import pyatspi
+    except Exception as exc:
+        raise FormNote("The form is not available.") from exc
+    pid = _focused_pid(desktop)
+    if pid is None or not pid_allowed(pid, command_line):
+        raise FormNote("The form is not in focus.")
+    try:
+        bus = pyatspi.Registry.getDesktop(0)
+    except Exception as exc:
+        raise FormNote("The form is not available.") from exc
+    app = None
+    for candidate in bus:
+        try:
+            if int(candidate.get_process_id()) == pid:
+                app = candidate
+                break
+        except Exception:
+            continue
+    if app is None:
+        raise FormNote("There is no form in focus.")
+    try:
+        title = app.name or ""
+    except Exception:
+        title = ""
+    fields: list[Field] = []
+    buttons: list[Button] = []
+    unlabeled_box = [0]
+    stack = [app]
+    seen = 0
+    while stack and seen < 500:
+        node = stack.pop()
+        seen += 1
+        try:
+            count = node.childCount
+        except Exception:
+            continue
+        _collect(node, pyatspi, fields, buttons, unlabeled_box)
+        for index in range(min(count, 40)):
+            try:
+                stack.append(node.getChildAtIndex(index))
+            except Exception:
+                continue
+    return Snapshot(title=title, pid=pid, fields=fields, buttons=buttons, unlabeled=unlabeled_box[0])
+
+
+def _focused_pid(desktop) -> int | None:
+    if desktop is None:
+        return None
+    try:
+        active = desktop.active_window()
+    except Exception:
+        return None
+    if active is None:
+        return None
+    try:
+        return int(desktop.pid(active.id))
+    except Exception:
+        return None
+
+
+def _collect(node, pyatspi, fields: list[Field], buttons: list[Button], unlabeled_box: list[int]) -> None:
+    try:
+        role = node.getRole()
+        state = node.getState()
+        name = (node.name or "").strip()
+        showing = state.contains(pyatspi.STATE_SHOWING)
+    except Exception:
+        return
+    if not showing:
+        return
+    if role == pyatspi.ROLE_PUSH_BUTTON and normalize(name) in _SUBMIT_NAMES:
+        buttons.append(Button(label=name, press=_press(node)))
+        return
+    editable = state.contains(pyatspi.STATE_EDITABLE)
+    textual = role in {pyatspi.ROLE_TEXT, pyatspi.ROLE_ENTRY, pyatspi.ROLE_PASSWORD_TEXT}
+    if not (editable and textual):
+        return
+    if not name:
+        unlabeled_box[0] += 1
+        return
+    kind = "password" if role == pyatspi.ROLE_PASSWORD_TEXT or normalize(name) in {"password", "passcode"} else "text"
+    required = False
+    try:
+        required = state.contains(pyatspi.STATE_REQUIRED) or (node.description or "").strip().lower() == "required"
+    except Exception:
+        required = False
+    value = ""
+    try:
+        value = node.queryText().getText(0, 2000)
+    except Exception:
+        value = ""
+    fields.append(Field(label=name, kind=kind, required=required, value=value, set_text=_setter(node)))
+
+
+def _setter(node):
+    def set_text(value: str, node=node) -> bool:
+        try:
+            edited = node.queryEditableText()
+            if not edited.setTextContents(value):
+                return False
+            seen = node.queryText().getText(0, len(value) + 8)
+        except Exception:
+            return False
+        return seen.replace("\r\n", "\n").rstrip("\n") == value
+
+    return set_text
+
+
+def _press(node):
+    def press(node=node) -> bool:
+        try:
+            action = node.queryAction()
+            for index in range(action.nActions):
+                label = (action.getName(index) or "").lower()
+                if label in {"click", "press", "activate"}:
+                    return bool(action.doAction(index))
+            if action.nActions:
+                return bool(action.doAction(0))
+        except Exception:
+            return False
+        return False
+
+    return press
+
+
+def _plan(current: Snapshot, facts: dict[str, str]) -> tuple[str, dict[str, str]]:
+    changes: dict[str, str] = {}
+    notes: list[str] = []
+    known = {normalize(item.label): item for item in current.fields}
+    for label, value in facts.items():
+        match = known.get(normalize(label))
+        if match is None:
+            notes.append(f"I have no {label} field.")
+            continue
+        if match.kind == "password":
+            continue
+        if label == "Email" and not _EMAIL.match(value):
+            notes.append("Email is not valid. It stays blank.")
+            continue
+        changes[match.label] = value
+    return _plan_changes(current, changes, notes)
+
+
+def _plan_changes(current: Snapshot, changes: dict[str, str], notes: list[str] | None = None) -> tuple[str, dict[str, str]]:
+    notes = list(notes or [])
+    clean = {label: value for label, value in changes.items() if _find(current, label) is not None and _find(current, label).kind != "password"}
+    lines: list[str] = []
+    for item in current.fields:
+        if item.kind == "password":
+            lines.append("Password stays blank.")
+            continue
+        if item.label in clean:
+            lines.append(f"{item.label} {clean[item.label]}.")
+            continue
+        lines.append(f"{item.label} stays blank." if not item.value.strip() else f"{item.label} stays {item.value}.")
+    if current.unlabeled:
+        lines.append("One field has no label. I will not fill it." if current.unlabeled == 1 else f"{current.unlabeled} fields have no label. I will not fill them.")
+    lines.extend(notes)
+    lines.append("Say approve to fill.")
+    lines.append("I will not submit.")
+    return " ".join(lines), clean
+
+
+def _find(current: Snapshot, label: str) -> Field | None:
+    wanted = normalize(label)
+    for item in current.fields:
+        if normalize(item.label) == wanted:
+            return item
+    return None
+
+
+def _submit_button(current: Snapshot) -> Button | None:
+    for button in current.buttons:
+        if normalize(button.label) in _SUBMIT_NAMES:
+            return button
+    return None
+
+
+def _is_form(current: Snapshot) -> bool:
+    labeled = [item for item in current.fields if item.label and item.kind == "text"]
+    return len(labeled) >= 2 or bool(current.buttons)
+
+
+def _present(label: str, value: str) -> str:
+    if label == "Email":
+        shaped = f" {value.lower()} ".replace(" at ", "@").replace(" dot ", ".")
+        return shaped.replace(" ", "")
+    if label in {"First name", "Last name"}:
+        return " ".join(part.capitalize() for part in value.split())
+    if label == "Password":
+        return value
+    return apply_punctuation(value)
+
+
+def _join(names: list[str]) -> str:
+    if not names:
+        return ""
+    if len(names) == 1:
+        return names[0]
+    if len(names) == 2:
+        return f"{names[0]} and {names[1]}"
+    return f"{', '.join(names[:-1])}, and {names[-1]}"
+
+
+def _proc_cmdline(pid: int) -> str:
+    try:
+        raw = Path(f"/proc/{pid}/cmdline").read_bytes()
+    except OSError:
+        return ""
+    return raw.replace(b"\x00", b" ").decode("utf-8", errors="replace")
