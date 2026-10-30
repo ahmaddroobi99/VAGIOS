@@ -71,7 +71,7 @@ class Assistant:
             return "The Anthropic library is not installed in Voice OS."
         return ""
 
-    def ask(self, prompt: str) -> Answer:
+    def ask(self, prompt: str, system: str = SYSTEM) -> Answer:
         problem = self.ready()
         if problem:
             return Answer(problem=problem)
@@ -85,7 +85,7 @@ class Assistant:
                 betas=[FALLBACK_BETA],
                 fallbacks="default",
                 output_config={"effort": EFFORT},
-                system=SYSTEM,
+                system=system,
                 messages=[{"role": "user", "content": prompt}],
             )
         except anthropic.AuthenticationError:
@@ -205,7 +205,7 @@ class LocalModel:
             return f"Memory is too low to load the local model: {free} MiB free, {need} MiB needed."
         return ""
 
-    def ask(self, prompt: str) -> Answer:
+    def ask(self, prompt: str, system: str = SYSTEM) -> Answer:
         problem = self.ready()
         if problem:
             return Answer(problem=problem)
@@ -217,7 +217,7 @@ class LocalModel:
             # Unload soon after: memory is short on this computer.
             "keep_alive": "1m",
             "options": {"num_ctx": LOCAL_CONTEXT, "num_predict": LOCAL_ANSWER_TOKENS, "temperature": 0.2},
-            "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}],
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
         }
         try:
             reply = self._call(url, "/api/chat", body, self.timeout)

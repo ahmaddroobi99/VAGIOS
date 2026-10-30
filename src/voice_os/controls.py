@@ -33,12 +33,15 @@ OWN_REPOS = "open_own_repositories"
 BROWSING = frozenset(
     {READ_PAGE, FIND_TEXT, SWITCH_TAB, READ_SELECTION, OPEN_REPO, FIND_REPO, OPEN_README, OWN_REPO, OWN_REPOS}
 )
+SCREEN = "screen_report"
+DESCRIBE_SCREEN = "describe_screen"
+WINDOWS = "list_windows"
 EXPLAIN = "explain_architecture"
 EXPLAIN_CLAUDE = "explain_with_claude"
 WINDOW = "window_control"
 CLOSE_WINDOW = "close_window"
 WINDOW_ACTIONS = frozenset({"maximize", "minimize", "restore"})
-CAPABILITIES = frozenset({PAGE, MEDIA, SEEK, PLAYING, VOLUME, LOUDNESS, PICK, RESULTS, SYSTEM, WINDOW, CLOSE_WINDOW, EXPLAIN, EXPLAIN_CLAUDE}) | BROWSING
+CAPABILITIES = frozenset({PAGE, MEDIA, SEEK, PLAYING, VOLUME, LOUDNESS, PICK, RESULTS, SYSTEM, WINDOW, CLOSE_WINDOW, EXPLAIN, EXPLAIN_CLAUDE, SCREEN, DESCRIBE_SCREEN, WINDOWS}) | BROWSING
 
 MAX_VOLUME = 150
 MAX_SEEK_SECONDS = 3 * 60 * 60
@@ -294,6 +297,21 @@ _EXPLAIN = re.compile(
     r"(?: of (?:the |this )?(?P<a>[a-z0-9 .'-]{1,40}?))?(?: project)?$"
     r"|^(?:explain|describe) (?:the |this )?(?P<b>[a-z0-9 .'-]{1,40}?) (?:project )?architecture$"
 )
+_SCREEN = frozenset(
+    {
+        "what is on my screen", "what is on the screen", "what am i looking at", "what do you see",
+        "what's on my screen", "what's on the screen",
+        "what can you see", "look at my screen", "look at the screen", "what is in front",
+    }
+)
+_DESCRIBE_SCREEN = frozenset(
+    {
+        "describe my screen", "describe the screen", "summarize my screen", "summarize the screen",
+        "explain my screen", "explain the screen", "what is this page about", "what is this about",
+        "what's this page about", "what's this about",
+    }
+)
+_WINDOWS = frozenset({"what windows are open", "which windows are open", "list my windows", "list the windows", "what is running"})
 _JOINED = re.compile(r"\b(?:and|then)\b")
 _FIND_TEXT = re.compile(
     r"^(?:(?:find|search for|look for) (?P<a>[a-z0-9 .'-]{1,60}?) on (?:the|this) page"
@@ -518,6 +536,12 @@ def control_command(norm: str) -> Control | None:
         return Control(SYSTEM, {"topic": _SYSTEM[phrase]})
     if phrase.startswith("how much disk space") or phrase.startswith("how much free space"):
         return Control(SYSTEM, {"topic": "disk"})
+    if phrase in _SCREEN:
+        return Control(SCREEN, {})
+    if phrase in _DESCRIBE_SCREEN:
+        return Control(DESCRIBE_SCREEN, {})
+    if phrase in _WINDOWS:
+        return Control(WINDOWS, {})
     window = _window(phrase)
     if window is not None:
         return window
@@ -693,6 +717,12 @@ def _window_label(window: str) -> str:
 
 def goal_line(capability: str, arguments: dict[str, str]) -> str:
     """The task goal for one control, as shown in the plan and the audit log."""
+    if capability == SCREEN:
+        return "Say what is on the screen."
+    if capability == DESCRIBE_SCREEN:
+        return "Describe the screen with the local model."
+    if capability == WINDOWS:
+        return "List the open windows."
     if capability in {EXPLAIN, EXPLAIN_CLAUDE}:
         project = arguments.get("project", "this")
         whose = "this project's" if project == "this" else f"the {project}"
@@ -790,6 +820,9 @@ _GRAMMAR = (
     "restore the window",
     "close this window",
     "explain the architecture",
+    "what is on my screen",
+    "describe my screen",
+    "what windows are open",
     "explain the project architecture",
     "reopen the tab",
     "next tab",

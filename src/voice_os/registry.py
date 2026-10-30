@@ -31,6 +31,14 @@ from voice_os.pagecontrol import (
 )
 from voice_os.sysinfo import run_system_status, verify_system_status
 from voice_os.desktop import Window
+from voice_os.awareness import (
+    run_describe_screen,
+    run_list_windows,
+    run_screen_report,
+    verify_describe_screen,
+    verify_list_windows,
+    verify_screen_report,
+)
 from voice_os.assistant import run_explain_architecture, run_explain_with_claude, verify_explain_architecture
 from voice_os.windows import run_close_window, run_window_control, verify_close_window, verify_window_control
 from voice_os.dictation import (
@@ -651,6 +659,12 @@ CAPABILITIES: dict[str, Capability] = {
     controls.OPEN_REPO: _spec(controls.OPEN_REPO, 1, frozenset({"name"}), run_open_repository, verify_repository, 30.0, 0),
     controls.FIND_REPO: _spec(controls.FIND_REPO, 1, frozenset({"name"}), run_find_repository, verify_repository, 45.0, 0),
     controls.OPEN_README: _spec(controls.OPEN_README, 1, frozenset(), run_open_readme, verify_open_readme, 30.0, 0),
+    # Screen awareness reads the front window; what it reads is spoken, not logged.
+    controls.SCREEN: _spec(controls.SCREEN, 0, frozenset(), run_screen_report, verify_screen_report, 40.0, 0),
+    controls.WINDOWS: _spec(controls.WINDOWS, 0, frozenset(), run_list_windows, verify_list_windows, 10.0, 0),
+    controls.DESCRIBE_SCREEN: _spec(
+        controls.DESCRIBE_SCREEN, 1, frozenset(), run_describe_screen, verify_describe_screen, 170.0, 0
+    ),
     # The local model reads approved files on this computer and only speaks: tier 1.
     controls.EXPLAIN: _spec(
         controls.EXPLAIN, 1, frozenset({"project"}), run_explain_architecture, verify_explain_architecture, 170.0, 0

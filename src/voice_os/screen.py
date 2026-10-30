@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
+import tempfile
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -121,6 +123,22 @@ class Screen:
             )
         except subprocess.TimeoutExpired:
             return
+
+    def words_private(self, wid: int) -> list[Word]:
+        """Words on the window from a screenshot that is deleted as soon as it is read.
+
+        For screen awareness, which looks at whatever you have open. The add-on
+        installer keeps using words(), whose latest.png it reads again.
+        """
+        handle, name = tempfile.mkstemp(prefix="voice-os-screen-", suffix=".png")
+        os.close(handle)
+        path = Path(name)
+        try:
+            self.capture(wid, path)
+            origin_x, origin_y = _frame_origin(wid)
+            return read_tsv(ocr(path), origin_x, origin_y)
+        finally:
+            path.unlink(missing_ok=True)
 
     def bottom_text(self, wid: int, strip: int = 80) -> str:
         """Text along the bottom edge of the window, such as Firefox's find bar.

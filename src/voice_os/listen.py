@@ -6,7 +6,7 @@ import re
 import struct
 import subprocess
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 from typing import Any
 
 from voice_os.engine import Engine, Outcome
@@ -81,41 +81,60 @@ def calibrate(device: str) -> float:
     return max(450.0, ambient * 4)
 
 
-def record_utterance(device: str, threshold: float, max_seconds: float = 14) -> bytes:
-    process = _arecord(device)
-    if process is None or process.stdout is None:
-        return b""
+def segment(
+    chunks: Iterable[bytes],
+    threshold: float,
+    keep_going: Callable[[], bool] = lambda: True,
+    max_chunks: int = 140,
+    quiet_chunks: int = 8,
+) -> bytes:
+    """One stretch of speech from 0.1 s chunks: from the first loud chunk (with 0.3 s before
+    it) until 0.8 s of quiet. Empty when stopped first or when nothing was loud."""
     frames: list[bytes] = []
     preroll: list[bytes] = []
     started = False
-    silence = 0
-    chunk = 3200  # 0.1s at 16 kHz, 16-bit, mono
-    limit = int(max_seconds / 0.1)
-    try:
-        while len(frames) < limit:
-            data = process.stdout.read(chunk)
-            if not data:
+    quiet = 0
+    for data in chunks:
+        if not keep_going():
+            return b""
+        if not data:
+            break
+        level = rms(data)
+        if not started:
+            preroll = (preroll + [data])[-3:]
+            if level >= threshold:
+                started = True
+                frames.extend(preroll)
+            continue
+        frames.append(data)
+        if level < threshold:
+            quiet += 1
+            if quiet >= quiet_chunks and len(frames) > 4:
                 break
-            level = rms(data)
-            if not started:
-                preroll.append(data)
-                preroll = preroll[-3:]
-                if level >= threshold:
-                    started = True
-                    frames.extend(preroll)
-                continue
-            frames.append(data)
-            if level < threshold:
-                silence += 1
-                if silence >= 8 and len(frames) > 4:
-                    break
-            else:
-                silence = 0
+        else:
+            quiet = 0
+        if len(frames) >= max_chunks:
+            break
+    return b"".join(frames) if started else b""
+
+
+def record_utterance(
+    device: str, threshold: float, max_seconds: float = 14, keep_going: Callable[[], bool] = lambda: True
+) -> bytes:
+    """Wait for speech and return it. ``keep_going`` lets the window take the microphone back."""
+    process = _arecord(device)
+    if process is None or process.stdout is None:
+        return b""
+    stream = process.stdout
+
+    def chunks() -> Iterator[bytes]:
+        while True:
+            yield stream.read(3200)  # 0.1 s at 16 kHz, 16-bit, mono
+
+    try:
+        return segment(chunks(), threshold, keep_going, max_chunks=int(max_seconds / 0.1))
     finally:
         _stop(process)
-    if not started:
-        return b""
-    return b"".join(frames)
 
 
 def rms(data: bytes) -> float:

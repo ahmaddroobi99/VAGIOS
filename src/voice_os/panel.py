@@ -27,7 +27,9 @@ from voice_os.lifecycle import (
     set_launcher,
     should_ask_autostart,
 )
-from voice_os.listen import pick_device, record_held
+from voice_os.awareness import screen_line
+from voice_os.handsfree import HandsFree
+from voice_os.listen import calibrate, pick_device, record_held, record_utterance
 from voice_os.media import Media, Volume
 from voice_os.memwatch import record, sample
 from voice_os.parse import command_grammar, is_command_phrase, is_page_command, page_grammar
@@ -41,6 +43,8 @@ from voice_os.sysinfo import SystemInfo
 _COLORS = {
     "Idle": "#9aa0a6",
     "Listening": "#d93025",
+    # Hands-free keeps the microphone on, so its lamp is red too.
+    "Hands-free": "#d93025",
     "Working": "#e37400",
     "Speaking": "#1a73e8",
     "Paused": "#e37400",
@@ -96,6 +100,9 @@ def _clip(text: str, limit: int = 160) -> str:
 # "news today" put the phrase "new tab" third, 2.1 to 2.5 behind. Measured, not derived.
 NEAR_TIE = 1.0
 MEMORY_SECONDS = 60
+SCREEN_SECONDS = 3
+# After Voice OS speaks, hands-free waits this long so it does not hear its own last word.
+ECHO_SECONDS = 0.6
 
 
 def _readings(transcriber: Any, audio: bytes, grammar: str) -> list[tuple[str, float]]:
@@ -246,6 +253,12 @@ class Panel:
         self.collect_draft = False
         self.memory_note = ""
         self.exit_reason = ""
+        # Hands-free listening: chosen in Settings and kept in settings.json.
+        self.hands_free_on = bool(load_settings(STATE / "settings.json").get("hands_free"))
+        self.hands_free: HandsFree | None = None
+        self.speaking = False
+        self._quiet_until = 0.0
+        self._threshold = 0.0
         from voice_os.draft import DictationDraft
 
         self.draft = DictationDraft()
@@ -328,6 +341,11 @@ class Panel:
         self.last_line.set_line_wrap(True)
         self.last_line.set_max_width_chars(48)
         self.last_line.get_style_context().add_class("muted")
+        self.screen_line = Gtk.Label(label="Screen: looking...")
+        self.screen_line.set_xalign(0)
+        self.screen_line.set_line_wrap(True)
+        self.screen_line.set_max_width_chars(48)
+        self.screen_line.get_style_context().add_class("muted")
         self.next_line = Gtk.Label(label="Next: Hold the button and say a phrase from the list.")
         self.next_line.set_xalign(0)
         self.next_line.set_line_wrap(True)
@@ -428,12 +446,19 @@ class Panel:
         self.login_toggle.set_tooltip_text("Adds or removes ~/.config/autostart/voice-os.desktop.")
         self._sync_login_toggle()
         self.login_toggle.connect("toggled", self._toggle_autostart)
+        self.listen_toggle = Gtk.CheckButton(label="Listen without holding (say “AIOS” first)")
+        self.listen_toggle.set_tooltip_text("Keeps the microphone on. Commands need the name AIOS or computer first.")
+        self.listen_toggle.set_active(self.hands_free_on)
+        self.listen_toggle.connect("toggled", self._toggle_hands_free)
+        settings_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        settings_box.pack_start(self.listen_toggle, False, False, 0)
+        settings_box.pack_start(self.login_toggle, False, False, 0)
         settings = Gtk.Expander(label="Settings")
-        settings.add(self.login_toggle)
+        settings.add(settings_box)
         for child, expand in (
             (eyebrow, False), (header, False), (self.ask_box, False), (self.detail, False),
             (self.mode, False), (self.pages, True), (self.draft_count, False),
-            (self.draft_actions, False), (self.next_line, False),
+            (self.draft_actions, False), (self.screen_line, False), (self.next_line, False),
             (self.approval_line, False), (self.talk, False), (row, False),
             (inspector, False), (phrases, False), (settings, False),
         ):
@@ -553,6 +578,7 @@ class Panel:
         from gi.repository import GLib
 
         threading.Thread(target=self._load_model, daemon=True).start()
+        threading.Thread(target=self._watch_screen, daemon=True).start()
         self.window.show_all()
         GLib.timeout_add_seconds(MEMORY_SECONDS, self._watch_memory)
         for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
@@ -584,7 +610,10 @@ class Panel:
         # The same reset as a spoken stop; this button once left field dictation on.
         self.actor.halt()
         self.pause.set_label("Pause")
-        self._show("Idle", "Stopped. The microphone is off.")
+        if self.hands_free is not None and self.hands_free.running:
+            self._show("Hands-free", "Stopped. Still listening for “AIOS”. The microphone is on.")
+        else:
+            self._show("Idle", "Stopped. The microphone is off.")
         self._apply_board()
 
     def toggle_pause(self) -> None:
@@ -592,7 +621,7 @@ class Panel:
             self.actor.paused = False
             self.actor.phase = "idle"
             self.pause.set_label("Pause")
-            self._show("Idle", "Listening resumed. The microphone is off.")
+            self._show(*self._resting())
             self._apply_board()
             return
         self.holding = False
@@ -665,7 +694,12 @@ class Panel:
             return
         from gi.repository import GLib
         GLib.idle_add(self._finish_worker)
-        if token.cancelled:
+        listening = self.hands_free is not None and self.hands_free.running
+        if listening:
+            # The microphone stays on for hands-free; the line must not say otherwise.
+            state, detail = self._resting()
+            self._idle_show(state, f"{said} {detail}".strip() if said and not token.cancelled else detail)
+        elif token.cancelled:
             self._idle_show("Idle", "Stopped. The microphone is off.")
         elif self.actor.paused:
             self._idle_show("Paused", "Paused. The microphone is off.")
@@ -697,6 +731,11 @@ class Panel:
             return ""
         if self.device is None:
             return self.actor.accept("", microphone_open=False)
+        # Hands-free lets go of the microphone within a tenth of a second; wait for it.
+        for _ in range(20):
+            if self.hands_free is None or not self.hands_free.recording:
+                break
+            time.sleep(0.05)
         audio = record_held(
             self.device[0],
             lambda: self.holding and not token.cancelled,
@@ -737,13 +776,23 @@ class Panel:
         print(text, flush=True)
         if token.cancelled or not text:
             return
-        speak(text, token)
+        self.speaking = True
+        try:
+            speak(text, token)
+        finally:
+            self.speaking = False
+            self._quiet_until = time.monotonic() + ECHO_SECONDS
 
     def _confirm(self, text: str) -> None:
         self._idle_show("Idle", text)
         print(text, flush=True)
         if text:
-            speak(text)
+            self.speaking = True
+            try:
+                speak(text)
+            finally:
+                self.speaking = False
+                self._quiet_until = time.monotonic() + ECHO_SECONDS
 
     def _load_model(self) -> None:
         path = COMMAND_MODEL
@@ -763,7 +812,110 @@ class Panel:
         self.device = pick_device()
         if self.device is not None:
             print(f"microphone: {self.device[1]} ({self.device[0]})", flush=True)
-        self._idle_show("Idle", self._hint())
+        if self.hands_free_on:
+            self._start_hands_free()
+        self._idle_show(*self._resting())
+
+    def _resting(self) -> tuple[str, str]:
+        """The lamp and line when nothing is happening."""
+        if self.hands_free is not None and self.hands_free.running:
+            if self.actor.paused:
+                return "Paused", "Paused: the microphone is off. Click Resume, or hold the button and say “resume listening”."
+            return "Hands-free", self.memory_note + "Listening for “AIOS” or “computer”, then a command. The microphone is on."
+        return "Idle", self._hint()
+
+    def _toggle_hands_free(self, button: Any) -> None:
+        settings = load_settings(self.settings_path)
+        settings["hands_free"] = bool(button.get_active())
+        save_settings(self.settings_path, settings)
+        self.hands_free_on = bool(button.get_active())
+        if self.hands_free_on:
+            threading.Thread(target=self._start_hands_free, daemon=True).start()
+        elif self.hands_free is not None:
+            self.hands_free.stop()
+            self.hands_free = None
+        self._show(*self._resting())
+
+    def _start_hands_free(self) -> None:
+        """Measure the room once, then listen in a thread until the switch goes off."""
+        if self.hands_free is not None or self.transcriber is None or self.device is None or self._closed:
+            return
+        self._threshold = calibrate(self.device[0])
+        print(f"hands-free threshold: {self._threshold:.0f}", flush=True)
+        device = self.device[0]
+        transcriber = self.transcriber
+        self.hands_free = HandsFree(
+            record=lambda keep_going: record_utterance(device, self._threshold, 12, keep_going),
+            decode=lambda audio: decode_hold(transcriber, audio, self._decode_mode(), log=lambda line: print(line, flush=True)),
+            act=self._hands_free_act,
+            ignored=lambda heard: self._set_heard(f"{heard} (not for me: no “AIOS”)"),
+            ready=self._hands_free_ready,
+            actor=self.actor,
+        )
+        threading.Thread(target=self.hands_free.run, daemon=True).start()
+        self._idle_show(*self._resting())
+
+    def _hands_free_ready(self) -> bool:
+        return (
+            self.hands_free_on
+            and not self._closed
+            and not self._worker_alive
+            and not self.holding
+            and not self.speaking
+            and not self.collect_draft
+            # Paused means the microphone is off, hands-free or not.
+            and not self.actor.paused
+            and time.monotonic() >= self._quiet_until
+        )
+
+    def _decode_mode(self) -> str:
+        busy = (
+            self.collect_draft
+            or self.actor.writer.drafting
+            or self.actor.page.drafting
+            or self.actor.field.drafting
+            or self.actor.addon_wait
+            or self.actor.session
+        )
+        return "free" if busy else ("page" if self.actor.site_mode else "commands")
+
+    def _hands_free_act(self, text: str) -> None:
+        """What a release of the button does, for words heard without it."""
+        if self._worker_alive or self._closed:
+            return
+        self._worker_alive = True
+        token = CancelToken()
+        self.cancel = token
+        self.actor.use_cancel(token)
+        said = ""
+        try:
+            print(f"heard: {text}", flush=True)
+            self._set_heard(text)
+            self._idle_show("Working", f"Heard: {text}")
+            said = self.actor.accept(text)
+            print(f"reply: {said}", flush=True)
+            self._idle_board()
+            if said and token.cancelled:
+                self._confirm(said)
+            elif said:
+                self._speak(said, token)
+        except Exception as exc:
+            print(str(exc), file=sys.stderr)
+        finally:
+            self._worker_alive = False
+        self._idle_show(*self._resting())
+
+    def _watch_screen(self) -> None:
+        """The Screen line: what is in front, every few seconds. Titles only; nothing is stored."""
+        from gi.repository import GLib
+
+        while not self._closed:
+            try:
+                line = screen_line(self.actor.desktop)
+            except Exception:
+                line = "Screen: unknown."
+            GLib.idle_add(self.screen_line.set_text, _clip(line, 120))
+            time.sleep(SCREEN_SECONDS)
 
     def _idle_plan(self, text: str) -> None:
         self._idle_show("Working", text)

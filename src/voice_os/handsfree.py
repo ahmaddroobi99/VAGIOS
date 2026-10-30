@@ -1,0 +1,150 @@
+"""Listening without a button. Speech is found by its loudness; it is acted on only when addressed.
+
+You turn this on yourself (the window's switch or settings.json); the window
+then says the microphone is on. A command must start with the name: "AIOS",
+"hey AIOS" or "computer". For FOLLOW_SECONDS after an addressed command the
+next words need no name, so "AIOS, open YouTube" then "search for robotics"
+works. Without the name, only these act: stop words, the words of a waiting
+approval or VS Code question, "resume listening" while paused, and dictation
+while it is on (dictated words are typed into the proven field, as with the
+button). Listening pauses while Voice OS speaks and while the button is held.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from typing import Any
+
+from voice_os.parse import AIOS_SOUNDS, WAKES, is_command_phrase, strip_wake
+from voice_os.text import normalize
+
+FOLLOW_SECONDS = 8.0
+# Shorter than this is a cough or a click, not words.
+MIN_AUDIO_BYTES = 9600
+_STOP = frozenset({"stop", "cancel", "cancel everything", "stop listening", "stop dictation", "stop writing"})
+_ANSWERS = frozenset({"approve", "approve step", "approve submit", "reject", "reject step", "yes", "no", "yeah", "nope"})
+
+
+def addressed(heard: str) -> tuple[str, bool]:
+    """The words after the name, and whether the name was said.
+
+    A wake phrase counts at once. Sounds the model hears for "AIOS" count only
+    as two or more in a row followed by a command, because single ones ("a",
+    "i", "and") start ordinary sentences.
+    """
+    text = " ".join(normalize(heard).replace("[unk]", " ").split())
+    rest, woke = strip_wake(text)
+    if woke:
+        return rest, True
+    words = text.split()
+    for count in range(min(6, len(words) - 1), 1, -1):
+        if all(word in AIOS_SOUNDS for word in words[:count]):
+            tail = " ".join(words[count:])
+            if is_command_phrase(tail) or _is_command(tail):
+                return tail, True
+    return text, False
+
+
+def _is_command(text: str) -> bool:
+    from voice_os.agent import is_step
+
+    return is_step(text)
+
+
+class Gate:
+    """Decides, for each stretch of speech, what the actor hears. None means it is ignored."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self.clock = clock
+        self.follow_until = 0.0
+
+    def admit(self, heard: str, actor: Any) -> str | None:
+        rest, woke = addressed(heard)
+        if woke:
+            self.follow_until = self.clock() + FOLLOW_SECONDS
+            # The name alone: listen for the command without it.
+            return rest if rest else None
+        text = rest
+        if not text:
+            return None
+        if text in _STOP:
+            return text
+        if actor.paused:
+            return text if "resume" in text.split() else None
+        if actor.field.drafting or actor.writer.drafting or actor.page.drafting:
+            return text
+        waiting = actor.runtime.pending is not None or actor.field.awaiting_confirmation or actor.forms.pending is not None
+        if waiting and text in _ANSWERS:
+            return text
+        if self.clock() < self.follow_until:
+            self.follow_until = self.clock() + FOLLOW_SECONDS
+            return text
+        return None
+
+
+class HandsFree:
+    """The listening loop. Every outside piece is passed in, so it runs the same in tests.
+
+    ``record(keep_going)`` returns one stretch of speech or b"";
+    ``decode(audio)`` returns the words; ``act(text)`` runs them and speaks the reply;
+    ``ignored(words)`` shows speech that was not for Voice OS; ``ready()`` says whether to listen now.
+    """
+
+    def __init__(
+        self,
+        record: Callable[[Callable[[], bool]], bytes],
+        decode: Callable[[bytes], str],
+        act: Callable[[str], None],
+        ignored: Callable[[str], None],
+        ready: Callable[[], bool],
+        actor: Any,
+        gate: Gate | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self.record = record
+        self.decode = decode
+        self.act = act
+        self.ignored = ignored
+        self.ready = ready
+        self.actor = actor
+        self.gate = gate or Gate()
+        self.sleep = sleep
+        self.running = True
+        # True only while this loop holds the microphone.
+        self.recording = False
+
+    def once(self) -> str:
+        """One turn: "waiting", "silence", "ignored" or "acted"."""
+        if not self.ready():
+            self.sleep(0.2)
+            return "waiting"
+        self.recording = True
+        try:
+            audio = self.record(lambda: self.running and self.ready())
+        finally:
+            self.recording = False
+        if len(audio) < MIN_AUDIO_BYTES or not self.ready():
+            return "silence"
+        heard = self.decode(audio)
+        text = self.gate.admit(heard, self.actor)
+        if text is None:
+            if heard.strip():
+                self.ignored(heard)
+            return "ignored"
+        self.act(text)
+        return "acted"
+
+    def run(self) -> None:
+        while self.running:
+            try:
+                self.once()
+            except Exception:
+                # A failed turn must not end listening; the next one starts fresh.
+                self.sleep(0.5)
+
+    def stop(self) -> None:
+        self.running = False
+
+
+__all__ = ["FOLLOW_SECONDS", "Gate", "HandsFree", "WAKES", "addressed"]

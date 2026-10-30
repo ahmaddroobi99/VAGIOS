@@ -45,7 +45,7 @@ class FakeAssistant:
     def ready(self) -> str:
         return "" if self.key else "The Claude API key is not set. Start Voice OS with ANTHROPIC_API_KEY set."
 
-    def ask(self, prompt: str) -> Answer:
+    def ask(self, prompt: str, system: str = "") -> Answer:
         self.prompts.append(prompt)
         return self.answer
 

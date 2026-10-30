@@ -280,7 +280,9 @@ class Runtime:
         self.pending_echo = ""
 
 
-_SPOKEN_ONLY = frozenset({"read_page", "read_selection", "explain_architecture", "explain_with_claude"})
+_SPOKEN_ONLY = frozenset(
+    {"read_page", "read_selection", "explain_architecture", "explain_with_claude", "screen_report", "describe_screen", "list_windows"}
+)
 
 
 def plan(text: str, library: FileLibrary | None = None) -> Task | str | None:

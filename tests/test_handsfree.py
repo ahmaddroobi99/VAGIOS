@@ -1,0 +1,207 @@
+"""Hands-free listening (the name, follow-ups, what acts without it) and screen awareness.
+
+Nothing here opens the microphone or reads the real screen: recording,
+decoding, windows and OCR are fakes.
+"""
+
+from __future__ import annotations
+
+import struct
+import unittest
+
+from tests.test_dictation import Box, Desk, _actor
+from voice_os.awareness import open_windows, screen_line
+from voice_os.handsfree import FOLLOW_SECONDS, MIN_AUDIO_BYTES, Gate, HandsFree, addressed
+from voice_os.listen import segment
+from voice_os.screen import Word
+
+LOUD = struct.pack("<1600h", *([3000, -3000] * 800))
+QUIET = bytes(3200)
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 100.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def _desk():
+    desk = Desk()
+    desk.add("code code", "notes.py - OS - Visual Studio Code")
+    page = Box()
+    firefox = desk.add("navigator firefox_firefox", "Install notes — Mozilla Firefox", [page])
+    panel = desk.add("python3 python3", "Voice OS")
+    desk.raise_(panel)
+    return desk, firefox, page
+
+
+class AddressTests(unittest.TestCase):
+    def test_the_name_wakes_and_ordinary_words_do_not(self):
+        self.assertEqual(addressed("a i o s open firefox"), ("open firefox", True))
+        self.assertEqual(addressed("hey a i o s maximize it"), ("maximize it", True))
+        self.assertEqual(addressed("computer what is on my screen"), ("what is on my screen", True))
+        self.assertEqual(addressed("a owes scroll down"), ("scroll down", True))
+        self.assertEqual(addressed("a i o s"), ("", True))
+        # One name-like sound starts many sentences; it never wakes on its own.
+        self.assertEqual(addressed("and open firefox"), ("and open firefox", False))
+        self.assertEqual(addressed("i think we should open firefox"), ("i think we should open firefox", False))
+        self.assertEqual(addressed("open firefox"), ("open firefox", False))
+
+
+class GateTests(unittest.TestCase):
+    def setUp(self):
+        self.clock = Clock()
+        self.gate = Gate(self.clock)
+        desk, _firefox, _page = _desk()
+        self.actor = _actor(desk)
+
+    def test_commands_need_the_name_then_follow_ups_do_not(self):
+        self.assertIsNone(self.gate.admit("open firefox", self.actor))
+        self.assertEqual(self.gate.admit("a i o s open you tube", self.actor), "open you tube")
+        self.clock.now += FOLLOW_SECONDS - 1
+        self.assertEqual(self.gate.admit("search for robotics", self.actor), "search for robotics")
+        self.clock.now += FOLLOW_SECONDS + 1
+        self.assertIsNone(self.gate.admit("open the second result", self.actor))
+
+    def test_stop_always_works_and_the_name_alone_waits_for_the_command(self):
+        self.assertEqual(self.gate.admit("stop", self.actor), "stop")
+        self.assertIsNone(self.gate.admit("a i o s", self.actor))
+        self.assertEqual(self.gate.admit("scroll down", self.actor), "scroll down")
+
+    def test_dictation_and_waiting_answers_need_no_name(self):
+        self.actor.field.drafting = True
+        self.assertEqual(self.gate.admit("hello there", self.actor), "hello there")
+        self.actor.field.drafting = False
+        self.assertIsNone(self.gate.admit("approve submit", self.actor))
+        self.actor.runtime.pending = object()
+        self.assertEqual(self.gate.admit("approve submit", self.actor), "approve submit")
+        self.assertIsNone(self.gate.admit("delete everything", self.actor))
+
+    def test_paused_hears_only_resume(self):
+        # The window also closes the microphone while paused; this is the gate's own rule.
+        self.actor.paused = True
+        self.assertIsNone(self.gate.admit("open firefox", self.actor))
+        self.assertEqual(self.gate.admit("resume listening", self.actor), "resume listening")
+
+
+class LoopTests(unittest.TestCase):
+    def _loop(self, heard, ready=True, audio=b"x" * MIN_AUDIO_BYTES):
+        desk, _firefox, _page = _desk()
+        actor = _actor(desk)
+        log = {"acted": [], "ignored": [], "recorded": 0, "keep_going": []}
+
+        def record(keep_going):
+            log["recorded"] += 1
+            log["keep_going"].append(keep_going())
+            return audio
+
+        loop = HandsFree(
+            record=record,
+            decode=lambda _audio: heard,
+            act=log["acted"].append,
+            ignored=log["ignored"].append,
+            ready=lambda: ready,
+            actor=actor,
+            sleep=lambda _seconds: None,
+        )
+        return loop, log
+
+    def test_addressed_speech_acts_and_other_speech_is_shown_not_run(self):
+        loop, log = self._loop("a i o s what is on my screen")
+        self.assertEqual(loop.once(), "acted")
+        self.assertEqual(log["acted"], ["what is on my screen"])
+        loop, log = self._loop("the weather is nice")
+        self.assertEqual(loop.once(), "ignored")
+        self.assertEqual((log["acted"], log["ignored"]), ([], ["the weather is nice"]))
+
+    def test_no_microphone_while_not_ready_and_short_sounds_are_dropped(self):
+        loop, log = self._loop("a i o s open firefox", ready=False)
+        self.assertEqual(loop.once(), "waiting")
+        self.assertEqual(log["recorded"], 0)
+        loop, log = self._loop("a i o s open firefox", audio=b"x" * 100)
+        self.assertEqual(loop.once(), "silence")
+        self.assertEqual(log["acted"], [])
+
+    def test_stopping_the_loop_tells_the_recorder_to_let_go(self):
+        loop, log = self._loop("a i o s open firefox")
+        loop.stop()
+        loop.once()
+        self.assertEqual(log["keep_going"], [False])
+        self.assertFalse(loop.recording)
+
+
+class SegmentTests(unittest.TestCase):
+    def test_speech_is_cut_from_the_quiet_around_it(self):
+        audio = segment([QUIET] * 5 + [LOUD] * 6 + [QUIET] * 10, threshold=800)
+        self.assertEqual(len(audio) // 3200, 16)
+        self.assertEqual(segment([QUIET] * 40, threshold=800), b"")
+        turns = iter([True, True, False])
+        self.assertEqual(segment([LOUD] * 40, threshold=800, keep_going=lambda: next(turns, False)), b"")
+
+
+class Screen:
+    def __init__(self, words):
+        self.words_list = words
+        self.reads = 0
+
+    def words_private(self, wid):
+        self.reads += 1
+        return self.words_list
+
+
+def _word(text, left, top, line):
+    return Word(text, left, top, 8 * len(text), 16, 95.0, line)
+
+
+def _sentence(text, top, line):
+    left = 40
+    found = []
+    for token in text.split():
+        found.append(_word(token, left, top, line))
+        left += 8 * len(token) + 8
+    return found
+
+
+PAGE_WORDS = _sentence("Installation guide", 200, (1, 1, 1)) + _sentence("Run the installer once.", 240, (2, 1, 1)) + _sentence(
+    "token: abc123secret", 280, (3, 1, 1)
+)
+
+
+class AwarenessTests(unittest.TestCase):
+    def test_what_is_on_my_screen_names_the_window_its_words_and_the_rest(self):
+        desk, firefox, _page = _desk()
+        screen = Screen(PAGE_WORDS)
+        actor = _actor(desk, screen=screen)
+        said = actor.accept("what is on my screen")
+        self.assertTrue(said.startswith("Firefox is in front, showing Install notes. It reads: Installation guide"), said)
+        self.assertIn("Also open: VS Code.", said)
+        self.assertNotIn("abc123secret", said)
+        record = actor.runtime.audit.records[-1]
+        self.assertTrue(record["verified"])
+        self.assertNotIn("Installation", record["outcome"])
+        self.assertEqual(actor.accept("what windows are open"), "2 windows: Firefox, VS Code.")
+
+    def test_describe_my_screen_uses_the_local_model_with_secrets_replaced(self):
+        from tests.test_assistant import FakeAssistant
+        from voice_os.assistant import Answer
+
+        desk, _firefox, _page = _desk()
+        local = FakeAssistant(answer=Answer(text="An installation guide.", model="qwen3:0.6b", stop_reason="end_turn"))
+        actor = _actor(desk, screen=Screen(PAGE_WORDS), local_model=local)
+        self.assertEqual(actor.accept("describe my screen"), "An installation guide.")
+        prompt = local.prompts[0]
+        self.assertIn("Program in front: Firefox", prompt)
+        self.assertIn("Run the installer once.", prompt)
+        self.assertNotIn("abc123secret", prompt)
+        self.assertTrue(actor.runtime.audit.records[-1]["verified"])
+
+    def test_the_screen_line_and_the_window_list(self):
+        desk, _firefox, _page = _desk()
+        self.assertEqual(screen_line(desk), "Screen: Firefox, Install notes")
+        self.assertEqual(open_windows(desk), ["Firefox", "VS Code"])
+
+
+if __name__ == "__main__":
+    unittest.main()
