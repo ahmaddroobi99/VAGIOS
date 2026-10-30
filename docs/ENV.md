@@ -98,3 +98,10 @@ Facts from the M0 probes on 2026-10-28. Each line is the command that produced i
 - xfwm4 honours `wmctrl -b add/remove,maximized_vert,maximized_horz`, `xdotool windowminimize` and `wmctrl -c`; `xprop _NET_WM_STATE` reads back `MAXIMIZED_VERT`, `MAXIMIZED_HORZ`, `HIDDEN`, `FOCUSED`.
 - Vosk small model: “maximize”, “minimize”, “restore”, “close”, “copy”, “paste”, “window”, “selection”, “clipboard” are in its vocabulary; “unmaximize” is not.
 - `mousepad --disable-server FILE` restores its previous session into a first window titled “Mousepad” before opening FILE; a restored tab with unsaved changes made closing ask “Save Changes”. Live window checks use a throwaway Firefox instead.
+
+## 2026-10-30 — earlyoom thresholds and VS Code argv.json
+
+- `earlyoom --dryrun` (v1.9.0) with the current arguments: “user mem total: 4823 MiB”, SIGTERM at 10% of that (about 482 MiB) when swap is also under 10%. At 14:20 swap free was 4 of 3804 MiB, so available memory alone decides. `--avoid` subtracts 300 from a matching process's oom_score.
+- The same dry run with `dbus-daemon` added to `--avoid` parsed and printed the new pattern. `/etc/default/earlyoom` itself is unchanged: the sudo edit was blocked by Claude Code's permission rules.
+- VS Code 1.143.1 `out/mainImpl.js`: argv.json switches on Linux are `disable-hardware-acceleration`, `force-color-profile`, `disable-lcd-text`, `proxy-bypass-list`, `remote-debugging-port`, plus `force-renderer-accessibility` and `password-store`. `~/.vscode/argv.json` (modified 13:27) has `"force-renderer-accessibility": true`; the running VS Code main process started at 12:08:22, so it is not active yet (`a11y.focused_in` on it returned nothing).
+- An isolated VS Code launch took available memory from about 2.2 GB to 1.5 GB before its first step; the probe stopped at its 1.6 GB floor.

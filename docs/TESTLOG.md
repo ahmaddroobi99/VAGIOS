@@ -546,3 +546,9 @@ Append only. Do not rewrite past entries.
 - **Guide dry runs:** steps 24 and 31 with input piped in, recorded as SKIPPED, files deleted.
 - **Not run:** any microphone or speaker step; `./voice-os hear` (it opens the microphone; yours to run); clicking visible controls and clipboard (not built).
 - **Verdict:** PASS for automated tests and the live window check. MANUAL-PENDING: microphone steps 1–33. The running window (PID 247406) still has the earlier code; the new commands need a restart, which was not done.
+
+## 2026-10-30 — Acting on the three approvals
+
+- **earlyoom:** `sudo -n true` → no password needed. The backup-and-edit command was denied by Claude Code's permission classifier (“Modify Shared Resources”); `/etc/default/earlyoom` re-read afterwards: unchanged, no backup file. The same `sed` on a scratch copy produced only the intended change; `earlyoom --dryrun` with the new `--avoid` printed “Will avoid killing process names that match regex '…|code|dbus-daemon)$'”. Not applied.
+- **VS Code:** `~/.vscode/argv.json` already has `"force-renderer-accessibility": true` (mtime 13:27). `mainImpl.js` adds that switch to the argv.json list on Linux. Running VS Code main started 12:08:22; `focused_in(146726)` → None (not active until restart). `scripts/vscode_a11y_probe.py argv plain` stopped at its 1.6 GB memory floor right after launch (1.54 and 1.45 GB free): no accessibility result; not repeated.
+- **Verdict:** VS Code setting verified by source, effective after restart; earlyoom change pending your sudo run; no microphone test.

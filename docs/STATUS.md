@@ -40,8 +40,9 @@ disrupt the running Voice OS; no microphone or real-account tests without you.
 
 - MANUAL-PENDING: microphone steps 1–33 (`scripts/acceptance_guide.py`).
 - Phase 5 next: click a visible control, then copy/paste, then menus.
-- Your decisions: earlyoom `--avoid dbus-daemon` (sudo); VS Code with
-  accessibility; a language-model provider for “explain the architecture”.
+- You approved: earlyoom `--avoid dbus-daemon` (blocked for me; your sudo
+  command is in DECISIONS), VS Code accessibility (already in argv.json;
+  active after VS Code restarts), a model provider (which one: open).
 - Approvals still held in three places; no durable task state; X11 only.
 
 ## Next gate

@@ -443,3 +443,13 @@ Append only. The stack is not locked. Locking waits on M0.5 measurements.
 
 - **Decision:** docs/architecture/ has nine pages. Every claim uses Built, live / Built / Partial / Planned and names its evidence; microphone results are “not tested” until your runs.
 - **Reason:** The blueprint's brief: never claim a proposed capability without evidence.
+
+## 2026-10-30 — Your three yeses: earlyoom, VS Code accessibility, a model provider
+
+- **earlyoom:** add `dbus-daemon` to `--avoid` (oom_score −300), so the session's D-Bus daemon goes after browser tabs and other session services. Approved by you; the sudo edit was blocked by Claude Code's permission rules, so you run it:
+  `sudo cp -a /etc/default/earlyoom /etc/default/earlyoom.before-voice-os`
+  `sudo sed -i "s/|systemd|code)\$'\"$/|systemd|code|dbus-daemon)\$'\"/" /etc/default/earlyoom`
+  `sudo systemctl restart earlyoom && ps -o args= -C earlyoom`
+  Undo: copy the `.before-voice-os` file back and restart earlyoom. The edit and the new pattern were checked on a scratch copy and with `earlyoom --dryrun`.
+- **VS Code accessibility:** already set in `~/.vscode/argv.json` at 13:27 (not by Voice OS); VS Code's own startup code accepts it on Linux. Nothing more was changed; it applies at the next VS Code start, which is left to you because this session runs inside VS Code.
+- **Model provider:** “yes” to choosing one; which one is asked separately. Nothing installed or configured yet.

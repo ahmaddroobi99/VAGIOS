@@ -10,8 +10,10 @@ Evidence (`journalctl`, details in docs/ENV.md and docs/TESTLOG.md):
   logged in again at 12:06:32. Voice OS was never sent a signal: it was a
   **victim of the session ending, not a target and not a measured cause.**
 - `/etc/default/earlyoom` protects Xorg, xfwm4, the XFCE session processes,
-  lightdm, systemd and `code`, but not `dbus-daemon`. Adding it is a system
-  change (sudo): your decision, not made here.
+  lightdm, systemd and `code`, but not `dbus-daemon`. You approved adding it;
+  the edit needs sudo and was left for you to run (docs/DECISIONS.md has the
+  command). earlyoom measures against “user memory” (4,823 MiB here), so it
+  acts when available memory falls to about 480 MiB while swap is under 10%.
 - Two later exits (12:07 after use; 13:11 after use) left no error, kill or
   crash record. Their cause is unknown. Since then every start and stop is
   logged with its reason.

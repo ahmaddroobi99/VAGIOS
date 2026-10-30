@@ -112,7 +112,7 @@ Full entries are in docs/DECISIONS.md.
 | 006 Task persistence | SQLite when Phase 10 starts | Planned |
 | 007 Memory search | Structured tables first; vectors only on measured need | Planned |
 | 008 Permissions | Registry + tiers in code + spoken approval; one approval store next | Decided; partial |
-| 009 VS Code | Accessibility when VS Code exposes it; spoken yes/no otherwise; your VS Code unchanged | Decided |
+| 009 VS Code | Accessibility when VS Code exposes it; spoken yes/no otherwise; `argv.json` turns it on from the next VS Code start | Decided |
 | 010 Resources | Memory log, one model instance, no restart loop | Decided |
 | 011 Auditing | JSONL with redaction; content spoken, not logged | Decided |
 | 012 Stop | One `halt()` for speech, button and Escape; timeouts reported as UNKNOWN | Decided |

@@ -40,6 +40,15 @@ restart loop.
 
 Nothing is installed by Voice OS. New packages or models are your decision.
 
+## VS Code accessibility
+
+`~/.vscode/argv.json` contains `"force-renderer-accessibility": true` (written
+at 13:27 on 2026-10-30, not by Voice OS). VS Code 1.143 accepts that switch
+from argv.json on Linux (its startup code adds it to the allowed list next to
+`password-store`). It takes effect when VS Code next starts; then dictation
+tells the editor from the terminal without the spoken question. To undo,
+delete that line and restart VS Code.
+
 ## Platform
 
 X11 on XFCE (xfwm4) is the only supported desktop. Wayland would block
