@@ -552,3 +552,12 @@ Append only. Do not rewrite past entries.
 - **earlyoom:** `sudo -n true` → no password needed. The backup-and-edit command was denied by Claude Code's permission classifier (“Modify Shared Resources”); `/etc/default/earlyoom` re-read afterwards: unchanged, no backup file. The same `sed` on a scratch copy produced only the intended change; `earlyoom --dryrun` with the new `--avoid` printed “Will avoid killing process names that match regex '…|code|dbus-daemon)$'”. Not applied.
 - **VS Code:** `~/.vscode/argv.json` already has `"force-renderer-accessibility": true` (mtime 13:27). `mainImpl.js` adds that switch to the argv.json list on Linux. Running VS Code main started 12:08:22; `focused_in(146726)` → None (not active until restart). `scripts/vscode_a11y_probe.py argv plain` stopped at its 1.6 GB memory floor right after launch (1.54 and 1.45 GB free): no accessibility result; not repeated.
 - **Verdict:** VS Code setting verified by source, effective after restart; earlyoom change pending your sudo run; no microphone test.
+
+## 2026-10-30 — Claude API explanation (no live call)
+
+- **Install:** `.venv/bin/python -m pip install anthropic==1.15.0` → 1.15.0 in `.venv` only; PyPI upload dates checked first (1.15.0: 2026-10-15). Pinned in pyproject.toml and requirements.txt.
+- **Command:** `.venv/bin/python -m pytest -q` → 303 passed, 78 subtests. `tests/test_assistant.py` (7): approval before sending; `.env` and a file with `API_KEY = "..."` withheld; reject and unknown project and missing key send nothing; a refusal is not verified; the real SDK over `httpx2.MockTransport` sent `POST /v1/messages?beta=true` with `x-api-key`, `anthropic-beta: server-side-fallback-2026-07-01`, model `claude-opus-5-5`, `fallbacks: "default"`, effort medium, `max_tokens` 16000, no `tools`; 401, 429, 500 and a refusal became plain sentences.
+- **Command:** `PYTHONPATH=src .venv/bin/python -m mypy --strict src/` → 210 errors in 24 files (45 checked), the baseline.
+- **Command:** `./voice-os run --dry-run "explain the project architecture"` → “I would send this project's files to Claude Opus 5.5 to explain its architecture.”; without `--dry-run` → “Say approve to send …” and the process ended with nothing sent.
+- **Bundle on this repository:** 123 paths, 4 guide files, the first 40 lines of 43 source files, 5 withheld, 36 left out for size, about 90,000 characters.
+- **Not run:** a real API call (no `ANTHROPIC_API_KEY` in this session, by your choice of the environment variable); microphone.

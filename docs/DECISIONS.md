@@ -453,3 +453,10 @@ Append only. The stack is not locked. Locking waits on M0.5 measurements.
   Undo: copy the `.before-voice-os` file back and restart earlyoom. The edit and the new pattern were checked on a scratch copy and with `earlyoom --dryrun`.
 - **VS Code accessibility:** already set in `~/.vscode/argv.json` at 13:27 (not by Voice OS); VS Code's own startup code accepts it on Linux. Nothing more was changed; it applies at the next VS Code start, which is left to you because this session runs inside VS Code.
 - **Model provider:** “yes” to choosing one; which one is asked separately. Nothing installed or configured yet.
+
+## 2026-10-30 — Claude API for read-only project explanations
+
+- **Decision:** Your choice: the Claude API, the official `anthropic` SDK installed in `.venv` and pinned at 1.15.0 (the newest release at least two weeks old; 1.16 to 2.3 came out 20–23 October), model `claude-opus-5-5`, effort `medium` set explicitly, `max_tokens` 16000, `fallbacks: "default"` with beta `server-side-fallback-2026-07-01`, key from `ANTHROPIC_API_KEY` only. First use: “explain the project architecture” (tier 2, approve), sending the README, the architecture overview, the dependency files, the file list and the first 40 lines of each source file from an approved root, with secret-looking files and text withheld and the counts stated. No tools; the answer is spoken; the log keeps sizes and token counts.
+- **Alternatives:** Ollama with a local model (RAM risk with swap full). Raw HTTP (the skill reference requires the SDK for Python). SDK 2.x (newer than the reference used and less than two weeks old). A keyring (`secret-tool` is not installed).
+- **Reason:** Your three answers; memory pressure on this laptop; files leaving the computer is consequential, so it waits for approval.
+- **Evidence:** tests/test_assistant.py, including the real SDK answered in memory (request URL, headers, body, error mapping, refusal).

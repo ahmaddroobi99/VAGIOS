@@ -47,7 +47,7 @@ What keeps untrusted text from gaining authority:
 |---|---|---|---|
 | 0 | R0 read | allow | 11 capabilities: read page, results, selection, status, memory, files |
 | 1 | R1 navigate / R2 local edit | allow | 22: open/focus apps and sites, tabs, scroll, media, volume, find, repositories, maximize/minimize/restore |
-| 2 | R2 needing consent | “approve” | 1: close a window. Outside the registry: Mousepad revision, form fill (`forms.py`) |
+| 2 | R2 needing consent | “approve” | 2: close a window; send project files to Claude to explain them. Outside the registry: Mousepad revision, form fill (`forms.py`) |
 | 3 | R3 consequential | “approve submit” spoken exactly | 2: send a chat message, submit a web form |
 | 4 | R4 | always refused | Privileged arguments |
 
@@ -91,6 +91,16 @@ Known limits: a password field is not detected by type. Firefox normally
 blocks copying out of a password input, which would make the marker proof
 fail and type nothing, but that has not been tested here and is not a check
 Voice OS makes.
+
+## Data sent to the Claude API
+
+Only “explain the project architecture”, only after “approve”, only from an
+approved root, and only the README, architecture overview, dependency files,
+file list and first 40 lines of source files. `files.is_secret` names and any
+text matching key/password patterns are withheld and counted in the request.
+Claude has no tools, so its text cannot trigger an action; the system prompt
+tells it that the files are data. The key comes from `ANTHROPIC_API_KEY` and
+is never written anywhere by Voice OS.
 
 ## Secrets and privacy
 

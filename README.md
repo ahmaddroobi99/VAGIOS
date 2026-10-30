@@ -233,6 +233,18 @@ One hold can carry several commands. The speech model gives no commas, so a spli
 
 When the command grammar hears no whole listed phrase, a second, free pass decides. Its words are used when they read as a command with a name in it, or as a list of commands.
 
+## Explaining a project with Claude
+
+```text
+explain the project architecture
+explain the architecture of voice os
+approve
+```
+
+This is the one place Voice OS uses a language model: Claude Opus 5.5 through the Anthropic API, chosen on 2026-10-30. It needs `ANTHROPIC_API_KEY` in the environment of the Voice OS process, so start the window from a terminal where the key is set (`ANTHROPIC_API_KEY=... ./voice-os`); a window started from the menu or at login does not see it. Voice OS never stores or logs the key.
+
+Nothing is sent until you say `approve`: the request names the files that leave the computer. From an approved project (`config/approved-roots.txt`) Voice OS sends the README, the architecture overview, the dependency files, the file list, and the first 40 lines of each source file, up to about 90,000 characters, and tells Claude what was withheld or left out. Files that look like secrets, and any text that looks like a key or password, are never sent. Claude gets no tools: its answer is only spoken and shown, and cannot act on the computer. The log keeps the answer's length and the token counts, not the answer. A refusal, a missing key, a rate limit or a network problem is said plainly. Requests opt into Anthropic's server-side fallback, which re-runs a declined request on the model Anthropic picks for that kind of refusal.
+
 ## Memory, restarts, and acceptance
 
 The window writes one line a minute to `state/logs/memory.log`: Voice OS, the processes it started (the Piper voice, OCR), and the memory and swap left on the machine. `./voice-os memory` summarizes it, and lists any other Voice OS copy and other assistant runtimes it finds, such as a local `llama-server` or another project's `runtime.launch`, with their memory; it never stops them. When less than 400 MiB is available, the window's hint starts with “Memory is low”. Voice OS kills nothing and changes no system setting. On 2026-10-30, earlyoom ended the whole desktop session by killing its D-Bus daemon. Voice OS was not a target, but it closed with the session.

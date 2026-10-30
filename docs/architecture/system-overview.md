@@ -57,7 +57,7 @@ record (`AuditLog`), respond (`speech.speak`, the window).
 | L01 Linux integration | X11 via xdotool, xprop, wmctrl, xclip; MPRIS and wpctl; AT-SPI | `desktop.py`, `media.py`, `a11y.py`, `lifecycle.py` | Built, live (X11 only) |
 | L02 Input | Push-to-talk capture, Vosk grammar + free passes, punctuation words | `listen.py`, `stt.py`, `panel.decode_hold`, `text.py` | Built; Mic: not tested beyond two commands |
 | L03 Perception | Window under Voice OS, titles, Tesseract OCR, find-bar strip, VS Code focus (when exposed) | `dictation.window_in_use`, `screen.py`, `browse.py`, `pagecontrol.py`, `a11y.focused_in`, `contracts.observe` | Partial: no DOM; OCR sees only the visible window |
-| L04 Intelligence | Deterministic parsing and a rule-based step splitter; no language model | `parse.py`, `controls.py`, `agent.py`, `files.py` | Partial: no planner model (install gate) |
+| L04 Intelligence | Deterministic parsing and a rule-based step splitter; Claude Opus 5.5 only for read-only project explanations | `parse.py`, `controls.py`, `agent.py`, `files.py`, `assistant.py` | Partial: no model planner; the model never chooses actions |
 | L05 Orchestration | One task per command, sequential steps, stop on first bad outcome | `runtime.py`, `task.py`, `ptt._run_steps`, `contracts.py` | Partial: nothing durable across restart |
 | L06 Security | Allowlisted registry, tiers in code, approval with echo phrase, refusals | `registry.py`, `policy.py`, `runtime.py` | Built; approvals live in three places |
 | L07 Execution | 36 registered capabilities; window control; field dictation; Mousepad writer | `registry.py`, `windows.py`, `browse.py`, `pagecontrol.py`, `apps.py`, `dictation.py`, `writing.py` | Built, live |

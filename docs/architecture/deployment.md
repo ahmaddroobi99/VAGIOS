@@ -30,6 +30,7 @@ restart loop.
 | Need | Used for | Notes |
 |---|---|---|
 | Python 3.14, `vosk==0.3.45` | Speech to text | `.venv/`; `pyproject.toml` pins vosk, pytest, mypy |
+| `anthropic==1.15.0` and `ANTHROPIC_API_KEY` | Project explanations by Claude Opus 5.5 | Network; the key must be in the window's environment |
 | `models/vosk-model-small-en-us-0.15` | Commands and free speech | 68 MB; the 205 MB model is too slow for commands here |
 | Piper and its voices | Spoken replies | Read from `~/Projects/ClassroomOS/services/classroom-api/.venv` and `data/voices`: **a dependency on another project's folder**; espeak if missing |
 | GTK 3 (gi), pyatspi | Window; accessibility | System packages |
