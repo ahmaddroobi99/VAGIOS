@@ -10,7 +10,7 @@ from voice_os.audit import AuditLog
 from voice_os.cancel import CancelToken
 from voice_os.dictation import FieldDictation, Target, describe, window_in_use
 from voice_os.forms import FormSession
-from voice_os.runtime import Runtime, send_task
+from voice_os.runtime import Runtime, send_task, submit_task
 from voice_os.apps import resolve_app
 from voice_os.parse import AIOS_SOUNDS, parse, strip_aios
 from voice_os.sites import SITES, PageDraft, has_text_field, help_speech, site_followup
@@ -63,9 +63,16 @@ _REPLACE_WORD = re.compile(r"^(?:replace|correct|change) the last word (?:with|t
 _SELECT_ALL = {"select everything", "select all"}
 _FIELD_UNDO = {"undo", "undo that", "scratch that", "delete that"}
 _SEND = {"send", "send it", "send the message", "send message", "submit", "submit it"}
+_SUBMIT_FORM = {"submit the form", "submit this form", "submit the page"}
+_READ_FIELD = {"read this field", "read the field", "read the box", "what is in this field", "what is in the field"}
+_CLEAR_FIELD = {"clear this field", "clear the field", "clear the box", "empty this field"}
+_CHANGE_FIELD = re.compile(r"^(?:change|set|replace) (?:this|the) (?:field|box) (?:to|with) (?P<text>.+)$")
 _NEXT_FIELD = {"next field", "next box", "next text field"}
 _PREVIOUS_FIELD = {"previous field", "last field"}
-_FIELD_COMMANDS = _DELETE_SENTENCE | _SELECT_ALL | _FIELD_UNDO | _SEND | _NEXT_FIELD | _PREVIOUS_FIELD | _FIELD_RESUME
+_FIELD_COMMANDS = (
+    _DELETE_SENTENCE | _SELECT_ALL | _FIELD_UNDO | _SEND | _NEXT_FIELD | _PREVIOUS_FIELD | _FIELD_RESUME
+    | _SUBMIT_FORM | _READ_FIELD | _CLEAR_FIELD
+)
 _YES = {"yes", "yeah", "yep", "yes it is", "yes in the editor", "correct"}
 _NO = {"no", "nope", "no it is not"}
 _MODE = {"what mode are you in", "which mode are you in", "what mode is this", "what mode"}
@@ -334,7 +341,8 @@ class Actor:
             return said
         if text in _APPROVE and self.forms.pending is not None:
             return self._say(self.forms.approve_fill())
-        if text in _APPROVE or echo:
+        if text in _APPROVE or echo or text == "approve submit":
+            # A repeated "approve submit" finds nothing waiting and presses nothing.
             return self._say(self.runtime.approve(text))
         if text in _REJECT:
             waiting = self.forms.pending is not None or self.forms.submit_pid != 0
@@ -527,12 +535,24 @@ class Actor:
         start = _START_IN.match(text)
         if text in _START or start:
             return self._start_dictation(start.group("app") if start else "")
-        if text in _SEND:
+        label = self.field.target.label if self.field.target else "the page"
+        if text in _SEND or text in _SUBMIT_FORM:
+            # A chat page sends with Enter; any other page field submits its form. Both wait for approve submit.
             refusal = self.field.can_send()
-            if refusal:
-                return self._say(refusal)
-            label = self.field.target.label if self.field.target else "the page"
-            return self._say(self.runtime.execute(send_task(label)))
+            if not refusal:
+                return self._say(self.runtime.execute(send_task(label)))
+            if text in _SUBMIT_FORM or text in {"submit", "submit it"}:
+                refusal = self.field.can_submit()
+                if not refusal:
+                    return self._say(self.runtime.execute(submit_task(label)))
+            return self._say(refusal)
+        if text in _READ_FIELD:
+            return self._logged(self.field.read_field())
+        if text in _CLEAR_FIELD:
+            return self._logged(self.field.clear_field())
+        change = _CHANGE_FIELD.match(text)
+        if change:
+            return self._logged(self.field.replace_field(change.group("text")))
         if text in {"enter", "press enter", "new line please"}:
             return self._say("I never press Enter while dictating. Say new line, or send it.")
         if text in _SELECT_ALL:
@@ -924,7 +944,12 @@ class Actor:
 def _dictation_control(rest: str) -> bool:
     """The few phrases that act while dictating; everything else is typed."""
     controls = _STOP | _STOP_WRITING | _PAUSE_WRITING | _RESUME_WRITING | _FIELD_COMMANDS
-    return rest in controls or _REPLACE_WORD.match(rest) is not None or _START_IN.match(rest) is not None
+    return (
+        rest in controls
+        or _REPLACE_WORD.match(rest) is not None
+        or _START_IN.match(rest) is not None
+        or _CHANGE_FIELD.match(rest) is not None
+    )
 
 
 def _words(transcript: str | None) -> str:

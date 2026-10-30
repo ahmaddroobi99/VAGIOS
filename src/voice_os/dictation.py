@@ -21,6 +21,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from voice_os.pagecontrol import page_name
 from voice_os.text import apply_punctuation
 from voice_os.writing import WriteResult
 
@@ -166,6 +167,8 @@ class FieldDictation:
         # Each dictated phrase, in order. The first may have replaced a selection.
         self.pieces: list[str] = []
         self.replaced_selection = False
+        # The character just before where dictation began, read with the marker: "" at the start.
+        self.lead = ""
         self.waiting: Target | None = None
         self.waiting_until = 0.0
 
@@ -183,6 +186,7 @@ class FieldDictation:
         self.target = None
         self.pieces = []
         self.replaced_selection = False
+        self.lead = ""
         self.waiting = None
 
     def stop(self) -> WriteResult:
@@ -263,7 +267,8 @@ class FieldDictation:
             return self._result(f"{target.label} did not take focus.", False, "focus refused", "start_dictation")
         if not self._paste(MARKER):
             return self._result(f"I could not paste into {target.label}.", False, "paste failed", "start_dictation")
-        copied = self._before_cursor(len(MARKER))
+        # One character more than the marker: what was already there decides the first space and capital.
+        copied = self._before_cursor(len(MARKER) + 1)
         if copied is None:
             # Nothing was selected, so there is no text cursor. No further key is pressed.
             return self._result(
@@ -272,7 +277,8 @@ class FieldDictation:
                 "marker not found before the cursor",
                 "start_dictation",
             )
-        if copied != MARKER:
+        lead = copied[: -len(MARKER)] if copied.endswith(MARKER) else None
+        if lead is None or len(lead) > 1:
             self._key("Right")
             hint = " If a terminal got the marker [voice-os], clear that line." if target.kind == "code" else ""
             return self._result(
@@ -281,7 +287,14 @@ class FieldDictation:
                 "marker read back differently",
                 "start_dictation",
             )
-        self._key("BackSpace")
+        if lead:
+            # The selection holds that character too; only the marker is removed.
+            self._key("Right")
+            for _ in MARKER:
+                self._key("BackSpace")
+        else:
+            self._key("BackSpace")
+        self.lead = lead
         self.target = target
         self.last_target = target
         self.drafting = True
@@ -380,12 +393,112 @@ class FieldDictation:
             return self._result("The field did not take the keys.", False, "focus refused", "select_text")
         self.pieces = []
         self.replaced_selection = True
+        self.lead = ""
         return WriteResult(
             "Selected everything in the field. What you say next replaces it; say undo to bring it back.",
             True,
             "ctrl+a in the field",
             "select_text",
             goal="Select everything in the field.",
+        )
+
+    def _form_problem(self, capability: str) -> WriteResult | None:
+        target = self.target
+        if target is not None and target.kind != "browser":
+            # Ctrl+A there selects the whole file, not one field.
+            return self._result("Field commands work in Firefox page fields.", False, "not a page", capability, log=False)
+        return self._check_target()
+
+    def read_field(self) -> WriteResult:
+        """The whole field read back. Its text is spoken; the log keeps only its length."""
+        problem = self._form_problem("read_field")
+        if problem is not None:
+            return problem
+        value = self._field_value()
+        if value is None:
+            return self._result("I could not read the field.", False, "copy failed", "read_field")
+        shown = " ".join(value.split())
+        said = f"The field says: {shown[:600]}" if shown else "The field is empty."
+        return WriteResult(
+            said, True, "whole field copied with ctrl+a and ctrl+Insert", "read_field",
+            goal="Read the field.", outcome=f"Read {len(value)} characters from the field.",
+        )
+
+    def clear_field(self) -> WriteResult:
+        problem = self._form_problem("clear_field")
+        if problem is not None:
+            return problem
+        if not self._key("ctrl+a") or not self._key("BackSpace"):
+            return self._result("The field did not take the keys.", False, "focus refused", "clear_field")
+        self.pieces = []
+        self.lead = ""
+        # Only the page's own undo brings the old text back.
+        self.replaced_selection = True
+        if self._field_value() != "":
+            return self._result("The field did not clear. Check it, or say undo.", False, "text left after clearing", "clear_field")
+        return WriteResult("Cleared the field. Say undo to bring it back.", True, "field read back empty", "clear_field", goal="Clear the field.")
+
+    def replace_field(self, spoken: str) -> WriteResult:
+        problem = self._form_problem("replace_field")
+        if problem is not None:
+            return problem
+        selected = self.select_all()
+        if not selected.verified:
+            return selected
+        written = self.insert(spoken)
+        if not written.verified:
+            return written
+        value = self._field_value()
+        if value != self.written:
+            return self._result("I could not confirm the whole field. Check it, or say undo.", False, "field read back differed", "replace_field")
+        return WriteResult(
+            f"The field now says: {' '.join(value.split())[:200]}", True, "whole field read back", "replace_field",
+            chars=len(value), goal="Change the field.", outcome=f"Replaced the field with {len(value)} characters.",
+        )
+
+    def can_submit(self) -> str:
+        """Empty when Enter may be pressed after "approve submit"; otherwise why not."""
+        target = self.target
+        if not self.drafting or target is None:
+            return "Dictation is not on."
+        if target.kind != "browser":
+            return "I only submit forms on Firefox pages."
+        return ""
+
+    def submit(self) -> WriteResult:
+        """Press Enter once in the proven field. Only the approved task calls this."""
+        refusal = self.can_submit()
+        if refusal or self.target is None:
+            return self._result(refusal or "Dictation is not on.", False, "submit refused", "submit_form")
+        problem = self._check_target()
+        if problem is not None:
+            return problem
+        wid = self.target.wid
+        before = self.desktop.title(wid)
+        if not self._key("Return"):
+            return self._result("The page did not take the key.", False, "focus refused", "submit_form")
+        for _ in range(30):
+            title = self.desktop.title(wid)
+            if title != before:
+                self.abandon()
+                return WriteResult(
+                    f"Submitted. The page is now {page_name(title)}.", True, "page title changed after Enter",
+                    "submit_form", tier=3, goal="Submit the form.",
+                )
+            self.sleep(0.2)
+        # Same page. In a box that takes several lines, Enter only added a line.
+        tail = self._before_cursor(1)
+        if tail == "\n":
+            self._key("BackSpace")
+            return self._result(
+                "This box takes several lines, so Enter added a line instead of submitting. I removed it. Use the page's own button.",
+                False, "line break added", "submit_form",
+            )
+        if tail is not None:
+            self._key("Right")
+        return self._result(
+            "I pressed Enter once. The page did not change, so I cannot confirm the form was sent. Check the page.",
+            False, "title unchanged", "submit_form",
         )
 
     def next_field(self, forward: bool = True) -> WriteResult:
@@ -397,6 +510,8 @@ class FieldDictation:
         if problem is not None:
             return problem
         self._key("Tab" if forward else "shift+Tab")
+        # Tab selects the text of a filled input; the marker would replace it. Go to its end.
+        self._key("ctrl+End")
         self.pieces = []
         self.replaced_selection = False
         opened = self._open(target)
@@ -505,7 +620,12 @@ class FieldDictation:
         text = apply_punctuation(spoken)
         if not text:
             return ""
-        if self.written and not self.written[-1].isspace() and text[0] not in ".,!?;:\n":
+        before = self.written or self.lead
+        # Mid-sentence, the next phrase goes on in lower case: "Hello world" then "more words".
+        ended = before.rstrip(" \t")[-1:] in {"", ".", "!", "?", "\n"}
+        if not ended and text[0].isupper() and not re.match(r"I\b", text):
+            text = text[0].lower() + text[1:]
+        if before and not before[-1].isspace() and text[0] not in ".,!?;:\n":
             return " " + text
         return text
 
@@ -541,6 +661,39 @@ class FieldDictation:
         except Exception:
             return False
         return True
+
+    def _field_value(self) -> str | None:
+        """The whole field: Ctrl+A, Ctrl+Insert, then Ctrl+End. The clipboard is put back.
+
+        An empty field copies nothing, so nothing copied reads as empty.
+        """
+        if not self._still():
+            return None
+        try:
+            previous = self.desktop.clipboard_text()
+        except Exception:
+            previous = ""
+        try:
+            self.desktop.set_clipboard_text(_SENTINEL)
+            self.desktop.key("ctrl+a")
+            if not self._still():
+                return None
+            self.desktop.key("ctrl+Insert")
+            copied = self.desktop.clipboard_text()
+            for _ in range(6):
+                if copied != _SENTINEL:
+                    break
+                self.sleep(0.05)
+                copied = self.desktop.clipboard_text()
+        except Exception:
+            return None
+        finally:
+            try:
+                self.desktop.set_clipboard_text(previous)
+            except Exception:
+                pass
+        self._key("ctrl+End")
+        return "" if copied == _SENTINEL else str(copied)
 
     def _before_cursor(self, count: int) -> str | None:
         """Select ``count`` characters back and copy them. None when nothing was selected.
@@ -580,6 +733,19 @@ class FieldDictation:
     def _result(self, said: str, verified: bool, evidence: str, capability: str, *, log: bool = True) -> WriteResult:
         label = self.target.label if self.target else "the field"
         return WriteResult(said, verified, evidence, capability, log=log, goal=f"Dictate into {label}.")
+
+
+def run_submit_form(_arguments: dict[str, str], ctx: Any) -> str:
+    field = getattr(ctx, "dictation", None)
+    if not isinstance(field, FieldDictation):
+        return "Dictation is not on."
+    result = field.submit()
+    ctx.notes["submit"] = result.evidence
+    return result.said
+
+
+def verify_submit_form(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
+    return said.startswith("Submitted."), str(ctx.notes.get("submit", said))
 
 
 def run_send_message(_arguments: dict[str, str], ctx: Any) -> str:

@@ -21,12 +21,15 @@ from voice_os.ptt import Actor
 class Box:
     """One text field. ``chat`` boxes empty when Enter sends them."""
 
-    def __init__(self, text: str = "", *, chat: bool = False) -> None:
+    def __init__(self, text: str = "", *, chat: bool = False, lines: bool = False, submits_to: str = "") -> None:
         self.text = text
         self.caret = len(text)
         self.anchor: int | None = None
         self.history: list[tuple[str, int]] = []
         self.chat = chat
+        # A textarea takes Enter as a line; a form input with submits_to loads that page.
+        self.lines = lines
+        self.submits_to = submits_to
         self.enters = 0
 
     def span(self) -> tuple[int, int] | None:
@@ -134,6 +137,9 @@ class Desk:
         if combo in {"Tab", "shift+Tab"} and window is not None and window["boxes"]:
             step = 1 if combo == "Tab" else -1
             window["focus"] = (window["focus"] + step) % len(window["boxes"])
+            # As in Firefox, Tab into a filled input selects its text.
+            entered = window["boxes"][window["focus"]]
+            entered.anchor, entered.caret = 0, len(entered.text)
             return
         if box is None:
             return
@@ -156,6 +162,8 @@ class Desk:
                 self.clipboard = box.text[span[0]:span[1]]
         elif combo == "ctrl+a":
             box.anchor, box.caret = 0, len(box.text)
+        elif combo == "ctrl+End":
+            box.anchor, box.caret = None, len(box.text)
         elif combo == "ctrl+z" and box.history:
             box.text, box.caret = box.history.pop()
             box.anchor = None
@@ -164,6 +172,10 @@ class Desk:
             if box.chat:
                 box.history.append((box.text, box.caret))
                 box.text, box.caret = "", 0
+            elif box.lines:
+                box.put("\n")
+            elif box.submits_to and window is not None:
+                window["title"] = box.submits_to
 
 
 def _actor(desk, **kwargs):
@@ -335,6 +347,35 @@ class FirefoxFieldTests(unittest.TestCase):
         self.assertEqual((first.text, second.text), ("Ada", "Lovelace"))
         self.assertIn("Tab", desk.keys)
 
+    def test_dictation_continues_existing_text_and_sentences(self):
+        desk, wid, _panel, page = _firefox(text="Dear Ada")
+        actor = _actor(desk)
+        actor.accept("start dictation")
+        self.assertEqual(actor.field.lead, "a")
+        actor.accept("thank you")
+        actor.accept("for the notes period")
+        actor.accept("see you soon")
+        self.assertEqual(page.text, "Dear Ada thank you for the notes. See you soon")
+        desk, wid, _panel, page = _firefox()
+        actor = _actor(desk)
+        actor.accept("start dictation")
+        actor.accept("i think so")
+        actor.accept("i agree")
+        self.assertEqual(page.text, "I think so I agree")
+
+    def test_next_field_keeps_text_already_in_the_field(self):
+        desk = Desk()
+        first, second = Box(), Box("ahmad")
+        desk.add("navigator firefox_firefox", "Sign up — Mozilla Firefox", [first, second])
+        desk.raise_(desk.add("python3 python3", "Voice OS"))
+        actor = _actor(desk)
+        actor.accept("start dictation")
+        self.assertEqual(actor.accept("next field"), "Next field. Dictation is on.")
+        actor.accept("droobi")
+        # Tab selected "ahmad"; Ctrl+End came before the marker, so nothing was replaced.
+        self.assertEqual(second.text, "ahmad droobi")
+        self.assertLess(desk.keys.index("Tab"), desk.keys.index("ctrl+End"))
+
     def test_sending_needs_a_chat_page_and_approve_submit(self):
         desk, wid, _panel, page = _firefox(title="ChatGPT — Mozilla Firefox", chat=True)
         actor = _actor(desk)
@@ -359,6 +400,106 @@ class FirefoxFieldTests(unittest.TestCase):
         self.assertEqual(_actor(desk, dry_run=True).accept("start dictation"), "I would write in Firefox.")
         self.assertEqual(_actor(desk, read_only=True).accept("start dictation"), "Read only mode will not type.")
         self.assertEqual(desk.pastes, [])
+
+
+class FormTests(unittest.TestCase):
+    def _form(self, **box_kwargs):
+        desk = Desk()
+        name, comment = Box(), Box(**box_kwargs)
+        wid = desk.add("navigator firefox_firefox", "Contact us — Mozilla Firefox", [name, comment])
+        desk.raise_(desk.add("python3 python3", "Voice OS"))
+        actor = _actor(desk)
+        # The wait for a new page title does not need real time here.
+        actor.field.sleep = lambda _seconds: None
+        return desk, wid, name, comment, actor
+
+    def test_read_clear_and_change_one_field(self):
+        desk, wid, name, _comment, actor = self._form()
+        actor.accept("start dictation")
+        actor.accept("ada lovelace")
+        self.assertEqual(actor.accept("read this field"), "The field says: Ada lovelace")
+        entry = actor.runtime.audit.records[-1]
+        self.assertTrue(entry["verified"])
+        self.assertEqual(entry["outcome"], "Read 12 characters from the field.")
+        self.assertEqual(actor.accept("change this field to ada king"), "The field now says: Ada king")
+        self.assertEqual(name.text, "Ada king")
+        self.assertEqual(actor.accept("clear this field"), "Cleared the field. Say undo to bring it back.")
+        self.assertEqual(name.text, "")
+        self.assertEqual(actor.accept("read the field"), "The field is empty.")
+        actor.accept("undo")
+        self.assertEqual(name.text, "Ada king")
+        self.assertEqual(desk.clipboard, "user clipboard")
+        self.assertNotIn("Return", desk.keys)
+
+    def test_submit_waits_for_approve_submit_and_checks_the_page(self):
+        desk, wid, name, comment, actor = self._form(submits_to="Thanks for writing — Mozilla Firefox")
+        actor.accept("start dictation")
+        actor.accept("ada")
+        actor.accept("next field")
+        actor.accept("great talk period")
+        self.assertEqual(actor.accept("submit the form"), "Say approve submit to submit the form in Firefox.")
+        self.assertEqual(comment.enters, 0)
+        self.assertEqual(actor.accept("approve"), "Say approve submit.")
+        self.assertEqual(comment.enters, 0)
+        self.assertEqual(actor.accept("approve submit"), "Submitted. The page is now Thanks for writing.")
+        self.assertEqual(comment.enters, 1)
+        self.assertTrue(actor.runtime.audit.records[-1]["verified"])
+        self.assertFalse(actor.field.drafting)
+
+    def test_enter_in_a_box_of_lines_is_taken_back(self):
+        desk, wid, name, comment, actor = self._form(lines=True)
+        actor.accept("start dictation")
+        actor.accept("next field")
+        actor.accept("first line")
+        actor.accept("submit it")
+        said = actor.accept("approve submit")
+        self.assertEqual(said, "This box takes several lines, so Enter added a line instead of submitting. I removed it. Use the page's own button.")
+        self.assertEqual(comment.text, "First line")
+        self.assertFalse(actor.runtime.audit.records[-1]["verified"])
+
+    def test_a_page_that_does_not_change_is_not_called_submitted(self):
+        desk, wid, name, comment, actor = self._form()
+        actor.accept("start dictation")
+        actor.accept("next field")
+        actor.accept("hello")
+        actor.accept("submit the form")
+        self.assertEqual(
+            actor.accept("approve submit"),
+            "I pressed Enter once. The page did not change, so I cannot confirm the form was sent. Check the page.",
+        )
+        self.assertFalse(actor.runtime.audit.records[-1]["verified"])
+
+    def test_a_repeated_approval_never_presses_enter_twice(self):
+        desk, wid, name, comment, actor = self._form(submits_to="Thanks — Mozilla Firefox")
+        actor.accept("start dictation")
+        actor.accept("next field")
+        actor.accept("hello")
+        actor.accept("submit the form")
+        self.assertTrue(actor.accept("approve submit").startswith("Submitted."))
+        self.assertEqual(actor.accept("approve submit"), "There is nothing to approve.")
+        self.assertEqual(actor.accept("submit the form"), "There is no form in focus.")
+        self.assertEqual(comment.enters, 1)
+
+    def test_unclear_speech_while_dictating_types_nothing(self):
+        desk, wid, name, comment, actor = self._form()
+        actor.accept("start dictation")
+        pastes = list(desk.pastes)
+        self.assertEqual(actor.accept("[unk]"), "I did not catch that.")
+        self.assertEqual(actor.accept("hello [unk] there"), "I did not catch that.")
+        self.assertEqual(desk.pastes, pastes)
+        self.assertEqual(name.text, "")
+        self.assertTrue(actor.field.drafting)
+
+    def test_field_commands_stay_out_of_editors(self):
+        desk = Desk()
+        doc = Box("notes")
+        desk.add("gedit gedit", "notes.txt - gedit", [doc])
+        desk.raise_(desk.add("python3 python3", "Voice OS"))
+        actor = _actor(desk)
+        actor.accept("start dictation")
+        self.assertEqual(actor.accept("clear this field"), "Field commands work in Firefox page fields.")
+        self.assertEqual(actor.accept("submit the form"), "I only submit forms on Firefox pages.")
+        self.assertEqual(doc.text, "notes")
 
 
 class SafetyTests(unittest.TestCase):

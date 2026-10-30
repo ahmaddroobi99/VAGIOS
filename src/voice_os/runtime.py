@@ -408,6 +408,17 @@ def send_task(label: str) -> Task:
     )
 
 
+def submit_task(label: str) -> Task:
+    """Pressing Enter in a proven page field. Tier 3, so it waits for "approve submit"."""
+    return _task(
+        f"submit the form in {label}",
+        CAPABILITIES["submit_form"].tier,
+        "submit_form",
+        {},
+        "The page title changes after Enter.",
+    )
+
+
 def _intent_task(intent: FileIntent) -> Task | str:
     if intent.kind == "message":
         return intent.message

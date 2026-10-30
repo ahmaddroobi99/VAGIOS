@@ -31,7 +31,14 @@ from voice_os.pagecontrol import (
 )
 from voice_os.sysinfo import run_system_status, verify_system_status
 from voice_os.desktop import Window
-from voice_os.dictation import PANEL_TITLE, run_send_message, verify_send_message, window_in_use
+from voice_os.dictation import (
+    PANEL_TITLE,
+    run_send_message,
+    run_submit_form,
+    verify_send_message,
+    verify_submit_form,
+    window_in_use,
+)
 from voice_os.browse import (
     run_find_on_page,
     run_find_repository,
@@ -633,4 +640,5 @@ CAPABILITIES: dict[str, Capability] = {
     controls.OWN_REPOS: _spec(controls.OWN_REPOS, 1, frozenset(), run_open_own_repositories, verify_own_repositories, 25.0, 0),
     # Enter in a dictated chat box sends it, so it is tier 3 and needs "approve submit".
     "send_message": _spec("send_message", 3, frozenset(), run_send_message, verify_send_message, 8.0, 0),
+    "submit_form": _spec("submit_form", 3, frozenset(), run_submit_form, verify_submit_form, 12.0, 0),
 }
