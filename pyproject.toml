@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools==78.1.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "voice-os"
+version = "0.1.0"
+description = "Local voice control and reviewed dictation for the Linux desktop"
+requires-python = ">=3.14"
+dependencies = ["vosk==0.3.45"]
+
+[project.optional-dependencies]
+dev = ["pytest==9.0.2", "mypy==1.19.1"]
+
+[project.scripts]
+voice-os = "voice_os.__main__:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.mypy]
+strict = true
+files = ["src"]
+
+[tool.ruff]
+target-version = "py314"
+line-length = 110

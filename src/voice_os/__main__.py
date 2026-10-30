@@ -134,7 +134,7 @@ def _check() -> int:
     if (MODEL / "conf").is_dir():
         print(f"Speech model: {MODEL}")
     else:
-        print("Speech model: missing. It downloads on the first listen.")
+        print("Speech model: missing. Download requires explicit approval.")
         ok = False
     for tool in ("arecord", "xdotool", "tesseract", "xclip", "espeak", "firefox", "import"):
         found = shutil.which(tool)

@@ -54,17 +54,15 @@ def number_word(token: str) -> int | None:
 
 def apply_punctuation(text: str) -> str:
     """Turn dictation words into punctuation and sentence case."""
-    raw = " " + " ".join(text.split()) + " "
-    lower = raw.lower()
-    # Rebuild from the lowered form. Vosk already returns lowercase.
+    raw = re.sub(r"[ \t]+", " ", text).strip(" \t")
     for source, target in _SWAPS:
-        lower = lower.replace(f" {source} ", f" {target} ")
-    # Keep a spoken new line. str.strip() would delete a newline that is the whole phrase.
-    lower = lower.strip(" \t")
-    lower = re.sub(r"[ \t]+([.,!?;:])", r"\1", lower)
-    lower = re.sub(r"[ \t]*\n[ \t]*", "\n", lower)
-    lower = re.sub(r" {2,}", " ", lower)
-    return _sentence_case(lower)
+        raw = re.sub(r"(?<!\w)" + re.escape(source) + r"(?!\w)",
+                     target, raw, flags=re.IGNORECASE)
+    raw = re.sub(r"[ \t]+([.,!?;:])", r"\1", raw)
+    raw = re.sub(r"[ \t]*\n[ \t]*", "\n", raw)
+    raw = re.sub(r" {2,}", " ", raw).strip(" \t")
+    raw = re.sub(r"\bi\b", "I", raw)
+    return _sentence_case(raw)
 
 
 def _sentence_case(text: str) -> str:

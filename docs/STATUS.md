@@ -1,24 +1,53 @@
 # Status
 
-**Milestone:** M6 is built. Section title tokens stay as they are. M7 has not started.
+**Milestone:** Cross-phase readiness work authorized; acceptance remains partial.
+**Branch:** feat/end-to-end-readiness. No merge/push in this session.
+**Authorization:** User requested autonomous overnight end-to-end work and better
+UI/dictation. Routine phase/design check-ins waived; package/model/API/system
+approval gates retained. No unattended background job was installed.
 
-**Approval in force:** Your reply was A, keep the tokens. YouTube terms and YouTube privacy stay fail-closed. The C920 was last read muted. Amy is still on disk.
+## Implemented this session
 
-## Published
+- Dark/orange GTK redesign; Commands and editable in-memory Draft modes.
+- Draft collection never executes spoken commands; explicit Mousepad insertion.
+- Case/Unicode/newline preservation; unknown-token commands refused.
+- Offline typography preview and literal phrase correction; exact approve/reject,
+  15-second expiry, stale-content/focus guards and verified original restoration.
+- Revision proposals limited to a complete 600-character preview.
+- Resume templates from supplied profile facts; verified mode-600 versioned saves.
+- Form metadata versions continue after restart; clipboard restored on paste
+  failure, PRIMARY untouched; late cancellation/focus guard before paste.
+- Missing models never download automatically; low-memory model load refused.
+- Pinned pyproject.toml/requirements and expanded operating documentation.
 
-- `origin/main` includes `9fc627f`. The title check, the token lock, the copied AIOS specification, and the Phase 0 drafts are in that history. Tokens are unchanged. M7 has not started.
-- 325 open pull requests on the GitHub account were squash-merged. A search after that found 85 still open, 7 of them drafts. The rest are repositories this account cannot merge, or pull requests with conflicts. `aios` #2 and ClassroomOS #4 and #5 are merged. `aios` #1 is blocked by the branch policy. Admin override was not used.
+## Evidence
 
-## Verified
+- pytest: 168 passed in 2.60s; compileall and diff whitespace check clean.
+- New revision/draft/resume modules: strict mypy clean (3 files).
+- Whole src strict mypy: FAIL, 213 errors in 24 files (33 checked).
+- pytest/mypy modules exist; Ruff absent. Earlier executable-only inference fixed.
+- Offscreen GTK layouts rendered and inspected; previews in state/previews/.
+- Health check: models/tools/GTK available; no microphone visible here (exit 1).
+- Small recognizer-only probe: load 0.400s, 1s silence decode 0.198s, peak RSS
+  174116 KiB; 250ms idle CPU sample 0.018%; own-process cancel exit 1.204ms.
+  Full-panel idle/peak RSS, CPU, real speech/TTS and desktop cancel remain unmeasured.
 
-- `rg` on `src/voice_os/sites.py` shows both sections still use the token `YouTube`. Terms opens `https://www.youtube.com/t/terms`. Privacy opens `https://www.youtube.com/t/privacy`. No source file was edited for this lock.
-- The logged-out check still stands: 38 of 40 titles contained the site token. Terms showed `Terms of Service`. Privacy landed on `policies.google.com`.
-- Daily Firefox pid 35539 is still up. Throwaway pids 74004, 83618, and 89073 are still up. They were not signaled.
+## Remaining acceptance / blockers
 
-## Not claimed
+- Full grammar/professional rewriting needs approved model/provider selection.
+- Ruff installation approval pending; whole-source strict typing still needs work.
+- M5 job-specific tailoring/upload and recoverable form drafts remain incomplete.
+- M6 approved project edit/test/review execution remains absent (edits refused).
+- M7 full failure matrix, privacy/recovery audit and final performance incomplete.
+- Live microphone/recognition, revised dictation and signed-in browser insertion
+  need user confirmation; never mark these accepted from fake-desktop tests.
+- YouTube tokens remain unchanged; daily Firefox/system services not touched.
+- Separate AIOS Phase 0 drafts remain unreviewed and are not this build.
 
-Signed-in titles were not read. The tokens do not name the section. Proofreading and M7 are not started. The Phase 0 drafts in `docs/aios-requirements/` stay unreviewed. This lock does not continue them.
+## Next gate
 
-## Next
-
-Wait. Do not start M7. Do not change the tokens.
+Pending choices: approve development-tool installation, and choose local-model
+benchmark versus cloud-provider review versus retaining offline cleanup.
+Manual steps: launch ./voice-os; test Draft/Mousepad, approved revision/undo,
+Stop, and resume draft; report real behavior. See docs/MANUAL-ACCEPTANCE.md.
+Do not claim fully ready until outstanding requirements and human checks close.

@@ -15,6 +15,8 @@ from voice_os.sites import SITES, PageDraft, has_text_field, help_speech, site_f
 from voice_os.speech import use_voice
 from voice_os.text import normalize
 from voice_os.writing import Writer
+from voice_os.resume import ResumeDraft
+from voice_os.paths import STATE
 
 _STOP = {
     "stop",
@@ -99,6 +101,7 @@ class Actor:
         profile=None,
         files=None,
     ):
+        self.resume_draft = ResumeDraft(profile or STATE / "profile.json", STATE / "resume-drafts")
         self.desktop = desktop
         self.cancel = cancel
         self.dry_run = dry_run
@@ -121,6 +124,8 @@ class Actor:
             read_only=read_only,
             command_line=command_line,
             reader=reader,
+            clock=clock,
+            cancel=cancel,
         )
         self.runtime = Runtime(
             desktop,
@@ -148,6 +153,7 @@ class Actor:
     def use_cancel(self, cancel: CancelToken) -> None:
         self.cancel = cancel
         self.runtime.cancel = cancel
+        self.writer.cancel = cancel
 
     def accept(self, transcript: str | None, *, microphone_open: bool = True) -> str:
         if not microphone_open:
@@ -218,6 +224,8 @@ class Actor:
         if text in _LOG:
             return self._say(self.runtime.audit.latest())
         if text in _UNDO:
+            if self.writer.recovery is not None:
+                return self._logged(self.writer.undo_revision())
             if self.page.drafting or self.page.chunks:
                 return self._say("There is no safe undo on the page.")
             if not self.writer.chunks:
@@ -227,6 +235,24 @@ class Actor:
             if self.page.drafting:
                 return self._say(self.page.pause())
             return self._say(self.writer.pause())
+        if self.writer.revision is not None:
+            if text in _APPROVE:
+                return self._logged(self.writer.approve_revision())
+            if text in _REJECT:
+                self.writer.revision = None
+                return self._say("Rejected the revision. The original is unchanged.")
+            return self._say("Revision waiting. Say approve or reject.")
+        if text in {"proofread that", "proofread", "clean up that", "clean up the draft"}:
+            if self.runtime.pending or self.forms.pending is not None:
+                return self._say("Say approve or reject the current action first.")
+            return self._logged(self.writer.propose_revision())
+        correction = re.fullmatch(r"replace (.+?) with (.+)", (transcript or "").strip(), flags=re.IGNORECASE)
+        if correction:
+            if self.runtime.pending or self.forms.pending is not None:
+                return self._say("Say approve or reject the current action first.")
+            return self._logged(self.writer.propose_revision(correction[1], correction[2]))
+        if text in {"rewrite professionally", "rewrite that", "professional rewrite"}:
+            return self._say("Professional rewriting needs an approved language model provider. Offline cleanup is available: say proofread that.")
         echo = self.runtime.pending and self.runtime.pending_mode == "echo"
         if text == "approve submit" and self.forms.submit_pid and not echo:
             return self._say(self.forms.confirm_submit())
@@ -249,6 +275,33 @@ class Actor:
             return self._say(self.runtime.reject())
         if self.runtime.pending:
             return self._say("Say approve or reject.")
+        if text in {"draft resume", "prepare my resume", "read resume draft", "save resume draft"}:
+            if self.dry_run:
+                return self._say("I would prepare or save a local resume from your approved profile facts.")
+            if self.runtime.read_only and text == "save resume draft":
+                return self._say("Read only mode will not save a resume.")
+            try:
+                if text == "save resume draft":
+                    path = self.resume_draft.save()
+                    self.runtime.audit.append({
+                        "capability": "save_resume_draft", "arguments": {"version_file": path.name},
+                        "tier": 1, "approval": "not_required", "outcome": "Resume draft saved.",
+                        "verified": True, "evidence": "exact file read-back matched",
+                    })
+                    return self._say(f"Saved and verified {path.name}. Nothing was submitted.")
+                if text != "read resume draft":
+                    self.resume_draft.prepare()
+                    self.runtime.audit.append({
+                        "capability": "prepare_resume_draft", "arguments": {}, "tier": 0,
+                        "approval": "not_required", "outcome": "Factual resume draft prepared.",
+                        "verified": True, "evidence": "approved profile facts only",
+                    })
+                draft = self.resume_draft.text
+                if not draft:
+                    return self._say("Say draft resume first. I only use facts from your approved profile.")
+                return self._say("Resume draft from your supplied facts. " + draft + " Say save resume draft to keep a version. Nothing was submitted.")
+            except (ValueError, OSError) as exc:
+                return self._say(str(exc))
         form_said = self.forms.handle(text)
         if form_said is not None:
             return self._say(form_said)
@@ -433,6 +486,8 @@ class Actor:
         return f"I heard {self.heard}."
 
     def about_line(self) -> str:
+        if self.writer.revision is not None:
+            return "A revision is waiting. Say approve or reject; the original is unchanged."
         pending = self.runtime.pending
         if pending is not None:
             goal = pending.goal.strip().rstrip(".")
@@ -444,6 +499,8 @@ class Actor:
         return "I am not about to do anything."
 
     def why_line(self) -> str:
+        if self.writer.revision is not None:
+            return "Replacing a draft is tier 2 and needs approval."
         pending = self.runtime.pending
         if pending is not None:
             goal = pending.goal.strip().rstrip(".")
@@ -455,7 +512,7 @@ class Actor:
     def board_lines(self) -> tuple[str, str, str]:
         """Plan, waiting approval, and last spoken result for the status window."""
         plan = self.runtime.plan_text.strip() or "none"
-        if self.runtime.pending is not None or self.forms.pending is not None:
+        if self.runtime.pending is not None or self.forms.pending is not None or self.writer.revision is not None:
             approval = self.about_line()
         else:
             approval = "none"
@@ -470,7 +527,7 @@ class Actor:
             return "Say the add-on name. After it installs, GitHub opens."
         if self.addon_wait:
             return "Say the add-on name."
-        if self.runtime.pending is not None or self.forms.pending is not None:
+        if self.runtime.pending is not None or self.forms.pending is not None or self.writer.revision is not None:
             return "Say approve or reject."
         if not self.site_mode and self.session == "requirements":
             return "Say the next requirement, or say apply the notes. I will not press Enter."
@@ -640,7 +697,7 @@ class Actor:
                     "capability": result.capability,
                     "arguments": {"target": "mousepad", "chars": result.chars},
                     "tier": result.tier,
-                    "approval": "not_required",
+                    "approval": "approved" if result.capability == "replace_text" else "not_required",
                     "outcome": result.logged_outcome,
                     "verified": result.verified,
                     "evidence": result.evidence,
@@ -652,7 +709,7 @@ class Actor:
 
 
 def _words(transcript: str | None) -> str:
-    if transcript is None:
+    if transcript is None or "[unk]" in transcript.lower():
         return ""
     text = normalize(transcript).replace("[unk]", " ")
     return " ".join(text.split()).strip(" ?.!")

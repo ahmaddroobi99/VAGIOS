@@ -29,31 +29,30 @@ def _style(gdk, gtk) -> None:
     provider = gtk.CssProvider()
     provider.load_from_data(
         b"""
-        window.voice-os { background-color: #111111; }
-        window.voice-os label { color: #ffffff; }
-        window.voice-os label.muted { color: #aaaaaa; }
-        window.voice-os label.next { color: #ff5500; }
-        window.voice-os label.guide { color: #cccccc; }
+        window.voice-os { background-color: #101114; }
+        window.voice-os label { color: #f4f2ef; }
+        window.voice-os label.muted { color: #a5a5ad; font-size: 12px; }
+        window.voice-os label.next { color: #ffb483; font-size: 13px; }
+        window.voice-os label.guide { color: #c4c2ca; }
+        window.voice-os label.title { font-size: 24px; font-weight: 700; }
+        window.voice-os label.eyebrow { color: #ff995f; font-size: 11px; font-weight: 700; letter-spacing: 2px; }
         window.voice-os textview, window.voice-os textview text {
-            background-color: #1c1c1c;
-            color: #ffffff;
+            background-color: #1b1c22; color: #eeeaf4; font-size: 14px;
         }
+        window.voice-os scrolledwindow { border-radius: 16px; border: 1px solid #30313a; }
+        window.voice-os button { min-height: 32px; border-radius: 10px; border: 1px solid #363740; }
         window.voice-os button.talk {
-            background: #ff5500;
-            color: #ffffff;
-            font-weight: bold;
-            border-radius: 18px;
-            padding: 12px;
+            background: linear-gradient(110deg, #f16c32, #fb9659);
+            color: #15100d; font-weight: 700; font-size: 15px;
+            border: none; border-radius: 16px; padding: 12px;
         }
-        window.voice-os button.talk label { color: #ffffff; }
-        window.voice-os button.talk:active { background: #e5484d; color: #ffffff; }
-        window.voice-os button.talk:active label { color: #ffffff; }
-        window.voice-os button.quiet {
-            background: #222222;
-            color: #ffffff;
-            border-radius: 10px;
-        }
-        window.voice-os button.quiet label { color: #ffffff; }
+        window.voice-os button.talk label { color: #15100d; }
+        window.voice-os button.talk:active { background: #ef5350; }
+        window.voice-os button.quiet { background: #25262e; color: #eeeaf4; padding: 6px 12px; }
+        window.voice-os button.quiet label { color: #eeeaf4; }
+        window.voice-os button:disabled { opacity: 0.45; }
+        window.voice-os combobox button { background: #25262e; }
+        window.voice-os expander { color: #a5a5ad; padding: 4px; }
         """
     )
     gtk.StyleContext.add_provider_for_screen(
@@ -122,10 +121,15 @@ class Panel:
         self._space_down = False
         self._worker_alive = False
         self._closed = False
+        self.collect_draft = False
+        from voice_os.draft import DictationDraft
+
+        self.draft = DictationDraft()
 
         self.window = Gtk.Window(title="Voice OS")
-        self.window.set_default_size(440, 740)
-        self.window.set_keep_above(True)
+        self.window.set_default_size(540, 820)
+        self.window.set_size_request(420, 640)
+        self.window.set_keep_above(False)
         self.window.move(48, 48)
         self.window.get_style_context().add_class("voice-os")
         self._shown_last = ""
@@ -133,17 +137,19 @@ class Panel:
         self.window.connect("destroy", self._on_destroy)
         self.window.connect("key-press-event", self._key_press)
         self.window.connect("key-release-event", self._key_release)
+        self.window.connect("focus-out-event", self._focus_lost)
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        box.set_margin_top(16)
-        box.set_margin_bottom(16)
-        box.set_margin_start(16)
-        box.set_margin_end(16)
+        box.set_margin_top(24)
+        box.set_margin_bottom(24)
+        box.set_margin_start(24)
+        box.set_margin_end(24)
         self.lamp = Gtk.Label()
         self.lamp.set_xalign(0)
         self.wordmark = Gtk.Label()
         self.wordmark.set_xalign(0)
-        self.wordmark.set_markup('<span weight="bold" size="large">Voice OS</span>')
+        self.wordmark.set_text("Voice OS")
+        self.wordmark.get_style_context().add_class("title")
         self.wave = Gtk.Label()
         self.wave.set_markup('<span foreground="#ff5500" size="large">▁▃▅▇▅▃▁</span>')
         self.voice_name = Gtk.Label()
@@ -172,7 +178,7 @@ class Panel:
         self.transcript.set_top_margin(12)
         self.transcript.set_bottom_margin(12)
         self.transcript.get_buffer().set_text(
-            "Hold to talk.\nWhat you say, and what I do, shows up here."
+            "Your voice, a little more capable.\n\nHold Space or the button to speak.\nChoose Draft to collect and edit words before inserting them."
         )
         thread = Gtk.ScrolledWindow()
         thread.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -213,11 +219,12 @@ class Panel:
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         scroll.set_min_content_height(140)
         scroll.add(self.guide)
-        phrases = Gtk.Expander(label="Phrases")
+        phrases = Gtk.Expander(label="Explore voice commands")
         phrases.add(scroll)
         self.talk = Gtk.Button(label="Hold to talk")
         self.talk.get_style_context().add_class("talk")
-        self.talk.set_size_request(-1, 52)
+        self.talk.set_size_request(-1, 60)
+        self.talk.set_tooltip_text("Hold to record; release to process. Space works when not editing the draft.")
         self.talk.connect("pressed", lambda *_: self._begin())
         self.talk.connect("released", lambda *_: self._end())
         self.talk.connect("key-press-event", self._key_press)
@@ -234,22 +241,139 @@ class Panel:
             button.connect("key-release-event", self._key_release)
         row.pack_start(self.stop, True, True, 0)
         row.pack_start(self.pause, True, True, 0)
+        eyebrow = Gtk.Label(label="YOUR DESKTOP, BY VOICE")
+        eyebrow.set_xalign(0)
+        eyebrow.get_style_context().add_class("eyebrow")
+        self.mode = Gtk.ComboBoxText()
+        self.mode.append_text("Commands  -  take an action")
+        self.mode.append_text("Draft  -  collect words, then review")
+        self.mode.set_active(0)
+        self.mode.connect("changed", self._mode_changed)
+        self.mode.set_tooltip_text("Draft mode collects words without running commands.")
+        self.pages = Gtk.Stack()
+        self.pages.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        self.pages.add_named(thread, "commands")
+        self.draft_view = Gtk.TextView()
+        self.draft_view.set_wrap_mode(Gtk.WrapMode.WORD_CHAR)
+        self.draft_view.set_left_margin(16)
+        self.draft_view.set_right_margin(16)
+        self.draft_view.set_top_margin(16)
+        self.draft_view.set_bottom_margin(16)
+        self.draft_view.set_tooltip_text("Private draft. Edit recognition mistakes here before inserting.")
+        draft_scroll = Gtk.ScrolledWindow()
+        draft_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        draft_scroll.add(self.draft_view)
+        self.pages.add_named(draft_scroll, "draft")
+        self.draft_actions = Gtk.Box(spacing=8)
+        self.insert_draft = Gtk.Button(label="Insert into Mousepad")
+        self.insert_draft.get_style_context().add_class("quiet")
+        self.insert_draft.connect("clicked", self._insert_draft)
+        self.clear_draft = Gtk.Button(label="Clear draft")
+        self.clear_draft.get_style_context().add_class("quiet")
+        self.clear_draft.connect("clicked", self._clear_draft)
+        self.draft_actions.pack_start(self.insert_draft, True, True, 0)
+        self.draft_actions.pack_start(self.clear_draft, False, False, 0)
+        self.draft_actions.set_no_show_all(True)
+        self.draft_count = Gtk.Label(label="Private draft - kept in memory only")
+        self.draft_count.set_xalign(0)
+        self.draft_count.get_style_context().add_class("muted")
+        self.draft_count.set_no_show_all(True)
+        details = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        for label in (self.heard_line, self.last_line, self.plan_line):
+            details.pack_start(label, False, False, 0)
+        inspector = Gtk.Expander(label="Activity details")
+        inspector.add(details)
         for child, expand in (
-            (header, False),
-            (self.detail, False),
-            (thread, True),
-            (self.next_line, False),
-            (self.heard_line, False),
-            (self.last_line, False),
-            (self.plan_line, False),
-            (self.approval_line, False),
-            (self.talk, False),
-            (row, False),
-            (phrases, False),
+            (eyebrow, False), (header, False), (self.detail, False),
+            (self.mode, False), (self.pages, True), (self.draft_count, False),
+            (self.draft_actions, False), (self.next_line, False),
+            (self.approval_line, False), (self.talk, False), (row, False),
+            (inspector, False), (phrases, False),
         ):
             box.pack_start(child, expand, expand, 0)
         self.window.add(box)
         self._show("Idle", "Loading the speech model. The microphone is off.")
+
+    def _focus_lost(self, *_args) -> bool:
+        # A missed key release must not leave the microphone recording.
+        self.holding = False
+        self._space_down = False
+        return False
+
+    def _mode_changed(self, combo) -> None:
+        self.collect_draft = combo.get_active() == 1
+        self.pages.set_visible_child_name("draft" if self.collect_draft else "commands")
+        self.draft_actions.set_visible(self.collect_draft)
+        self.insert_draft.set_visible(self.collect_draft)
+        self.clear_draft.set_visible(self.collect_draft)
+        self.draft_count.set_visible(self.collect_draft)
+        self._apply_board()
+
+    def _draft_text(self) -> str:
+        buffer = self.draft_view.get_buffer()
+        return buffer.get_text(buffer.get_start_iter(), buffer.get_end_iter(), True)
+
+    def _clear_draft(self, *_args) -> None:
+        if self._worker_alive:
+            return
+        self.draft.clear()
+        self.draft_view.get_buffer().set_text("")
+        self.draft_count.set_text("Private draft - kept in memory only")
+
+    def _collect_transcript(self, text: str) -> bool:
+        if self.draft.append(text):
+            self.draft_view.get_buffer().set_text(self.draft.text)
+            self.draft_count.set_text(f"{len(self.draft.text)} characters - review before inserting")
+        else:
+            self.draft_count.set_text("No clear words added, or draft limit reached. Please try again.")
+        return False
+
+    def _insert_draft(self, *_args) -> None:
+        if self._worker_alive or self.actor.runtime.read_only:
+            return
+        text = self._draft_text()
+        if not text.strip():
+            self._show("Idle", "The draft is empty.")
+            return
+        if len(text) > self.draft.limit:
+            self._show("Idle", "The draft is too long. Keep it under 20,000 characters.")
+            return
+        if self.actor.runtime.pending or self.actor.forms.pending or self.actor.writer.revision:
+            self._show("Idle", "Resolve the waiting approval before inserting a draft.")
+            return
+        targets = self.actor.writer._candidates()
+        if len(targets) != 1:
+            self._show("Idle", "Open exactly one Mousepad window to choose a clear destination.")
+            return
+        self.cancel = CancelToken()
+        self.actor.use_cancel(self.cancel)
+        self.actor.writer.window_id = targets[0]
+        self._worker_alive = True
+        self.mode.set_sensitive(False)
+        self.draft_view.set_editable(False)
+        self._show("Working", "Inserting the reviewed draft into Mousepad.")
+        token = self.cancel
+        def insert() -> None:
+            from gi.repository import GLib
+            try:
+                result = self.actor.writer.insert(text, literal=True)
+                self.actor._logged(result)
+                message = result.said
+            except Exception:
+                message = "Insertion did not finish. Check Mousepad before retrying."
+            finally:
+                self._worker_alive = False
+            GLib.idle_add(self._finish_insert, message)
+        threading.Thread(target=insert, daemon=True).start()
+
+    def _finish_insert(self, message: str) -> bool:
+        if self._closed:
+            return False
+        self.mode.set_sensitive(True)
+        self.draft_view.set_editable(True)
+        self._show("Idle", message + " The draft is retained here.")
+        self._apply_board()
+        return False
 
     def run(self) -> None:
         threading.Thread(target=self._load_model, daemon=True).start()
@@ -261,6 +385,10 @@ class Panel:
         self._space_down = False
         self.cancel.cancel()
         self.actor.phase = "idle"
+        self.actor.writer.abandon()
+        self.actor.page.abandon()
+        self.actor.forms.clear()
+        self.actor.runtime.pending = None
         self._show("Idle", "Stopped. The microphone is off.")
         self._apply_board()
 
@@ -282,6 +410,14 @@ class Panel:
     def _begin(self) -> None:
         if self._closed or self._worker_alive:
             return
+        if self.collect_draft:
+            try:
+                self.draft.replace(self._draft_text())
+            except ValueError as exc:
+                self._show("Idle", str(exc))
+                return
+        self.mode.set_sensitive(False)
+        self.draft_view.set_editable(False)
         self._worker_alive = True
         self.holding = True
         self.cancel = CancelToken()
@@ -295,6 +431,11 @@ class Panel:
         self.holding = False
 
     def _key_press(self, _widget, event) -> bool:
+        if event.keyval == self._gdk.KEY_Escape:
+            self.stop_now()
+            return True
+        if self.window.get_focus() == self.draft_view:
+            return False
         if event.keyval != self._gdk.KEY_space:
             return False
         if self._space_down:
@@ -327,6 +468,8 @@ class Panel:
             self._worker_alive = False
         if self._closed:
             return
+        from gi.repository import GLib
+        GLib.idle_add(self._finish_worker)
         if token.cancelled:
             self._idle_show("Idle", "Stopped. The microphone is off.")
         elif self.actor.paused:
@@ -335,6 +478,12 @@ class Panel:
             self._idle_show("Idle", f"{said} The microphone is off.")
         else:
             self._idle_show("Idle", self._hint())
+
+    def _finish_worker(self) -> bool:
+        if not self._closed:
+            self.mode.set_sensitive(True)
+            self.draft_view.set_editable(True)
+        return False
 
     def _listen_and_act(self, token: CancelToken) -> str:
         if self.model_error:
@@ -367,6 +516,7 @@ class Panel:
         # After a page is open, the next words are free speech. The command list would drop them.
         if (
             audio
+            and not self.collect_draft
             and not self.actor.writer.drafting
             and not self.actor.page.drafting
             and not self.actor.site_mode
@@ -384,10 +534,15 @@ class Panel:
                 free = self.transcriber.transcribe(audio)
                 print(f"heard free: {free}", flush=True)
                 heard = salvage_search(heard, free)
-        print(f"heard: {heard}", flush=True)
+        if not self.collect_draft:
+            print(f"heard: {heard}", flush=True)
         self._set_heard(heard)
         if token.cancelled:
             return "Stopped."
+        if self.collect_draft:
+            from gi.repository import GLib
+            GLib.idle_add(self._collect_transcript, heard)
+            return ""  # Draft text is data, even when it sounds like an action.
         said = self.actor.accept(heard)
         print(f"reply: {said}", flush=True)
         self._idle_board()
@@ -442,7 +597,8 @@ class Panel:
         self.plan_line.set_text(_clip(shown))
         self.approval_line.set_text(f"Approval: {_clip(approval)}")
         self.last_line.set_text(f"Last: {_clip(last)}")
-        self.next_line.set_text(f"Next: {_clip(self.actor.next_step(), 180)}")
+        hint = "Speak freely. Review your draft, then choose Insert into Mousepad." if self.collect_draft else self.actor.next_step()
+        self.next_line.set_text(_clip(hint, 180))
         from voice_os.speech import voice_label
 
         who = voice_label().split(" ", 1)[0]

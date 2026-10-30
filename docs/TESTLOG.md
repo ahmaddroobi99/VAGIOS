@@ -395,3 +395,51 @@ Append only. Do not rewrite past entries.
 - **Command:** `git push origin main`. Then two passes of `gh pr merge --squash` over open pull requests in `ahmaddroobi99` repositories, skipping drafts. A second pass covered pull requests that were still open and that this account can merge. `aios` #1 was updated and a squash merge was tried again.
 - **Result:** Push `1671741..3112dbe` on `https://github.com/ahmaddroobi99/voice-os.git`. History is 52 commits. First pass: merged 182, failed 72, drafts 7. Second pass: merged 143, failed 35. Combined merges 325. The last `gh search prs --owner ahmaddroobi99 --state open` returned 85, 7 of them drafts. Failures were missing permission, merge conflicts, or a required check. `aios` #2, ClassroomOS #4, and ClassroomOS #5 are merged. `aios` #1 is open and blocked by the base branch policy. Admin override was not used.
 - **Verdict:** PASS for the voice-os push and for the merges GitHub accepted. PARTIAL for the account: 85 pull requests stayed open. M7 did not start. No Voice OS source file was edited.
+
+## 2026-10-29 — Completion audit baseline
+
+- **Command:** `PYTHONPATH=src .venv/bin/python -m unittest tests.test_voice_os tests.test_m1 tests.test_m2 tests.test_m3 tests.test_m4 tests.test_m5 tests.test_m6 -q`
+- **Result:** Ran 145 tests in 2.256s, OK; exit 0.
+- **Verdict:** PASS for the existing automated suite; human voice/browser acceptance remains MANUAL-PENDING.
+- **Commands:** `cat pyproject.toml`; `ls .venv/bin/ruff .venv/bin/mypy .venv/bin/pytest`; source/test searches for writing, forms and files; README procedure search.
+- **Result:** pyproject.toml and all three executables absent. requirements.txt is vosk>=0.3.45. Forms save JSONL field lengths with an instance-local version counter; M6 tests explicitly require edit refusal. README says proofreading is not included. No implementation changed.
+- **Verdict:** FAIL for engineering-tool readiness and full milestone completeness; audit findings recorded in docs/COMPLETION-AUDIT.md.
+
+## 2026-10-29 — M4 revision design inspection
+
+- **Commands:** `cat src/voice_os/writing.py`; approval/writer searches in parse.py, engine.py, runtime.py and panel.py; `sed -n '1,170p' tests/test_m4.py`; read SPEC §8/M4 and risks R4–R7.
+- **Result:** Existing writer targets Mousepad, reads via accessibility or clipboard, and supports dictation undo. No proofreading/rewrite engine found in inspected paths. Existing fake app appends pastes and needs replacement/undo behavior for meaningful revision tests.
+- **Verdict:** Inspection complete; no automated tests rerun because no implementation changed. Human revision remains MANUAL-PENDING.
+
+## 2026-10-29 — Autonomous readiness implementation (partial acceptance)
+
+- **Authorization:** User requested overnight end-to-end work across phases and improved dictation/UI. Routine design/phase check-ins waived; package/model/API/system gates retained. Feature branch `feat/end-to-end-readiness` created with sandbox approval. No background/autostart job was installed.
+- **Commands:** read planning/TDD/execution/review/verification skills; inspect panel.py, ptt.py, writing.py, text.py, stt.py, forms.py, desktop.py, registry.py, runtime.py, policy.py, tests, SPEC and ENV. Wrote docs/superpowers/plans/2026-10-29-readiness.md.
+- **Command:** `PYTHONPATH=src .venv/bin/python -m unittest tests.test_revision -q` before implementation → 6 tests, 5 failures and 1 error (missing revision support). After implementation → 6 tests in 0.005s, OK.
+- **Command:** `PYTHONPATH=src .venv/bin/python -m unittest tests.test_readiness -q` initially → 2 failures (case loss and automatic download). After fixes, readiness plus revision → 8 tests in 0.005s, OK.
+- **Command:** `PYTHONPATH=src .venv/bin/python -m unittest discover -s tests -q` → 153 tests in 2.295s, OK.
+- **Command:** `PYTHONPATH=src .venv/bin/python -m unittest tests.test_draft -q` → missing module before implementation; after implementation 2 tests in 0.001s, OK.
+- **Commands:** unittest discovery and compileall after UI changes → 155 tests in 2.215s, OK; compileall exit 0.
+- **Command:** GDK_BACKEND=offscreen GTK smoke → FAIL: backend unavailable, and premature GTK import chose version 4. Corrected by requiring GTK3 and rendering its child hierarchy inside Gtk.OffscreenWindow on the approved display.
+- **Command:** importlib metadata/spec inspection → vosk 0.3.45, pytest 9.0.2, mypy 1.19.1 importable; Ruff absent. This corrects the earlier audit's inference from absent executable files. `python -m pip list --format=freeze` also confirmed these installed versions; nothing installed.
+- **Command:** `PYTHONPATH=src .venv/bin/python -m pytest -q` → 155 passed in 3.30s. Strict mypy initial full run → 214 errors in 25 files (32 source files checked); output /tmp/voice-os-mypy.txt. FAIL for strict typing acceptance.
+- **Command:** approved offscreen GTK construction/mode-switch smoke → commands layout built, draft controls hidden True; switching to Draft controls visible True; no microphone or speech started.
+- **Command:** readiness tests after adding clipboard/restart regressions → 4 tests, 2 failures (clipboard not restored on paste failure, form versions [1,1]). After fixes, unittest discovery → 157 tests in 2.315s, OK.
+- **Command:** resume tests before implementation → missing module; after implementation 2 tests in 0.001s, OK. Full pytest → 159 passed in 3.46s; later documentation/config run 159 passed in 2.48s.
+- **Command:** `./voice-os check` → exit 1: models and listed desktop tools present, Ryan present, accessibility/GTK available; `Microphone: none listed`. FAIL for live readiness in this execution environment; does not establish the host mic is broken.
+- **Review:** independent reviewer found wrong-document accessibility read, missing late paste guard, missing voice grammar phrases, lost replacement case and truncated approval preview. New regressions → 15 tests, 4 failures and 1 error. Fixed all five; full pytest → 164 passed in 2.58s. Revision now reads the exact target via guarded clipboard copy and refuses drafts/proposals beyond 600 characters. Late focus/cancel guard precedes paste; real X11 cancellation remains manual-pending.
+- **Command:** `PYTHONPATH=src .venv/bin/python -m mypy --strict src/voice_os/revision.py src/voice_os/draft.py src/voice_os/resume.py` → Success: no issues found in 3 source files.
+- **Command:** `PYTHONPATH=src .venv/bin/python -m ruff check src/ tests/` → FAIL: No module named ruff. Installation question remains pending; no install performed.
+- **Commands:** preview script first creation failed because scripts/ did not exist; next invocation failed missing PYTHONPATH. Created scripts/ and made the thin script resolve src relative to its location. `.venv/bin/python scripts/preview_ui.py` with sandbox approval then rendered both layouts. The first screenshot caught a transition still in flight and hidden child buttons. Explicit child visibility and a 300ms event-loop wait fixed the preview. Final render: commands 540x696, draft hidden; draft 540x779, insert control visible. Images inspected at state/previews/commands.png and state/previews/draft.png. PASS for layout rendering; live usability MANUAL-PENDING.
+- **Command:** strict mypy final full run → 213 errors in 24 files (33 checked), /tmp/voice-os-mypy-final.txt. FAIL; not suppressed.
+- **Command:** local 20-line benchmark loaded COMMAND_MODEL, decoded one second of zero PCM, sampled idle CPU, and cancelled only its own `sleep 10` process group. Result: load 0.400s; silence decode 0.198s; transcript empty; process peak RSS 174116 KiB; 250ms idle sample 0.018% CPU; cancel-to-process-exit 1.204ms. PASS for this bounded probe only; not full-panel RSS/CPU, human recognition accuracy or actual desktop last-side-effect latency.
+- **Command:** pytest after resume voice/audit coverage → 165 passed in 2.61s; compileall src/scripts and git diff --check exit 0.
+- **Command:** uncertainty regressions before fix → one failure and one error in 8.044s (unknown token reached launch fake; malformed recognition payload crashed). After fix pytest → 167 passed in 2.66s. Unknown-token commands now refused; malformed payloads yield empty transcript.
+- **Command:** low-memory model-load test before fix → 1 failure; after guard pytest → 168 passed in 2.57s. PASS for simulated low-memory refusal before model construction.
+- **Verdict:** PARTIAL. Automated local paths and layout rendering improved. Full grammar/professional rewriting requires an approved model/provider; project edit/test/review runtime is still absent; browser insertion and human voice acceptance remain MANUAL-PENDING. No microphone was captured, message sent, browser driven, package installed, model downloaded, external API called, or system setting changed.
+
+## 2026-10-30 — Final checkpoint verification
+
+- **Commands:** `.venv/bin/python -m pytest -q`; `.venv/bin/python -m compileall -q src scripts`; `.venv/bin/python -m mypy --strict src/voice_os/revision.py src/voice_os/draft.py src/voice_os/resume.py`; `git diff --check`.
+- **Results:** 168 passed in 2.60s; compileall exit 0; no issues found in 3 source files; whitespace check exit 0. Full-src typing remains failed as recorded above; Ruff and live acceptance are not passed.
+- **Verdict:** PASS for these bounded checks; PARTIAL overall readiness. Diff includes writing/draft/UI, local recovery guards, project configuration, tests and documentation. No unrelated product repository or system service changes.

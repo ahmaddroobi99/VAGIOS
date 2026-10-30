@@ -261,3 +261,25 @@ Append only. The stack is not locked. Locking waits on M0.5 measurements.
 - **Alternatives:** Leave the account's pull requests open. Use administrator override on blocked pull requests.
 - **Reason:** You asked to push and to merge every open pull request. voice-os had none. The account had 261, then dependency updates opened more after the first merges.
 - **Evidence:** `docs/TESTLOG.md`. Push `1671741..3112dbe`. First pass merged 182. Second pass merged 143. The last search found 85 still open, 7 of them drafts. `aios` #1 stayed blocked. `docs/SPEC.md` was not edited.
+
+## 2026-10-29 — Audit completeness before further implementation
+
+- **Decision:** Interpret “go next” as authorization for the proposed requirements/evidence audit. Preserve token choices and the M7 gate. Record gaps in docs/COMPLETION-AUDIT.md; recommend reopening M4 first.
+- **Alternatives:** Treat M6 built as full acceptance; start M7 immediately.
+- **Reason:** Missing proofreading, resume support and approved project edits prevent full-spec completion. Existing form draft metadata is not a recoverable resume draft.
+- **Evidence:** Source/test inspection and 145 baseline tests in 2.256 s, OK. No package installation, model download or desktop change.
+
+## 2026-10-29 — Reopen M4 writing design
+
+- **Decision:** User choice A authorizes reopening M4, starting with design. Inspect existing Mousepad writer and approval routing before implementation.
+- **Alternatives:** Start M7 or a different gap.
+- **Reason:** Proofreading/rewrite are required but no revision provider is approved. Offline rules cover only bounded corrections; broader rewriting needs a separate model/provider decision.
+- **Evidence:** writing.py supports insert/read-back/scratch and focus guards; SPEC §8 requires separate original/proposal and approval. No product code changed.
+
+## 2026-10-29 — Autonomous readiness work with explicit remaining gates
+
+- **Decision:** User's overnight request authorizes routine design choices and work across remaining phases. Keep the existing local GTK/Vosk stack; add editable in-memory dictation, guarded approved revisions, factual resume templates, restart version continuity, offline startup/memory guards and pinned Python configuration.
+- **Alternatives:** Wait at every design checkpoint; silently label simple rules as professional rewriting; install/download/connect a model without approval.
+- **Reason:** User asked to proceed autonomously, but AGENTS.md still requires approval for packages/models/new APIs and human confirmation of microphone/browser acceptance. Offline typography is deliberately labeled limited. No provider is configured.
+- **Evidence:** TESTLOG records red/green regressions, independent review fixes, 168 passing pytest tests, rendered GTK previews, failing full strict mypy, absent Ruff and a health check with no microphone visible.
+- **Rulings:** Existing checkout on a feature branch retains the shared venv/models and uncommitted audit work; no worktree copied. Intermediate design/phase check-ins waived by the explicit autonomous request. Revisions are limited to complete previews of 600 characters to avoid hidden changes; longer documents require a later review surface. Resume generation is exact supplied-fact templating, not model tailoring. These limits leave full-spec acceptance incomplete.

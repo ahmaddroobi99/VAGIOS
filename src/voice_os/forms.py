@@ -152,6 +152,15 @@ class FormSession:
         self.submit_pid = 0
         self.submit_until = 0.0
         self._version = 0
+        if self.drafts is not None and self.drafts.exists():
+            # Metadata only: recover monotonic version numbers, never field values.
+            for line in self.drafts.read_text(encoding="utf-8").splitlines():
+                try:
+                    version = json.loads(line).get("version", 0)
+                    if type(version) is int and version > self._version:
+                        self._version = version
+                except (ValueError, AttributeError):
+                    continue
 
     def clear(self) -> None:
         self.pending = None

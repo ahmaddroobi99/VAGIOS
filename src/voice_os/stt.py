@@ -6,6 +6,7 @@ import json
 import urllib.request
 import zipfile
 from pathlib import Path
+from dataclasses import dataclass
 
 from voice_os import paths
 from voice_os.paths import ROOT
@@ -18,9 +19,7 @@ _MODEL_URL = "https://alphacephei.com/vosk/models/vosk-model-en-us-0.22-lgraph.z
 def ensure_model() -> Path:
     if (MODEL / "conf").is_dir():
         return MODEL
-    if not _download_with_python():
-        raise RuntimeError(f"Speech model is missing at {MODEL}")
-    return MODEL
+    raise RuntimeError(f"Speech model is missing at {MODEL}. Model download requires explicit approval.")
 
 
 def _download_with_python() -> bool:
@@ -46,13 +45,37 @@ def _result_text(raw: str) -> str:
         payload = json.loads(raw)
     except json.JSONDecodeError:
         return ""
-    return str(payload.get("text") or "").strip()
+    if not isinstance(payload, dict):
+        return ""
+    text = payload.get("text")
+    return text.strip() if isinstance(text, str) else ""
+
+
+@dataclass(frozen=True)
+class SpeechConfig:
+    # Budget includes the measured 170 MiB small model process plus headroom.
+    minimum_available_bytes: int = 256 * 1024 * 1024
+
+
+def available_memory_bytes() -> int | None:
+    """Read Linux MemAvailable without allocating memory or changing the host."""
+    try:
+        for line in Path('/proc/meminfo').read_text(encoding='ascii').splitlines():
+            if line.startswith('MemAvailable:'):
+                return int(line.split()[1]) * 1024
+    except (OSError, ValueError, IndexError):
+        return None
+    return None
 
 
 class Transcriber:
-    def __init__(self, model_path: Path | None = None):
+    def __init__(self, model_path: Path | None = None, config: SpeechConfig | None = None):
         from vosk import KaldiRecognizer, Model
 
+        available = available_memory_bytes()
+        budget = config or SpeechConfig()
+        if available is not None and available < budget.minimum_available_bytes:
+            raise RuntimeError("Not enough available memory to load speech recognition safely. Close other apps and retry.")
         path = model_path or ensure_model()
         self._model = Model(str(path))
         self._recognizer = KaldiRecognizer

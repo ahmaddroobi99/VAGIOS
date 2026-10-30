@@ -74,7 +74,7 @@ edit the file readme
 
 `open firefox` focuses a Firefox window that is already open. It does not start a new one. Words in front still count, as in “can you open mozilla firefox”. A phrase that is only the name counts too, so a misheard “oh been mozilla firefox” focuses Firefox. `open vscode` focuses Visual Studio Code, or starts it when that window is absent. `focus` never starts a program. Any other program name is refused.
 
-`start writing` inserts the next phrase when Mousepad is the active window. It says “Writing in Mousepad.” `write hello period` inserts “Hello.” into that window. `read that` reads the editor back. `stop writing` ends that mode. `pause writing` pauses inserts and still allows “open mousepad”. A terminal, a tiny placeholder, or a missing window is not typed into. On Grok, Claude, ChatGPT, Docs, or Colab, `start writing` clicks the text field and types into that page. It does not press Enter. Proofreading is not included.
+`start writing` inserts the next phrase when Mousepad is the active window. It says “Writing in Mousepad.” `write hello period` inserts “Hello.” into that window. `read that` reads the editor back. `stop writing` ends that mode. `pause writing` pauses inserts and still allows “open mousepad”. A terminal, a tiny placeholder, or a missing window is not typed into. On Grok, Claude, ChatGPT, Docs, or Colab, `start writing` clicks the text field and types into that page. It does not press Enter. Offline typography cleanup is available with `proofread that`; full grammar/professional rewriting still requires an approved model provider.
 
 `review the form` names the fields in the focused window. `fill the form my first name is ada` previews the values and waits. Say `approve` to write them. That approval fills the named fields and does not press Submit. `yes` does not fill. `change email to ada at example dot com` replaces the preview before you approve. `submit the form` only asks for `approve submit`. That exact phrase is the one that presses the button. A password field stays blank. A field you did not name stays blank. `fill the form from my profile` reads `state/profile.json` when you have written that file. Voice OS does not create it and does not invent a name or an email. The form it can fill is a local window whose fields are exposed to accessibility. It does not fill a Firefox page.
 
@@ -109,3 +109,93 @@ Each open is planned, permission-checked, verified against the active window, an
 - `state/session.json` — writing session, so resume survives a restart
 - `state/audit.jsonl` — action log, without secrets
 - `models/` — offline speech models
+
+
+## Reviewed dictation and revision
+
+The window now has **Commands** and **Draft** modes. Commands runs the existing
+allowlisted actions. Draft collects speech as text, even if the words sound like
+commands. Edit recognition errors in the draft box, then choose **Insert into
+Mousepad**. Exactly one Mousepad window must be open. The button inserts the
+reviewed text without reinterpreting spoken punctuation. The draft stays in
+memory for review and is retained after insertion; inserting twice duplicates
+it. Clear draft explicitly when finished. Closing the window discards this
+in-memory draft, so save important text in your editor first.
+
+Hold the button to record; Space also works when the draft editor is not focused.
+Escape stops. Leaving the window releases recording. Stop stays available during
+processing. No recording starts on launch, and no new speech model downloads
+automatically. Existing Vosk recognition accuracy still needs human scoring.
+
+In Commands mode, with Mousepad available:
+
+```text
+proofread that
+approve
+undo last action
+replace work with live
+reject
+```
+
+`proofread that` is bounded offline cleanup: spacing, sentence initials and the
+pronoun I. It preserves other word case and does not claim grammar correction.
+`replace X with Y` previews literal whole-phrase replacements. Both preserve the
+original and wait up to 15 seconds for **approve**. `yes` is not approval. A
+changed draft or lost focus blocks replacement. Undo restores the original only
+when the current document still matches the applied revision. While a revision
+waits, ordinary words are not inserted. Revisions pause ongoing dictation; say
+`resume writing` when ready. Revision drafts must fit a complete preview of at most 600 characters;
+longer drafts are refused rather than approving hidden changes. Professional rewriting is unavailable
+until a language model/provider is approved.
+
+## Resume drafts from supplied facts
+
+Provide only facts you approve in `state/profile.json`. Supported keys are
+`first_name`, `last_name`, `email`, `phone`, `summary`, and lists of strings named
+`experience`, `education`, `skills`. Unknown keys are ignored. Do not put secrets
+in this file. Keep it private (`chmod 600 state/profile.json`). No personal facts
+are generated or inferred.
+
+Say `draft resume`, `read resume draft`, then `save resume draft`. Each save
+creates and verifies a new `state/resume-drafts/resume-NNNN.txt`, mode 600, without
+overwriting old versions or submitting anything. This is a factual template;
+job-specific tailoring and browser resume upload are not implemented.
+
+## Configure, disable, update, and uninstall
+
+- Configuration: approved file roots are in `config/approved-roots.txt`; speech
+  model paths are in `src/voice_os/paths.py`. Use `./voice-os --read-only` to
+  prohibit writes and launches. Runtime keys belong in environment variables;
+  no provider is enabled by this build.
+- Disable/shutdown: release Hold to talk, press Stop, then close Voice OS. There
+  is no new autostart entry or background service. Closing cancels its worker.
+- Update: close Voice OS, review and commit/back up your local changes, then
+  review upstream changes before pulling and rerun `.venv/bin/python -m pytest -q`.
+  Install changed dependencies only after approval. The checked-in configuration
+  pins the observed Vosk version. GTK and desktop tools come from the OS.
+- Uninstall: close Voice OS and remove its repository/virtual environment only
+  after backing up `state/` drafts/profile and anything else you need. No system
+  package removal is required. An add-on installed in a throwaway Firefox
+  profile remains confined to that profile; remove it using Firefox's own UI.
+
+Do not install dependencies or models automatically. If you approve a fresh
+Python environment setup, the commands are:
+
+```bash
+python3 -m venv --system-site-packages .venv
+.venv/bin/python -m pip install -r requirements.txt
+```
+
+Engineering checks:
+
+```bash
+.venv/bin/python -m pytest -q
+.venv/bin/python -m mypy --strict src/
+.venv/bin/python -m ruff check src/ tests/
+./voice-os check
+```
+
+Strict typing currently fails and Ruff is unavailable in the inspected environment.
+See `docs/STATUS.md` and `docs/TESTLOG.md` for actual evidence and remaining
+manual acceptance. Passing unit tests does not certify live dictation or browser
+insertion. Full-spec readiness is not yet claimed.

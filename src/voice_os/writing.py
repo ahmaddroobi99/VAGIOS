@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from voice_os.text import apply_punctuation
+from voice_os.revision import Revision, cleanup, replace_words
+from voice_os.desktop import Desktop
 
 # These processes are never typed into. The check is local on purpose:
 # this module must not import the browser installer.
@@ -35,7 +37,11 @@ class WriteResult:
 class Writer:
     """Type only when the active window id is a real Mousepad window."""
 
-    def __init__(self, desktop, *, dry_run: bool = False, read_only: bool = False, command_line=None, reader=None):
+    def __init__(self, desktop, *, dry_run: bool = False, read_only: bool = False, command_line=None, reader=None, clock=None, cancel=None):
+        self.clock = clock or time.monotonic
+        self.cancel = cancel
+        self.revision: Revision | None = None
+        self.recovery: Revision | None = None
         self.desktop = desktop
         self.dry_run = dry_run
         self.read_only = read_only
@@ -72,15 +78,17 @@ class Writer:
         return "Writing resumed."
 
     def abandon(self) -> None:
+        self.revision = None
+        self.recovery = None
         self.drafting = False
         self.paused = False
         self.window_id = None
         self.chunks.clear()
 
-    def insert(self, spoken: str) -> WriteResult:
+    def insert(self, spoken: str, *, literal: bool = False) -> WriteResult:
         if self.drafting and self.paused:
             return WriteResult("Writing is paused.", False, "paused", "insert_text", log=False)
-        text = self._shape(spoken)
+        text = spoken if literal else self._shape(spoken)
         if not text.strip(" \t"):
             return WriteResult("I did not catch that.", False, "empty", "insert_text", log=False)
         if self.dry_run:
@@ -170,6 +178,90 @@ class Writer:
         self.chunks.pop()
         return WriteResult("Scratched that.", True, "ctrl+z", "scratch_text", goal="Scratch the last phrase.")
 
+    def propose_revision(self, old: str = "", new: str = "") -> WriteResult:
+        self.revision = None
+        if self.dry_run or self.read_only:
+            return WriteResult("Revision preview is disabled in dry-run or read-only mode.", False,
+                               "read-only preview", "preview_revision", log=False)
+        wid, error = self._lock()
+        if error:
+            return self._refused(error)
+        original = self._copy(wid)
+        if original is None or not original.strip():
+            return WriteResult("I could not read a draft to revise.", False, "empty or unreadable", "preview_revision")
+        if len(original) > 600:
+            return WriteResult("This draft is too long for a complete revision preview. Use a draft under 600 characters.", False, "size limit", "preview_revision")
+        proposed = replace_words(original, old, new) if old else cleanup(original)
+        if proposed == original:
+            return WriteResult("No matching correction found. Offline cleanup only adjusts typography.", True,
+                               "unchanged", "preview_revision", outcome="No correction needed.")
+        self.revision = Revision(wid, original, proposed, self.clock() + 15.0)
+        self.paused = self.drafting
+        if len(proposed) > 600:
+            self.revision = None
+            return WriteResult("The proposed draft is too long for a complete preview.", False, "preview limit", "preview_revision")
+        preview = proposed
+        return WriteResult("Revision preview: " + preview + " Say approve within 15 seconds, or reject.",
+                           True, "proposal only", "preview_revision", chars=len(proposed), tier=0,
+                           outcome="Revision preview ready; editor unchanged.")
+
+    def approve_revision(self) -> WriteResult:
+        revision = self.revision
+        self.revision = None
+        if revision is None:
+            return WriteResult("There is no revision to approve.", False, "no proposal", "replace_text", log=False)
+        if self.clock() > revision.expires:
+            return WriteResult("Revision approval expired. Ask for a new preview.", False, "expired", "replace_text")
+        result = self._replace_revision(revision, undo=False)
+        if result.verified:
+            self.recovery = revision
+            self.chunks.clear()
+        return result
+
+    def undo_revision(self) -> WriteResult:
+        revision = self.recovery
+        if revision is None:
+            return WriteResult("There is no revision to undo.", False, "no recovery", "restore_text", log=False)
+        result = self._replace_revision(revision, undo=True)
+        if result.verified:
+            self.recovery = None
+        return result
+
+    def _replace_revision(self, revision: Revision, *, undo: bool) -> WriteResult:
+        capability = "restore_text" if undo else "replace_text"
+        expected = revision.proposed if undo else revision.original
+        replacement = revision.original if undo else revision.proposed
+        def failure(message: str, evidence: str) -> WriteResult:
+            return WriteResult(message, False, evidence, capability, tier=2)
+        if self.dry_run or self.read_only:
+            return failure("Read only or dry-run mode will not replace text.", "write disabled")
+        if self.cancel is not None and self.cancel.cancelled:
+            return failure("Stopped.", "cancelled")
+        # Approval belongs to the exact editor used to create the proposal.
+        if revision.window_id not in self._candidates():
+            return failure("The editor is gone.", "window gone")
+        try:
+            self.desktop.activate(revision.window_id)
+        except Exception:
+            return failure("The editor is not in focus.", "focus refused")
+        if not self._still(revision.window_id):
+            return failure("The editor is not in focus.", "focus refused")
+        current = self._copy(revision.window_id)
+        if current != expected:
+            return failure("The draft changed. Ask for a new preview; nothing was replaced.", "stale content")
+        if not self._key(revision.window_id, "ctrl+a"):
+            return failure("The editor is not in focus.", "focus refused")
+        if not self._deliver(revision.window_id, replacement):
+            return failure("Replacement did not finish. Check the editor before retrying.", "paste failed")
+        # Keep recovery even on read-back failure: report uncertainty, never retry blindly.
+        self.recovery = revision
+        copied = self._copy(revision.window_id)
+        if copied != replacement:
+            return failure("I could not verify the replacement. Check the editor; do not retry blindly.", "read-back differed")
+        return WriteResult("Restored the original draft." if undo else "Replaced the draft. Say undo last action to restore it.",
+                           True, "exact editor read-back matched", capability,
+                           chars=len(replacement), tier=2, outcome="Original restored." if undo else "Revision applied.")
+
     def _shape(self, spoken: str) -> str:
         text = apply_punctuation(spoken)
         if not text:
@@ -208,7 +300,10 @@ class Writer:
         if not self._still(wid):
             return False
         try:
-            delivered = self.desktop.paste_text(text)
+            if isinstance(self.desktop, Desktop):
+                delivered = self.desktop.paste_text(text, guard=lambda: self._still(wid))
+            else:
+                delivered = self.desktop.paste_text(text)
         except Exception:
             return False
         return delivered is not False
@@ -272,6 +367,8 @@ class Writer:
             return None
 
     def _still(self, wid: int) -> bool:
+        if self.cancel is not None and self.cancel.cancelled:
+            return False
         if wid not in self._candidates():
             return False
         try:

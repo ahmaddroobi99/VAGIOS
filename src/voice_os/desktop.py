@@ -5,6 +5,7 @@ from __future__ import annotations
 import subprocess
 import time
 from dataclasses import dataclass
+from collections.abc import Callable
 
 
 class DesktopError(RuntimeError):
@@ -93,19 +94,16 @@ class Desktop:
         return result.stdout.decode("utf-8", errors="replace")
 
     def set_clipboard_text(self, text: str) -> None:
-        data = text.encode("utf-8")
-        for selection in ("clipboard", "primary"):
-            subprocess.run(
-                ["xclip", "-selection", selection, "-i"],
-                input=data,
-                check=False,
-            )
+        subprocess.run(
+            ["xclip", "-selection", "clipboard", "-i"],
+            input=text.encode("utf-8"), check=True,
+        )
 
-    def paste_text(self, text: str) -> bool:
+    def paste_text(self, text: str, *, guard: Callable[[], bool] | None = None) -> bool:
         """Paste into the focused window and put the old clipboard back."""
         if text == "":
             return False
-        return self._paste(text)
+        return self._paste(text, guard=guard)
 
     def type_text(self, text: str) -> None:
         if text == "":
@@ -142,31 +140,38 @@ class Desktop:
             return None
         return max(windows, key=self.area)
 
-    def _paste(self, text: str) -> bool:
+    def _paste(self, text: str, *, guard: Callable[[], bool] | None = None) -> bool:
+        previous = None
         try:
             previous = subprocess.run(
                 ["xclip", "-selection", "clipboard", "-o"],
-                capture_output=True,
-                check=False,
+                capture_output=True, check=False, timeout=2,
             )
-            for selection in ("clipboard", "primary"):
-                subprocess.run(
-                    ["xclip", "-selection", selection, "-i"],
-                    input=text.encode("utf-8"),
-                    check=True,
-                )
+            # If the clipboard cannot be preserved, refuse to overwrite it.
+            if previous.returncode != 0:
+                return False
+            subprocess.run(
+                ["xclip", "-selection", "clipboard", "-i"],
+                input=text.encode("utf-8"), check=True, timeout=2,
+            )
             time.sleep(0.05)
+            if guard is not None and not guard():
+                return False
             self.key("ctrl+v")
             time.sleep(0.12)
-            if previous.returncode == 0:
-                subprocess.run(
-                    ["xclip", "-selection", "clipboard", "-i"],
-                    input=previous.stdout,
-                    check=False,
-                )
             return True
-        except (OSError, subprocess.CalledProcessError):
+        except (OSError, subprocess.SubprocessError):
             return False
+        finally:
+            # PRIMARY is never changed. Restore CLIPBOARD even if paste fails.
+            if previous is not None and previous.returncode == 0:
+                try:
+                    subprocess.run(
+                        ["xclip", "-selection", "clipboard", "-i"],
+                        input=previous.stdout, check=False, timeout=2,
+                    )
+                except (OSError, subprocess.SubprocessError):
+                    pass
 
     def _search(self, flag: str, value: str) -> list[int]:
         result = self._run(["xdotool", "search", flag, value])

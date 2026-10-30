@@ -46,3 +46,9 @@ Facts from the M0 probes on 2026-10-28. Each line is the command that produced i
 - `git status` → branch `main`, no commits yet. Kit files, the prototype, and these docs are untracked.
 - `du -sh models/vosk-model-en-us-0.22-lgraph` → 205M. Small model → 68M. `.venv` → 41M.
 - Prototype code is `src/voice_os/` with entry `./voice-os`. Dependencies declared in `requirements.txt` (`vosk`). No `pyproject.toml`.
+
+## 2026-10-29 — Readiness execution environment
+
+- `.venv/bin/python` using `importlib.util.find_spec` and `importlib.metadata.version` → Vosk 0.3.45, pytest 9.0.2 and mypy 1.19.1 importable; Ruff not importable. Absence of executable files alone was not proof that modules were missing.
+- `./voice-os check` → existing model paths and desktop tools present; GTK/accessibility available; Microphone: none listed; exit 1. No claim about host microphone hardware follows from this execution environment.
+- `command -v Xvfb` / `command -v xvfb-run` → neither found. GDK_BACKEND=offscreen is unsupported. GTK OffscreenWindow on DISPLAY=:0 rendered successfully with explicit permission; no capture or speech started.
