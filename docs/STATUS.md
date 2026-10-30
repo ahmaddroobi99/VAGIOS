@@ -1,52 +1,59 @@
 # Status
 
-**Milestone:** AIOS brief (2026-10-30) adapted into Voice OS; first slice built.
+**Milestone:** AIOS brief adapted into Voice OS: dictation and browsing phase built.
 **Branch:** feat/end-to-end-readiness, pushed to origin. `main` unchanged.
-**Authorization:** You pasted the AIOS master prompt with "commit and push".
-Package/model/API installs and enabling start at login remain your decision.
+**Authorization:** Your 2026-10-30 instructions: dictation in browser fields,
+text editors and VS Code (spoken confirmation), terminals excluded, no new
+models, `~/Desktop/aios` separate, autostart left as you set it.
 
 ## Built
 
-- Readiness: Draft mode, guarded revision, resume facts, recovery guards.
-- Misheard follow-ups fixed; video, sound, page, YouTube-result and system
-  controls (nine typed capabilities, MPRIS, wpctl, OCR checked by title).
-- AIOS slice: "AIOS, open Firefox" end to end. The spoken name is accepted
-  before any command; "stop AIOS" stops; "open firefox" starts Firefox when
-  closed (30 s window wait).
-- Start-up: first-run question, Settings switch, `./voice-os install|uninstall|
-  autostart`, scripts/install.sh, uninstall.sh, diagnose.sh; one window at a
-  time; error log without heard words when started without a terminal.
-- `scripts/slice_demo.py` (each stage of one command), `scripts/voice_eval.py`.
-- docs/AIOS-PLAN.md: environment report, mapping, choices, plan, questions.
+- Dictation into the window under Voice OS: Firefox fields, text editors, VS
+  Code after “yes”; marker proof and read-back by keys; stops on focus or
+  title change; new paragraph, delete last sentence, replace the last word,
+  select everything, undo, pause/resume, next field; send only on chat pages
+  with “approve submit”. Terminals refused; Enter never pressed.
+- Browsing: read this page, read the selection, find on page (find bar's own
+  count), switch/return to a tab by name, find a GitHub repository, open the
+  Nth result, open its README.
+- Agent mode: several commands in one hold run as checked steps; the first
+  failure, approval wait or stop ends the run. Free pass when the command
+  grammar hears no whole phrase.
+- Modes answered by “what mode are you in”: Command, Navigation, Dictation, Agent.
+- Earlier: Draft mode and revision, media/volume/page/system controls, the
+  AIOS slice, start-up and lifecycle, slice_demo and voice_eval.
 
 ## Evidence
 
-- pytest: 220 passed, 59 subtests, 5.1 s; diff check clean.
-- mypy --strict: new modules clean; whole src 213 errors in 24 files (38
-  checked), unchanged baseline.
-- Live: slice_demo "AIOS, open Firefox." heard in 176 ms, tier 1 allowed,
-  "Firefox is open." in 297 ms, verified by the active window, focus returned.
-- Voice evaluation (Piper Ryan + Amy, 3 renderings): commands 197/204, page
-  193/204, searches 23/24, topics untouched 60/60, decode median 0.155 s.
-  Same 60 clips: spelled name in grammar 58/60, without it 46/60.
-- Real backends read only: memory, disk, volume 150%, nothing playing.
-- Commits 64e3e13, 3f1a4e4, 235495e verified at 168, 172 and 208 tests.
+- pytest 259 passed, 59 subtests. mypy --strict whole src 213 (baseline),
+  none in agent, browse, dictation. diff check clean.
+- Live synthetic (real windows, no microphone): dictation 16/16 twice, VS Code
+  6/6, browsing 7/7, GitHub find + README 2/2 signed out. Failures on the way
+  are in TESTLOG with their fixes.
+- Earlier launch by another session: PID 135678, window in 0.517 s, idle
+  RSS 220032 KiB, idle CPU 4.0%. That process and the login autostart run
+  had ended by 12:07:42 after earlyoom kills at 12:05–12:06.
+
+## State of this machine
+
+- Voice OS is not running (checked 12:53 PDT); not restarted by this session.
+  Start it with `./voice-os` or from the menu.
+- Autostart entry `~/.config/autostart/voice-os.desktop` (12:03) untouched.
+- Your Firefox and VS Code windows received no keys; check windows closed.
 
 ## Not done / blockers
 
-- MANUAL-PENDING: microphone runs; docs/MANUAL-ACCEPTANCE.md steps 1–20
-  (Draft/revision, YouTube and media, volume, page keys, Firefox cold start,
-  start at login after a real login, second launch).
-- Brief items not built: minimize/maximize/close window, system-wide
-  dictation, "read this page", GitHub result picking, model provider and
-  planner, SQLite context with view/delete, tray. Order in docs/AIOS-PLAN.md.
-- Weak phrases: single-word "pause"/"mute" with the Ryan voice; use
-  "pause the video", "mute everything", "sound on".
+- MANUAL-PENDING: docs/MANUAL-ACCEPTANCE.md steps 1–27 with your microphone,
+  including the YouTube example (not run live: your Firefox, sound).
+- ClassroomOS is private: “find my classroom os repository” needs a Firefox
+  signed in to GitHub, and searches all of GitHub (the owner is spoken).
+- VS Code editor/terminal not visible to accessibility: spoken confirmation
+  stands in. Snap Firefox has no page accessibility: OCR and keys.
+- Not built: Firefox page forms, picking elements by meaning, summaries
+  (model), minimize/maximize/close window, SQLite context, tray.
 - Ruff not installed; whole-source strict typing incomplete.
-- `~/Desktop/aios` (other spec, phase 0) untouched; relationship undecided.
 
 ## Next gate
 
-Answer the four questions in docs/AIOS-PLAN.md (installs, start at login,
-dictation scope, ~/Desktop/aios). Run steps 18–20 with your microphone.
-Proposed next build: dictation into the focused field of allowed apps.
+Run steps 21–27 by microphone. Then choose: GitHub owner setting, Firefox
+forms, or VS Code accessibility investigation (docs/AIOS-PLAN.md).

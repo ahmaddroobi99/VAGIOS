@@ -66,9 +66,9 @@ microphone run is a manual step.
 |---|---|
 | 1 Desktop foundation | Partial: window, microphone, speech, voice, launcher and start-at-login code, one instance, error log. "Log in → starts → speak" is manual |
 | 2 OS control | Mostly: open, focus and start apps; switch; scroll; tabs; window title. Missing: minimize, maximize, close window |
-| 3 Dictation | Partial: Mousepad, five chat and doc pages, Draft mode. Not yet every focused field |
-| 4 Browser intelligence | Partial: pages, searches, scrolling, tabs, YouTube results. Missing: semantic element picking, Firefox forms, page reading, summaries |
-| 5 AI planning | Registry, permissions and verification exist; model provider and multi-step planner are not built |
+| 3 Dictation | Built for Firefox fields, listed text editors and VS Code (spoken confirmation), proven by keys, stops on focus change; terminals refused. Microphone run manual |
+| 4 Browser intelligence | Partial: pages, searches, scrolling, tabs by name, YouTube results, page reading, find on page, selection, GitHub repositories and README. Missing: picking elements by meaning, Firefox forms, summaries |
+| 5 AI planning | Several commands in one hold run as checked steps; model provider and open-ended planner are not built |
 | 6 Hardening | Partial: tests, diagnostics, logs, install and uninstall; performance profile incomplete |
 
 ## Brief scenarios (§12)
@@ -79,32 +79,32 @@ microphone run is a manual step.
 | 2 | Go to GitHub | Built (`go to git hub`); live manual |
 | 3 | Search for ClassroomOS | Built as the GitHub follow-up; live manual |
 | 4 | Scroll down | Built; live manual |
-| 5 | Click the relevant repository | Not built (result picking covers YouTube only) |
-| 6 | Read this page | Not built (only the window title is read) |
+| 5 | Click the relevant repository | Built: by name or position, checked by title; live 2/2 signed out |
+| 6 | Read this page | Built (OCR of the visible page); live |
 | 7 | Summarize it | Needs a model provider (gate) |
-| 8 | Start dictation | Built for Mousepad and five pages |
+| 8 | Start dictation | Built for Firefox fields, text editors, VS Code; live synthetic |
 | 9 | Write a paragraph | Dictation inserts the spoken words; generated text needs a model |
 | 10 | Stop dictation | Built |
 | 11 | Switch to VS Code | Built |
 | 12 | Stop AIOS | Built: spoken, Stop button, Escape |
 
-## Decisions needed from you
+## Decisions recorded 2026-10-30
 
-1. Installs, each a gate: a faster-whisper benchmark against Vosk; Ollama with
-   one small model for open-ended requests; Playwright for an
-   automation-owned browser profile.
-2. Start at login: choose it in the window, or run
-   `./voice-os install --autostart`. Nothing is enabled yet.
-3. Dictation scope: which apps may receive dictated text. Terminals stay
-   refused unless you say otherwise; Enter is never pressed.
-4. `~/Desktop/aios`: keep it separate, or fold its spec work into this repository.
+1. No new models or installs yet.
+2. Start at login: enabled by you at 12:03; left as it is.
+3. Dictation: browser fields, text editors and VS Code (spoken confirmation);
+   terminals excluded; Enter never pressed.
+4. `~/Desktop/aios` stays separate. Voice OS is the desktop layer; AIOS
+   orchestration (intent, planner, permission) sits above it later.
 
 ## Next steps, in order
 
-1. Your microphone run of the slice and docs/MANUAL-ACCEPTANCE.md steps 11–20.
-2. Dictation into the focused field of allowed apps.
-3. "Read this page" and GitHub result picking by OCR, checked like YouTube picks.
-4. Minimize, maximize, and close window (close waits for approve).
-5. Model provider interface and a planner whose output must match the
-   capability registry, after the install decision.
-6. SQLite context store with commands to view and delete history.
+1. Your microphone run of docs/MANUAL-ACCEPTANCE.md steps 18–27.
+2. A GitHub owner setting so “my repository” searches your account first.
+3. Firefox page forms through the proven-field method, with approval.
+4. Picking page elements by meaning from OCR (buttons, links by label).
+5. VS Code editor detection: test `--force-renderer-accessibility` and the
+   accessibility support setting, which would replace the spoken question.
+6. Minimize, maximize, and close window (close waits for approve).
+7. Model provider interface and a planner bound to the registry, after an
+   install decision.

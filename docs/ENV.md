@@ -74,3 +74,14 @@ Facts from the M0 probes on 2026-10-28. Each line is the command that produced i
 - No faster_whisper, whisper, ctranslate2, onnxruntime, silero_vad or torch in `.venv`. ClassroomOS venv → onnxruntime 1.31.0, piper-tts 1.8.0.
 - `at-spi-bus-launcher` running; pyatspi imports.
 - Other repositories (read only): `~/Desktop/aios` (git, `ahmaddroobi99/aios`, "spec phase 0"), `~/Desktop/OS-req-Claudi` (git, last commit "record phase 1 progress at the install gate"), `~/Desktop/AIOS-main (2)` (agiresearch/AIOS download, no git).
+
+## 2026-10-30 — Dictation and browsing facts
+
+- `xprop WM_CLASS` (this xdotool has no `getwindowclassname`) → Firefox `"Navigator", "firefox_firefox"`; VS Code `"code", "com.microsoft.vscode"`; Mousepad `"mousepad", "org.xfce.mousepad"`; terminal `"xfce4-terminal", "Xfce4-terminal"`.
+- Accessibility bus: VS Code shows the application and its frames only, with no editor or terminal object; snap Firefox is absent. Mousepad exposes its text.
+- `xclip -i` keeps running to serve the clipboard and held the caller's stdout open until its output was detached.
+- Firefox find bar: whole-window Tesseract (`--psm 3`) read none of its grey words; the bottom 80 px cropped, grey and doubled read “Highlight All Match Case Match Diacritics Whole Words 1 of 1 match” with `--psm 6`. The selected match read as “nstallatio”.
+- Snap Firefox refused `os.killpg` from a script (PermissionError); `wmctrl -i -c` closed the window.
+- The X PRIMARY selection held text selected earlier in another program, not the Firefox page.
+- `gh repo list` → `ahmaddroobi99/ClassroomOS` is private, so a signed-out profile cannot find it; `phone-reachability-verifier` is public.
+- Memory: earlyoom killed Firefox content processes at 12:05–12:06 PDT; 2.4–3.2 GB available during the live checks, which stop below 1.5 GB.

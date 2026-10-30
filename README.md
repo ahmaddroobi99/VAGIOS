@@ -141,6 +141,67 @@ After a YouTube search, `play the second video` reads the results on screen with
 
 `.venv/bin/python scripts/voice_eval.py` speaks every command with the local Piper voices, decodes it with the window's own recognizer passes, and prints a score. Nothing is played or recorded. It takes about three minutes.
 
+## Dictation into the field you were using
+
+```text
+start dictation
+start dictation in firefox
+start dictation in vs code
+yes
+new paragraph
+delete the last sentence
+replace the last word with there
+select everything
+undo
+pause dictation
+resume dictation
+next field
+send it
+stop dictation
+what mode are you in
+```
+
+`start dictation` writes into the window you were using when you pressed Hold to talk: a text field on a Firefox page, Mousepad, Gedit, Text Editor, Xed, Pluma, Kate, KWrite, or VS Code. `start dictation in firefox` names the window instead. A terminal is refused, and so is any other program. Mousepad keeps its own writer, which reads the text back through accessibility.
+
+Snap Firefox and VS Code show no text fields to accessibility here, so each field is proven with keys. Before the first word, Voice OS pastes the marker `[voice-os]`, selects it back with Shift+Left, and copies it with Ctrl+Insert, which never interrupts a terminal program. Only when the copy is the marker is the field taken, and the marker is removed. Every phrase is then pasted and read back the same way. If the copy is wrong, dictation stops and says so. Enter is never pressed; say `new line` or `new paragraph`.
+
+In VS Code, `start dictation` first asks “Is your cursor inside the file editor in VS Code? Say yes or no.” VS Code does not tell accessibility whether the editor or its terminal panel has the cursor, so you vouch for it. Say `yes` only when the cursor is in a file. Anything else, or 30 seconds of silence, cancels and nothing is typed. Automatic editor detection is the long-term goal and needs VS Code's accessibility support.
+
+Before each phrase, Voice OS checks that the same window is still in front with the same title. If you switched windows or the page changed, it says “Focus moved to …” or “The page or file changed …”, stops dictation, and types nothing. `delete the last sentence`, `replace the last word with there`, and `undo` change only text Voice OS wrote, after checking that it is still just before the cursor. `select everything` selects the whole field; the next phrase replaces it, and `undo` then asks the program for its own undo. `next field` moves with Tab on a Firefox page and proves the new field before typing. `send it` works only on ChatGPT, Claude, and Grok, and only after you say `approve submit`. It is checked by the box emptying.
+
+## Browsing by voice
+
+```text
+read this page
+read the selection
+find installation on the page
+scroll to the installation section
+switch to the git hub tab
+return to you tube
+find my classroom os repository
+open the second result
+open its read me
+```
+
+`read this page` reads the visible part of the Firefox window you used last with Tesseract and speaks it, without the tab strip and toolbar. `read the selection` copies the text you selected in Firefox with Ctrl+Insert, speaks it, and puts your clipboard back. What these two read is spoken, not logged: the log keeps only how many characters were read.
+
+`find installation on the page` opens Firefox's find bar with Ctrl+F, types only after OCR of the window's bottom edge shows the bar is open, and reads Firefox's own count, such as “1 of 1 match”, before closing the bar. Firefox scrolls to the first match and keeps it selected. `scroll to the installation section` does the same.
+
+`switch to the git hub tab` and `return to you tube` press Ctrl+Page Down until the window title names that site, and stop after one full turn of the tabs.
+
+`find my classroom os repository` opens `https://github.com/search?q=classroom+os&type=repositories` in the current tab, reads the results with OCR, clicks the repository whose name matches, and checks the new window title. It searches all of GitHub, so it says the owner it opened. A private repository appears only when that Firefox is signed in to GitHub. On a GitHub results page, `open the second result` opens the second repository. On a repository page, `open its read me` opens that repository's README. Every address is built in code from names checked against GitHub's rules.
+
+## Several steps at once
+
+```text
+open firefox navigate to git hub find my classroom os repository and open its read me
+open you tube search for robotics open the second result pause the video return to git hub
+```
+
+One hold can carry several commands. The speech model gives no commas, so a split happens only before a command word, and only where the words before it already form a command. A search keeps all its words unless “and” or “then” follows the topic, so “search you tube for how to pause the video” stays one search. When any piece is not a command, nothing is split. Each step then runs the normal way, with its own permission check and verification. The run stops at the first step that fails, cannot be checked, waits for approval, or starts dictation, and Voice OS says which steps it did not run. `stop` ends the run. `what mode are you in` answers Command, Navigation, Dictation, or Agent mode.
+
+When the command grammar hears no whole listed phrase, a second, free pass decides. Its words are used when they read as a command with a name in it, or as a list of commands.
+
 ## Layout
 
 - `src/voice_os/` — the system

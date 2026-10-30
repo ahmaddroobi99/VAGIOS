@@ -328,3 +328,45 @@ Append only. The stack is not locked. Locking waits on M0.5 measurements.
 - **Alternatives:** Enable start at login during this session. A systemd user service.
 - **Reason:** AGENTS.md makes an autostart entry a gate and the brief makes it the person's choice at first run. An XDG entry is visible in the XFCE session settings and removable there.
 - **Evidence:** tests/test_aios.py lifecycle tests (temporary folders only); offscreen render inspected. Nothing was enabled on this machine.
+
+## 2026-10-30 — Launch the existing project on request
+
+- **Decision:** “run the project” authorizes launching `./voice-os` in the current desktop session. Leave its push-to-talk window running; keep the current milestone and pending manual acceptance unchanged.
+- **Alternatives:** Start the prototype open-microphone mode, install dependencies, or start the next implementation slice.
+- **Reason:** The documented default launcher and existing environment satisfy this request. The dependency check exited 0 and no Voice OS instance was already running.
+- **Evidence:** TESTLOG launch entry: PID 135678, visible Voice OS window, accessibility state Idle, existing Vosk model loaded. No packages, models, services or autostart entries were added.
+
+## 2026-10-30 — Dictation into the window under Voice OS, proven by keys
+
+- **Decision:** `start dictation` targets the window under the Voice OS window in the stacking order, not the active window. Firefox pages, listed text editors and VS Code are allowed; terminals and other programs are refused. Each field is proven by pasting `[voice-os]`, selecting it back with Shift+Left and copying with Ctrl+Insert; every phrase is read back the same way. Enter is never pressed. Mousepad keeps the accessibility writer.
+- **Alternatives:** Type into the active window (that is Voice OS while you speak). AT-SPI text objects (absent for snap Firefox and VS Code). OCR of the caret.
+- **Reason:** You chose browser fields, text editors and VS Code, excluding terminals. Ctrl+Insert copies without sending SIGINT the way Ctrl+C would in a terminal.
+- **Evidence:** tests/test_dictation.py; live field_check firefox 10/10, mousepad 3/3, focus 3/3, code 6/6.
+
+## 2026-10-30 — VS Code dictation by spoken confirmation
+
+- **Decision:** In VS Code, Voice OS asks whether the cursor is in the file editor and types only after “yes” within 30 seconds; the marker proof follows.
+- **Alternatives:** Wait for VS Code accessibility support. Refuse VS Code.
+- **Reason:** Your instruction: voice confirmation as a temporary safety mechanism. VS Code exposes no editor or terminal object here. The long-term goal stays automatic detection of the active editor and cursor.
+- **Evidence:** CodeTests in tests/test_dictation.py; live code check 6/6 on a new window with a scratch file.
+
+## 2026-10-30 — Browsing by OCR, the find bar's count, and tab titles
+
+- **Decision:** “read this page” and “find … on the page” use Tesseract on the Firefox window. Typing into the find bar waits for OCR of the bottom strip to show the bar, and Firefox's own “N of M match” count is the evidence. Tabs are found by window title with Ctrl+Page Down. “read the selection” copies from Firefox with Ctrl+Insert and restores the clipboard. Page and selection text is spoken, and only its length is logged.
+- **Alternatives:** X PRIMARY selection. OCR of the highlighted match. Playwright or a WebExtension (installs, gated).
+- **Reason:** PRIMARY held another program's text in the live check; the highlighted match OCR'd as “nstallatio”. The log must not keep page content.
+- **Evidence:** tests/test_browse.py; live field_check browse 7/7.
+
+## 2026-10-30 — GitHub repositories by search address and title checks
+
+- **Decision:** “find my X repository” opens GitHub's repository search for X in the current tab, clicks the OCR'd `owner/name` that matches, and accepts only a title naming that repository. “open its read me” builds `https://github.com/OWNER/NAME/blob/HEAD/README.md` from the title. Each wait ignores the transient “Mozilla Firefox” title.
+- **Alternatives:** The GitHub API through `gh` (credentials). A configured GitHub owner for “my”.
+- **Reason:** No credentials or installs. The owner is spoken so a same-named repository by someone else is noticed.
+- **Evidence:** RepositoryTests; live field_check github 2/2 on the public phone-reachability-verifier, signed out.
+
+## 2026-10-30 — Several commands in one hold, run as checked steps
+
+- **Decision:** An utterance is split before command words only where the words before form a command; searches keep their words unless “and”/“then” follows. If any piece is not a command, nothing is split. Steps run through the normal actor in order; the first failure, unverifiable step, approval wait, dictation start or stop ends the run. In commands mode, a free recognizer pass is used when the grammar heard no whole phrase and the free words read as a command or a list of commands.
+- **Alternatives:** A language-model planner (model install, gated). Requiring a pause between commands.
+- **Reason:** Your examples are one breath with no commas. Every step keeps its own permission tier and verification.
+- **Evidence:** StepTests and HearingTests in tests/test_browse.py; live “return to … and read this page” and the GitHub two-step run.

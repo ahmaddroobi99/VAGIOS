@@ -84,3 +84,31 @@ Also MANUAL-PENDING.
     window may appear. Turn the switch off to undo.
 
 Record pass/fail per step.
+
+## Dictation, browsing and several steps (added 2026-10-30)
+
+Also MANUAL-PENDING. Use a scratch page or file, not real work.
+
+21. Click a text box on any Firefox page, hold the button, and say “start
+    dictation”, then “hello world period”, “delete the last sentence”,
+    “testing one period”, “replace the last word with check”, “stop dictation”.
+    The box must read “Testing check.” No Enter may be pressed.
+22. Open a scratch file in VS Code with the cursor in the editor. Say “start
+    dictation in vs code”, answer “yes”, say “a dictated line period”, then
+    “undo”. The line must appear, then disappear. Repeat with the cursor in
+    the VS Code terminal panel and answer “no”: nothing may be typed.
+23. While dictating into Firefox, click another window and say “more words”.
+    The reply must be “Focus moved to …” and nothing may be typed anywhere.
+24. In a terminal, say “start dictation”. It must be refused.
+25. On a long page, say “read this page”, “find installation on the page”
+    (or a word on that page), and select a sentence and say “read the
+    selection”. Then open a second tab and say “return to” and the first
+    site's name.
+26. In a Firefox signed in to GitHub, say “open firefox navigate to git hub
+    find my classroom os repository and open its read me”. All four steps
+    must run and the README must be in front. Check the spoken owner.
+27. Say “open you tube search for robotics open the second result pause the
+    video return to git hub” with a GitHub tab open. The reply must start
+    “Done, 5 steps.”; say “stop” during a step to confirm it ends the run.
+
+Record pass/fail per step.
