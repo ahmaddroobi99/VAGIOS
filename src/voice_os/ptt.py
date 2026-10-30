@@ -222,21 +222,7 @@ class Actor:
             return self._logged(self.writer.stop())
         if text in _STOP:
             self._remember(text)
-            self.page.abandon()
-            self.writer.abandon()
-            self.field.abandon()
-            self.forms.clear()
-            self.runtime.pending = None
-            self.cancel.cancel()
-            self.paused = False
-            self.site_mode = ""
-            self.site_query = ""
-            self.site_kind = ""
-            self.addon_wait = ""
-            self.session = ""
-            self.ideas.clear()
-            self.requirements.clear()
-            self.phase = "idle"
+            self.halt()
             if text in _CANCEL_ALL:
                 return self._say("Cancelled.")
             return self._say("Stopped.")
@@ -460,6 +446,24 @@ class Actor:
             self.addon_wait = "github" if "open git" in heard else "install"
         return said
 
+    def halt(self) -> None:
+        """Spoken stop and the Stop button: end dictation, drop every waiting approval, cancel the step."""
+        self.page.abandon()
+        self.writer.abandon()
+        self.field.abandon()
+        self.forms.clear()
+        self.runtime.pending = None
+        self.cancel.cancel()
+        self.paused = False
+        self.site_mode = ""
+        self.site_query = ""
+        self.site_kind = ""
+        self.addon_wait = ""
+        self.session = ""
+        self.ideas.clear()
+        self.requirements.clear()
+        self.phase = "idle"
+
     def _run_steps(self, steps: list[str]) -> str:
         """Agent mode: several commands from one utterance, run in order.
 
@@ -478,9 +482,9 @@ class Actor:
                 self.agent_at = index
                 if self.runtime.on_plan is not None:
                     self.runtime.on_plan(f"Step {index + 1} of {len(steps)}: {step}.")
-                before = len(self.runtime.audit.records)
+                before = self.runtime.audit.mark()
                 said = self.accept(step)
-                records = self.runtime.audit.records[before:]
+                records = self.runtime.audit.since(before)
                 left = steps[index + 1 :]
                 rest = f" I did not run: {', '.join(left)}." if left else ""
                 result = result_from_records(records, said)

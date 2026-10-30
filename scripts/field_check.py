@@ -307,9 +307,9 @@ def _ask(actor: Actor, desk: Desktop, wid: int, phrase: str) -> tuple[str, bool]
     """
     if target_browser(desk) != wid:
         return "another Firefox window is in front; nothing sent", False
-    before = len(actor.runtime.audit.records)
+    before = actor.runtime.audit.mark()
     said = actor.accept(phrase)
-    records = actor.runtime.audit.records[before:]
+    records = actor.runtime.audit.since(before)
     return said, bool(records) and all(record.get("verified") for record in records)
 
 

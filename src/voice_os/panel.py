@@ -578,11 +578,9 @@ class Panel:
         self.holding = False
         self._space_down = False
         self.cancel.cancel()
-        self.actor.phase = "idle"
-        self.actor.writer.abandon()
-        self.actor.page.abandon()
-        self.actor.forms.clear()
-        self.actor.runtime.pending = None
+        # The same reset as a spoken stop; this button once left field dictation on.
+        self.actor.halt()
+        self.pause.set_label("Pause")
         self._show("Idle", "Stopped. The microphone is off.")
         self._apply_board()
 

@@ -6,7 +6,10 @@ import json
 import re
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
+# Records kept in memory; the file keeps them all. Past the limit the older half is dropped.
+KEEP = 2000
 _SECRET = re.compile(r"password|token|secret|api[_-]?key|authorization", re.IGNORECASE)
 
 
@@ -16,11 +19,26 @@ class AuditLog:
         self.records: list[dict] = []
         if path is not None and path.is_file():
             self._load_last(path)
+        # Every record appended or loaded so far, including ones dropped from memory.
+        self.count = len(self.records)
+
+    def mark(self) -> int:
+        """A position to pass to since() later."""
+        return self.count
+
+    def since(self, mark: int) -> list[dict[str, Any]]:
+        """Records appended after mark (as many as are still in memory)."""
+        new = self.count - mark
+        return self.records[-new:] if new > 0 else []
 
     def append(self, record: dict) -> dict:
         payload = {"ts": _now(), **record}
         clean = redact(payload)
         self.records.append(clean)
+        self.count += 1
+        if len(self.records) > KEEP:
+            # A long session must not grow without bound.
+            del self.records[: len(self.records) - KEEP // 2]
         if self.path is not None:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             with self.path.open("a", encoding="utf-8") as handle:
