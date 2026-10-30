@@ -85,3 +85,10 @@ Facts from the M0 probes on 2026-10-28. Each line is the command that produced i
 - The X PRIMARY selection held text selected earlier in another program, not the Firefox page.
 - `gh repo list` → `ahmaddroobi99/ClassroomOS` is private, so a signed-out profile cannot find it; `phone-reachability-verifier` is public.
 - Memory: earlyoom killed Firefox content processes at 12:05–12:06 PDT; 2.4–3.2 GB available during the live checks, which stop below 1.5 GB.
+
+## 2026-10-30 — Memory event, VS Code accessibility, GitHub titles
+
+- `journalctl` 12:05–12:06 PDT: earlyoom (`mem 10%, swap 10%` limits) killed nine Firefox content processes, then tumblerd, snap userd, xfce4-notifyd, PipeWire, WirePlumber, portals, gvfs and gnome-keyring, and at 12:06:28 the session `dbus-daemon`; lightdm then closed the session and autologged in again. No Voice OS process was sent a signal. `/etc/default/earlyoom` `--avoid` lists Xorg, xfwm4, xfce4-session, xfce4-panel, xfdesktop, lightdm, systemd and code, not dbus-daemon.
+- 13:00 PDT: `code` processes about 3.2–3.3 GiB RSS in total (two windows, Pylance, Claude and Codex extensions), Firefox about 1.4 GiB. Voice OS 241 MiB plus its Piper process 136 MiB. Swap later fell to 18–312 MiB free while `~/Desktop/AIOS-main (2)` ran `runtime.launch` (813 MiB) and `llama-server` (826 MiB), started by another session.
+- VS Code 1.143.1, isolated profile, extensions disabled: started normally, nothing in its accessibility tree is focused. With `--force-renderer-accessibility`, the focused object is `entry` named after the open file (editor), `entry` “Terminal 1, zsh Use Shift+Alt+F1 …” (terminal), `entry` “Search: Type Search Term …” (search), `list item` (command palette). A fresh profile first focuses a “Continue with GitHub” button. The focused lookup took 0.13 s.
+- GitHub titles: a repository without a description is “GitHub - owner/Name · GitHub”; a missing one is “Page not found · GitHub · GitHub”; loading shows “Mozilla Firefox” first. Signed-out repository search failed once after several searches in a minute.

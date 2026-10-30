@@ -67,7 +67,7 @@ microphone run is a manual step.
 | 1 Desktop foundation | Partial: window, microphone, speech, voice, launcher and start-at-login code, one instance, error log. "Log in → starts → speak" is manual |
 | 2 OS control | Mostly: open, focus and start apps; switch; scroll; tabs; window title. Missing: minimize, maximize, close window |
 | 3 Dictation | Built for Firefox fields, listed text editors and VS Code (spoken confirmation), proven by keys, stops on focus change; terminals refused. Microphone run manual |
-| 4 Browser intelligence | Partial: pages, searches, scrolling, tabs by name, YouTube results, page reading, find on page, selection, GitHub repositories and README. Missing: picking elements by meaning, Firefox forms, summaries |
+| 4 Browser intelligence | Partial: pages, searches, scrolling, tabs by name, YouTube results, page reading, find on page, selection, your GitHub repositories by address, README, web forms with approved submit. Missing: picking elements by meaning, summaries |
 | 5 AI planning | Several commands in one hold run as checked steps; model provider and open-ended planner are not built |
 | 6 Hardening | Partial: tests, diagnostics, logs, install and uninstall; performance profile incomplete |
 
@@ -99,12 +99,13 @@ microphone run is a manual step.
 
 ## Next steps, in order
 
-1. Your microphone run of docs/MANUAL-ACCEPTANCE.md steps 18–27.
-2. A GitHub owner setting so “my repository” searches your account first.
-3. Firefox page forms through the proven-field method, with approval.
-4. Picking page elements by meaning from OCR (buttons, links by label).
-5. VS Code editor detection: test `--force-renderer-accessibility` and the
-   accessibility support setting, which would replace the spoken question.
-6. Minimize, maximize, and close window (close waits for approve).
-7. Model provider interface and a planner bound to the registry, after an
-   install decision.
+1. Your microphone run: `scripts/acceptance_guide.py`, steps 1–29.
+2. Phase 5, universal desktop interaction: minimize, maximize and close
+   windows (close waits for approve), menus, horizontal scroll, copy and
+   paste between apps, folders, clicking a visible label by OCR.
+3. Phase 6, browser agent: page elements by meaning, summaries (needs a
+   model decision), downloads, history.
+4. Phase 7, read-only repository investigation by voice; tests and commits
+   only after approval.
+5. Phase 8, a local context store with view and delete.
+6. Phases 9–10: orchestration over the registry, then benchmarks and limits.

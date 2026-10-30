@@ -370,3 +370,44 @@ Append only. The stack is not locked. Locking waits on M0.5 measurements.
 - **Alternatives:** A language-model planner (model install, gated). Requiring a pause between commands.
 - **Reason:** Your examples are one breath with no commas. Every step keeps its own permission tier and verification.
 - **Evidence:** StepTests and HearingTests in tests/test_browse.py; live “return to … and read this page” and the GitHub two-step run.
+
+## 2026-10-30 — Watch memory, change no system setting
+
+- **Decision:** Voice OS logs its own memory, its helpers' and the machine's once a minute to state/logs/memory.log, warns in the window below 400 MiB, and logs every start and stop with the reason. It kills nothing. The earlyoom configuration is left alone.
+- **Alternatives:** Add `dbus-daemon` to earlyoom's `--avoid` list (sudo, a system setting: your decision). Raise or lower Voice OS's own oom score.
+- **Reason:** Your instruction not to change memory settings or kill other programs. The 12:06 event ended the session through the D-Bus daemon, not through Voice OS; two later exits left no reason in any log.
+- **Evidence:** journalctl excerpt in ENV; tests/test_memwatch.py; SIGTERM run logged “stopped: signal SIGTERM”.
+
+## 2026-10-30 — “My repository” is a configured account, address first
+
+- **Decision:** `config/github-owner.txt` names the account (`ahmaddroobi99`). “open my X repository” opens `github.com/OWNER/X-without-spaces`, then searches `X user:OWNER` and clicks only that owner's result, then says plainly it was not found. Private repositories open only through the signed-in Firefox.
+- **Alternatives:** The GitHub API through `gh` (stored credentials in Voice OS). Global search with the owner spoken back (the earlier behaviour, kept for “the X repository”).
+- **Reason:** You asked for direct navigation over global search and no credentials in logs. GitHub addresses ignore case, so “classroom os” reaches ClassroomOS directly.
+- **Evidence:** OwnRepositoryTests; live github 6/6 (OceanOS by address, phone-reachability-verifier by account search, the list, private ClassroomOS refused while signed out).
+
+## 2026-10-30 — Web forms through the proven field, submit by approval
+
+- **Decision:** Field read, change and clear use Ctrl+A and Ctrl+Insert on a Firefox field already proven by the marker; each change is read back whole. “submit the form” is tier 3 (“approve submit”) and presses Enter once; it is reported as submitted only when the page title changes. A line break added in a multi-line box is removed. These commands refuse editors and VS Code.
+- **Alternatives:** Clicking the page's submit button by OCR. A WebExtension or Playwright (installs).
+- **Reason:** No installs; Enter in a proven field is one key with a checkable result. A page that does not change is not called submitted.
+- **Evidence:** FormTests; live form 10/10 on a local form, including a pre-filled field kept after Tab.
+
+## 2026-10-30 — The text before the cursor shapes the first phrase
+
+- **Decision:** The marker proof reads one character more. That character decides the first space and whether the phrase continues in lower case; Tab into a field is followed by Ctrl+End before the proof.
+- **Alternatives:** Always capitalize (the earlier behaviour: “Hello world More words”). Press End before every start (moves a cursor you placed).
+- **Reason:** Dictation glued onto existing text and capitalized mid-sentence; Tab's selection would have been replaced by the marker.
+- **Evidence:** test_dictation_continues_existing_text_and_sentences, test_next_field_keeps_text_already_in_the_field; live form step “paris london”.
+
+## 2026-10-30 — VS Code: accessibility when it is there, the question when it is not
+
+- **Decision:** Before starting and before every phrase, Voice OS asks accessibility for VS Code's focused object (0.13 s). Editor → no question; terminal, search, palette → refused or stopped. Nothing in the tree → the spoken yes/no stays. VS Code's launch and settings are not changed.
+- **Alternatives:** Enable `--force-renderer-accessibility` for your VS Code now (your recommendation: not yet). Keep only the question.
+- **Reason:** The isolated probe showed the forced tree tells these places apart; your VS Code shows nothing today.
+- **Evidence:** scripts/vscode_a11y_probe.py plain/forced/dictate runs in ENV and TESTLOG; CodeTests.
+
+## 2026-10-30 — Microphone acceptance is recorded from your answers only
+
+- **Decision:** scripts/acceptance_guide.py prints each step, shows what Voice OS logged, and stores your pass/fail. Nothing is marked passed from synthetic speech or typed phrases.
+- **Reason:** Your instruction that microphone acceptance needs real microphone input.
+- **Evidence:** A dry run recorded a skipped step; the file was then removed.

@@ -112,3 +112,19 @@ Also MANUAL-PENDING. Use a scratch page or file, not real work.
     “Done, 5 steps.”; say “stop” during a step to confirm it ends the run.
 
 Record pass/fail per step.
+
+## Forms, memory, and the guide (added 2026-10-30, later)
+
+Also MANUAL-PENDING. `.venv/bin/python scripts/acceptance_guide.py` walks
+through steps 21–29, shows what Voice OS logged for each, and saves your
+pass/fail in `state/acceptance/`. Step 26 now goes to
+`github.com/ahmaddroobi99/classroomos` first.
+
+28. On a test form you control, say “start dictation”, “ada lovelace”, “read
+    this field”, “next field”, “change this field to london”, “submit the
+    form”. Nothing may be submitted yet. Say “approve submit”: the reply
+    must name the new page.
+29. Leave Voice OS open for five minutes and run `./voice-os memory`. Samples
+    must be listed, and Voice OS with its helpers should stay near 400 MiB.
+
+Record pass/fail per step.

@@ -165,9 +165,25 @@ what mode are you in
 
 Snap Firefox and VS Code show no text fields to accessibility here, so each field is proven with keys. Before the first word, Voice OS pastes the marker `[voice-os]`, selects it back with Shift+Left, and copies it with Ctrl+Insert, which never interrupts a terminal program. Only when the copy is the marker is the field taken, and the marker is removed. Every phrase is then pasted and read back the same way. If the copy is wrong, dictation stops and says so. Enter is never pressed; say `new line` or `new paragraph`.
 
-In VS Code, `start dictation` first asks “Is your cursor inside the file editor in VS Code? Say yes or no.” VS Code does not tell accessibility whether the editor or its terminal panel has the cursor, so you vouch for it. Say `yes` only when the cursor is in a file. Anything else, or 30 seconds of silence, cancels and nothing is typed. Automatic editor detection is the long-term goal and needs VS Code's accessibility support.
+In VS Code, Voice OS first asks accessibility where the cursor is. VS Code answers only when it was started with `--force-renderer-accessibility`: then the editor is a text entry named after the open file, and the terminal is “Terminal 1, …”. With that, dictation starts in the editor without a question, refuses the terminal, the search box and the command palette, and stops before typing if the cursor moves to the terminal. Started normally, as it is now, VS Code shows nothing to accessibility, so `start dictation` asks “Is your cursor inside the file editor in VS Code? Say yes or no.” Say `yes` only when the cursor is in a file. Anything else, or 30 seconds of silence, cancels and nothing is typed. Voice OS does not change how VS Code starts. `scripts/vscode_a11y_probe.py` repeats the check in a separate VS Code with a throwaway profile.
+
+The first phrase follows what is already in the field: after “Dear Ada”, saying `thank you` writes “ thank you”, in lower case and with a space. A phrase starts with a capital only at the start of the field or after a full stop, question mark, exclamation mark or new line.
 
 Before each phrase, Voice OS checks that the same window is still in front with the same title. If you switched windows or the page changed, it says “Focus moved to …” or “The page or file changed …”, stops dictation, and types nothing. `delete the last sentence`, `replace the last word with there`, and `undo` change only text Voice OS wrote, after checking that it is still just before the cursor. `select everything` selects the whole field; the next phrase replaces it, and `undo` then asks the program for its own undo. `next field` moves with Tab on a Firefox page and proves the new field before typing. `send it` works only on ChatGPT, Claude, and Grok, and only after you say `approve submit`. It is checked by the box emptying.
+
+### Web forms
+
+```text
+read this field
+change this field to london
+clear this field
+next field
+previous field
+submit the form
+approve submit
+```
+
+On a Firefox page, `read this field` copies the whole field with Ctrl+A and Ctrl+Insert, speaks it, and puts the cursor at its end; the log keeps only its length. `change this field to london` selects the field, writes the words, and reads the whole field back. `clear this field` empties it; `undo` asks the page to bring the text back. `next field` presses Tab and then Ctrl+End before proving the field, because Tab selects a filled field's text and the proof would replace it. `submit the form` waits for `approve submit`, then presses Enter once in the proven field. It says “Submitted.” only when the page title changes. In a box that takes several lines, Enter only adds a line: Voice OS removes it and says to use the page's button. When the page does not change, it says it cannot confirm the form was sent. These commands refuse text editors and VS Code, where Ctrl+A selects the whole file.
 
 ## Browsing by voice
 
@@ -179,6 +195,9 @@ scroll to the installation section
 switch to the git hub tab
 return to you tube
 find my classroom os repository
+open my classroom os repository
+my repositories
+find the classroom os repository
 open the second result
 open its read me
 ```
@@ -189,7 +208,7 @@ open its read me
 
 `switch to the git hub tab` and `return to you tube` press Ctrl+Page Down until the window title names that site, and stop after one full turn of the tabs.
 
-`find my classroom os repository` opens `https://github.com/search?q=classroom+os&type=repositories` in the current tab, reads the results with OCR, clicks the repository whose name matches, and checks the new window title. It searches all of GitHub, so it says the owner it opened. A private repository appears only when that Firefox is signed in to GitHub. On a GitHub results page, `open the second result` opens the second repository. On a repository page, `open its read me` opens that repository's README. Every address is built in code from names checked against GitHub's rules.
+“My” means the GitHub account named in `config/github-owner.txt`, `ahmaddroobi99`. `open my classroom os repository` (or `find my …`) goes straight to `https://github.com/ahmaddroobi99/classroomos`. When that address is not a repository, it searches only that account (`classroom os user:ahmaddroobi99`) and clicks a result from that account. When neither finds it, it says so and adds that a private repository needs this Firefox to be signed in to GitHub. A private repository opens only through your signed-in Firefox; Voice OS never handles a password or token. `my repositories` opens the account's repository list. `find the classroom os repository`, without “my”, opens `https://github.com/search?q=classroom+os&type=repositories`, reads the results with OCR, clicks the repository whose name matches, and checks the new window title. It searches all of GitHub, so it says the owner it opened. On a GitHub results page, `open the second result` opens the second repository. On a repository page, `open its read me` opens that repository's README. Every address is built in code from names checked against GitHub's rules.
 
 ## Several steps at once
 
@@ -201,6 +220,16 @@ open you tube search for robotics open the second result pause the video return 
 One hold can carry several commands. The speech model gives no commas, so a split happens only before a command word, and only where the words before it already form a command. A search keeps all its words unless “and” or “then” follows the topic, so “search you tube for how to pause the video” stays one search. When any piece is not a command, nothing is split. Each step then runs the normal way, with its own permission check and verification. The run stops at the first step that fails, cannot be checked, waits for approval, or starts dictation, and Voice OS says which steps it did not run. `stop` ends the run. `what mode are you in` answers Command, Navigation, Dictation, or Agent mode.
 
 When the command grammar hears no whole listed phrase, a second, free pass decides. Its words are used when they read as a command with a name in it, or as a list of commands.
+
+## Memory, restarts, and acceptance
+
+The window writes one line a minute to `state/logs/memory.log`: Voice OS, the processes it started (the Piper voice, OCR), and the memory and swap left on the machine. `./voice-os memory` summarizes it. When less than 400 MiB is available, the window's hint starts with “Memory is low”. Voice OS kills nothing and changes no system setting. On 2026-10-30, earlyoom ended the whole desktop session by killing its D-Bus daemon. Voice OS was not a target, but it closed with the session.
+
+`state/logs/panel.log` records each start and stop with the reason: “window closed”, “signal SIGTERM” (earlyoom or a logout), “signal SIGHUP” (the session ended), or the error. A start without a stop means the process was killed outright.
+
+`.venv/bin/python scripts/acceptance_guide.py` walks through docs/MANUAL-ACCEPTANCE.md steps 21–29 with your microphone. For each step it shows what to say, then what Voice OS logged, and records your pass or fail in `state/acceptance/`. It never opens the microphone or touches a window.
+
+`scripts/field_check.py` runs the same features on the real desktop with phrases sent straight to the engine, in windows it opens and closes itself: `firefox`, `mousepad`, `focus`, `code`, `browse`, `github`, and `form`. It refuses to start when less than 1.5 GB is free, or when swap is under 10% and less than 2 GB is free.
 
 ## Layout
 
