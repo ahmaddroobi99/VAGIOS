@@ -95,7 +95,7 @@ _APP = re.compile(
     r"^(?:please\s+)?(?:download|install)\s+(?:the\s+)?app"
     r"(?:\s+(?:called\s+|named\s+)?(?P<name>.+))?$"
 )
-_OPEN = re.compile(r"(?:^|\s)(switch to|go to|open|focus|show)\s+(?:the\s+)?(.+)$")
+_OPEN = re.compile(r"(?:^|\s)(switch to|go to|navigate to|open|focus|show)\s+(?:the\s+)?(.+)$")
 # Words heard before "open" in the failed holds, plus ordinary polite lead-in.
 # "not" is absent on purpose, so "do not open firefox" is not an open command.
 _FILLER = frozenset(

@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from voice_os.paths import ROOT
+from voice_os.controls import control_command
 from voice_os.sites import reserved_search
 
 CONFIG = ROOT / "config" / "approved-roots.txt"
@@ -120,8 +121,8 @@ def load_library(path: Path | None = None, base: Path | None = None) -> FileLibr
 def file_command(text: str) -> tuple[str, str]:
     """Return a file-command kind and its remainder, or ('', '')."""
     norm = re.sub(r"^please\s+", "", text.strip(" ?.!"))
-    # These open a page. They are not a scan of approved files.
-    if reserved_search(norm):
+    # These open a page or act on one. They are not a scan of approved files.
+    if reserved_search(norm) or control_command(norm) is not None:
         return "", ""
     if norm in _THIS:
         return "explain_project", ""

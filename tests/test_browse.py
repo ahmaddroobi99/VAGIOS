@@ -1,0 +1,287 @@
+"""Reading pages, find on page, tabs, selections, and GitHub repositories.
+
+A fake Firefox keeps tabs, an address bar, a find bar and OCR words. Nothing
+here reaches the real screen, the browser or the network.
+"""
+
+from __future__ import annotations
+
+import unittest
+
+from tests.test_controls import FakeScreen, PageDesk, _actor, _entries
+from voice_os.browse import page_text, repo_from_title, repo_links
+from voice_os.screen import Word
+
+FIREFOX = " — Mozilla Firefox"
+SEARCH_URL = "https://github.com/search?q=classroom+os&type=repositories"
+REPO_TITLE = "GitHub - ahmaddroobi99/ClassroomOS: A classroom operating system"
+README_URL = "https://github.com/ahmaddroobi99/ClassroomOS/blob/HEAD/README.md"
+README_TITLE = "ClassroomOS/README.md at main · ahmaddroobi99/ClassroomOS · GitHub"
+
+
+def word(text, left, top, line, conf=95.0):
+    return Word(text, left, top, 8 * len(text), 16, conf, line)
+
+
+def sentence(text, top, line, left=200):
+    words = []
+    for token in text.split():
+        words.append(word(token, left, top, line))
+        left += 8 * len(token) + 8
+    return words
+
+
+class BrowserDesk(PageDesk):
+    """Firefox with named tabs, an address bar that loads known pages, and a find bar."""
+
+    def __init__(self, tabs):
+        super().__init__()
+        self.tabs_titles = list(tabs)
+        self.tab = 0
+        self.pages = {SEARCH_URL: "Repository search results · GitHub"}
+        self.pasted: list[str] = []
+        self.typed: list[str] = []
+        self.address = False
+        self.loading = ""
+        self.find_open = False
+        self.find_works = True
+        self.query = ""
+        self.selected = ""
+        self.clipboard = "saved clipboard"
+        self.lose_focus_on = ""
+        # Reads of the bare "Mozilla Firefox" title a page load shows first.
+        self.loading_reads = 0
+        self.blank = 0
+        self._set_title(self.tabs_titles[0] + FIREFOX)
+
+    def title(self, wid):
+        if wid == self.wid and self.blank > 0:
+            self.blank -= 1
+            return "Mozilla Firefox"
+        return super().title(wid)
+
+    def _show(self, title):
+        self.tabs_titles[self.tab] = title
+        self._set_title(title + FIREFOX)
+
+    def key(self, combo):
+        self.keys.append(combo)
+        if combo == self.lose_focus_on:
+            self.activate(self.panel)
+        if combo == "ctrl+Page_Down":
+            self.tab = (self.tab + 1) % len(self.tabs_titles)
+            self._set_title(self.tabs_titles[self.tab] + FIREFOX)
+        elif combo == "ctrl+f":
+            self.find_open = self.find_works
+        elif combo == "Escape":
+            self.find_open = False
+        elif combo == "ctrl+Insert" and self.selected:
+            self.clipboard = self.selected
+        elif combo == "ctrl+l":
+            self.address = True
+        elif combo == "Return" and self.address and self.loading:
+            self.address = False
+            self._show(self.pages.get(self.loading, "Page not found · GitHub"))
+            self.loading = ""
+            self.blank = self.loading_reads
+
+    def paste_text(self, text, *, guard=None):
+        if guard is not None and not guard():
+            return False
+        self.pasted.append(text)
+        if self.address:
+            self.loading = text
+        return True
+
+    def type_text(self, text):
+        self.typed.append(text)
+        if self.find_open:
+            self.query = text
+
+    def clipboard_text(self):
+        return self.clipboard
+
+    def set_clipboard_text(self, text):
+        self.clipboard = text
+
+    def click_word(self, wid, word):
+        self.clicks.append(word.text)
+        if word.text in self.click_titles:
+            self._show(self.click_titles[word.text])
+
+
+class BrowserScreen(FakeScreen):
+    """OCR of the front tab's page words, and of the find bar strip when it is open."""
+
+    def __init__(self, desk, pages):
+        super().__init__([])
+        self.desk = desk
+        self.page_words = pages
+
+    def words(self, wid):
+        self.reads += 1
+        return list(self.page_words.get(self.desk.tabs_titles[self.desk.tab], []))
+
+    def bottom_text(self, wid):
+        if not self.desk.find_open:
+            return ""
+        seen = " ".join(item.text for item in self.words(wid)).casefold()
+        bar = "} Highlight All Match Case Match Diacritics Whole Words"
+        if not self.desk.query:
+            return bar + " x"
+        found = seen.count(self.desk.query.casefold())
+        return bar + (f" {min(found, 1)} of {found} match{'es' if found > 1 else ''}" if found else " Phrase not found") + " x"
+
+
+NOTES = (
+    [word("github.com/notes", 300, 40, (1, 1, 1))]
+    + sentence("Installation", 200, (2, 1, 1))
+    + sentence("Run the installer once.", 240, (3, 1, 1))
+    + [word("x7#", 500, 240, (3, 1, 1), conf=12.0)]
+)
+RESULTS = (
+    sentence("Filter by", 200, (2, 1, 1))
+    + [word("someone/classroom-tools", 300, 300, (3, 1, 1))]
+    + sentence("Tools for teachers", 330, (3, 1, 2))
+    + [word("ahmaddroobi99/ClassroomOS", 300, 420, (4, 1, 1))]
+    + sentence("A classroom operating system", 450, (4, 1, 2))
+)
+
+
+def _browser(tabs, pages=None, **kwargs):
+    desk = BrowserDesk(tabs)
+    screen = BrowserScreen(desk, pages or {})
+    return desk, screen, _actor(desk, screen=screen, **kwargs)
+
+
+class ReadTests(unittest.TestCase):
+    def test_read_page_skips_the_toolbar_and_unsure_words(self):
+        self.assertEqual(page_text(NOTES), "Installation\n\nRun the installer once.")
+        desk, _screen, actor = _browser(["Install notes"], {"Install notes": NOTES})
+        said = actor.accept("read this page")
+        self.assertEqual(said, "Install notes. Installation Run the installer once.")
+        entry = _entries(actor.runtime.audit)[-1]
+        self.assertTrue(entry["verified"])
+        # The page text is spoken, never written to the log.
+        self.assertEqual(entry["outcome"], f"Read {len(said)} characters aloud.")
+        self.assertEqual(desk.keys, [])
+
+    def test_read_page_without_firefox_or_text(self):
+        actor = _actor(screen=FakeScreen([]))
+        self.assertEqual(actor.accept("read this page"), "Firefox is not open.")
+        self.assertFalse(_entries(actor.runtime.audit)[-1]["verified"])
+        _desk, _screen, actor = _browser(["Blank"])
+        self.assertEqual(actor.accept("read this page"), "I could not read any text on this page.")
+
+    def test_read_selection_copies_from_firefox_and_restores_the_clipboard(self):
+        desk, _screen, actor = _browser(["Kalman filter - Wikipedia"])
+        desk.selected = "Kalman filters\n  estimate state."
+        self.assertEqual(actor.accept("read the selection"), "Kalman filters estimate state.")
+        entry = _entries(actor.runtime.audit)[-1]
+        self.assertTrue(entry["verified"])
+        self.assertNotIn("Kalman", entry["outcome"])
+        self.assertEqual(desk.clipboard, "saved clipboard")
+        desk.selected = ""
+        self.assertEqual(actor.accept("read the selection"), "Nothing is selected in Firefox.")
+        self.assertFalse(_entries(actor.runtime.audit)[-1]["verified"])
+        self.assertEqual(desk.clipboard, "saved clipboard")
+        self.assertEqual(desk.keys, ["ctrl+Insert", "ctrl+Insert"])
+
+
+class FindTests(unittest.TestCase):
+    def test_find_types_only_into_a_find_bar_seen_on_screen(self):
+        desk, _screen, actor = _browser(["Install notes"], {"Install notes": NOTES})
+        self.assertEqual(actor.accept("find installation on the page"), "Found installation.")
+        self.assertEqual(desk.keys, ["ctrl+f", "Escape"])
+        self.assertEqual(desk.typed, ["installation"])
+        entry = _entries(actor.runtime.audit)[-1]
+        self.assertTrue(entry["verified"])
+        self.assertEqual(entry["evidence"], "1 of 1 match")
+        desk, _screen, actor = _browser(["Install notes"], {"Install notes": NOTES + sentence("Installation again", 600, (5, 1, 1))})
+        self.assertEqual(actor.accept("find installation on the page"), "Found installation, the first of 2 matches.")
+
+    def test_missing_text_is_said_and_not_verified(self):
+        _desk, _screen, actor = _browser(["Install notes"], {"Install notes": NOTES})
+        self.assertEqual(actor.accept("find pricing on the page"), "pricing is not on this page.")
+        self.assertFalse(_entries(actor.runtime.audit)[-1]["verified"])
+
+    def test_no_find_bar_means_nothing_is_typed(self):
+        desk, _screen, actor = _browser(["Install notes"], {"Install notes": NOTES})
+        desk.find_works = False
+        self.assertEqual(actor.accept("scroll to the installation section"), "The find bar did not open, so I typed nothing.")
+        self.assertEqual(desk.typed, [])
+
+
+class TabTests(unittest.TestCase):
+    def test_return_to_a_site_finds_its_tab_by_title(self):
+        desk, _screen, actor = _browser(["robotics - YouTube", "ahmaddroobi99/voice-os · GitHub"])
+        self.assertEqual(actor.accept("return to git hub"), "Switched to ahmaddroobi99/voice-os · GitHub.")
+        self.assertEqual(desk.keys, ["ctrl+Page_Down"])
+        self.assertTrue(_entries(actor.runtime.audit)[-1]["verified"])
+        self.assertEqual(actor.accept("go back to git hub"), "Already on ahmaddroobi99/voice-os · GitHub.")
+
+    def test_a_missing_tab_stops_after_one_full_turn(self):
+        desk, _screen, actor = _browser(["robotics - YouTube", "Inbox - Gmail", "Notes"])
+        self.assertEqual(actor.accept("switch to the wikipedia tab"), "I did not find a Wikipedia tab.")
+        self.assertEqual(desk.keys.count("ctrl+Page_Down"), 3)
+        self.assertEqual(desk.tab, 0)
+        self.assertFalse(_entries(actor.runtime.audit)[-1]["verified"])
+
+
+class RepositoryTests(unittest.TestCase):
+    def test_title_and_link_helpers(self):
+        self.assertEqual(repo_from_title(REPO_TITLE + FIREFOX), ("ahmaddroobi99", "ClassroomOS"))
+        self.assertEqual(repo_from_title(README_TITLE + FIREFOX), ("ahmaddroobi99", "ClassroomOS"))
+        self.assertEqual(repo_from_title("ahmaddroobi99/voice-os"), ("ahmaddroobi99", "voice-os"))
+        self.assertIsNone(repo_from_title("Repository search results · GitHub" + FIREFOX))
+        found = [(owner, repo) for owner, repo, _word in repo_links(RESULTS + [word("docs/README.md", 300, 600, (5, 1, 1))])]
+        self.assertEqual(found, [("someone", "classroom-tools"), ("ahmaddroobi99", "ClassroomOS")])
+
+    def test_find_my_repository_searches_github_and_opens_the_named_one(self):
+        desk, _screen, actor = _browser(["GitHub"], {"Repository search results · GitHub": RESULTS})
+        desk.click_titles["ahmaddroobi99/ClassroomOS"] = REPO_TITLE
+        # Live on 2026-10-30 the loading title "Mozilla Firefox" was taken as the result.
+        desk.loading_reads = 3
+        self.assertEqual(actor.accept("find my classroom os repository"), "Opened ahmaddroobi99/ClassroomOS.")
+        self.assertEqual(desk.pasted, [SEARCH_URL])
+        self.assertEqual(desk.keys, ["ctrl+l", "Return"])
+        self.assertEqual(desk.clicks, ["ahmaddroobi99/ClassroomOS"])
+        self.assertTrue(_entries(actor.runtime.audit)[-1]["verified"])
+
+    def test_no_matching_repository_means_no_click(self):
+        desk, _screen, actor = _browser(["GitHub"], {"Repository search results · GitHub": RESULTS[:3]})
+        said = actor.accept("find my classroom os repository")
+        self.assertEqual(said, "I did not see a repository named classroom os on this page.")
+        self.assertEqual(desk.clicks, [])
+        self.assertFalse(_entries(actor.runtime.audit)[-1]["verified"])
+
+    def test_nothing_is_pasted_after_focus_leaves_firefox(self):
+        desk, _screen, actor = _browser(["GitHub"], {"Repository search results · GitHub": RESULTS})
+        desk.lose_focus_on = "ctrl+l"
+        self.assertEqual(actor.accept("find my classroom os repository"), "Firefox lost focus, so I did not search.")
+        self.assertEqual(desk.pasted, [])
+        self.assertNotIn("Return", desk.keys)
+
+    def test_open_its_readme_needs_a_repository_page(self):
+        desk, _screen, actor = _browser([REPO_TITLE])
+        desk.pages[README_URL] = README_TITLE
+        self.assertEqual(actor.accept("open its read me"), "Opened the README of ahmaddroobi99/ClassroomOS.")
+        self.assertEqual(desk.pasted, [README_URL])
+        self.assertTrue(_entries(actor.runtime.audit)[-1]["verified"])
+        desk, _screen, actor = _browser(["robotics - YouTube"])
+        self.assertEqual(actor.accept("open its read me"), "Open a GitHub repository first.")
+        self.assertEqual(desk.pasted, [])
+
+    def test_second_result_on_github_is_the_second_repository(self):
+        desk, _screen, actor = _browser(["Repository search results · GitHub"], {"Repository search results · GitHub": RESULTS})
+        desk.click_titles["ahmaddroobi99/ClassroomOS"] = REPO_TITLE
+        self.assertEqual(actor.accept("open the second result"), "Opened ahmaddroobi99/ClassroomOS.")
+        self.assertEqual(desk.clicks, ["ahmaddroobi99/ClassroomOS"])
+        self.assertTrue(_entries(actor.runtime.audit)[-1]["verified"])
+        desk, _screen, actor = _browser(["Repository search results · GitHub"], {"Repository search results · GitHub": RESULTS})
+        self.assertEqual(actor.accept("open the fifth result"), "I can see 2 repositories. Say a number up to 2.")
+        self.assertEqual(desk.clicks, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

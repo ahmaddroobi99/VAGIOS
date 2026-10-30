@@ -122,6 +122,27 @@ class Screen:
         except subprocess.TimeoutExpired:
             return
 
+    def bottom_text(self, wid: int, strip: int = 80) -> str:
+        """Text along the bottom edge of the window, such as Firefox's find bar.
+
+        A whole-window pass missed the bar's small grey words on 2026-10-30; the
+        same words read cleanly from a cropped strip at twice the size.
+        """
+        path = DEBUG / "bottom.png"
+        self.capture(wid, path)
+        try:
+            subprocess.run(
+                ["convert", str(path), "-gravity", "South", "-crop", f"0x{strip}+0+0", "+repage",
+                 "-colorspace", "Gray", "-resize", "200%", str(path)],
+                capture_output=True, timeout=8, check=False,
+            )
+            result = subprocess.run(
+                ["tesseract", str(path), "stdout", "--psm", "6"], capture_output=True, text=True, timeout=20, check=False
+            )
+        except (OSError, subprocess.SubprocessError):
+            return ""
+        return " ".join(result.stdout.split())
+
     def see(self, wid: int, phrase: str) -> Word | None:
         return find_phrase(self.words(wid), phrase)
 

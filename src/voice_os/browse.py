@@ -1,0 +1,391 @@
+"""Browser navigation by voice: read the page, find text, switch tabs, read a selection,
+and GitHub repositories with their README.
+
+Snap Firefox shows no page structure to accessibility here, so pages are read
+with Tesseract OCR. The find bar is typed into only after OCR of the window's
+bottom strip shows it is open. Tabs are found by their window titles. GitHub addresses are built in
+code from a checked owner and name. A click lands only on text read on the
+page, and the window title must then confirm the result.
+"""
+
+from __future__ import annotations
+
+import re
+import time
+import urllib.parse
+from collections.abc import Callable, Sequence
+from typing import Any
+
+from voice_os.pagecontrol import _focus, _title, _wait_title, page_name, target_browser
+from voice_os.screen import Word
+from voice_os.sites import resolve_site, web_query
+
+# Tab strip and toolbar height at 96 dpi; their words are not the page.
+CHROME = 90
+MAX_TABS = 15
+SPOKEN_LIMIT = 600
+_NOTHING = "\u2063voice-os-nothing-selected\u2063"
+_MATCHES = re.compile(r"(\d+)\s*of\s*(\d+)\s*match")
+_REPO = re.compile(r"^([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9._-]{1,100})$")
+
+
+def _squash(text: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", text.casefold())
+
+
+def _short(text: str, limit: int = SPOKEN_LIMIT) -> str:
+    clean = " ".join(text.split())
+    if len(clean) <= limit:
+        return clean
+    cut = clean[:limit]
+    end = max(cut.rfind(". "), cut.rfind("? "), cut.rfind("! "))
+    return cut[: end + 1] if end > limit // 2 else cut.rsplit(" ", 1)[0] + " ..."
+
+
+def page_text(words: Sequence[Word], chrome: int = CHROME) -> str:
+    """Page words in Tesseract's reading order, with a blank line between its paragraphs."""
+    lines: dict[tuple[int, int, int], list[str]] = {}
+    for word in words:
+        if word.top < chrome or not word.text.strip() or word.conf < 30:
+            continue
+        lines.setdefault(word.line, []).append(word.text)
+    parts: list[str] = []
+    paragraph: tuple[int, int] | None = None
+    for (block, par, _line), texts in lines.items():
+        if paragraph is not None:
+            parts.append("\n\n" if (block, par) != paragraph else " ")
+        paragraph = (block, par)
+        parts.append(" ".join(texts))
+    return "".join(parts).strip()
+
+
+def find_bar(bottom: str) -> str | None:
+    """Text of Firefox's find bar when OCR reads it along the bottom of the window."""
+    seen = bottom.casefold()
+    if "highlight" in seen or "match case" in seen or "whole words" in seen:
+        return seen
+    return None
+
+
+def repo_from_title(title: str) -> tuple[str, str] | None:
+    """Owner and name from a GitHub window title, or None when it is not a repository page."""
+    name = page_name(title)
+    for pattern in (
+        r"·\s+([A-Za-z0-9][\w-]*)/([\w.-]+)\s*(?:·\s*GitHub)?$",
+        r"^(?:GitHub\s+-\s+)?([A-Za-z0-9][\w-]*)/([\w.-]+?)(?::\s|$)",
+    ):
+        found = re.search(pattern, name)
+        if found and _REPO.match(f"{found.group(1)}/{found.group(2)}"):
+            return found.group(1), found.group(2)
+    return None
+
+
+def repo_links(words: Sequence[Word]) -> list[tuple[str, str, Word]]:
+    """``owner/name`` words as OCR read them, top to bottom."""
+    found = []
+    for word in sorted(words, key=lambda item: (item.top, item.left)):
+        text = word.text.strip(".,;:()[]")
+        match = _REPO.match(text)
+        if match and word.conf >= 40 and not match.group(2).endswith((".md", ".txt", ".py")):
+            found.append((match.group(1), match.group(2), word))
+    return found
+
+
+def _browser(ctx: Any) -> tuple[int | None, str, str]:
+    """The Firefox window used last, in front, with its title. A problem string on failure."""
+    desktop = ctx.desktop
+    wid = target_browser(desktop)
+    if wid is None:
+        return None, "", "Firefox is not open."
+    if not _focus(desktop, wid):
+        return None, "", "Firefox did not take focus."
+    return wid, _title(desktop, wid) or "", ""
+
+
+def _navigate(ctx: Any, wid: int, url: str) -> bool:
+    """Open an address made in code, in this window's current tab: address bar, paste, Enter."""
+    desktop = ctx.desktop
+
+    def still() -> bool:
+        active = desktop.active_window()
+        return active is not None and active.id == wid and not ctx.cancel.cancelled
+
+    if not still():
+        return False
+    desktop.key("ctrl+l")
+    time.sleep(0.2)
+    if not desktop.paste_text(url, guard=still):
+        return False
+    if not still():
+        return False
+    # Enter in the address bar loads the address. It is never pressed in a page field.
+    desktop.key("Return")
+    return True
+
+
+def _wait_until(ctx: Any, wid: int, before: str, accept: Callable[[str], bool], seconds: float) -> str:
+    """The first new window title that ``accept`` takes, or "" when none came in time.
+
+    While a page loads the title is briefly "Mozilla Firefox"; that is not the result.
+    """
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        ctx.cancel.check()
+        title = _title(ctx.desktop, wid) or ""
+        if title and title != before and accept(title):
+            return title
+        time.sleep(0.2)
+    return ""
+
+
+def run_read_page(_arguments: dict[str, str], ctx: Any) -> str:
+    if ctx.screen is None:
+        return "I cannot read the page."
+    wid, title, problem = _browser(ctx)
+    if problem or wid is None:
+        return problem
+    text = page_text(ctx.screen.words(wid))
+    if not text:
+        return "I could not read any text on this page."
+    spoken = _short(text)
+    ctx.notes["read_page"] = spoken
+    return f"{page_name(title)}. {spoken}"
+
+
+def verify_read_page(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
+    spoken = ctx.notes.get("read_page")
+    if not isinstance(spoken, str) or not spoken:
+        return False, said
+    return said.endswith(spoken), f"{len(spoken)} characters read by OCR"
+
+
+def run_find_on_page(arguments: dict[str, str], ctx: Any) -> str:
+    if ctx.screen is None:
+        return "I cannot read the page."
+    text = arguments["text"]
+    wid, _title_now, problem = _browser(ctx)
+    if problem or wid is None:
+        return problem
+    desktop = ctx.desktop
+    desktop.key("ctrl+f")
+    time.sleep(0.4)
+    if find_bar(ctx.screen.bottom_text(wid)) is None:
+        return "The find bar did not open, so I typed nothing."
+    ctx.cancel.check()
+    desktop.type_text(text)
+    time.sleep(0.5)
+    bar = find_bar(ctx.screen.bottom_text(wid)) or ""
+    # Escape closes the bar; Firefox keeps the match on screen, selected.
+    desktop.key("Escape")
+    if "not found" in bar:
+        return f"{text} is not on this page."
+    count = _MATCHES.search(bar)
+    if count is None:
+        return f"I could not read whether {text} is on this page."
+    ctx.notes["find"] = count.group(0)
+    total = int(count.group(2))
+    return f"Found {text}." if total == 1 else f"Found {text}, the first of {total} matches."
+
+
+def verify_find_on_page(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
+    # Firefox's own count, read from its find bar, is the evidence. The highlighted
+    # match itself read as "nstallatio" on 2026-10-30.
+    counted = ctx.notes.get("find")
+    return said.startswith("Found ") and isinstance(counted, str), str(counted or said)
+
+
+def run_switch_tab(arguments: dict[str, str], ctx: Any) -> str:
+    name = arguments["name"]
+    site = resolve_site(name)
+    token = (site.title_token if site else name).casefold()
+    label = site.label if site else name
+    wid, first, problem = _browser(ctx)
+    if problem or wid is None:
+        return problem
+    ctx.notes["tab"] = token
+    if token in first.casefold():
+        return f"Already on {page_name(first)}."
+    current = first
+    for _ in range(MAX_TABS):
+        ctx.cancel.check()
+        ctx.desktop.key("ctrl+Page_Down")
+        title = _wait_title(ctx.desktop, wid, current, ctx.cancel, 1.5) or current
+        if token in title.casefold():
+            return f"Switched to {page_name(title)}."
+        if title == first:
+            break
+        current = title
+    return f"I did not find a {label} tab."
+
+
+def verify_switch_tab(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
+    token = ctx.notes.get("tab")
+    active = ctx.desktop.active_window()
+    title = "" if active is None else (active.title or "")
+    done = said.startswith(("Switched to ", "Already on "))
+    return done and isinstance(token, str) and token in title.casefold(), title
+
+
+def run_read_selection(_arguments: dict[str, str], ctx: Any) -> str:
+    """Text selected in Firefox, copied with Ctrl+Insert; the clipboard is put back.
+
+    The X PRIMARY selection was not used: on 2026-10-30 it held text selected
+    earlier in another program, not the page.
+    """
+    wid, _title_now, problem = _browser(ctx)
+    if problem or wid is None:
+        return problem
+    desktop = ctx.desktop
+    previous = desktop.clipboard_text()
+    copied = _NOTHING
+    try:
+        desktop.set_clipboard_text(_NOTHING)
+        active = desktop.active_window()
+        if active is None or active.id != wid:
+            return "Firefox lost focus, so I copied nothing."
+        desktop.key("ctrl+Insert")
+        for _ in range(10):
+            time.sleep(0.1)
+            copied = desktop.clipboard_text()
+            if copied != _NOTHING:
+                break
+    finally:
+        desktop.set_clipboard_text(previous)
+    text = "" if copied == _NOTHING else " ".join(copied.split())
+    if not text:
+        return "Nothing is selected in Firefox."
+    spoken = _short(text)
+    ctx.notes["selection"] = spoken
+    return spoken
+
+
+def verify_read_selection(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
+    spoken = ctx.notes.get("selection")
+    return isinstance(spoken, str) and said == spoken, "X primary selection"
+
+
+def _pick_repository(ctx: Any, wid: int, name: str, position: int | None = None) -> str:
+    """Click the repository named ``name`` ("1" is the first), or the one at ``position``, and confirm it."""
+    desktop = ctx.desktop
+    links: list[tuple[str, str, Word]] = []
+    for _ in range(4):
+        ctx.cancel.check()
+        links = repo_links(ctx.screen.words(wid))
+        if links:
+            break
+        time.sleep(0.8)
+    wanted = _squash(name)
+    chosen = links[0] if links and name == "1" else None
+    if position is not None:
+        if not links:
+            return "I cannot see any repositories on this page."
+        if not -len(links) <= position < len(links):
+            return f"I can see {len(links)} repositories. Say a number up to {len(links)}."
+        chosen = links[position]
+    for owner, repo, word in links:
+        if chosen is None and _squash(repo) == wanted:
+            chosen = (owner, repo, word)
+    if chosen is None:
+        for owner, repo, word in links:
+            if chosen is None and wanted and wanted in _squash(repo):
+                chosen = (owner, repo, word)
+    if chosen is None:
+        return f"I did not see a repository named {name} on this page."
+    owner, repo, word = chosen
+    before = _title(desktop, wid) or ""
+    active = desktop.active_window()
+    if active is None or active.id != wid:
+        return "Firefox lost focus, so I did not click."
+    ctx.notes["repo"] = (owner, repo)
+    desktop.click_word(wid, word)
+    title = _wait_until(ctx, wid, before, lambda seen: repo_from_title(seen) is not None, 12.0)
+    found = repo_from_title(title)
+    if found is None or _squash(found[1]) != _squash(repo):
+        return f"{owner}/{repo} did not open."
+    return f"Opened {found[0]}/{found[1]}."
+
+
+def run_open_repository(arguments: dict[str, str], ctx: Any) -> str:
+    if ctx.screen is None:
+        return "I cannot read the page."
+    wid, title, problem = _browser(ctx)
+    if problem or wid is None:
+        return problem
+    if "github" not in title.casefold():
+        return "Search GitHub first."
+    return _pick_repository(ctx, wid, arguments["name"])
+
+
+def run_find_repository(arguments: dict[str, str], ctx: Any) -> str:
+    """Search GitHub repositories for the name in this tab, then open the one with that name."""
+    if ctx.screen is None:
+        return "I cannot read the page."
+    query = web_query(arguments["name"])
+    if query is None:
+        return "Say the repository name."
+    wid, before, problem = _browser(ctx)
+    if problem or wid is None:
+        return problem
+    url = f"https://github.com/search?q={urllib.parse.quote_plus(query)}&type=repositories"
+    if not _navigate(ctx, wid, url):
+        return "Firefox lost focus, so I did not search."
+    if not _wait_until(ctx, wid, before, lambda seen: "github" in seen.casefold(), 15.0):
+        return "The GitHub search did not open."
+    return _pick_repository(ctx, wid, query)
+
+
+def verify_repository(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
+    wanted = ctx.notes.get("repo")
+    active = ctx.desktop.active_window()
+    title = "" if active is None else (active.title or "")
+    found = repo_from_title(title)
+    if not said.startswith("Opened ") or found is None or not isinstance(wanted, tuple):
+        return False, title
+    return _squash(found[1]) == _squash(wanted[1]), title
+
+
+def run_open_readme(_arguments: dict[str, str], ctx: Any) -> str:
+    wid, title, problem = _browser(ctx)
+    if problem or wid is None:
+        return problem
+    found = repo_from_title(title)
+    if found is None:
+        return "Open a GitHub repository first."
+    owner, repo = found
+    ctx.notes["repo"] = found
+    if not _navigate(ctx, wid, f"https://github.com/{owner}/{repo}/blob/HEAD/README.md"):
+        return "Firefox lost focus, so I did not open it."
+    if _wait_until(ctx, wid, title, lambda seen: "readme" in seen.casefold(), 15.0):
+        return f"Opened the README of {owner}/{repo}."
+    return f"The README of {owner}/{repo} did not open."
+
+
+def verify_open_readme(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
+    active = ctx.desktop.active_window()
+    title = "" if active is None else (active.title or "")
+    return said.startswith("Opened the README") and "readme" in title.casefold(), title
+
+
+def run_pick_anywhere(arguments: dict[str, str], ctx: Any) -> str:
+    """"Open the second result": GitHub repositories by position, otherwise YouTube videos."""
+    from voice_os.pagecontrol import run_pick_result
+
+    ctx.notes.pop("repo", None)
+    wid = target_browser(ctx.desktop)
+    title = _title(ctx.desktop, wid) if wid is not None else ""
+    if wid is None or "github" not in (title or "").casefold() or ctx.screen is None:
+        ctx.notes["pick_kind"] = "video"
+        return run_pick_result(arguments, ctx)
+    ctx.notes["pick_kind"] = "repository"
+    if not _focus(ctx.desktop, wid):
+        return "Firefox did not take focus."
+    raw = arguments["index"]
+    return _pick_repository(ctx, wid, "", position=-1 if raw == "last" else int(raw) - 1)
+
+
+def verify_pick_anywhere(arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
+    from voice_os.pagecontrol import verify_pick_result
+
+    if ctx.notes.get("pick_kind") == "repository":
+        return verify_repository(arguments, ctx, said)
+    return verify_pick_result(arguments, ctx, said)

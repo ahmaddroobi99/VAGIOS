@@ -524,7 +524,7 @@ class ResultTests(unittest.TestCase):
 
     def test_pick_needs_youtube_and_reading_lists_titles(self):
         desk = PageDesk()
-        desk._set_title("GitHub — Mozilla Firefox")
+        desk._set_title("Kalman filter - Wikipedia — Mozilla Firefox")
         screen = FakeScreen(_fixture_words())
         self.assertEqual(_actor(desk, screen=screen).accept("play the first video"), "Open YouTube and search first.")
         self.assertEqual(screen.reads, 0)

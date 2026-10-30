@@ -250,6 +250,9 @@ class Runtime:
         return said, verified, evidence
 
     def _log(self, task: Task, step: Step | None, *, approval: str, outcome: str, verified: bool, evidence: str) -> None:
+        if step is not None and step.capability in _SPOKEN_ONLY and verified:
+            # Page and selection text is spoken, not kept: it may hold anything.
+            outcome = f"Read {len(outcome)} characters aloud."
         self.audit.append(
             {
                 "task_id": task.id,
@@ -271,6 +274,9 @@ class Runtime:
         self.pending = None
         self.pending_mode = ""
         self.pending_echo = ""
+
+
+_SPOKEN_ONLY = frozenset({"read_page", "read_selection"})
 
 
 def plan(text: str, library: FileLibrary | None = None) -> Task | str | None:

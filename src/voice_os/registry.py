@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, replace
-from typing import Callable
+from typing import Any, Callable
 
 from voice_os import controls
 from voice_os.apps import _candidates, focus_or_launch, resolve_app
@@ -30,7 +30,25 @@ from voice_os.pagecontrol import (
     verify_pick_result,
 )
 from voice_os.sysinfo import run_system_status, verify_system_status
-from voice_os.dictation import run_send_message, verify_send_message
+from voice_os.desktop import Window
+from voice_os.dictation import PANEL_TITLE, run_send_message, verify_send_message, window_in_use
+from voice_os.browse import (
+    run_find_on_page,
+    run_find_repository,
+    run_open_readme,
+    run_open_repository,
+    run_pick_anywhere,
+    run_read_page,
+    run_read_selection,
+    run_switch_tab,
+    verify_find_on_page,
+    verify_open_readme,
+    verify_pick_anywhere,
+    verify_read_page,
+    verify_read_selection,
+    verify_repository,
+    verify_switch_tab,
+)
 from voice_os.sites import (
     ask_search_line,
     blocked_search_line,
@@ -119,6 +137,9 @@ def _control_arguments_ok(name: str, arguments: dict[str, object]) -> bool:
         return arguments.get("index") in {"1", "2", "3", "4", "5", "last"}
     if name == controls.SYSTEM:
         return arguments.get("topic") in controls.SYSTEM_TOPICS
+    if name in {controls.FIND_TEXT, controls.SWITCH_TAB, controls.OPEN_REPO, controls.FIND_REPO}:
+        words = [str(value) for value in arguments.values()]
+        return len(words) == 1 and re.fullmatch(r"[a-z0-9][a-z0-9 .'-]{0,59}", words[0]) is not None
     return not arguments
 
 
@@ -412,15 +433,25 @@ def verify_search_github(arguments: dict, ctx, said: str) -> tuple[bool, str]:
     return True, title or "github search"
 
 
-def run_inspect(_arguments: dict, ctx) -> str:
+def _window_used(ctx: Any) -> Window | None:
+    """The window the person was using: Voice OS is in front while they speak."""
     active = ctx.desktop.active_window()
+    if active is not None and (active.title or "") == PANEL_TITLE:
+        under = window_in_use(ctx.desktop)
+        if under is not None:
+            return Window(under.wid, under.title, under.label)
+    return active if isinstance(active, Window) else None
+
+
+def run_inspect(_arguments: dict, ctx) -> str:
+    active = _window_used(ctx)
     if active is None or not (active.title or "").strip():
         return "Nothing is in focus."
     return f"The window is {active.title}."
 
 
 def verify_inspect(_arguments: dict, ctx, said: str) -> tuple[bool, str]:
-    active = ctx.desktop.active_window()
+    active = _window_used(ctx)
     title = "" if active is None else (active.title or "")
     if said == "Nothing is in focus.":
         return title.strip() == "", "no window"
@@ -577,7 +608,7 @@ CAPABILITIES: dict[str, Capability] = {
         controls.LOUDNESS, 0, frozenset(), run_volume_status, verify_volume_status, 3.0, 0
     ),
     controls.PICK: _spec(
-        controls.PICK, 1, frozenset({"index"}), run_pick_result, verify_pick_result, 30.0, 0
+        controls.PICK, 1, frozenset({"index"}), run_pick_anywhere, verify_pick_anywhere, 30.0, 0
     ),
     controls.RESULTS: _spec(
         controls.RESULTS, 0, frozenset(), run_list_results, verify_list_results, 20.0, 0
@@ -585,6 +616,15 @@ CAPABILITIES: dict[str, Capability] = {
     controls.SYSTEM: _spec(
         controls.SYSTEM, 0, frozenset({"topic"}), run_system_status, verify_system_status, 6.0, 0
     ),
+    controls.READ_PAGE: _spec(controls.READ_PAGE, 0, frozenset(), run_read_page, verify_read_page, 20.0, 0),
+    controls.READ_SELECTION: _spec(
+        controls.READ_SELECTION, 0, frozenset(), run_read_selection, verify_read_selection, 4.0, 0
+    ),
+    controls.FIND_TEXT: _spec(controls.FIND_TEXT, 1, frozenset({"text"}), run_find_on_page, verify_find_on_page, 20.0, 0),
+    controls.SWITCH_TAB: _spec(controls.SWITCH_TAB, 1, frozenset({"name"}), run_switch_tab, verify_switch_tab, 40.0, 0),
+    controls.OPEN_REPO: _spec(controls.OPEN_REPO, 1, frozenset({"name"}), run_open_repository, verify_repository, 30.0, 0),
+    controls.FIND_REPO: _spec(controls.FIND_REPO, 1, frozenset({"name"}), run_find_repository, verify_repository, 45.0, 0),
+    controls.OPEN_README: _spec(controls.OPEN_README, 1, frozenset(), run_open_readme, verify_open_readme, 30.0, 0),
     # Enter in a dictated chat box sends it, so it is tier 3 and needs "approve submit".
     "send_message": _spec("send_message", 3, frozenset(), run_send_message, verify_send_message, 8.0, 0),
 }

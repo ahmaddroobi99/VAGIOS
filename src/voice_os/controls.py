@@ -21,7 +21,15 @@ LOUDNESS = "volume_status"
 PICK = "pick_result"
 RESULTS = "list_results"
 SYSTEM = "system_status"
-CAPABILITIES = frozenset({PAGE, MEDIA, SEEK, PLAYING, VOLUME, LOUDNESS, PICK, RESULTS, SYSTEM})
+READ_PAGE = "read_page"
+FIND_TEXT = "find_on_page"
+SWITCH_TAB = "switch_tab"
+READ_SELECTION = "read_selection"
+OPEN_REPO = "open_repository"
+FIND_REPO = "find_repository"
+OPEN_README = "open_readme"
+BROWSING = frozenset({READ_PAGE, FIND_TEXT, SWITCH_TAB, READ_SELECTION, OPEN_REPO, FIND_REPO, OPEN_README})
+CAPABILITIES = frozenset({PAGE, MEDIA, SEEK, PLAYING, VOLUME, LOUDNESS, PICK, RESULTS, SYSTEM}) | BROWSING
 
 MAX_VOLUME = 150
 MAX_SEEK_SECONDS = 3 * 60 * 60
@@ -221,6 +229,41 @@ _SYSTEM = {
     "how full is my disk": "disk",
 }
 SYSTEM_TOPICS = frozenset(_SYSTEM.values())
+
+_READ_PAGE = frozenset(
+    {"read this page", "read the page", "read the current page", "read me the page", "read me this page"}
+)
+_READ_SELECTION = frozenset(
+    {"read the selection", "read the selected text", "read selected text", "read what is selected", "read my selection"}
+)
+# "readme" is not in the small model's vocabulary; it hears "read me".
+_OPEN_README = frozenset(
+    {
+        "open the read me",
+        "open its read me",
+        "show the read me",
+        "show its read me",
+        "go to the read me",
+        "open the readme",
+        "open its readme",
+    }
+)
+_OPEN_FIRST_REPO = frozenset({"open the repository", "open the repo", "open the first repository", "open the first repo"})
+_NAME = r"(?P<name>[a-z0-9][a-z0-9 .'-]{0,59}?)"
+_FIND_REPO = re.compile(rf"^(?:find|search for|look for)(?: me)? (?:my |the )?{_NAME} (?:repository|repo)(?: on git hub| on github)?$")
+_OPEN_REPO = re.compile(rf"^(?:open|show|go to)(?: me)? (?:my |the )?{_NAME} (?:repository|repo)$")
+_SWITCH_TAB = re.compile(
+    r"^(?:(?:switch|go|come|get) (?:back )?to (?:the )?(?P<a>[a-z0-9 .'-]{1,40}?) tab"
+    r"|(?:return|go back|switch back|get back|come back) to (?:the )?(?P<b>[a-z0-9 .'-]{1,40}))$"
+)
+_JOINED = re.compile(r"\b(?:and|then)\b")
+_FIND_TEXT = re.compile(
+    r"^(?:(?:find|search for|look for) (?P<a>[a-z0-9 .'-]{1,60}?) on (?:the|this) page"
+    r"|search the page for (?P<b>[a-z0-9 .'-]{1,60})"
+    r"|(?:scroll|go|jump|skip) to (?:the )?(?P<c>[a-z0-9 .'-]{1,60}?) section"
+    r"|find the (?P<d>[a-z0-9 .'-]{1,60}?) section"
+    r"|scroll to (?:the )?(?P<e>[a-z0-9 .'-]{1,60}))$"
+)
 
 _ORDINALS = {
     "first": "1",
@@ -437,6 +480,9 @@ def control_command(norm: str) -> Control | None:
         return Control(SYSTEM, {"topic": _SYSTEM[phrase]})
     if phrase.startswith("how much disk space") or phrase.startswith("how much free space"):
         return Control(SYSTEM, {"topic": "disk"})
+    browsing = _browsing(phrase)
+    if browsing is not None:
+        return browsing
     seek = _seek(phrase)
     if seek is not None:
         return seek
@@ -444,6 +490,33 @@ def control_command(norm: str) -> Control | None:
     if volume is not None:
         return volume
     return _pick(phrase)
+
+
+def _browsing(phrase: str) -> Control | None:
+    if phrase in _READ_PAGE:
+        return Control(READ_PAGE, {})
+    if phrase in _READ_SELECTION:
+        return Control(READ_SELECTION, {})
+    if phrase in _OPEN_README:
+        return Control(OPEN_README, {})
+    if phrase in _OPEN_FIRST_REPO:
+        return Control(OPEN_REPO, {"name": "1"})
+    # "open git hub and find my classroom os repository" is two steps, not one name.
+    joined = _JOINED.search(phrase) is not None
+    found = _FIND_REPO.match(phrase)
+    if found and not joined:
+        return Control(FIND_REPO, {"name": found.group("name")})
+    found = _OPEN_REPO.match(phrase)
+    if found and not joined and found.group("name") not in _ORDINALS:
+        return Control(OPEN_REPO, {"name": found.group("name")})
+    found = _SWITCH_TAB.match(phrase)
+    if found and not joined:
+        return Control(SWITCH_TAB, {"name": found.group("a") or found.group("b")})
+    found = _FIND_TEXT.match(phrase)
+    if found:
+        text = next(group for group in found.groups() if group)
+        return Control(FIND_TEXT, {"text": text})
+    return None
 
 
 def refusal_line(phrase: str) -> str:
@@ -564,7 +637,18 @@ def goal_line(capability: str, arguments: dict[str, str]) -> str:
         return "Read the video results."
     if capability == SYSTEM:
         return "Report memory use." if arguments.get("topic") == "memory" else "Report free disk space."
-    return "Run a control."
+    browsing = {
+        READ_PAGE: "Read this page.",
+        READ_SELECTION: "Read the selected text.",
+        OPEN_README: "Open the README.",
+        FIND_TEXT: f"Find {arguments.get('text', '')} on the page.",
+        SWITCH_TAB: f"Switch to the {arguments.get('name', '')} tab.",
+        FIND_REPO: f"Find the {arguments.get('name', '')} repository on GitHub.",
+    }
+    if capability == OPEN_REPO:
+        name = arguments.get("name", "")
+        return "Open the first repository." if name == "1" else f"Open the {name} repository."
+    return browsing.get(capability, "Run a control.")
 
 
 def _lowered(goal: str) -> str:
@@ -642,6 +726,12 @@ _GRAMMAR = (
     "the third one",
     "play one of the videos",
     "read the results",
+    "read this page",
+    "read the selection",
+    "open its read me",
+    "open the repository",
+    "return to git hub",
+    "go back to you tube",
     "what are the results",
     "what is using my memory",
     "memory usage",
