@@ -78,7 +78,7 @@ README, switch to VS Code, and explain the project architecture.”
 | Split into steps | Yes for the first five commands; “explain the project architecture” is not a command |
 | Open Firefox, my repositories, ClassroomOS, README | Built, live (signed out: ClassroomOS is private, so it needs your signed-in Firefox) |
 | Switch to VS Code | Built |
-| Explain the architecture | Built for approved local roots (Claude, after approve); ClassroomOS must be added to `config/approved-roots.txt` first; no live call yet |
+| Explain the architecture | Built for approved local roots: local model live (75.6 s); Claude after approve, not yet called; ClassroomOS must be added to `config/approved-roots.txt` first |
 
 ## Test traceability
 
@@ -107,7 +107,7 @@ Full entries are in docs/DECISIONS.md.
 | 001 Monolith or services | One process, modules; helpers only where a library needs its own interpreter (Piper) | Decided |
 | 002 X11 or Wayland | X11 only; Wayland detection planned | Decided for now |
 | 003 Speech backend | Vosk small; no new model until real-voice results justify one | Decided (no installs) |
-| 004 Language model | Claude API (Opus 5.5) for read-only explanations, by your choice; commands stay deterministic | Decided |
+| 004 Language model | Local Qwen3 0.6B by default, Claude Opus 5.5 by name; read-only explanations only; commands stay deterministic | Decided for now |
 | 005 Browser control | Keys + OCR + titles; DOM needs an extension or Playwright | Open (install) |
 | 006 Task persistence | SQLite when Phase 10 starts | Planned |
 | 007 Memory search | Structured tables first; vectors only on measured need | Planned |

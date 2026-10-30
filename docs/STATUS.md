@@ -42,9 +42,9 @@ disrupt the running Voice OS; no microphone or real-account tests without you.
 - Phase 5 next: click a visible control, then copy/paste, then menus.
 - You approved: earlyoom `--avoid dbus-daemon` (blocked for me; your sudo
   command is in DECISIONS), VS Code accessibility (already in argv.json;
-  active after VS Code restarts), the Claude API (built: “explain the project
-  architecture”; needs ANTHROPIC_API_KEY in the window's environment; no live
-  call made yet).
+  active after VS Code restarts), the language model: local Qwen3 0.6B by
+  default (live: 75.6 s, ~950 MB); Claude by “ask claude to …” (needs
+  ANTHROPIC_API_KEY in the window's environment; no live call yet).
 - Approvals still held in three places; no durable task state; X11 only.
 
 ## Next gate

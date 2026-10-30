@@ -460,3 +460,10 @@ Append only. The stack is not locked. Locking waits on M0.5 measurements.
 - **Alternatives:** Ollama with a local model (RAM risk with swap full). Raw HTTP (the skill reference requires the SDK for Python). SDK 2.x (newer than the reference used and less than two weeks old). A keyring (`secret-tool` is not installed).
 - **Reason:** Your three answers; memory pressure on this laptop; files leaving the computer is consequential, so it waits for approval.
 - **Evidence:** tests/test_assistant.py, including the real SDK answered in memory (request URL, headers, body, error mapping, refusal).
+
+## 2026-10-30 — A free local model by default; Claude only when asked
+
+- **Decision:** Your request: local for now, Claude later. “explain the project architecture” uses Qwen3 0.6B (`qwen3:0.6b`, Apache 2.0, Hugging Face Qwen/Qwen3-0.6B) through the Ollama server at 127.0.0.1:11434, tier 1 (nothing leaves the computer). Claude moves to “ask claude to explain the architecture”, still tier 2. Requests: `think: false`, `num_ctx` 3072, `num_predict` 400, `keep_alive` 1m, no tools. Before loading, free memory must exceed the model size + 1,000 MiB. Secret-looking lines are replaced line by line instead of withholding whole files.
+- **Alternatives:** Download a larger open model (Qwen3 1.7B or SmolLM2 1.7B, Apache 2.0) – about 1.1 GB more RAM, too close to earlyoom's line today. Install a separate Ollama for Voice OS (a system install).
+- **Reason:** The model was already on disk, free and open; memory is short. Its server belongs to the `~/Desktop/AIOS-main (2)` runtime (another session's): Voice OS only calls it and says so when it is not running.
+- **Evidence:** tests/test_assistant.py (12, including a stand-in Ollama on 127.0.0.1); one live answer, below.

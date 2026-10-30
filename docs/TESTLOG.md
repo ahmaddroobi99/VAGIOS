@@ -561,3 +561,10 @@ Append only. Do not rewrite past entries.
 - **Command:** `./voice-os run --dry-run "explain the project architecture"` → “I would send this project's files to Claude Opus 5.5 to explain its architecture.”; without `--dry-run` → “Say approve to send …” and the process ended with nothing sent.
 - **Bundle on this repository:** 123 paths, 4 guide files, the first 40 lines of 43 source files, 5 withheld, 36 left out for size, about 90,000 characters.
 - **Not run:** a real API call (no `ANTHROPIC_API_KEY` in this session, by your choice of the environment variable); microphone.
+
+## 2026-10-30 — Local model explanation, live
+
+- **Found:** Ollama 0.40.13 at 127.0.0.1:11434 (pid 222998, started by the AIOS-main runtime; models in its `.runtime/models`), one model `qwen3:0.6b` (Q4_K_M, 0.52 GB, Apache License in `/api/show`; 28 layers, 8 KV heads, 128 wide; context up to 40,960).
+- **Command:** `.venv/bin/python -m pytest -q` → 308 passed, 78 subtests. `mypy --strict src/` → 210 (baseline).
+- **Live:** `./voice-os run "explain the project architecture"` with 2.1 GB available → spoken answer about Voice OS (a local voice control system, its speech model and microphone, Vosk and Anthropic dependencies) in 75.6 s end to end. Audit: `explain_architecture`, tier 1, verified, outcome “Read 451 characters aloud.”, evidence `qwen3:0.6b end_turn; 2696 in, 89 out tokens; 2 guide files, 18 source heads, 1 withheld`. Sampled every 2 s: llama-server peak 953,072 KiB; least memory available 944 MiB.
+- **Seen, not mine:** an `open_site` YouTube record at 21:41:12Z, ten seconds after this run, from another Voice OS process; not counted as a microphone result.

@@ -233,17 +233,20 @@ One hold can carry several commands. The speech model gives no commas, so a spli
 
 When the command grammar hears no whole listed phrase, a second, free pass decides. Its words are used when they read as a command with a name in it, or as a list of commands.
 
-## Explaining a project with Claude
+## Explaining a project
 
 ```text
 explain the project architecture
 explain the architecture of voice os
+ask claude to explain the architecture
 approve
 ```
 
-This is the one place Voice OS uses a language model: Claude Opus 5.5 through the Anthropic API, chosen on 2026-10-30. It needs `ANTHROPIC_API_KEY` in the environment of the Voice OS process, so start the window from a terminal where the key is set (`ANTHROPIC_API_KEY=... ./voice-os`); a window started from the menu or at login does not see it. Voice OS never stores or logs the key.
+This is the one place Voice OS uses a language model, and the model never chooses actions. `explain the project architecture` uses a free, open-source model on this computer: Qwen3 0.6B (Apache 2.0, published on Hugging Face as Qwen/Qwen3-0.6B), served by the Ollama server already running at `127.0.0.1:11434`. Nothing leaves the computer, so it needs no approval. `config/local-model.txt` names the model and the server; an address that is not this computer is refused. Before asking, Voice OS checks that the server answers, that the model is installed, and that free memory exceeds the model's size plus 1,000 MiB; otherwise it says which is missing. The small model gets a small bundle (about 8,000 characters: the start of the README, the dependency file, 60 paths, the first 3 lines of each source file), in a 3,072-token window, and Ollama unloads it a minute later. On this laptop one answer took about 75 seconds and the model used about 950 MB while loaded. Its answers are short and general.
 
-Nothing is sent until you say `approve`: the request names the files that leave the computer. From an approved project (`config/approved-roots.txt`) Voice OS sends the README, the architecture overview, the dependency files, the file list, and the first 40 lines of each source file, up to about 90,000 characters, and tells Claude what was withheld or left out. Files that look like secrets, and any text that looks like a key or password, are never sent. Claude gets no tools: its answer is only spoken and shown, and cannot act on the computer. The log keeps the answer's length and the token counts, not the answer. A refusal, a missing key, a rate limit or a network problem is said plainly. Requests opt into Anthropic's server-side fallback, which re-runs a declined request on the model Anthropic picks for that kind of refusal.
+`ask claude to explain the architecture` uses Claude Opus 5.5 through the Anthropic API instead. It needs `ANTHROPIC_API_KEY` in the environment of the Voice OS process, so start the window from a terminal where the key is set (`ANTHROPIC_API_KEY=... ./voice-os`); a window started from the menu or at login does not see it. Voice OS never stores or logs the key. Nothing is sent until you say `approve`: the request names the files that leave the computer, the README, the architecture overview, the dependency files, the file list, and the first 40 lines of each source file, up to about 90,000 characters.
+
+For both, files that look like secrets are never read, every line that looks like it holds a key or password is replaced, and the request says how many lines were replaced and what was left out. Claude gets no tools: its answer is only spoken and shown, and cannot act on the computer. The log keeps the answer's length and the token counts, not the answer. A refusal, a missing key, a rate limit or a network problem is said plainly. Requests opt into Anthropic's server-side fallback, which re-runs a declined request on the model Anthropic picks for that kind of refusal.
 
 ## Memory, restarts, and acceptance
 
