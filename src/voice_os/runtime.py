@@ -68,6 +68,8 @@ class Runtime:
         self.dictation: Any = None
         # The Claude API client for read-only explanations. Set by the actor; None in tests unless faked.
         self.assistant: Any = None
+        # The local model on this computer, the default for explanations.
+        self.local_model: Any = None
         self.desktop = desktop
         self.cancel = cancel
         self.audit = audit or AuditLog()
@@ -278,7 +280,7 @@ class Runtime:
         self.pending_echo = ""
 
 
-_SPOKEN_ONLY = frozenset({"read_page", "read_selection", "explain_architecture"})
+_SPOKEN_ONLY = frozenset({"read_page", "read_selection", "explain_architecture", "explain_with_claude"})
 
 
 def plan(text: str, library: FileLibrary | None = None) -> Task | str | None:

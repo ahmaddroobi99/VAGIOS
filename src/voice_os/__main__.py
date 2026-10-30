@@ -177,7 +177,7 @@ def answer_phrase(
     """One typed phrase through the same actor the window uses."""
     from voice_os.cancel import CancelToken
     from voice_os.desktop import Desktop
-    from voice_os.assistant import Assistant
+    from voice_os.assistant import Assistant, LocalModel
     from voice_os.installcap import browser_capabilities, browser_planner
     from voice_os.media import Media, Volume
     from voice_os.paths import STATE
@@ -205,6 +205,7 @@ def answer_phrase(
         screen=Screen(screen_desktop) if real else None,
         system=SystemInfo() if real else None,
         assistant=Assistant() if real else None,
+        local_model=LocalModel() if real else None,
     )
     actor.runtime.addon_stash = planner.stash
     return actor.accept(phrase)

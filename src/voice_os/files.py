@@ -301,6 +301,20 @@ _SOURCE = frozenset({".py", ".ts", ".js", ".go", ".rs", ".java", ".sh"})
 _HEAD_LINES = 40
 _TREE_LIMIT = 400
 BUNDLE_LIMIT = 90_000
+# Key shapes that need no "key =" in front of them.
+_KEY_SHAPE = re.compile(r"\b(?:sk-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16})")
+WITHHELD = "[a line that may hold a secret was withheld]"
+
+
+def _withhold(text: str) -> tuple[str, int]:
+    """The text with every line that may hold a secret replaced, and how many were."""
+    lines = text.splitlines()
+    count = 0
+    for index, line in enumerate(lines):
+        if _SECRET_TEXT.search(line) or _KEY_SHAPE.search(line):
+            lines[index] = WITHHELD
+            count += 1
+    return "\n".join(lines), count
 
 
 @dataclass(frozen=True)
@@ -311,6 +325,7 @@ class Bundle:
     heads: tuple[tuple[str, str], ...]
     skipped: int
     left_out: int
+    head_lines: int = _HEAD_LINES
 
     @property
     def chars(self) -> int:
@@ -319,15 +334,23 @@ class Bundle:
     def summary(self) -> str:
         parts = [", ".join(name for name, _text in self.files) or "no guide files", "the file list"]
         if self.heads:
-            parts.append(f"the first {_HEAD_LINES} lines of {len(self.heads)} source files")
+            parts.append(f"the first {self.head_lines} lines of {len(self.heads)} source files")
         return " and ".join(parts)
 
 
-def project_bundle(library: FileLibrary, root_name: str, limit: int = BUNDLE_LIMIT) -> Bundle | None:
+def project_bundle(
+    library: FileLibrary,
+    root_name: str,
+    limit: int = BUNDLE_LIMIT,
+    head_lines: int = _HEAD_LINES,
+    guides: tuple[str, ...] = _GUIDES,
+    tree_limit: int = _TREE_LIMIT,
+) -> Bundle | None:
     """Files from one approved root for a read-only explanation; None for an unknown root.
 
-    Secret-looking files, and any text that looks like it holds a key or
-    password, are left out and counted.
+    Secret-looking files are never listed; every line that may hold a key or
+    password is replaced and counted. A guide file too long for what is left of
+    the limit is cut, and its name then says how much was kept.
     """
     root = library.named(root_name)
     if root is None:
@@ -341,40 +364,44 @@ def project_bundle(library: FileLibrary, root_name: str, limit: int = BUNDLE_LIM
             if filename.startswith(".") or is_secret(path) or _confined_file(base, path) is None:
                 continue
             tree.append(path.relative_to(base).as_posix())
-            if len(tree) >= _TREE_LIMIT:
+            if len(tree) >= tree_limit:
                 break
-        if len(tree) >= _TREE_LIMIT:
+        if len(tree) >= tree_limit:
             break
     files: list[tuple[str, str]] = []
     heads: list[tuple[str, str]] = []
     skipped = left_out = 0
     used = sum(len(name) + 1 for name in tree)
-    for relative in _GUIDES:
-        text = _safe_text(base, relative)
-        if text is None:
+    for relative in guides:
+        raw = _safe_text(base, relative)
+        if raw is None:
             continue
-        if _SECRET_TEXT.search(text):
-            skipped += 1
-        elif used + len(text) > limit:
-            left_out += 1
-        else:
+        text, withheld = _withhold(raw)
+        skipped += withheld
+        room = limit - used
+        if len(text) <= room:
             files.append((relative, text))
             used += len(text)
+        elif room >= 1500:
+            kept = text[: room // 2]
+            files.append((f"{relative} (first {len(kept)} of {len(text)} characters)", kept))
+            used += len(kept)
+        else:
+            left_out += 1
     for relative in tree:
-        if Path(relative).suffix not in _SOURCE or relative in _GUIDES:
+        if Path(relative).suffix not in _SOURCE or relative in guides:
             continue
-        text = _safe_text(base, relative)
-        if text is None:
+        source = _safe_text(base, relative)
+        if source is None:
             continue
-        head = "\n".join(text.splitlines()[:_HEAD_LINES])
-        if _SECRET_TEXT.search(head):
-            skipped += 1
-        elif used + len(head) > limit:
+        head, withheld = _withhold("\n".join(source.splitlines()[:head_lines]))
+        skipped += withheld
+        if used + len(head) > limit:
             left_out += 1
         else:
             heads.append((relative, head))
             used += len(head)
-    return Bundle(root.name, tuple(tree), tuple(files), tuple(heads), skipped, left_out)
+    return Bundle(root.name, tuple(tree), tuple(files), tuple(heads), skipped, left_out, head_lines)
 
 
 def is_secret(path: Path) -> bool:

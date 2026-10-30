@@ -1,20 +1,29 @@
-"""Read-only answers from Claude about an approved project. The answer is only spoken.
+"""Read-only answers about an approved project, from a local model or from Claude. Only spoken.
 
-Claude gets no tools, so nothing it writes can act on this computer; the
-project's files are sent as data and the system prompt says so. The key is
-read from ANTHROPIC_API_KEY at the moment of the request and is never stored
-or logged by Voice OS. Sending files waits for a spoken "approve" (tier 2).
+The local model (default, chosen 2026-10-30) is Qwen3 0.6B, Apache 2.0, served
+by Ollama on this computer: nothing leaves it. Claude is used only when asked
+by name, and sending files to it waits for a spoken "approve" (tier 2); its key
+is read from ANTHROPIC_API_KEY and never stored or logged by Voice OS.
+Neither model gets tools, so nothing either writes can act on this computer;
+the project's files are sent as data and the system prompt says so.
 """
 
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
+import re
+import urllib.error
+import urllib.parse
+import urllib.request
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import Any
 
-from voice_os.files import Bundle, project_bundle
+from voice_os.files import WITHHELD, Bundle, project_bundle
+from voice_os.paths import ROOT
 
 MODEL = "claude-opus-5-5"
 LABEL = "Claude Opus 5.5"
@@ -115,11 +124,126 @@ def _count(number: int, noun: str) -> str:
     return f"{number} {noun}" + ("" if number == 1 else "s")
 
 
+LOCAL_FILE = ROOT / "config" / "local-model.txt"
+LOCAL_MODEL = "qwen3:0.6b"
+LOCAL_URL = "http://127.0.0.1:11434"
+# 3,072 tokens: about 336 MB of attention cache for Qwen3 0.6B (28 layers, 8 KV heads, 128 wide).
+LOCAL_CONTEXT = 3072
+LOCAL_ANSWER_TOKENS = 400
+LOCAL_TIMEOUT = 150.0
+# Free memory needed beyond the model file before it is loaded; earlyoom here acts near 480 MiB.
+LOCAL_MARGIN_MIB = 1000
+_LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+def _available_mib() -> int:
+    try:
+        for line in Path("/proc/meminfo").read_text(encoding="ascii").splitlines():
+            if line.startswith("MemAvailable:"):
+                return int(line.split()[1]) // 1024
+    except (OSError, ValueError, IndexError):
+        return 0
+    return 0
+
+
+def local_settings(path: Path | None = None) -> tuple[str, str]:
+    """Model name and server address from config/local-model.txt: "<model> [url]"."""
+    try:
+        lines = (path or LOCAL_FILE).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return LOCAL_MODEL, LOCAL_URL
+    for line in lines:
+        parts = line.split("#", 1)[0].split()
+        if parts:
+            return parts[0], parts[1] if len(parts) > 1 else LOCAL_URL
+    return LOCAL_MODEL, LOCAL_URL
+
+
+def speakable(text: str) -> str:
+    """Model text made fit to be read aloud: no thinking block, no markdown marks."""
+    text = re.sub(r"<think>.*?</think>", " ", text, flags=re.DOTALL)
+    text = re.sub(r"[`*_#>|]+", " ", text)
+    return " ".join(text.split())
+
+
+class LocalModel:
+    """An Ollama server on this computer. Any address that is not this computer is refused."""
+
+    label = "the local model"
+
+    def __init__(
+        self,
+        settings: Callable[[], tuple[str, str]] = local_settings,
+        available_mib: Callable[[], int] = _available_mib,
+        timeout: float = LOCAL_TIMEOUT,
+    ) -> None:
+        self.settings = settings
+        self.available_mib = available_mib
+        self.timeout = timeout
+
+    def _call(self, url: str, path: str, body: dict[str, Any] | None, timeout: float) -> dict[str, Any]:
+        data = None if body is None else json.dumps(body).encode("utf-8")
+        request = urllib.request.Request(url.rstrip("/") + path, data=data, headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - loopback only, checked in ready()
+            result: dict[str, Any] = json.loads(response.read().decode("utf-8"))
+        return result
+
+    def ready(self) -> str:
+        model, url = self.settings()
+        if urllib.parse.urlparse(url).hostname not in _LOOPBACK:
+            return "The local model address must be on this computer."
+        try:
+            tags = self._call(url, "/api/tags", None, 3.0)
+        except (OSError, ValueError):
+            return "The local model server is not running."
+        sizes = {str(item.get("name")): int(item.get("size") or 0) for item in tags.get("models", [])}
+        if model not in sizes:
+            return f"The local model {model} is not installed."
+        need = sizes[model] // (1024 * 1024) + LOCAL_MARGIN_MIB
+        free = self.available_mib()
+        if free < need:
+            return f"Memory is too low to load the local model: {free} MiB free, {need} MiB needed."
+        return ""
+
+    def ask(self, prompt: str) -> Answer:
+        problem = self.ready()
+        if problem:
+            return Answer(problem=problem)
+        model, url = self.settings()
+        body = {
+            "model": model,
+            "stream": False,
+            "think": False,
+            # Unload soon after: memory is short on this computer.
+            "keep_alive": "1m",
+            "options": {"num_ctx": LOCAL_CONTEXT, "num_predict": LOCAL_ANSWER_TOKENS, "temperature": 0.2},
+            "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}],
+        }
+        try:
+            reply = self._call(url, "/api/chat", body, self.timeout)
+        except TimeoutError:
+            return Answer(problem="The local model did not answer in time.")
+        except urllib.error.HTTPError as error:
+            return Answer(problem=f"The local model server had an error, status {error.code}.")
+        except (OSError, ValueError):
+            return Answer(problem="The local model server stopped answering.")
+        text = speakable(str((reply.get("message") or {}).get("content") or ""))
+        meta = Answer(
+            model=str(reply.get("model") or model),
+            stop_reason="end_turn" if reply.get("done_reason") == "stop" else str(reply.get("done_reason") or ""),
+            input_tokens=int(reply.get("prompt_eval_count") or 0),
+            output_tokens=int(reply.get("eval_count") or 0),
+        )
+        if not text:
+            return replace(meta, problem="The local model returned no answer.")
+        return replace(meta, text=text)
+
+
 def prompt_for(bundle: Bundle) -> str:
     """The request text: what was included and what was left out, then the files."""
     notes = []
     if bundle.skipped:
-        notes.append(f"{_count(bundle.skipped, 'file')} withheld because they may contain secrets")
+        notes.append(f"{_count(bundle.skipped, 'line')} that may hold a secret replaced by {WITHHELD}")
     if bundle.left_out:
         notes.append(f"{_count(bundle.left_out, 'more source file')} left out for size")
     parts = [
@@ -141,23 +265,38 @@ def _project(arguments: dict[str, str], ctx: Any) -> str:
     return str(ctx.files.roots[0].name) if ctx.files.roots else ""
 
 
-def run_explain_architecture(arguments: dict[str, str], ctx: Any) -> str:
-    assistant = getattr(ctx, "assistant", None)
-    if assistant is None:
-        return "The Claude API is not connected."
-    problem: str = assistant.ready()
+# What fits a 3,072-token window with room for the answer.
+_LOCAL_BUNDLE: dict[str, Any] = {
+    "limit": 8000, "head_lines": 3, "guides": ("README.md", "pyproject.toml", "package.json"), "tree_limit": 60,
+}
+
+
+def _explain(arguments: dict[str, str], ctx: Any, model: Any, missing: str, sizes: dict[str, Any]) -> str:
+    if model is None:
+        return missing
+    problem: str = model.ready()
     if problem:
         return problem
-    bundle = project_bundle(ctx.files, _project(arguments, ctx))
+    bundle = project_bundle(ctx.files, _project(arguments, ctx), **sizes)
     if bundle is None:
         return "I do not have an approved project by that name. Approved projects are listed in config/approved-roots.txt."
     ctx.cancel.check()
-    answer: Answer = assistant.ask(prompt_for(bundle))
+    answer: Answer = model.ask(prompt_for(bundle))
     ctx.notes["answer"] = answer
     ctx.notes["bundle"] = bundle
     if answer.problem:
         return answer.problem
     return answer.text
+
+
+def run_explain_architecture(arguments: dict[str, str], ctx: Any) -> str:
+    """The local model, on this computer. Nothing leaves it."""
+    return _explain(arguments, ctx, getattr(ctx, "local_model", None), "The local model is not connected.", _LOCAL_BUNDLE)
+
+
+def run_explain_with_claude(arguments: dict[str, str], ctx: Any) -> str:
+    """Claude, after approve. The files leave this computer."""
+    return _explain(arguments, ctx, getattr(ctx, "assistant", None), "The Claude API is not connected.", {})
 
 
 def verify_explain_architecture(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:

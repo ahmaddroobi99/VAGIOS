@@ -1,0 +1,3 @@
+# The local model for "explain the project architecture": <model> [server address on this computer].
+# qwen3:0.6b is Qwen3 0.6B (Apache 2.0, from Hugging Face Qwen/Qwen3-0.6B), already in the local Ollama.
+qwen3:0.6b http://127.0.0.1:11434

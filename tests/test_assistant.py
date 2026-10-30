@@ -1,14 +1,16 @@
-"""Read-only project explanations from Claude: approval first, secrets withheld, nothing logged.
+"""Read-only project explanations: the local model by default, Claude by name after approve.
 
-The SDK test uses an in-memory transport, so no request leaves this computer
-and no key is needed.
+The SDK test uses an in-memory transport and the local model test a stand-in
+server on 127.0.0.1, so no request leaves this computer and no key is needed.
 """
 
 from __future__ import annotations
 
 import json
 import tempfile
+import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import anthropic
@@ -16,7 +18,7 @@ import httpx2
 
 from tests.test_controls import _actor
 from tests.test_m1 import Desk
-from voice_os.assistant import FALLBACK_BETA, MODEL, Answer, Assistant
+from voice_os.assistant import FALLBACK_BETA, MODEL, Answer, Assistant, LocalModel, speakable
 from voice_os.files import load_library
 
 
@@ -48,16 +50,36 @@ class FakeAssistant:
         return self.answer
 
 
-def _explainer(assistant=None):
+def _explainer(assistant=None, local=None):
     fake = assistant or FakeAssistant()
     library = load_library(_project())
-    return _actor(Desk(), files=library, assistant=fake), fake
+    return _actor(Desk(), files=library, assistant=fake, local_model=local), fake
+
+
+class LocalExplainTests(unittest.TestCase):
+    def test_the_local_model_answers_without_approval_and_nothing_goes_to_claude(self):
+        local = FakeAssistant(answer=Answer(text="It turns notes into slides.", model="qwen3:0.6b", stop_reason="end_turn", input_tokens=1500, output_tokens=60))
+        actor, claude = _explainer(local=local)
+        self.assertEqual(actor.accept("explain the project architecture"), "It turns notes into slides.")
+        self.assertEqual(claude.prompts, [])
+        prompt = local.prompts[0]
+        self.assertIn("Turns notes into slides.", prompt)
+        self.assertNotIn("sk-not-a-real-key", prompt)
+        self.assertLess(len(prompt), 9000)
+        record = actor.runtime.audit.records[-1]
+        self.assertEqual((record["capability"], record["tier"], record["verified"]), ("explain_architecture", 1, True))
+        self.assertNotIn("slides", record["outcome"])
+
+    def test_without_a_local_model_it_says_so(self):
+        actor, _claude = _explainer()
+        self.assertEqual(actor.accept("explain the architecture"), "The local model is not connected.")
+        self.assertFalse(actor.runtime.audit.records[-1]["verified"])
 
 
 class ExplainTests(unittest.TestCase):
     def test_files_go_to_claude_only_after_approve_and_secrets_stay_home(self):
         actor, fake = _explainer()
-        said = actor.accept("explain the project architecture")
+        said = actor.accept("ask claude to explain the project architecture")
         self.assertEqual(said, "Say approve to send this project's files to Claude Opus 5.5 to explain its architecture.")
         self.assertEqual(fake.prompts, [])
         self.assertEqual(actor.accept("approve"), "Lesson Builder turns notes into slides.")
@@ -67,7 +89,7 @@ class ExplainTests(unittest.TestCase):
         self.assertNotIn("sk-not-a-real-key", prompt)
         self.assertNotIn("also-not-real", prompt)
         self.assertNotIn(".env", prompt)
-        self.assertIn("1 file withheld because they may contain secrets", prompt)
+        self.assertIn("1 line that may hold a secret replaced by [a line that may hold a secret was withheld]", prompt)
         record = actor.runtime.audit.records[-1]
         self.assertTrue(record["verified"])
         # The answer is spoken, not kept: the log has its length and the token counts.
@@ -76,24 +98,24 @@ class ExplainTests(unittest.TestCase):
 
     def test_reject_sends_nothing(self):
         actor, fake = _explainer()
-        actor.accept("explain the architecture")
+        actor.accept("ask claude to explain the architecture")
         self.assertEqual(actor.accept("reject"), "Rejected.")
         self.assertEqual(fake.prompts, [])
 
     def test_unknown_project_or_missing_key_sends_nothing(self):
         actor, fake = _explainer()
-        actor.accept("explain the architecture of the moon base")
+        actor.accept("ask claude to explain the architecture of the moon base")
         self.assertIn("I do not have an approved project by that name", actor.accept("approve"))
         self.assertEqual(fake.prompts, [])
         self.assertFalse(actor.runtime.audit.records[-1]["verified"])
         actor, fake = _explainer(FakeAssistant(key=""))
-        actor.accept("explain the architecture")
+        actor.accept("ask claude to explain the architecture")
         self.assertEqual(actor.accept("approve"), "The Claude API key is not set. Start Voice OS with ANTHROPIC_API_KEY set.")
         self.assertEqual(fake.prompts, [])
 
     def test_a_refusal_or_an_error_is_said_and_not_verified(self):
         actor, fake = _explainer(FakeAssistant(answer=Answer(problem="Claude declined to answer that.", stop_reason="refusal")))
-        actor.accept("explain the architecture")
+        actor.accept("ask claude to explain the architecture")
         self.assertEqual(actor.accept("approve"), "Claude declined to answer that.")
         self.assertFalse(actor.runtime.audit.records[-1]["verified"])
 
@@ -161,6 +183,73 @@ class SdkTests(unittest.TestCase):
         answer = Assistant({}, _transport_client(lambda request: calls.append(1) or httpx2.Response(200, json=_message()))).ask("x")
         self.assertIn("ANTHROPIC_API_KEY", answer.problem)
         self.assertEqual(calls, [])
+
+
+class StandInOllama:
+    """A tiny HTTP server on 127.0.0.1 that answers like Ollama's /api/tags and /api/chat."""
+
+    def __init__(self, models=(("qwen3:0.6b", 522_000_000),), reply="<think></think>**Lesson Builder** turns notes into slides."):
+        owner = self
+        self.requests: list[dict] = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def _send(self, payload):
+                data = json.dumps(payload).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_GET(self):
+                self._send({"models": [{"name": name, "size": size} for name, size in models]})
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                owner.requests.append(body)
+                self._send({"model": body["model"], "message": {"role": "assistant", "content": reply},
+                            "done": True, "done_reason": "stop", "prompt_eval_count": 1500, "eval_count": 60})
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+class LocalModelTests(unittest.TestCase):
+    def setUp(self):
+        self.ollama = StandInOllama()
+        self.addCleanup(self.ollama.close)
+
+    def _model(self, model="qwen3:0.6b", url=None, free=4000):
+        return LocalModel(settings=lambda: (model, url or self.ollama.url), available_mib=lambda: free)
+
+    def test_a_request_with_a_small_window_no_thinking_and_a_short_keep_alive(self):
+        answer = self._model().ask("Explain this.")
+        self.assertEqual((answer.text, answer.stop_reason, answer.input_tokens, answer.problem),
+                         ("Lesson Builder turns notes into slides.", "end_turn", 1500, ""))
+        body = self.ollama.requests[0]
+        self.assertEqual((body["model"], body["stream"], body["think"], body["keep_alive"]), ("qwen3:0.6b", False, False, "1m"))
+        self.assertEqual(body["options"]["num_ctx"], 3072)
+        self.assertNotIn("tools", body)
+        self.assertEqual(body["messages"][0]["role"], "system")
+
+    def test_nothing_is_asked_when_it_cannot_be_answered_safely(self):
+        self.assertEqual(self._model(free=900).ask("x").problem, "Memory is too low to load the local model: 900 MiB free, 1497 MiB needed.")
+        self.assertEqual(self._model(model="qwen3:8b").ask("x").problem, "The local model qwen3:8b is not installed.")
+        self.assertEqual(self._model(url="http://example.com:11434").ask("x").problem, "The local model address must be on this computer.")
+        self.assertEqual(self.ollama.requests, [])
+        self.ollama.close()
+        self.assertEqual(self._model().ask("x").problem, "The local model server is not running.")
+
+    def test_spoken_text_has_no_markdown_or_thinking(self):
+        self.assertEqual(speakable("<think>plan</think>## Parts\n* **panel** and `ptt`"), "Parts panel and ptt")
 
 
 if __name__ == "__main__":

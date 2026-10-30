@@ -34,10 +34,11 @@ BROWSING = frozenset(
     {READ_PAGE, FIND_TEXT, SWITCH_TAB, READ_SELECTION, OPEN_REPO, FIND_REPO, OPEN_README, OWN_REPO, OWN_REPOS}
 )
 EXPLAIN = "explain_architecture"
+EXPLAIN_CLAUDE = "explain_with_claude"
 WINDOW = "window_control"
 CLOSE_WINDOW = "close_window"
 WINDOW_ACTIONS = frozenset({"maximize", "minimize", "restore"})
-CAPABILITIES = frozenset({PAGE, MEDIA, SEEK, PLAYING, VOLUME, LOUDNESS, PICK, RESULTS, SYSTEM, WINDOW, CLOSE_WINDOW, EXPLAIN}) | BROWSING
+CAPABILITIES = frozenset({PAGE, MEDIA, SEEK, PLAYING, VOLUME, LOUDNESS, PICK, RESULTS, SYSTEM, WINDOW, CLOSE_WINDOW, EXPLAIN, EXPLAIN_CLAUDE}) | BROWSING
 
 MAX_VOLUME = 150
 MAX_SEEK_SECONDS = 3 * 60 * 60
@@ -520,10 +521,13 @@ def control_command(norm: str) -> Control | None:
     window = _window(phrase)
     if window is not None:
         return window
-    found = _EXPLAIN.match(phrase)
+    # "ask claude to explain the architecture" goes to Claude; without the name, to the local model.
+    claude = re.match(r"^(?:ask|use) claude (?:to )?", phrase)
+    found = _EXPLAIN.match(phrase[claude.end():] if claude else phrase)
     if found and _JOINED.search(phrase) is None:
         name = (found.group("a") or found.group("b") or "").strip()
-        return Control(EXPLAIN, {"project": "this" if name in {"", "this", "the", "this project", "project"} else name})
+        project = "this" if name in {"", "this", "the", "this project", "project"} else name
+        return Control(EXPLAIN_CLAUDE if claude else EXPLAIN, {"project": project})
     browsing = _browsing(phrase)
     if browsing is not None:
         return browsing
@@ -689,10 +693,12 @@ def _window_label(window: str) -> str:
 
 def goal_line(capability: str, arguments: dict[str, str]) -> str:
     """The task goal for one control, as shown in the plan and the audit log."""
-    if capability == EXPLAIN:
-        # Read inside "Say approve to ...": the person hears that files leave the computer.
+    if capability in {EXPLAIN, EXPLAIN_CLAUDE}:
         project = arguments.get("project", "this")
         whose = "this project's" if project == "this" else f"the {project}"
+        if capability == EXPLAIN:
+            return f"Explain {whose} architecture with the local model."
+        # Read inside "Say approve to ...": the person hears that files leave the computer.
         return f"send {whose} files to Claude Opus 5.5 to explain its architecture"
     if capability == WINDOW:
         return f"{arguments.get('action', 'change').capitalize()} {_window_label(arguments.get('window', 'this'))}."

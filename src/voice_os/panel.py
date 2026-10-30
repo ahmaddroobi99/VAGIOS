@@ -12,7 +12,7 @@ from typing import Any
 
 from voice_os.a11y import focused_in
 from voice_os.agent import is_step, split_steps
-from voice_os.assistant import Assistant
+from voice_os.assistant import Assistant, LocalModel
 from voice_os.audit import AuditLog
 from voice_os.cancel import CancelToken
 from voice_os.desktop import Desktop
@@ -231,6 +231,7 @@ class Panel:
             system=SystemInfo(),
             code_focus=focused_in,
             assistant=Assistant(),
+            local_model=LocalModel(),
         )
         self.actor.runtime.addon_stash = planner.stash
         self.actor.runtime.speaker = lambda text: print(text, flush=True) if text else None
