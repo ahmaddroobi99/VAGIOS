@@ -10,7 +10,7 @@ from voice_os.cancel import CancelToken
 from voice_os.forms import FormSession
 from voice_os.runtime import Runtime
 from voice_os.apps import resolve_app
-from voice_os.parse import parse
+from voice_os.parse import AIOS_SOUNDS, parse, strip_aios
 from voice_os.sites import SITES, PageDraft, has_text_field, help_speech, site_followup
 from voice_os.speech import use_voice
 from voice_os.text import normalize
@@ -169,6 +169,13 @@ class Actor:
         if self.cancel.cancelled:
             return self._say("Stopped.")
         text = _words(transcript)
+        named = strip_aios(text)
+        if self.writer.drafting or self.page.drafting:
+            # Dictated words keep their first word; only a spoken stop or pause loses the name.
+            if named in _STOP | _STOP_WRITING | _PAUSE_WRITING | _RESUME_WRITING:
+                text = named
+        else:
+            text = named
         if text in _STOP_WRITING and (self.writer.drafting or self.page.drafting):
             self.phase = "idle"
             self.page.abandon()
@@ -743,7 +750,15 @@ class Actor:
 
 
 def _words(transcript: str | None) -> str:
-    if transcript is None or "[unk]" in transcript.lower():
+    if transcript is None:
+        return ""
+    tokens = normalize(transcript).split()
+    # Stopping is always safe: "stop [unk]" and "stop ios" (a heard "stop AIOS") still stop.
+    if tokens and tokens[0] in {"stop", "cancel"} and all(
+        token == "[unk]" or token in AIOS_SOUNDS for token in tokens[1:]
+    ):
+        return tokens[0]
+    if "[unk]" in transcript.lower():
         return ""
     text = normalize(transcript).replace("[unk]", " ")
     return " ".join(text.split()).strip(" ?.!")

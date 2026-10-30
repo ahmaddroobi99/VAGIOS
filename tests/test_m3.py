@@ -690,11 +690,18 @@ class SiteTests(unittest.TestCase):
         self.assertEqual(actor.accept("open you tube"), "YouTube is open.")
         self.assertEqual(seen, ["YouTube — Mozilla Firefox"])
 
-    def test_open_firefox_still_does_not_launch(self):
+    def test_open_firefox_starts_the_daily_browser_and_never_a_profile(self):
+        desk = Desk()
         spawned = []
-        actor = Actor(Desk(), CancelToken(), spawn=lambda argv: spawned.append(tuple(argv)))
-        self.assertEqual(actor.accept("open firefox"), "Firefox is not open.")
-        self.assertEqual(spawned, [])
+
+        def start(argv):
+            spawned.append(tuple(argv))
+            desk.add("firefox", "Mozilla Firefox", 1200, 800)
+
+        actor = Actor(desk, CancelToken(), spawn=start)
+        self.assertEqual(actor.accept("open firefox"), "Firefox is open.")
+        # No profile, URL or other argument comes from speech.
+        self.assertEqual(spawned, [("firefox",)])
 
     def test_dry_run_and_read_only_do_not_open_a_page(self):
         spawned = []

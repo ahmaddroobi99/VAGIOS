@@ -184,19 +184,32 @@ class ActorTests(unittest.TestCase):
                 if proc.poll() is None:
                     os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
 
-    def test_firefox_is_focused_and_never_launched(self):
+    def test_firefox_is_focused_or_started(self):
         desk = Desk()
         spawned = []
+        # "focus" never starts a program; "open" starts Firefox when it is closed (AIOS brief, 2026-10-30).
         actor = Actor(Desk(), CancelToken(), spawn=lambda argv: spawned.append(argv) or None)
-        self.assertEqual(actor.accept("open firefox"), "Firefox is not open.")
+        self.assertEqual(actor.accept("focus firefox"), "Firefox is not open.")
         self.assertEqual(spawned, [])
-        self.assertEqual(APPS["firefox"].launch, ())
+        self.assertEqual(APPS["firefox"].launch, ("firefox",))
+        started = Desk()
+
+        def start(argv):
+            spawned.append(tuple(argv))
+            started.add("firefox", "Mozilla Firefox", 1200, 800)
+
+        opener = Actor(started, CancelToken(), spawn=start)
+        self.assertEqual(opener.accept("open firefox"), "Firefox is open.")
+        self.assertEqual(spawned, [("firefox",)])
+        self.assertEqual(opener.accept("open firefox"), "Firefox is open.")
+        self.assertEqual(spawned, [("firefox",)])
 
         wid = desk.add("firefox", "Inbox — Mozilla Firefox", 1200, 800)
-        said = focus_or_launch(resolve_app("browser"), desk, CancelToken(), spawn=lambda argv: spawned.append(argv))
+        reused = []
+        said = focus_or_launch(resolve_app("browser"), desk, CancelToken(), spawn=lambda argv: reused.append(argv))
         self.assertEqual(said, "Firefox is open.")
         self.assertEqual(desk.activated, [wid])
-        self.assertEqual(spawned, [])
+        self.assertEqual(reused, [])
 
     def test_open_mousepad_on_a_fake_desktop(self):
         desk = Desk()

@@ -34,7 +34,46 @@ WAKES = (
     "hey os",
     "okay os",
     "ok os",
+    "hey a i o s",
+    "a i o s",
     "computer",
+)
+# "AIOS" as the small command model heard it from Piper's Ryan and Amy on
+# 2026-10-30: "a owes", "a is", "ai is", "i o s", "i owe us", "they i o s",
+# "hey arrows", "hey as", "he owes", and "ios" or "hairs" after "stop". Under
+# the command grammar Ryan's "AIOS" also became "videos", "those", "a his",
+# "they chose".
+AIOS_SOUNDS = frozenset(
+    {
+        "videos",
+        "those",
+        "his",
+        "chose",
+        "a",
+        "ai",
+        "ay",
+        "eye",
+        "i",
+        "o",
+        "oh",
+        "owe",
+        "owes",
+        "os",
+        "s",
+        "ess",
+        "us",
+        "is",
+        "as",
+        "ios",
+        "arrows",
+        "hairs",
+        "he",
+        "hey",
+        "they",
+        "and",
+        "okay",
+        "ok",
+    }
 )
 
 _EXTENSION = r"(?:browser\s+)?(?:extension|add on|addon)"
@@ -120,6 +159,23 @@ def strip_wake(text: str) -> tuple[str, bool]:
         if norm.startswith(prefix):
             return norm[len(prefix) :], True
     return norm, False
+
+
+def strip_aios(norm: str) -> str:
+    """Drop a spoken "AIOS" in front of a command. Push to talk needs no name.
+
+    Only a leading run of name sounds is dropped, and only when the words
+    after it are a command, so a sentence that merely starts with "a" or
+    "i" keeps every word. Typing commands are not unlocked this way.
+    """
+    words = norm.split()
+    # Six covers "hey a i o s" plus one more sound.
+    for count in range(min(6, len(words) - 1), 0, -1):
+        if all(word in AIOS_SOUNDS for word in words[:count]):
+            rest = " ".join(words[count:])
+            if is_command_phrase(rest) or parse(rest).kind in {"action", "control", "refuse"}:
+                return rest
+    return norm
 
 
 def parse(text: str) -> Command:
@@ -310,6 +366,9 @@ def command_phrases() -> list[str]:
     fixed = (
         "stop",
         "cancel",
+        "a i o s",
+        "hey a i o s",
+        "stop a i o s",
         "pause",
         "resume",
         "pause listening",
@@ -383,6 +442,9 @@ def _page_phrases() -> tuple[str, ...]:
     core = (
         "stop",
         "cancel",
+        "a i o s",
+        "hey a i o s",
+        "stop a i o s",
         "cancel everything",
         "pause",
         "resume",
@@ -410,18 +472,27 @@ def _command_set() -> frozenset[str]:
     return frozenset(command_phrases())
 
 
-def is_command_phrase(heard: str) -> bool:
-    """True when a command-grammar reading is one whole listed phrase."""
+def _named_forms(heard: str) -> tuple[str, str]:
+    """The reading, and the same reading without a spoken "a i o s" in front."""
     text = " ".join(normalize(heard).split())
-    return bool(text) and "[unk]" not in text and text in _command_set()
+    rest, woke = strip_wake(text)
+    return text, (rest if woke and rest else text)
+
+
+def is_command_phrase(heard: str) -> bool:
+    """True when a command-grammar reading is one whole listed phrase, with or without the name."""
+    text, rest = _named_forms(heard)
+    if not text or "[unk]" in text:
+        return False
+    return text in _command_set() or rest in _command_set()
 
 
 def is_page_command(heard: str) -> bool:
     """True when the page pass returned one whole phrase, not a recombination of its words."""
-    text = " ".join(normalize(heard).split())
+    text, rest = _named_forms(heard)
     if not text or "[unk]" in text:
         return False
-    return text in _page_phrases()
+    return text in _page_phrases() or rest in _page_phrases()
 
 
 def is_control_or_action(command: Command) -> bool:

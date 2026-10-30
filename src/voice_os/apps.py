@@ -16,11 +16,13 @@ class App:
     key: str
     label: str
     classes: tuple[str, ...]
-    # Empty means focus a window that is already open. Never start Firefox.
+    # Empty means focus a window that is already open and never start the program.
     launch: tuple[str, ...]
     # When set, only a window whose title contains this token is ours.
     # That keeps a new terminal away from the user's own terminal.
     title_token: str = ""
+    # Seconds to wait for the first window after a launch.
+    start_seconds: float = 8.0
 
 
 APPS: dict[str, App] = {
@@ -43,11 +45,15 @@ APPS: dict[str, App] = {
         ),
         title_token="Voice OS terminal",
     ),
+    # The AIOS brief (2026-10-30) asks "open Firefox" to start it when it is closed.
+    # This is the daily profile; extension installs still use the throwaway one.
+    # A cold snap start on this i3 can take several seconds.
     "firefox": App(
         key="firefox",
         label="Firefox",
         classes=("firefox",),
-        launch=(),
+        launch=("firefox",),
+        start_seconds=30.0,
     ),
     "vscode": App(
         key="vscode",
@@ -110,7 +116,7 @@ def focus_or_launch(
         process = _spawn(app, spawn)
         if process is not None:
             cancel.track(process)
-        deadline = time.monotonic() + 8
+        deadline = time.monotonic() + app.start_seconds
         while time.monotonic() < deadline:
             cancel.check()
             found = _candidates(desktop, app)

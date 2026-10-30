@@ -22,8 +22,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from voice_os import speech  # noqa: E402
 from voice_os.panel import decode_hold  # noqa: E402
-from voice_os.parse import parse  # noqa: E402
+from voice_os.parse import parse, strip_aios  # noqa: E402
 from voice_os.paths import COMMAND_MODEL  # noqa: E402
+from voice_os.ptt import _words  # noqa: E402
 from voice_os.stt import Transcriber  # noqa: E402
 
 # Phrase, then the command name and arguments it must become. "pause" alone is the actor's.
@@ -56,6 +57,12 @@ COMMANDS: list[tuple[str, str, dict[str, str]]] = [
     ("open firefox", "open_app", {}),
     ("open you tube", "open_site", {}),
     ("stop", "stop", {}),
+    ("AIOS, open Firefox.", "open_app", {}),
+    ("A I O S, open Firefox.", "open_app", {}),
+    ("Hey AIOS, open Firefox.", "open_app", {}),
+    ("AIOS, scroll down.", "page_control", {"action": "down"}),
+    ("Stop AIOS.", "stop", {}),
+    ("AIOS, stop.", "stop", {}),
 ]
 # Searches spoken from the idle window: the topic must survive the command grammar.
 SEARCHES: list[tuple[str, str, str]] = [
@@ -89,10 +96,16 @@ def pcm16k(wav_bytes: bytes) -> bytes:
     return np.concatenate([pad, resampled, pad]).astype(np.int16).tobytes()
 
 
+def understood(heard: str) -> str:
+    """What the window's actor acts on: unknown words, a stop and the spoken name handled."""
+    return strip_aios(_words(heard))
+
+
 def matches(heard: str, name: str, extra: dict[str, str]) -> bool:
+    text = understood(heard)
     if name == "":
-        return heard == "pause"
-    command = parse(heard)
+        return text == "pause"
+    command = parse(text)
     if command.name != name:
         return False
     return not extra or command.extra == extra
@@ -120,7 +133,7 @@ def main() -> int:
                         print(f"MISS {voice:4} {mode:8} | {phrase:30} -> {heard!r}")
             for phrase, name, query in SEARCHES:
                 heard = decode_hold(ears, pcm16k(speech._ENGINE.wav(phrase) or b""), "commands")
-                command = parse(heard)
+                command = parse(understood(heard))
                 good = command.name == name and command.query == query
                 score["searches"] += good
                 total["searches"] += 1
@@ -128,7 +141,7 @@ def main() -> int:
                     print(f"MISS {voice:4} search   | {phrase:30} -> {heard!r}")
             for topic in TOPICS:
                 heard = decode_hold(ears, pcm16k(speech._ENGINE.wav(topic) or b""), "page")
-                command = parse(heard)
+                command = parse(understood(heard))
                 stolen = command.kind in {"action", "control", "refuse"} and command.name not in {
                     "search_site",
                     "search_web",

@@ -490,8 +490,9 @@ def _spec(name: str, tier: int, arguments: frozenset[str], run, verify, timeout_
 
 
 CAPABILITIES: dict[str, Capability] = {
+    # The ceiling covers Firefox's 30 second cold start; other apps answer within 8.
     "launch_application": _spec(
-        "launch_application", 1, frozenset({"app"}), run_launch, verify_window, 8.0, 1
+        "launch_application", 1, frozenset({"app"}), run_launch, verify_window, 40.0, 1
     ),
     "focus_application": _spec(
         "focus_application", 1, frozenset({"app"}), run_focus, verify_window, 8.0, 1

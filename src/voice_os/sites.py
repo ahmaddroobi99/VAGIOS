@@ -307,6 +307,8 @@ SPOKEN = (
 
 # Shown in the window. The spoken help uses the same list.
 GUIDE = (
+    ("AIOS, open firefox", "Saying the name first is optional. Starts Firefox if it is closed"),
+    ("stop AIOS", "Stops whatever is running"),
     ("open rock", "Grok"),
     ("open claude", "Claude"),
     ("open chat gee pee tee", "ChatGPT"),
@@ -365,6 +367,7 @@ def guide_markup() -> str:
 
 def help_speech() -> str:
     return (
+        "You can say AIOS first, as in AIOS, open firefox. Say stop AIOS to stop. "
         "Say open rock for Grok, open claude, open chat gee pee tee, "
         "open google docs, open co lab, open git hub, open you tube, open gmail, "
         "open wikipedia, or open maps. "
