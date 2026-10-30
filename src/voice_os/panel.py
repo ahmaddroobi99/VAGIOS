@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import signal
 import sys
 import threading
 import time
@@ -27,6 +28,7 @@ from voice_os.lifecycle import (
 )
 from voice_os.listen import pick_device, record_held
 from voice_os.media import Media, Volume
+from voice_os.memwatch import record, sample
 from voice_os.parse import command_grammar, is_command_phrase, is_page_command, page_grammar
 from voice_os.paths import AUDIT, COMMAND_MODEL, ROOT, STATE
 from voice_os.ptt import Actor
@@ -92,6 +94,7 @@ def _clip(text: str, limit: int = 160) -> str:
 # evaluation a real "pause" ranked second 0.5 behind "percent"; the topic
 # "news today" put the phrase "new tab" third, 2.1 to 2.5 behind. Measured, not derived.
 NEAR_TIE = 1.0
+MEMORY_SECONDS = 60
 
 
 def _readings(transcriber: Any, audio: bytes, grammar: str) -> list[tuple[str, float]]:
@@ -176,12 +179,25 @@ def run_panel(read_only: bool = False) -> int:
     if not sys.stdout.isatty():
         # Started from the menu or at login: errors go to state/logs, heard words go nowhere.
         quiet_output(STATE / "logs" / "panel.log")
+    # Start and stop go to the error log with the reason, so an exit is never a mystery
+    # again (two ended on 2026-10-30 with nothing logged). Heard words are not written.
+    _life(f"started, pid {os.getpid()}")
+    reason = "window closed"
     try:
         panel = Panel(read_only=read_only)
         panel.run()
+        reason = panel.exit_reason or reason
+    except BaseException as exc:
+        reason = f"error: {type(exc).__name__}: {exc}"
+        raise
     finally:
+        _life(f"stopped: {reason}")
         lock.release()
     return 0
+
+
+def _life(event: str) -> None:
+    print(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} Voice OS {event}", file=sys.stderr, flush=True)
 
 
 class Panel:
@@ -225,6 +241,8 @@ class Panel:
         self._worker_alive = False
         self._closed = False
         self.collect_draft = False
+        self.memory_note = ""
+        self.exit_reason = ""
         from voice_os.draft import DictationDraft
 
         self.draft = DictationDraft()
@@ -529,9 +547,32 @@ class Panel:
         return False
 
     def run(self) -> None:
+        from gi.repository import GLib
+
         threading.Thread(target=self._load_model, daemon=True).start()
         self.window.show_all()
+        GLib.timeout_add_seconds(MEMORY_SECONDS, self._watch_memory)
+        for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+            GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, number, self._on_signal, number)
         self._gtk.main()
+
+    def _on_signal(self, number: int) -> bool:
+        """SIGHUP arrives when the session ends, SIGTERM from earlyoom or a logout."""
+        self.exit_reason = f"signal {signal.Signals(number).name}"
+        self.window.destroy()
+        return False
+
+    def _watch_memory(self) -> bool:
+        """One line a minute in state/logs/memory.log; the hint warns when memory is low."""
+        if self._closed:
+            return False
+        try:
+            item = sample(os.getpid())
+            record(STATE / "logs" / "memory.log", item)
+        except OSError:
+            return True
+        self.memory_note = f"Memory is low: {item.available_kib // 1024} MiB free. " if item.low else ""
+        return True
 
     def stop_now(self) -> None:
         self.holding = False
@@ -780,7 +821,7 @@ class Panel:
             mic = "No microphone is available. "
         else:
             mic = f"Microphone: {self.device[1]}. "
-        return prefix + mic + "Hold the button or Space to talk. The microphone is off."
+        return self.memory_note + prefix + mic + "Hold the button or Space to talk. The microphone is off."
 
     def _show(self, state: str, detail: str) -> None:
         color = _COLORS.get(state, "#9aa0a6")

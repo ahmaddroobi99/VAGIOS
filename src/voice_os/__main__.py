@@ -24,6 +24,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("panel", help="Show the push-to-talk window. This is the default.")
     sub.add_parser("listen", help="Open-microphone mode from the prototype. Say computer, then the request.")
     sub.add_parser("check", help="Check the microphone, speech model, and desktop tools.")
+    sub.add_parser("memory", help="Summarize the memory log and show memory free now.")
     install = sub.add_parser("install", help="Add Voice OS to the applications menu.")
     install.add_argument("--autostart", action="store_true", help="Also start Voice OS when you log in.")
     sub.add_parser("uninstall", help="Remove the menu entry and the start-at-login entry.")
@@ -41,6 +42,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if command == "check":
             return _check()
+        if command == "memory":
+            return _memory()
         if command in {"install", "uninstall", "autostart"}:
             return _lifecycle(command, args)
         if command == "run":
@@ -71,6 +74,18 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:
         print(str(exc), file=sys.stderr)
         return 1
+
+
+def _memory() -> int:
+    import os
+
+    from voice_os.memwatch import sample, summary
+    from voice_os.paths import STATE
+
+    now = sample(os.getpid())
+    print(summary(STATE / "logs" / "memory.log"))
+    print(f"Now: {now.available_kib // 1024} MiB available, {now.swap_free_kib // 1024} MiB swap free.")
+    return 0
 
 
 def _lifecycle(command: str, args: argparse.Namespace) -> int:
