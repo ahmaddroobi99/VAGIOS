@@ -7,6 +7,7 @@ import time
 
 from voice_os.agent import split_steps
 from voice_os.audit import AuditLog
+from voice_os.contracts import Outcome, result_from_records
 from voice_os.cancel import CancelToken
 from voice_os.dictation import FieldDictation, Target, describe, window_in_use
 from voice_os.forms import FormSession
@@ -463,9 +464,11 @@ class Actor:
         """Agent mode: several commands from one utterance, run in order.
 
         Each step takes the normal path, with its own permission check and
-        verification. The run ends at the first step that fails, cannot be
-        checked, waits for approval, starts dictation, or is stopped. Later steps
-        are said, not run.
+        verification. Each step's outcome comes from the audit records it wrote
+        (voice_os.contracts). The run ends at the first step that fails, cannot
+        be confirmed, waits for approval, starts dictation, or is stopped. A step
+        that may have happened unconfirmed is never repeated. Later steps are
+        said, not run.
         """
         heard = self.heard
         done: list[str] = []
@@ -480,11 +483,15 @@ class Actor:
                 records = self.runtime.audit.records[before:]
                 left = steps[index + 1 :]
                 rest = f" I did not run: {', '.join(left)}." if left else ""
-                if self.cancel.cancelled or said == "Stopped.":
+                result = result_from_records(records, said)
+                if records and result.outcome is Outcome.UNKNOWN:
+                    # A timeout also trips the stop token; this was not the person saying stop.
+                    return self._say(f"Step {index + 1}, {step}: {said} I could not confirm it, so I stopped and will not repeat it.{rest}")
+                if self.cancel.cancelled or said == "Stopped." or result.outcome is Outcome.CANCELLED:
                     return self._say(f"Stopped after {len(done)} of {len(steps)} steps.")
-                if self.runtime.pending is not None or self.forms.pending is not None:
+                if self.runtime.pending is not None or self.forms.pending is not None or result.outcome is Outcome.WAITING:
                     return self._say(f"{said} After that, say: {', '.join(left)}." if left else said)
-                if any(record.get("verified") is False for record in records):
+                if result.outcome in {Outcome.FAILED, Outcome.BLOCKED}:
                     return self._say(f"Step {index + 1}, {step}: {said}{rest}")
                 if left and (self.field.drafting or self.field.awaiting_confirmation or self.writer.drafting or self.page.drafting):
                     return self._say(f"{said} Dictation is on, so I did not run: {', '.join(left)}.")

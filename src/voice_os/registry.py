@@ -519,13 +519,15 @@ def verify_plan(arguments: dict, ctx, said: str) -> tuple[bool, str]:
     return True, evidence
 
 
-def _spec(name: str, tier: int, arguments: frozenset[str], run, verify, timeout_s: float, retry_limit: int) -> Capability:
+def _spec(
+    name: str, tier: int, arguments: frozenset[str], run, verify, timeout_s: float, retry_limit: int, *, idempotent: bool = True
+) -> Capability:
     return Capability(
         name=name,
         tier=tier,
         timeout_s=timeout_s,
         retry_limit=retry_limit,
-        idempotent=True,
+        idempotent=idempotent,
         arguments=arguments,
         run=run,
         verify=verify,
@@ -639,6 +641,7 @@ CAPABILITIES: dict[str, Capability] = {
     controls.OWN_REPO: _spec(controls.OWN_REPO, 1, frozenset({"name"}), run_open_own_repository, verify_own_repository, 50.0, 0),
     controls.OWN_REPOS: _spec(controls.OWN_REPOS, 1, frozenset(), run_open_own_repositories, verify_own_repositories, 25.0, 0),
     # Enter in a dictated chat box sends it, so it is tier 3 and needs "approve submit".
-    "send_message": _spec("send_message", 3, frozenset(), run_send_message, verify_send_message, 8.0, 0),
-    "submit_form": _spec("submit_form", 3, frozenset(), run_submit_form, verify_submit_form, 12.0, 0),
+    # Pressing Enter twice could send twice: these are never retried, whatever the retry limit says.
+    "send_message": _spec("send_message", 3, frozenset(), run_send_message, verify_send_message, 8.0, 0, idempotent=False),
+    "submit_form": _spec("submit_form", 3, frozenset(), run_submit_form, verify_submit_form, 12.0, 0, idempotent=False),
 }
