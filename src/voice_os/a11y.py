@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 _MAX_NODES = 500
 _MAX_DEPTH = 14
 
@@ -77,7 +79,55 @@ class A11y:
         return None
 
 
-def _pyatspi():
+def focused_in(pid: int, budget: float = 1.5, limit: int = 6000) -> tuple[str, str] | None:
+    """Role and name of the focused object in the application with this pid.
+
+    None when the application is not in the accessibility tree or nothing is
+    focused within the time and node budget. VS Code is in the tree only when
+    started with --force-renderer-accessibility (probe of 2026-10-30).
+    Only showing parts of the tree are searched.
+    """
+    import time
+
+    pyatspi = _pyatspi()
+    if pyatspi is None:
+        return None
+    try:
+        desktop = pyatspi.Registry.getDesktop(0)
+        apps = [desktop.getChildAtIndex(index) for index in range(desktop.childCount)]
+    except Exception:
+        return None
+    end = time.monotonic() + budget
+    for app in apps:
+        try:
+            if app is None or app.get_process_id() != pid:
+                continue
+        except Exception:
+            continue
+        stack = [app]
+        seen = 0
+        while stack and seen < limit and time.monotonic() < end:
+            node = stack.pop()
+            seen += 1
+            try:
+                state = node.getState()
+                if state.contains(pyatspi.STATE_FOCUSED):
+                    return node.getRoleName() or "", node.name or ""
+                if node is not app and not state.contains(pyatspi.STATE_SHOWING):
+                    continue
+                count = node.childCount
+            except Exception:
+                continue
+            for index in range(min(count, 500) - 1, -1, -1):
+                try:
+                    stack.append(node.getChildAtIndex(index))
+                except Exception:
+                    continue
+        return None
+    return None
+
+
+def _pyatspi() -> Any:
     try:
         import pyatspi
     except Exception:

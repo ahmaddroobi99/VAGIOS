@@ -127,6 +127,7 @@ class Actor:
         volume=None,
         screen=None,
         system=None,
+        code_focus=None,
     ):
         self.resume_draft = ResumeDraft(profile or STATE / "profile.json", STATE / "resume-drafts")
         self.desktop = desktop
@@ -163,6 +164,7 @@ class Actor:
             read_only=read_only,
             clock=clock or time.monotonic,
             cancel=cancel,
+            code_focus=code_focus,
         )
         self.runtime = Runtime(
             desktop,

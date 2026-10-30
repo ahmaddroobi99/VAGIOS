@@ -92,6 +92,23 @@ def classify(classes: str) -> tuple[str, str]:
     return "other", words[-1] if words else "that window"
 
 
+def code_place(found: tuple[str, str] | None, title: str) -> str:
+    """Where VS Code's cursor is: "editor", "terminal", "other", or "" when accessibility shows nothing.
+
+    Seen on 2026-10-30 with --force-renderer-accessibility: the editor is an
+    entry named after the open file; the terminal is "Terminal 1, zsh ...".
+    """
+    if found is None:
+        return ""
+    role, name = found
+    if name.startswith("Terminal "):
+        return "terminal"
+    opened = plain_title(title).split(" - ")[0].strip()
+    if role in {"entry", "text"} and opened and name.strip() == opened:
+        return "editor"
+    return "other"
+
+
 def describe(desktop: Any, wid: int) -> Target:
     title = str(desktop.title(wid) or "")
     kind, label = classify(desktop.wm_class(wid))
@@ -153,8 +170,11 @@ class FieldDictation:
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
         cancel: Any = None,
+        code_focus: Callable[[int], tuple[str, str] | None] | None = None,
     ) -> None:
         self.desktop = desktop
+        # The focused accessible object of a process, when VS Code exposes one.
+        self.code_focus = code_focus
         self.dry_run = dry_run
         self.read_only = read_only
         self.clock = clock
@@ -237,7 +257,21 @@ class FieldDictation:
         if self.dry_run:
             return self._result(f"I would write in {target.label}.", False, "dry run", "start_dictation")
         if target.kind == "code":
-            # VS Code shows no editor or terminal to accessibility here, so the person vouches for the cursor.
+            place, name = self._code_place(target)
+            if place == "editor":
+                return self._open(target)
+            if place == "terminal":
+                return self._result(
+                    "The cursor is in the VS Code terminal. I will not dictate into a terminal.",
+                    False, "accessibility: terminal focused", "start_dictation",
+                )
+            if place == "other":
+                return self._result(
+                    f"The cursor is in VS Code's {name or 'other panel'}, not the file. Click in the file, then say start dictation.",
+                    False, f"accessibility: {name}", "start_dictation",
+                )
+            # VS Code shows nothing to accessibility unless started with --force-renderer-accessibility,
+            # so the person vouches for the cursor.
             self.waiting = target
             self.waiting_until = self.clock() + CONFIRM_SECONDS
             return WriteResult(
@@ -614,7 +648,27 @@ class FieldDictation:
             )
         if not self._focus(target.wid):
             return self._result(f"{target.label} did not take focus.", False, "focus refused", "insert_text")
+        if target.kind == "code":
+            place, name = self._code_place(target)
+            if place in {"terminal", "other"}:
+                where = "terminal" if place == "terminal" else name or "another panel"
+                self.abandon()
+                self.last_target = target
+                return self._result(
+                    f"The cursor moved to VS Code's {where}. Dictation stopped. Click in the file, then say start dictation.",
+                    False, f"accessibility: {place} focused", "insert_text",
+                )
         return None
+
+    def _code_place(self, target: Target) -> tuple[str, str]:
+        """VS Code's focused place and its accessible name; ("", "") when accessibility shows nothing."""
+        if self.code_focus is None:
+            return "", ""
+        try:
+            found = self.code_focus(self.desktop.pid(target.wid))
+        except Exception:
+            return "", ""
+        return code_place(found, self.desktop.title(target.wid)), (found[1] if found else "")
 
     def _shape(self, spoken: str) -> str:
         text = apply_punctuation(spoken)

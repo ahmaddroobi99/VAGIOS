@@ -14,7 +14,7 @@ from pathlib import Path
 from voice_os.audit import AuditLog
 from voice_os.cancel import CancelToken
 from voice_os.desktop import Window
-from voice_os.dictation import MARKER, classify, last_sentence, lands, plain_title, window_in_use
+from voice_os.dictation import MARKER, classify, code_place, last_sentence, lands, plain_title, window_in_use
 from voice_os.ptt import Actor
 
 
@@ -543,6 +543,32 @@ class CodeTests(unittest.TestCase):
         self.assertEqual(source.text, "print(1)\nA comment line")
         self.assertNotIn("Return", desk.keys)
         self.assertNotIn("ctrl+c", desk.keys)
+
+    def test_accessibility_names_the_place_when_vs_code_shows_it(self):
+        # Seen in an isolated VS Code with --force-renderer-accessibility on 2026-10-30.
+        title = "● test.txt - OS - Visual Studio Code"
+        self.assertEqual(code_place(("entry", "test.txt"), title), "editor")
+        self.assertEqual(code_place(("entry", "Terminal 1, zsh Use Shift+Alt+F1 for terminal accessibility help"), title), "terminal")
+        self.assertEqual(code_place(("entry", "Search: Type Search Term and press Enter to search"), title), "other")
+        self.assertEqual(code_place(("list item", "Accounts: Manage Accounts"), title), "other")
+        self.assertEqual(code_place(None, title), "")
+
+    def test_with_accessibility_the_editor_needs_no_question_and_the_terminal_is_refused(self):
+        desk, wid, _panel, source = self._code()
+        focus = {"now": ("entry", "test.txt")}
+        actor = _actor(desk, code_focus=lambda pid: focus["now"])
+        self.assertEqual(actor.accept("start dictation"), "Dictation on in VS Code. I check every phrase and never press Enter.")
+        self.assertEqual(actor.accept("a comment line"), "Wrote that.")
+        focus["now"] = ("entry", "Terminal 1, zsh Use Shift+Alt+F1 for terminal accessibility help")
+        said = actor.accept("rm -rf build")
+        self.assertEqual(said, "The cursor moved to VS Code's terminal. Dictation stopped. Click in the file, then say start dictation.")
+        self.assertEqual(source.text, "print(1)\nA comment line")
+        self.assertFalse(actor.field.drafting)
+        pastes = len(desk.pastes)
+        self.assertEqual(actor.accept("start dictation"), "The cursor is in the VS Code terminal. I will not dictate into a terminal.")
+        focus["now"] = ("entry", "Search: Type Search Term and press Enter to search")
+        self.assertIn("not the file", actor.accept("start dictation"))
+        self.assertEqual(len(desk.pastes), pastes)
 
     def test_no_or_anything_else_types_nothing(self):
         desk, wid, _panel, source = self._code()
