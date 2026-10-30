@@ -15,6 +15,8 @@ from dataclasses import dataclass
 
 from voice_os.apps import resolve_app
 from voice_os.cancel import CancelToken
+from voice_os.controls import CAPABILITIES as CONTROL_CAPABILITIES
+from voice_os.controls import control_command
 from voice_os.desktop import Window
 from voice_os.text import apply_punctuation, normalize
 from voice_os.writing import WriteResult
@@ -142,7 +144,8 @@ SITES: dict[str, Site] = {
         "YouTube",
         "https://www.youtube.com/",
         "YouTube",
-        ("youtube", "you tube"),
+        # "you to" and "you too": the small model's reading of "you tube" in the 2026-10-30 voice evaluation.
+        ("youtube", "you tube", "you to", "you too"),
     ),
     "gmail": Site(
         "gmail",
@@ -325,6 +328,13 @@ GUIDE = (
     ("search google maps", "Google Maps"),
     ("search google maps for beach", "A place on Google Maps"),
     ("search you tube for cats", "YouTube videos"),
+    ("play the second video", "Plays that result. Read with OCR, checked by the title"),
+    ("read the results", "The video titles I can see"),
+    ("pause    play    next video", "The video playing in Firefox"),
+    ("skip ahead two minutes", "Also go back thirty seconds"),
+    ("volume to thirty percent", "Also volume up, mute everything, sound on"),
+    ("scroll down    go back", "The page in Firefox. Also new tab, close this tab"),
+    ("what is using my memory", "Top programs. Also how much disk space do I have"),
     ("channels", "YouTube channels for the last topic"),
     ("playlists", "YouTube playlists for the last topic"),
     ("watch later", "The Watch later list"),
@@ -367,7 +377,12 @@ def help_speech() -> str:
         "After YouTube is open, say the topic. "
         "Say channels or playlists for that topic. "
         "Say watch later, my subscriptions, or my playlists to open those lists. "
-        "I cannot see Subscribe, Save, your playlists, or the suggestions, so I will not click them. "
+        "Say play the first video, up to the fifth, or read the results. "
+        "Say pause, play, next video, skip ahead two minutes, or go back thirty seconds. "
+        "Say volume to thirty percent, volume up, volume down, mute everything, or sound on. "
+        "Say scroll down, scroll up, go back, new tab, or close this tab. "
+        "Say what is using my memory, or how much disk space do I have. "
+        "I cannot see Subscribe, Save, or your playlists, so I will not click them. "
         "I will not download a video. "
         "After Wikipedia, Drive, Calendar, or Gmail is open, say what to search for. "
         "Say new email to open a message and dictate it. I click the message box. "
@@ -496,18 +511,6 @@ _ENTER_WORDS = {"new line", "newline", "enter", "send", "send it", "submit", "su
 _PICK = re.compile(
     r"^(?:please\s+)?(?:choose|pick|select|play|open|go to)?\s*"
     r"(?:the\s+)?(?:first|second|third|fourth|fifth|next|number|suggestion|suggestions)\b"
-)
-# Asking for a result after the polite words are gone. Heard on 2026-10-29:
-# "oh been the third you tube", "run one of the videos", "run you tube video".
-_PICK_ORDINAL = re.compile(
-    r"^(?:(?:choose|pick|select|play|open|click|watch|run|go to)\s+)?(?:the\s+)?"
-    r"(?:first|second|third|fourth|fifth|last|next|top)"
-    r"(?:\s+(?:one|you|tube|youtube|video|videos|clip|result|results|suggestion|suggestions))*$"
-)
-_PICK_RESULT = re.compile(
-    r"^(?:choose|pick|select|play|open|click|watch|run|start)\s+"
-    r"(?:(?:the|a|an|one|of|that|this|any|you|tube|youtube)\s+)*"
-    r"(?:video|videos|clip|clips|result|results|suggestion|suggestions)$"
 )
 # Sounds the recognizer puts before a topic. They are never part of it.
 _LEAD_IN = frozenset({"oh", "uh", "um", "hmm", "hey", "okay", "ok", "please", "well"})
@@ -1234,12 +1237,11 @@ def _hands_off(norm: str) -> bool:
     from voice_os.parse import parse as parse_phrase
 
     command = parse_phrase(norm)
-    return command.name in {
-        "open_app",
-        "open_site",
-        "open_section",
-        "download_extension",
-    } or command.kind == "control"
+    return (
+        command.name in {"open_app", "open_site", "open_section", "download_extension"}
+        or command.name in CONTROL_CAPABILITIES
+        or command.kind in {"control", "refuse"}
+    )
 
 
 def _youtube_refusal(norm: str) -> str | None:
@@ -1258,23 +1260,15 @@ def _youtube_refusal(norm: str) -> str | None:
     return None
 
 
-def _asks_for_result(norm: str) -> bool:
-    from voice_os.parse import _FILLER
-
-    words = norm.split()
-    start = 0
-    while start < len(words) and words[start] in _FILLER:
-        start += 1
-    bare = " ".join(words[start:])
-    return bool(_PICK_ORDINAL.match(bare) or _PICK_RESULT.match(bare))
-
-
 def _youtube_special(norm: str, query: str) -> str | None:
     refusal = _youtube_refusal(norm)
     if refusal is not None:
         return "say:" + refusal
-    if _PICK.search(norm) or _asks_for_result(norm):
-        return "say:I cannot see the suggestions. Say the topic words instead."
+    if control_command(norm) is not None:
+        # "play the second video", "pause", "scroll down": the runtime does these.
+        return None
+    if _PICK.search(norm):
+        return "say:Say play the first video, or another number up to the fifth."
     if norm == "subscriptions":
         return "open my subscriptions"
     kind = _YOUTUBE_KIND.get(norm)
@@ -1652,6 +1646,42 @@ def bare_fixed_search(text: str) -> str | None:
     return None
 
 
+def drop_grammar_query(text: str) -> str:
+    """Keep ``search … for`` from a command-grammar reading and drop the words after it.
+
+    Topic words are not in the command grammar, so the decoder fills that slot
+    with grammar words: on 2026-10-30 "search you tube for cats" came back as
+    "search you tube for cancel". The free pass supplies the real words.
+    """
+    heard = " ".join(normalize(text).split())
+    tube = youtube_match(heard)
+    if tube is not None and tube[1]:
+        kind = tube[0]
+        return "search you tube for" if kind == "videos" else f"search you tube {kind} for"
+    if maps_match(heard):
+        return "search google maps for"
+    web = web_match(heard)
+    if web is not None and web[1]:
+        return "search the web for"
+    hub = github_match(heard)
+    if hub is not None and hub[1]:
+        slot = {"repositories": "", "code": " code", "issues": " issues", "users": " users", "people": " people"}
+        return f"search git hub{slot.get(hub[0], '')} for"
+    for prefix in (
+        "search wikipedia for",
+        "search wiki for",
+        "search google drive for",
+        "search drive for",
+        "search google calendar for",
+        "search calendar for",
+        "search gmail for",
+        "search mail for",
+    ):
+        if heard.startswith(prefix + " "):
+            return prefix
+    return text
+
+
 def needs_query_pass(text: str) -> bool:
     """True when the command grammar kept the verb and dropped the query."""
     return (
@@ -1669,6 +1699,13 @@ def _youtube_phrase(kind: str, query: str) -> str:
     return f"search you tube {kind} for {query}"
 
 
+def _words_after_for(free: str) -> str | None:
+    """The topic in a free reading such as "search you to for cats", whose site name was misheard."""
+    if not free.startswith("search ") or " for " not in free:
+        return None
+    return web_query(free.split(" for ", 1)[1])
+
+
 def salvage_search(grammar_heard: str, free_heard: str) -> str:
     """Keep a command-grammar hit unless it ate the words after 'search for'."""
     if bare_maps_search(grammar_heard):
@@ -1681,7 +1718,8 @@ def salvage_search(grammar_heard: str, free_heard: str) -> str:
         cleaned = web_query(free)
         if cleaned is not None and not free.startswith("search "):
             return f"search google maps for {cleaned}"
-        return grammar_heard
+        after = _words_after_for(free)
+        return f"search google maps for {after}" if after else grammar_heard
     if bare_youtube_search(grammar_heard):
         free = " ".join(normalize(free_heard).split())
         parsed = youtube_match(free)
@@ -1695,6 +1733,10 @@ def salvage_search(grammar_heard: str, free_heard: str) -> str:
         cleaned = web_query(free)
         if cleaned is not None and not free.startswith("search "):
             return f"search you tube for {cleaned}"
+        after = _words_after_for(free)
+        if after:
+            kind = (youtube_match(" ".join(normalize(grammar_heard).replace("[unk]", " ").split())) or ("videos", ""))[0]
+            return _youtube_phrase(kind, after)
         return grammar_heard
     fixed = bare_fixed_search(grammar_heard)
     if fixed is not None:

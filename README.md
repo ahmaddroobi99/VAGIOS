@@ -68,7 +68,7 @@ plan a change
 edit the file readme
 ```
 
-`open rock` opens https://grok.com/ in Firefox. The small speech model does not know the word grok, and it hears that name as rock. `open claude` opens Claude. `open chat gee pee tee` opens ChatGPT. `open google docs` opens Google Docs. `open co lab` opens Colab. `open git hub`, `open you tube`, `open gmail`, `open wikipedia`, `open maps`, `open calendar`, and `open google drive` open those pages the same way. Each address comes from that list. `open firefox` still only focuses a Firefox window that is already open. It does not start a new one. `search the web for cats` opens that search on DuckDuckGo. `search git hub for voice os` opens a repository search on https://github.com/search. `search git hub code for`, `search git hub issues for`, and `search git hub users for` choose the code, issue, or people list. The host and the list are chosen in code. A spoken address is refused. GitHub may ask you to sign in before code search shows results. Voice OS does not sign in and does not press Enter. `search claude` and `search google maps` open those pages. After Maps is open, say a place such as `home`, `downtown`, or `beach`, or say `search google maps for beach`. That opens `https://maps.google.com/maps?q=beach`. The place is not taken as an address. After YouTube is open, say a topic such as `cats`. That opens `https://www.youtube.com/results?search_query=cats`. Say `channels` or `playlists` to switch that same topic. Say `watch later`, `my subscriptions`, or `my playlists` to open those lists. Voice OS cannot see the suggestions, Subscribe, Save, or which of your playlists is which, so it will not click them and it will not download a video. After Wikipedia, Google Drive, Google Calendar, or Gmail is open, the next words search that site. Gmail search does not send mail. `new email` opens a Gmail compose page. The next words are pasted into the message box. Voice OS clicks that box. It does not press Enter and it does not send. `start a brainstorm` collects spoken ideas, `gather requirements` collects requirements, and `apply the notes` pastes them into ChatGPT, Grok, Claude, Docs, Colab, Mousepad, or that new email. If none of those is open, it reads the notes and types nothing. After GitHub is open, the next words search repositories, and `code`, `issues`, or `users` switches the list. After Grok, Claude, ChatGPT, Docs, or Colab is open, the next words are typed into the text field. Enter is not pressed. A terminal is not typed into. `find cancel token` still searches this project. After a page is open, a left-panel or footer name such as `you tube history`, `gmail inbox`, `calendar week`, or `my drive` opens that part of the same site. Say `left panel` or `footer` to hear the names. A dropdown is not clicked, because the menu cannot be seen, and a footer link that leaves the site is not opened. `what can I say` speaks the list. The window shows the same list, the next step, and a reply when listening is paused.
+`open rock` opens https://grok.com/ in Firefox. The small speech model does not know the word grok, and it hears that name as rock. `open claude` opens Claude. `open chat gee pee tee` opens ChatGPT. `open google docs` opens Google Docs. `open co lab` opens Colab. `open git hub`, `open you tube`, `open gmail`, `open wikipedia`, `open maps`, `open calendar`, and `open google drive` open those pages the same way. Each address comes from that list. `open firefox` still only focuses a Firefox window that is already open. It does not start a new one. `search the web for cats` opens that search on DuckDuckGo. `search git hub for voice os` opens a repository search on https://github.com/search. `search git hub code for`, `search git hub issues for`, and `search git hub users for` choose the code, issue, or people list. The host and the list are chosen in code. A spoken address is refused. GitHub may ask you to sign in before code search shows results. Voice OS does not sign in and does not press Enter. `search claude` and `search google maps` open those pages. After Maps is open, say a place such as `home`, `downtown`, or `beach`, or say `search google maps for beach`. That opens `https://maps.google.com/maps?q=beach`. The place is not taken as an address. After YouTube is open, say a topic such as `cats`. That opens `https://www.youtube.com/results?search_query=cats`. Say `channels` or `playlists` to switch that same topic. Say `watch later`, `my subscriptions`, or `my playlists` to open those lists. Say `play the second video` to play a result; see [Video, sound, and the page](#video-sound-and-the-page). Voice OS cannot see Subscribe, Save, or which of your playlists is which, so it will not click them, and it will not download a video. After Wikipedia, Google Drive, Google Calendar, or Gmail is open, the next words search that site. Gmail search does not send mail. `new email` opens a Gmail compose page. The next words are pasted into the message box. Voice OS clicks that box. It does not press Enter and it does not send. `start a brainstorm` collects spoken ideas, `gather requirements` collects requirements, and `apply the notes` pastes them into ChatGPT, Grok, Claude, Docs, Colab, Mousepad, or that new email. If none of those is open, it reads the notes and types nothing. After GitHub is open, the next words search repositories, and `code`, `issues`, or `users` switches the list. After Grok, Claude, ChatGPT, Docs, or Colab is open, the next words are typed into the text field. Enter is not pressed. A terminal is not typed into. `find cancel token` still searches this project. After a page is open, a left-panel or footer name such as `you tube history`, `gmail inbox`, `calendar week`, or `my drive` opens that part of the same site. Say `left panel` or `footer` to hear the names. A dropdown is not clicked, because the menu cannot be seen, and a footer link that leaves the site is not opened. `what can I say` speaks the list. The window shows the same list, the next step, and a reply when listening is paused.
 
 `start writing` on Grok, Claude, ChatGPT, Google Docs, or Colab clicks that page’s text area and pastes. The chat click stays in the left side of the bottom box, away from Send. Docs is clicked in the page body. Colab is clicked in the cell, away from the run button. It does not press Enter, so it does not send a chat or run a cell. It cannot read the page back, so it cannot prove the words landed. On any other page it still pastes only, and you click the field yourself. `undo last action` will not press Ctrl+Z on a web page.
 
@@ -100,6 +100,44 @@ Each open is planned, permission-checked, verified against the active window, an
 `./voice-os run --dry-run "download the ublock origin extension"` names the extension and does not open Firefox.
 
 `./voice-os listen` is the earlier open-microphone mode. Say "computer", then the request. A download in that mode also waits for "approve". The approve has to be heard by the same process. A later `./voice-os run approve` does not continue an install from a process that has already exited.
+
+## Video, sound, and the page
+
+```text
+play the second video
+read the results
+pause
+play
+next video
+skip ahead two minutes
+go back thirty seconds
+what is playing
+volume to thirty percent
+volume up
+mute everything
+sound on
+what is the volume
+scroll down
+scroll to the top
+go back
+new tab
+close this tab
+reopen the tab
+what is using my memory
+how much disk space do i have
+```
+
+After a YouTube search, `play the second video` reads the results on screen with Tesseract and clicks that title's own text. It counts from the first to the fifth, or `the last one`. Snap Firefox is not in the accessibility tree, so the page is read as an image. The new window title must match the title that was read; if it does not, Voice OS says which page opened instead. `read the results` speaks the titles it can see. Ads, channels, mixes, and Shorts shelves are not counted. Only results visible on screen count; say `scroll down` for more.
+
+`pause`, `play`, `next video`, `skip ahead two minutes`, and `what is playing` use MPRIS, the D-Bus interface Firefox publishes while it plays a video. No window needs focus and nothing is clicked. Each result is checked against the player's reported state and position. `pause` pauses the video only while one is playing; otherwise it pauses Voice OS listening, as before. `pause listening` always means Voice OS. `resume` likewise resumes a paused video first.
+
+`volume to thirty percent`, `volume up`, `volume down`, `mute everything`, and `sound on` change the default output through PipeWire's `wpctl` and read the level back. Voice OS does not set the volume above 150 percent. The single words "mute" and "un mute" are often misheard by the small model; the longer phrases scored perfectly in the voice evaluation.
+
+`scroll down`, `go back`, `new tab`, `close this tab`, and the other page words act on the Firefox window you used last. Voice OS brings it to the front, checks that it has focus, and then sends the key, or turns the mouse wheel over the page and puts the pointer back. A scroll is checked by comparing a tiny grey picture of the window before and after. Closing the last tab closes that window, as Firefox does; `reopen the tab` brings a closed tab back.
+
+`what is using my memory` and `how much disk space do i have` read `/proc` and the home disk. Nothing is changed or closed. `run sudo apt upgrade`, `delete everything in downloads`, and `shut down the computer` are refused with a spoken reason. Voice OS has no shell.
+
+`.venv/bin/python scripts/voice_eval.py` speaks every command with the local Piper voices, decodes it with the window's own recognizer passes, and prints a score. Nothing is played or recorded. It takes about three minutes.
 
 ## Layout
 

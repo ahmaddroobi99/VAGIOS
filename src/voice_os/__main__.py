@@ -93,12 +93,17 @@ def answer_phrase(
     from voice_os.cancel import CancelToken
     from voice_os.desktop import Desktop
     from voice_os.installcap import browser_capabilities, browser_planner
+    from voice_os.media import Media, Volume
     from voice_os.paths import STATE
     from voice_os.ptt import Actor
+    from voice_os.screen import Screen
+    from voice_os.sysinfo import SystemInfo
 
     planner = browser_planner(profile)
+    real = desktop is None
+    screen_desktop = desktop if desktop is not None else Desktop()
     actor = Actor(
-        desktop if desktop is not None else Desktop(),
+        screen_desktop,
         CancelToken(),
         dry_run=dry_run,
         read_only=read_only,
@@ -108,6 +113,11 @@ def answer_phrase(
         planner=planner,
         drafts=STATE / "form-drafts.jsonl",
         profile=STATE / "profile.json",
+        # A test that passes its own desktop never reaches the real players or volume.
+        media=Media() if real else None,
+        volume=Volume() if real else None,
+        screen=Screen(screen_desktop) if real else None,
+        system=SystemInfo() if real else None,
     )
     actor.runtime.addon_stash = planner.stash
     return actor.accept(phrase)

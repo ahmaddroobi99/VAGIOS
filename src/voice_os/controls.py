@@ -1,0 +1,658 @@
+"""Spoken controls for the page, media, volume, YouTube results, and this computer.
+
+A phrase table and small number words decide the command. There is no model
+and no network here. The recognizer grammar is built from the same tables, so
+a phrase that parses is a phrase the command model can hear.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+from voice_os.text import normalize
+
+PAGE = "page_control"
+MEDIA = "media_control"
+SEEK = "media_seek"
+PLAYING = "media_status"
+VOLUME = "set_volume"
+LOUDNESS = "volume_status"
+PICK = "pick_result"
+RESULTS = "list_results"
+SYSTEM = "system_status"
+CAPABILITIES = frozenset({PAGE, MEDIA, SEEK, PLAYING, VOLUME, LOUDNESS, PICK, RESULTS, SYSTEM})
+
+MAX_VOLUME = 150
+MAX_SEEK_SECONDS = 3 * 60 * 60
+
+
+@dataclass(frozen=True)
+class Control:
+    """One recognized control. ``refusal`` is spoken instead of running anything."""
+
+    capability: str = ""
+    arguments: dict[str, str] = field(default_factory=dict)
+    refusal: str = ""
+
+
+_PAGE = {
+    "scroll down": "down",
+    "scroll": "down",
+    "page down": "down",
+    "go down": "down",
+    "scroll up": "up",
+    "page up": "up",
+    "go up": "up",
+    "scroll to the top": "top",
+    "scroll to top": "top",
+    "go to the top": "top",
+    "back to the top": "top",
+    "top of the page": "top",
+    "scroll to the bottom": "bottom",
+    "scroll to bottom": "bottom",
+    "go to the bottom": "bottom",
+    "bottom of the page": "bottom",
+    "go back": "back",
+    "back": "back",
+    "go back a page": "back",
+    "previous page": "back",
+    "go to the previous page": "back",
+    "go forward": "forward",
+    "forward": "forward",
+    "go forward a page": "forward",
+    "reload": "reload",
+    "reload the page": "reload",
+    "reload page": "reload",
+    "refresh": "reload",
+    "refresh the page": "reload",
+    "refresh page": "reload",
+    "new tab": "new_tab",
+    "open a new tab": "new_tab",
+    "open new tab": "new_tab",
+    "close tab": "close_tab",
+    "close the tab": "close_tab",
+    "close this tab": "close_tab",
+    # "tab" heard as "tap" in the 2026-10-30 synthetic voice baseline.
+    "close this tap": "close_tab",
+    "close the tap": "close_tab",
+    "reopen the tab": "reopen_tab",
+    "reopen tab": "reopen_tab",
+    "reopen the last tab": "reopen_tab",
+    "reopen closed tab": "reopen_tab",
+    "restore the tab": "reopen_tab",
+    "undo close tab": "reopen_tab",
+    "next tab": "next_tab",
+    "previous tab": "previous_tab",
+}
+PAGE_ACTIONS = frozenset(_PAGE.values())
+
+_MEDIA = {
+    "pause the video": "pause",
+    "pause video": "pause",
+    "pause it": "pause",
+    "pause playback": "pause",
+    "pause the music": "pause",
+    "pause the song": "pause",
+    "stop the video": "pause",
+    "stop video": "pause",
+    "stop the music": "pause",
+    "stop playback": "pause",
+    "play": "play",
+    "play it": "play",
+    "play the video": "play",
+    "play video": "play",
+    "play the music": "play",
+    "resume the video": "play",
+    "resume video": "play",
+    "resume playback": "play",
+    "resume the music": "play",
+    "continue the video": "play",
+    "continue playing": "play",
+    "unpause": "play",
+    "unpause the video": "play",
+    "un pause": "play",
+    "un pause the video": "play",
+    "next video": "next",
+    "play the next video": "next",
+    "skip this video": "next",
+    "skip video": "next",
+    "next song": "next",
+    "skip this song": "next",
+    "previous video": "previous",
+    "play the previous video": "previous",
+    "previous song": "previous",
+}
+MEDIA_ACTIONS = frozenset(_MEDIA.values())
+
+_PLAYING = frozenset(
+    {
+        "what is playing",
+        "what's playing",
+        "whats playing",
+        "what video is this",
+        "what is this video",
+        "what song is this",
+        "what is this song",
+    }
+)
+
+_VOLUME = {
+    "volume up": "up",
+    "turn the volume up": "up",
+    "turn up the volume": "up",
+    "turn it up": "up",
+    "louder": "up",
+    "make it louder": "up",
+    "increase the volume": "up",
+    "raise the volume": "up",
+    "volume down": "down",
+    "turn the volume down": "down",
+    "turn down the volume": "down",
+    "turn it down": "down",
+    "quieter": "down",
+    "softer": "down",
+    "make it quieter": "down",
+    "lower the volume": "down",
+    "decrease the volume": "down",
+    "mute": "mute",
+    "mute everything": "mute",
+    "mute the sound": "mute",
+    "mute sound": "mute",
+    "mute the volume": "mute",
+    "mute audio": "mute",
+    "mute the computer": "mute",
+    "unmute": "unmute",
+    "unmute the sound": "unmute",
+    "unmute everything": "unmute",
+    "un mute": "unmute",
+    "un mute the sound": "unmute",
+    "un mute everything": "unmute",
+    "sound on": "unmute",
+    "turn the sound on": "unmute",
+    "turn on the sound": "unmute",
+    "turn the sound back on": "unmute",
+}
+VOLUME_CHANGES = frozenset(_VOLUME.values())
+
+_LOUDNESS = frozenset(
+    {
+        "what is the volume",
+        "what's the volume",
+        "whats the volume",
+        "how loud is it",
+        "volume level",
+        "what volume is it",
+    }
+)
+
+_RESULTS = frozenset(
+    {
+        "read the results",
+        "what are the results",
+        "list the results",
+        "read the titles",
+        "what are the options",
+        "read the options",
+        "what videos are there",
+        "which videos are there",
+        "show the results",
+    }
+)
+
+_SYSTEM = {
+    "what is using my memory": "memory",
+    "what is using all my memory": "memory",
+    "what's using my memory": "memory",
+    "what's using all my memory": "memory",
+    "what is using the memory": "memory",
+    "memory usage": "memory",
+    "how much memory is used": "memory",
+    "how much memory do i have": "memory",
+    "how much memory is free": "memory",
+    "check the memory": "memory",
+    "disk space": "disk",
+    "how much disk space": "disk",
+    "how much disk space do i have": "disk",
+    "how much space do i have": "disk",
+    "how much space is left": "disk",
+    "how much storage do i have": "disk",
+    "check the disk": "disk",
+    "how full is my disk": "disk",
+}
+SYSTEM_TOPICS = frozenset(_SYSTEM.values())
+
+_ORDINALS = {
+    "first": "1",
+    "1st": "1",
+    "second": "2",
+    "2nd": "2",
+    "third": "3",
+    "3rd": "3",
+    "fourth": "4",
+    "4th": "4",
+    "fifth": "5",
+    "5th": "5",
+    "last": "last",
+}
+_PICK_VERB = r"(?:(?:play|open|watch|click|choose|pick|select|start|run)\s+(?:on\s+)?)?"
+_PICK_ORDINAL = re.compile(
+    rf"^{_PICK_VERB}(?:the\s+)?(?P<ord>{'|'.join(_ORDINALS)})"
+    r"(?:\s+(?:one|video|videos|result|link|clip|you tube video|youtube video|you tube|youtube))?"
+    r"(?:\s+(?:on the list|in the list|on the page|please))?$"
+)
+_PICK_NUMBER = re.compile(
+    rf"^{_PICK_VERB}(?:the\s+)?(?:video|result|option|link)?\s*number\s+(?P<n>one|two|three|four|five|[1-5])$"
+)
+# "run one of the videos" and "run you tube video" on 2026-10-29 asked for a video to play.
+_PICK_ANY = re.compile(
+    r"^(?:play|open|watch|run|start|click)\s+"
+    r"(?:one of the videos|one of them|one of these|a video|any video|you tube video|youtube video|a you tube video)$"
+)
+
+_SEEK_FORWARD = re.compile(
+    r"^(?:(?:skip|jump|go|move|seek)\s+(?:ahead|forward|forwards)|fast\s+forward)"
+    r"(?:\s+(?:by\s+)?(?P<amount>[a-z0-9 ]+?)\s+(?P<unit>seconds?|secs?|minutes?|mins?))?$"
+)
+_SEEK_BACK = re.compile(
+    r"^(?:skip|jump|go|move|seek)\s+(?:back|backward|backwards)"
+    r"\s+(?:by\s+)?(?P<amount>[a-z0-9 ]+?)\s+(?P<unit>seconds?|secs?|minutes?|mins?)$"
+)
+_REWIND = re.compile(
+    r"^rewind(?:\s+(?:by\s+)?(?P<amount>[a-z0-9 ]+?)\s+(?P<unit>seconds?|secs?|minutes?|mins?))?$"
+)
+_SET_VOLUME = re.compile(
+    r"^(?:(?:set|turn|change|put)\s+)?(?:the\s+)?(?:volume|sound)\s+(?:to\s+|at\s+)?"
+    r"(?P<n>[a-z0-9 ]+?)(?:\s*(?:percent|per cent|%))?$"
+)
+
+_SYSTEM_COMMAND = re.compile(
+    r"^(?:(?:run|execute|type|do)\s+)?(?:sudo|apt|apt get|aptitude|rm|chmod|chown|dd|mkfs|killall|kill all)\b"
+)
+_DELETE = re.compile(
+    r"^(?:delete|remove|erase|wipe|empty|trash)\s+(?:all\s+|every\s+|the\s+|my\s+|this\s+|these\s+)*"
+    r"(?:everything|files?|folders?|downloads?|documents?|desktop|pictures|photos|home|screenshots?|disk|drive)\b"
+)
+_POWER = re.compile(
+    r"^(?:(?:shut\s*down|power\s+off|reboot)(?:\s+(?:the|my|this))?(?:\s+(?:computer|laptop|system|machine|pc))?"
+    r"|(?:restart|turn\s+off|log\s+out|log\s+off|sign\s+out)\s+(?:the\s+|my\s+|this\s+)?"
+    r"(?:computer|laptop|system|machine|pc|session))$"
+)
+_FORMAT = re.compile(r"^format\s+(?:the\s+|my\s+|this\s+)?(?:disk|drive|hard drive|usb|partition|computer)\b")
+
+# Sounds and polite words heard before a control. "been" and "pen" are "open" misheard.
+_LEAD = frozenset(
+    {
+        "oh",
+        "uh",
+        "um",
+        "hmm",
+        "hey",
+        "okay",
+        "ok",
+        "please",
+        "so",
+        "well",
+        "now",
+        "just",
+        "and",
+        "can",
+        "could",
+        "would",
+        "will",
+        "you",
+        "i",
+        "want",
+        "wanna",
+        "to",
+        "lets",
+        "let's",
+        "like",
+        "been",
+        "pen",
+        "computer",
+    }
+)
+_TAIL = ("please", "now", "for me", "thanks", "thank you")
+# The small command model cannot output these. Vosk warned "Ignoring word
+# missing in vocabulary" for each one on 2026-10-30. They stay parseable.
+_UNSPEAKABLE = frozenset({"unmute", "unpause", "sudo"})
+
+_UNITS = {
+    "zero": 0,
+    "one": 1,
+    "two": 2,
+    "three": 3,
+    "four": 4,
+    "five": 5,
+    "six": 6,
+    "seven": 7,
+    "eight": 8,
+    "nine": 9,
+    "ten": 10,
+    "eleven": 11,
+    "twelve": 12,
+    "thirteen": 13,
+    "fourteen": 14,
+    "fifteen": 15,
+    "sixteen": 16,
+    "seventeen": 17,
+    "eighteen": 18,
+    "nineteen": 19,
+}
+_TENS = {
+    "twenty": 20,
+    "thirty": 30,
+    "forty": 40,
+    "fifty": 50,
+    "sixty": 60,
+    "seventy": 70,
+    "eighty": 80,
+    "ninety": 90,
+}
+_WORDS_FOR = {value: word for word, value in {**_UNITS, **_TENS}.items()}
+
+
+def spoken_number(text: str) -> int | None:
+    """Read "thirty", "forty five", "one hundred and fifty", "a", or digits.
+
+    A lone "to" is two: the 2026-10-30 synthetic baseline heard
+    "skip ahead two minutes" as "skip ahead to minutes".
+    """
+    tokens = [token for token in text.replace("%", " ").split() if token != "and"]
+    if not tokens:
+        return None
+    if len(tokens) == 1:
+        token = tokens[0]
+        if token.isdigit():
+            return int(token)
+        if token in {"a", "an"}:
+            return 1
+        if token in {"to", "too"}:
+            return 2
+    current = 0
+    for index, token in enumerate(tokens):
+        if token in {"a", "an"} and index == 0:
+            current = 1
+        elif token.isdigit():
+            current += int(token)
+        elif token in _UNITS:
+            current += _UNITS[token]
+        elif token in _TENS:
+            current += _TENS[token]
+        elif token == "hundred":
+            current = max(current, 1) * 100
+        else:
+            return None
+    return current
+
+
+def number_words(value: int) -> str:
+    """Words for 0 to 150, the range the grammar lists."""
+    if value in _WORDS_FOR:
+        return _WORDS_FOR[value]
+    if value >= 100:
+        rest = value - 100
+        return "one hundred" if rest == 0 else f"one hundred {number_words(rest)}"
+    tens, units = divmod(value, 10)
+    return f"{_WORDS_FOR[tens * 10]} {_WORDS_FOR[units]}"
+
+
+def _strip(norm: str) -> str:
+    words = norm.strip(" ?.!,").split()
+    while words and words[0] in _LEAD:
+        words = words[1:]
+    phrase = " ".join(words)
+    changed = True
+    while changed:
+        changed = False
+        for tail in _TAIL:
+            if phrase.endswith(" " + tail):
+                phrase = phrase[: -len(tail) - 1].strip()
+                changed = True
+    return phrase
+
+
+def control_command(norm: str) -> Control | None:
+    """Return the control in this phrase, or None when it is not a control."""
+    phrase = _strip(normalize(norm))
+    if not phrase:
+        return None
+    refusal = refusal_line(phrase)
+    if refusal:
+        return Control(refusal=refusal)
+    if phrase in _PAGE:
+        return Control(PAGE, {"action": _PAGE[phrase]})
+    if phrase in _MEDIA:
+        return Control(MEDIA, {"action": _MEDIA[phrase]})
+    if phrase in _PLAYING:
+        return Control(PLAYING, {})
+    if phrase in _VOLUME:
+        return Control(VOLUME, {"change": _VOLUME[phrase]})
+    if phrase in _LOUDNESS:
+        return Control(LOUDNESS, {})
+    if phrase in _RESULTS:
+        return Control(RESULTS, {})
+    if phrase in _SYSTEM:
+        return Control(SYSTEM, {"topic": _SYSTEM[phrase]})
+    if phrase.startswith("how much disk space") or phrase.startswith("how much free space"):
+        return Control(SYSTEM, {"topic": "disk"})
+    seek = _seek(phrase)
+    if seek is not None:
+        return seek
+    volume = _volume(phrase)
+    if volume is not None:
+        return volume
+    return _pick(phrase)
+
+
+def refusal_line(phrase: str) -> str:
+    """Spoken refusal for a request Voice OS never runs. Empty when there is none."""
+    if _SYSTEM_COMMAND.match(phrase):
+        return "I will not run system commands. Voice OS has no shell."
+    if _DELETE.match(phrase):
+        return "I will not delete files by voice. Nothing was deleted."
+    if _POWER.match(phrase):
+        return "I will not shut down, restart, or log out this computer."
+    if _FORMAT.match(phrase):
+        return "I will not format a disk."
+    return ""
+
+
+def _seconds(amount: str | None, unit: str | None) -> int | None:
+    if amount is None or unit is None:
+        return 10
+    value = spoken_number(amount)
+    if value is None or value <= 0:
+        return None
+    return value * 60 if unit.startswith("min") else value
+
+
+def _seek(phrase: str) -> Control | None:
+    for pattern, sign in ((_SEEK_FORWARD, 1), (_SEEK_BACK, -1), (_REWIND, -1)):
+        match = pattern.match(phrase)
+        if match is None:
+            continue
+        seconds = _seconds(match.group("amount"), match.group("unit"))
+        if seconds is None:
+            return None
+        if seconds > MAX_SEEK_SECONDS:
+            return Control(refusal="That is longer than three hours. Say a shorter time.")
+        return Control(SEEK, {"seconds": str(sign * seconds)})
+    return None
+
+
+def _volume(phrase: str) -> Control | None:
+    match = _SET_VOLUME.match(phrase)
+    if match is None:
+        return None
+    value = spoken_number(match.group("n"))
+    if value is None:
+        return None
+    if value > MAX_VOLUME:
+        return Control(refusal=f"I keep the volume at {MAX_VOLUME} percent or lower.")
+    return Control(VOLUME, {"change": str(value)})
+
+
+def _pick(phrase: str) -> Control | None:
+    match = _PICK_ORDINAL.match(phrase)
+    if match is not None:
+        return Control(PICK, {"index": _ORDINALS[match.group("ord")]})
+    match = _PICK_NUMBER.match(phrase)
+    if match is not None:
+        raw = match.group("n")
+        index = raw if raw.isdigit() else str(_UNITS[raw])
+        return Control(PICK, {"index": index})
+    if _PICK_ANY.match(phrase):
+        return Control(PICK, {"index": "1"})
+    return None
+
+
+_PAGE_GOALS = {
+    "down": "Scroll down.",
+    "up": "Scroll up.",
+    "top": "Scroll to the top.",
+    "bottom": "Scroll to the bottom.",
+    "back": "Go back a page.",
+    "forward": "Go forward a page.",
+    "reload": "Reload the page.",
+    "new_tab": "Open a new tab.",
+    "close_tab": "Close this tab.",
+    "reopen_tab": "Reopen the last closed tab.",
+    "next_tab": "Switch to the next tab.",
+    "previous_tab": "Switch to the previous tab.",
+}
+_MEDIA_GOALS = {
+    "pause": "Pause the video.",
+    "play": "Play the video.",
+    "next": "Play the next video.",
+    "previous": "Play the previous video.",
+}
+_PLACES = {"1": "first", "2": "second", "3": "third", "4": "fourth", "5": "fifth", "last": "last"}
+
+
+def goal_line(capability: str, arguments: dict[str, str]) -> str:
+    """The task goal for one control, as shown in the plan and the audit log."""
+    if capability == PAGE:
+        return _PAGE_GOALS.get(arguments.get("action", ""), "Control the page.")
+    if capability == MEDIA:
+        return _MEDIA_GOALS.get(arguments.get("action", ""), "Control the video.")
+    if capability == SEEK:
+        seconds = int(arguments.get("seconds", "0") or 0)
+        minutes, rest = divmod(abs(seconds), 60)
+        parts = [f"{minutes} minute" + ("" if minutes == 1 else "s")] if minutes else []
+        if rest:
+            parts.append(f"{rest} second" + ("" if rest == 1 else "s"))
+        span = " and ".join(parts)
+        return f"Skip ahead {span}." if seconds > 0 else f"Go back {span}."
+    if capability == PLAYING:
+        return "Say what is playing."
+    if capability == VOLUME:
+        change = arguments.get("change", "")
+        words = {
+            "up": "Turn the volume up.",
+            "down": "Turn the volume down.",
+            "mute": "Mute the sound.",
+            "unmute": "Unmute the sound.",
+        }
+        return words.get(change, f"Set the volume to {change} percent.")
+    if capability == LOUDNESS:
+        return "Read the volume."
+    if capability == PICK:
+        return f"Play the {_PLACES.get(arguments.get('index', ''), 'chosen')} video."
+    if capability == RESULTS:
+        return "Read the video results."
+    if capability == SYSTEM:
+        return "Report memory use." if arguments.get("topic") == "memory" else "Report free disk space."
+    return "Run a control."
+
+
+def _lowered(goal: str) -> str:
+    text = goal.rstrip(".")
+    return text[:1].lower() + text[1:]
+
+
+def preview_line(capability: str, arguments: dict[str, str]) -> str:
+    return f"I would {_lowered(goal_line(capability, arguments))}."
+
+
+def blocked_line(capability: str, arguments: dict[str, str]) -> str:
+    return f"Read only mode will not {_lowered(goal_line(capability, arguments))}."
+
+
+# One or two phrases per meaning. Vosk turns a grammar into a word model
+# weighted by how often each word occurs, so every synonym added here pulls
+# short commands toward its words: with all synonyms and twenty "percent"
+# phrases, the 2026-10-30 evaluation heard "pause" as "percent". The parser
+# still accepts every synonym, and a page's free-speech pass hears them too.
+_GRAMMAR = (
+    "scroll down",
+    "scroll up",
+    "page down",
+    "page up",
+    "scroll to the top",
+    "scroll to the bottom",
+    "go back",
+    "go forward",
+    "reload the page",
+    "refresh the page",
+    "new tab",
+    "close this tab",
+    "reopen the tab",
+    "next tab",
+    "previous tab",
+    "pause the video",
+    "stop the video",
+    "play the video",
+    "resume the video",
+    "next video",
+    "previous video",
+    "play",
+    "what is playing",
+    "skip ahead",
+    "fast forward",
+    "rewind",
+    "skip ahead ten seconds",
+    "skip ahead thirty seconds",
+    "skip ahead a minute",
+    "skip ahead two minutes",
+    "skip ahead five minutes",
+    "skip ahead ten minutes",
+    "go back ten seconds",
+    "go back thirty seconds",
+    "go back a minute",
+    "go back two minutes",
+    "volume up",
+    "volume down",
+    "turn it up",
+    "turn it down",
+    "louder",
+    "quieter",
+    "mute",
+    "mute everything",
+    "mute the sound",
+    "un mute",
+    "sound on",
+    "turn the sound on",
+    "what is the volume",
+    *(f"volume to {number_words(level)} percent" for level in range(10, 101, 10)),
+    *(f"play the {place} video" for place in ("first", "second", "third", "fourth", "fifth", "last")),
+    "the first one",
+    "the second one",
+    "the third one",
+    "play one of the videos",
+    "read the results",
+    "what are the results",
+    "what is using my memory",
+    "memory usage",
+    "how much disk space do i have",
+    "disk space",
+    "delete everything in downloads",
+    "run apt upgrade",
+    "shut down the computer",
+)
+
+
+def control_phrases() -> list[str]:
+    """Phrases for the command grammar. Each one parses to the control it names."""
+    return [phrase for phrase in _GRAMMAR if not _UNSPEAKABLE.intersection(phrase.split())]

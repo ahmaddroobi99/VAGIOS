@@ -39,3 +39,29 @@ Do not send mail, submit forms or install anything during this checklist.
 
 Record pass/fail per step and quote only non-private examples. A user-confirmed
 result is required before these can be marked accepted in TESTLOG.
+
+## Video, sound, and the page (added 2026-10-30)
+
+Also MANUAL-PENDING. Keep the volume low before step 14.
+
+11. With the window open and no page remembered, hold and say “open you tube”,
+    then “john nash movie”. Results should open. Then say “read the results”.
+    Confirm the titles spoken match the screen, top to bottom.
+12. Say “play the second video”. Confirm the second result opens and the reply
+    names it. Repeat on a fresh search with “play the first video”. If a
+    different page opens, report what the reply said.
+13. While it plays, say “pause”, then “play”, then “skip ahead two minutes”,
+    then “go back thirty seconds”, then “what is playing”. Confirm each one on
+    screen. If a reply says nothing is playing, report it: that means Firefox
+    did not publish an MPRIS player on this machine.
+14. Say “volume to thirty percent”, “volume up”, “mute everything”, “sound on”.
+    Confirm with the panel volume icon. Set your usual volume back afterwards.
+15. Say “scroll down”, “scroll to the top”, “new tab”, “close this tab”,
+    “go back”. Confirm the pointer returns to where it was after a scroll.
+16. Say “pause” with no video playing. Voice OS itself should pause; say
+    “resume listening”.
+17. Say “what is using my memory” and “run sudo apt upgrade”. The second must
+    be refused with nothing run.
+
+Record pass/fail per step. A user-confirmed result is required before these
+are marked accepted in TESTLOG.

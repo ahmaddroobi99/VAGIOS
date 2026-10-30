@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 import time
 from dataclasses import dataclass
@@ -82,6 +83,53 @@ class Desktop:
     def key(self, combo: str) -> None:
         self._run(["xdotool", "key", "--clearmodifiers", combo])
         time.sleep(0.08)
+
+    def stacking(self) -> list[int]:
+        """Managed windows from bottom to top (EWMH ``_NET_CLIENT_LIST_STACKING``)."""
+        result = self._run(["xprop", "-root", "_NET_CLIENT_LIST_STACKING"])
+        text = result.stdout.decode(errors="replace")
+        return [int(value, 16) for value in re.findall(r"0x[0-9a-fA-F]+", text)]
+
+    def scroll(self, wid: int, clicks: int, *, down: bool) -> None:
+        """Turn the wheel over the page, then put the pointer back where it was.
+
+        The wheel scrolls even when a text box on the page has the keyboard.
+        """
+        here = self._run(["xdotool", "getmouselocation", "--shell"]).stdout.decode(errors="replace")
+        place = dict(line.split("=", 1) for line in here.splitlines() if "=" in line)
+        _x, _y, width, height = self.geometry(wid)
+        self._run(
+            [
+                "xdotool",
+                "mousemove",
+                "--window",
+                str(wid),
+                "--sync",
+                str(width // 2),
+                str(int(height * 0.6)),
+                "click",
+                "--repeat",
+                str(clicks),
+                "--delay",
+                "15",
+                "5" if down else "4",
+            ]
+        )
+        if place.get("X", "").isdigit() and place.get("Y", "").isdigit():
+            self._run(["xdotool", "mousemove", place["X"], place["Y"]])
+
+    def thumbnail(self, wid: int) -> bytes:
+        """A 32x32 grey picture of the window, to tell whether the page moved."""
+        try:
+            result = subprocess.run(
+                ["import", "-silent", "-window", str(wid), "-resize", "32x32!", "-depth", "8", "gray:-"],
+                capture_output=True,
+                timeout=5,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return b""
+        return result.stdout if result.returncode == 0 else b""
 
     def clipboard_text(self) -> str:
         result = subprocess.run(

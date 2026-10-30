@@ -931,7 +931,8 @@ class SiteFollowTests(unittest.TestCase):
         self.assertIn("playlists", actor.accept("add to my playlist"))
         self.assertEqual(actor.accept("download"), "I will not download from YouTube.")
         self.assertEqual(actor.accept("download the you block origin extension"), "I did not catch that.")
-        self.assertIn("suggestions", actor.accept("open the first video"))
+        # A result pick is a capability now. Without a screen reader it says so and clicks nothing.
+        self.assertEqual(actor.accept("open the first video"), "I cannot read the page.")
         found = actor.accept("find cancel token")
         self.assertNotIn("YouTube", found)
         self.assertEqual(len(spawned), before)
@@ -1471,20 +1472,26 @@ class MisheardFollowTests(unittest.TestCase):
         self.assertEqual(actor.accept("watch later"), "Watch later is open.")
         self.assertEqual(spawned[-1][2], "https://www.youtube.com/playlist?list=WL")
 
-    def test_asking_for_a_result_is_refused_not_searched(self):
+    def test_asking_for_a_result_picks_it_and_does_not_search(self):
+        from voice_os.parse import parse
+
+        cases = {
+            "run one of the videos": ("pick_result", {"index": "1"}),
+            "run you tube video": ("pick_result", {"index": "1"}),
+            "oh been the third you tube": ("pick_result", {"index": "3"}),
+            "can you play the second video": ("pick_result", {"index": "2"}),
+            "play the video": ("media_control", {"action": "play"}),
+        }
+        for heard, (name, extra) in cases.items():
+            with self.subTest(heard=heard):
+                self.assertEqual((parse(heard).name, parse(heard).extra), (name, extra))
         actor, spawned = self._browser()
         self.assertEqual(actor.accept("open you tube"), "YouTube is open.")
         self.assertEqual(actor.accept("john nash movie"), "Searching YouTube videos for john nash movie.")
         before = len(spawned)
-        for heard in (
-            "run one of the videos",
-            "run you tube video",
-            "oh been the third you tube",
-            "can you play the second video",
-            "play the video",
-        ):
-            with self.subTest(heard=heard):
-                self.assertIn("suggestions", actor.accept(heard))
+        # This actor has no screen reader or player, so it says so instead of searching the words.
+        self.assertEqual(actor.accept("run one of the videos"), "I cannot read the page.")
+        self.assertEqual(actor.accept("play the video"), "Media control is not connected.")
         self.assertEqual(len(spawned), before)
         self.assertEqual(actor.site_query, "john nash movie")
 

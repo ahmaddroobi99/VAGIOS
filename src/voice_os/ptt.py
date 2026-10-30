@@ -100,6 +100,10 @@ class Actor:
         drafts=None,
         profile=None,
         files=None,
+        media=None,
+        volume=None,
+        screen=None,
+        system=None,
     ):
         self.resume_draft = ResumeDraft(profile or STATE / "profile.json", STATE / "resume-drafts")
         self.desktop = desktop
@@ -137,6 +141,10 @@ class Actor:
             capabilities=capabilities,
             planner=planner,
             files=files,
+            media=media,
+            volume=volume,
+            screen=screen,
+            system=system,
         )
         self.forms = FormSession(
             self.runtime.audit,
@@ -193,6 +201,12 @@ class Actor:
         if self.paused and text not in _DURING_PAUSE:
             return self._say("Voice OS is paused. Say resume listening.")
         self._remember(text)
+        # While a video plays, "pause" means the video. "pause listening" always means Voice OS.
+        if text == "pause" and self._player_status() == "Playing":
+            return self._say(self.runtime.command("pause the video"))
+        writing_paused = self.writer.paused or self.page.paused
+        if text in {"resume", "continue"} and not self.paused and not writing_paused and self._player_status() == "Paused":
+            return self._say(self.runtime.command("resume the video"))
         if text in _PAUSE:
             self.paused = True
             self.phase = "paused"
@@ -377,6 +391,16 @@ class Actor:
             self.addon_wait = "github" if "open git" in heard else "install"
         return said
 
+    def _player_status(self) -> str:
+        media = self.runtime.media
+        if media is None:
+            return ""
+        try:
+            player = media.current()
+        except Exception:
+            return ""
+        return "" if player is None else player.status
+
     @property
     def maps_ready(self) -> bool:
         return self.site_mode == "maps"
@@ -387,6 +411,12 @@ class Actor:
         if "did not open" in said or said.endswith(" is not open."):
             return
         command = parse(normalize(phrase))
+        if said.startswith(("Opened a new tab", "Closed the tab", "Reopened the tab", "Next tab", "Previous tab")):
+            # Another tab is in front now; its page is not known, so the next words are not a search there.
+            self.site_mode = ""
+            self.site_query = ""
+            self.site_kind = ""
+            return
         if command.name == "search_maps" and said.startswith("Searching Google Maps for "):
             self.site_mode = "maps"
             self.site_query = command.query
@@ -542,10 +572,14 @@ class Actor:
         if self.site_mode == "youtube":
             if self.site_query:
                 return (
-                    f"Say another topic, or say channels, playlists, history, or shorts. "
-                    f"Say left panel or footer for the names. The last topic is {self.site_query}."
+                    f"Say play the first video, up to the fifth, or read the results. "
+                    f"Say another topic, pause, skip ahead two minutes, scroll down, "
+                    f"or channels, playlists, history, or shorts. The last topic is {self.site_query}."
                 )
-            return "Say a topic for YouTube. Then say channels, playlists, history, or shorts."
+            return (
+                "Say a topic for YouTube. Then say play the first video, pause, or scroll down. "
+                "Say history or shorts for those pages."
+            )
         if self.site_mode == "github":
             return "Say what to search for on GitHub, or say code, issues, users, notifications, or pulls."
         if self.site_mode == "wikipedia":

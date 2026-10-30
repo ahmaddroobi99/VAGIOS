@@ -6,6 +6,7 @@ import threading
 import time
 import uuid
 
+from voice_os import controls
 from voice_os.apps import resolve_app
 from voice_os.audit import AuditLog
 from voice_os.cancel import CancelToken, Cancelled
@@ -49,7 +50,19 @@ class Runtime:
         on_plan=None,
         planner=None,
         files: FileLibrary | None = None,
+        media=None,
+        volume=None,
+        screen=None,
+        system=None,
     ):
+        # Real players, volume, screen reading and system figures are passed in by
+        # the window and the command line only, so tests never touch this machine.
+        self.media = media
+        self.volume = volume
+        self.screen = screen
+        self.system = system
+        # What a capability's run leaves for its own verify, such as a page picture.
+        self.notes: dict = {}
         self.desktop = desktop
         self.cancel = cancel
         self.audit = audit or AuditLog()
@@ -266,6 +279,17 @@ def plan(text: str, library: FileLibrary | None = None) -> Task | str | None:
     if norm in {"read the screen", "what is open", "what window is this"}:
         return _task("Read the active window.", 0, "inspect_active_window", {}, "The active window title is read.")
     command = parse(norm)
+    if command.kind == "refuse":
+        return command.text
+    if command.name in controls.CAPABILITIES:
+        arguments = {key: str(value) for key, value in command.extra.items()}
+        return _task(
+            controls.goal_line(command.name, arguments),
+            CAPABILITIES[command.name].tier,
+            command.name,
+            arguments,
+            "The observed state matches the request.",
+        )
     if command.name == "open_site":
         site = resolve_site(command.target)
         if site is None:
@@ -428,6 +452,8 @@ def _task(goal: str, risk: int, capability: str, arguments: dict, expects: str) 
 
 
 def _preview(task: Task, step: Step) -> str:
+    if step.capability in controls.CAPABILITIES:
+        return controls.preview_line(step.capability, step.arguments)
     if step.capability == "inspect_active_window":
         return "I would read the active window."
     if step.capability == "explain_project":
@@ -485,6 +511,8 @@ def _preview(task: Task, step: Step) -> str:
 
 
 def _blocked(task: Task, step: Step) -> str:
+    if step.capability in controls.CAPABILITIES:
+        return controls.blocked_line(step.capability, step.arguments)
     if step.capability == "open_site":
         site = resolve_site(str(step.arguments.get("site", "")))
         label = site.label if site is not None else "that page"

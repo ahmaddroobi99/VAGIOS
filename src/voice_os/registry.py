@@ -2,11 +2,34 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, replace
 from typing import Callable
 
+from voice_os import controls
 from voice_os.apps import _candidates, focus_or_launch, resolve_app
 from voice_os.files import explain_report, plan_report, read_report, search_report
+from voice_os.media import (
+    run_media_control,
+    run_media_seek,
+    run_media_status,
+    run_set_volume,
+    run_volume_status,
+    verify_media_control,
+    verify_media_seek,
+    verify_media_status,
+    verify_set_volume,
+    verify_volume_status,
+)
+from voice_os.pagecontrol import (
+    run_list_results,
+    run_page_control,
+    run_pick_result,
+    verify_list_results,
+    verify_page_control,
+    verify_pick_result,
+)
+from voice_os.sysinfo import run_system_status, verify_system_status
 from voice_os.sites import (
     ask_search_line,
     blocked_search_line,
@@ -71,7 +94,31 @@ def validate(capability: Capability, arguments: dict) -> str | None:
         arguments.get("site", ""), arguments.get("section", "")
     ) is None:
         return "bad argument"
+    if capability.name in controls.CAPABILITIES and not _control_arguments_ok(capability.name, arguments):
+        return "bad argument"
     return None
+
+
+def _control_arguments_ok(name: str, arguments: dict[str, object]) -> bool:
+    if name == controls.PAGE:
+        return arguments.get("action") in controls.PAGE_ACTIONS
+    if name == controls.MEDIA:
+        return arguments.get("action") in controls.MEDIA_ACTIONS
+    if name == controls.SEEK:
+        raw = str(arguments.get("seconds", ""))
+        if not re.fullmatch(r"-?\d{1,5}", raw):
+            return False
+        return 0 < abs(int(raw)) <= controls.MAX_SEEK_SECONDS
+    if name == controls.VOLUME:
+        change = str(arguments.get("change", ""))
+        if change in controls.VOLUME_CHANGES:
+            return True
+        return change.isdigit() and int(change) <= controls.MAX_VOLUME
+    if name == controls.PICK:
+        return arguments.get("index") in {"1", "2", "3", "4", "5", "last"}
+    if name == controls.SYSTEM:
+        return arguments.get("topic") in controls.SYSTEM_TOPICS
+    return not arguments
 
 
 def tier_for(name: str, arguments: dict, capabilities: dict[str, Capability]) -> int | None:
@@ -508,5 +555,32 @@ CAPABILITIES: dict[str, Capability] = {
         verify_open_section,
         22.0,
         0,
+    ),
+    controls.PAGE: _spec(
+        controls.PAGE, 1, frozenset({"action"}), run_page_control, verify_page_control, 10.0, 0
+    ),
+    controls.MEDIA: _spec(
+        controls.MEDIA, 1, frozenset({"action"}), run_media_control, verify_media_control, 8.0, 0
+    ),
+    controls.SEEK: _spec(
+        controls.SEEK, 1, frozenset({"seconds"}), run_media_seek, verify_media_seek, 6.0, 0
+    ),
+    controls.PLAYING: _spec(
+        controls.PLAYING, 0, frozenset(), run_media_status, verify_media_status, 4.0, 0
+    ),
+    controls.VOLUME: _spec(
+        controls.VOLUME, 1, frozenset({"change"}), run_set_volume, verify_set_volume, 4.0, 0
+    ),
+    controls.LOUDNESS: _spec(
+        controls.LOUDNESS, 0, frozenset(), run_volume_status, verify_volume_status, 3.0, 0
+    ),
+    controls.PICK: _spec(
+        controls.PICK, 1, frozenset({"index"}), run_pick_result, verify_pick_result, 30.0, 0
+    ),
+    controls.RESULTS: _spec(
+        controls.RESULTS, 0, frozenset(), run_list_results, verify_list_results, 20.0, 0
+    ),
+    controls.SYSTEM: _spec(
+        controls.SYSTEM, 0, frozenset({"topic"}), run_system_status, verify_system_status, 6.0, 0
     ),
 }

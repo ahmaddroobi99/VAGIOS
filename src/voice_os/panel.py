@@ -6,15 +6,21 @@ import os
 import sys
 import threading
 import time
+from collections.abc import Callable
+from typing import Any
 
 from voice_os.audit import AuditLog
 from voice_os.cancel import CancelToken
 from voice_os.desktop import Desktop
 from voice_os.listen import pick_device, record_held
+from voice_os.media import Media, Volume
+from voice_os.parse import command_grammar, is_command_phrase, is_page_command, page_grammar
 from voice_os.paths import AUDIT, COMMAND_MODEL, STATE
 from voice_os.ptt import Actor
-from voice_os.sites import guide_markup
+from voice_os.screen import Screen
+from voice_os.sites import drop_grammar_query, guide_markup, needs_query_pass, salvage_search
 from voice_os.speech import speak
+from voice_os.sysinfo import SystemInfo
 
 _COLORS = {
     "Idle": "#9aa0a6",
@@ -69,6 +75,64 @@ def _clip(text: str, limit: int = 160) -> str:
     return words[: limit - 3].rstrip() + "..."
 
 
+# A second reading this close to the first is a near tie. In the 2026-10-30
+# evaluation a real "pause" ranked second 0.5 behind "percent"; the topic
+# "news today" put the phrase "new tab" third, 2.1 to 2.5 behind. Measured, not derived.
+NEAR_TIE = 1.0
+
+
+def _readings(transcriber: Any, audio: bytes, grammar: str) -> list[tuple[str, float]]:
+    """N-best readings and scores when the recognizer offers them, else its one answer."""
+    choose = getattr(transcriber, "choices", None)
+    if choose is not None:
+        readings = [(str(text), float(score)) for text, score in choose(audio, grammar)]
+        if readings:
+            return readings
+    return [(str(transcriber.transcribe(audio, grammar=grammar)), 0.0)]
+
+
+def _whole(readings: list[tuple[str, float]], accept: Callable[[str], bool]) -> str | None:
+    """The first reading that is a whole phrase, if it ranks first or ties the first."""
+    if not readings:
+        return None
+    best = readings[0][1]
+    for rank, (text, score) in enumerate(readings[:2]):
+        if accept(text) and (rank == 0 or best - score <= NEAR_TIE):
+            return text
+    return None
+
+
+def decode_hold(transcriber: Any, audio: bytes, mode: str, log: Callable[[str], None] | None = None) -> str:
+    """Choose the recognizer passes for one hold.
+
+    ``commands``: the command grammar. A whole phrase that ranks first, or ties
+    the first, wins over the top reading. Words after ``search … for`` always
+    come from a free pass.
+    ``page``: a page takes free speech, but a whole command phrase wins. The
+    2026-10-30 synthetic baseline heard "pause" as "has" and "mute" as "this" without it.
+    ``free``: free speech only, for drafts, typing into a page, and add-on names.
+    """
+    if not audio:
+        return ""
+    if mode == "commands":
+        readings = _readings(transcriber, audio, command_grammar())
+        heard = _whole(readings, is_command_phrase) or readings[0][0]
+        heard = drop_grammar_query(heard)
+        if needs_query_pass(heard):
+            free = str(transcriber.transcribe(audio))
+            if log is not None:
+                log(f"heard free: {free}")
+            heard = salvage_search(heard, free)
+        return heard
+    if mode == "page":
+        command = _whole(_readings(transcriber, audio, page_grammar()), is_page_command)
+        if command is not None:
+            if log is not None:
+                log(f"heard command: {command}")
+            return command
+    return str(transcriber.transcribe(audio))
+
+
 def run_panel(read_only: bool = False) -> int:
     if not os.environ.get("DISPLAY"):
         print("The status window needs a graphical session.", file=sys.stderr)
@@ -101,8 +165,9 @@ class Panel:
 
         self.cancel = CancelToken()
         planner = browser_planner()
+        desktop = Desktop()
         self.actor = Actor(
-            Desktop(),
+            desktop,
             self.cancel,
             audit=AuditLog(AUDIT),
             read_only=read_only,
@@ -110,6 +175,10 @@ class Panel:
             planner=planner,
             drafts=STATE / "form-drafts.jsonl",
             profile=STATE / "profile.json",
+            media=Media(),
+            volume=Volume(),
+            screen=Screen(desktop),
+            system=SystemInfo(),
         )
         self.actor.runtime.addon_stash = planner.stash
         self.actor.runtime.speaker = lambda text: print(text, flush=True) if text else None
@@ -512,28 +581,15 @@ class Panel:
         if audio is None:
             return self.actor.accept("", microphone_open=False)
         self._idle_show("Working", "Transcribing. The microphone is off.")
-        grammar = None
-        # After a page is open, the next words are free speech. The command list would drop them.
-        if (
-            audio
-            and not self.collect_draft
-            and not self.actor.writer.drafting
-            and not self.actor.page.drafting
-            and not self.actor.site_mode
-            and not self.actor.addon_wait
-            and not self.actor.session
-        ):
-            from voice_os.parse import command_grammar
-
-            grammar = command_grammar()
-        heard = self.transcriber.transcribe(audio, grammar=grammar) if audio else ""
-        if audio and grammar:
-            from voice_os.sites import needs_query_pass, salvage_search
-
-            if needs_query_pass(heard):
-                free = self.transcriber.transcribe(audio)
-                print(f"heard free: {free}", flush=True)
-                heard = salvage_search(heard, free)
+        busy = (
+            self.collect_draft
+            or self.actor.writer.drafting
+            or self.actor.page.drafting
+            or self.actor.addon_wait
+            or self.actor.session
+        )
+        mode = "free" if busy else ("page" if self.actor.site_mode else "commands")
+        heard = decode_hold(self.transcriber, audio, mode, log=lambda line: print(line, flush=True))
         if not self.collect_draft:
             print(f"heard: {heard}", flush=True)
         self._set_heard(heard)

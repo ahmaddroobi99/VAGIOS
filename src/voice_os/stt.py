@@ -51,6 +51,24 @@ def _result_text(raw: str) -> str:
     return text.strip() if isinstance(text, str) else ""
 
 
+def _alternatives(raw: str) -> list[tuple[str, float]]:
+    try:
+        payload = json.loads(raw)
+    except json.JSONDecodeError:
+        return []
+    if not isinstance(payload, dict) or not isinstance(payload.get("alternatives"), list):
+        return []
+    readings = []
+    for item in payload["alternatives"]:
+        if not isinstance(item, dict):
+            continue
+        text = item.get("text")
+        score = item.get("confidence")
+        if isinstance(text, str):
+            readings.append((text.strip(), float(score) if isinstance(score, (int, float)) else 0.0))
+    return readings
+
+
 @dataclass(frozen=True)
 class SpeechConfig:
     # Budget includes the measured 170 MiB small model process plus headroom.
@@ -94,3 +112,34 @@ class Transcriber:
                 parts.append(_result_text(recognizer.Result()))
         parts.append(_result_text(recognizer.FinalResult()))
         return " ".join(part for part in parts if part).strip()
+
+    def choices(self, pcm: bytes, grammar: str, count: int = 5, rate: int = 16000) -> list[tuple[str, float]]:
+        """The decoder's best few readings under a grammar with their scores, best first.
+
+        Kaldi n-best from the decoding lattice (Vosk ``SetMaxAlternatives``).
+        The single answer from ``transcribe`` is a minimum Bayes risk merge
+        of these. With a grammar it can stitch words from different phrases:
+        in the 2026-10-30 evaluation it gave "first" for "pause" while the
+        first n-best reading was "pause".
+        """
+        if not pcm:
+            return []
+        recognizer = self._recognizer(self._model, rate)
+        recognizer.SetGrammar(grammar)
+        recognizer.SetMaxAlternatives(count)
+        head: list[str] = []
+        step = 8000
+        for start in range(0, len(pcm), step):
+            if recognizer.AcceptWaveform(pcm[start : start + step]):
+                earlier = _alternatives(recognizer.Result())
+                if earlier:
+                    head.append(earlier[0][0])
+        prefix = " ".join(head)
+        readings: list[tuple[str, float]] = []
+        for text, score in _alternatives(recognizer.FinalResult()):
+            joined = " ".join(part for part in (prefix, text) if part)
+            if joined and all(joined != seen for seen, _score in readings):
+                readings.append((joined, score))
+        if not readings and prefix:
+            readings = [(prefix, 0.0)]
+        return readings

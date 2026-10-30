@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 from voice_os.apps import _ALIASES, resolve_app
+from voice_os.controls import control_command, control_phrases
 from voice_os.files import file_command
 from voice_os.sites import (
     SPOKEN,
@@ -133,6 +135,12 @@ def parse(text: str) -> Command:
     control = _control(norm)
     if control is not None:
         return control
+
+    spoken = control_command(norm)
+    if spoken is not None:
+        if spoken.refusal:
+            return Command("refuse", text=spoken.refusal)
+        return Command("action", name=spoken.capability, extra=dict(spoken.arguments), text=norm.strip(" ?.!"))
 
     github = github_match(norm)
     if github is not None:
@@ -302,6 +310,8 @@ def command_phrases() -> list[str]:
     fixed = (
         "stop",
         "cancel",
+        "pause",
+        "resume",
         "pause listening",
         "resume listening",
         "approve",
@@ -353,6 +363,8 @@ def command_phrases() -> list[str]:
 
     for phrase in fixed:
         add(phrase)
+    for phrase in control_phrases():
+        add(phrase)
     for alias in _ALIASES:
         add(f"open {alias}")
         add(f"open the {alias}")
@@ -364,6 +376,52 @@ def command_phrases() -> list[str]:
 def command_grammar() -> str:
     """JSON grammar for the small command model, including unknown speech."""
     return json.dumps([*command_phrases(), "[unk]"])
+
+
+@lru_cache(maxsize=1)
+def _page_phrases() -> tuple[str, ...]:
+    core = (
+        "stop",
+        "cancel",
+        "cancel everything",
+        "pause",
+        "resume",
+        "pause listening",
+        "resume listening",
+        "approve",
+        "reject",
+        "what did you hear",
+        "undo last action",
+        "help",
+    )
+    # Opening another app or page is a command on any page. Without these, the
+    # 2026-10-30 evaluation forced "open you tube" onto the control "open new tab".
+    opens = [phrase for phrase in command_phrases() if phrase.startswith(("open ", "focus "))]
+    return (*core, *control_phrases(), *opens)
+
+
+def page_grammar() -> str:
+    """Commands that are whole phrases, for a page whose other words are free speech."""
+    return json.dumps([*_page_phrases(), "[unk]"])
+
+
+@lru_cache(maxsize=1)
+def _command_set() -> frozenset[str]:
+    return frozenset(command_phrases())
+
+
+def is_command_phrase(heard: str) -> bool:
+    """True when a command-grammar reading is one whole listed phrase."""
+    text = " ".join(normalize(heard).split())
+    return bool(text) and "[unk]" not in text and text in _command_set()
+
+
+def is_page_command(heard: str) -> bool:
+    """True when the page pass returned one whole phrase, not a recombination of its words."""
+    text = " ".join(normalize(heard).split())
+    if not text or "[unk]" in text:
+        return False
+    return text in _page_phrases()
 
 
 def is_control_or_action(command: Command) -> bool:
