@@ -6,6 +6,7 @@
     .venv/bin/python scripts/field_check.py browse    # throwaway profile, two local pages
     .venv/bin/python scripts/field_check.py github    # throwaway profile, public GitHub pages
     .venv/bin/python scripts/field_check.py form      # throwaway profile, a local form, approve submit
+    .venv/bin/python scripts/field_check.py windows   # throwaway Firefox: maximize, minimize, restore, close
 
 Nothing is spoken or recorded: the phrases go straight to the dictation
 engine. Only windows created here receive keys, and only after the engine has
@@ -405,6 +406,52 @@ def check_form(desk: Desktop) -> list[bool]:
     return results
 
 
+WINDOW_TITLE = "Voice OS window check"
+
+
+def check_windows(desk: Desktop) -> list[bool]:
+    """Maximize, minimize, restore and an approved close on a throwaway Firefox window this script opens.
+
+    Mousepad restores its last session into a first window, so it is not used here.
+    """
+    from voice_os.dictation import window_in_use
+
+    WORK.mkdir(parents=True, exist_ok=True)
+    page = WORK / "window-check.html"
+    page.write_text(BROWSE_PAGE.format(title=WINDOW_TITLE, body="A window to resize."), encoding="utf-8")
+    browser = _throwaway_firefox(page)
+    results: list[bool] = []
+    wid = None
+    try:
+        wid = wait_window(desk, WINDOW_TITLE, 40)
+        if wid is None:
+            return [step("throwaway Firefox window", "did not appear", False)]
+        time.sleep(1.5)
+        desk.activate(wid)
+        actor = Actor(desk, CancelToken(), audit=AuditLog(WORK / "window-audit.jsonl"))
+        for phrase, expect, state in (
+            ("maximize it", "Firefox is maximized.", "maximized_vert"),
+            ("restore it", "Firefox is restored.", ""),
+            ("minimize it", "Firefox is minimized.", "hidden"),
+            ("restore it", "Firefox is restored.", ""),
+            ("close this window", "Say approve to close the window you were using.", None),
+            ("approve", "Closed the Firefox window.", None),
+        ):
+            used = window_in_use(desk)
+            if used is None or used.wid != wid:
+                results.append(step(phrase, "the throwaway window is not the one in use; stopped", False))
+                break
+            said = actor.accept(phrase)
+            seen = desk.window_state(wid) if wid in desk.stacking() else {"closed"}
+            ok = said == expect and (state is None or (state in seen if state else not seen & {"maximized_vert", "hidden"}))
+            results.append(step(phrase, f"{said} [{','.join(sorted(seen)) or 'normal'}]", ok))
+            if not ok:
+                break
+    finally:
+        _close_throwaway(desk, wid, browser)
+    return results
+
+
 def check_github(desk: Desktop) -> list[bool]:
     """The GitHub example on a public repository, logged out, in the throwaway profile."""
     WORK.mkdir(parents=True, exist_ok=True)
@@ -460,6 +507,7 @@ def main() -> int:
         "browse": check_browse,
         "github": check_github,
         "form": check_form,
+        "windows": check_windows,
     }
     passed = total = 0
     for name in which:

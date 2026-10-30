@@ -6,7 +6,9 @@
 Run it in a terminal beside the Voice OS window. For each step it prints
 what to say, waits while you hold the button and speak, then shows what
 Voice OS logged for that step (action, result, verified) and asks whether
-it did what you expected. Your answers go to state/acceptance/. This script
+it did what you expected. Your answers, each logged action's outcome and
+Voice OS's memory after each step go to state/acceptance/; spoken text and
+page text are not saved, only your own note. This script
 never opens the microphone, presses a key, or touches a window. Only your
 answer marks a step passed.
 """
@@ -19,7 +21,13 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from voice_os.contracts import classify  # noqa: E402
+from voice_os.memwatch import sample  # noqa: E402
+
 AUDIT = ROOT / "state" / "audit.jsonl"
+LOCK = ROOT / "state" / "panel.lock"
 RESULTS = ROOT / "state" / "acceptance"
 
 STEPS: dict[str, tuple[str, list[str], str]] = {
@@ -64,6 +72,27 @@ STEPS: dict[str, tuple[str, list[str], str]] = {
          "next field", "change this field to london", "submit the form", "approve submit"],
         "Nothing is submitted before “approve submit”; afterwards the reply names the new page.",
     ),
+    "30": (
+        "What the microphone hears (run in a terminal, not by voice)",
+        ["./voice-os hear", "Press Enter and say: open firefox"],
+        "Level “usable”; command pass “open firefox -> open_app”; both passes under about 1 s.",
+    ),
+    "31": (
+        "Window control",
+        ["Click a window you can safely close (a scratch Mousepad or Firefox window).", "maximize it", "minimize it",
+         "restore it", "close this window", "approve"],
+        "Each reply matches the window; nothing closes before “approve”; a save question is reported, not answered.",
+    ),
+    "32": (
+        "The Phase 5 sentence",
+        ["With Firefox and VS Code open:", "open firefox maximize it navigate to git hub find my repositories then switch to vs code"],
+        "“Done, 5 steps.”; your repository list was opened; VS Code is in front.",
+    ),
+    "33": (
+        "The Stop button during dictation",
+        ["Start dictation in a Firefox text box.", "Click Stop in the Voice OS window.", "Hold and say: more words"],
+        "Nothing is typed after Stop.",
+    ),
     "29": (
         "Memory log",
         ["Leave Voice OS open for five minutes, then in a terminal run:", "./voice-os memory"],
@@ -93,8 +122,20 @@ def _since(start: int) -> list[dict]:
     return records
 
 
+def _memory() -> dict[str, int] | None:
+    """Voice OS and its helpers right now, from the pid in the window's lock file."""
+    try:
+        pid = int(LOCK.read_text(encoding="ascii").strip())
+    except (OSError, ValueError):
+        return None
+    if not Path(f"/proc/{pid}").exists():
+        return None
+    item = sample(pid)
+    return {"voice_os_kib": item.rss_kib, "helpers_kib": item.helpers_kib, "available_kib": item.available_kib}
+
+
 def main() -> int:
-    chosen = sys.argv[1:] or list(STEPS)
+    chosen = sys.argv[1:] or sorted(STEPS, key=int)
     unknown = [step for step in chosen if step not in STEPS]
     if unknown:
         print(f"Unknown step: {', '.join(unknown)}. Steps: {', '.join(STEPS)}.")
@@ -113,9 +154,15 @@ def main() -> int:
         input("   Press Enter here when you have finished the step... ")
         records = _since(start)
         for record in records:
-            print(f"   logged: {record.get('capability')}: {record.get('outcome')} verified={record.get('verified')}")
+            print(f"   logged: {record.get('capability')}: {record.get('outcome')} -> {classify(record).value}")
         if not records:
             print("   logged: nothing (replies such as “I did not catch that.” are not logged)")
+        memory = _memory()
+        if memory is None:
+            print("   memory: Voice OS is not running")
+        else:
+            print(f"   memory: Voice OS {memory['voice_os_kib'] // 1024} MiB + helpers {memory['helpers_kib'] // 1024} MiB, "
+                  f"{memory['available_kib'] // 1024} MiB available")
         answer = ""
         while answer not in {"y", "n", "s"}:
             answer = input("   Did it do what was expected? y = pass, n = fail, s = skip: ").strip().lower()[:1]
@@ -125,9 +172,10 @@ def main() -> int:
         entry = {
             "step": number, "title": title, "verdict": verdict, "note": note, "when": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "logged": [
-                {"capability": record.get("capability"), "verified": record.get("verified"), "outcome": record.get("outcome")}
+                {"capability": record.get("capability"), "verified": record.get("verified"), "result": classify(record).value}
                 for record in records
             ],
+            "memory": memory,
         }
         with out.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(entry, ensure_ascii=True) + "\n")
