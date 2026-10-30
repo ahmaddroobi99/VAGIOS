@@ -4,6 +4,7 @@
     .venv/bin/python scripts/vscode_a11y_probe.py plain      # default VS Code
     .venv/bin/python scripts/vscode_a11y_probe.py forced     # --force-renderer-accessibility
     .venv/bin/python scripts/vscode_a11y_probe.py dictate    # forced, then dictation with no question
+    .venv/bin/python scripts/vscode_a11y_probe.py argv       # no flag; argv.json in a throwaway HOME asks for it
 
 Each run starts a separate VS Code with its own throwaway profile and
 extension folder under state/vscode-a11y, extensions disabled, on a scratch
@@ -16,6 +17,7 @@ It stops when memory runs low.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import time
@@ -101,9 +103,16 @@ def run(desk: Desktop, mode: str) -> list[str]:
     before = set(desk.stacking())
     argv = ["code", "--user-data-dir", str(folder / "user"), "--extensions-dir", str(folder / "extensions"),
             "--disable-extensions", "--new-window"]
+    env = None
     if mode in {"forced", "dictate"}:
         argv.append("--force-renderer-accessibility")
-    subprocess.run([*argv, str(scratch)], capture_output=True, timeout=30, check=False)
+    if mode == "argv":
+        # VS Code reads ~/.vscode/argv.json at start; a throwaway HOME keeps yours untouched.
+        home = folder / "home"
+        (home / ".vscode").mkdir(parents=True, exist_ok=True)
+        (home / ".vscode" / "argv.json").write_text('{"force-renderer-accessibility": true}\n', encoding="utf-8")
+        env = {**os.environ, "HOME": str(home)}
+    subprocess.run([*argv, str(scratch)], capture_output=True, timeout=30, check=False, env=env)
     wid = wait_window(desk, SCRATCH, 40)
     lines: list[str] = []
     if wid is None or wid in before:
@@ -126,6 +135,7 @@ def run(desk: Desktop, mode: str) -> list[str]:
                 desk.key(combo)
                 time.sleep(1.5)
             lines.append(f"{mode}: {label:<32} -> {focused(pid)}")
+        lines.append(f"{mode}: memory of this VS Code            -> {_tree_rss(folder) // 1024} MiB")
     finally:
         subprocess.run(["wmctrl", "-i", "-c", hex(wid)], check=False)
         time.sleep(3.0)
@@ -166,6 +176,23 @@ def dictate(desk: Desktop, wid: int) -> list[str]:
     text = (WORK / "dictate" / SCRATCH).read_text(encoding="utf-8")
     lines.append(f"dictate: scratch file now         -> {text!r}")
     return lines
+
+
+def _tree_rss(folder: Path) -> int:
+    """KiB of every process started with this probe's own user-data-dir."""
+    total = 0
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            if str(folder / "user") not in (entry / "cmdline").read_bytes().decode("utf-8", "replace"):
+                continue
+            for line in (entry / "status").read_text(encoding="ascii").splitlines():
+                if line.startswith("VmRSS:"):
+                    total += int(line.split()[1])
+        except (OSError, ValueError):
+            continue
+    return total
 
 
 def main() -> int:
