@@ -439,7 +439,23 @@ def _scan(root: Path, tokens: list[str]) -> list[str]:
             relative = resolved.relative_to(root_real).as_posix()
             if _matches(resolved, relative, tokens):
                 hits.append(relative)
-    return hits
+    return sorted(hits, key=lambda relative: _rank(root_real / relative, relative, tokens))
+
+
+def _rank(path: Path, relative: str, tokens: list[str]) -> tuple[int, str]:
+    """Where a spoken search lists a file: its definition, then source, tests, the rest.
+
+    Only the first five are spoken, so a plain alphabetical list put docs and
+    scripts ahead of the file that defines the word.
+    """
+    text = (_safe_text_from_file(path) or "").lower() if path.stat().st_size <= 256 * 1024 else ""
+    if any(f"class {token}" in text or f"def {token}" in text for token in tokens):
+        return 0, relative
+    if relative.startswith("src/"):
+        return 1, relative
+    if relative.startswith("tests/"):
+        return 2, relative
+    return 3, relative
 
 
 def _matches(path: Path, relative: str, tokens: list[str]) -> bool:
