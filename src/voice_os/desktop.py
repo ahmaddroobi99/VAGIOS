@@ -7,6 +7,12 @@ import subprocess
 import time
 from dataclasses import dataclass
 from collections.abc import Callable
+from typing import Any
+
+
+# xclip -i stays in the background to serve the clipboard. Without these it would
+# keep the caller's stdout open, so `./voice-os run ... | tee` never finished.
+_DETACHED: dict[str, Any] = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
 
 
 class DesktopError(RuntimeError):
@@ -144,7 +150,7 @@ class Desktop:
     def set_clipboard_text(self, text: str) -> None:
         subprocess.run(
             ["xclip", "-selection", "clipboard", "-i"],
-            input=text.encode("utf-8"), check=True,
+            input=text.encode("utf-8"), check=True, **_DETACHED,
         )
 
     def paste_text(self, text: str, *, guard: Callable[[], bool] | None = None) -> bool:
@@ -200,7 +206,7 @@ class Desktop:
                 return False
             subprocess.run(
                 ["xclip", "-selection", "clipboard", "-i"],
-                input=text.encode("utf-8"), check=True, timeout=2,
+                input=text.encode("utf-8"), check=True, timeout=2, **_DETACHED,
             )
             time.sleep(0.05)
             if guard is not None and not guard():
@@ -216,7 +222,7 @@ class Desktop:
                 try:
                     subprocess.run(
                         ["xclip", "-selection", "clipboard", "-i"],
-                        input=previous.stdout, check=False, timeout=2,
+                        input=previous.stdout, check=False, timeout=2, **_DETACHED,
                     )
                 except (OSError, subprocess.SubprocessError):
                     pass
