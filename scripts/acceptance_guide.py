@@ -93,6 +93,23 @@ STEPS: dict[str, tuple[str, list[str], str]] = {
         ["Start dictation in a Firefox text box.", "Click Stop in the Voice OS window.", "Hold and say: more words"],
         "Nothing is typed after Stop.",
     ),
+    "34": (
+        "Hands-free: the name wakes it, other speech does not",
+        ["Settings: “Listen without holding” on (the lamp says Hands-free).", "Say without the name: open firefox",
+         "Say: AIOS, open firefox", "Within 8 seconds, without the name: maximize it"],
+        "The first is ignored (shown as “not for me”); the second and the follow-up act.",
+    ),
+    "35": (
+        "Screen awareness",
+        ["Click a page with text, then say: AIOS, what is on my screen", "Then: AIOS, describe my screen",
+         "Then: AIOS, what windows are open"],
+        "The front program, its page and its words; a short description (local model, may take a minute); the window list.",
+    ),
+    "36": (
+        "Pausing turns the microphone off",
+        ["Say: AIOS, pause listening", "Say: AIOS, open firefox", "Click Resume."],
+        "After pausing nothing is heard (the lamp says Paused); after Resume it listens again.",
+    ),
     "29": (
         "Memory log",
         ["Leave Voice OS open for five minutes, then in a terminal run:", "./voice-os memory"],
