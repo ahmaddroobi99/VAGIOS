@@ -1,0 +1,595 @@
+"""Dictation into the field the person was using: Firefox pages, text editors, VS Code.
+
+Holding the Voice OS button puts its window in front, so the target is the
+ordinary window directly under it. Terminals are never a target. Snap Firefox
+and VS Code expose no text to accessibility here, so a field is proved by
+keyboard: a visible marker is pasted, the characters before the cursor are
+selected backwards and copied, and the copy must equal the marker before it is
+deleted. Every dictated phrase is checked the same way, and every edit first
+proves that the exact text it will change sits before the cursor.
+
+Copying uses Ctrl+Insert. It copies in Firefox, GTK editors and VS Code, and,
+unlike Ctrl+C, it never interrupts a program in a terminal. Enter is never
+pressed: sending is a separate step that waits for "approve submit".
+"""
+
+from __future__ import annotations
+
+import re
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from voice_os.text import apply_punctuation
+from voice_os.writing import WriteResult
+
+MARKER = "[voice-os]"
+PANEL_TITLE = "Voice OS"
+CONFIRM_SECONDS = 30.0
+_SENTINEL = "⁣voice-os-copy⁣"
+# WM_CLASS words seen on this machine: "navigator firefox_firefox", "com.microsoft.vscode".
+_TERMINALS = (
+    "terminal",
+    "xterm",
+    "konsole",
+    "kitty",
+    "alacritty",
+    "tilix",
+    "terminator",
+    "urxvt",
+    "rxvt",
+    "foot",
+    "wezterm",
+    "guake",
+    "tilda",
+    "yakuake",
+    "st-256color",
+    "sakura",
+    "terminology",
+)
+_EDITORS = {
+    "mousepad": "Mousepad",
+    "gedit": "Gedit",
+    "gnome-text-editor": "Text Editor",
+    "org.gnome.texteditor": "Text Editor",
+    "xed": "Xed",
+    "pluma": "Pluma",
+    "kate": "Kate",
+    "kwrite": "KWrite",
+    "geany": "Geany",
+    "featherpad": "FeatherPad",
+    "l3afpad": "L3afpad",
+    "leafpad": "Leafpad",
+}
+# Pages where Enter sends the message box. Anywhere else, sending is refused.
+_SEND_PAGES = ("chatgpt", "claude", "grok")
+
+
+@dataclass(frozen=True)
+class Target:
+    wid: int
+    title: str
+    kind: str
+    label: str
+
+
+def classify(classes: str) -> tuple[str, str]:
+    """Kind and spoken name for a window from its WM_CLASS words."""
+    words = classes.casefold().split()
+    if any(term in word for word in words for term in _TERMINALS):
+        return "terminal", "the terminal"
+    if any("vscode" in word or "codium" in word or "code-oss" in word or word == "code" for word in words):
+        return "code", "VS Code"
+    if any("firefox" in word for word in words):
+        return "browser", "Firefox"
+    # Newer editors use reverse-domain classes, such as "org.xfce.mousepad" here.
+    for word in words:
+        for name, label in _EDITORS.items():
+            if word == name or word.endswith("." + name):
+                return "editor", label
+    return "other", words[-1] if words else "that window"
+
+
+def describe(desktop: Any, wid: int) -> Target:
+    title = str(desktop.title(wid) or "")
+    kind, label = classify(desktop.wm_class(wid))
+    return Target(wid, title, kind, label)
+
+
+def window_in_use(desktop: Any) -> Target | None:
+    """The ordinary window directly under the Voice OS window, or the top one."""
+    try:
+        order = list(desktop.stacking())
+    except Exception:
+        return None
+    for wid in reversed(order):
+        try:
+            if str(desktop.title(wid) or "") == PANEL_TITLE:
+                continue
+            if desktop.window_kind(wid) not in {"normal", "dialog", ""}:
+                continue
+            return describe(desktop, wid)
+        except Exception:
+            continue
+    return None
+
+
+def plain_title(title: str) -> str:
+    """A window title without the unsaved-change and notification marks that come and go."""
+    text = re.sub(r"^\(\d+\)\s+", "", title.strip())
+    return re.sub(r"^[●•*]\s*", "", text).strip()
+
+
+def _flat(text: str) -> str:
+    return " ".join(text.replace("\xa0", " ").split())
+
+
+def lands(copied: str, text: str) -> bool:
+    """True when the text before the cursor ends with what was written."""
+    if not text.strip():
+        return copied.replace("\r\n", "\n").endswith("\n")
+    return _flat(copied).endswith(_flat(text))
+
+
+def last_sentence(written: str) -> str:
+    """The final sentence, with the space in front of it, so deleting it leaves no gap."""
+    found = list(re.finditer(r"[.!?]+(?=\s)", written.rstrip()))
+    if not found:
+        return written
+    return written[found[-1].end():]
+
+
+class FieldDictation:
+    """One dictation session in one window. Nothing is typed until the field is proved."""
+
+    def __init__(
+        self,
+        desktop: Any,
+        *,
+        dry_run: bool = False,
+        read_only: bool = False,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+        cancel: Any = None,
+    ) -> None:
+        self.desktop = desktop
+        self.dry_run = dry_run
+        self.read_only = read_only
+        self.clock = clock
+        self.sleep = sleep
+        self.cancel = cancel
+        self.drafting = False
+        self.paused = False
+        self.target: Target | None = None
+        self.last_target: Target | None = None
+        # Each dictated phrase, in order. The first may have replaced a selection.
+        self.pieces: list[str] = []
+        self.replaced_selection = False
+        self.waiting: Target | None = None
+        self.waiting_until = 0.0
+
+    @property
+    def written(self) -> str:
+        return "".join(self.pieces)
+
+    @property
+    def awaiting_confirmation(self) -> bool:
+        return self.waiting is not None and self.clock() <= self.waiting_until
+
+    def abandon(self) -> None:
+        self.drafting = False
+        self.paused = False
+        self.target = None
+        self.pieces = []
+        self.replaced_selection = False
+        self.waiting = None
+
+    def stop(self) -> WriteResult:
+        label = self.target.label if self.target else "the field"
+        self.abandon()
+        return WriteResult("Dictation stopped.", True, f"stopped in {label}", "stop_dictation", goal="Stop dictation.")
+
+    def pause(self) -> str:
+        if not self.drafting:
+            return "Dictation is not on."
+        self.paused = True
+        return "Dictation paused."
+
+    def resume(self) -> WriteResult:
+        if self.drafting and self.paused:
+            self.paused = False
+            return WriteResult("Dictation resumed.", True, "unpaused", "resume_dictation", log=False)
+        if self.drafting:
+            return WriteResult("Dictation is already on.", True, "already on", "resume_dictation", log=False)
+        target = self.last_target
+        if target is None:
+            return WriteResult("Say start dictation first.", False, "no earlier field", "resume_dictation", log=False)
+        now = window_in_use(self.desktop)
+        if now is None or now.wid != target.wid:
+            return WriteResult(
+                f"{target.label} is not the window you were using. Say start dictation there.",
+                False,
+                "focus changed",
+                "resume_dictation",
+            )
+        return self.start(now)
+
+    def start(self, target: Target | None) -> WriteResult:
+        self.abandon()
+        if target is None:
+            return self._result("I cannot see a window to write in.", False, "no window", "start_dictation")
+        if target.kind == "terminal":
+            return self._result("I will not dictate into a terminal.", False, "terminal refused", "start_dictation")
+        if target.kind == "other":
+            return self._result(
+                f"I can dictate into Firefox, text editors and VS Code, not {target.label}.",
+                False,
+                f"not an allowed app: {target.label}",
+                "start_dictation",
+            )
+        if self.read_only:
+            return self._result("Read only mode will not type.", False, "read only", "start_dictation")
+        if self.dry_run:
+            return self._result(f"I would write in {target.label}.", False, "dry run", "start_dictation")
+        if target.kind == "code":
+            # VS Code shows no editor or terminal to accessibility here, so the person vouches for the cursor.
+            self.waiting = target
+            self.waiting_until = self.clock() + CONFIRM_SECONDS
+            return WriteResult(
+                "Is your cursor inside the file editor in VS Code? Say yes or no.",
+                False,
+                f"waiting for yes: {plain_title(target.title)}",
+                "start_dictation",
+                goal="Start dictation in VS Code.",
+                outcome="Asked to confirm the editor.",
+            )
+        return self._open(target)
+
+    def confirm(self, yes: bool) -> WriteResult:
+        target = self.waiting
+        live = self.awaiting_confirmation
+        self.waiting = None
+        if target is None or not live:
+            return self._result("That question expired. Say start dictation again.", False, "expired", "start_dictation")
+        if not yes:
+            return self._result(
+                "Click inside the file in VS Code, then say start dictation.", False, "not confirmed", "start_dictation"
+            )
+        return self._open(target)
+
+    def _open(self, target: Target) -> WriteResult:
+        if not self._focus(target.wid):
+            return self._result(f"{target.label} did not take focus.", False, "focus refused", "start_dictation")
+        if not self._paste(MARKER):
+            return self._result(f"I could not paste into {target.label}.", False, "paste failed", "start_dictation")
+        copied = self._before_cursor(len(MARKER))
+        if copied is None:
+            # Nothing was selected, so there is no text cursor. No further key is pressed.
+            return self._result(
+                f"I could not find a text cursor in {target.label}. Click the text field, then say start dictation.",
+                False,
+                "marker not found before the cursor",
+                "start_dictation",
+            )
+        if copied != MARKER:
+            self._key("Right")
+            hint = " If a terminal got the marker [voice-os], clear that line." if target.kind == "code" else ""
+            return self._result(
+                f"That did not behave like a text field, so dictation is off.{hint}",
+                False,
+                "marker read back differently",
+                "start_dictation",
+            )
+        self._key("BackSpace")
+        self.target = target
+        self.last_target = target
+        self.drafting = True
+        return WriteResult(
+            f"Dictation on in {target.label}. I check every phrase and never press Enter.",
+            True,
+            "marker pasted, read back before the cursor and removed",
+            "start_dictation",
+            goal=f"Start dictation in {target.label}.",
+        )
+
+    def insert(self, spoken: str, *, literal: bool = False) -> WriteResult:
+        if not self.drafting or self.target is None:
+            return self._result("Dictation is not on.", False, "not drafting", "insert_text", log=False)
+        if self.paused:
+            return self._result("Dictation is paused.", False, "paused", "insert_text", log=False)
+        text = spoken if literal else self._shape(spoken)
+        if not text.strip(" \t") and "\n" not in text:
+            return self._result("I did not catch that.", False, "empty", "insert_text", log=False)
+        problem = self._check_target()
+        if problem is not None:
+            return problem
+        label = self.target.label
+        if not self._paste(text):
+            return self._result(f"That did not land in {label}.", False, "paste failed", "insert_text")
+        copied = self._before_cursor(len(text) + 2)
+        if copied is None:
+            return self._result(
+                f"I could not read {label} back. Check the field before going on.", False, "no read-back", "insert_text"
+            )
+        self._key("Right")
+        if not lands(copied, text):
+            return self._result(
+                f"What is before the cursor in {label} is not what I wrote. Check the field.",
+                False,
+                "read-back differed",
+                "insert_text",
+            )
+        self.pieces.append(text)
+        return WriteResult("Wrote that.", True, "read back before the cursor", "insert_text", chars=len(text), goal=f"Write in {label}.")
+
+    def delete_last_sentence(self) -> WriteResult:
+        if not self.written.strip():
+            return self._result("There is nothing of mine to delete.", False, "nothing written", "delete_text", log=False)
+        return self._remove(last_sentence(self.written), "Deleted the last sentence.", "Delete the last sentence.")
+
+    def undo(self) -> WriteResult:
+        if self.replaced_selection and len(self.pieces) == 1:
+            # That phrase replaced a selection; only the app's own undo brings the old text back.
+            return self._app_undo()
+        if self.pieces:
+            return self._remove(self.pieces[-1], "Removed the last phrase.", "Undo the last phrase.")
+        return self._app_undo()
+
+    def replace_last_word(self, word: str) -> WriteResult:
+        new = " ".join(word.split())
+        if not new:
+            return self._result("Say replace the last word with, then the word.", False, "no word", "replace_text", log=False)
+        written = self.written
+        found = re.search(r"(\S+?)([.,!?;:]*)$", written.rstrip())
+        if found is None:
+            return self._result("There is no word of mine to replace.", False, "nothing written", "replace_text", log=False)
+        old, punctuation = found.group(1), found.group(2)
+        if old[:1].isupper():
+            new = new[:1].upper() + new[1:]
+        # Any line breaks after the word stay where they are.
+        after = written[len(written.rstrip()):]
+        tail = written[found.start(1):]
+        problem = self._check_target()
+        if problem is not None:
+            return problem
+        copied = self._before_cursor(len(tail))
+        if copied is None or _flat(copied) != _flat(tail):
+            if copied is not None:
+                self._key("Right")
+            return self._result(
+                "The text before the cursor changed, so I did not replace it.", False, "read-back differed", "replace_text"
+            )
+        replacement = new + punctuation + after
+        if not self._paste(replacement):
+            return self._result("The replacement did not land.", False, "paste failed", "replace_text")
+        check = self._before_cursor(len(replacement))
+        if check is not None:
+            self._key("Right")
+        if check is None or _flat(check) != _flat(replacement):
+            return self._result("I could not confirm the replacement. Check the field.", False, "read-back differed", "replace_text")
+        self.pieces = [written[: found.start(1)] + replacement]
+        self.replaced_selection = False
+        return WriteResult(f"Replaced {old} with {new}.", True, "old word read back, new word read back", "replace_text", goal="Replace the last word.")
+
+    def select_all(self) -> WriteResult:
+        problem = self._check_target()
+        if problem is not None:
+            return problem
+        if not self._key("ctrl+a"):
+            return self._result("The field did not take the keys.", False, "focus refused", "select_text")
+        self.pieces = []
+        self.replaced_selection = True
+        return WriteResult(
+            "Selected everything in the field. What you say next replaces it; say undo to bring it back.",
+            True,
+            "ctrl+a in the field",
+            "select_text",
+            goal="Select everything in the field.",
+        )
+
+    def next_field(self, forward: bool = True) -> WriteResult:
+        """Tab to the next field on a page, then prove the cursor is in text again."""
+        target = self.target
+        if target is None or target.kind != "browser":
+            return self._result("Moving between fields works on Firefox pages.", False, "not a page", "next_field", log=False)
+        problem = self._check_target()
+        if problem is not None:
+            return problem
+        self._key("Tab" if forward else "shift+Tab")
+        self.pieces = []
+        self.replaced_selection = False
+        opened = self._open(target)
+        if not opened.verified:
+            self.abandon()
+            self.last_target = target
+            return self._result("The next stop is not a text field. Dictation is off.", False, opened.evidence, "next_field")
+        return WriteResult("Next field. Dictation is on.", True, opened.evidence, "next_field", goal="Move to the next field.")
+
+    def can_send(self) -> str:
+        """Empty when Enter may be pressed after approval; otherwise why not."""
+        target = self.target
+        if not self.drafting or target is None:
+            return "Dictation is not on."
+        folded = target.title.casefold()
+        if target.kind != "browser" or not any(page in folded for page in _SEND_PAGES):
+            return "I only send in ChatGPT, Claude or Grok, where Enter sends. Use the page's own button."
+        if not self.written.strip():
+            return "There is nothing of mine to send."
+        return ""
+
+    def send(self) -> WriteResult:
+        """Press Enter once. Only the approved task calls this."""
+        refusal = self.can_send()
+        if refusal:
+            return self._result(refusal, False, "send refused", "send_message")
+        problem = self._check_target()
+        if problem is not None:
+            return problem
+        written = self.written
+        if not self._key("Return"):
+            return self._result("The page did not take the key.", False, "focus refused", "send_message")
+        self.sleep(0.6)
+        copied = self._before_cursor(len(written) + 2)
+        if copied is not None:
+            self._key("Right")
+        if copied is not None and lands(copied, written):
+            return self._result("That did not send. The words are still in the box.", False, "text still before the cursor", "send_message")
+        self.abandon()
+        return WriteResult("Sent.", True, "the box no longer ends with the dictated text", "send_message", tier=3, goal="Send the message.")
+
+    def _remove(self, tail: str, said: str, goal: str) -> WriteResult:
+        problem = self._check_target()
+        if problem is not None:
+            return problem
+        copied = self._before_cursor(len(tail))
+        if copied is None or _flat(copied) != _flat(tail):
+            if copied is not None:
+                self._key("Right")
+            return self._result(
+                "The text before the cursor changed, so I did not delete it.", False, "read-back differed", "delete_text"
+            )
+        if not self._key("BackSpace"):
+            return self._result("The field did not take the keys.", False, "focus refused", "delete_text")
+        if self.pieces and tail == self.pieces[-1]:
+            self.pieces.pop()
+        else:
+            kept = self.written[: len(self.written) - len(tail)]
+            self.pieces = [kept] if kept else []
+            self.replaced_selection = False
+        return WriteResult(said, True, "exact text read back, then deleted", "delete_text", goal=goal)
+
+    def _app_undo(self) -> WriteResult:
+        problem = self._check_target()
+        if problem is not None:
+            return problem
+        if not self._key("ctrl+z"):
+            return self._result("The field did not take the keys.", False, "focus refused", "undo_text")
+        self.pieces = []
+        self.replaced_selection = False
+        label = self.target.label if self.target else "the app"
+        return WriteResult(
+            f"Asked {label} to undo. Check the field.", False, "app undo cannot be read back", "undo_text", goal="Undo the last change."
+        )
+
+    def _check_target(self) -> WriteResult | None:
+        """Stop when the person moved to another window, page or file."""
+        target = self.target
+        if target is None:
+            return self._result("Dictation is not on.", False, "not drafting", "insert_text", log=False)
+        now = window_in_use(self.desktop)
+        if now is None or now.wid != target.wid:
+            where = now.label if now is not None else "another window"
+            self.abandon()
+            self.last_target = target
+            return self._result(
+                f"Focus moved to {where}. Dictation stopped. Say start dictation to write there.",
+                False,
+                "focus changed",
+                "insert_text",
+            )
+        if target.kind in {"browser", "code"} and plain_title(now.title) != plain_title(target.title):
+            self.abandon()
+            self.last_target = now
+            return self._result(
+                f"The page or file changed in {target.label}. Dictation stopped. Say start dictation to go on.",
+                False,
+                "title changed",
+                "insert_text",
+            )
+        if not self._focus(target.wid):
+            return self._result(f"{target.label} did not take focus.", False, "focus refused", "insert_text")
+        return None
+
+    def _shape(self, spoken: str) -> str:
+        text = apply_punctuation(spoken)
+        if not text:
+            return ""
+        if self.written and not self.written[-1].isspace() and text[0] not in ".,!?;:\n":
+            return " " + text
+        return text
+
+    def _focus(self, wid: int) -> bool:
+        try:
+            self.desktop.activate(wid)
+            active = self.desktop.active_window()
+        except Exception:
+            return False
+        return active is not None and active.id == wid
+
+    def _still(self) -> bool:
+        if self.cancel is not None and self.cancel.cancelled:
+            return False
+        target = self.target or self.waiting
+        try:
+            active = self.desktop.active_window()
+        except Exception:
+            return False
+        return active is not None and (target is None or active.id == target.wid)
+
+    def _paste(self, text: str) -> bool:
+        try:
+            return self.desktop.paste_text(text, guard=self._still) is not False
+        except Exception:
+            return False
+
+    def _key(self, combo: str) -> bool:
+        if not self._still():
+            return False
+        try:
+            self.desktop.key(combo)
+        except Exception:
+            return False
+        return True
+
+    def _before_cursor(self, count: int) -> str | None:
+        """Select ``count`` characters back and copy them. None when nothing was selected.
+
+        The selection is left in place; the caller deletes it, replaces it, or
+        presses Right to put the cursor back where it was.
+        """
+        if not self._still():
+            return None
+        try:
+            previous = self.desktop.clipboard_text()
+        except Exception:
+            previous = ""
+        try:
+            self.desktop.set_clipboard_text(_SENTINEL)
+            self.desktop.key_repeat("shift+Left", count)
+            if not self._still():
+                return None
+            self.desktop.key("ctrl+Insert")
+            copied = self.desktop.clipboard_text()
+            for _ in range(6):
+                if copied != _SENTINEL:
+                    break
+                self.sleep(0.05)
+                copied = self.desktop.clipboard_text()
+        except Exception:
+            return None
+        finally:
+            try:
+                self.desktop.set_clipboard_text(previous)
+            except Exception:
+                pass
+        if copied == _SENTINEL or copied == "":
+            return None
+        return str(copied)
+
+    def _result(self, said: str, verified: bool, evidence: str, capability: str, *, log: bool = True) -> WriteResult:
+        label = self.target.label if self.target else "the field"
+        return WriteResult(said, verified, evidence, capability, log=log, goal=f"Dictate into {label}.")
+
+
+def run_send_message(_arguments: dict[str, str], ctx: Any) -> str:
+    field = getattr(ctx, "dictation", None)
+    if not isinstance(field, FieldDictation):
+        return "Dictation is not on."
+    result = field.send()
+    ctx.notes["send"] = result.evidence
+    return result.said
+
+
+def verify_send_message(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
+    return said == "Sent.", str(ctx.notes.get("send", said))

@@ -52,8 +52,13 @@ class Writer:
         self.window_id: int | None = None
         self.chunks: list[str] = []
 
-    def start(self) -> WriteResult:
-        wid = self._active_candidate()
+    def start(self, window: int | None = None) -> WriteResult:
+        """Write in ``window`` when it is a real Mousepad window, else in the active one.
+
+        The Voice OS window is in front while the person speaks, so the caller
+        passes the Mousepad window that was under it.
+        """
+        wid = window if window is not None and window in self._candidates() else self._active_candidate()
         if wid is None:
             return WriteResult("The editor is not in focus.", False, "focus refused", "start_writing")
         self.window_id = wid

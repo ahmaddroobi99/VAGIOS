@@ -30,6 +30,7 @@ from voice_os.pagecontrol import (
     verify_pick_result,
 )
 from voice_os.sysinfo import run_system_status, verify_system_status
+from voice_os.dictation import run_send_message, verify_send_message
 from voice_os.sites import (
     ask_search_line,
     blocked_search_line,
@@ -584,4 +585,6 @@ CAPABILITIES: dict[str, Capability] = {
     controls.SYSTEM: _spec(
         controls.SYSTEM, 0, frozenset({"topic"}), run_system_status, verify_system_status, 6.0, 0
     ),
+    # Enter in a dictated chat box sends it, so it is tier 3 and needs "approve submit".
+    "send_message": _spec("send_message", 3, frozenset(), run_send_message, verify_send_message, 8.0, 0),
 }

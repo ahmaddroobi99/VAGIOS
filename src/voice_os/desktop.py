@@ -90,6 +90,27 @@ class Desktop:
         self._run(["xdotool", "key", "--clearmodifiers", combo])
         time.sleep(0.08)
 
+    def key_repeat(self, combo: str, count: int) -> None:
+        """Press one key several times in one xdotool call."""
+        if count <= 0:
+            return
+        self._run(["xdotool", "key", "--clearmodifiers", "--repeat", str(count), "--delay", "2", combo])
+        time.sleep(0.05)
+
+    def wm_class(self, wid: int) -> str:
+        """WM_CLASS instance and class, lower case: "navigator firefox", "code code".
+
+        This xdotool has no getwindowclassname, so xprop reads the property.
+        """
+        result = self._run(["xprop", "-id", str(wid), "WM_CLASS"])
+        return " ".join(re.findall(r'"([^"]*)"', result.stdout.decode(errors="replace"))).casefold()
+
+    def window_kind(self, wid: int) -> str:
+        """The EWMH window type, such as "normal", "dialog", "dock", or "" when unset."""
+        result = self._run(["xprop", "-id", str(wid), "_NET_WM_WINDOW_TYPE"])
+        found = re.search(r"_NET_WM_WINDOW_TYPE_([A-Z_]+)", result.stdout.decode(errors="replace"))
+        return found.group(1).casefold() if found else ""
+
     def stacking(self) -> list[int]:
         """Managed windows from bottom to top (EWMH ``_NET_CLIENT_LIST_STACKING``)."""
         result = self._run(["xprop", "-root", "_NET_CLIENT_LIST_STACKING"])

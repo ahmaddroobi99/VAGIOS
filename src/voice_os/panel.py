@@ -657,6 +657,7 @@ class Panel:
             self.collect_draft
             or self.actor.writer.drafting
             or self.actor.page.drafting
+            or self.actor.field.drafting
             or self.actor.addon_wait
             or self.actor.session
         )

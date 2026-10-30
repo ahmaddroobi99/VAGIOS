@@ -7,8 +7,9 @@ import time
 
 from voice_os.audit import AuditLog
 from voice_os.cancel import CancelToken
+from voice_os.dictation import FieldDictation, Target, describe, window_in_use
 from voice_os.forms import FormSession
-from voice_os.runtime import Runtime
+from voice_os.runtime import Runtime, send_task
 from voice_os.apps import resolve_app
 from voice_os.parse import AIOS_SOUNDS, parse, strip_aios
 from voice_os.sites import SITES, PageDraft, has_text_field, help_speech, site_followup
@@ -53,6 +54,20 @@ _UNDO = {"undo last action", "undo the last action"}
 _READ = {"read that", "read back", "read it back"}
 _SCRATCH = {"scratch that", "undo that", "delete that"}
 _START = {"start writing", "start dictation", "start dictating"}
+_START_IN = re.compile(r"^(?:start writing|start dictation|start dictating) in (?:the )?(?P<app>.+)$")
+# Field dictation: only these phrases act; every other word is typed.
+_FIELD_RESUME = {"resume dictation", "resume dictating", "resume writing", "continue writing", "continue dictation"}
+_DELETE_SENTENCE = {"delete last sentence", "delete the last sentence", "remove the last sentence", "scratch the last sentence"}
+_REPLACE_WORD = re.compile(r"^(?:replace|correct|change) the last word (?:with|to) (?P<word>.+)$")
+_SELECT_ALL = {"select everything", "select all"}
+_FIELD_UNDO = {"undo", "undo that", "scratch that", "delete that"}
+_SEND = {"send", "send it", "send the message", "send message", "submit", "submit it"}
+_NEXT_FIELD = {"next field", "next box", "next text field"}
+_PREVIOUS_FIELD = {"previous field", "last field"}
+_FIELD_COMMANDS = _DELETE_SENTENCE | _SELECT_ALL | _FIELD_UNDO | _SEND | _NEXT_FIELD | _PREVIOUS_FIELD | _FIELD_RESUME
+_YES = {"yes", "yeah", "yep", "yes it is", "yes in the editor", "correct"}
+_NO = {"no", "nope", "no it is not"}
+_MODE = {"what mode are you in", "which mode are you in", "what mode is this", "what mode"}
 _RYAN_VOICE = {"sound cloud voice", "use ryan", "ryan voice"}
 _AMY_VOICE = {"amy voice", "use amy"}
 _BRAINSTORM = {"start a brainstorm", "brainstorm"}
@@ -131,6 +146,13 @@ class Actor:
             clock=clock,
             cancel=cancel,
         )
+        self.field = FieldDictation(
+            desktop,
+            dry_run=dry_run,
+            read_only=read_only,
+            clock=clock or time.monotonic,
+            cancel=cancel,
+        )
         self.runtime = Runtime(
             desktop,
             cancel,
@@ -146,6 +168,8 @@ class Actor:
             screen=screen,
             system=system,
         )
+        # The approved send step reaches the field through the runtime.
+        self.runtime.dictation = self.field
         self.forms = FormSession(
             self.runtime.audit,
             clock=clock or time.monotonic,
@@ -162,6 +186,7 @@ class Actor:
         self.cancel = cancel
         self.runtime.cancel = cancel
         self.writer.cancel = cancel
+        self.field.cancel = cancel
 
     def accept(self, transcript: str | None, *, microphone_open: bool = True) -> str:
         if not microphone_open:
@@ -169,13 +194,14 @@ class Actor:
         if self.cancel.cancelled:
             return self._say("Stopped.")
         text = _words(transcript)
-        named = strip_aios(text)
-        if self.writer.drafting or self.page.drafting:
-            # Dictated words keep their first word; only a spoken stop or pause loses the name.
-            if named in _STOP | _STOP_WRITING | _PAUSE_WRITING | _RESUME_WRITING:
-                text = named
+        if self.writer.drafting or self.page.drafting or self.field.drafting:
+            # Dictated words keep their first word; only a spoken control loses the name.
+            text = strip_aios(text, accept=_dictation_control)
         else:
-            text = named
+            text = strip_aios(text)
+        if text in _STOP_WRITING and self.field.drafting:
+            self.phase = "idle"
+            return self._logged(self.field.stop())
         if text in _STOP_WRITING and (self.writer.drafting or self.page.drafting):
             self.phase = "idle"
             self.page.abandon()
@@ -184,6 +210,7 @@ class Actor:
             self._remember(text)
             self.page.abandon()
             self.writer.abandon()
+            self.field.abandon()
             self.forms.clear()
             self.runtime.pending = None
             self.cancel.cancel()
@@ -207,17 +234,27 @@ class Actor:
             return self._say("I did not catch that.")
         if self.paused and text not in _DURING_PAUSE:
             return self._say("Voice OS is paused. Say resume listening.")
+        if self.field.awaiting_confirmation:
+            if text in _YES or text in _NO:
+                self._remember(text)
+                return self._logged(self.field.confirm(text in _YES))
+            # Anything else cancels the question; nothing is typed.
+            self.field.waiting = None
         self._remember(text)
         # While a video plays, "pause" means the video. "pause listening" always means Voice OS.
         if text == "pause" and self._player_status() == "Playing":
             return self._say(self.runtime.command("pause the video"))
-        writing_paused = self.writer.paused or self.page.paused
+        writing_paused = self.writer.paused or self.page.paused or self.field.paused
         if text in {"resume", "continue"} and not self.paused and not writing_paused and self._player_status() == "Paused":
             return self._say(self.runtime.command("resume the video"))
         if text in _PAUSE:
             self.paused = True
             self.phase = "paused"
             return self._say("Paused.")
+        if (text in _FIELD_RESUME or (text == "resume" and self.field.paused)) and not (
+            self.writer.drafting or self.page.drafting
+        ) and (self.field.drafting or self.field.last_target is not None):
+            return self._logged(self.field.resume())
         if text in _RESUME_WRITING or (text == "resume" and (self.writer.paused or self.page.paused) and not self.paused):
             if self.page.drafting:
                 return self._say(self.page.resume())
@@ -228,6 +265,8 @@ class Actor:
             return self._say("Listening resumed.")
         if text in _STATUS:
             return self._say(self.status_line())
+        if text in _MODE:
+            return self._say(self.mode_line())
         if text in _HELP:
             return self._say(help_speech())
         if text in _HEARD:
@@ -244,6 +283,8 @@ class Actor:
             return self._say(self.runtime.plan_text or "There is no plan.")
         if text in _LOG:
             return self._say(self.runtime.audit.latest())
+        if text in _UNDO and self.field.drafting:
+            return self._logged(self.field.undo())
         if text in _UNDO:
             if self.writer.recovery is not None:
                 return self._logged(self.writer.undo_revision())
@@ -252,6 +293,8 @@ class Actor:
             if not self.writer.chunks:
                 return self._say("There is no safe undo.")
             return self._logged(self.writer.scratch())
+        if text in _PAUSE_WRITING and self.field.drafting:
+            return self._say(self.field.pause())
         if text in _PAUSE_WRITING:
             if self.page.drafting:
                 return self._say(self.page.pause())
@@ -263,11 +306,12 @@ class Actor:
                 self.writer.revision = None
                 return self._say("Rejected the revision. The original is unchanged.")
             return self._say("Revision waiting. Say approve or reject.")
-        if text in {"proofread that", "proofread", "clean up that", "clean up the draft"}:
+        if text in {"proofread that", "proofread", "clean up that", "clean up the draft"} and not self.field.drafting:
             if self.runtime.pending or self.forms.pending is not None:
                 return self._say("Say approve or reject the current action first.")
             return self._logged(self.writer.propose_revision())
-        correction = re.fullmatch(r"replace (.+?) with (.+)", (transcript or "").strip(), flags=re.IGNORECASE)
+        # Inside a field, "replace the last word with" belongs to field dictation.
+        correction = None if self.field.drafting else re.fullmatch(r"replace (.+?) with (.+)", (transcript or "").strip(), flags=re.IGNORECASE)
         if correction:
             if self.runtime.pending or self.forms.pending is not None:
                 return self._say("Say approve or reject the current action first.")
@@ -296,6 +340,8 @@ class Actor:
             return self._say(self.runtime.reject())
         if self.runtime.pending:
             return self._say("Say approve or reject.")
+        if self.field.drafting:
+            return self._field_turn(text)
         if text in {"draft resume", "prepare my resume", "read resume draft", "save resume draft"}:
             if self.dry_run:
                 return self._say("I would prepare or save a local resume from your approved profile facts.")
@@ -330,11 +376,9 @@ class Actor:
             return self._logged(self.writer.read_back())
         if text in _SCRATCH:
             return self._logged(self.writer.scratch())
-        if text in _START:
-            page = self.page.start()
-            if page is not None:
-                return self._logged(page)
-            return self._logged(self.writer.start())
+        start = _START_IN.match(text)
+        if text in _START or start:
+            return self._start_dictation(start.group("app") if start else "")
         if text in {"new email", "write an email", "gmail compose"}:
             said = self._say(self.runtime.command(text))
             self._note_site(said, text)
@@ -397,6 +441,81 @@ class Actor:
             heard = follow or text
             self.addon_wait = "github" if "open git" in heard else "install"
         return said
+
+    def _start_dictation(self, app: str) -> str:
+        target = self._dictation_target(app)
+        if target is None and not app:
+            # A desktop without a stacking order: the older active-window path.
+            page = self.page.start()
+            if page is not None:
+                return self._logged(page)
+            return self._logged(self.writer.start())
+        if target is not None and target.label == "Mousepad":
+            self.field.abandon()
+            self.page.abandon()
+            return self._logged(self.writer.start(window=target.wid))
+        self.writer.abandon()
+        self.page.abandon()
+        return self._logged(self.field.start(target))
+
+    def _dictation_target(self, app: str) -> Target | None:
+        """The named app's front window, or the window under Voice OS when no app is named."""
+        if not app:
+            return window_in_use(self.desktop)
+        known = resolve_app(app)
+        if known is None:
+            return None
+        try:
+            ids: set[int] = set()
+            for cls in known.classes:
+                ids.update(self.desktop.windows_by_class(cls))
+            order = [wid for wid in self.desktop.stacking() if wid in ids]
+        except Exception:
+            return None
+        if not order:
+            return None
+        return describe(self.desktop, order[-1])
+
+    def _field_turn(self, text: str) -> str:
+        """One utterance while field dictation is on. Only exact controls act."""
+        start = _START_IN.match(text)
+        if text in _START or start:
+            return self._start_dictation(start.group("app") if start else "")
+        if text in _SEND:
+            refusal = self.field.can_send()
+            if refusal:
+                return self._say(refusal)
+            label = self.field.target.label if self.field.target else "the page"
+            return self._say(self.runtime.execute(send_task(label)))
+        if text in {"enter", "press enter", "new line please"}:
+            return self._say("I never press Enter while dictating. Say new line, or send it.")
+        if text in _SELECT_ALL:
+            return self._logged(self.field.select_all())
+        if text in _DELETE_SENTENCE:
+            return self._logged(self.field.delete_last_sentence())
+        replace = _REPLACE_WORD.match(text)
+        if replace:
+            return self._logged(self.field.replace_last_word(replace.group("word")))
+        if text in _FIELD_UNDO:
+            return self._logged(self.field.undo())
+        if text in _NEXT_FIELD or text in _PREVIOUS_FIELD:
+            return self._logged(self.field.next_field(forward=text in _NEXT_FIELD))
+        if text in _READ:
+            return self._say(self.field.written.strip() or "I have not written anything yet.")
+        return self._logged(self.field.insert(text))
+
+    def mode_line(self) -> str:
+        if self.field.awaiting_confirmation:
+            return "Waiting for yes or no about the VS Code editor."
+        if self.field.drafting and self.field.target is not None:
+            return f"Dictation mode in {self.field.target.label}. Your words are typed."
+        if self.writer.drafting:
+            return "Dictation mode in Mousepad. Your words are typed."
+        if self.page.drafting and self.page.site is not None:
+            return f"Dictation mode in {self.page.site.label}. Your words are typed."
+        if self.site_mode:
+            return f"Navigation mode on {SITES[self.site_mode].label if self.site_mode in SITES else self.site_mode}."
+        return "Command mode. Your words are commands."
 
     def _player_status(self) -> str:
         media = self.runtime.media
@@ -560,6 +679,10 @@ class Actor:
         """One line for the window. It does not launch anything."""
         if self.paused or self.phase == "paused":
             return "Say resume listening."
+        if self.field.awaiting_confirmation:
+            return "Say yes if your cursor is in the file editor in VS Code, or no."
+        if self.field.drafting and self.field.target is not None:
+            return f"Speak the next sentence. It goes into {self.field.target.label}. Say stop dictation to finish."
         if self.addon_wait == "github":
             return "Say the add-on name. After it installs, GitHub opens."
         if self.addon_wait:
@@ -747,6 +870,12 @@ class Actor:
                 }
             )
         return self._say(result.said)
+
+
+def _dictation_control(rest: str) -> bool:
+    """The few phrases that act while dictating; everything else is typed."""
+    controls = _STOP | _STOP_WRITING | _PAUSE_WRITING | _RESUME_WRITING | _FIELD_COMMANDS
+    return rest in controls or _REPLACE_WORD.match(rest) is not None or _START_IN.match(rest) is not None
 
 
 def _words(transcript: str | None) -> str:

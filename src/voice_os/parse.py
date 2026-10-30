@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import lru_cache
 
@@ -161,19 +162,23 @@ def strip_wake(text: str) -> tuple[str, bool]:
     return norm, False
 
 
-def strip_aios(norm: str) -> str:
+def strip_aios(norm: str, accept: Callable[[str], bool] | None = None) -> str:
     """Drop a spoken "AIOS" in front of a command. Push to talk needs no name.
 
     Only a leading run of name sounds is dropped, and only when the words
     after it are a command, so a sentence that merely starts with "a" or
     "i" keeps every word. Typing commands are not unlocked this way.
+    ``accept`` replaces the command test, as dictation does for its own controls.
     """
     words = norm.split()
     # Six covers "hey a i o s" plus one more sound.
     for count in range(min(6, len(words) - 1), 0, -1):
         if all(word in AIOS_SOUNDS for word in words[:count]):
             rest = " ".join(words[count:])
-            if is_command_phrase(rest) or parse(rest).kind in {"action", "control", "refuse"}:
+            if accept is not None:
+                if accept(rest):
+                    return rest
+            elif is_command_phrase(rest) or parse(rest).kind in {"action", "control", "refuse"}:
                 return rest
     return norm
 
@@ -369,6 +374,9 @@ def command_phrases() -> list[str]:
         "a i o s",
         "hey a i o s",
         "stop a i o s",
+        "yes",
+        "no",
+        "yes in the editor",
         "pause",
         "resume",
         "pause listening",

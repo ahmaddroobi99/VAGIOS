@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 import time
 import uuid
+from typing import Any
 
 from voice_os import controls
 from voice_os.apps import resolve_app
@@ -63,6 +64,8 @@ class Runtime:
         self.system = system
         # What a capability's run leaves for its own verify, such as a page picture.
         self.notes: dict = {}
+        # The field dictation session, for the approved send step. Set by the actor.
+        self.dictation: Any = None
         self.desktop = desktop
         self.cancel = cancel
         self.audit = audit or AuditLog()
@@ -385,6 +388,17 @@ def plan(text: str, library: FileLibrary | None = None) -> Task | str | None:
         "launch_application",
         {"app": app.key},
         f"{app.label} is the active window.",
+    )
+
+
+def send_task(label: str) -> Task:
+    """Pressing Enter in a dictated message box. Tier 3, so it waits for "approve submit"."""
+    return _task(
+        f"send the message in {label}",
+        CAPABILITIES["send_message"].tier,
+        "send_message",
+        {},
+        "The message box no longer ends with the dictated text.",
     )
 
 

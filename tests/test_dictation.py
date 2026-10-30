@@ -1,0 +1,461 @@
+"""Field dictation: Firefox fields, VS Code with a spoken yes, editors, and every safety rule.
+
+A fake text box models the caret, a selection, Shift+Left, Right, BackSpace,
+Ctrl+Insert, Ctrl+A, Ctrl+Z, Tab and Enter, so the keyboard proofs run as
+they do on a real field. Nothing here touches the real desktop.
+"""
+
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from voice_os.audit import AuditLog
+from voice_os.cancel import CancelToken
+from voice_os.desktop import Window
+from voice_os.dictation import MARKER, classify, last_sentence, lands, plain_title, window_in_use
+from voice_os.ptt import Actor
+
+
+class Box:
+    """One text field. ``chat`` boxes empty when Enter sends them."""
+
+    def __init__(self, text: str = "", *, chat: bool = False) -> None:
+        self.text = text
+        self.caret = len(text)
+        self.anchor: int | None = None
+        self.history: list[tuple[str, int]] = []
+        self.chat = chat
+        self.enters = 0
+
+    def span(self) -> tuple[int, int] | None:
+        if self.anchor is None or self.anchor == self.caret:
+            return None
+        return min(self.anchor, self.caret), max(self.anchor, self.caret)
+
+    def put(self, insert: str) -> None:
+        self.history.append((self.text, self.caret))
+        span = self.span()
+        start, end = span if span else (self.caret, self.caret)
+        self.text = self.text[:start] + insert + self.text[end:]
+        self.caret = start + len(insert)
+        self.anchor = None
+
+
+class Desk:
+    """Windows in a stacking order, a clipboard, and boxes that take keys."""
+
+    def __init__(self) -> None:
+        self.windows: dict[int, dict] = {}
+        self.order: list[int] = []
+        self.active: int | None = None
+        self.clipboard = "user clipboard"
+        self.keys: list[str] = []
+        self.pastes: list[str] = []
+        self._next = 100
+
+    def add(self, cls: str, title: str, boxes=None, kind: str = "normal") -> int:
+        self._next += 1
+        self.windows[self._next] = {"cls": cls, "title": title, "boxes": list(boxes or []), "focus": 0, "kind": kind}
+        self.order.append(self._next)
+        return self._next
+
+    def raise_(self, wid: int) -> None:
+        self.order.remove(wid)
+        self.order.append(wid)
+        self.active = wid
+
+    def box(self):
+        if self.active is None:
+            return None
+        window = self.windows[self.active]
+        if not window["boxes"]:
+            return None
+        return window["boxes"][window["focus"]]
+
+    # Desktop interface used by the code under test.
+    def stacking(self):
+        return list(self.order)
+
+    def title(self, wid):
+        return self.windows[wid]["title"]
+
+    def wm_class(self, wid):
+        return self.windows[wid]["cls"]
+
+    def window_kind(self, wid):
+        return self.windows[wid]["kind"]
+
+    def windows_by_class(self, cls):
+        return [wid for wid, item in self.windows.items() if cls in item["cls"]]
+
+    def geometry(self, wid):
+        return 0, 0, 800, 600
+
+    def area(self, wid):
+        return 800 * 600
+
+    def pid(self, wid):
+        return 4242
+
+    def activate(self, wid):
+        self.raise_(wid)
+
+    def active_window(self):
+        if self.active is None:
+            return None
+        item = self.windows[self.active]
+        return Window(self.active, item["title"], item["cls"])
+
+    def clipboard_text(self):
+        return self.clipboard
+
+    def set_clipboard_text(self, text):
+        self.clipboard = text
+
+    def paste_text(self, text, guard=None):
+        if guard is not None and not guard():
+            return False
+        self.pastes.append(text)
+        box = self.box()
+        if box is not None:
+            box.put(text)
+        return True
+
+    def key_repeat(self, combo, count):
+        for _ in range(count):
+            self.key(combo)
+
+    def key(self, combo):
+        self.keys.append(combo)
+        box = self.box()
+        window = self.windows.get(self.active) if self.active is not None else None
+        if combo in {"Tab", "shift+Tab"} and window is not None and window["boxes"]:
+            step = 1 if combo == "Tab" else -1
+            window["focus"] = (window["focus"] + step) % len(window["boxes"])
+            return
+        if box is None:
+            return
+        span = box.span()
+        if combo == "shift+Left":
+            if box.anchor is None:
+                box.anchor = box.caret
+            box.caret = max(0, box.caret - 1)
+        elif combo == "Right":
+            box.caret = span[1] if span else min(len(box.text), box.caret + 1)
+            box.anchor = None
+        elif combo == "BackSpace":
+            if span:
+                box.put("")
+            elif box.caret:
+                box.anchor = box.caret - 1
+                box.put("")
+        elif combo == "ctrl+Insert":
+            if span:
+                self.clipboard = box.text[span[0]:span[1]]
+        elif combo == "ctrl+a":
+            box.anchor, box.caret = 0, len(box.text)
+        elif combo == "ctrl+z" and box.history:
+            box.text, box.caret = box.history.pop()
+            box.anchor = None
+        elif combo == "Return":
+            box.enters += 1
+            if box.chat:
+                box.history.append((box.text, box.caret))
+                box.text, box.caret = "", 0
+
+
+def _actor(desk, **kwargs):
+    folder = tempfile.mkdtemp()
+    clock = kwargs.pop("clock", None)
+    return Actor(
+        desk,
+        CancelToken(),
+        audit=AuditLog(Path(folder) / "audit.jsonl"),
+        clock=clock,
+        command_line=lambda pid: "mousepad",
+        **kwargs,
+    )
+
+
+def _firefox(title="Issue #4 — Mozilla Firefox", **box_kwargs):
+    desk = Desk()
+    page = Box(**box_kwargs)
+    wid = desk.add("navigator firefox_firefox", title, [page])
+    panel = desk.add("python3 python3", "Voice OS")
+    desk.raise_(panel)
+    return desk, wid, panel, page
+
+
+class ClassifyTests(unittest.TestCase):
+    def test_classes_seen_on_this_machine(self):
+        self.assertEqual(classify("navigator firefox_firefox"), ("browser", "Firefox"))
+        self.assertEqual(classify("com.microsoft.vscode com.microsoft.vscode"), ("code", "VS Code"))
+        self.assertEqual(classify("code code"), ("code", "VS Code"))
+        self.assertEqual(classify("xfce4-terminal xfce4-terminal"), ("terminal", "the terminal"))
+        self.assertEqual(classify("gnome-terminal-server gnome-terminal-server"), ("terminal", "the terminal"))
+        self.assertEqual(classify("mousepad mousepad"), ("editor", "Mousepad"))
+        # The class Mousepad reported in the 2026-10-30 live check.
+        self.assertEqual(classify("org.xfce.mousepad org.xfce.mousepad"), ("editor", "Mousepad"))
+        self.assertEqual(classify("org.gnome.gedit org.gnome.gedit"), ("editor", "Gedit"))
+        self.assertEqual(classify("gedit gedit"), ("editor", "Gedit"))
+        self.assertEqual(classify("thunar thunar")[0], "other")
+
+    def test_the_window_under_voice_os_is_the_target(self):
+        desk = Desk()
+        desk.add("xfdesktop xfdesktop", "Desktop", kind="desktop")
+        editor = desk.add("gedit gedit", "notes.txt - gedit")
+        desk.add("xfce4-panel xfce4-panel", "xfce4-panel", kind="dock")
+        desk.raise_(desk.add("python3 python3", "Voice OS"))
+        self.assertEqual(window_in_use(desk).wid, editor)
+
+    def test_helpers(self):
+        self.assertEqual(plain_title("● test.txt - OS - Visual Studio Code"), "test.txt - OS - Visual Studio Code")
+        self.assertEqual(plain_title("(3) Inbox — Mozilla Firefox"), "Inbox — Mozilla Firefox")
+        self.assertEqual(last_sentence("Hello there. How are you?"), " How are you?")
+        self.assertEqual(last_sentence("Only one"), "Only one")
+        self.assertTrue(lands("xx Hello  world.", "Hello world."))
+        self.assertTrue(lands("abc\n\n", "\n\n"))
+        self.assertFalse(lands("Hello", "Hello world."))
+
+
+class FirefoxFieldTests(unittest.TestCase):
+    def test_full_session_in_a_page_field(self):
+        desk, wid, _panel, page = _firefox()
+        actor = _actor(desk)
+        self.assertEqual(
+            actor.accept("start dictation"), "Dictation on in Firefox. I check every phrase and never press Enter."
+        )
+        self.assertEqual(page.text, "")
+        self.assertIn(MARKER, desk.pastes)
+        self.assertEqual(actor.mode_line(), "Dictation mode in Firefox. Your words are typed.")
+        self.assertEqual(actor.accept("hello world period"), "Wrote that.")
+        self.assertEqual(actor.accept("how are you question mark"), "Wrote that.")
+        self.assertEqual(page.text, "Hello world. How are you?")
+        self.assertEqual(actor.accept("delete the last sentence"), "Deleted the last sentence.")
+        self.assertEqual(page.text, "Hello world.")
+        self.assertEqual(actor.accept("replace the last word with there"), "Replaced world with there.")
+        self.assertEqual(page.text, "Hello there.")
+        self.assertEqual(actor.accept("new paragraph"), "Wrote that.")
+        self.assertEqual(page.text, "Hello there.\n\n")
+        self.assertEqual(actor.accept("undo"), "Removed the last phrase.")
+        self.assertEqual(page.text, "Hello there.")
+        self.assertEqual(desk.clipboard, "user clipboard")
+        self.assertNotIn("Return", desk.keys)
+        self.assertEqual(actor.accept("stop dictation"), "Dictation stopped.")
+        self.assertFalse(actor.field.drafting)
+        entries = actor.runtime.audit.records
+        self.assertTrue(all(entry["verified"] for entry in entries if entry["capability"] == "insert_text"))
+
+    def test_select_everything_then_undo_restores_the_old_text(self):
+        desk, wid, _panel, page = _firefox(text="Old words here")
+        actor = _actor(desk)
+        actor.accept("start dictation")
+        self.assertIn("Selected everything", actor.accept("select everything"))
+        self.assertEqual(actor.accept("brand new"), "Wrote that.")
+        self.assertEqual(page.text, "Brand new")
+        self.assertEqual(actor.accept("undo"), "Asked Firefox to undo. Check the field.")
+        self.assertEqual(page.text, "Old words here")
+
+    def test_spoken_commands_while_dictating_are_typed_not_run(self):
+        desk, wid, _panel, page = _firefox()
+        launched = []
+        actor = _actor(desk, spawn=lambda argv: launched.append(argv))
+        actor.accept("start dictation")
+        self.assertEqual(actor.accept("open terminal"), "Wrote that.")
+        self.assertEqual(actor.accept("a i o s delete the last sentence"), "Deleted the last sentence.")
+        self.assertEqual(launched, [])
+        self.assertEqual(page.text, "")
+
+    def test_no_text_cursor_means_no_dictation_and_no_extra_keys(self):
+        desk = Desk()
+        desk.add("navigator firefox_firefox", "YouTube — Mozilla Firefox", [])
+        desk.raise_(desk.add("python3 python3", "Voice OS"))
+        actor = _actor(desk)
+        said = actor.accept("start dictation")
+        self.assertTrue(said.startswith("I could not find a text cursor in Firefox."), said)
+        self.assertFalse(actor.field.drafting)
+        self.assertNotIn("BackSpace", desk.keys)
+        self.assertNotIn("Right", desk.keys)
+
+    def test_edits_refuse_when_the_text_before_the_cursor_changed(self):
+        desk, wid, _panel, page = _firefox()
+        actor = _actor(desk)
+        actor.accept("start dictation")
+        actor.accept("first sentence period second one period")
+        page.text += " typed by hand"
+        page.caret = len(page.text)
+        self.assertEqual(
+            actor.accept("delete the last sentence"), "The text before the cursor changed, so I did not delete it."
+        )
+        self.assertEqual(page.text, "First sentence. Second one. typed by hand")
+        self.assertEqual(
+            actor.accept("replace the last word with done"), "The text before the cursor changed, so I did not replace it."
+        )
+
+    def test_moving_to_another_window_or_page_stops_dictation(self):
+        desk, wid, panel, page = _firefox()
+        actor = _actor(desk)
+        actor.accept("start dictation")
+        other = desk.add("mousepad mousepad", "notes - Mousepad", [Box()])
+        desk.raise_(other)
+        desk.raise_(panel)
+        self.assertEqual(
+            actor.accept("more words"), "Focus moved to Mousepad. Dictation stopped. Say start dictation to write there."
+        )
+        self.assertEqual(page.text, "")
+        self.assertFalse(actor.field.drafting)
+        desk, wid, panel, page = _firefox()
+        actor = _actor(desk)
+        actor.accept("start dictation")
+        desk.windows[wid]["title"] = "Another page — Mozilla Firefox"
+        self.assertIn("The page or file changed", actor.accept("more words"))
+        self.assertEqual(page.text, "")
+
+    def test_continue_writing_proves_the_field_again(self):
+        desk, wid, panel, page = _firefox()
+        actor = _actor(desk)
+        actor.accept("start dictation")
+        actor.accept("stop dictation")
+        self.assertEqual(actor.accept("continue writing"), "Dictation on in Firefox. I check every phrase and never press Enter.")
+        self.assertEqual(actor.accept("back again"), "Wrote that.")
+        self.assertEqual(page.text, "Back again")
+
+    def test_next_field_moves_with_tab_and_proves_the_next_box(self):
+        desk = Desk()
+        first, second = Box(), Box()
+        desk.add("navigator firefox_firefox", "Sign up — Mozilla Firefox", [first, second])
+        desk.raise_(desk.add("python3 python3", "Voice OS"))
+        actor = _actor(desk)
+        actor.accept("start dictation")
+        actor.accept("ada")
+        self.assertEqual(actor.accept("next field"), "Next field. Dictation is on.")
+        actor.accept("lovelace")
+        self.assertEqual((first.text, second.text), ("Ada", "Lovelace"))
+        self.assertIn("Tab", desk.keys)
+
+    def test_sending_needs_a_chat_page_and_approve_submit(self):
+        desk, wid, _panel, page = _firefox(title="ChatGPT — Mozilla Firefox", chat=True)
+        actor = _actor(desk)
+        actor.accept("start dictation")
+        actor.accept("hello there")
+        self.assertEqual(actor.accept("send it"), "Say approve submit to send the message in Firefox.")
+        self.assertEqual(page.enters, 0)
+        self.assertEqual(actor.accept("approve"), "Say approve submit.")
+        self.assertEqual(page.enters, 0)
+        self.assertEqual(actor.accept("approve submit"), "Sent.")
+        self.assertEqual(page.enters, 1)
+        self.assertTrue(actor.runtime.audit.records[-1]["verified"])
+        desk, wid, _panel, page = _firefox(title="Issue #4 · GitHub — Mozilla Firefox")
+        actor = _actor(desk)
+        actor.accept("start dictation")
+        actor.accept("a comment")
+        self.assertIn("I only send in ChatGPT, Claude or Grok", actor.accept("send it"))
+        self.assertEqual(page.enters, 0)
+
+    def test_dry_run_and_read_only_never_type(self):
+        desk, wid, _panel, page = _firefox()
+        self.assertEqual(_actor(desk, dry_run=True).accept("start dictation"), "I would write in Firefox.")
+        self.assertEqual(_actor(desk, read_only=True).accept("start dictation"), "Read only mode will not type.")
+        self.assertEqual(desk.pastes, [])
+
+
+class SafetyTests(unittest.TestCase):
+    def test_terminals_and_unknown_apps_are_refused(self):
+        desk = Desk()
+        desk.add("xfce4-terminal xfce4-terminal", "Terminal - ahmad@acer", [Box()])
+        desk.raise_(desk.add("python3 python3", "Voice OS"))
+        actor = _actor(desk)
+        self.assertEqual(actor.accept("start dictation"), "I will not dictate into a terminal.")
+        self.assertEqual(actor.accept("start dictation in the terminal"), "I will not dictate into a terminal.")
+        self.assertEqual(desk.pastes, [])
+        files = Desk()
+        files.add("thunar thunar", "Home - Thunar")
+        files.raise_(files.add("python3 python3", "Voice OS"))
+        said = _actor(files).accept("start dictation")
+        self.assertTrue(said.startswith("I can dictate into Firefox, text editors and VS Code"), said)
+        self.assertEqual(files.pastes, [])
+
+
+class CodeTests(unittest.TestCase):
+    def _code(self):
+        desk = Desk()
+        source = Box("print(1)\n")
+        wid = desk.add("com.microsoft.vscode com.microsoft.vscode", "test.txt - OS - Visual Studio Code", [source])
+        panel = desk.add("python3 python3", "Voice OS")
+        desk.raise_(panel)
+        return desk, wid, panel, source
+
+    def test_a_spoken_yes_comes_before_any_key(self):
+        desk, wid, _panel, source = self._code()
+        actor = _actor(desk)
+        self.assertEqual(
+            actor.accept("start dictation in vs code"), "Is your cursor inside the file editor in VS Code? Say yes or no."
+        )
+        self.assertEqual(desk.pastes, [])
+        self.assertEqual(desk.keys, [])
+        self.assertEqual(actor.mode_line(), "Waiting for yes or no about the VS Code editor.")
+        self.assertEqual(actor.accept("yes"), "Dictation on in VS Code. I check every phrase and never press Enter.")
+        desk.windows[wid]["title"] = "● test.txt - OS - Visual Studio Code"
+        self.assertEqual(actor.accept("a comment line"), "Wrote that.")
+        self.assertEqual(source.text, "print(1)\nA comment line")
+        self.assertNotIn("Return", desk.keys)
+        self.assertNotIn("ctrl+c", desk.keys)
+
+    def test_no_or_anything_else_types_nothing(self):
+        desk, wid, _panel, source = self._code()
+        actor = _actor(desk)
+        actor.accept("start dictation")
+        self.assertEqual(actor.accept("no"), "Click inside the file in VS Code, then say start dictation.")
+        self.assertEqual(desk.pastes, [])
+        actor.accept("start dictation")
+        actor.accept("what mode are you in")
+        self.assertFalse(actor.field.awaiting_confirmation)
+        self.assertEqual(actor.accept("yes"), "I did not catch that.")
+        self.assertEqual(desk.pastes, [])
+
+    def test_the_question_expires(self):
+        desk, wid, _panel, source = self._code()
+        now = [0.0]
+        actor = _actor(desk, clock=lambda: now[0])
+        actor.accept("start dictation")
+        now[0] = 31.0
+        self.assertFalse(actor.field.awaiting_confirmation)
+        self.assertEqual(actor.field.confirm(True).said, "That question expired. Say start dictation again.")
+        self.assertEqual(desk.pastes, [])
+
+    def test_a_terminal_that_got_the_marker_is_reported_and_nothing_else_is_pressed(self):
+        desk, wid, _panel, source = self._code()
+        # A terminal echoes a paste but has no text selection to copy.
+        desk.windows[wid]["boxes"] = []
+        actor = _actor(desk)
+        actor.accept("start dictation")
+        said = actor.accept("yes")
+        self.assertTrue(said.startswith("I could not find a text cursor in VS Code."), said)
+        self.assertEqual(desk.pastes, [MARKER])
+        self.assertNotIn("BackSpace", desk.keys)
+        self.assertNotIn("Return", desk.keys)
+
+
+class EditorTests(unittest.TestCase):
+    def test_mousepad_keeps_its_own_writer_and_other_editors_use_the_field_engine(self):
+        desk = Desk()
+        pad = desk.add("mousepad mousepad", "notes - Mousepad", [Box()])
+        desk.raise_(desk.add("python3 python3", "Voice OS"))
+        actor = _actor(desk)
+        self.assertEqual(actor.accept("start dictation"), "Writing in Mousepad.")
+        self.assertEqual(actor.writer.window_id, pad)
+        self.assertFalse(actor.field.drafting)
+        desk = Desk()
+        note = Box()
+        desk.add("gedit gedit", "notes.txt - gedit", [note])
+        desk.raise_(desk.add("python3 python3", "Voice OS"))
+        actor = _actor(desk)
+        self.assertEqual(actor.accept("start dictation"), "Dictation on in Gedit. I check every phrase and never press Enter.")
+        actor.accept("dear diary comma today period")
+        self.assertEqual(note.text, "Dear diary, today.")
+
+
+if __name__ == "__main__":
+    unittest.main()
