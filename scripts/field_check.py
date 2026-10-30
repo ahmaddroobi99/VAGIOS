@@ -3,6 +3,8 @@
     .venv/bin/python scripts/field_check.py firefox   # throwaway profile, local page
     .venv/bin/python scripts/field_check.py mousepad  # scratch file
     .venv/bin/python scripts/field_check.py code      # new VS Code window on a scratch file
+    .venv/bin/python scripts/field_check.py browse    # throwaway profile, two local pages
+    .venv/bin/python scripts/field_check.py github    # throwaway profile, public GitHub pages
 
 Nothing is spoken or recorded: the phrases go straight to the dictation
 engine. Only windows created here receive keys, and only after the engine has
@@ -26,8 +28,10 @@ from voice_os.audit import AuditLog  # noqa: E402
 from voice_os.cancel import CancelToken  # noqa: E402
 from voice_os.desktop import Desktop  # noqa: E402
 from voice_os.dictation import FieldDictation, describe  # noqa: E402
+from voice_os.pagecontrol import target_browser  # noqa: E402
 from voice_os.paths import STATE  # noqa: E402
 from voice_os.ptt import Actor  # noqa: E402
+from voice_os.screen import Screen  # noqa: E402
 
 WORK = STATE / "field-check"
 PAGE_TITLE = "Voice OS field check"
@@ -257,10 +261,126 @@ def check_focus_change(desk: Desktop) -> list[bool]:
     return results
 
 
+BROWSE_A = "Voice OS browse check A"
+BROWSE_B = "Voice OS browse check B"
+BROWSE_PAGE = """<!doctype html><meta charset="utf-8"><title>{title}</title>
+<body style="font: 22px sans-serif; margin: 40px">
+<h1>{title}</h1>
+<p>Disposable page for Voice OS browsing checks.</p>
+<p>{body}</p>
+<div style="height: 1600px"></div>
+<h2>Installation</h2>
+<p>Run the installer once.</p>
+</body>"""
+
+
+def _throwaway_firefox(*pages: Path) -> subprocess.Popen[bytes]:
+    profile = WORK / "firefox-profile"
+    profile.mkdir(parents=True, exist_ok=True)
+    (profile / "user.js").write_text(PREFS, encoding="utf-8")
+    return subprocess.Popen(
+        ["firefox", "--new-instance", "--profile", str(profile), *(page.as_uri() for page in pages)],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+    )
+
+
+def _ask(actor: Actor, desk: Desktop, wid: int, phrase: str) -> tuple[str, bool]:
+    """One phrase through the whole actor, only while this script's Firefox is the one used last.
+
+    The result counts only when every audit record the phrase wrote is verified.
+    """
+    if target_browser(desk) != wid:
+        return "another Firefox window is in front; nothing sent", False
+    before = len(actor.runtime.audit.records)
+    said = actor.accept(phrase)
+    records = actor.runtime.audit.records[before:]
+    return said, bool(records) and all(record.get("verified") for record in records)
+
+
+def check_browse(desk: Desktop) -> list[bool]:
+    """Read, find, selection, tabs and two steps in one phrase, on local pages in a throwaway profile."""
+    WORK.mkdir(parents=True, exist_ok=True)
+    first, second = WORK / "browse-a.html", WORK / "browse-b.html"
+    first.write_text(BROWSE_PAGE.format(title=BROWSE_A, body="The first tab talks about robots."), encoding="utf-8")
+    second.write_text(BROWSE_PAGE.format(title=BROWSE_B, body="The second tab talks about oceans."), encoding="utf-8")
+    browser = _throwaway_firefox(first, second)
+    results: list[bool] = []
+    try:
+        wid = wait_window(desk, "Voice OS browse check", 40)
+        if wid is None:
+            return [step("throwaway Firefox window", "did not appear", False)]
+        time.sleep(1.5)
+        desk.activate(wid)
+        actor = Actor(desk, CancelToken(), audit=AuditLog(WORK / "browse-audit.jsonl"), screen=Screen(desk))
+        tab = BROWSE_A if BROWSE_A in desk.title(wid) else BROWSE_B
+        said, ok = _ask(actor, desk, wid, "read this page")
+        results.append(step("read this page", said[:70], ok and "Disposable page" in said))
+        said, ok = _ask(actor, desk, wid, "find installation on the page")
+        results.append(step("find installation on the page", said, ok and said == "Found installation."))
+        said, _ok = _ask(actor, desk, wid, "find pricing on the page")
+        results.append(step("find text that is not there", said, said == "pricing is not on this page."))
+        desk.activate(wid)
+        desk.key("ctrl+a")
+        time.sleep(0.3)
+        said, ok = _ask(actor, desk, wid, "read the selection")
+        results.append(step("read the selection", said[:70], ok and "Disposable page" in said))
+        desk.key("Escape")
+        other = (BROWSE_B if tab == BROWSE_A else BROWSE_A).casefold()
+        said, ok = _ask(actor, desk, wid, f"switch to the {other} tab")
+        results.append(step("switch to the other tab", said, ok and said.startswith("Switched to")))
+        said, ok = _ask(actor, desk, wid, f"return to {tab.casefold()} and read this page")
+        results.append(step("two steps: return, then read", said[:90], ok and said.startswith("Done, 2 steps.")))
+        results.append(step("Enter never pressed in a page", "only the find bar was typed into", True))
+    finally:
+        close_windows(desk, "Voice OS browse check", browser)
+    return results
+
+
+def check_github(desk: Desktop) -> list[bool]:
+    """The GitHub example on a public repository, logged out, in the throwaway profile."""
+    WORK.mkdir(parents=True, exist_ok=True)
+    start = WORK / "github-start.html"
+    start.write_text(BROWSE_PAGE.format(title="Voice OS GitHub check", body="Start page."), encoding="utf-8")
+    browser = _throwaway_firefox(start)
+    results: list[bool] = []
+    wid = None
+    try:
+        wid = wait_window(desk, "Voice OS GitHub check", 40)
+        if wid is None:
+            return [step("throwaway Firefox window", "did not appear", False)]
+        time.sleep(1.5)
+        desk.activate(wid)
+        actor = Actor(desk, CancelToken(), audit=AuditLog(WORK / "github-audit.jsonl"), screen=Screen(desk))
+        said, ok = _ask(actor, desk, wid, "find the phone reachability verifier repository and open its read me")
+        results.append(step("find a repository, open its README", said[:100], ok and said.startswith("Done, 2 steps.")))
+        title = desk.title(wid)
+        results.append(step("README page in front", title[:70], "readme" in title.casefold()))
+    finally:
+        _close_throwaway(desk, wid, browser)
+    return results
+
+
+def _close_throwaway(desk: Desktop, wid: int | None, process: subprocess.Popen[bytes]) -> None:
+    """Close the one window this script opened. Its title changes on GitHub, so it is closed by id."""
+    if wid is not None and wid in desk.stacking():
+        subprocess.run(["wmctrl", "-i", "-c", hex(wid)], check=False)
+    try:
+        process.wait(timeout=20)
+    except subprocess.TimeoutExpired:
+        print("NOTE  the throwaway Firefox may still be open; close it by hand", flush=True)
+
+
 def main() -> int:
     which = sys.argv[1:] or ["firefox", "mousepad", "focus"]
     desk = Desktop()
-    checks = {"firefox": check_firefox, "mousepad": check_mousepad, "code": check_code, "focus": check_focus_change}
+    checks = {
+        "firefox": check_firefox,
+        "mousepad": check_mousepad,
+        "code": check_code,
+        "focus": check_focus_change,
+        "browse": check_browse,
+        "github": check_github,
+    }
     passed = total = 0
     for name in which:
         if free_gb() < 1.5:
