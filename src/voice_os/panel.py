@@ -12,10 +12,21 @@ from typing import Any
 from voice_os.audit import AuditLog
 from voice_os.cancel import CancelToken
 from voice_os.desktop import Desktop
+from voice_os.lifecycle import (
+    SingleInstance,
+    autostart_enabled,
+    load_settings,
+    quiet_output,
+    raise_window,
+    save_settings,
+    set_autostart,
+    set_launcher,
+    should_ask_autostart,
+)
 from voice_os.listen import pick_device, record_held
 from voice_os.media import Media, Volume
 from voice_os.parse import command_grammar, is_command_phrase, is_page_command, page_grammar
-from voice_os.paths import AUDIT, COMMAND_MODEL, STATE
+from voice_os.paths import AUDIT, COMMAND_MODEL, ROOT, STATE
 from voice_os.ptt import Actor
 from voice_os.screen import Screen
 from voice_os.sites import drop_grammar_query, guide_markup, needs_query_pass, salvage_search
@@ -146,8 +157,19 @@ def run_panel(read_only: bool = False) -> int:
     except Exception as exc:
         print(f"The status window needs GTK 3, which did not load: {exc}", file=sys.stderr)
         return 1
-    panel = Panel(read_only=read_only)
-    panel.run()
+    lock = SingleInstance(STATE / "panel.lock")
+    if not lock.acquire():
+        raised = raise_window()
+        print("Voice OS is already running." + (" Its window is in front." if raised else ""), file=sys.stderr)
+        return 0
+    if not sys.stdout.isatty():
+        # Started from the menu or at login: errors go to state/logs, heard words go nowhere.
+        quiet_output(STATE / "logs" / "panel.log")
+    try:
+        panel = Panel(read_only=read_only)
+        panel.run()
+    finally:
+        lock.release()
     return 0
 
 
@@ -352,16 +374,66 @@ class Panel:
             details.pack_start(label, False, False, 0)
         inspector = Gtk.Expander(label="Activity details")
         inspector.add(details)
+        # First run asks once whether to start at login. Nothing is written until a button is pressed.
+        self.settings_path = STATE / "settings.json"
+        self.launcher = ROOT / "voice-os"
+        self._syncing = False
+        self.ask_box = Gtk.Box(spacing=8)
+        ask = Gtk.Label(label="Start Voice OS when you log in?")
+        ask.set_xalign(0)
+        ask.set_line_wrap(True)
+        yes = Gtk.Button(label="Yes")
+        later = Gtk.Button(label="Not now")
+        for button, answer in ((yes, True), (later, False)):
+            button.get_style_context().add_class("quiet")
+            button.connect("clicked", lambda _button, choice=answer: self._answer_autostart(choice))
+        self.ask_box.pack_start(ask, True, True, 0)
+        self.ask_box.pack_start(yes, False, False, 0)
+        self.ask_box.pack_start(later, False, False, 0)
+        self.ask_box.set_no_show_all(not should_ask_autostart(load_settings(self.settings_path), autostart_enabled()))
+        self.login_toggle = Gtk.CheckButton(label="Start Voice OS when I log in")
+        self.login_toggle.set_tooltip_text("Adds or removes ~/.config/autostart/voice-os.desktop.")
+        self._sync_login_toggle()
+        self.login_toggle.connect("toggled", self._toggle_autostart)
+        settings = Gtk.Expander(label="Settings")
+        settings.add(self.login_toggle)
         for child, expand in (
-            (eyebrow, False), (header, False), (self.detail, False),
+            (eyebrow, False), (header, False), (self.ask_box, False), (self.detail, False),
             (self.mode, False), (self.pages, True), (self.draft_count, False),
             (self.draft_actions, False), (self.next_line, False),
             (self.approval_line, False), (self.talk, False), (row, False),
-            (inspector, False), (phrases, False),
+            (inspector, False), (phrases, False), (settings, False),
         ):
             box.pack_start(child, expand, expand, 0)
         self.window.add(box)
         self._show("Idle", "Loading the speech model. The microphone is off.")
+
+    def _answer_autostart(self, yes: bool) -> None:
+        settings = load_settings(self.settings_path)
+        settings["asked_autostart"] = True
+        save_settings(self.settings_path, settings)
+        self.ask_box.hide()
+        if yes:
+            said = f"{set_autostart(True, self.launcher)} {set_launcher(True, self.launcher)}"
+        else:
+            said = "Voice OS will not start at login. You can change this under Settings."
+        self._sync_login_toggle()
+        self._show("Idle", said)
+
+    def _toggle_autostart(self, button: Any) -> None:
+        if self._syncing:
+            return
+        said = set_autostart(button.get_active(), self.launcher)
+        self._sync_login_toggle()
+        self._show("Idle", said)
+
+    def _sync_login_toggle(self) -> None:
+        # The switch shows what is on disk, so a refused write cannot leave it lying.
+        self._syncing = True
+        try:
+            self.login_toggle.set_active(autostart_enabled())
+        finally:
+            self._syncing = False
 
     def _focus_lost(self, *_args) -> bool:
         # A missed key release must not leave the microphone recording.

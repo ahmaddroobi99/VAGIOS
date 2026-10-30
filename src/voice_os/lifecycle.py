@@ -1,0 +1,208 @@
+"""Start at login, a menu launcher, one window at a time, and a quiet error log.
+
+The entries follow the freedesktop Desktop Entry and Desktop Application
+Autostart specifications: ``$XDG_CONFIG_HOME/autostart`` and
+``$XDG_DATA_HOME/applications``. Nothing is written until the person chooses
+it in the window or runs ``./voice-os install``. An entry that Voice OS did not
+write is never replaced or removed.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import subprocess
+from collections.abc import Mapping
+from pathlib import Path
+
+FILE_NAME = "voice-os.desktop"
+MARK = "X-Voice-OS-Entry=true"
+NOT_OURS = "{path} was not written by Voice OS, so I left it alone."
+# Characters that make an Exec value need quotes (Desktop Entry spec, "The Exec key").
+_RESERVED = set(" \t\n\"'\\><~|&;$*?#()`")
+
+
+def _home(env: Mapping[str, str]) -> Path:
+    return Path(env.get("HOME") or str(Path.home()))
+
+
+def config_home(env: Mapping[str, str] = os.environ) -> Path:
+    value = env.get("XDG_CONFIG_HOME", "")
+    return Path(value) if value.startswith("/") else _home(env) / ".config"
+
+
+def data_home(env: Mapping[str, str] = os.environ) -> Path:
+    value = env.get("XDG_DATA_HOME", "")
+    return Path(value) if value.startswith("/") else _home(env) / ".local" / "share"
+
+
+def autostart_path(env: Mapping[str, str] = os.environ) -> Path:
+    return config_home(env) / "autostart" / FILE_NAME
+
+
+def launcher_path(env: Mapping[str, str] = os.environ) -> Path:
+    return data_home(env) / "applications" / FILE_NAME
+
+
+def exec_value(command: Path) -> str:
+    text = str(command)
+    if not any(char in _RESERVED for char in text):
+        return text
+    for char in ("\\", '"', "`", "$"):
+        text = text.replace(char, "\\" + char)
+    return f'"{text}"'
+
+
+def entry_text(command: Path, *, autostart: bool) -> str:
+    lines = [
+        "[Desktop Entry]",
+        "Type=Application",
+        "Version=1.0",
+        "Name=Voice OS",
+        "GenericName=Voice control",
+        "Comment=Push-to-talk voice control. The microphone is on only while you hold the button.",
+        f"Exec={exec_value(command)}",
+        "Icon=audio-input-microphone",
+        "Terminal=false",
+        "Categories=Utility;Accessibility;",
+        "StartupNotify=false",
+        MARK,
+    ]
+    if autostart:
+        lines += ["X-GNOME-Autostart-enabled=true", "Hidden=false"]
+    return "\n".join(lines) + "\n"
+
+
+def is_ours(path: Path) -> bool:
+    try:
+        return MARK in path.read_text(encoding="utf-8")
+    except OSError:
+        return False
+
+
+def write_entry(path: Path, command: Path, *, autostart: bool) -> str:
+    """Write one entry. Returns a problem to report, or an empty string."""
+    if path.exists() and not is_ours(path):
+        return NOT_OURS.format(path=path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(entry_text(command, autostart=autostart), encoding="utf-8")
+    temporary.chmod(0o644)
+    temporary.replace(path)
+    return ""
+
+
+def remove_entry(path: Path) -> str:
+    if not path.exists():
+        return ""
+    if not is_ours(path):
+        return NOT_OURS.format(path=path)
+    path.unlink()
+    return ""
+
+
+def autostart_enabled(env: Mapping[str, str] = os.environ) -> bool:
+    path = autostart_path(env)
+    if not is_ours(path):
+        return False
+    text = path.read_text(encoding="utf-8")
+    return "Hidden=true" not in text and "X-GNOME-Autostart-enabled=false" not in text
+
+
+def set_autostart(on: bool, command: Path, env: Mapping[str, str] = os.environ) -> str:
+    """Turn start-at-login on or off and say what happened."""
+    if on:
+        return write_entry(autostart_path(env), command, autostart=True) or "Voice OS will start when you log in."
+    return remove_entry(autostart_path(env)) or "Voice OS will not start when you log in."
+
+
+def set_launcher(on: bool, command: Path, env: Mapping[str, str] = os.environ) -> str:
+    """Add or remove the applications-menu entry and say what happened."""
+    if on:
+        return write_entry(launcher_path(env), command, autostart=False) or "Voice OS is in the applications menu."
+    return remove_entry(launcher_path(env)) or "Voice OS is not in the applications menu."
+
+
+def load_settings(path: Path) -> dict[str, object]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def save_settings(path: Path, settings: Mapping[str, object]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps(dict(settings), indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    temporary.chmod(0o600)
+    temporary.replace(path)
+
+
+def should_ask_autostart(settings: Mapping[str, object], enabled: bool) -> bool:
+    """The first-run question shows once, and never when start-at-login is already on."""
+    return not enabled and not settings.get("asked_autostart")
+
+
+class SingleInstance:
+    """One window at a time. The system frees the lock when the process ends, even after a crash."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self._fd: int | None = None
+
+    def acquire(self) -> bool:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            os.close(fd)
+            return False
+        os.ftruncate(fd, 0)
+        os.write(fd, f"{os.getpid()}\n".encode("ascii"))
+        self._fd = fd
+        return True
+
+    def release(self) -> None:
+        if self._fd is None:
+            return
+        fcntl.flock(self._fd, fcntl.LOCK_UN)
+        os.close(self._fd)
+        self._fd = None
+
+
+def raise_window(title: str = "Voice OS") -> bool:
+    """Bring the running window forward. The title must match exactly."""
+    try:
+        found = subprocess.run(
+            ["xdotool", "search", "--name", f"^{title}$"], capture_output=True, text=True, timeout=3, check=False
+        )
+        ids = found.stdout.split()
+        if not ids:
+            return False
+        done = subprocess.run(["xdotool", "windowactivate", ids[0]], capture_output=True, timeout=3, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return done.returncode == 0
+
+
+def quiet_output(log: Path, limit: int = 1_000_000) -> None:
+    """Without a terminal, keep errors in a small log and drop ordinary output.
+
+    Ordinary output includes what was heard, so it is not kept on disk. The
+    log is rotated once at ``limit`` bytes.
+    """
+    log.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        if log.stat().st_size > limit:
+            log.replace(log.with_name(log.name + ".1"))
+    except OSError:
+        pass
+    errors = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    nothing = os.open(os.devnull, os.O_WRONLY)
+    os.dup2(nothing, 1)
+    os.dup2(errors, 2)
+    os.close(nothing)
+    os.close(errors)

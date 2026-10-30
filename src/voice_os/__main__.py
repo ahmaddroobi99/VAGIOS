@@ -24,6 +24,11 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("panel", help="Show the push-to-talk window. This is the default.")
     sub.add_parser("listen", help="Open-microphone mode from the prototype. Say computer, then the request.")
     sub.add_parser("check", help="Check the microphone, speech model, and desktop tools.")
+    install = sub.add_parser("install", help="Add Voice OS to the applications menu.")
+    install.add_argument("--autostart", action="store_true", help="Also start Voice OS when you log in.")
+    sub.add_parser("uninstall", help="Remove the menu entry and the start-at-login entry.")
+    login = sub.add_parser("autostart", help="Start Voice OS when you log in, or stop doing so.")
+    login.add_argument("choice", choices=("on", "off", "status"))
 
     run = sub.add_parser("run", help="Run one phrase as if it had been spoken.")
     run.add_argument("--dry-run", action="store_true", help="Plan the action and do not touch the desktop.")
@@ -36,6 +41,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if command == "check":
             return _check()
+        if command in {"install", "uninstall", "autostart"}:
+            return _lifecycle(command, args)
         if command == "run":
             return _run(
                 " ".join(args.phrase),
@@ -64,6 +71,30 @@ def main(argv: list[str] | None = None) -> int:
     except Exception as exc:
         print(str(exc), file=sys.stderr)
         return 1
+
+
+def _lifecycle(command: str, args: argparse.Namespace) -> int:
+    """Menu and login entries. They point at this checkout's ./voice-os."""
+    from voice_os.lifecycle import NOT_OURS, autostart_enabled, autostart_path, set_autostart, set_launcher
+    from voice_os.paths import ROOT
+
+    launcher = ROOT / "voice-os"
+    if command == "autostart" and args.choice == "status":
+        state = "on" if autostart_enabled() else "off"
+        print(f"Start at login is {state}. Entry: {autostart_path()}")
+        return 0
+    if command == "autostart":
+        lines = [set_autostart(args.choice == "on", launcher)]
+    elif command == "install":
+        lines = [set_launcher(True, launcher)]
+        if args.autostart:
+            lines.append(set_autostart(True, launcher))
+    else:
+        lines = [set_autostart(False, launcher), set_launcher(False, launcher)]
+    for line in lines:
+        print(line)
+    refused = NOT_OURS.split("{path}", 1)[1]
+    return 1 if any(line.endswith(refused) for line in lines) else 0
 
 
 def _panel(read_only: bool = False) -> int:
