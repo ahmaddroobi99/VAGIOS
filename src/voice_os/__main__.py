@@ -25,6 +25,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("listen", help="Open-microphone mode from the prototype. Say computer, then the request.")
     sub.add_parser("check", help="Check the microphone, speech model, and desktop tools.")
     sub.add_parser("memory", help="Summarize the memory log and show memory free now.")
+    sub.add_parser("hear", help="Record about 4 seconds after Enter and show what Voice OS hears. Nothing is saved.")
     install = sub.add_parser("install", help="Add Voice OS to the applications menu.")
     install.add_argument("--autostart", action="store_true", help="Also start Voice OS when you log in.")
     sub.add_parser("uninstall", help="Remove the menu entry and the start-at-login entry.")
@@ -44,6 +45,8 @@ def main(argv: list[str] | None = None) -> int:
             return _check()
         if command == "memory":
             return _memory()
+        if command == "hear":
+            return _hear()
         if command in {"install", "uninstall", "autostart"}:
             return _lifecycle(command, args)
         if command == "run":
@@ -76,15 +79,51 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
 
+def _hear() -> int:
+    """A microphone check you start yourself. It loads its own copy of the small model."""
+    import time
+
+    from voice_os.cancel import CancelToken
+    from voice_os.listen import hearing_report, pick_device, record_held
+    from voice_os.paths import COMMAND_MODEL
+    from voice_os.stt import Transcriber
+
+    chosen = pick_device()
+    if chosen is None:
+        print("No microphone opened. Check that a capture device is connected.")
+        return 1
+    device, label = chosen
+    print(f"Microphone: {label} ({device}). Loading the speech model...")
+    transcriber = Transcriber(COMMAND_MODEL)
+    input("Press Enter, then say a command such as “open firefox” within 4 seconds. ")
+    end = time.monotonic() + 4.0
+    audio = record_held(device, lambda: time.monotonic() < end, CancelToken(), max_seconds=4.5)
+    if audio is None:
+        print("The microphone did not open.")
+        return 1
+    for line in hearing_report(audio, transcriber):
+        print(line)
+    return 0
+
+
 def _memory() -> int:
     import os
 
-    from voice_os.memwatch import sample, summary
+    from voice_os.memwatch import other_runtimes, sample, summary
     from voice_os.paths import STATE
 
     now = sample(os.getpid())
     print(summary(STATE / "logs" / "memory.log"))
     print(f"Now: {now.available_kib // 1024} MiB available, {now.swap_free_kib // 1024} MiB swap free.")
+    others = other_runtimes(os.getpid())
+    voice = [item for item in others if item[1] == "Voice OS"]
+    if len(voice) > 1:
+        print(f"{len(voice)} Voice OS processes are running; one window is expected.")
+    for pid, name, rss in others:
+        if name == "Voice OS":
+            print(f"Voice OS is running: pid {pid}, {rss // 1024} MiB.")
+        else:
+            print(f"Also running: {name}, pid {pid}, {rss // 1024} MiB. Voice OS does not stop it.")
     return 0
 
 

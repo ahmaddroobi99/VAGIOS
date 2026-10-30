@@ -88,6 +88,47 @@ def sample(pid: int, proc: Path = Path("/proc"), clock: float | None = None) -> 
     return Sample(stamp, _rss(proc, pid), helpers, info.get("MemAvailable", 0), info.get("SwapFree", 0))
 
 
+def _cmdline(proc: Path, pid: int) -> list[str]:
+    try:
+        raw = (proc / str(pid) / "cmdline").read_bytes()
+    except OSError:
+        return []
+    return [part.decode("utf-8", "replace") for part in raw.split(b"\0") if part]
+
+
+def runtime_name(argv: list[str]) -> str:
+    """A name for an assistant runtime that uses memory alongside Voice OS, or "".
+
+    Matched on the program and its own arguments, never on a shell's command
+    string, so a terminal that merely mentions Voice OS does not count.
+    """
+    if not argv:
+        return ""
+    program = argv[0].rsplit("/", 1)[-1]
+    if program in {"llama-server", "ollama"}:
+        return f"{program} (local model)"
+    if program.startswith("python") or program == "voice-os":
+        args = argv[1:]
+        if program == "voice-os" or args[:2] == ["-m", "voice_os"]:
+            return "Voice OS"
+        if args[:2] == ["-m", "runtime.launch"]:
+            folder = argv[0].split("/.venv/", 1)[0].rsplit("/", 1)[-1] if "/.venv/" in argv[0] else "a project"
+            return f"{folder} runtime.launch"
+    return ""
+
+
+def other_runtimes(own_pid: int, proc: Path = Path("/proc")) -> list[tuple[int, str, int]]:
+    """Other Voice OS copies and assistant runtimes with their RSS in KiB. Only read, never stopped."""
+    found = []
+    for entry in proc.iterdir():
+        if not entry.name.isdigit() or int(entry.name) == own_pid:
+            continue
+        name = runtime_name(_cmdline(proc, int(entry.name)))
+        if name:
+            found.append((int(entry.name), name, _rss(proc, int(entry.name))))
+    return sorted(found)
+
+
 def record(path: Path, item: Sample, limit: int = LOG_LIMIT) -> None:
     """Append one line; past the limit the log moves to memory.log.1, replacing the older one."""
     path.parent.mkdir(parents=True, exist_ok=True)

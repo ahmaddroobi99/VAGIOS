@@ -6,6 +6,8 @@ import re
 import struct
 import subprocess
 import time
+from collections.abc import Callable
+from typing import Any
 
 from voice_os.engine import Engine, Outcome
 
@@ -122,6 +124,42 @@ def rms(data: bytes) -> float:
         return 0.0
     samples = struct.unpack("<" + "h" * count, data[: count * 2])
     return (sum(sample * sample for sample in samples) / count) ** 0.5
+
+
+def hearing_report(audio: bytes, transcriber: Any, clock: Callable[[], float] = time.monotonic) -> list[str]:
+    """What one recording sounded like to Voice OS: length, level, clipping, and each pass.
+
+    For `./voice-os hear`. Nothing is written anywhere.
+    """
+    from voice_os.panel import decode_hold
+    from voice_os.parse import parse
+
+    count = len(audio) // 2
+    if count == 0:
+        return ["Nothing was recorded. Check that the microphone is not muted."]
+    samples = struct.unpack("<" + "h" * count, audio[: count * 2])
+    peak = max(abs(sample) for sample in samples)
+    clipped = sum(1 for sample in samples if abs(sample) >= 32000) / count
+    level = rms(audio)
+    if level < _HEARD:
+        verdict = "silent: the device gave zeros, so it is muted or the wrong one"
+    elif level < 150:
+        verdict = "very quiet: move closer or raise the input level"
+    elif clipped > 0.01:
+        verdict = "too loud: lower the input level"
+    else:
+        verdict = "usable"
+    lines = [f"Recorded {count / 16000:.1f} s. Level {level:.0f} RMS, peak {peak}, clipped {clipped:.1%}: {verdict}."]
+    started = clock()
+    heard = decode_hold(transcriber, audio, "commands")
+    command_seconds = clock() - started
+    started = clock()
+    free = str(transcriber.transcribe(audio))
+    free_seconds = clock() - started
+    meaning = parse(heard).name or parse(heard).kind
+    lines.append(f"Command pass ({command_seconds:.2f} s): {heard or 'nothing'} -> {meaning}")
+    lines.append(f"Free pass ({free_seconds:.2f} s): {free or 'nothing'}")
+    return lines
 
 
 def run_voice(engine: Engine, transcriber, speaker) -> None:
