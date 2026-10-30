@@ -111,6 +111,24 @@ class Desktop:
         found = re.search(r"_NET_WM_WINDOW_TYPE_([A-Z_]+)", result.stdout.decode(errors="replace"))
         return found.group(1).casefold() if found else ""
 
+    def window_state(self, wid: int) -> set[str]:
+        """EWMH states in lower case, such as "maximized_vert", "maximized_horz", "hidden"."""
+        result = self._run(["xprop", "-id", str(wid), "_NET_WM_STATE"])
+        return {name.casefold() for name in re.findall(r"_NET_WM_STATE_([A-Z_]+)", result.stdout.decode(errors="replace"))}
+
+    def maximize(self, wid: int) -> None:
+        self._run(["wmctrl", "-i", "-r", hex(wid), "-b", "add,maximized_vert,maximized_horz"])
+
+    def unmaximize(self, wid: int) -> None:
+        self._run(["wmctrl", "-i", "-r", hex(wid), "-b", "remove,maximized_vert,maximized_horz"])
+
+    def minimize(self, wid: int) -> None:
+        self._run(["xdotool", "windowminimize", str(wid)])
+
+    def close_window(self, wid: int) -> None:
+        """Ask the window to close, as its title-bar button does. The program may ask to save first."""
+        self._run(["wmctrl", "-i", "-c", hex(wid)])
+
     def stacking(self) -> list[int]:
         """Managed windows from bottom to top (EWMH ``_NET_CLIENT_LIST_STACKING``)."""
         result = self._run(["xprop", "-root", "_NET_CLIENT_LIST_STACKING"])

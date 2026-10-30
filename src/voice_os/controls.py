@@ -33,7 +33,10 @@ OWN_REPOS = "open_own_repositories"
 BROWSING = frozenset(
     {READ_PAGE, FIND_TEXT, SWITCH_TAB, READ_SELECTION, OPEN_REPO, FIND_REPO, OPEN_README, OWN_REPO, OWN_REPOS}
 )
-CAPABILITIES = frozenset({PAGE, MEDIA, SEEK, PLAYING, VOLUME, LOUDNESS, PICK, RESULTS, SYSTEM}) | BROWSING
+WINDOW = "window_control"
+CLOSE_WINDOW = "close_window"
+WINDOW_ACTIONS = frozenset({"maximize", "minimize", "restore"})
+CAPABILITIES = frozenset({PAGE, MEDIA, SEEK, PLAYING, VOLUME, LOUDNESS, PICK, RESULTS, SYSTEM, WINDOW, CLOSE_WINDOW}) | BROWSING
 
 MAX_VOLUME = 150
 MAX_SEEK_SECONDS = 3 * 60 * 60
@@ -263,7 +266,9 @@ _OWN_REPOS = frozenset(
         "show me my repositories",
         "go to my repositories",
         "list my repositories",
+        "find my repositories",
         "open my git hub repositories",
+        "go to my git hub repositories",
     }
 )
 # "my" means the account in config/github-owner.txt. "project" counts only with "on git hub".
@@ -277,6 +282,10 @@ _SWITCH_TAB = re.compile(
     r"^(?:(?:switch|go|come|get) (?:back )?to (?:the )?(?P<a>[a-z0-9 .'-]{1,40}?) tab"
     r"|(?:return|go back|switch back|get back|come back) to (?:the )?(?P<b>[a-z0-9 .'-]{1,40}))$"
 )
+# "maximize firefox", "minimize it", "restore the window", "close vs code". "unmaximize" is not in the model.
+_WINDOW_VERB = re.compile(r"^(?P<verb>maximize|maximise|minimize|minimise|restore)(?: (?P<what>.+?))?$")
+_CLOSE_WINDOW = re.compile(r"^close (?P<what>.+?)$")
+_THIS_WINDOW = frozenset({"", "it", "this", "that", "this window", "that window", "the window", "the current window", "this app"})
 _JOINED = re.compile(r"\b(?:and|then)\b")
 _FIND_TEXT = re.compile(
     r"^(?:(?:find|search for|look for) (?P<a>[a-z0-9 .'-]{1,60}?) on (?:the|this) page"
@@ -501,6 +510,9 @@ def control_command(norm: str) -> Control | None:
         return Control(SYSTEM, {"topic": _SYSTEM[phrase]})
     if phrase.startswith("how much disk space") or phrase.startswith("how much free space"):
         return Control(SYSTEM, {"topic": "disk"})
+    window = _window(phrase)
+    if window is not None:
+        return window
     browsing = _browsing(phrase)
     if browsing is not None:
         return browsing
@@ -511,6 +523,33 @@ def control_command(norm: str) -> Control | None:
     if volume is not None:
         return volume
     return _pick(phrase)
+
+
+def window_name(what: str) -> str:
+    """"this" for the window in use, an allowlisted app's key, or "" when it is neither."""
+    from voice_os.apps import resolve_app
+
+    what = re.sub(r"\s+window$", "", what.strip()) if what.strip() not in _THIS_WINDOW else what.strip()
+    if what in _THIS_WINDOW:
+        return "this"
+    app = resolve_app(re.sub(r"^the\s+", "", what))
+    return app.key if app is not None else ""
+
+
+def _window(phrase: str) -> Control | None:
+    found = _WINDOW_VERB.match(phrase)
+    if found:
+        target = window_name(found.group("what") or "")
+        if target:
+            verb = found.group("verb").replace("ise", "ize")
+            return Control(WINDOW, {"action": verb, "window": target})
+        return None
+    found = _CLOSE_WINDOW.match(phrase)
+    if found and _JOINED.search(phrase) is None:
+        target = window_name(found.group("what"))
+        if target:
+            return Control(CLOSE_WINDOW, {"window": target})
+    return None
 
 
 def _browsing(phrase: str) -> Control | None:
@@ -630,8 +669,20 @@ _MEDIA_GOALS = {
 _PLACES = {"1": "first", "2": "second", "3": "third", "4": "fourth", "5": "fifth", "last": "last"}
 
 
+def _window_label(window: str) -> str:
+    from voice_os.apps import resolve_app
+
+    app = resolve_app(window) if window != "this" else None
+    return f"the {app.label} window" if app is not None else "the window you were using"
+
+
 def goal_line(capability: str, arguments: dict[str, str]) -> str:
     """The task goal for one control, as shown in the plan and the audit log."""
+    if capability == WINDOW:
+        return f"{arguments.get('action', 'change').capitalize()} {_window_label(arguments.get('window', 'this'))}."
+    if capability == CLOSE_WINDOW:
+        # Read inside "Say approve to ...", so it stays lower case.
+        return f"close {_window_label(arguments.get('window', 'this'))}"
     if capability == PAGE:
         return _PAGE_GOALS.get(arguments.get("action", ""), "Control the page.")
     if capability == MEDIA:
@@ -710,6 +761,12 @@ _GRAMMAR = (
     "refresh the page",
     "new tab",
     "close this tab",
+    "maximize the window",
+    "maximize it",
+    "minimize it",
+    "minimize the window",
+    "restore the window",
+    "close this window",
     "reopen the tab",
     "next tab",
     "previous tab",
