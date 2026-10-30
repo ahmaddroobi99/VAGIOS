@@ -6,7 +6,9 @@ here reaches the real screen, the browser or the network.
 
 from __future__ import annotations
 
+import tempfile
 import unittest
+from pathlib import Path
 
 from tests.test_controls import FakeScreen, PageDesk, _actor, _entries, _fixture_words, _player
 from voice_os.agent import split_steps
@@ -16,6 +18,10 @@ from voice_os.screen import Word
 
 FIREFOX = " — Mozilla Firefox"
 SEARCH_URL = "https://github.com/search?q=classroom+os&type=repositories"
+OWN_URL = "https://github.com/ahmaddroobi99/classroomos"
+OWN_SEARCH = "https://github.com/search?q=classroom+os+user%3Aahmaddroobi99&type=repositories"
+PHONE_SEARCH = "https://github.com/search?q=phone+reachability+verifier+user%3Aahmaddroobi99&type=repositories"
+LIST_URL = "https://github.com/ahmaddroobi99?tab=repositories"
 REPO_TITLE = "GitHub - ahmaddroobi99/ClassroomOS: A classroom operating system"
 README_URL = "https://github.com/ahmaddroobi99/ClassroomOS/blob/HEAD/README.md"
 README_TITLE = "ClassroomOS/README.md at main · ahmaddroobi99/ClassroomOS · GitHub"
@@ -40,7 +46,12 @@ class BrowserDesk(PageDesk):
         super().__init__()
         self.tabs_titles = list(tabs)
         self.tab = 0
-        self.pages = {SEARCH_URL: "Repository search results · GitHub"}
+        self.pages = {
+            SEARCH_URL: "Repository search results · GitHub",
+            OWN_SEARCH: "Repository search results · GitHub",
+            PHONE_SEARCH: "Repository search results · GitHub",
+            LIST_URL: "ahmaddroobi99 (Ahmad Droobi) / Repositories · GitHub",
+        }
         self.pasted: list[str] = []
         self.typed: list[str] = []
         self.address = False
@@ -235,16 +246,19 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual(repo_from_title(REPO_TITLE + FIREFOX), ("ahmaddroobi99", "ClassroomOS"))
         self.assertEqual(repo_from_title(README_TITLE + FIREFOX), ("ahmaddroobi99", "ClassroomOS"))
         self.assertEqual(repo_from_title("ahmaddroobi99/voice-os"), ("ahmaddroobi99", "voice-os"))
+        # A repository without a description, as GitHub titled OceanOS on 2026-10-30.
+        self.assertEqual(repo_from_title("GitHub - ahmaddroobi99/OceanOS · GitHub" + FIREFOX), ("ahmaddroobi99", "OceanOS"))
+        self.assertIsNone(repo_from_title("Page not found · GitHub · GitHub" + FIREFOX))
         self.assertIsNone(repo_from_title("Repository search results · GitHub" + FIREFOX))
         found = [(owner, repo) for owner, repo, _word in repo_links(RESULTS + [word("docs/README.md", 300, 600, (5, 1, 1))])]
         self.assertEqual(found, [("someone", "classroom-tools"), ("ahmaddroobi99", "ClassroomOS")])
 
-    def test_find_my_repository_searches_github_and_opens_the_named_one(self):
+    def test_find_the_repository_searches_all_of_github_and_opens_the_named_one(self):
         desk, _screen, actor = _browser(["GitHub"], {"Repository search results · GitHub": RESULTS})
         desk.click_titles["ahmaddroobi99/ClassroomOS"] = REPO_TITLE
         # Live on 2026-10-30 the loading title "Mozilla Firefox" was taken as the result.
         desk.loading_reads = 3
-        self.assertEqual(actor.accept("find my classroom os repository"), "Opened ahmaddroobi99/ClassroomOS.")
+        self.assertEqual(actor.accept("find the classroom os repository"), "Opened ahmaddroobi99/ClassroomOS.")
         self.assertEqual(desk.pasted, [SEARCH_URL])
         self.assertEqual(desk.keys, ["ctrl+l", "Return"])
         self.assertEqual(desk.clicks, ["ahmaddroobi99/ClassroomOS"])
@@ -252,7 +266,7 @@ class RepositoryTests(unittest.TestCase):
 
     def test_no_matching_repository_means_no_click(self):
         desk, _screen, actor = _browser(["GitHub"], {"Repository search results · GitHub": RESULTS[:3]})
-        said = actor.accept("find my classroom os repository")
+        said = actor.accept("find the classroom os repository")
         self.assertEqual(said, "I did not see a repository named classroom os on this page.")
         self.assertEqual(desk.clicks, [])
         self.assertFalse(_entries(actor.runtime.audit)[-1]["verified"])
@@ -260,7 +274,7 @@ class RepositoryTests(unittest.TestCase):
     def test_nothing_is_pasted_after_focus_leaves_firefox(self):
         desk, _screen, actor = _browser(["GitHub"], {"Repository search results · GitHub": RESULTS})
         desk.lose_focus_on = "ctrl+l"
-        self.assertEqual(actor.accept("find my classroom os repository"), "Firefox lost focus, so I did not search.")
+        self.assertEqual(actor.accept("find the classroom os repository"), "Firefox lost focus, so I did not search.")
         self.assertEqual(desk.pasted, [])
         self.assertNotIn("Return", desk.keys)
 
@@ -283,6 +297,58 @@ class RepositoryTests(unittest.TestCase):
         desk, _screen, actor = _browser(["Repository search results · GitHub"], {"Repository search results · GitHub": RESULTS})
         self.assertEqual(actor.accept("open the fifth result"), "I can see 2 repositories. Say a number up to 2.")
         self.assertEqual(desk.clicks, [])
+
+
+class OwnRepositoryTests(unittest.TestCase):
+    """"My repository" means config/github-owner.txt: its address first, then that account's search."""
+
+    def test_my_repository_opens_its_address_directly(self):
+        desk, _screen, actor = _browser(["GitHub"])
+        desk.pages[OWN_URL] = REPO_TITLE
+        self.assertEqual(actor.accept("open my classroom os repository"), "Opened ahmaddroobi99/ClassroomOS.")
+        self.assertEqual(desk.pasted, [OWN_URL])
+        self.assertEqual(desk.clicks, [])
+        entry = _entries(actor.runtime.audit)[-1]
+        self.assertTrue(entry["verified"])
+        self.assertEqual(entry["capability"], "open_own_repository")
+        self.assertEqual(actor.accept("find my classroom os repository"), "Already on ahmaddroobi99/ClassroomOS.")
+        self.assertEqual(desk.pasted, [OWN_URL])
+        self.assertTrue(_entries(actor.runtime.audit)[-1]["verified"])
+
+    def test_a_name_with_hyphens_is_found_by_searching_only_that_account(self):
+        results = [word("someone/phone-reachability-verifier", 300, 300, (3, 1, 1)),
+                   word("ahmaddroobi99/phone-reachability-verifier", 300, 420, (4, 1, 1))]
+        desk, _screen, actor = _browser(["GitHub"], {"Repository search results · GitHub": results})
+        desk.loading_reads = 2
+        desk.click_titles["ahmaddroobi99/phone-reachability-verifier"] = "GitHub - ahmaddroobi99/phone-reachability-verifier: Checks"
+        said = actor.accept("open my phone reachability verifier repository")
+        self.assertEqual(said, "Opened ahmaddroobi99/phone-reachability-verifier.")
+        self.assertEqual(desk.pasted, ["https://github.com/ahmaddroobi99/phonereachabilityverifier", PHONE_SEARCH])
+        self.assertEqual(desk.clicks, ["ahmaddroobi99/phone-reachability-verifier"])
+        self.assertTrue(_entries(actor.runtime.audit)[-1]["verified"])
+
+    def test_a_missing_repository_is_said_plainly(self):
+        desk, _screen, actor = _browser(["GitHub"], {"Repository search results · GitHub": RESULTS[:3]})
+        said = actor.accept("open my classroom os repository")
+        self.assertEqual(
+            said, "I did not find a repository named classroom os under ahmaddroobi99. If it is private, sign in to GitHub in this Firefox."
+        )
+        self.assertEqual(desk.pasted, [OWN_URL, OWN_SEARCH])
+        self.assertEqual(desk.clicks, [])
+        self.assertFalse(_entries(actor.runtime.audit)[-1]["verified"])
+
+    def test_my_repositories_and_a_missing_account_setting(self):
+        desk, _screen, actor = _browser(["GitHub"])
+        self.assertEqual(actor.accept("my repositories"), "Opened the repositories of ahmaddroobi99.")
+        self.assertEqual(desk.pasted, [LIST_URL])
+        self.assertTrue(_entries(actor.runtime.audit)[-1]["verified"])
+        import voice_os.browse as browse
+
+        self.addCleanup(setattr, browse, "OWNER_FILE", browse.OWNER_FILE)
+        browse.OWNER_FILE = Path(tempfile.mkdtemp()) / "missing.txt"
+        desk, _screen, actor = _browser(["GitHub"])
+        self.assertEqual(actor.accept("open my classroom os repository"), "Put your GitHub account name in config/github-owner.txt first.")
+        self.assertEqual(desk.pasted, [])
 
 
 class StepTests(unittest.TestCase):
@@ -314,10 +380,12 @@ class StepTests(unittest.TestCase):
         ):
             self.assertEqual(split_steps(text), [text])
 
-    def _github_run(self, results):
+    def _github_run(self, results, found=True):
         desk, screen, actor = _browser(["New Tab"], {"Repository search results · GitHub": results})
         desk.click_titles["ahmaddroobi99/ClassroomOS"] = REPO_TITLE
         desk.pages[README_URL] = README_TITLE
+        if found:
+            desk.pages[OWN_URL] = REPO_TITLE
 
         def spawn(argv):
             # "firefox --new-tab https://github.com" opens GitHub in the same window.
@@ -338,21 +406,21 @@ class StepTests(unittest.TestCase):
         entries = _entries(actor.runtime.audit)
         self.assertEqual(
             [entry["capability"] for entry in entries],
-            ["launch_application", "open_site", "find_repository", "open_readme"],
+            ["launch_application", "open_site", "open_own_repository", "open_readme"],
         )
         self.assertTrue(all(entry["verified"] for entry in entries))
-        self.assertEqual(desk.pasted, [SEARCH_URL, README_URL])
+        self.assertEqual(desk.pasted, [OWN_URL, README_URL])
         self.assertEqual(actor.mode_line(), "Navigation mode on GitHub.")
 
     def test_a_failed_step_stops_the_rest(self):
-        desk, actor = self._github_run(RESULTS[:3])
+        desk, actor = self._github_run(RESULTS[:3], found=False)
         said = actor.accept("open firefox navigate to git hub find my classroom os repository and open its read me")
         self.assertEqual(
             said,
-            "Step 3, find my classroom os repository: I did not see a repository named classroom os on this page. "
-            "I did not run: open its read me.",
+            "Step 3, find my classroom os repository: I did not find a repository named classroom os under ahmaddroobi99. "
+            "If it is private, sign in to GitHub in this Firefox. I did not run: open its read me.",
         )
-        self.assertEqual(desk.pasted, [SEARCH_URL])
+        self.assertEqual(desk.pasted, [OWN_URL, OWN_SEARCH])
         self.assertEqual(actor.heard, "open firefox navigate to git hub find my classroom os repository and open its read me")
 
     def test_stop_during_a_step_ends_the_run(self):
@@ -364,7 +432,7 @@ class StepTests(unittest.TestCase):
             actor.cancel.cancel()
 
         desk.click_word = click_then_stop
-        said = actor.accept("navigate to git hub and find my classroom os repository and open its read me")
+        said = actor.accept("navigate to git hub and find the classroom os repository and open its read me")
         self.assertEqual(said, "Stopped after 1 of 3 steps.")
         self.assertEqual(desk.pasted, [SEARCH_URL])
 

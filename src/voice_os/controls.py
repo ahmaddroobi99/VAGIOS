@@ -28,7 +28,11 @@ READ_SELECTION = "read_selection"
 OPEN_REPO = "open_repository"
 FIND_REPO = "find_repository"
 OPEN_README = "open_readme"
-BROWSING = frozenset({READ_PAGE, FIND_TEXT, SWITCH_TAB, READ_SELECTION, OPEN_REPO, FIND_REPO, OPEN_README})
+OWN_REPO = "open_own_repository"
+OWN_REPOS = "open_own_repositories"
+BROWSING = frozenset(
+    {READ_PAGE, FIND_TEXT, SWITCH_TAB, READ_SELECTION, OPEN_REPO, FIND_REPO, OPEN_README, OWN_REPO, OWN_REPOS}
+)
 CAPABILITIES = frozenset({PAGE, MEDIA, SEEK, PLAYING, VOLUME, LOUDNESS, PICK, RESULTS, SYSTEM}) | BROWSING
 
 MAX_VOLUME = 150
@@ -250,6 +254,23 @@ _OPEN_README = frozenset(
 )
 _OPEN_FIRST_REPO = frozenset({"open the repository", "open the repo", "open the first repository", "open the first repo"})
 _NAME = r"(?P<name>[a-z0-9][a-z0-9 .'-]{0,59}?)"
+_OWN_REPOS = frozenset(
+    {
+        "my repositories",
+        "my git hub repositories",
+        "open my repositories",
+        "show my repositories",
+        "show me my repositories",
+        "go to my repositories",
+        "list my repositories",
+        "open my git hub repositories",
+    }
+)
+# "my" means the account in config/github-owner.txt. "project" counts only with "on git hub".
+_OWN_REPO = re.compile(
+    rf"^(?:find|open|show|go to|search for|look for)(?: me)? my {_NAME}"
+    r"(?: (?:repository|repo)(?: on git hub| on github)?| project on git hub| project on github)$"
+)
 _FIND_REPO = re.compile(rf"^(?:find|search for|look for)(?: me)? (?:my |the )?{_NAME} (?:repository|repo)(?: on git hub| on github)?$")
 _OPEN_REPO = re.compile(rf"^(?:open|show|go to)(?: me)? (?:my |the )?{_NAME} (?:repository|repo)$")
 _SWITCH_TAB = re.compile(
@@ -503,6 +524,11 @@ def _browsing(phrase: str) -> Control | None:
         return Control(OPEN_REPO, {"name": "1"})
     # "open git hub and find my classroom os repository" is two steps, not one name.
     joined = _JOINED.search(phrase) is not None
+    if phrase in _OWN_REPOS:
+        return Control(OWN_REPOS, {})
+    found = _OWN_REPO.match(phrase)
+    if found and not joined and found.group("name") not in _ORDINALS:
+        return Control(OWN_REPO, {"name": found.group("name")})
     found = _FIND_REPO.match(phrase)
     if found and not joined:
         return Control(FIND_REPO, {"name": found.group("name")})
@@ -641,6 +667,8 @@ def goal_line(capability: str, arguments: dict[str, str]) -> str:
         READ_PAGE: "Read this page.",
         READ_SELECTION: "Read the selected text.",
         OPEN_README: "Open the README.",
+        OWN_REPOS: "Open your repositories on GitHub.",
+        OWN_REPO: f"Open your {arguments.get('name', '')} repository on GitHub.",
         FIND_TEXT: f"Find {arguments.get('text', '')} on the page.",
         SWITCH_TAB: f"Switch to the {arguments.get('name', '')} tab.",
         FIND_REPO: f"Find the {arguments.get('name', '')} repository on GitHub.",
@@ -730,6 +758,8 @@ _GRAMMAR = (
     "read the selection",
     "open its read me",
     "open the repository",
+    "my repositories",
+    "open my repositories",
     "return to git hub",
     "go back to you tube",
     "what are the results",

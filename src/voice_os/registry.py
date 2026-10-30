@@ -35,6 +35,8 @@ from voice_os.dictation import PANEL_TITLE, run_send_message, verify_send_messag
 from voice_os.browse import (
     run_find_on_page,
     run_find_repository,
+    run_open_own_repositories,
+    run_open_own_repository,
     run_open_readme,
     run_open_repository,
     run_pick_anywhere,
@@ -43,6 +45,8 @@ from voice_os.browse import (
     run_switch_tab,
     verify_find_on_page,
     verify_open_readme,
+    verify_own_repositories,
+    verify_own_repository,
     verify_pick_anywhere,
     verify_read_page,
     verify_read_selection,
@@ -137,7 +141,7 @@ def _control_arguments_ok(name: str, arguments: dict[str, object]) -> bool:
         return arguments.get("index") in {"1", "2", "3", "4", "5", "last"}
     if name == controls.SYSTEM:
         return arguments.get("topic") in controls.SYSTEM_TOPICS
-    if name in {controls.FIND_TEXT, controls.SWITCH_TAB, controls.OPEN_REPO, controls.FIND_REPO}:
+    if name in {controls.FIND_TEXT, controls.SWITCH_TAB, controls.OPEN_REPO, controls.FIND_REPO, controls.OWN_REPO}:
         words = [str(value) for value in arguments.values()]
         return len(words) == 1 and re.fullmatch(r"[a-z0-9][a-z0-9 .'-]{0,59}", words[0]) is not None
     return not arguments
@@ -625,6 +629,8 @@ CAPABILITIES: dict[str, Capability] = {
     controls.OPEN_REPO: _spec(controls.OPEN_REPO, 1, frozenset({"name"}), run_open_repository, verify_repository, 30.0, 0),
     controls.FIND_REPO: _spec(controls.FIND_REPO, 1, frozenset({"name"}), run_find_repository, verify_repository, 45.0, 0),
     controls.OPEN_README: _spec(controls.OPEN_README, 1, frozenset(), run_open_readme, verify_open_readme, 30.0, 0),
+    controls.OWN_REPO: _spec(controls.OWN_REPO, 1, frozenset({"name"}), run_open_own_repository, verify_own_repository, 50.0, 0),
+    controls.OWN_REPOS: _spec(controls.OWN_REPOS, 1, frozenset(), run_open_own_repositories, verify_own_repositories, 25.0, 0),
     # Enter in a dictated chat box sends it, so it is tier 3 and needs "approve submit".
     "send_message": _spec("send_message", 3, frozenset(), run_send_message, verify_send_message, 8.0, 0),
 }

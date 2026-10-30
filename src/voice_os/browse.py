@@ -14,9 +14,11 @@ import re
 import time
 import urllib.parse
 from collections.abc import Callable, Sequence
+from pathlib import Path
 from typing import Any
 
 from voice_os.pagecontrol import _focus, _title, _wait_title, page_name, target_browser
+from voice_os.paths import ROOT
 from voice_os.screen import Word
 from voice_os.sites import resolve_site, web_query
 
@@ -24,6 +26,9 @@ from voice_os.sites import resolve_site, web_query
 CHROME = 90
 MAX_TABS = 15
 SPOKEN_LIMIT = 600
+# "my repository" means this account. Only the name is read; no token or password.
+OWNER_FILE = ROOT / "config" / "github-owner.txt"
+_OWNER = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 _NOTHING = "\u2063voice-os-nothing-selected\u2063"
 _MATCHES = re.compile(r"(\d+)\s*of\s*(\d+)\s*match")
 _REPO = re.compile(r"^([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9._-]{1,100})$")
@@ -72,7 +77,8 @@ def repo_from_title(title: str) -> tuple[str, str] | None:
     name = page_name(title)
     for pattern in (
         r"·\s+([A-Za-z0-9][\w-]*)/([\w.-]+)\s*(?:·\s*GitHub)?$",
-        r"^(?:GitHub\s+-\s+)?([A-Za-z0-9][\w-]*)/([\w.-]+?)(?::\s|$)",
+        # "GitHub - owner/name: description", or "GitHub - owner/name · GitHub" without one.
+        r"^(?:GitHub\s+-\s+)?([A-Za-z0-9][\w-]*)/([\w.-]+?)(?::\s|\s+·|$)",
     ):
         found = re.search(pattern, name)
         if found and _REPO.match(f"{found.group(1)}/{found.group(2)}"):
@@ -264,13 +270,16 @@ def verify_read_selection(_arguments: dict[str, str], ctx: Any, said: str) -> tu
     return isinstance(spoken, str) and said == spoken, "X primary selection"
 
 
-def _pick_repository(ctx: Any, wid: int, name: str, position: int | None = None) -> str:
-    """Click the repository named ``name`` ("1" is the first), or the one at ``position``, and confirm it."""
+def _pick_repository(ctx: Any, wid: int, name: str, position: int | None = None, owner: str = "") -> str:
+    """Click the repository named ``name`` ("1" is the first), or the one at ``position``, and confirm it.
+
+    With ``owner``, only that account's repositories count.
+    """
     desktop = ctx.desktop
     links: list[tuple[str, str, Word]] = []
     for _ in range(4):
         ctx.cancel.check()
-        links = repo_links(ctx.screen.words(wid))
+        links = [link for link in repo_links(ctx.screen.words(wid)) if not owner or link[0].casefold() == owner.casefold()]
         if links:
             break
         time.sleep(0.8)
@@ -364,6 +373,98 @@ def verify_open_readme(_arguments: dict[str, str], ctx: Any, said: str) -> tuple
     active = ctx.desktop.active_window()
     title = "" if active is None else (active.title or "")
     return said.startswith("Opened the README") and "readme" in title.casefold(), title
+
+
+def github_owner(path: Path | None = None) -> str | None:
+    """The account "my repository" means, from config/github-owner.txt."""
+    try:
+        text = (path or OWNER_FILE).read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return text if _OWNER.match(text) else None
+
+
+def _not_found(title: str) -> bool:
+    return "not found" in title.casefold()
+
+
+def run_open_own_repository(arguments: dict[str, str], ctx: Any) -> str:
+    """Your repository: its address first, then a search of your account only.
+
+    A private repository opens when this Firefox is signed in to GitHub; Voice
+    OS never sees a password or token.
+    """
+    owner = github_owner()
+    if owner is None:
+        return "Put your GitHub account name in config/github-owner.txt first."
+    name = arguments["name"]
+    query = web_query(name)
+    guess = "".join(name.split())
+    if query is None or not _REPO.match(f"{owner}/{guess}"):
+        return "Say the repository name."
+    wid, before, problem = _browser(ctx)
+    if problem or wid is None:
+        return problem
+    ctx.notes["owner"] = owner
+    here = repo_from_title(before)
+    if here is not None and here[0].casefold() == owner.casefold() and _squash(here[1]) == _squash(guess):
+        ctx.notes["repo"] = here
+        return f"Already on {here[0]}/{here[1]}."
+    if not _navigate(ctx, wid, f"https://github.com/{owner}/{guess}"):
+        return "Firefox lost focus, so I did not open it."
+    title = _wait_until(ctx, wid, before, lambda seen: repo_from_title(seen) is not None or _not_found(seen), 15.0)
+    found = repo_from_title(title)
+    if found is not None and found[0].casefold() == owner.casefold():
+        ctx.notes["repo"] = found
+        return f"Opened {found[0]}/{found[1]}."
+    # Not at that address: "phone reachability verifier" is phone-reachability-verifier.
+    if ctx.screen is None:
+        return f"I did not find {name} at github.com/{owner}."
+    search = urllib.parse.quote_plus(f"{query} user:{owner}")
+    if not _navigate(ctx, wid, f"https://github.com/search?q={search}&type=repositories"):
+        return "Firefox lost focus, so I did not search."
+    if not _wait_until(ctx, wid, title or before, lambda seen: "search" in seen.casefold(), 15.0):
+        # Signed out, GitHub limits searches; say what it showed instead.
+        return f"The GitHub search did not open. The page is {page_name(_title(ctx.desktop, wid) or '') or 'blank'}."
+    said = _pick_repository(ctx, wid, query, owner=owner)
+    if said.startswith("I did not see") or said.startswith("I cannot see"):
+        return f"I did not find a repository named {name} under {owner}. If it is private, sign in to GitHub in this Firefox."
+    return said
+
+
+def verify_own_repository(arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
+    done, evidence = verify_repository(arguments, ctx, said.replace("Already on ", "Opened ", 1))
+    found = repo_from_title(evidence)
+    owner = ctx.notes.get("owner")
+    mine = found is not None and isinstance(owner, str) and found[0].casefold() == owner.casefold()
+    return done and mine, evidence
+
+
+def run_open_own_repositories(_arguments: dict[str, str], ctx: Any) -> str:
+    owner = github_owner()
+    if owner is None:
+        return "Put your GitHub account name in config/github-owner.txt first."
+    wid, before, problem = _browser(ctx)
+    if problem or wid is None:
+        return problem
+    ctx.notes["owner"] = owner
+    if not _navigate(ctx, wid, f"https://github.com/{owner}?tab=repositories"):
+        return "Firefox lost focus, so I did not open it."
+    if _wait_until(ctx, wid, before, lambda seen: _owner_list(seen, owner), 15.0):
+        return f"Opened the repositories of {owner}."
+    return f"The repositories of {owner} did not open."
+
+
+def _owner_list(title: str, owner: str) -> bool:
+    seen = title.casefold()
+    return owner.casefold() in seen and "repositories" in seen
+
+
+def verify_own_repositories(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
+    active = ctx.desktop.active_window()
+    title = "" if active is None else (active.title or "")
+    owner = ctx.notes.get("owner")
+    return said.startswith("Opened the repositories") and isinstance(owner, str) and _owner_list(title, owner), title
 
 
 def run_pick_anywhere(arguments: dict[str, str], ctx: Any) -> str:
