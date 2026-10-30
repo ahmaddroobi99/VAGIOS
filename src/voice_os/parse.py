@@ -226,6 +226,10 @@ def _open_command(norm: str) -> Command | None:
     "oh been mozilla firefox". The verb does not have to be the first word.
     A phrase with no verb still counts when the only remaining words are an
     allowlisted name, which covers the misheard "oh been".
+
+    The words after the lead-in are tried whole before every filler is
+    dropped. "oh been you tube" (2026-10-29, three holds) lost "you" and
+    became a Maps search for "tube".
     """
     for match in _OPEN.finditer(norm):
         verb = match.group(1)
@@ -245,15 +249,21 @@ def _open_command(norm: str) -> Command | None:
             return Command("action", name="open_site", target="github", text=norm)
         mode = "focus" if verb == "focus" else "launch"
         return Command("control", name="open_app", target=target, extra={"mode": mode})
-    kept = [word for word in norm.split() if word not in _FILLER]
-    phrase = " ".join(kept)
-    if phrase in _ALIASES:
-        return Command("control", name="open_app", target=phrase, extra={"mode": "launch"})
-    site = resolve_site(phrase)
-    if site is not None:
-        return Command("action", name="open_site", target=site.key, text=norm)
-    if phrase == "git":
-        return Command("action", name="open_site", target="github", text=norm)
+    words = norm.split()
+    phrases: list[str] = []
+    for start, word in enumerate(words):
+        phrases.append(" ".join(words[start:]))
+        if word not in _FILLER:
+            break
+    phrases.append(" ".join(word for word in words if word not in _FILLER))
+    for phrase in phrases:
+        if phrase in _ALIASES:
+            return Command("control", name="open_app", target=phrase, extra={"mode": "launch"})
+        site = resolve_site(phrase)
+        if site is not None:
+            return Command("action", name="open_site", target=site.key, text=norm)
+        if phrase == "git":
+            return Command("action", name="open_site", target="github", text=norm)
     return None
 
 

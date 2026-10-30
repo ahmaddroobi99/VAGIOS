@@ -283,3 +283,10 @@ Append only. The stack is not locked. Locking waits on M0.5 measurements.
 - **Reason:** User asked to proceed autonomously, but AGENTS.md still requires approval for packages/models/new APIs and human confirmation of microphone/browser acceptance. Offline typography is deliberately labeled limited. No provider is configured.
 - **Evidence:** TESTLOG records red/green regressions, independent review fixes, 168 passing pytest tests, rendered GTK previews, failing full strict mypy, absent Ruff and a health check with no microphone visible.
 - **Rulings:** Existing checkout on a feature branch retains the shared venv/models and uncommitted audit work; no worktree copied. Intermediate design/phase check-ins waived by the explicit autonomous request. Revisions are limited to complete previews of 600 characters to avoid hidden changes; longer documents require a later review surface. Resume generation is exact supplied-fact templating, not model tailoring. These limits leave full-spec acceptance incomplete.
+
+## 2026-10-30 — Misheard lead-in words no longer become searches
+
+- **Decision:** "make it work" was read against the real failures in `state/audit.jsonl`. A misheard open such as "oh been you tube" now leaves Maps and opens YouTube. Lead-in sounds (oh, uh, um, hey, okay, please, well) and a polite search/play/watch verb are kept out of follow-up topics. "play <topic>" on YouTube searches that topic. Asking for a result ("run one of the videos", "the third you tube") gets the existing refusal. A lone small word such as "on" is not searched.
+- **Alternatives:** Click a YouTube result from OCR. Fetch the results page to find a video address. Leave the follow-ups as they were.
+- **Reason:** The 2026-10-29 refusal of numbered suggestions stands, because Snap Firefox is not in the accessibility tree and a click would be a guess. Fetching YouTube from Python would be a new external call, which is a gate. The old matcher sent real commands to the wrong page.
+- **Evidence:** `docs/TESTLOG.md` 2026-10-30 entry. 9 new checks failed before the fix, and 172 tests passed after it.

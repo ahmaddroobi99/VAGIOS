@@ -163,8 +163,17 @@ class ClickTests(unittest.TestCase):
                     Word("Add", 380, 390, 32, 26, 90, (1, 1, 1), origin_x=718, origin_y=131),
                 ]
 
-        installer = ExtensionInstaller(desk, Words(), lambda _text: None, profile=safe_profile(None))
-        self.assertTrue(installer._click_prompt(5))
+        import voice_os.extension as extension
+
+        folder = tempfile.TemporaryDirectory()
+        original_debug = extension.DEBUG
+        extension.DEBUG = Path(folder.name)
+        try:
+            installer = ExtensionInstaller(desk, Words(), lambda _text: None, profile=safe_profile(None))
+            self.assertTrue(installer._click_prompt(5))
+        finally:
+            extension.DEBUG = original_debug
+            folder.cleanup()
         self.assertEqual(len(desk.clicks), 1)
         x, y, window = desk.clicks[0]
         self.assertIsNone(window)
@@ -1406,6 +1415,86 @@ class MailAndNotesTests(unittest.TestCase):
         locked.ideas.append("one")
         locked.session = "ideas"
         self.assertEqual(locked.accept("apply the notes"), "Read only mode will not type the notes.")
+
+
+class MisheardFollowTests(unittest.TestCase):
+    """Transcripts from state/audit.jsonl on 2026-10-29 that became the wrong search."""
+
+    def _browser(self):
+        desk = Desk()
+        spawned = []
+
+        def spawn(argv):
+            spawned.append(tuple(argv))
+            url = argv[-1]
+            if "search_query=" in url:
+                query = url.split("search_query=", 1)[1].split("&", 1)[0].replace("+", " ")
+                title = f"{query} - YouTube"
+            elif "list=WL" in url:
+                title = "Watch later - YouTube"
+            elif "youtube.com" in url:
+                title = "YouTube — Mozilla Firefox"
+            elif "maps.google.com/maps?q=" in url:
+                title = url.split("q=", 1)[1].replace("+", " ") + " - Google Maps"
+            else:
+                title = "Google Maps"
+            if desk.windows:
+                desk.windows[0]["title"] = title
+            else:
+                desk.add("firefox", title)
+            return None
+
+        return Actor(desk, CancelToken(), spawn=spawn), spawned
+
+    def test_misheard_open_youtube_leaves_maps(self):
+        from voice_os.parse import parse
+
+        self.assertEqual(parse("oh been you tube").target, "youtube")
+        self.assertEqual(parse("oh been you tube").name, "open_site")
+        self.assertEqual(parse("hey can you open you tube").target, "youtube")
+        actor, spawned = self._browser()
+        self.assertEqual(actor.accept("search google maps"), "Google Maps is open.")
+        self.assertEqual(actor.accept("oh been you tube"), "YouTube is open.")
+        self.assertEqual(spawned[-1][2], "https://www.youtube.com/")
+        self.assertEqual(actor.site_mode, "youtube")
+
+    def test_lead_in_words_stay_out_of_the_query(self):
+        actor, spawned = self._browser()
+        self.assertEqual(actor.accept("open you tube"), "YouTube is open.")
+        self.assertEqual(actor.accept("oh stephen wolfram"), "Searching YouTube videos for stephen wolfram.")
+        self.assertEqual(actor.accept("oh search stephen wolfram"), "Searching YouTube videos for stephen wolfram.")
+        self.assertEqual(
+            actor.accept("a search the a beautiful mind"),
+            "Searching YouTube videos for the a beautiful mind.",
+        )
+        self.assertEqual(actor.accept("play john nash movie"), "Searching YouTube videos for john nash movie.")
+        self.assertEqual(actor.accept("watch later"), "Watch later is open.")
+        self.assertEqual(spawned[-1][2], "https://www.youtube.com/playlist?list=WL")
+
+    def test_asking_for_a_result_is_refused_not_searched(self):
+        actor, spawned = self._browser()
+        self.assertEqual(actor.accept("open you tube"), "YouTube is open.")
+        self.assertEqual(actor.accept("john nash movie"), "Searching YouTube videos for john nash movie.")
+        before = len(spawned)
+        for heard in (
+            "run one of the videos",
+            "run you tube video",
+            "oh been the third you tube",
+            "can you play the second video",
+            "play the video",
+        ):
+            with self.subTest(heard=heard):
+                self.assertIn("suggestions", actor.accept(heard))
+        self.assertEqual(len(spawned), before)
+        self.assertEqual(actor.site_query, "john nash movie")
+
+    def test_a_lone_small_word_is_not_a_place(self):
+        actor, spawned = self._browser()
+        self.assertEqual(actor.accept("search google maps"), "Google Maps is open.")
+        before = len(spawned)
+        self.assertEqual(actor.accept("on"), "I did not catch that.")
+        self.assertEqual(len(spawned), before)
+        self.assertEqual(actor.accept("oh beach"), "Searching Google Maps for beach.")
 
 
 class IsolationTests(unittest.TestCase):

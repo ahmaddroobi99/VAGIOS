@@ -458,13 +458,8 @@ def maps_followup(norm: str) -> str | None:
         )
     ):
         return None
-    rest = norm
-    for prefix in ("search for ", "search "):
-        if norm.startswith(prefix):
-            rest = norm[len(prefix) :].strip()
-            break
-    cleaned = web_query(rest)
-    if cleaned is None or len(cleaned.split()) > 6:
+    cleaned = _bare_words(norm)
+    if cleaned is None:
         return None
     return f"search google maps for {cleaned}"
 
@@ -501,6 +496,24 @@ _ENTER_WORDS = {"new line", "newline", "enter", "send", "send it", "submit", "su
 _PICK = re.compile(
     r"^(?:please\s+)?(?:choose|pick|select|play|open|go to)?\s*"
     r"(?:the\s+)?(?:first|second|third|fourth|fifth|next|number|suggestion|suggestions)\b"
+)
+# Asking for a result after the polite words are gone. Heard on 2026-10-29:
+# "oh been the third you tube", "run one of the videos", "run you tube video".
+_PICK_ORDINAL = re.compile(
+    r"^(?:(?:choose|pick|select|play|open|click|watch|run|go to)\s+)?(?:the\s+)?"
+    r"(?:first|second|third|fourth|fifth|last|next|top)"
+    r"(?:\s+(?:one|you|tube|youtube|video|videos|clip|result|results|suggestion|suggestions))*$"
+)
+_PICK_RESULT = re.compile(
+    r"^(?:choose|pick|select|play|open|click|watch|run|start)\s+"
+    r"(?:(?:the|a|an|one|of|that|this|any|you|tube|youtube)\s+)*"
+    r"(?:video|videos|clip|clips|result|results|suggestion|suggestions)$"
+)
+# Sounds the recognizer puts before a topic. They are never part of it.
+_LEAD_IN = frozenset({"oh", "uh", "um", "hmm", "hey", "okay", "ok", "please", "well"})
+# A topic made only of these is a clipped command, such as "on" for "open".
+_SMALL_WORDS = frozenset(
+    {"on", "of", "in", "at", "it", "is", "and", "or", "that", "this", "a", "an", "the", "to", "for"}
 )
 _LEAVE = (
     "open ",
@@ -1176,14 +1189,31 @@ def ask_search_line(site: str) -> str:
     return f"Say what to search for on {name}."
 
 
-def _bare_words(norm: str) -> str | None:
-    rest = norm
-    for prefix in ("search for ", "search "):
-        if norm.startswith(prefix):
-            rest = norm[len(prefix) :].strip()
+def _bare_words(norm: str, verbs: tuple[str, ...] = ("search for", "search")) -> str | None:
+    """Return the topic words, without the lead-in the recognizer adds.
+
+    Heard on 2026-10-29: "oh stephen wolfram", "a search the a beautiful mind".
+    A lone small word such as "on" is a clipped command, not a topic.
+    """
+    from voice_os.parse import _FILLER
+
+    words = norm.split()
+    lead = 0
+    while lead < len(words) and words[lead] in _LEAD_IN:
+        lead += 1
+    rest = " ".join(words[lead:])
+    polite = lead
+    while polite < len(words) and words[polite] in _FILLER:
+        polite += 1
+    tail = " ".join(words[polite:])
+    for verb in verbs:
+        if tail.startswith(verb + " "):
+            rest = tail[len(verb) :].strip()
             break
     cleaned = web_query(rest)
     if cleaned is None or len(cleaned.split()) > 6:
+        return None
+    if all(word in _LEAD_IN or word in _SMALL_WORDS for word in cleaned.split()):
         return None
     return cleaned
 
@@ -1228,11 +1258,22 @@ def _youtube_refusal(norm: str) -> str | None:
     return None
 
 
+def _asks_for_result(norm: str) -> bool:
+    from voice_os.parse import _FILLER
+
+    words = norm.split()
+    start = 0
+    while start < len(words) and words[start] in _FILLER:
+        start += 1
+    bare = " ".join(words[start:])
+    return bool(_PICK_ORDINAL.match(bare) or _PICK_RESULT.match(bare))
+
+
 def _youtube_special(norm: str, query: str) -> str | None:
     refusal = _youtube_refusal(norm)
     if refusal is not None:
         return "say:" + refusal
-    if _PICK.search(norm):
+    if _PICK.search(norm) or _asks_for_result(norm):
         return "say:I cannot see the suggestions. Say the topic words instead."
     if norm == "subscriptions":
         return "open my subscriptions"
@@ -1479,7 +1520,8 @@ def site_followup(mode: str, norm: str, query: str = "", kind: str = "") -> str 
         "web": "search the web for",
     }
     if mode in phrases:
-        cleaned = _bare_words(norm)
+        verbs = ("search for", "search", "play", "watch") if mode == "youtube" else ("search for", "search")
+        cleaned = _bare_words(norm, verbs)
         if cleaned is None:
             return None
         return f"{phrases[mode]} {cleaned}"
