@@ -34,7 +34,7 @@ disrupt the running Voice OS; no microphone or real-account tests without you.
   restarted. Close and start it to get window control, `halt()` and the rest.
 - `~/Desktop/AIOS-main (2)` runtime and ollama still running (another
   session's); not touched. Autostart entry unchanged.
-- `AIOS_FULL_SYSTEM_DESIGN.md` is untracked in the root; not committed.
+- The blueprint is committed as `docs/AIOS_FULL_SYSTEM_DESIGN.md`.
 
 ## Not done / blockers
 

@@ -4,7 +4,7 @@ Voice OS is the working start of AIOS: a voice layer that runs as one ordinary
 user process on a Linux X11 desktop. It turns a held-button utterance into
 either typed text or one allowlisted, permission-checked, verified desktop
 action. It does not replace any part of Linux. The target design is in
-[`AIOS_FULL_SYSTEM_DESIGN.md`](../../AIOS_FULL_SYSTEM_DESIGN.md); these pages
+[`docs/AIOS_FULL_SYSTEM_DESIGN.md`](../AIOS_FULL_SYSTEM_DESIGN.md); these pages
 describe what the code in `src/voice_os/` does today and where it falls short.
 
 Status words used on every page:
