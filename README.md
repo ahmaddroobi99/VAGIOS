@@ -141,6 +141,22 @@ After a YouTube search, `play the second video` reads the results on screen with
 
 `.venv/bin/python scripts/voice_eval.py` speaks every command with the local Piper voices, decodes it with the window's own recognizer passes, and prints a score. Nothing is played or recorded. It takes about three minutes.
 
+## Hands-free listening
+
+Under Settings, **Listen without holding** keeps the microphone on, so you do not hold the button. The lamp then says Hands-free and stays red, because the microphone is on. Start each command with the name: “AIOS, open Firefox”, or “computer, open Firefox”. The small speech model hears “AIOS” as several short sounds, so one of them alone, such as “and” or “I” at the start of a sentence, never counts. For 8 seconds after a named command, the next words need no name (“AIOS, open YouTube” … “search for robotics”). Speech without the name is shown in the window as “not for me” and nothing runs. Without the name, only these act: stop words, “approve” or “reject” while something waits, “yes” or “no” to the VS Code question, and dictation while it is on (your words are typed into the field you proved, as with the button; say “stop dictation” to end it).
+
+Listening pauses while Voice OS speaks and for 0.6 seconds after, and gives the microphone to the button when you hold it. “AIOS, pause listening” or the Pause button turns the microphone off; click Resume, or hold the button and say “resume listening”. Heard words are not written to disk. The setting is kept in `state/settings.json` as `hands_free`.
+
+## What is on the screen
+
+```text
+what is on my screen
+describe my screen
+what windows are open
+```
+
+The window's **Screen** line says which program and page are in front, from window titles every 3 seconds. `what is on my screen` names the program in front and its page, reads its first words with OCR, and lists the other open windows; it took 0.38 seconds on a test window. `describe my screen` gives the words OCR read on the front window to the local model for a short description; it runs on this computer and can take a minute. Only the window in front of Voice OS is read. Its screenshot is deleted as soon as it is read, lines that look like keys or passwords are replaced, and the log keeps only how many characters were read.
+
 ## Windows
 
 ```text

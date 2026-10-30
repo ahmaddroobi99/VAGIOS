@@ -69,6 +69,16 @@ A repeated “approve submit” finds nothing waiting and presses nothing.
 one approval object bound to an action hash. A single approval store is
 **Planned** (roadmap P5).
 
+## Hands-free listening
+
+With the switch on, the microphone stays open and the lamp stays red. Speech
+acts only when it starts with the name (a wake phrase, or two or more name
+sounds followed by a command), during the 8 seconds after a named command,
+or when it is a stop word, an answer to something waiting, or dictation
+already turned on. Everything else is shown as “not for me” and dropped.
+Listening stops while Voice OS speaks, while the button is held, and while
+paused. Heard words are not written to disk.
+
 ## The typing guard
 
 Before the first character, and before every phrase after it:

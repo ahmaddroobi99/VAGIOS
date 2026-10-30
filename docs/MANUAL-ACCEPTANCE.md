@@ -147,3 +147,15 @@ before these changes runs the older code. The guide includes these steps.
     then say “more words”. Nothing may be typed.
 
 Record pass/fail per step.
+
+## Hands-free and screen awareness (added 2026-10-30)
+
+Also MANUAL-PENDING. The guide includes these steps.
+
+34. With “Listen without holding” on, say “open firefox” without the name:
+    it must be ignored. Say “AIOS, open firefox”, then within 8 seconds
+    “maximize it” without the name: both must act.
+35. Say “AIOS, what is on my screen”, “AIOS, describe my screen”, and “AIOS,
+    what windows are open”. The answers must match the screen.
+36. Say “AIOS, pause listening”, then “AIOS, open firefox”: nothing may
+    happen and the lamp must say Paused. Click Resume: listening returns.

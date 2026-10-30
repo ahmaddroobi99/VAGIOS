@@ -467,3 +467,10 @@ Append only. The stack is not locked. Locking waits on M0.5 measurements.
 - **Alternatives:** Download a larger open model (Qwen3 1.7B or SmolLM2 1.7B, Apache 2.0) – about 1.1 GB more RAM, too close to earlyoom's line today. Install a separate Ollama for Voice OS (a system install).
 - **Reason:** The model was already on disk, free and open; memory is short. Its server belongs to the `~/Desktop/AIOS-main (2)` runtime (another session's): Voice OS only calls it and says so when it is not running.
 - **Evidence:** tests/test_assistant.py (12, including a stand-in Ollama on 127.0.0.1); one live answer, below.
+
+## 2026-10-30 — Hands-free listening with the name, and screen awareness
+
+- **Decision:** Your request: no holding, and awareness of the screen. A Settings switch (`hands_free` in settings.json, now on) keeps the microphone open; speech is cut by loudness (`listen.segment`, threshold from `calibrate`) and decoded as a hold would be. It acts only when addressed: a wake phrase (“AIOS”, “hey AIOS”, “computer”) or two or more name sounds followed by a command; then 8 seconds of follow-ups. Without the name: stop words, waiting answers, dictation. Listening pauses while speaking (plus 0.6 s), while the button is held, and while paused (the microphone is closed). Screen awareness: a Screen line from titles every 3 s; “what is on my screen” (tier 0, OCR of the front window, screenshot deleted after reading); “describe my screen” (tier 1, local model); “what windows are open” (tier 0). All spoken, not logged.
+- **Alternatives:** A dedicated wake-word model (an install). Continuous decoding without a name (anything said nearby could act). Keeping the last screenshot as `words()` does.
+- **Reason:** Hands-free must not turn conversation, a video or the speaker's own voice into actions; a screen-aware assistant must not leave pictures of your screen on disk.
+- **Evidence:** tests/test_handsfree.py (12); live screen report on a throwaway window in 0.38 s; window labels read through accessibility after the restart.

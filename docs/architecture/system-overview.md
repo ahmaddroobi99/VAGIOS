@@ -56,7 +56,7 @@ record (`AuditLog`), respond (`speech.speak`, the window).
 | L00 Hardware | i3-N305, 7.4 GiB RAM, 3.7 GiB swap, DMIC | — | Measured in docs/ENV.md |
 | L01 Linux integration | X11 via xdotool, xprop, wmctrl, xclip; MPRIS and wpctl; AT-SPI | `desktop.py`, `media.py`, `a11y.py`, `lifecycle.py` | Built, live (X11 only) |
 | L02 Input | Push-to-talk capture, Vosk grammar + free passes, punctuation words | `listen.py`, `stt.py`, `panel.decode_hold`, `text.py` | Built; Mic: not tested beyond two commands |
-| L03 Perception | Window under Voice OS, titles, Tesseract OCR, find-bar strip, VS Code focus (when exposed) | `dictation.window_in_use`, `screen.py`, `browse.py`, `pagecontrol.py`, `a11y.focused_in`, `contracts.observe` | Partial: no DOM; OCR sees only the visible window |
+| L03 Perception | Window under Voice OS, titles, Tesseract OCR, find-bar strip, VS Code focus (when exposed), Screen line and screen report | `dictation.window_in_use`, `screen.py`, `browse.py`, `pagecontrol.py`, `a11y.focused_in`, `contracts.observe` | Partial: no DOM; OCR sees only the visible window |
 | L04 Intelligence | Deterministic parsing and a rule-based step splitter; a local Qwen3 0.6B (or Claude when named) only for read-only project explanations | `parse.py`, `controls.py`, `agent.py`, `files.py`, `assistant.py` | Partial: no model planner; the model never chooses actions |
 | L05 Orchestration | One task per command, sequential steps, stop on first bad outcome | `runtime.py`, `task.py`, `ptt._run_steps`, `contracts.py` | Partial: nothing durable across restart |
 | L06 Security | Allowlisted registry, tiers in code, approval with echo phrase, refusals | `registry.py`, `policy.py`, `runtime.py` | Built; approvals live in three places |
@@ -70,7 +70,7 @@ record (`AuditLog`), respond (`speech.speak`, the window).
 
 | ID | Requirement | Status | Evidence |
 |---|---|---|---|
-| FR-001 | Microphone with visible state | Built; Mic: not tested | Red lamp only while held (`panel.py`); MANUAL-ACCEPTANCE 18 |
+| FR-001 | Microphone with visible state | Built; Mic: not tested | Hold to talk, or hands-free (lamp red while the microphone is open); MANUAL-ACCEPTANCE 18, 34 |
 | FR-002 | Transcription good enough for commands | Partial | `scripts/voice_eval.py`: synthetic voices 197/204 commands; no real-voice corpus |
 | FR-003 | Command / navigation / dictation / agent modes | Built | `Actor.mode_line`; dictated words are typed, never run (test_dictation) |
 | FR-004 | Find the app and focused target | Partial | Window and app class: built, live. Focused field: proven by marker, not observed. VS Code focus only with accessibility on |

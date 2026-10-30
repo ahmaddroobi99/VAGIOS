@@ -9,6 +9,11 @@ disrupt the running Voice OS; no microphone or real-account tests without you.
 
 ## Built this round
 
+- Hands-free listening (Settings switch, on): commands start with “AIOS” or
+  “computer”; 8 s follow-ups; pause closes the microphone.
+- Screen awareness: Screen line, “what is on my screen”, “describe my
+  screen”, “what windows are open”; screenshots deleted after OCR.
+
 - docs/architecture/: nine pages (overview and layer map, components, data
   flow, security, task orchestration, memory, reliability, deployment,
   roadmap with traceability and ADRs), each claim with a status word.
@@ -30,8 +35,8 @@ disrupt the running Voice OS; no microphone or real-account tests without you.
 
 ## State of this machine
 
-- Voice OS PID 247406 running since 13:33:13 on the earlier code; not
-  restarted. Close and start it to get window control, `halt()` and the rest.
+- Voice OS PID 354170 running since 15:02:32 on the latest code, hands-free
+  on (microphone open). Acceptance guide steps 21–36.
 - `~/Desktop/AIOS-main (2)` runtime and ollama still running (another
   session's); not touched. Autostart entry unchanged.
 - The blueprint is committed as `docs/AIOS_FULL_SYSTEM_DESIGN.md`.
