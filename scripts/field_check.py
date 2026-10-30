@@ -5,6 +5,7 @@
     .venv/bin/python scripts/field_check.py code      # new VS Code window on a scratch file
     .venv/bin/python scripts/field_check.py browse    # throwaway profile, two local pages
     .venv/bin/python scripts/field_check.py github    # throwaway profile, public GitHub pages
+    .venv/bin/python scripts/field_check.py form      # throwaway profile, a local form, approve submit
 
 Nothing is spoken or recorded: the phrases go straight to the dictation
 engine. Only windows created here receive keys, and only after the engine has
@@ -51,10 +52,25 @@ user_pref("browser.tabs.warnOnClose", false);
 
 
 def free_gb() -> float:
+    return _meminfo("MemAvailable") / 1024 / 1024
+
+
+def _meminfo(name: str) -> int:
     for line in Path("/proc/meminfo").read_text(encoding="ascii").splitlines():
-        if line.startswith("MemAvailable:"):
-            return int(line.split()[1]) / 1024 / 1024
-    return 0.0
+        if line.startswith(name + ":"):
+            return int(line.split()[1])
+    return 0
+
+
+def memory_refusal() -> str:
+    """Why a check must not open windows now. earlyoom here acts when memory and swap are both under 10%."""
+    swap_total = _meminfo("SwapTotal")
+    swap_low = swap_total > 0 and _meminfo("SwapFree") < swap_total // 10
+    if free_gb() < 1.5:
+        return f"less than 1.5 GB free ({free_gb():.2f} GB)"
+    if swap_low and free_gb() < 2.0:
+        return f"swap under 10% and only {free_gb():.2f} GB free"
+    return ""
 
 
 def wait_window(desk: Desktop, token: str, seconds: float) -> int | None:
@@ -336,6 +352,59 @@ def check_browse(desk: Desktop) -> list[bool]:
     return results
 
 
+FORM_TITLE = "Voice OS form check"
+FORM_PAGE = f"""<!doctype html><meta charset="utf-8"><title>{FORM_TITLE}</title>
+<body style="font: 20px sans-serif; margin: 40px">
+<form action="sent.html" method="get">
+<p>Name <input name="name" size="30" autofocus></p>
+<p>City <input name="city" size="30" value="paris"></p>
+<p><button type="submit">Send</button></p>
+</form></body>"""
+SENT_PAGE = """<!doctype html><meta charset="utf-8"><title>Voice OS form sent</title><p>Sent.</p>"""
+
+
+def check_form(desk: Desktop) -> list[bool]:
+    """A local form through the whole actor: dictate, move, read, change, then approve submit."""
+    WORK.mkdir(parents=True, exist_ok=True)
+    page = WORK / "form.html"
+    page.write_text(FORM_PAGE, encoding="utf-8")
+    (WORK / "sent.html").write_text(SENT_PAGE, encoding="utf-8")
+    browser = _throwaway_firefox(page)
+    results: list[bool] = []
+    wid = None
+    try:
+        wid = wait_window(desk, FORM_TITLE, 40)
+        if wid is None:
+            return [step("throwaway Firefox window", "did not appear", False)]
+        time.sleep(1.5)
+        desk.activate(wid)
+        actor = Actor(desk, CancelToken(), audit=AuditLog(WORK / "form-audit.jsonl"))
+        for phrase, expect in (
+            ("start dictation", "Dictation on in Firefox."),
+            ("ada lovelace", "Wrote that."),
+            ("read this field", "The field says: Ada lovelace"),
+            ("next field", "Next field. Dictation is on."),
+            ("london", "Wrote that."),
+            ("read this field", "The field says: paris london"),
+            ("change this field to london", "The field now says: London"),
+            ("submit the form", "Say approve submit to submit the form in Firefox."),
+            ("approve submit", "Submitted. The page is now Voice OS form sent."),
+        ):
+            if target_browser(desk) != wid:
+                results.append(step(phrase, "another Firefox window is in front; stopped", False))
+                break
+            said = actor.accept(phrase)
+            results.append(step(phrase, said[:70], said.startswith(expect)))
+            if not said.startswith(expect):
+                break
+        if results and all(results):
+            entry = actor.runtime.audit.records[-1]
+            results.append(step("submit verified in the log", str(entry.get("evidence")), entry.get("verified") is True))
+    finally:
+        _close_throwaway(desk, wid, browser)
+    return results
+
+
 def check_github(desk: Desktop) -> list[bool]:
     """The GitHub example on a public repository, logged out, in the throwaway profile."""
     WORK.mkdir(parents=True, exist_ok=True)
@@ -355,6 +424,16 @@ def check_github(desk: Desktop) -> list[bool]:
         results.append(step("find a repository, open its README", said[:100], ok and said.startswith("Done, 2 steps.")))
         title = desk.title(wid)
         results.append(step("README page in front", title[:70], "readme" in title.casefold()))
+        # "my" is config/github-owner.txt: the address first, then that account's search.
+        said, ok = _ask(actor, desk, wid, "open my ocean os repository and open its read me")
+        results.append(step("my repository by address, README", said[:100], ok and said.startswith("Done, 2 steps.")))
+        said, ok = _ask(actor, desk, wid, "open my phone reachability verifier repository")
+        results.append(step("my repository by account search", said[:100], ok and said.startswith("Opened ")))
+        said, ok = _ask(actor, desk, wid, "my repositories")
+        results.append(step("my repositories", said, ok))
+        # ClassroomOS is private, and this profile is signed out.
+        said, _ok = _ask(actor, desk, wid, "open my classroom os repository")
+        results.append(step("private repository, signed out", said[:100], said.startswith("I did not find a repository named")))
     finally:
         _close_throwaway(desk, wid, browser)
     return results
@@ -380,11 +459,13 @@ def main() -> int:
         "focus": check_focus_change,
         "browse": check_browse,
         "github": check_github,
+        "form": check_form,
     }
     passed = total = 0
     for name in which:
-        if free_gb() < 1.5:
-            print(f"STOP  less than 1.5 GB free ({free_gb():.2f} GB); {name} not run")
+        refusal = memory_refusal()
+        if refusal:
+            print(f"STOP  {refusal}; {name} not run")
             return 2
         print(f"--- {name} ({free_gb():.2f} GB free)", flush=True)
         results = checks[name](desk)
