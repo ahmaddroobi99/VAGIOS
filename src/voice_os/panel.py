@@ -9,6 +9,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from voice_os.agent import is_step, split_steps
 from voice_os.audit import AuditLog
 from voice_os.cancel import CancelToken
 from voice_os.desktop import Desktop
@@ -118,7 +119,8 @@ def decode_hold(transcriber: Any, audio: bytes, mode: str, log: Callable[[str], 
 
     ``commands``: the command grammar. A whole phrase that ranks first, or ties
     the first, wins over the top reading. Words after ``search … for`` always
-    come from a free pass.
+    come from a free pass. Without a whole phrase, a free pass that reads as a
+    command or a list of commands wins.
     ``page``: a page takes free speech, but a whole command phrase wins. The
     2026-10-30 synthetic baseline heard "pause" as "has" and "mute" as "this" without it.
     ``free``: free speech only, for drafts, typing into a page, and add-on names.
@@ -127,13 +129,21 @@ def decode_hold(transcriber: Any, audio: bytes, mode: str, log: Callable[[str], 
         return ""
     if mode == "commands":
         readings = _readings(transcriber, audio, command_grammar())
-        heard = _whole(readings, is_command_phrase) or readings[0][0]
-        heard = drop_grammar_query(heard)
+        whole = _whole(readings, is_command_phrase)
+        heard = drop_grammar_query(whole or readings[0][0])
         if needs_query_pass(heard):
             free = str(transcriber.transcribe(audio))
             if log is not None:
                 log(f"heard free: {free}")
-            heard = salvage_search(heard, free)
+            return salvage_search(heard, free)
+        if whole is None:
+            # No listed phrase: free speech, when it is a command with a name in it
+            # ("find my classroom os repository") or several commands in a row.
+            free = str(transcriber.transcribe(audio))
+            if log is not None:
+                log(f"heard free: {free}")
+            if free and (is_step(free) or len(split_steps(free)) > 1):
+                return free
         return heard
     if mode == "page":
         command = _whole(_readings(transcriber, audio, page_grammar()), is_page_command)

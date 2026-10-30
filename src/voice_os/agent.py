@@ -1,0 +1,109 @@
+"""Several commands in one breath, split into steps that run one at a time.
+
+The recognizer gives no commas: "open firefox navigate to git hub find my
+classroom os repository and open its read me". A split happens before a
+command verb, and only where the words before it already form a command. A
+search keeps its words unless they follow "and" or "then", or the next words
+are a fixed control phrase after a finished query, so "search you tube for how
+to pause the video" stays one search. If any piece is not a command, nothing is split. Each step then runs
+through the normal path with its own permission check and verification.
+"""
+
+from __future__ import annotations
+
+_VERBS = (
+    "open",
+    "go to",
+    "navigate to",
+    "search",
+    "find",
+    "play",
+    "pause",
+    "scroll",
+    "read",
+    "switch to",
+    "return to",
+    "go back",
+    "skip",
+    "volume",
+    "mute",
+    "new tab",
+    "close",
+    "next",
+    "previous",
+    "start dictation",
+    "show",
+    "turn",
+)
+_JOINERS = frozenset({"and", "then", "also"})
+_SEARCHES = frozenset({"search_site", "search_web", "search_maps", "search_github", "search_approved_files"})
+# A search that ends on one of these is still asking: "search for how to pause the video".
+_DANGLING = frozenset({"how", "to", "for", "about", "of", "the", "a", "an", "with", "in", "on", "what", "why", "is", "can", "i"})
+
+
+def _verb_at(tokens: list[str], index: int) -> bool:
+    return any(tokens[index : index + len(verb.split())] == verb.split() for verb in _VERBS)
+
+
+def _trim(tokens: list[str]) -> str:
+    words = list(tokens)
+    while words and words[-1] in _JOINERS:
+        words.pop()
+    while words and words[0] in _JOINERS:
+        words.pop(0)
+    return " ".join(words)
+
+
+def is_step(phrase: str) -> bool:
+    """True when the phrase alone is a command Voice OS can run."""
+    from voice_os.apps import resolve_app
+    from voice_os.parse import is_command_phrase, parse, strip_aios
+
+    text = strip_aios(phrase)
+    if not text:
+        return False
+    if is_command_phrase(text):
+        return True
+    command = parse(text)
+    if command.name == "open_app":
+        return resolve_app(command.target) is not None
+    return command.kind in {"action", "control", "refuse", "start_writing"}
+
+
+def _is_search(phrase: str) -> bool:
+    from voice_os.parse import parse
+
+    return parse(phrase).name in _SEARCHES
+
+
+def _is_fixed(phrase: str) -> bool:
+    from voice_os.controls import control_command
+
+    return control_command(phrase) is not None
+
+
+def split_steps(text: str) -> list[str]:
+    """The steps in ``text``, or ``[text]`` when it is one command or not a clean list."""
+    if is_step(text) and not _is_search(text):
+        # One command already, such as "download the app and open git". A search
+        # would swallow the words after it, so a search is still split.
+        return [text]
+    tokens = text.split()
+    starts = [index for index in range(1, len(tokens)) if _verb_at(tokens, index)]
+    steps: list[str] = []
+    begin = 0
+    for position, cut in enumerate(starts):
+        left = _trim(tokens[begin:cut])
+        following = starts[position + 1] if position + 1 < len(starts) else len(tokens)
+        right = _trim(tokens[cut:following])
+        if not left or not is_step(left):
+            continue
+        joined = tokens[cut - 1] in _JOINERS
+        if _is_search(left) and not joined and (not _is_fixed(right) or tokens[cut - 1] in _DANGLING):
+            continue
+        steps.append(left)
+        begin = cut
+    steps.append(_trim(tokens[begin:]))
+    if len(steps) < 2 or not all(is_step(step) for step in steps):
+        return [text]
+    return steps

@@ -1,4 +1,4 @@
-"""Reading pages, find on page, tabs, selections, and GitHub repositories.
+"""Reading pages, find on page, tabs, selections, GitHub repositories, and steps.
 
 A fake Firefox keeps tabs, an address bar, a find bar and OCR words. Nothing
 here reaches the real screen, the browser or the network.
@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import unittest
 
-from tests.test_controls import FakeScreen, PageDesk, _actor, _entries
+from tests.test_controls import FakeScreen, PageDesk, _actor, _entries, _fixture_words, _player
+from voice_os.agent import split_steps
 from voice_os.browse import page_text, repo_from_title, repo_links
+from voice_os.pagecontrol import find_results
 from voice_os.screen import Word
 
 FIREFOX = " — Mozilla Firefox"
@@ -281,6 +283,127 @@ class RepositoryTests(unittest.TestCase):
         desk, _screen, actor = _browser(["Repository search results · GitHub"], {"Repository search results · GitHub": RESULTS})
         self.assertEqual(actor.accept("open the fifth result"), "I can see 2 repositories. Say a number up to 2.")
         self.assertEqual(desk.clicks, [])
+
+
+class StepTests(unittest.TestCase):
+    def test_one_breath_splits_only_into_whole_commands(self):
+        self.assertEqual(
+            split_steps("open firefox navigate to git hub find my classroom os repository and open its read me"),
+            ["open firefox", "navigate to git hub", "find my classroom os repository", "open its read me"],
+        )
+        self.assertEqual(
+            split_steps("open you tube search for robotics open the second result pause the video return to git hub"),
+            ["open you tube", "search for robotics", "open the second result", "pause the video", "return to git hub"],
+        )
+        self.assertEqual(split_steps("open firefox then open you tube"), ["open firefox", "open you tube"])
+        self.assertEqual(split_steps("open git hub and find my classroom os repository"), ["open git hub", "find my classroom os repository"])
+        # Live on 2026-10-30 this whole phrase was taken as one file search.
+        self.assertEqual(
+            split_steps("find the phone reachability verifier repository and open its read me"),
+            ["find the phone reachability verifier repository", "open its read me"],
+        )
+        # A search keeps its words, and one command or plain speech is never split.
+        for text in (
+            "search you tube for how to open a file",
+            "search for how to pause the video",
+            "search for cats and open the door",
+            "download the app and open git",
+            "find tom and jerry on the page",
+            "open firefox",
+            "i want to open the window and read a book",
+        ):
+            self.assertEqual(split_steps(text), [text])
+
+    def _github_run(self, results):
+        desk, screen, actor = _browser(["New Tab"], {"Repository search results · GitHub": results})
+        desk.click_titles["ahmaddroobi99/ClassroomOS"] = REPO_TITLE
+        desk.pages[README_URL] = README_TITLE
+
+        def spawn(argv):
+            # "firefox --new-tab https://github.com" opens GitHub in the same window.
+            desk._show("GitHub")
+
+        actor.spawn = spawn
+        actor.runtime.spawn = spawn
+        return desk, actor
+
+    def test_the_github_example_runs_every_step_and_checks_each(self):
+        desk, actor = self._github_run(RESULTS)
+        said = actor.accept("open firefox navigate to git hub find my classroom os repository and open its read me")
+        self.assertEqual(
+            said,
+            "Done, 4 steps. Firefox is open. GitHub is open. Opened ahmaddroobi99/ClassroomOS. "
+            "Opened the README of ahmaddroobi99/ClassroomOS.",
+        )
+        entries = _entries(actor.runtime.audit)
+        self.assertEqual(
+            [entry["capability"] for entry in entries],
+            ["launch_application", "open_site", "find_repository", "open_readme"],
+        )
+        self.assertTrue(all(entry["verified"] for entry in entries))
+        self.assertEqual(desk.pasted, [SEARCH_URL, README_URL])
+        self.assertEqual(actor.mode_line(), "Navigation mode on GitHub.")
+
+    def test_a_failed_step_stops_the_rest(self):
+        desk, actor = self._github_run(RESULTS[:3])
+        said = actor.accept("open firefox navigate to git hub find my classroom os repository and open its read me")
+        self.assertEqual(
+            said,
+            "Step 3, find my classroom os repository: I did not see a repository named classroom os on this page. "
+            "I did not run: open its read me.",
+        )
+        self.assertEqual(desk.pasted, [SEARCH_URL])
+        self.assertEqual(actor.heard, "open firefox navigate to git hub find my classroom os repository and open its read me")
+
+    def test_stop_during_a_step_ends_the_run(self):
+        desk, actor = self._github_run(RESULTS)
+        original = desk.click_word
+
+        def click_then_stop(wid, found):
+            original(wid, found)
+            actor.cancel.cancel()
+
+        desk.click_word = click_then_stop
+        said = actor.accept("navigate to git hub and find my classroom os repository and open its read me")
+        self.assertEqual(said, "Stopped after 1 of 3 steps.")
+        self.assertEqual(desk.pasted, [SEARCH_URL])
+
+    def test_result_then_pause_on_youtube(self):
+        desk = PageDesk()
+        second = find_results(_fixture_words())[1]
+        desk.click_titles[second.target.text] = f"{second.title} - YouTube — Mozilla Firefox"
+        media, bus = _player(status="Playing")
+        actor = _actor(desk, screen=FakeScreen(_fixture_words()), media=media)
+        said = actor.accept("open the second result and pause the video")
+        self.assertTrue(said.startswith("Done, 2 steps. Playing A Beautiful Mind - Bar Scene"), said)
+        self.assertEqual(bus.status, "Paused")
+        self.assertTrue(all(entry["verified"] for entry in _entries(actor.runtime.audit)))
+
+
+class HearingTests(unittest.TestCase):
+    class Ears:
+        def __init__(self, commands, free):
+            self.commands = commands
+            self.free = free
+            self.passes: list[str] = []
+
+        def transcribe(self, audio, grammar=None):
+            self.passes.append("free" if grammar is None else "commands")
+            return self.free if grammar is None else self.commands
+
+    def test_free_speech_wins_only_when_it_reads_as_commands(self):
+        from voice_os.panel import decode_hold
+
+        ears = self.Ears("[unk]", "open firefox navigate to git hub and open its read me")
+        self.assertEqual(decode_hold(ears, b"x", "commands"), "open firefox navigate to git hub and open its read me")
+        self.assertEqual(ears.passes, ["commands", "free"])
+        ears = self.Ears("open [unk]", "find my classroom os repository")
+        self.assertEqual(decode_hold(ears, b"x", "commands"), "find my classroom os repository")
+        ears = self.Ears("[unk]", "the weather is nice today")
+        self.assertEqual(decode_hold(ears, b"x", "commands"), "[unk]")
+        ears = self.Ears("scroll down", "scroll down town")
+        self.assertEqual(decode_hold(ears, b"x", "commands"), "scroll down")
+        self.assertEqual(ears.passes, ["commands"])
 
 
 if __name__ == "__main__":

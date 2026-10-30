@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import time
 
+from voice_os.agent import split_steps
 from voice_os.audit import AuditLog
 from voice_os.cancel import CancelToken
 from voice_os.dictation import FieldDictation, Target, describe, window_in_use
@@ -133,6 +134,9 @@ class Actor:
         self.session = ""
         self.ideas: list[str] = []
         self.requirements: list[str] = []
+        # Agent mode: the steps of one spoken request while they run.
+        self.agent_steps: list[str] = []
+        self.agent_at = 0
         self.last = ""
         self.heard = ""
         self.phase = "idle"
@@ -419,6 +423,9 @@ class Actor:
             return self._say(said)
         if self.writer.drafting:
             return self._logged(self.writer.insert(text))
+        steps = [] if self.addon_wait else split_steps(text)
+        if len(steps) > 1:
+            return self._run_steps(steps)
         if self.addon_wait:
             goal = self.addon_wait
             command = parse(text)
@@ -441,6 +448,45 @@ class Actor:
             heard = follow or text
             self.addon_wait = "github" if "open git" in heard else "install"
         return said
+
+    def _run_steps(self, steps: list[str]) -> str:
+        """Agent mode: several commands from one utterance, run in order.
+
+        Each step takes the normal path, with its own permission check and
+        verification. The run ends at the first step that fails, cannot be
+        checked, waits for approval, starts dictation, or is stopped. Later steps
+        are said, not run.
+        """
+        heard = self.heard
+        done: list[str] = []
+        self.agent_steps = list(steps)
+        try:
+            for index, step in enumerate(steps):
+                self.agent_at = index
+                if self.runtime.on_plan is not None:
+                    self.runtime.on_plan(f"Step {index + 1} of {len(steps)}: {step}.")
+                before = len(self.runtime.audit.records)
+                said = self.accept(step)
+                records = self.runtime.audit.records[before:]
+                left = steps[index + 1 :]
+                rest = f" I did not run: {', '.join(left)}." if left else ""
+                if self.cancel.cancelled or said == "Stopped.":
+                    return self._say(f"Stopped after {len(done)} of {len(steps)} steps.")
+                if self.runtime.pending is not None or self.forms.pending is not None:
+                    return self._say(f"{said} After that, say: {', '.join(left)}." if left else said)
+                if any(record.get("verified") is False for record in records):
+                    return self._say(f"Step {index + 1}, {step}: {said}{rest}")
+                if left and (self.field.drafting or self.field.awaiting_confirmation or self.writer.drafting or self.page.drafting):
+                    return self._say(f"{said} Dictation is on, so I did not run: {', '.join(left)}.")
+                if left and not records:
+                    return self._say(f"Step {index + 1}, {step}: {said} I could not check it, so I stopped.{rest}")
+                done.append(said)
+        finally:
+            self.agent_steps = []
+            self.agent_at = 0
+            if heard:
+                self.heard = heard
+        return self._say(f"Done, {len(steps)} steps. " + " ".join(done))
 
     def _start_dictation(self, app: str) -> str:
         target = self._dictation_target(app)
@@ -505,6 +551,9 @@ class Actor:
         return self._logged(self.field.insert(text))
 
     def mode_line(self) -> str:
+        if self.agent_steps:
+            step = self.agent_steps[self.agent_at]
+            return f"Agent mode, step {self.agent_at + 1} of {len(self.agent_steps)}: {step}."
         if self.field.awaiting_confirmation:
             return "Waiting for yes or no about the VS Code editor."
         if self.field.drafting and self.field.target is not None:
