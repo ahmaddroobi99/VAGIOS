@@ -99,13 +99,7 @@ microphone run is a manual step.
 
 ## Next steps, in order
 
-1. Your microphone run: `scripts/acceptance_guide.py`, steps 1–29.
-2. Phase 5, universal desktop interaction: minimize, maximize and close
-   windows (close waits for approve), menus, horizontal scroll, copy and
-   paste between apps, folders, clicking a visible label by OCR.
-3. Phase 6, browser agent: page elements by meaning, summaries (needs a
-   model decision), downloads, history.
-4. Phase 7, read-only repository investigation by voice; tests and commits
-   only after approval.
-5. Phase 8, a local context store with view and delete.
-6. Phases 9–10: orchestration over the registry, then benchmarks and limits.
+The live roadmap, with gates and traceability, is
+[docs/architecture/development-roadmap.md](architecture/development-roadmap.md).
+In short: your microphone run (steps 1–33), then Phase 5 increment 2
+(clicking a visible control), then copy/paste and menus.

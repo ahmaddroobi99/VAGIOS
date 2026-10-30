@@ -92,3 +92,9 @@ Facts from the M0 probes on 2026-10-28. Each line is the command that produced i
 - 13:00 PDT: `code` processes about 3.2–3.3 GiB RSS in total (two windows, Pylance, Claude and Codex extensions), Firefox about 1.4 GiB. Voice OS 241 MiB plus its Piper process 136 MiB. Swap later fell to 18–312 MiB free while `~/Desktop/AIOS-main (2)` ran `runtime.launch` (813 MiB) and `llama-server` (826 MiB), started by another session.
 - VS Code 1.143.1, isolated profile, extensions disabled: started normally, nothing in its accessibility tree is focused. With `--force-renderer-accessibility`, the focused object is `entry` named after the open file (editor), `entry` “Terminal 1, zsh Use Shift+Alt+F1 …” (terminal), `entry` “Search: Type Search Term …” (search), `list item` (command palette). A fresh profile first focuses a “Continue with GitHub” button. The focused lookup took 0.13 s.
 - GitHub titles: a repository without a description is “GitHub - owner/Name · GitHub”; a missing one is “Page not found · GitHub · GitHub”; loading shows “Mozilla Firefox” first. Signed-out repository search failed once after several searches in a minute.
+
+## 2026-10-30 — Window manager and speech vocabulary facts
+
+- xfwm4 honours `wmctrl -b add/remove,maximized_vert,maximized_horz`, `xdotool windowminimize` and `wmctrl -c`; `xprop _NET_WM_STATE` reads back `MAXIMIZED_VERT`, `MAXIMIZED_HORZ`, `HIDDEN`, `FOCUSED`.
+- Vosk small model: “maximize”, “minimize”, “restore”, “close”, “copy”, “paste”, “window”, “selection”, “clipboard” are in its vocabulary; “unmaximize” is not.
+- `mousepad --disable-server FILE` restores its previous session into a first window titled “Mousepad” before opening FILE; a restored tab with unsaved changes made closing ask “Save Changes”. Live window checks use a throwaway Firefox instead.

@@ -1,54 +1,50 @@
 # Status
 
-**Milestone:** AIOS Phase 4 (end-to-end voice validation) built; microphone
-acceptance waits for you.
+**Milestone:** Phase 4.5 readiness and the first Phase 5 increment (window
+control) built; architecture documented. Microphone acceptance waits for you.
 **Branch:** feat/end-to-end-readiness, pushed to origin. `main` unchanged.
-**Authorization:** Your Phase 4 prompt: investigate memory before restarting,
-GitHub account awareness, Firefox forms, VS Code accessibility in isolation
-only, reliability; no microphone use or real-account tests without you.
+**Authorization:** Your blueprint brief and your Phase 5–10 sprint prompt:
+inspect first, finish 4.5, then the smallest safe Phase 5 increment; do not
+disrupt the running Voice OS; no microphone or real-account tests without you.
 
-## Built this phase
+## Built this round
 
-- Memory: one line a minute in state/logs/memory.log, `./voice-os memory`,
-  a low-memory hint; every start and stop logged with its reason.
-- GitHub: `config/github-owner.txt` (ahmaddroobi99); “open my X repository”
-  by address, then that account's search; “my repositories”.
-- Forms: read/change/clear a field, next field keeps filled text, “submit the
-  form” after “approve submit”, reported only when the page changes.
-- Dictation follows existing text (space, lower case mid-sentence).
-- VS Code: accessibility decides editor vs terminal when VS Code exposes it;
-  otherwise the spoken question. Your VS Code is unchanged.
-- scripts/acceptance_guide.py (microphone steps 21–29, your verdicts only),
-  scripts/vscode_a11y_probe.py, field_check `form` and swap-aware guard.
+- docs/architecture/: nine pages (overview and layer map, components, data
+  flow, security, task orchestration, memory, reliability, deployment,
+  roadmap with traceability and ADRs), each claim with a status word.
+- `contracts.py`: typed observation/request/result and outcomes; the
+  several-steps runner stops on UNKNOWN and never repeats it; send and submit
+  marked non-idempotent.
+- Phase 4.5: Stop button and spoken stop share `Actor.halt()` (the button had
+  left field dictation on); audit list capped; `./voice-os hear`; other
+  runtimes listed by `./voice-os memory`; guide steps 30–33.
+- Phase 5: maximize, minimize, restore (tier 1) and close with approve
+  (tier 2), read back from the window manager.
 
 ## Evidence
 
-- pytest 277 passed, 59 subtests. mypy whole src 210 (baseline 213).
-- Live synthetic: form 10/10, firefox 10/10, github 6/6 (after 4/6 and two
-  fixes), VS Code isolated probe: plain shows nothing; forced names editor,
-  terminal, search, palette; dictation stopped on moving to the terminal.
-- Memory: the 12:06 logout came from earlyoom killing the session D-Bus
-  daemon; Voice OS was not a target. Voice OS ≈ 240 MiB + helpers ≈ 190 MiB.
+- pytest 296 passed, 74 subtests. mypy whole src 210 (44 files checked).
+- Live synthetic: windows 6/6 on xfwm4 (after a Mousepad session-restore
+  false start). Earlier today: form 10/10, firefox 10/10, github 6/6.
+- Soak: 600 commands, about 0 objects of growth with the cap, 1,199 without.
 
 ## State of this machine
 
-- Voice OS running: PID 247406 since 13:33:13, microphone off until you hold.
-- Another session runs `~/Desktop/AIOS-main (2)` (runtime and llama-server);
-  swap was 18–312 MiB free. Not touched.
-- Autostart entry unchanged. Your Firefox and VS Code windows got no keys.
+- Voice OS PID 247406 running since 13:33:13 on the earlier code; not
+  restarted. Close and start it to get window control, `halt()` and the rest.
+- `~/Desktop/AIOS-main (2)` runtime and ollama still running (another
+  session's); not touched. Autostart entry unchanged.
+- `AIOS_FULL_SYSTEM_DESIGN.md` is untracked in the root; not committed.
 
 ## Not done / blockers
 
-- MANUAL-PENDING: microphone steps 1–29. Run the guide.
-- Signed-in GitHub (private ClassroomOS) and the YouTube workflow: yours to
-  run; not run here.
-- Your decisions: add `dbus-daemon` to earlyoom `--avoid` (sudo); start VS
-  Code with `--force-renderer-accessibility` to drop the spoken question.
-- Phases 5–10 of your plan not started (window control, page elements by
-  meaning, summaries, coding agent, memory store, orchestration).
-- Ruff not installed; whole-source strict typing incomplete.
+- MANUAL-PENDING: microphone steps 1–33 (`scripts/acceptance_guide.py`).
+- Phase 5 next: click a visible control, then copy/paste, then menus.
+- Your decisions: earlyoom `--avoid dbus-daemon` (sudo); VS Code with
+  accessibility; a language-model provider for “explain the architecture”.
+- Approvals still held in three places; no durable task state; X11 only.
 
 ## Next gate
 
-Run `.venv/bin/python scripts/acceptance_guide.py` with the microphone and
-share the results file. Then Phase 5 (universal desktop interaction).
+Restart Voice OS, run the guide with your microphone, and share the results
+file. Then Phase 5 increment 2 (visible-control click).

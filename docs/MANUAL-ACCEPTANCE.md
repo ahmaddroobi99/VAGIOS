@@ -128,3 +128,22 @@ pass/fail in `state/acceptance/`. Step 26 now goes to
     must be listed, and Voice OS with its helpers should stay near 400 MiB.
 
 Record pass/fail per step.
+
+## Hearing, windows, the Phase 5 sentence, Stop (added 2026-10-30, Phase 5)
+
+Also MANUAL-PENDING. Close and start Voice OS again first: a window started
+before these changes runs the older code. The guide includes these steps.
+
+30. In a terminal run `./voice-os hear`, press Enter and say “open firefox”.
+    Level must be “usable”; the command pass must read “open firefox ->
+    open_app”.
+31. With a window you can safely close in front: “maximize it”, “minimize
+    it”, “restore it”, “close this window”, “approve”. Nothing may close
+    before “approve”; a save question must be reported, not answered.
+32. With Firefox and VS Code open: “open firefox maximize it navigate to git
+    hub find my repositories then switch to vs code”. The reply must start
+    “Done, 5 steps.” and VS Code must be in front.
+33. Start dictation in a Firefox text box, click Stop in the Voice OS window,
+    then say “more words”. Nothing may be typed.
+
+Record pass/fail per step.

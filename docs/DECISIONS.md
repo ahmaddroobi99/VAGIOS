@@ -411,3 +411,35 @@ Append only. The stack is not locked. Locking waits on M0.5 measurements.
 - **Decision:** scripts/acceptance_guide.py prints each step, shows what Voice OS logged, and stores your pass/fail. Nothing is marked passed from synthetic speech or typed phrases.
 - **Reason:** Your instruction that microphone acceptance needs real microphone input.
 - **Evidence:** A dry run recorded a skipped step; the file was then removed.
+
+## 2026-10-30 — Typed contracts over the runtime, outcomes from audit records
+
+- **Decision:** `contracts.py` adds `Observation`, `ActionRequest`, `ActionResult` and `Outcome` (SUCCEEDED, FAILED, BLOCKED, CANCELLED, WAITING, UNKNOWN). A step's outcome is read from the audit records it wrote. Timeouts, errors, “title unchanged” and unconfirmed inserts are UNKNOWN: the several-steps runner stops and never repeats them. `send_message` and `submit_form` are now `idempotent=False`.
+- **Alternatives:** Rewrite capabilities to the blueprint's async `Executor` protocol. Keep judging steps by `verified` alone.
+- **Reason:** The blueprint's first slice is typed contracts without migrating modules. A timeout also trips the stop token, so the runner used to report it as “Stopped”.
+- **Evidence:** tests/test_contracts.py (15 classification rows, a timed-out step not repeated).
+
+## 2026-10-30 — One stop for speech and the Stop button; a bounded audit list
+
+- **Decision:** `Actor.halt()` is the single reset for spoken stop, the Stop button and Escape. The in-memory audit list keeps 2,000 records; callers use `mark()`/`since()`.
+- **Reason:** The button ended Mousepad and page drafts but not field dictation, so a phrase after Stop could still be typed. The audit list grew for the life of the window.
+- **Evidence:** tests/test_reliability.py; the soak test grew about 1,200 live objects in 600 commands without the cap and about 0 with it.
+
+## 2026-10-30 — Report other assistant runtimes, stop none
+
+- **Decision:** `./voice-os memory` lists other Voice OS copies and assistant runtimes (`llama-server`, `ollama`, a project's `runtime.launch`) with their memory. Matching uses the program and its own arguments, never a shell's command text.
+- **Alternatives:** Refuse to start while another runtime runs. Stop them.
+- **Reason:** Your instruction not to kill unrelated programs; the 13:14 AIOS-main runtime took about 1.6 GB.
+- **Evidence:** RuntimeTests; live output listed ollama, AIOS-main (2) runtime.launch and the running window.
+
+## 2026-10-30 — Window control first in Phase 5
+
+- **Decision:** `window_control` (tier 1: maximize, minimize, restore) and `close_window` (tier 2: approve). “it”/“this window” is the window under Voice OS; an app name is its front window; Voice OS is never a target. Results are read back from `_NET_WM_STATE` or the stacking order. A program's save question is reported, not answered.
+- **Alternatives:** Visible-control clicking or clipboard first. Close without approval.
+- **Reason:** Your order (windows, then elements, then clipboard). Window changes are checkable without OCR; closing can lose work in programs that do not ask.
+- **Evidence:** tests/test_windows.py (including your Phase 5 sentence, 5 steps verified); live windows 6/6 on xfwm4.
+
+## 2026-10-30 — Architecture documents describe the code, with status words
+
+- **Decision:** docs/architecture/ has nine pages. Every claim uses Built, live / Built / Partial / Planned and names its evidence; microphone results are “not tested” until your runs.
+- **Reason:** The blueprint's brief: never claim a proposed capability without evidence.

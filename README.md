@@ -141,6 +141,18 @@ After a YouTube search, `play the second video` reads the results on screen with
 
 `.venv/bin/python scripts/voice_eval.py` speaks every command with the local Piper voices, decodes it with the window's own recognizer passes, and prints a score. Nothing is played or recorded. It takes about three minutes.
 
+## Windows
+
+```text
+maximize it
+minimize vs code
+restore firefox
+close this window
+approve
+```
+
+`maximize`, `minimize` and `restore` act on the window you were using (the one under Voice OS) when you say `it`, `this window` or nothing, or on the front window of an app Voice OS can open, such as `firefox`, `vs code` or `mousepad`. The Voice OS window itself is never touched. Each change is read back from the window manager. `close this window` or `close firefox` waits for `approve`; the window is then asked to close as its title-bar button would. When the program asks about unsaved work, the window stays open and Voice OS says so; it does not answer that question for you. The speech model does not know “unmaximize”; say `restore`.
+
 ## Dictation into the field you were using
 
 ```text
@@ -223,13 +235,21 @@ When the command grammar hears no whole listed phrase, a second, free pass decid
 
 ## Memory, restarts, and acceptance
 
-The window writes one line a minute to `state/logs/memory.log`: Voice OS, the processes it started (the Piper voice, OCR), and the memory and swap left on the machine. `./voice-os memory` summarizes it. When less than 400 MiB is available, the window's hint starts with “Memory is low”. Voice OS kills nothing and changes no system setting. On 2026-10-30, earlyoom ended the whole desktop session by killing its D-Bus daemon. Voice OS was not a target, but it closed with the session.
+The window writes one line a minute to `state/logs/memory.log`: Voice OS, the processes it started (the Piper voice, OCR), and the memory and swap left on the machine. `./voice-os memory` summarizes it, and lists any other Voice OS copy and other assistant runtimes it finds, such as a local `llama-server` or another project's `runtime.launch`, with their memory; it never stops them. When less than 400 MiB is available, the window's hint starts with “Memory is low”. Voice OS kills nothing and changes no system setting. On 2026-10-30, earlyoom ended the whole desktop session by killing its D-Bus daemon. Voice OS was not a target, but it closed with the session.
 
 `state/logs/panel.log` records each start and stop with the reason: “window closed”, “signal SIGTERM” (earlyoom or a logout), “signal SIGHUP” (the session ended), or the error. A start without a stop means the process was killed outright.
 
-`.venv/bin/python scripts/acceptance_guide.py` walks through docs/MANUAL-ACCEPTANCE.md steps 21–29 with your microphone. For each step it shows what to say, then what Voice OS logged, and records your pass or fail in `state/acceptance/`. It never opens the microphone or touches a window.
+`./voice-os hear` checks the microphone itself: press Enter, say a command, and it shows the input level, clipping, and what the command pass and the free pass heard, with their times. Nothing is saved.
 
-`scripts/field_check.py` runs the same features on the real desktop with phrases sent straight to the engine, in windows it opens and closes itself: `firefox`, `mousepad`, `focus`, `code`, `browse`, `github`, and `form`. It refuses to start when less than 1.5 GB is free, or when swap is under 10% and less than 2 GB is free.
+The Stop button and a spoken `stop` do the same thing: dictation ends, every waiting approval is dropped, and the running step is cancelled.
+
+`.venv/bin/python scripts/acceptance_guide.py` walks through docs/MANUAL-ACCEPTANCE.md steps 21–33 with your microphone. For each step it shows what to say, then what Voice OS logged, and records your pass or fail in `state/acceptance/`. It never opens the microphone or touches a window.
+
+`scripts/field_check.py` runs the same features on the real desktop with phrases sent straight to the engine, in windows it opens and closes itself: `firefox`, `mousepad`, `focus`, `code`, `browse`, `github`, `form`, and `windows`. It refuses to start when less than 1.5 GB is free, or when swap is under 10% and less than 2 GB is free.
+
+## Architecture
+
+The design as built is in [docs/architecture/](docs/architecture/system-overview.md): overview and layer map, components, data flow, security, task orchestration, memory, reliability, deployment, and the roadmap.
 
 ## Layout
 
