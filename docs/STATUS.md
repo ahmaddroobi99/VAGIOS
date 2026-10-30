@@ -1,64 +1,52 @@
 # Status
 
-**Milestone:** Cross-phase readiness work authorized; acceptance remains partial.
-**Branch:** feat/end-to-end-readiness. Uncommitted. No merge/push.
-**Authorization:** User asked to "make it work" (twice) after autonomous readiness
-work. Package/model/API/system/setting gates retained. No background job installed.
+**Milestone:** AIOS brief (2026-10-30) adapted into Voice OS; first slice built.
+**Branch:** feat/end-to-end-readiness, pushed to origin. `main` unchanged.
+**Authorization:** You pasted the AIOS master prompt with "commit and push".
+Package/model/API installs and enabling start at login remain your decision.
 
-## Implemented
+## Built
 
-- Dark/orange GTK window; Commands and editable in-memory Draft modes; Draft
-  never runs spoken commands; explicit Mousepad insertion.
-- Offline typography revision with exact approve/reject, expiry and undo;
-  resume templates from supplied facts; restart-safe form versions; clipboard
-  restore; no automatic model download; low-memory guard.
-- Misheard follow-ups from the 2026-10-29 audit log fixed ("oh been you tube").
-- 2026-10-30 video, sound and page controls (nine typed capabilities):
-  - YouTube: "play the second video" (OCR, click on the title text, window
-    title must match), "read the results".
-  - Media via MPRIS: pause, play, next, skip ahead/back, what is playing.
-    "pause"/"resume" mean the video only while one plays or is paused.
-  - Volume via wpctl: set 0–150 percent, up, down, mute, sound on, read.
-  - Firefox page: scroll, top/bottom, back, forward, reload, tabs.
-  - Memory and disk answers; spoken refusals for sudo, deletion, shutdown.
-- Recognizer: canonical command grammar; n-best readings; on a page a whole
-  command phrase (rank 1, or within 1.0 of it) beats free speech; search words
-  always come from the free pass.
-- `scripts/voice_eval.py`: Piper-voiced evaluation, nothing played or recorded.
+- Readiness: Draft mode, guarded revision, resume facts, recovery guards.
+- Misheard follow-ups fixed; video, sound, page, YouTube-result and system
+  controls (nine typed capabilities, MPRIS, wpctl, OCR checked by title).
+- AIOS slice: "AIOS, open Firefox" end to end. The spoken name is accepted
+  before any command; "stop AIOS" stops; "open firefox" starts Firefox when
+  closed (30 s window wait).
+- Start-up: first-run question, Settings switch, `./voice-os install|uninstall|
+  autostart`, scripts/install.sh, uninstall.sh, diagnose.sh; one window at a
+  time; error log without heard words when started without a terminal.
+- `scripts/slice_demo.py` (each stage of one command), `scripts/voice_eval.py`.
+- docs/AIOS-PLAN.md: environment report, mapping, choices, plan, questions.
 
 ## Evidence
 
-- pytest: 208 passed, 41 subtests, 4.98s; compileall and diff check clean.
-- New modules controls/media/pagecontrol/sysinfo: strict mypy clean.
-  Whole src strict mypy: 213 errors in 24 files (37 checked), unchanged.
-- Voice evaluation (Ryan + Amy, 3 renderings each): commands 164/168, page
-  163/168, searches 23/24, topics untouched 60/60, decode median 0.155s.
-- Private-bus MPRIS stand-in: discovery, status, title, seek ±, pause, next PASS.
-- Real backends, read only: memory, disk (236 of 303 GB free), volume 150%,
-  "nothing is playing" — all verified.
-- `./voice-os check` exit 0 with microphone sof-hda-dsp DMIC (plughw:0,6);
-  panel launched 8 s with no traceback.
-- Earlier probe: recognizer load 0.400s, idle CPU 0.018%, peak RSS 174116 KiB.
-  Full-panel RSS/CPU and real speech latency remain unmeasured.
+- pytest: 220 passed, 59 subtests, 5.1 s; diff check clean.
+- mypy --strict: new modules clean; whole src 213 errors in 24 files (38
+  checked), unchanged baseline.
+- Live: slice_demo "AIOS, open Firefox." heard in 176 ms, tier 1 allowed,
+  "Firefox is open." in 297 ms, verified by the active window, focus returned.
+- Voice evaluation (Piper Ryan + Amy, 3 renderings): commands 197/204, page
+  193/204, searches 23/24, topics untouched 60/60, decode median 0.155 s.
+  Same 60 clips: spelled name in grammar 58/60, without it 46/60.
+- Real backends read only: memory, disk, volume 150%, nothing playing.
+- Commits 64e3e13, 3f1a4e4, 235495e verified at 168, 172 and 208 tests.
 
-## Remaining acceptance / blockers
+## Not done / blockers
 
-- MANUAL-PENDING (docs/MANUAL-ACCEPTANCE.md steps 1–17): live microphone,
-  playing a result on your screen, MPRIS on your real Firefox, volume change,
-  page keys in your Firefox, Draft/Mousepad, revision/undo, Stop latency.
-- Known weak phrases: "mute" and "un mute" alone (use "mute everything",
-  "sound on"). Only on-screen results can be picked. Headless capture of
-  YouTube was unreliable, so the OCR rule rests on one real page.
-- Not built: close/minimize/tile windows, screenshots, channel pages,
-  summaries (AIOS §15a items 3, 6, 11, 13, 14).
-- Full grammar/professional rewriting needs an approved model/provider.
-- Ruff installation pending; whole-source strict typing still needs work.
-- M5 tailoring/upload and recoverable form drafts incomplete; M6 approved
-  edits absent; M7 failure matrix and performance incomplete.
-- AIOS build spec (repo root and OS-req-Claudi/inbox) not started from this tree.
+- MANUAL-PENDING: microphone runs; docs/MANUAL-ACCEPTANCE.md steps 1–20
+  (Draft/revision, YouTube and media, volume, page keys, Firefox cold start,
+  start at login after a real login, second launch).
+- Brief items not built: minimize/maximize/close window, system-wide
+  dictation, "read this page", GitHub result picking, model provider and
+  planner, SQLite context with view/delete, tray. Order in docs/AIOS-PLAN.md.
+- Weak phrases: single-word "pause"/"mute" with the Ryan voice; use
+  "pause the video", "mute everything", "sound on".
+- Ruff not installed; whole-source strict typing incomplete.
+- `~/Desktop/aios` (other spec, phase 0) untouched; relationship undecided.
 
 ## Next gate
 
-Run docs/MANUAL-ACCEPTANCE.md steps 11–17 first and report each reply.
-Pending choices: commit this branch; development-tool installation; local
-model versus cloud provider. Do not claim fully ready until human checks close.
+Answer the four questions in docs/AIOS-PLAN.md (installs, start at login,
+dictation scope, ~/Desktop/aios). Run steps 18–20 with your microphone.
+Proposed next build: dictation into the focused field of allowed apps.

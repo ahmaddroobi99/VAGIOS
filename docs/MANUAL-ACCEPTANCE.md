@@ -65,3 +65,22 @@ Also MANUAL-PENDING. Keep the volume low before step 14.
 
 Record pass/fail per step. A user-confirmed result is required before these
 are marked accepted in TESTLOG.
+
+## AIOS slice and start-up (added 2026-10-30)
+
+Also MANUAL-PENDING.
+
+18. Hold the button and say “AIOS, open Firefox” with Firefox minimized: it
+    must come to the front and the reply must be “Firefox is open.” Close
+    every Firefox window and say it again: Firefox must start within about
+    30 seconds and the reply must be the same.
+19. Say “AIOS, scroll down”, then “stop AIOS”. The second must answer
+    “Stopped.” and nothing further may happen.
+20. On the first start, the window asks “Start Voice OS when you log in?”.
+    Choose Not now, close, and reopen: it must not ask again, and Settings
+    must show the switch off. Turn the switch on, log out and back in, and
+    confirm Voice OS starts with the microphone off. Start `./voice-os`
+    again while it runs: the open window must come forward and no second
+    window may appear. Turn the switch off to undo.
+
+Record pass/fail per step.

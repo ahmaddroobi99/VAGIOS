@@ -300,3 +300,31 @@ Append only. The stack is not locked. Locking waits on M0.5 measurements.
 - **Recognition:** One phrase table feeds the parser and a 78-phrase canonical grammar. Vosk's grammar is a word model weighted by frequency, so synonyms and numeric templates were cut after they made "pause" decode as "percent". On a page, a grammar pass of whole command phrases runs before free speech. The n-best reading is used; a whole phrase counts at rank 1 or within 1.0 of rank 1 (measured: a real "pause" ranked second 0.5 behind; "news today" put "new tab" third, 2.1–2.5 behind). Words after "search … for" always come from the free pass. "pause" and "resume" mean the video only while one is playing or paused.
 - **Evidence:** docs/TESTLOG.md 2026-10-30 entry. 208 tests passed. Final voice evaluation: commands 164/168, page 163/168, searches 23/24, topics 60/60 untouched. Real backends answered memory, disk, volume and playing in read-only mode.
 - **Limits:** Live playback, volume changes, page keys and result clicks in your Firefox are MANUAL-PENDING. Only on-screen results can be picked. The single words "mute" and "un mute" are unreliable with the Ryan voice; the guide teaches "mute everything" and "sound on".
+
+## 2026-10-30 — The AIOS brief is built into Voice OS
+
+- **Decision:** Your pasted "AIOS — Master Engineering Prompt" with "commit and push" is your go-ahead under CLAUDE.md. The brief says to inspect first and adapt an existing repository; this one already runs its first vertical slice, so AIOS work lands here. `~/Desktop/aios` (a different spec at phase 0) and `~/Desktop/OS-req-Claudi` were only read. GTK 3, Vosk, xdotool and Piper stay; PySide6, faster-whisper, Playwright, Ollama and SQLite are listed in docs/AIOS-PLAN.md as later choices, the installs among them as gates.
+- **Alternatives:** Start a new AIOS application tree. Rewrite the window in PySide6. Install the brief's candidate stack first.
+- **Reason:** The working path is measured (0.155 s decodes, verified actions), and a rewrite would delay what the brief calls the first slice. Installs and model downloads remain AGENTS.md gates.
+- **Evidence:** docs/AIOS-PLAN.md; docs/TESTLOG.md 2026-10-30 commits and AIOS entry.
+
+## 2026-10-30 — "open firefox" starts Firefox when it is closed
+
+- **Decision:** Supersedes the 2026-10-28 rule that "open firefox" only focuses. The brief's Mode A asks to launch when Firefox is not running. Launch runs plain `firefox` (the daily profile, no argument from speech) and waits up to 30 seconds for its window; the launch step limit is now 40 seconds. "focus firefox" still never starts anything, and extension installs still use the throwaway profile.
+- **Alternatives:** Keep focusing only. Start a throwaway profile for voice opens.
+- **Reason:** You asked for it in the brief. Starting your own browser is reversible and visible.
+- **Evidence:** test_m1 and test_m3 updated; launch verified on a fake desktop. A real cold start is MANUAL-PENDING (step 18).
+
+## 2026-10-30 — The spoken name "AIOS"
+
+- **Decision:** A leading run of sounds the small model makes for "AIOS" is dropped when what follows is a command; dictation keeps its first words, and while writing only a stop or pause loses the name. The spelled name "a i o s", "hey a i o s" and "stop a i o s" are grammar phrases. "stop" or "cancel" followed only by unknown words or name sounds still stops: stopping is always safe, so this narrow exception does not weaken the rule that a partly unknown command cannot open or approve.
+- **Alternatives:** Exact wake words only. Accept any short words before a command. Leave the name out of the grammar.
+- **Reason:** Piper's renderings showed a dozen forms of the name. On the same 60 clips, the grammar with the spelled name scored 58/60 and without it 46/60; "pause" was 5/6 either way.
+- **Evidence:** docs/TESTLOG.md; tests/test_aios.py.
+
+## 2026-10-30 — Start at login, menu entry, one window, quiet log
+
+- **Decision:** The window asks once, "Start Voice OS when you log in?". Yes writes `~/.config/autostart/voice-os.desktop` and the menu entry; Not now writes nothing; Settings has the switch. `./voice-os install [--autostart]`, `autostart on|off|status`, `uninstall` and the three scripts do the same from a terminal. An entry Voice OS did not write is never replaced or removed. A second start brings the running window forward. Without a terminal, errors go to `state/logs/panel.log` (mode 600) and heard words are dropped.
+- **Alternatives:** Enable start at login during this session. A systemd user service.
+- **Reason:** AGENTS.md makes an autostart entry a gate and the brief makes it the person's choice at first run. An XDG entry is visible in the XFCE session settings and removable there.
+- **Evidence:** tests/test_aios.py lifecycle tests (temporary folders only); offscreen render inspected. Nothing was enabled on this machine.

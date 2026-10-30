@@ -63,3 +63,14 @@ Facts from the M0 probes on 2026-10-28. Each line is the command that produced i
 - `import -version` → ImageMagick 7.1.2-18 (installed 2026-10-12 per dpkg.log). `import -window ID` fails with "missing an image filename" when that window is unmapped; the Firefox window was minimized (`_NET_WM_STATE_HIDDEN`, Map State IsUnMapped) during the check. A viewable window gives a 1024-byte 32x32 grey thumbnail. Commands activate Firefox before any capture.
 - `xdotool getwindowclassname` printed nothing for the Firefox window and the active window; window class is not relied on by the page controls.
 - Small command model vocabulary: Vosk warned "Ignoring word missing in vocabulary" for `unmute`, `unpause`, `sudo`, `readme` and `vscode`. `un`, `mute`, `tab`, `screenshot`, `whats` and `reopen` are present.
+
+## 2026-10-30 — AIOS brief inspection (read only)
+
+- `. /etc/os-release; uname -r` → Ubuntu 26.04.1 LTS, kernel 7.0.0-38-generic. `$XDG_CURRENT_DESKTOP $XDG_SESSION_TYPE` → XFCE x11.
+- `lscpu` → Intel Core i3-N305, 8 CPUs. `free -h` → 7.4 GiB total, 2.3 GiB available at the check. `lspci` → Intel Alder Lake-N UHD Graphics only. `df -h ~` → 237 GB free of 303 GB.
+- `arecord -l` / `aplay -l` → sof-hda-dsp: capture HDA Analog, DMIC, DMIC16kHz; playback HDA Analog, HDMI 1–3, Deep Buffer. `pgrep` → pipewire and pipewire-pulse running.
+- `python3 --version` → 3.14.4; `node --version` → v22.22.1; `npm --version` → 9.2.0; `git --version` → 2.53.0.
+- `.venv/bin/python -c "import …"` → PySide6, PyQt6, gi, pydantic and yaml import; Xlib, playwright and selenium do not. `command -v` → `geckodriver` (snap) and `docker` present; `ollama` absent; nothing listens on 11434.
+- No faster_whisper, whisper, ctranslate2, onnxruntime, silero_vad or torch in `.venv`. ClassroomOS venv → onnxruntime 1.31.0, piper-tts 1.8.0.
+- `at-spi-bus-launcher` running; pyatspi imports.
+- Other repositories (read only): `~/Desktop/aios` (git, `ahmaddroobi99/aios`, "spec phase 0"), `~/Desktop/OS-req-Claudi` (git, last commit "record phase 1 progress at the install gate"), `~/Desktop/AIOS-main (2)` (agiresearch/AIOS download, no git).
