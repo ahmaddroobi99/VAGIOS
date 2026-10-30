@@ -29,6 +29,7 @@ _VERBS = (
     "mute",
     "new tab",
     "close",
+    "explain",
     "maximize",
     "minimize",
     "restore",

@@ -129,6 +129,7 @@ class Actor:
         screen=None,
         system=None,
         code_focus=None,
+        assistant=None,
     ):
         self.resume_draft = ResumeDraft(profile or STATE / "profile.json", STATE / "resume-drafts")
         self.desktop = desktop
@@ -184,6 +185,7 @@ class Actor:
         )
         # The approved send step reaches the field through the runtime.
         self.runtime.dictation = self.field
+        self.runtime.assistant = assistant
         self.forms = FormSession(
             self.runtime.audit,
             clock=clock or time.monotonic,

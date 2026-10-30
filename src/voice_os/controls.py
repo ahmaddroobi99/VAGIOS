@@ -33,10 +33,11 @@ OWN_REPOS = "open_own_repositories"
 BROWSING = frozenset(
     {READ_PAGE, FIND_TEXT, SWITCH_TAB, READ_SELECTION, OPEN_REPO, FIND_REPO, OPEN_README, OWN_REPO, OWN_REPOS}
 )
+EXPLAIN = "explain_architecture"
 WINDOW = "window_control"
 CLOSE_WINDOW = "close_window"
 WINDOW_ACTIONS = frozenset({"maximize", "minimize", "restore"})
-CAPABILITIES = frozenset({PAGE, MEDIA, SEEK, PLAYING, VOLUME, LOUDNESS, PICK, RESULTS, SYSTEM, WINDOW, CLOSE_WINDOW}) | BROWSING
+CAPABILITIES = frozenset({PAGE, MEDIA, SEEK, PLAYING, VOLUME, LOUDNESS, PICK, RESULTS, SYSTEM, WINDOW, CLOSE_WINDOW, EXPLAIN}) | BROWSING
 
 MAX_VOLUME = 150
 MAX_SEEK_SECONDS = 3 * 60 * 60
@@ -286,6 +287,12 @@ _SWITCH_TAB = re.compile(
 _WINDOW_VERB = re.compile(r"^(?P<verb>maximize|maximise|minimize|minimise|restore)(?: (?P<what>.+?))?$")
 _CLOSE_WINDOW = re.compile(r"^close (?P<what>.+?)$")
 _THIS_WINDOW = frozenset({"", "it", "this", "that", "this window", "that window", "the window", "the current window", "this app"})
+# "explain the project architecture", "explain the architecture of voice os", "explain the voice os architecture".
+_EXPLAIN = re.compile(
+    r"^(?:explain|describe|what is)(?: me)? (?:the |this )?(?:project'?s? |projects )?architecture"
+    r"(?: of (?:the |this )?(?P<a>[a-z0-9 .'-]{1,40}?))?(?: project)?$"
+    r"|^(?:explain|describe) (?:the |this )?(?P<b>[a-z0-9 .'-]{1,40}?) (?:project )?architecture$"
+)
 _JOINED = re.compile(r"\b(?:and|then)\b")
 _FIND_TEXT = re.compile(
     r"^(?:(?:find|search for|look for) (?P<a>[a-z0-9 .'-]{1,60}?) on (?:the|this) page"
@@ -513,6 +520,10 @@ def control_command(norm: str) -> Control | None:
     window = _window(phrase)
     if window is not None:
         return window
+    found = _EXPLAIN.match(phrase)
+    if found and _JOINED.search(phrase) is None:
+        name = (found.group("a") or found.group("b") or "").strip()
+        return Control(EXPLAIN, {"project": "this" if name in {"", "this", "the", "this project", "project"} else name})
     browsing = _browsing(phrase)
     if browsing is not None:
         return browsing
@@ -678,6 +689,11 @@ def _window_label(window: str) -> str:
 
 def goal_line(capability: str, arguments: dict[str, str]) -> str:
     """The task goal for one control, as shown in the plan and the audit log."""
+    if capability == EXPLAIN:
+        # Read inside "Say approve to ...": the person hears that files leave the computer.
+        project = arguments.get("project", "this")
+        whose = "this project's" if project == "this" else f"the {project}"
+        return f"send {whose} files to Claude Opus 5.5 to explain its architecture"
     if capability == WINDOW:
         return f"{arguments.get('action', 'change').capitalize()} {_window_label(arguments.get('window', 'this'))}."
     if capability == CLOSE_WINDOW:
@@ -767,6 +783,8 @@ _GRAMMAR = (
     "minimize the window",
     "restore the window",
     "close this window",
+    "explain the architecture",
+    "explain the project architecture",
     "reopen the tab",
     "next tab",
     "previous tab",

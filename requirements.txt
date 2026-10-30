@@ -1,1 +1,3 @@
 vosk==0.3.45
+# Claude API for read-only project explanations (chosen 2026-10-30).
+anthropic==1.15.0

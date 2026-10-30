@@ -294,6 +294,89 @@ def spoken_path(text: str) -> str:
     return "".join(out).strip()
 
 
+# What "explain the architecture" may send: whole guide files, then the first
+# lines of each source file. Sizes are stated in the request, never cut silently.
+_GUIDES = ("README.md", "docs/architecture/system-overview.md", "pyproject.toml", "package.json", "requirements.txt")
+_SOURCE = frozenset({".py", ".ts", ".js", ".go", ".rs", ".java", ".sh"})
+_HEAD_LINES = 40
+_TREE_LIMIT = 400
+BUNDLE_LIMIT = 90_000
+
+
+@dataclass(frozen=True)
+class Bundle:
+    root: str
+    tree: tuple[str, ...]
+    files: tuple[tuple[str, str], ...]
+    heads: tuple[tuple[str, str], ...]
+    skipped: int
+    left_out: int
+
+    @property
+    def chars(self) -> int:
+        return sum(len(text) for _name, text in self.files + self.heads) + sum(len(name) + 1 for name in self.tree)
+
+    def summary(self) -> str:
+        parts = [", ".join(name for name, _text in self.files) or "no guide files", "the file list"]
+        if self.heads:
+            parts.append(f"the first {_HEAD_LINES} lines of {len(self.heads)} source files")
+        return " and ".join(parts)
+
+
+def project_bundle(library: FileLibrary, root_name: str, limit: int = BUNDLE_LIMIT) -> Bundle | None:
+    """Files from one approved root for a read-only explanation; None for an unknown root.
+
+    Secret-looking files, and any text that looks like it holds a key or
+    password, are left out and counted.
+    """
+    root = library.named(root_name)
+    if root is None:
+        return None
+    base = root.path.resolve()
+    tree: list[str] = []
+    for dirpath, dirnames, filenames in os.walk(base, followlinks=False):
+        dirnames[:] = sorted(name for name in dirnames if name not in SKIP_DIRS and not name.startswith("."))
+        for filename in sorted(filenames):
+            path = Path(dirpath) / filename
+            if filename.startswith(".") or is_secret(path) or _confined_file(base, path) is None:
+                continue
+            tree.append(path.relative_to(base).as_posix())
+            if len(tree) >= _TREE_LIMIT:
+                break
+        if len(tree) >= _TREE_LIMIT:
+            break
+    files: list[tuple[str, str]] = []
+    heads: list[tuple[str, str]] = []
+    skipped = left_out = 0
+    used = sum(len(name) + 1 for name in tree)
+    for relative in _GUIDES:
+        text = _safe_text(base, relative)
+        if text is None:
+            continue
+        if _SECRET_TEXT.search(text):
+            skipped += 1
+        elif used + len(text) > limit:
+            left_out += 1
+        else:
+            files.append((relative, text))
+            used += len(text)
+    for relative in tree:
+        if Path(relative).suffix not in _SOURCE or relative in _GUIDES:
+            continue
+        text = _safe_text(base, relative)
+        if text is None:
+            continue
+        head = "\n".join(text.splitlines()[:_HEAD_LINES])
+        if _SECRET_TEXT.search(head):
+            skipped += 1
+        elif used + len(head) > limit:
+            left_out += 1
+        else:
+            heads.append((relative, head))
+            used += len(head)
+    return Bundle(root.name, tuple(tree), tuple(files), tuple(heads), skipped, left_out)
+
+
 def is_secret(path: Path) -> bool:
     name = path.name.lower()
     if name.startswith(".env") or name in {".netrc", "id_rsa", "id_dsa"}:

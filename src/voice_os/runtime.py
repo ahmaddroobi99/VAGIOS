@@ -66,6 +66,8 @@ class Runtime:
         self.notes: dict = {}
         # The field dictation session, for the approved send step. Set by the actor.
         self.dictation: Any = None
+        # The Claude API client for read-only explanations. Set by the actor; None in tests unless faked.
+        self.assistant: Any = None
         self.desktop = desktop
         self.cancel = cancel
         self.audit = audit or AuditLog()
@@ -276,7 +278,7 @@ class Runtime:
         self.pending_echo = ""
 
 
-_SPOKEN_ONLY = frozenset({"read_page", "read_selection"})
+_SPOKEN_ONLY = frozenset({"read_page", "read_selection", "explain_architecture"})
 
 
 def plan(text: str, library: FileLibrary | None = None) -> Task | str | None:
