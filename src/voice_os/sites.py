@@ -1837,11 +1837,11 @@ def open_https(
     url: str,
     label: str,
     title_token: str,
-    desktop,
+    desktop: Any,
     cancel: CancelToken,
     *,
     dry_run: bool = False,
-    spawn=None,
+    spawn: Any = None,
     reuse: bool = True,
 ) -> str:
     """Open one https address in Firefox. The address is not taken from speech."""
@@ -1884,7 +1884,7 @@ def open_https(
     return f"{label} did not open."
 
 
-def _spawn(argv: tuple[str, ...]) -> subprocess.Popen:
+def _spawn(argv: tuple[str, ...]) -> subprocess.Popen[bytes]:
     return subprocess.Popen(
         list(argv),
         start_new_session=True,
@@ -1893,7 +1893,7 @@ def _spawn(argv: tuple[str, ...]) -> subprocess.Popen:
     )
 
 
-def _focus_matching(desktop, title_token: str, cancel: CancelToken) -> bool:
+def _focus_matching(desktop: Any, title_token: str, cancel: CancelToken) -> bool:
     """Focus a Firefox window that already shows this page. Do not open a second tab."""
     token = title_token.casefold()
     for wid in _firefox_ids(desktop):
