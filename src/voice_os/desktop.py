@@ -43,11 +43,11 @@ class Desktop:
 
     def title(self, wid: int) -> str:
         result = self._run(["xdotool", "getwindowname", str(wid)])
-        return result.stdout.decode(errors="replace").strip()
+        return str(result.stdout.decode(errors="replace").strip())
 
     def window_class(self, wid: int) -> str:
         result = self._run(["xdotool", "getwindowclassname", str(wid)])
-        return result.stdout.decode(errors="replace").strip()
+        return str(result.stdout.decode(errors="replace").strip())
 
     def activate(self, wid: int) -> None:
         self._run(["xdotool", "windowactivate", "--sync", str(wid)])
@@ -91,7 +91,7 @@ class Desktop:
         self._run(["xdotool", "mousemove", *where, "--sync", str(int(x)), str(int(y))])
         time.sleep(0.15)
 
-    def click_word(self, window: int, word) -> None:
+    def click_word(self, window: int, word: Any) -> None:
         self.click(word.left + word.width // 2, word.top + word.height // 2, window=window)
 
     def key(self, combo: str) -> None:
@@ -337,6 +337,6 @@ class Desktop:
             return None
         return int(text)
 
-    def _run(self, args: list[str]) -> subprocess.CompletedProcess:
+    def _run(self, args: list[str]) -> subprocess.CompletedProcess[bytes]:
         env = None
         return subprocess.run(args, capture_output=True, env=env, check=False)

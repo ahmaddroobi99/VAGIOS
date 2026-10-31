@@ -16,7 +16,7 @@ _SECRET = re.compile(r"password|token|secret|api[_-]?key|authorization", re.IGNO
 class AuditLog:
     def __init__(self, path: Path | None = None):
         self.path = path
-        self.records: list[dict] = []
+        self.records: list[dict[str, Any]] = []
         if path is not None and path.is_file():
             self._load_last(path)
         # Every record appended or loaded so far, including ones dropped from memory.
@@ -31,9 +31,9 @@ class AuditLog:
         new = self.count - mark
         return self.records[-new:] if new > 0 else []
 
-    def append(self, record: dict) -> dict:
+    def append(self, record: dict[str, Any]) -> dict[str, Any]:
         payload = {"ts": _now(), **record}
-        clean = redact(payload)
+        clean: dict[str, Any] = redact(payload)
         self.records.append(clean)
         self.count += 1
         if len(self.records) > KEEP:
@@ -82,9 +82,9 @@ class AuditLog:
             return
 
 
-def redact(value):
+def redact(value: Any) -> Any:
     if isinstance(value, dict):
-        clean = {}
+        clean: dict[Any, Any] = {}
         for key, item in value.items():
             if _SECRET.search(str(key)):
                 clean[key] = "[redacted]"

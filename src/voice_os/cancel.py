@@ -25,7 +25,7 @@ class CancelToken:
         if self.cancelled:
             raise Cancelled()
 
-    def track(self, process: subprocess.Popen | None) -> None:
+    def track(self, process: subprocess.Popen[bytes] | None) -> None:
         if not isinstance(process, subprocess.Popen):
             return
         try:
@@ -36,7 +36,7 @@ class CancelToken:
         if self.cancelled:
             _signal(pgid)
 
-    def untrack(self, process: subprocess.Popen | None) -> None:
+    def untrack(self, process: subprocess.Popen[bytes] | None) -> None:
         if isinstance(process, subprocess.Popen):
             self._groups.pop(process.pid, None)
 

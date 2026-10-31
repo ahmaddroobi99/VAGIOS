@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 class Step:
     id: str
     capability: str
-    arguments: dict
+    arguments: dict[str, str]
     expects: str
     timeout_s: float
     retry_limit: int
