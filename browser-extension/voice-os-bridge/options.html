@@ -1,0 +1,12 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Voice OS Bridge</title>
+<style>body{font:14px system-ui,sans-serif;margin:16px;max-width:36em}input{width:100%;font:inherit}</style>
+<h1>Voice OS Bridge</h1>
+<p>Run <code>./voice-os bridge pair</code> in the Voice OS folder and paste the pairing line here.
+The add-on then tells Voice OS on this computer which controls the active tab has. It never sends field values.</p>
+<label for="pairing">Pairing line (port and token)</label>
+<input id="pairing" autocomplete="off" spellcheck="false">
+<p><button id="save">Save</button> <button id="forget">Forget pairing</button></p>
+<p id="state" role="status"></p>
+<script src="options.js"></script>

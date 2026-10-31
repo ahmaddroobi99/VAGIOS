@@ -285,7 +285,7 @@ class Panel:
             profile=STATE / "profile.json",
             media=Media(),
             volume=Volume(),
-            screen=Screen(desktop),
+            screen=self._screen(desktop),
             system=SystemInfo(),
             code_focus=focused_in,
             assistant=Assistant(),
@@ -561,6 +561,20 @@ class Panel:
         self.clear_draft.set_visible(self.collect_draft)
         self.draft_count.set_visible(self.collect_draft)
         self._apply_board()
+
+    def _screen(self, desktop: Any) -> Any:
+        """The screen reader, with page controls from the Voice OS Bridge add-on when you turned it on."""
+        from voice_os import bridge
+
+        screen = Screen(desktop)
+        if not bridge.wanted(load_settings(STATE / "settings.json")):
+            return screen
+        started = bridge.start()
+        if isinstance(started, str):
+            print(started, flush=True)
+            return screen
+        print(f"browser bridge listening on 127.0.0.1:{started.port}", flush=True)
+        return bridge.BridgedScreen(screen, started, desktop)
 
     def _draft_text(self) -> str:
         buffer = self.draft_view.get_buffer()
