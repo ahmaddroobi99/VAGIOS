@@ -173,3 +173,29 @@ class SwitchTests(unittest.TestCase):
         actor = _actor(desk)
         self.assertEqual(actor.accept("switch to vs code"), "Visual Studio Code is open.")
         self.assertEqual(desk.active, recent)
+
+
+class FinalScenarioTests(unittest.TestCase):
+    def test_the_whole_sentence_splits_into_six_steps(self):
+        from voice_os.agent import split_steps
+        from voice_os.parse import strip_aios
+
+        sentence = (
+            "a i o s open firefox go to my repositories find my classroom os repository open its read me "
+            "switch to vs code and explain the project architecture"
+        )
+        self.assertEqual(
+            split_steps(strip_aios(sentence)),
+            [
+                "open firefox",
+                "go to my repositories",
+                "find my classroom os repository",
+                "open its read me",
+                "switch to vs code",
+                "explain the project architecture",
+            ],
+        )
+        self.assertEqual(
+            split_steps("open classroom os in vs code and explain the project architecture"),
+            ["open classroom os in vs code", "explain the project architecture"],
+        )
