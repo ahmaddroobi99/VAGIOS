@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import Any
 
 from voice_os.paths import SESSION
 
@@ -22,8 +23,8 @@ class Target:
     chunks: list[str] = field(default_factory=list)
 
     @classmethod
-    def from_dict(cls, data: dict) -> Target:
-        known = {key: data.get(key, default) for key, default in (
+    def from_dict(cls, data: dict[str, Any]) -> Target:
+        known: dict[str, Any] = {key: data.get(key, default) for key, default in (
             ("kind", "field"),
             ("field_index", 0),
             ("sheet_name", ""),
@@ -42,7 +43,7 @@ class Session:
     mode: str = "idle"
     current: int = -1
     targets: list[Target] = field(default_factory=list)
-    pending_extension: dict | None = None
+    pending_extension: dict[str, Any] | None = None
     path: Path = field(default_factory=lambda: SESSION)
 
     @classmethod
