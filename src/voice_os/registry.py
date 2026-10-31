@@ -44,6 +44,7 @@ from voice_os.windows import run_close_window, run_window_control, verify_close_
 from voice_os.projects import run_open_project, verify_open_project
 from voice_os.clicks import run_click, tier_for_label, verify_click
 from voice_os.copying import run_copy_selection, verify_copy_selection
+from voice_os.recall import run_recall, verify_recall
 from voice_os.dictation import (
     PANEL_TITLE,
     run_send_message,
@@ -695,6 +696,7 @@ CAPABILITIES: dict[str, Capability] = {
     ),
     # Copying changes only the clipboard, which is the point; what was copied is counted, not logged.
     controls.COPY: _spec(controls.COPY, 1, frozenset(), run_copy_selection, verify_copy_selection, 6.0, 0),
+    controls.RECALL: _spec(controls.RECALL, 0, frozenset(), run_recall, verify_recall, 4.0, 0),
     controls.OPEN_PROJECT: _spec(
         controls.OPEN_PROJECT, 1, frozenset({"project"}), run_open_project, verify_open_project, 40.0, 0
     ),

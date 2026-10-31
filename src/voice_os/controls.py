@@ -44,9 +44,10 @@ WINDOW_ACTIONS = frozenset({"maximize", "minimize", "restore"})
 OPEN_PROJECT = "open_project"
 CLICK = "click_control"
 COPY = "copy_selection"
+RECALL = "recall_activity"
 CAPABILITIES = frozenset(
     {PAGE, MEDIA, SEEK, PLAYING, VOLUME, LOUDNESS, PICK, RESULTS, SYSTEM, WINDOW, CLOSE_WINDOW, EXPLAIN, EXPLAIN_CLAUDE,
-     SCREEN, DESCRIBE_SCREEN, WINDOWS, OPEN_PROJECT, CLICK, COPY}
+     SCREEN, DESCRIBE_SCREEN, WINDOWS, OPEN_PROJECT, CLICK, COPY, RECALL}
 ) | BROWSING
 
 MAX_VOLUME = 150
@@ -250,6 +251,12 @@ SYSTEM_TOPICS = frozenset(_SYSTEM.values())
 
 _READ_PAGE = frozenset(
     {"read this page", "read the page", "read the current page", "read me the page", "read me this page"}
+)
+_RECALL = frozenset(
+    {
+        "what was i doing", "what was i doing before", "what were we doing", "what did i do last",
+        "what did you do last", "what have you done", "what did you just do", "what did we do", "recent actions",
+    }
 )
 _COPY = frozenset(
     {"copy that", "copy this", "copy it", "copy the selection", "copy selection", "copy the selected text", "copy the text"}
@@ -563,6 +570,8 @@ def control_command(norm: str) -> Control | None:
         return Control(WINDOWS, {})
     if phrase in _COPY:
         return Control(COPY, {})
+    if phrase in _RECALL:
+        return Control(RECALL, {})
     window = _window(phrase)
     if window is not None:
         return window
@@ -775,6 +784,8 @@ def goal_line(capability: str, arguments: dict[str, str]) -> str:
         return f"send {whose} files to Claude Opus 5.5 to explain its architecture"
     if capability == COPY:
         return "Copy the selected text."
+    if capability == RECALL:
+        return "Say the last finished actions."
     if capability == CLICK:
         place = {"only": "", "last": "last "}.get(arguments.get("index", ""), "")
         if not place and arguments.get("index", "").isdigit():
@@ -874,6 +885,7 @@ _GRAMMAR = (
     "restore the window",
     "close this window",
     "copy that",
+    "what was i doing",
     "explain the architecture",
     "what is on my screen",
     "describe my screen",
