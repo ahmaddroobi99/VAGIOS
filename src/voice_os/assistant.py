@@ -236,7 +236,9 @@ class LocalModel:
             return "The local model server is not running. Start Ollama first."
         sizes = {str(item.get("name")): int(item.get("size") or 0) for item in tags.get("models", [])}
         if model not in sizes:
-            return f"The local model {model} is not installed."
+            others = ", ".join(f"{name} ({size // (1024 * 1024)} MiB)" for name, size in sorted(sizes.items()))
+            hint = f" Installed here: {others}; put one in config/local-model.txt." if others else ""
+            return f"The local model {model} is not installed.{hint}"
         need = sizes[model] // (1024 * 1024) + LOCAL_MARGIN_MIB
         free = self.available_mib()
         if free < need:

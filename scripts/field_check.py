@@ -724,6 +724,11 @@ def check_menu(desk: Desktop) -> list[bool]:
     bar.append(top)
     box.pack_start(bar, False, False, 0)
     box.pack_start(Gtk.Label(label="A window to open a menu in."), True, True, 0)
+    # An icon button with no words on it: only its accessible name says what it is.
+    icon = Gtk.Button.new_from_icon_name("mail-send-receive-symbolic", Gtk.IconSize.BUTTON)
+    icon.get_accessible().set_name("Archive Draft")
+    icon.connect("clicked", lambda _button: (fired.append("Archive Draft"), win.set_title(f"{title}: archived")))
+    box.pack_start(icon, False, False, 0)
     win.add(box)
     win.set_default_size(500, 300)
     win.show_all()
@@ -743,6 +748,11 @@ def check_menu(desk: Desktop) -> list[bool]:
                 verified = bool(runtime.audit.records) and runtime.audit.records[-1].get("verified") is True
                 results.append(step(phrase, f"{said} ({time.monotonic() - started:.1f} s)", said.startswith(expect) and verified))
             results.append(step("the menu item ran", ", ".join(fired) or "nothing", fired == ["Export Copy"]))
+            said = runtime.command("click archive draft")
+            evidence = str(runtime.audit.records[-1].get("evidence", "")) if runtime.audit.records else ""
+            results.append(step("an icon button by its accessible name", f"{said} ({evidence})",
+                                said.startswith("Clicked archive draft") and "accessibility" in evidence
+                                and fired[-1:] == ["Archive Draft"]))
         finally:
             GLib.idle_add(Gtk.main_quit)
 

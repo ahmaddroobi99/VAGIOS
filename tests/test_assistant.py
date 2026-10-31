@@ -265,7 +265,9 @@ class LocalModelTests(unittest.TestCase):
 
     def test_nothing_is_asked_when_it_cannot_be_answered_safely(self):
         self.assertEqual(self._model(free=900).ask("x").problem, "Memory is too low to load the local model: 900 MiB free, 1497 MiB needed.")
-        self.assertEqual(self._model(model="qwen3:8b").ask("x").problem, "The local model qwen3:8b is not installed.")
+        self.assertEqual(self._model(model="qwen3:8b").ask("x").problem,
+                         "The local model qwen3:8b is not installed. Installed here: qwen3:0.6b (497 MiB); "
+                         "put one in config/local-model.txt.")
         self.assertEqual(self._model(url="http://example.com:11434").ask("x").problem, "The local model address must be on this computer.")
         self.assertEqual(self.ollama.requests, [])
         self.ollama.close()
