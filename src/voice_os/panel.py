@@ -290,7 +290,11 @@ class Panel:
             code_focus=focused_in,
             assistant=Assistant(),
             local_model=LocalModel(),
+            # Only the window keeps tasks on disk: it is the one instance, so it alone may mark open tasks interrupted.
+            tasks=STATE / "tasks.sqlite3",
         )
+        if self.actor.interrupted_at_start:
+            print(f"tasks interrupted by the last exit: {self.actor.interrupted_at_start}", flush=True)
         self.actor.runtime.addon_stash = planner.stash
         self.actor.runtime.speaker = lambda text: print(text, flush=True) if text else None
         self.actor.runtime.on_plan = lambda text: self._idle_plan(text)
@@ -872,7 +876,8 @@ class Panel:
                 return "Paused", "Paused: the microphone is off. Click Resume to listen again."
             if self.actor.runtime.pending is not None or self.actor.forms.pending is not None:
                 return "Approval", f"Waiting for you: {self.actor.about_line()} Say approve or reject. The microphone is on."
-            return "Hands-free", self.memory_note + "Listening for “AIOS” or “computer”, then a command. The microphone is on."
+            waiting = " A task was interrupted: say “AIOS, resume the task”." if self.actor.interrupted_at_start and self.actor.tasks.resumable() else ""
+            return "Hands-free", self.memory_note + "Listening for “AIOS” or “computer”, then a command." + waiting + " The microphone is on."
         return "Idle", self._hint()
 
     def _toggle_hands_free(self, button: Any) -> None:

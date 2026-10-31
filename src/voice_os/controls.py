@@ -42,12 +42,14 @@ WINDOW = "window_control"
 CLOSE_WINDOW = "close_window"
 WINDOW_ACTIONS = frozenset({"maximize", "minimize", "restore"})
 OPEN_PROJECT = "open_project"
+RUN_TESTS = "run_tests"
+TEST_RESULTS = "test_results"
 CLICK = "click_control"
 COPY = "copy_selection"
 RECALL = "recall_activity"
 CAPABILITIES = frozenset(
     {PAGE, MEDIA, SEEK, PLAYING, VOLUME, LOUDNESS, PICK, RESULTS, SYSTEM, WINDOW, CLOSE_WINDOW, EXPLAIN, EXPLAIN_CLAUDE,
-     SCREEN, DESCRIBE_SCREEN, WINDOWS, OPEN_PROJECT, CLICK, COPY, RECALL}
+     SCREEN, DESCRIBE_SCREEN, WINDOWS, OPEN_PROJECT, CLICK, COPY, RECALL, RUN_TESTS, TEST_RESULTS}
 ) | BROWSING
 
 MAX_VOLUME = 150
@@ -309,9 +311,19 @@ _CLOSE_WINDOW = re.compile(r"^close (?P<what>.+?)$")
 _THIS_WINDOW = frozenset({"", "it", "this", "that", "this window", "that window", "the window", "the current window", "this app"})
 # "explain the project architecture", "explain the architecture of voice os", "explain the voice os architecture".
 _EXPLAIN = re.compile(
-    r"^(?:explain|describe|what is)(?: me)? (?:the |this )?(?:project'?s? |projects )?architecture"
+    r"^(?:explain|describe|what is|examine|analyze|review)(?: me)? (?:the |this |its )?(?:project'?s? |projects )?architecture"
     r"(?: of (?:the |this )?(?P<a>[a-z0-9 .'-]{1,40}?))?(?: project)?$"
-    r"|^(?:explain|describe) (?:the |this )?(?P<b>[a-z0-9 .'-]{1,40}?) (?:project )?architecture$"
+    r"|^(?:explain|describe|examine|analyze|review) (?:the |this )?(?P<b>[a-z0-9 .'-]{1,40}?) (?:project )?architecture$"
+)
+# "run the tests", "run its tests", "run the tests of classroom os", "run voice os tests".
+_RUN_TESTS = re.compile(
+    r"^(?:run|start) (?:the |its |all |all the )?(?:(?P<a>[a-z0-9 .'-]{1,40}?) )?tests"
+    r"(?: (?:of|for|in) (?:the )?(?P<b>[a-z0-9 .'-]{1,40}?))?(?: project)?$"
+)
+_THIS_PROJECT = frozenset({"this", "it", "this project", "this folder", "project", "the project", "its", "project's"})
+_TEST_RESULTS = frozenset(
+    {"explain the test results", "explain the results", "which tests failed", "what failed", "read the test results",
+     "test results", "what were the test results", "explain the failures", "why did the tests fail"}
 )
 # "open classroom os in vs code", "open the voice os project in visual studio code". A trailing
 # "project" stays in the name: "demo project" may be the root's own name (projects.resolve).
@@ -582,7 +594,13 @@ def control_command(norm: str) -> Control | None:
     found = _OPEN_PROJECT.match(phrase)
     if found and _JOINED.search(phrase) is None:
         name = found.group("name").strip()
-        return Control(OPEN_PROJECT, {"project": "this" if name in {"this", "it", "this project", "this folder"} else name})
+        return Control(OPEN_PROJECT, {"project": "this" if name in _THIS_PROJECT else name})
+    if phrase in _TEST_RESULTS:
+        return Control(TEST_RESULTS, {})
+    found = _RUN_TESTS.match(phrase)
+    if found and _JOINED.search(phrase) is None:
+        name = (found.group("a") or found.group("b") or "").strip()
+        return Control(RUN_TESTS, {"project": "this" if not name or name in _THIS_PROJECT else name})
     # "ask claude to explain the architecture" goes to Claude; without the name, to the local model.
     claude = re.match(r"^(?:ask|use) claude (?:to )?", phrase)
     found = _EXPLAIN.match(phrase[claude.end():] if claude else phrase)
@@ -807,6 +825,12 @@ def goal_line(capability: str, arguments: dict[str, str]) -> str:
     if capability == OPEN_PROJECT:
         project = arguments.get("project", "this")
         return f"Open {'this project' if project == 'this' else project} in VS Code."
+    if capability == RUN_TESTS:
+        project = arguments.get("project", "this")
+        # Read inside "Say approve to ...": tests run the project's own code.
+        return f"run the declared tests of {'this project' if project == 'this' else project}, which runs its code here"
+    if capability == TEST_RESULTS:
+        return "Say the last test results."
     if capability == WINDOW:
         return f"{arguments.get('action', 'change').capitalize()} {_window_label(arguments.get('window', 'this'))}."
     if capability == CLOSE_WINDOW:
@@ -903,6 +927,14 @@ _GRAMMAR = (
     "close this window",
     "copy that",
     "what was i doing",
+    "run the tests",
+    "run its tests",
+    "explain the test results",
+    "which tests failed",
+    "examine its architecture",
+    "task history",
+    "resume the task",
+    "cancel the task",
     "explain the architecture",
     "what is on my screen",
     "describe my screen",

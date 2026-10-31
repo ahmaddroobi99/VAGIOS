@@ -1,0 +1,154 @@
+"""The task orchestrator and the task store: states, limits, cancellation, approval, crash and resume.
+
+Steps are plain functions or the fake desktop; the store is a temporary
+SQLite file or memory. Nothing touches the real desktop.
+"""
+
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from tests.test_browse import BrowserDesk, BrowserScreen
+from tests.test_controls import _actor
+from voice_os.orchestrator import MAX_STEPS, Hooks, Orchestrator, check_limits
+from voice_os.taskstore import TaskStore
+
+
+def _ok(step: str) -> tuple[str, list[dict]]:
+    return f"Did {step}.", [{"capability": "x", "verified": True, "outcome": f"Did {step}.", "tier": 1}]
+
+
+class Run:
+    """A fake actor: each step succeeds unless told otherwise; a flag stands for the Stop button."""
+
+    def __init__(self, fail: str = "", stop_after: str = "", wait_on: str = "") -> None:
+        self.ran: list[str] = []
+        self.stopped = False
+        self.fail, self.stop_after, self.wait_on = fail, stop_after, wait_on
+        self.waiting = False
+
+    def __call__(self, step: str) -> tuple[str, list[dict]]:
+        self.ran.append(step)
+        if step == self.fail:
+            return "That did not work.", [{"capability": "x", "verified": False, "outcome": "That did not work.",
+                                           "evidence": "title stayed", "approval": "not_required"}]
+        if step == self.wait_on:
+            self.waiting = True
+            return "Say approve to close it.", [{"capability": "x", "verified": False, "approval": "pending",
+                                                 "outcome": "Say approve to close it.", "evidence": "waiting"}]
+        if step == self.stop_after:
+            self.stopped = True
+        return _ok(step)
+
+    def hooks(self) -> Hooks:
+        return Hooks(run=self, cancelled=lambda: self.stopped, waiting=lambda: self.waiting, drafting=lambda: False)
+
+
+STEPS = ["open firefox", "open git hub", "find my classroom os repository", "open its read me", "explain the project architecture"]
+
+
+class OrchestratorTests(unittest.TestCase):
+    def test_a_task_runs_in_order_and_every_step_is_recorded_verified(self):
+        run, store = Run(), TaskStore(None)
+        said = Orchestrator(run.hooks(), store).start("the demo", STEPS[:2])
+        self.assertEqual(said, "Done, 2 steps. Did open firefox. Did open git hub.")
+        task = store.recent(1)[0]
+        self.assertEqual((task.status, task.step_states), ("completed", ["verified", "verified"]))
+
+    def test_stop_at_step_two_of_five_runs_no_later_step(self):
+        run, store = Run(stop_after="open git hub"), TaskStore(None)
+        said = Orchestrator(run.hooks(), store).start("the demo", STEPS)
+        self.assertEqual(said, "Stopped after 1 of 5 steps.")
+        self.assertEqual(run.ran, STEPS[:2])
+        self.assertEqual(store.recent(1)[0].status, "cancelled")
+
+    def test_a_failed_check_stops_the_task_and_says_what_did_not_run(self):
+        run, store = Run(fail="open git hub"), TaskStore(None)
+        said = Orchestrator(run.hooks(), store).start("the demo", STEPS[:3])
+        self.assertEqual(said, "Step 2, open git hub: That did not work. I did not run: find my classroom os repository.")
+        self.assertEqual(store.recent(1)[0].step_states, ["verified", "failed", "pending"])
+
+    def test_limits_refuse_a_task_before_anything_runs(self):
+        self.assertIn(f"at most {MAX_STEPS}", check_limits(["scroll down"] * (MAX_STEPS + 1)))
+        self.assertIn("repeats scroll down", check_limits(["scroll down"] * 4))
+        self.assertEqual(check_limits(["scroll down"] * 3), "")
+        run = Run()
+        Orchestrator(run.hooks(), TaskStore(None)).start("too long", ["open firefox"] * 11)
+        self.assertEqual(run.ran, [])
+
+    def test_an_approved_step_lets_the_task_go_on_and_a_rejected_one_ends_it(self):
+        run, store = Run(wait_on="close this window"), TaskStore(None)
+        orchestrator = Orchestrator(run.hooks(), store)
+        said = orchestrator.start("tidy", ["open firefox", "close this window", "open git hub"])
+        self.assertEqual(said, "Say approve to close it. After that, I continue with: open git hub.")
+        self.assertEqual(store.recent(1)[0].status, "awaiting_approval")
+        run.waiting = False
+        said = orchestrator.after_approval([{"capability": "x", "verified": True, "outcome": "Closed."}], "Closed.")
+        self.assertEqual(said, "Done, the last 1 of 3 steps. Did open git hub.")
+        self.assertEqual(store.recent(1)[0].step_states, ["verified", "verified", "verified"])
+        run, store = Run(wait_on="close this window"), TaskStore(None)
+        orchestrator = Orchestrator(run.hooks(), store)
+        orchestrator.start("tidy", ["open firefox", "close this window", "open git hub"])
+        self.assertEqual(orchestrator.after_rejection(), "I did not run: open git hub.")
+        self.assertEqual(run.ran, ["open firefox", "close this window"])
+        self.assertEqual(store.recent(1)[0].status, "cancelled")
+
+
+class CrashTests(unittest.TestCase):
+    def test_a_crash_leaves_an_interrupted_task_that_resumes_after_its_last_verified_step(self):
+        path = Path(tempfile.mkdtemp()) / "tasks.sqlite3"
+        store = TaskStore(path)
+        task = store.create("abc123", "the demo", STEPS[:3], [1, 1, 1], "sentence")
+        store.move(task, "running")
+        store.mark_step(task, 0, "verified")
+        store.mark_step(task, 1, "verified")
+        # The process dies here, during step 3. A new window starts:
+        self.assertEqual(TaskStore(path).interrupt_open(), 1)
+        restarted = TaskStore(path)
+        stored = restarted.get("abc123")
+        assert stored is not None
+        self.assertEqual((stored.status, stored.next_index()), ("interrupted", 2))
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+    def test_resume_asks_first_and_never_repeats_verified_steps(self):
+        path = Path(tempfile.mkdtemp()) / "tasks.sqlite3"
+        store = TaskStore(path)
+        task = store.create("abc123", "look around", ["open git hub", "what windows are open", "what windows are open"],
+                            [1, 0, 0], "sentence")
+        store.move(task, "running")
+        store.mark_step(task, 0, "verified")
+        store.mark_step(task, 1, "running")
+        desk = BrowserDesk(["GitHub"])
+        actor = _actor(desk, screen=BrowserScreen(desk, {}), tasks=path)
+        self.assertEqual(actor.interrupted_at_start, 1)
+        said = actor.accept("resume the task")
+        self.assertIn("Task: look around. 1 of 3 steps are done.", said)
+        self.assertIn("Step 2, what windows are open, was running when it stopped and may have happened", said)
+        self.assertTrue(said.endswith("Say approve to continue from step 2, or reject."), said)
+        self.assertEqual(actor.runtime.audit.records, [])
+        said = actor.accept("approve")
+        self.assertTrue(said.startswith("Done, the last 2 of 3 steps."), said)
+        capabilities = [record["capability"] for record in actor.runtime.audit.records]
+        # "open git hub" was verified before the crash and did not run again.
+        self.assertEqual(capabilities, ["list_windows", "list_windows"])
+        self.assertEqual(actor.accept("resume the task"), "There is no interrupted task to resume.")
+
+    def test_history_and_forgetting_need_no_guessing(self):
+        desk = BrowserDesk(["GitHub"])
+        actor = _actor(desk, screen=BrowserScreen(desk, {}), tasks=Path(tempfile.mkdtemp()) / "tasks.sqlite3")
+        self.assertEqual(actor.accept("task history"), "There are no tasks of several steps on record.")
+        actor._run_steps(["what windows are open", "what windows are open"], goal="look twice")
+        self.assertEqual(actor.accept("task history"), "Most recent first. look twice: completed, 2 of 2 steps done.")
+        said = actor.accept("forget my task history")
+        self.assertEqual(said, "Say approve to delete 1 stored task from state/tasks.sqlite3. The audit log is kept.")
+        self.assertEqual(actor.accept("reject"), "Rejected. Nothing ran.")
+        self.assertEqual(actor.tasks.count(), 1)
+        actor.accept("forget my task history")
+        self.assertEqual(actor.accept("approve"), "Deleted 1 stored tasks. The audit log is kept.")
+        self.assertEqual(actor.tasks.count(), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 import time
 import uuid
+from pathlib import Path
+from typing import Any
 
 from voice_os.agent import split_steps
 from voice_os.audit import AuditLog
@@ -13,6 +15,9 @@ from voice_os.cancel import CancelToken
 from voice_os.dictation import FieldDictation, Target, describe, window_in_use
 from voice_os.copying import paste_text
 from voice_os.forms import FormSession
+from voice_os.orchestrator import Hooks, Orchestrator
+from voice_os.planning import looks_like_task, plan_request
+from voice_os.taskstore import TaskStore
 from voice_os.runtime import Runtime, send_task, submit_task
 from voice_os.apps import resolve_app
 from voice_os.parse import AIOS_SOUNDS, parse, strip_aios
@@ -71,6 +76,12 @@ _READ_FIELD = {"read this field", "read the field", "read the box", "what is in 
 _CLEAR_FIELD = {"clear this field", "clear the field", "clear the box", "empty this field"}
 _CHANGE_FIELD = re.compile(r"^(?:change|set|replace) (?:this|the) (?:field|box) (?:to|with) (?P<text>.+)$")
 _PASTE = {"paste", "paste it", "paste that", "paste the clipboard", "paste here"}
+_TASK_HISTORY = {"task history", "show my tasks", "what tasks were interrupted", "list my tasks", "my tasks"}
+_TASK_RESUME = {"resume the task", "resume my task", "continue the task", "continue my task", "resume the last task"}
+_TASK_CANCEL = {"cancel the task", "cancel my task", "drop the task"}
+_TASK_FORGET = {"forget my tasks", "forget my task history", "delete my task history", "clear my task history"}
+# How long a question of the actor's own (resume, a model's plan, forget) waits for approve or reject.
+CONFIRM_SECONDS = 30.0
 _NEXT_FIELD = {"next field", "next box", "next text field"}
 _PREVIOUS_FIELD = {"previous field", "last field"}
 _FIELD_COMMANDS = (
@@ -134,6 +145,7 @@ class Actor:
         code_focus=None,
         assistant=None,
         local_model=None,
+        tasks: Path | None = None,
     ):
         self.resume_draft = ResumeDraft(profile or STATE / "profile.json", STATE / "resume-drafts")
         self.desktop = desktop
@@ -202,6 +214,24 @@ class Actor:
             profile=profile,
             desktop=desktop,
         )
+        # Tasks of several steps, on disk for the window (state/tasks.sqlite3), in memory otherwise.
+        self.tasks = TaskStore(tasks)
+        self.interrupted_at_start = self.tasks.interrupt_open() if tasks is not None else 0
+        self.orchestrator = Orchestrator(
+            Hooks(
+                run=self._run_one,
+                cancelled=lambda: self.cancel.cancelled,
+                waiting=lambda: self.runtime.pending is not None or self.forms.pending is not None,
+                drafting=lambda: bool(
+                    self.field.drafting or self.field.awaiting_confirmation or self.writer.drafting or self.page.drafting
+                ),
+                screen=self._screen_note,
+                announce=lambda line: self.runtime.on_plan(line) if self.runtime.on_plan is not None else None,
+            ),
+            self.tasks,
+        )
+        # A yes-or-no question of the actor's own (resume a task, run a model's plan, forget tasks): what, until when, and the action.
+        self.confirm_wait: tuple[str, float, Any] | None = None
 
     def use_cancel(self, cancel: CancelToken) -> None:
         self.cancel = cancel
@@ -328,24 +358,33 @@ class Actor:
         echo = self.runtime.pending and self.runtime.pending_mode == "echo"
         if text == "approve submit" and self.forms.submit_pid and not echo:
             return self._say(self.forms.confirm_submit())
+        if self.confirm_wait is not None and not self.runtime.pending and (text in _APPROVE or text in _REJECT):
+            return self._say(self._answer_confirm(text in _APPROVE))
         if text in _APPROVE and self.runtime.pending:
+            before = self.runtime.audit.mark()
             said = self._say(self.runtime.approve(text))
             if "GitHub is open." in said:
                 self.site_mode = "github"
                 self.site_query = ""
                 self.site_kind = ""
-            return said
+            return self._continue_task(said, before)
         if text in _APPROVE and self.forms.pending is not None:
             return self._say(self.forms.approve_fill())
         if text in _APPROVE or (echo and text not in _REJECT) or text == "approve submit":
             # A repeated "approve submit" finds nothing waiting and presses nothing. "reject" still rejects.
-            return self._say(self.runtime.approve(text))
+            before = self.runtime.audit.mark()
+            return self._continue_task(self._say(self.runtime.approve(text)), before)
         if text in _REJECT:
             waiting = self.forms.pending is not None or self.forms.submit_pid != 0
             self.forms.clear()
             if waiting and self.runtime.pending is None:
                 return self._say("Rejected.")
-            return self._say(self.runtime.reject())
+            said = self.runtime.reject()
+            left = self.orchestrator.after_rejection()
+            return self._say(f"{said} {left}".strip())
+        task_reply = self._task_command(text)
+        if task_reply is not None:
+            return self._say(task_reply)
         if self.runtime.pending:
             return self._say("Say approve or reject.")
         if self.field.drafting:
@@ -453,7 +492,33 @@ class Actor:
         if said == "Say which add-on to download. I cannot install a desktop program.":
             heard = follow or text
             self.addon_wait = "github" if "open git" in heard else "install"
+        if said == "I did not catch that." and follow is None and not self.site_mode and looks_like_task(text):
+            return self._say(self._model_plan(text))
         return said
+
+    def _model_plan(self, goal: str) -> str:
+        """A request the fixed commands do not cover: the local model proposes known commands; you approve the plan."""
+        from voice_os.runtime import plan as fixed_plan
+
+        model = self.runtime.local_model
+        if model is None:
+            return "I did not catch that."
+        try:
+            target = window_in_use(self.desktop)
+        except Exception:
+            target = None
+        # The kind of window and its title only; no page text, files or screenshots.
+        context = "" if target is None else f"{target.kind} window titled {target.title!r}"[:160]
+        checked = plan_request(
+            goal, model, lambda phrase: fixed_plan(phrase, self.runtime.files, here=self.runtime.project_here), context
+        )
+        if isinstance(checked, str):
+            return checked
+        steps = [step.say for step in checked.steps]
+        return self._ask_confirm(
+            f"{checked.preview()} Say approve to run it, or reject.",
+            lambda: self._run_steps(steps, goal=goal, source=checked.source, task_id=checked.task_id),
+        )
 
     def halt(self) -> None:
         """Spoken stop and the Stop button: end dictation, drop every waiting approval, cancel the step."""
@@ -473,53 +538,128 @@ class Actor:
         self.requirements.clear()
         self.phase = "idle"
 
-    def _run_steps(self, steps: list[str]) -> str:
-        """Agent mode: several commands from one utterance, run in order.
+    def _run_steps(self, steps: list[str], goal: str = "", source: str = "sentence", task_id: str = "") -> str:
+        """Agent mode: several commands from one utterance (or a checked plan), run by the orchestrator.
 
         Each step takes the normal path, with its own permission check and
-        verification. Each step's outcome comes from the audit records it wrote
-        (voice_os.contracts). The run ends at the first step that fails, cannot
-        be confirmed, waits for approval, starts dictation, or is stopped. A step
-        that may have happened unconfirmed is never repeated. Later steps are
-        said, not run.
+        verification; its outcome comes from the audit records it wrote
+        (voice_os.contracts). The task and each step's state go to the task
+        store as they change, so "task history" and "resume the task" work
+        after a crash. The run ends at the first step that fails, cannot be
+        confirmed, waits for approval, starts dictation, or is stopped. A step
+        that may have happened unconfirmed is never repeated.
         """
+        return self._orchestrated(lambda: self.orchestrator.start(goal or " ".join(steps), steps, source=source, task_id=task_id), steps)
+
+    def _orchestrated(self, work: Any, steps: list[str], start: int = 0) -> str:
         heard = self.heard
-        done: list[str] = []
         self.agent_steps = list(steps)
-        # Every step of this sentence is one spoken command to the runtime.
+        self.agent_at = start
+        # Every step of this task is one spoken command to the runtime.
         self.runtime.utterance = uuid.uuid4().hex[:12]
         try:
-            for index, step in enumerate(steps):
-                self.agent_at = index
-                if self.runtime.on_plan is not None:
-                    self.runtime.on_plan(f"Step {index + 1} of {len(steps)}: {step}.")
-                before = self.runtime.audit.mark()
-                said = self.accept(step)
-                records = self.runtime.audit.since(before)
-                left = steps[index + 1 :]
-                rest = f" I did not run: {', '.join(left)}." if left else ""
-                result = result_from_records(records, said)
-                if records and result.outcome is Outcome.UNKNOWN:
-                    # A timeout also trips the stop token; this was not the person saying stop.
-                    return self._say(f"Step {index + 1}, {step}: {said} I could not confirm it, so I stopped and will not repeat it.{rest}")
-                if self.cancel.cancelled or said == "Stopped." or result.outcome is Outcome.CANCELLED:
-                    return self._say(f"Stopped after {len(done)} of {len(steps)} steps.")
-                if self.runtime.pending is not None or self.forms.pending is not None or result.outcome is Outcome.WAITING:
-                    return self._say(f"{said} After that, say: {', '.join(left)}." if left else said)
-                if result.outcome in {Outcome.FAILED, Outcome.BLOCKED}:
-                    return self._say(f"Step {index + 1}, {step}: {said}{rest}")
-                if left and (self.field.drafting or self.field.awaiting_confirmation or self.writer.drafting or self.page.drafting):
-                    return self._say(f"{said} Dictation is on, so I did not run: {', '.join(left)}.")
-                if left and not records:
-                    return self._say(f"Step {index + 1}, {step}: {said} I could not check it, so I stopped.{rest}")
-                done.append(said)
+            said = str(work())
         finally:
             self.runtime.utterance = ""
             self.agent_steps = []
             self.agent_at = 0
             if heard:
                 self.heard = heard
-        return self._say(f"Done, {len(steps)} steps. " + " ".join(done))
+        return self._say(said)
+
+    def _continue_task(self, said: str, before: int) -> str:
+        """After an approval: a task that waited on that step goes on with its other steps."""
+        if self.orchestrator.waiting_task is None:
+            return said
+        task = self.orchestrator.waiting_task
+        records = self.runtime.audit.since(before)
+        rest = self._orchestrated(lambda: self.orchestrator.after_approval(records, said), task.steps,
+                                  self.orchestrator.waiting_index + 1)
+        return self._say(f"{said} {rest}".strip()) if rest else said
+
+    def _ask_confirm(self, question: str, action: Any) -> str:
+        self.confirm_wait = (question, time.monotonic() + CONFIRM_SECONDS, action)
+        return question
+
+    def _answer_confirm(self, yes: bool) -> str:
+        question, until, action = self.confirm_wait or ("", 0.0, lambda: "There is nothing to approve.")
+        self.confirm_wait = None
+        if time.monotonic() > until:
+            return "That question expired. Ask again."
+        if not yes:
+            return "Rejected. Nothing ran."
+        return str(action())
+
+    def _task_command(self, text: str) -> str | None:
+        """Task history, resume, cancel and forget; None when the words are none of these."""
+        if text in _TASK_HISTORY:
+            return self._task_history()
+        if text in _TASK_RESUME:
+            return self._offer_resume()
+        if text in _TASK_CANCEL:
+            task = self.tasks.resumable()
+            if task is None:
+                return "There is no unfinished task to cancel."
+            self.tasks.move(task, "cancelled")
+            return f"Cancelled the task {task.goal}. Nothing more of it will run."
+        if text in _TASK_FORGET:
+            count = self.tasks.count()
+            if not count:
+                return "There is no stored task to forget."
+            return self._ask_confirm(
+                f"Say approve to delete {count} stored task{'s' if count != 1 else ''} from state/tasks.sqlite3. "
+                "The audit log is kept.",
+                lambda: f"Deleted {self.tasks.forget()} stored tasks. The audit log is kept.",
+            )
+        return None
+
+    def _task_history(self) -> str:
+        tasks = self.tasks.recent(3)
+        if not tasks:
+            return "There are no tasks of several steps on record."
+        parts = []
+        for task in tasks:
+            done = sum(1 for state in task.step_states if state == "verified")
+            status = task.status.replace("_", " ")
+            parts.append(f"{task.goal}: {status}, {done} of {len(task.steps)} steps done")
+        return "Most recent first. " + ". ".join(parts) + "."
+
+    def _offer_resume(self) -> str:
+        task = self.tasks.resumable()
+        if task is None:
+            return "There is no interrupted task to resume."
+        index = task.next_index()
+        step = task.steps[index]
+        maybe = task.step_states[index] == "running"
+        lines = [f"Task: {task.goal}. {index} of {len(task.steps)} steps are done."]
+        if maybe:
+            lines.append(f"Step {index + 1}, {step}, was running when it stopped and may have happened; check it first.")
+        else:
+            lines.append(f"Next is step {index + 1}, {step}.")
+        now = self._screen_note()
+        if task.screen and now and now != task.screen:
+            lines.append(f"The screen changed since then: it was {task.screen}, now {now}.")
+        lines.append(f"Say approve to continue from step {index + 1}, or reject.")
+        return self._ask_confirm(
+            " ".join(lines),
+            lambda: self._orchestrated(lambda: self.orchestrator.run(task, index), task.steps, index),
+        )
+
+    def _run_one(self, step: str) -> tuple[str, list[dict[str, Any]]]:
+        """One step of a task through the normal path, and the audit records it wrote."""
+        if step in self.agent_steps:
+            self.agent_at = self.agent_steps.index(step)
+        before = self.runtime.audit.mark()
+        said = self.accept(step)
+        return said, self.runtime.audit.since(before)
+
+    def _screen_note(self) -> str:
+        """What is in front, for a task checkpoint: the kind of window and its title."""
+        try:
+            target = window_in_use(self.desktop)
+        except Exception:
+            return ""
+        return "" if target is None else f"{target.kind}: {target.title}"[:160]
 
     def _start_dictation(self, app: str) -> str:
         target = self._dictation_target(app)

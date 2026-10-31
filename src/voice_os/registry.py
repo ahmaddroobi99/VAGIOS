@@ -48,6 +48,7 @@ from voice_os.projects import (
     window_for_recent_repo,
 )
 from voice_os.clicks import run_click, tier_for_label, verify_click
+from voice_os.devtools import run_test_results, run_tests, verify_run_tests, verify_test_results
 from voice_os.copying import run_copy_selection, verify_copy_selection
 from voice_os.recall import run_recall, verify_recall
 from voice_os.dictation import (
@@ -174,7 +175,7 @@ def _control_arguments_ok(name: str, arguments: dict[str, object]) -> bool:
             and arguments.get("index") in {"only", "1", "2", "3", "4", "5", "last"}
             and re.fullmatch(r"[a-z0-9][a-z0-9 .'-]{0,39}", label) is not None
         )
-    if name in {controls.EXPLAIN, controls.EXPLAIN_CLAUDE, controls.OPEN_PROJECT}:
+    if name in {controls.EXPLAIN, controls.EXPLAIN_CLAUDE, controls.OPEN_PROJECT, controls.RUN_TESTS}:
         project = arguments.get("project")
         return set(arguments) == {"project"} and isinstance(project, str) and re.fullmatch(r"[a-z0-9][a-z0-9 .'-]{0,40}", project) is not None
     if name == controls.WINDOW:
@@ -727,6 +728,8 @@ CAPABILITIES: dict[str, Capability] = {
     # Closing may lose unsaved work in programs that do not ask: it waits for approve.
     controls.CLOSE_WINDOW: _spec(controls.CLOSE_WINDOW, 2, frozenset({"window"}), run_close_window, verify_close_window, 12.0, 0),
     # Tier 1, raised to 3 by tier_for when the label sends, pays, deletes or publishes. Never repeated.
+    controls.RUN_TESTS: _spec(controls.RUN_TESTS, 2, frozenset({"project"}), run_tests, verify_run_tests, 620.0, 0, idempotent=False),
+    controls.TEST_RESULTS: _spec(controls.TEST_RESULTS, 0, frozenset(), run_test_results, verify_test_results, 5.0, 0),
     controls.CLICK: _spec(
         controls.CLICK, 1, frozenset({"label", "index"}), run_click, verify_click, 45.0, 0, idempotent=False
     ),

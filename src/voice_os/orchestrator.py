@@ -1,0 +1,152 @@
+"""Runs a task of several steps: one sentence with several commands, or a checked model plan.
+
+Each step takes the normal path (its own permission check, verification and
+audit records) and its outcome comes from those records (voice_os.contracts).
+The task moves created → planned → running → verifying → completed, or to
+awaiting_approval, failed or cancelled, and every move is written to the
+task store first, so a crash leaves an interrupted task, not a guess. The
+run ends at the first step that fails, cannot be confirmed, waits for
+approval, starts dictation, or is stopped. A step that may have happened
+unconfirmed is never repeated. Limits: MAX_STEPS steps, MAX_SECONDS in all,
+and no command more than MAX_REPEATS times in one task.
+"""
+
+from __future__ import annotations
+
+import time
+import uuid
+from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from voice_os.contracts import Outcome, result_from_records
+from voice_os.taskstore import StoredTask, TaskStore
+
+MAX_STEPS = 10
+MAX_SECONDS = 300.0
+MAX_REPEATS = 3
+
+
+@dataclass
+class Hooks:
+    """What the orchestrator needs from the actor; every piece is passed in, so tests use plain functions."""
+
+    run: Callable[[str], tuple[str, list[dict[str, Any]]]]
+    cancelled: Callable[[], bool]
+    waiting: Callable[[], bool]
+    drafting: Callable[[], bool]
+    screen: Callable[[], str] = lambda: ""
+    announce: Callable[[str], None] = lambda _line: None
+
+
+def check_limits(steps: list[str]) -> str:
+    """Why a list of steps is refused before anything runs, or ""."""
+    if len(steps) > MAX_STEPS:
+        return f"That is {len(steps)} steps; I run at most {MAX_STEPS} in one task. Say fewer at a time."
+    repeated = [step for step, count in Counter(steps).items() if count > MAX_REPEATS]
+    if repeated:
+        return f"The task repeats {repeated[0]} more than {MAX_REPEATS} times, so I did not start it."
+    return ""
+
+
+class Orchestrator:
+    def __init__(self, hooks: Hooks, store: TaskStore, clock: Callable[[], float] = time.monotonic) -> None:
+        self.hooks = hooks
+        self.store = store
+        self.clock = clock
+        # The task waiting for an approval of one of its steps; continued or ended by the actor.
+        self.waiting_task: StoredTask | None = None
+        self.waiting_index = 0
+
+    def start(self, goal: str, steps: list[str], tiers: list[int] | None = None, source: str = "sentence",
+              task_id: str = "") -> str:
+        refused = check_limits(steps)
+        if refused:
+            return refused
+        task = self.store.create(task_id or uuid.uuid4().hex[:12], goal, steps, tiers or [0] * len(steps), source)
+        self.store.move(task, "planned", self.hooks.screen())
+        return self.run(task, 0)
+
+    def run(self, task: StoredTask, start: int) -> str:
+        """Run ``task`` from step ``start``; the spoken summary."""
+        steps = task.steps
+        total = len(steps)
+        done: list[str] = []
+        began = self.clock()
+        self.waiting_task = None
+        for index in range(start, total):
+            step = steps[index]
+            left = steps[index + 1 :]
+            rest = f" I did not run: {', '.join(left)}." if left else ""
+            if self.clock() - began > MAX_SECONDS:
+                self.store.move(task, "failed", self.hooks.screen())
+                return f"I stopped before step {index + 1}: the task ran longer than {int(MAX_SECONDS // 60)} minutes.{rest}"
+            self.hooks.announce(f"Step {index + 1} of {total}: {step}.")
+            self.store.move(task, "running")
+            self.store.mark_step(task, index, "running")
+            said, records = self.hooks.run(step)
+            self.store.move(task, "verifying")
+            result = result_from_records(records, said)
+            if records and result.outcome is Outcome.UNKNOWN:
+                # A timeout also trips the stop token; this was not the person saying stop. Left "running": unknown.
+                self.store.move(task, "failed", self.hooks.screen())
+                return f"Step {index + 1}, {step}: {said} I could not confirm it, so I stopped and will not repeat it.{rest}"
+            if self.hooks.cancelled() or said == "Stopped." or result.outcome is Outcome.CANCELLED:
+                self.store.mark_step(task, index, "failed")
+                self.store.move(task, "cancelled", self.hooks.screen())
+                return f"Stopped after {len(done) + start} of {total} steps."
+            if self.hooks.waiting() or result.outcome is Outcome.WAITING:
+                self.store.mark_step(task, index, "pending")
+                self.store.move(task, "awaiting_approval", self.hooks.screen())
+                self.waiting_task, self.waiting_index = task, index
+                return f"{said} After that, I continue with: {', '.join(left)}." if left else said
+            if result.outcome in {Outcome.FAILED, Outcome.BLOCKED}:
+                self.store.mark_step(task, index, "failed")
+                self.store.move(task, "failed", self.hooks.screen())
+                return f"Step {index + 1}, {step}: {said}{rest}"
+            if left and self.hooks.drafting():
+                self.store.mark_step(task, index, "verified")
+                self.store.move(task, "completed", self.hooks.screen())
+                return f"{said} Dictation is on, so I did not run: {', '.join(left)}."
+            if left and not records:
+                self.store.mark_step(task, index, "failed")
+                self.store.move(task, "failed", self.hooks.screen())
+                return f"Step {index + 1}, {step}: {said} I could not check it, so I stopped.{rest}"
+            self.store.mark_step(task, index, "verified")
+            done.append(said)
+        self.store.move(task, "completed", self.hooks.screen())
+        if start:
+            return f"Done, the last {total - start} of {total} steps. " + " ".join(done)
+        return f"Done, {total} steps. " + " ".join(done)
+
+    def after_approval(self, records: list[dict[str, Any]], said: str) -> str:
+        """The waiting step was approved and ran: record it and go on with the rest; "" when no task was waiting."""
+        task, index = self.waiting_task, self.waiting_index
+        if task is None:
+            return ""
+        self.waiting_task = None
+        result = result_from_records(records, said)
+        if result.outcome is Outcome.SUCCEEDED:
+            self.store.mark_step(task, index, "verified")
+            if index + 1 >= len(task.steps):
+                self.store.move(task, "completed", self.hooks.screen())
+                return ""
+            return self.run(task, index + 1)
+        if result.outcome is Outcome.WAITING:
+            self.waiting_task, self.waiting_index = task, index
+            return ""
+        self.store.mark_step(task, index, "failed")
+        self.store.move(task, "failed", self.hooks.screen())
+        left = task.steps[index + 1 :]
+        return f"I did not run: {', '.join(left)}." if left else ""
+
+    def after_rejection(self) -> str:
+        task, index = self.waiting_task, self.waiting_index
+        if task is None:
+            return ""
+        self.waiting_task = None
+        self.store.mark_step(task, index, "skipped")
+        self.store.move(task, "cancelled", self.hooks.screen())
+        left = task.steps[index + 1 :]
+        return f"I did not run: {', '.join(left)}." if left else ""
