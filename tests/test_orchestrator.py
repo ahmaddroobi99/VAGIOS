@@ -96,6 +96,19 @@ class OrchestratorTests(unittest.TestCase):
         self.assertEqual(store.recent(1)[0].status, "cancelled")
 
 
+class DryRunTests(unittest.TestCase):
+    def test_a_dry_run_previews_every_step_and_runs_none(self):
+        def preview(step):
+            return f"{step} would run.", [{"capability": "x", "verified": False, "approval": "not_required",
+                                           "outcome": f"{step} would run.", "evidence": "dry run", "dry_run": True}]
+
+        store = TaskStore(None)
+        hooks = Hooks(run=preview, cancelled=lambda: False, waiting=lambda: False, drafting=lambda: False)
+        said = Orchestrator(hooks, store).start("demo", ["open firefox", "open git hub"])
+        self.assertEqual(said, "Dry run, 2 steps; nothing ran. open firefox would run. open git hub would run.")
+        self.assertEqual(store.recent(1)[0].step_states, ["skipped", "skipped"])
+
+
 class CrashTests(unittest.TestCase):
     def test_a_crash_leaves_an_interrupted_task_that_resumes_after_its_last_verified_step(self):
         path = Path(tempfile.mkdtemp()) / "tasks.sqlite3"

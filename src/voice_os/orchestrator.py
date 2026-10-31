@@ -73,6 +73,7 @@ class Orchestrator:
         steps = task.steps
         total = len(steps)
         done: list[str] = []
+        previewed = False
         began = self.clock()
         self.waiting_task = None
         for index in range(start, total):
@@ -87,6 +88,12 @@ class Orchestrator:
             self.store.mark_step(task, index, "running")
             said, records = self.hooks.run(step)
             self.store.move(task, "verifying")
+            if records and all(record.get("evidence") == "dry run" for record in records):
+                # A dry run previews every step and runs none of them.
+                self.store.mark_step(task, index, "skipped")
+                done.append(said)
+                previewed = True
+                continue
             result = result_from_records(records, said)
             if records and result.outcome is Outcome.UNKNOWN:
                 # A timeout also trips the stop token; this was not the person saying stop. Left "running": unknown.
@@ -115,6 +122,9 @@ class Orchestrator:
                 return f"Step {index + 1}, {step}: {said} I could not check it, so I stopped.{rest}"
             self.store.mark_step(task, index, "verified")
             done.append(said)
+        if previewed:
+            self.store.move(task, "cancelled", self.hooks.screen())
+            return f"Dry run, {total} steps; nothing ran. " + " ".join(done)
         self.store.move(task, "completed", self.hooks.screen())
         if start:
             return f"Done, the last {total - start} of {total} steps. " + " ".join(done)
