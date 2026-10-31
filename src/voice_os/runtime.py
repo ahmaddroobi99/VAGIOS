@@ -40,23 +40,23 @@ _RETRYABLE = ("did not take focus.", "did not open.")
 class Runtime:
     def __init__(
         self,
-        desktop,
+        desktop: Any,
         cancel: CancelToken,
         *,
         audit: AuditLog | None = None,
         dry_run: bool = False,
         read_only: bool = False,
-        spawn=None,
-        capabilities: dict | None = None,
-        clock=time.monotonic,
-        on_plan=None,
-        planner=None,
+        spawn: Any = None,
+        capabilities: dict[str, Any] | None = None,
+        clock: Callable[[], float] = time.monotonic,
+        on_plan: Any = None,
+        planner: Any = None,
         files: FileLibrary | None = None,
-        media=None,
-        volume=None,
-        screen=None,
-        system=None,
-    ):
+        media: Any = None,
+        volume: Any = None,
+        screen: Any = None,
+        system: Any = None,
+    ) -> None:
         # Real players, volume, screen reading and system figures are passed in by
         # the window and the command line only, so tests never touch this machine.
         self.media = media
@@ -64,7 +64,7 @@ class Runtime:
         self.screen = screen
         self.system = system
         # What a capability's run leaves for its own verify, such as a page picture.
-        self.notes: dict = {}
+        self.notes: dict[str, Any] = {}
         # The field dictation session, for the approved send step. Set by the actor.
         self.dictation: Any = None
         # The Claude API client for read-only explanations. Set by the actor; None in tests unless faked.
@@ -256,8 +256,8 @@ class Runtime:
         self._log(task, step, approval=approval, outcome=said, verified=False, evidence=evidence)
         return said
 
-    def _once(self, capability, step: Step) -> tuple[str, bool, str]:
-        box: dict = {}
+    def _once(self, capability: Any, step: Step) -> tuple[str, bool, str]:
+        box: dict[str, Any] = {}
 
         def work() -> None:
             try:
@@ -400,15 +400,15 @@ def plan(text: str, library: FileLibrary | None = None, here: Callable[[], str] 
             f"{listed[1]} is the active page.",
         )
     if command.name == "open_section":
-        listed = section_target(command.target, str(command.extra.get("section") or ""))
-        if listed is None:
+        section = section_target(command.target, str(command.extra.get("section") or ""))
+        if section is None:
             return "I cannot open that page."
         return _task(
-            f"Open {listed[1]}.",
+            f"Open {section[1]}.",
             1,
             "open_section",
             {"site": command.target, "section": str(command.extra.get("section") or "")},
-            f"{listed[1]} is the active page.",
+            f"{section[1]} is the active page.",
         )
     if command.name != "open_app":
         return None
@@ -493,7 +493,7 @@ def _intent_task(intent: FileIntent) -> Task | str:
     return "I did not catch that."
 
 
-def _task(goal: str, risk: int, capability: str, arguments: dict, expects: str) -> Task:
+def _task(goal: str, risk: int, capability: str, arguments: dict[str, str], expects: str) -> Task:
     spec = CAPABILITIES.get(capability)
     timeout_s = 8.0 if spec is None else spec.timeout_s
     retry_limit = 0 if spec is None else spec.retry_limit
@@ -555,12 +555,12 @@ def _preview(task: Task, step: Step) -> str:
         label = listed[1] if listed is not None else "That page"
         return f"{label} would be opened."
     if step.capability == "open_section":
-        listed = section_target(
+        section = section_target(
             str(step.arguments.get("site", "")), str(step.arguments.get("section", ""))
         )
-        if listed is None:
+        if section is None:
             return "That page would be opened."
-        return section_would_line(listed[1], listed[3])
+        return section_would_line(section[1], section[3])
     if step.capability == "install_extension":
         name = str(step.arguments.get("name") or "the extension")
         publisher = str(step.arguments.get("publisher") or "").strip()
@@ -597,10 +597,10 @@ def _blocked(task: Task, step: Step) -> str:
         label = listed[1] if listed is not None else "that page"
         return f"Read only mode will not open {label}."
     if step.capability == "open_section":
-        listed = section_target(
+        section = section_target(
             str(step.arguments.get("site", "")), str(step.arguments.get("section", ""))
         )
-        label = listed[1] if listed is not None else "that page"
+        label = section[1] if section is not None else "that page"
         return section_blocked_line(label)
     if step.capability == "install_extension":
         name = str(step.arguments.get("name") or "an extension")
