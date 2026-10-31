@@ -5,6 +5,7 @@ from __future__ import annotations
 import subprocess
 import time
 from dataclasses import dataclass
+from typing import Any
 
 from voice_os.cancel import CancelToken
 from voice_os.desktop import Window
@@ -167,7 +168,7 @@ def _candidates(desktop, app: App) -> list[int]:
     return found
 
 
-def _front(desktop, found: list[int]) -> int:
+def _front(desktop: Any, found: list[int]) -> int:
     """The one used last: highest in the stacking order. The largest when the order is unknown."""
     try:
         order = list(desktop.stacking())
