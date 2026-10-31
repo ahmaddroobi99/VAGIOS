@@ -23,20 +23,68 @@ class ReadinessTests(unittest.TestCase):
                         stt.ensure_model()
                     download.assert_not_called()
 
+def _xclip(held=b'old clipboard', offered=b'TARGETS\nUTF8_STRING\nSTRING\n', owner=True, readable=True, calls=None):
+    """A stand-in for subprocess.run that answers xclip like a clipboard owner would."""
+    import subprocess
+
+    def run(args, **kwargs):
+        if calls is not None:
+            calls.append((args, kwargs.get('input')))
+        if '-o' in args:
+            if not owner:
+                return subprocess.CompletedProcess(args, 1, b'', b'Error: target TARGETS not available')
+            if 'TARGETS' in args:
+                return subprocess.CompletedProcess(args, 0, offered, b'')
+            return subprocess.CompletedProcess(args, 0 if readable else 1, held if readable else b'', b'')
+        return subprocess.CompletedProcess(args, 0, b'', b'')
+    return run
+
+
 class ClipboardTests(unittest.TestCase):
     def test_paste_restores_clipboard_on_failure_and_leaves_primary_alone(self):
-        import subprocess
         from voice_os.desktop import Desktop
         calls = []
-        def run(args, **kwargs):
-            calls.append((args, kwargs.get('input')))
-            return subprocess.CompletedProcess(args, 0, b'old clipboard', b'')
-        with patch('voice_os.desktop.subprocess.run', side_effect=run):
+        with patch('voice_os.desktop.subprocess.run', side_effect=_xclip(calls=calls)):
             with patch.object(Desktop, 'key', side_effect=OSError('no focus')):
                 self.assertFalse(Desktop().paste_text('new words'))
         writes = [(args, data) for args, data in calls if '-i' in args]
         self.assertEqual(writes[-1][1], b'old clipboard')
+        self.assertNotIn('-t', writes[-1][0])
         self.assertFalse(any('primary' in args for args, _data in calls))
+
+    def test_empty_clipboard_still_pastes_and_is_left_empty(self):
+        # 2026-10-30 22:11: nothing was copied, xclip -o exited 1, and every phrase in ChatGPT failed.
+        from voice_os.desktop import Desktop
+        calls = []
+        desk = Desktop()
+        with patch('voice_os.desktop.subprocess.run', side_effect=_xclip(owner=False, calls=calls)):
+            with patch.object(desk, 'key') as key:
+                self.assertTrue(desk.paste_text('hello there'))
+                key.assert_called_once_with('ctrl+v')
+        writes = [data for args, data in calls if '-i' in args]
+        self.assertEqual(writes, [b'hello there', b''])
+
+    def test_a_copied_picture_is_put_back_as_a_picture(self):
+        from voice_os.desktop import Desktop
+        calls = []
+        desk = Desktop()
+        run = _xclip(held=b'\x89PNG', offered=b'TARGETS\nimage/png\n', calls=calls)
+        with patch('voice_os.desktop.subprocess.run', side_effect=run):
+            with patch.object(desk, 'key'):
+                self.assertTrue(desk.paste_text('words'))
+        args, data = [(args, data) for args, data in calls if '-i' in args][-1]
+        self.assertEqual(data, b'\x89PNG')
+        self.assertEqual(args[args.index('-t') + 1], 'image/png')
+
+    def test_unreadable_clipboard_is_not_overwritten(self):
+        from voice_os.desktop import Desktop
+        calls = []
+        desk = Desktop()
+        with patch('voice_os.desktop.subprocess.run', side_effect=_xclip(readable=False, calls=calls)):
+            with patch.object(desk, 'key') as key:
+                self.assertFalse(desk.paste_text('words'))
+                key.assert_not_called()
+        self.assertFalse(any('-i' in args for args, _data in calls))
 
 class DraftVersionTests(unittest.TestCase):
     def test_form_metadata_versions_continue_after_restart(self):
@@ -58,10 +106,11 @@ class PasteGuardTests(unittest.TestCase):
         import subprocess
         from voice_os.desktop import Desktop
         allowed = [True]
+        answer = _xclip()
         def run(args, **kwargs):
             if kwargs.get('input') == b'new words':
                 allowed[0] = False
-            return subprocess.CompletedProcess(args, 0, b'old clipboard', b'')
+            return answer(args, **kwargs)
         desk = Desktop()
         with patch('voice_os.desktop.subprocess.run', side_effect=run):
             with patch.object(desk, 'key') as key:
@@ -91,3 +140,25 @@ class MemorySafetyTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, 'memory'):
                     stt.Transcriber(COMMAND_MODEL)
                 model.assert_not_called()
+
+
+class WritingAuditTests(unittest.TestCase):
+    def test_the_audit_names_the_page_written_in_not_mousepad(self):
+        from voice_os.ptt import _goal_target
+        self.assertEqual(_goal_target("Write in ChatGPT."), "chatgpt")
+        self.assertEqual(_goal_target("Dictate into VS Code."), "vs code")
+        self.assertEqual(_goal_target("Type into Google Docs."), "google docs")
+        self.assertEqual(_goal_target("Scratch the last phrase."), "")
+
+
+class GrammarVocabularyTests(unittest.TestCase):
+    def test_grammars_leave_out_words_the_command_model_lacks(self):
+        import json
+        from voice_os.parse import command_grammar, is_command_phrase, page_grammar
+        for grammar in (command_grammar(), page_grammar()):
+            words = {word for phrase in json.loads(grammar) for word in phrase.split()}
+            self.assertNotIn("vscode", words)
+            self.assertNotIn("readme", words)
+            self.assertIn("open vs code", json.loads(grammar))
+        # Typed commands keep them.
+        self.assertTrue(is_command_phrase("open vscode"))

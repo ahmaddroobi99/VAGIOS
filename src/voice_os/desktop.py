@@ -13,6 +13,8 @@ from typing import Any
 # xclip -i stays in the background to serve the clipboard. Without these it would
 # keep the caller's stdout open, so `./voice-os run ... | tee` never finished.
 _DETACHED: dict[str, Any] = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+# Text types a clipboard owner may offer, preferred first.
+_TEXT_TARGETS = ("UTF8_STRING", "text/plain;charset=utf-8", "STRING", "TEXT", "text/plain")
 
 
 class DesktopError(RuntimeError):
@@ -233,16 +235,57 @@ class Desktop:
             return None
         return max(windows, key=self.area)
 
-    def _paste(self, text: str, *, guard: Callable[[], bool] | None = None) -> bool:
-        previous = None
+    def save_clipboard(self) -> tuple[str, bytes] | None:
+        """What the clipboard holds and its type; ("", b"") when nothing does; None when it cannot be read.
+
+        An empty clipboard has no owner, so ``xclip -o`` exits 1 ("target
+        STRING not available"). That used to refuse every paste, and with it
+        all dictation, until something was copied (seen 2026-10-30 22:11 in
+        ChatGPT). A picture is kept by its own type, not as text.
+        """
         try:
-            previous = subprocess.run(
-                ["xclip", "-selection", "clipboard", "-o"],
+            listed = subprocess.run(
+                ["xclip", "-selection", "clipboard", "-o", "-t", "TARGETS"],
                 capture_output=True, check=False, timeout=2,
             )
-            # If the clipboard cannot be preserved, refuse to overwrite it.
-            if previous.returncode != 0:
-                return False
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if listed.returncode != 0:
+            return "", b""
+        offered = listed.stdout.decode("utf-8", errors="replace").split()
+        target = next((name for name in _TEXT_TARGETS if name in offered), None)
+        if target is None:
+            target = next((name for name in offered if "/" in name), None)
+        if target is None:
+            return "", b""
+        try:
+            held = subprocess.run(
+                ["xclip", "-selection", "clipboard", "-o", "-t", target],
+                capture_output=True, check=False, timeout=2,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if held.returncode != 0:
+            return None
+        return ("text" if target in _TEXT_TARGETS else target), held.stdout
+
+    def restore_clipboard(self, saved: tuple[str, bytes]) -> None:
+        """Put back what ``save_clipboard`` read. An empty clipboard comes back empty, not holding our words."""
+        target, data = saved
+        args = ["xclip", "-selection", "clipboard", "-i"]
+        if target not in {"", "text"}:
+            args[3:3] = ["-t", target]
+        try:
+            subprocess.run(args, input=data, check=False, timeout=2, **_DETACHED)
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+    def _paste(self, text: str, *, guard: Callable[[], bool] | None = None) -> bool:
+        # If the clipboard cannot be read, refuse to overwrite it.
+        previous = self.save_clipboard()
+        if previous is None:
+            return False
+        try:
             subprocess.run(
                 ["xclip", "-selection", "clipboard", "-i"],
                 input=text.encode("utf-8"), check=True, timeout=2, **_DETACHED,
@@ -257,14 +300,7 @@ class Desktop:
             return False
         finally:
             # PRIMARY is never changed. Restore CLIPBOARD even if paste fails.
-            if previous is not None and previous.returncode == 0:
-                try:
-                    subprocess.run(
-                        ["xclip", "-selection", "clipboard", "-i"],
-                        input=previous.stdout, check=False, timeout=2, **_DETACHED,
-                    )
-                except (OSError, subprocess.SubprocessError):
-                    pass
+            self.restore_clipboard(previous)
 
     def _search(self, flag: str, value: str) -> list[int]:
         result = self._run(["xdotool", "search", flag, value])
