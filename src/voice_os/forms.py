@@ -316,10 +316,11 @@ class FormSession:
         merged = dict(self.pending.changes)
         notes: list[str] = []
         for key, item in facts.items():
-            if _find(current, key) is None:
+            found = _find(current, key)
+            if found is None:
                 notes.append(f"I have no {key} field.")
                 continue
-            if key == "Password" or _find(current, key).kind == "password":
+            if key == "Password" or found.kind == "password":
                 notes.append("Password stays blank.")
                 merged.pop(key, None)
                 continue
@@ -616,7 +617,11 @@ def _plan(current: Snapshot, facts: dict[str, str]) -> tuple[str, dict[str, str]
 
 def _plan_changes(current: Snapshot, changes: dict[str, str], notes: list[str] | None = None) -> tuple[str, dict[str, str]]:
     notes = list(notes or [])
-    clean = {label: value for label, value in changes.items() if _find(current, label) is not None and _find(current, label).kind != "password"}
+    clean = {
+        label: value
+        for label, value in changes.items()
+        if (found := _find(current, label)) is not None and found.kind != "password"
+    }
     lines: list[str] = []
     for item in current.fields:
         if item.kind == "password":
