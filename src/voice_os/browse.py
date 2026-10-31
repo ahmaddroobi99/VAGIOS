@@ -416,6 +416,13 @@ def run_open_own_repository(arguments: dict[str, str], ctx: Any) -> str:
         return "Firefox lost focus, so I did not open it."
     title = _wait_until(ctx, wid, before, lambda seen: repo_from_title(seen) is not None or _not_found(seen), 15.0)
     found = repo_from_title(title)
+    alike = _project_alike(ctx, name)
+    if (found is None or found[0].casefold() != owner.casefold()) and alike and _squash(alike) != _squash(guess):
+        # The speech model bent the name ("close resume o s"); an approved project's folder sounds like it.
+        if not _navigate(ctx, wid, f"https://github.com/{owner}/{alike}"):
+            return "Firefox lost focus, so I did not open it."
+        title = _wait_until(ctx, wid, title or before, lambda seen: repo_from_title(seen) is not None or _not_found(seen), 15.0)
+        found = repo_from_title(title)
     if found is not None and found[0].casefold() == owner.casefold():
         ctx.notes["repo"] = found
         return f"Opened {found[0]}/{found[1]}."
@@ -432,6 +439,17 @@ def run_open_own_repository(arguments: dict[str, str], ctx: Any) -> str:
     if said.startswith("I did not see") or said.startswith("I cannot see"):
         return f"I did not find a repository named {name} under {owner}. If it is private, sign in to GitHub in this Firefox."
     return said
+
+
+def _project_alike(ctx: Any, name: str) -> str:
+    """The folder of the approved project a spoken name only sounds like, or ""."""
+    from voice_os.projects import find_root, sounds_like_root
+
+    files = getattr(ctx, "files", None)
+    if files is None or find_root(files, name) is not None:
+        return ""
+    root = sounds_like_root(files, name)
+    return root.path.name if root is not None else ""
 
 
 def verify_own_repository(arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:

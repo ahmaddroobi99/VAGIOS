@@ -87,8 +87,9 @@ def starts_command(phrase: str) -> bool:
 def _is_search(phrase: str) -> bool:
     from voice_os.parse import parse
 
+    command = parse(phrase)
     # "search the web for" is a listed phrase that waits for its words, so it is a search too.
-    return parse(phrase).name in _SEARCHES or phrase.startswith("search ")
+    return command.name in _SEARCHES or (phrase.startswith("search ") and command.kind not in {"action", "control"})
 
 
 def _is_fixed(phrase: str) -> bool:

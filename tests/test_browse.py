@@ -329,6 +329,21 @@ class OwnRepositoryTests(unittest.TestCase):
         self.assertEqual(desk.clicks, ["ahmaddroobi99/phone-reachability-verifier"])
         self.assertTrue(_entries(actor.runtime.audit)[-1]["verified"])
 
+    def test_a_bent_name_that_sounds_like_an_approved_project_opens_that_repository(self):
+        from voice_os.files import load_library
+
+        base = Path(tempfile.mkdtemp())
+        (base / "ClassroomOS").mkdir()
+        roots = base / "roots.txt"
+        roots.write_text(f"classroomos\t{base / 'ClassroomOS'}\n", encoding="utf-8")
+        desk, _screen, actor = _browser(["GitHub"], files=load_library(roots))
+        desk.pages["https://github.com/ahmaddroobi99/ClassroomOS"] = REPO_TITLE
+        # Synthetic speech heard "find my classroom os repository" this way on 2026-10-31.
+        said = actor.accept("find my close resume o s repository")
+        self.assertEqual(said, "Opened ahmaddroobi99/ClassroomOS.")
+        self.assertEqual(desk.pasted, ["https://github.com/ahmaddroobi99/closeresumeos", "https://github.com/ahmaddroobi99/ClassroomOS"])
+        self.assertTrue(_entries(actor.runtime.audit)[-1]["verified"])
+
     def test_a_missing_repository_is_said_plainly(self):
         desk, _screen, actor = _browser(["GitHub"], {"Repository search results · GitHub": RESULTS[:3]})
         said = actor.accept("open my classroom os repository")

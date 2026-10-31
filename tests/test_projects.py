@@ -48,6 +48,37 @@ class TitleTests(unittest.TestCase):
         self.assertEqual(code_folders("GitHub - Mozilla Firefox"), [])
 
 
+class SoundAlikeTests(unittest.TestCase):
+    def test_bent_spoken_names_find_the_one_approved_project_they_sound_like(self):
+        from voice_os.projects import sounds_like_root
+
+        roots, _classroom, _voice = _two_projects()
+        library = load_library(roots)
+        # As synthetic speech heard "classroom os" on 2026-10-31.
+        for heard in ("classroom or was", "close resume o s", "class room os"):
+            with self.subTest(heard=heard):
+                self.assertEqual(sounds_like_root(library, heard).name, "classroomos")
+        for heard in ("last resume o s", "moon base", "us", ""):
+            with self.subTest(heard=heard):
+                self.assertIsNone(sounds_like_root(library, heard))
+
+    def test_open_in_vs_code_takes_a_bent_name(self):
+        roots, classroom, _voice = _two_projects()
+        desk = Desk()
+        desk.add("voice-os voice-os", "Voice OS")
+        launched: list[tuple[str, ...]] = []
+
+        def spawn(argv):
+            launched.append(tuple(argv))
+            desk.raise_(desk.add(CODE, f"Welcome - {Path(argv[-1]).name} - Visual Studio Code"))
+
+        actor = _actor(desk, files=load_library(roots), spawn=spawn)
+        with patch("voice_os.projects.available_memory_bytes", return_value=4 << 30):
+            said = actor.accept("open classroom or was in vs code")
+        self.assertEqual(said, "classroomos is open in VS Code.")
+        self.assertEqual(launched, [("code", str(classroom.resolve()))])
+
+
 class HereTests(unittest.TestCase):
     def setUp(self):
         roots, _classroom, _voice = _two_projects()

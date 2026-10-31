@@ -873,6 +873,11 @@ def blocked_line(capability: str, arguments: dict[str, str]) -> str:
 # short commands toward its words: with all synonyms and twenty "percent"
 # phrases, the 2026-10-30 evaluation heard "pause" as "percent". The parser
 # still accepts every synonym, and a page's free-speech pass hears them too.
+_CLICK_WORDS = (
+    "send", "save", "save as", "file", "edit", "view", "help", "next", "more", "sign in", "log in", "submit",
+    "cancel", "ok", "yes", "no", "close", "open", "new", "search", "settings", "done", "continue", "back",
+    "reply", "delete", "accept", "subscribe", "download",
+)
 _GRAMMAR = (
     "scroll down",
     "scroll up",
@@ -959,6 +964,9 @@ _GRAMMAR = (
     "delete everything in downloads",
     "run apt upgrade",
     "shut down the computer",
+    # Common control words as whole phrases: on synthetic speech the free pass heard "click send"
+    # as "click sam", "click save as" as "click save us" and "click file" as "play fire" (2026-10-31).
+    *(f"click {label}" for label in _CLICK_WORDS),
 )
 
 

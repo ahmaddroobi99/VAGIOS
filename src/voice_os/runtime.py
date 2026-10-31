@@ -13,7 +13,7 @@ from voice_os.apps import resolve_app
 from voice_os.audit import AuditLog
 from voice_os.cancel import CancelToken, Cancelled
 from voice_os.files import CONFIG, FileIntent, FileLibrary, interpret, load_library
-from voice_os.parse import parse
+from voice_os.parse import heard_slips, parse
 from voice_os.policy import gate
 from voice_os.registry import CAPABILITIES, validate, tier_for
 from voice_os.sites import (
@@ -328,7 +328,7 @@ _SPOKEN_ONLY = frozenset(
 
 def plan(text: str, library: FileLibrary | None = None, here: Callable[[], str] | None = None) -> Task | str | None:
     lib = library if library is not None else load_library()
-    norm = normalize(text).strip(" ?.!")
+    norm = heard_slips(normalize(text).strip(" ?.!"))
     intent = interpret(norm, lib, here)
     if intent is not None:
         return _intent_task(intent)

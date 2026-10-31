@@ -223,6 +223,14 @@ class FinalScenarioRunTests(unittest.TestCase):
         self.assertEqual(self.launched, [])
         self.assertIn("'classroomos'", self.local.prompts[0])
 
+    def test_switch_heard_as_search_still_switches(self):
+        from voice_os.parse import parse
+
+        command = parse("search to vs code")
+        self.assertEqual((command.name, command.target), ("open_app", "vs code"))
+        # A real search is untouched.
+        self.assertNotEqual(parse("search to the moon").name, "open_app")
+
     def test_a_repository_not_open_in_vs_code_is_opened_there_and_explained(self):
         from unittest.mock import patch
 

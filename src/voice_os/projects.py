@@ -93,6 +93,53 @@ def find_root(library: FileLibrary, name: str) -> ApprovedRoot | None:
     return found
 
 
+# Letters the small speech model trades for each other in names.
+_ALIKE = str.maketrans({"c": "k", "q": "k", "x": "k", "g": "k", "j": "k", "z": "s", "v": "f", "p": "b", "d": "t"})
+
+
+def sound_key(text: str) -> str:
+    """A rough sound of a name: its first letter, then its consonants, alike letters merged, repeats dropped."""
+    letters = re.sub(r"[^a-z]", "", text.casefold())
+    if not letters:
+        return ""
+    key = (letters[0] + re.sub(r"[aeiouyhw]", "", letters[1:])).translate(_ALIKE)
+    return re.sub(r"(.)\1+", r"\1", key)
+
+
+def _distance(left: str, right: str) -> int:
+    row = list(range(len(right) + 1))
+    for i, a in enumerate(left, 1):
+        previous, row[0] = row[0], i
+        for j, b in enumerate(right, 1):
+            previous, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, previous + (a != b))
+    return row[-1]
+
+
+def sounds_like_root(library: FileLibrary, name: str) -> ApprovedRoot | None:
+    """The one approved root a spoken name sounds like, for names the speech model bent.
+
+    On synthetic speech "classroom os" came out as "classroom or was" and
+    "close resume o s" (2026-10-31). Each root's listed name and folder name
+    are compared by sound_key; a short key must match exactly, a longer one
+    may be one letter off, and the nearest root must be the only one that near.
+    Used for spoken names only, never for names read from a window title.
+    """
+    spoken = sound_key(name)
+    if not spoken:
+        return None
+    scored: list[tuple[int, ApprovedRoot]] = []
+    for root in library.roots:
+        keys = {sound_key(root.name), sound_key(root.path.name)} - {""}
+        allowed = [(_distance(spoken, key), key) for key in keys]
+        best = min((gap for gap, key in allowed if gap <= (0 if len(key) <= 3 else 1)), default=None)
+        if best is not None:
+            scored.append((best, root))
+    scored.sort(key=lambda item: item[0])
+    if len(scored) == 1 or (len(scored) > 1 and scored[0][0] < scored[1][0]):
+        return scored[0][1]
+    return None
+
+
 def current_project(desktop: Any, library: FileLibrary, last: str = "") -> Here:
     try:
         target = window_in_use(desktop) if desktop is not None else None
@@ -134,7 +181,7 @@ def resolve(arguments: dict[str, str], ctx: Any) -> tuple[ApprovedRoot | None, s
         here = current_project(getattr(ctx, "desktop", None), library, str(ctx.notes.get("project", "")))
         root = library.named(here.root) if here.root else None
         return (root, "") if root is not None else (None, unknown_line(here, library))
-    root = find_root(library, wanted)
+    root = find_root(library, wanted) or sounds_like_root(library, wanted)
     if root is None:
         names = ", ".join(item.name for item in library.roots) or "none"
         shown = next((wanted[: -len(word)] for word in _KIND_WORDS if wanted.endswith(word)), wanted).strip() or wanted

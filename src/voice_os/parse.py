@@ -183,8 +183,19 @@ def strip_aios(norm: str, accept: Callable[[str], bool] | None = None) -> str:
     return norm
 
 
+def heard_slips(norm: str) -> str:
+    """Fixed mishearings of whole commands: the speech model hears "switch to vs code" as "search to vs code"."""
+    slip = re.match(r"^search to (?P<app>.+)$", norm)
+    if slip is not None:
+        from voice_os.apps import resolve_app
+
+        if resolve_app(slip.group("app")) is not None:
+            return f"switch to {slip.group('app')}"
+    return norm
+
+
 def parse(text: str) -> Command:
-    norm = normalize(text)
+    norm = heard_slips(normalize(text))
     if not norm:
         return Command("empty")
 
