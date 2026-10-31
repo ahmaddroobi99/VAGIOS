@@ -22,3 +22,7 @@ Signed-in titles were not read. The tokens do not name the section. Proofreading
 ## Next
 
 Wait. Do not start M7. Do not change the tokens.
+
+---
+
+**Remote-only engineering note (2026-10-31):** Accessibility patch isolated in `aios/focus-safety-2026-10-31`; ten mock tests passed in the container. This is NOT the current laptop app status. All physical-device gates remain pending. See `docs/TESTLOG.md`.
