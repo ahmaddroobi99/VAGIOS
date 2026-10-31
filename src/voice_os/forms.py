@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 import re
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from voice_os.approvals import EXPIRED, Broker, Request
 from voice_os.text import apply_punctuation, normalize
@@ -80,7 +82,7 @@ class Proposal:
     until: float
 
 
-def pid_allowed(pid: int, command_line) -> bool:
+def pid_allowed(pid: int, command_line: Any) -> bool:
     if pid in _BLOCKED_PIDS or pid <= 0:
         return False
     try:
@@ -129,18 +131,18 @@ def load_profile(path: Path | None) -> dict[str, str] | None:
 class FormSession:
     def __init__(
         self,
-        audit,
+        audit: Any,
         *,
-        clock=time.monotonic,
+        clock: Callable[[], float] = time.monotonic,
         dry_run: bool = False,
         read_only: bool = False,
-        command_line=None,
-        inspect=None,
+        command_line: Any = None,
+        inspect: Callable[[], Snapshot] | None = None,
         drafts: Path | None = None,
         profile: Path | None = None,
-        desktop=None,
+        desktop: Any = None,
         approvals: Broker | None = None,
-    ):
+    ) -> None:
         self.audit = audit
         self.clock = clock
         # Fill (tier 2) and submit (tier 3) wait in the actor's shared broker (voice_os.approvals).
@@ -510,7 +512,7 @@ class FormNote(Exception):
         self.message = message
 
 
-def inspect_active(command_line, desktop=None) -> Snapshot:
+def inspect_active(command_line: Any, desktop: Any = None) -> Snapshot:
     try:
         import pyatspi
     except Exception as exc:
@@ -557,7 +559,7 @@ def inspect_active(command_line, desktop=None) -> Snapshot:
     return Snapshot(title=title, pid=pid, fields=fields, buttons=buttons, unlabeled=unlabeled_box[0])
 
 
-def _focused_pid(desktop) -> int | None:
+def _focused_pid(desktop: Any) -> int | None:
     if desktop is None:
         return None
     try:
@@ -572,7 +574,7 @@ def _focused_pid(desktop) -> int | None:
         return None
 
 
-def _collect(node, pyatspi, fields: list[Field], buttons: list[Button], unlabeled_box: list[int]) -> None:
+def _collect(node: Any, pyatspi: Any, fields: list[Field], buttons: list[Button], unlabeled_box: list[int]) -> None:
     try:
         role = node.getRole()
         state = node.getState()
@@ -606,8 +608,8 @@ def _collect(node, pyatspi, fields: list[Field], buttons: list[Button], unlabele
     fields.append(Field(label=name, kind=kind, required=required, value=value, set_text=_setter(node)))
 
 
-def _setter(node):
-    def set_text(value: str, node=node) -> bool:
+def _setter(node: Any) -> Callable[..., bool]:
+    def set_text(value: str, node: Any = node) -> bool:
         try:
             edited = node.queryEditableText()
             if not edited.setTextContents(value):
@@ -615,13 +617,13 @@ def _setter(node):
             seen = node.queryText().getText(0, len(value) + 8)
         except Exception:
             return False
-        return seen.replace("\r\n", "\n").rstrip("\n") == value
+        return bool(seen.replace("\r\n", "\n").rstrip("\n") == value)
 
     return set_text
 
 
-def _press(node):
-    def press(node=node) -> bool:
+def _press(node: Any) -> Callable[..., bool]:
+    def press(node: Any = node) -> bool:
         try:
             action = node.queryAction()
             for index in range(action.nActions):

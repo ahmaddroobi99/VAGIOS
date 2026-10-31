@@ -257,7 +257,7 @@ def _is_window_for(top: Any, title: str, pyatspi: Any) -> bool:
 
 def _pyatspi() -> Any:
     try:
-        import pyatspi  # type: ignore[import-untyped]
+        import pyatspi
     except Exception:
         return None
     return pyatspi

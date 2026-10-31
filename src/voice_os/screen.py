@@ -9,7 +9,7 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from voice_os.desktop import Desktop
 from voice_os.paths import DEBUG
@@ -339,6 +339,8 @@ def find_photon_buttons(path: Path) -> list[Word]:
     image = Image.open(path).convert("RGB")
     width, height = image.size
     pixels = image.load()
+    if pixels is None:
+        return []
     stride = 2
     grid_w = (width + stride - 1) // stride
     grid_h = (height + stride - 1) // stride
@@ -348,7 +350,7 @@ def find_photon_buttons(path: Path) -> list[Word]:
         row = grid[gy]
         for gx in range(grid_w):
             x = min(gx * stride, width - 1)
-            red, green, blue = pixels[x, y]
+            red, green, blue = cast(tuple[int, int, int], pixels[x, y])
             if _is_photon_blue(red, green, blue):
                 row[gx] = 1
     seen = [bytearray(grid_w) for _ in range(grid_h)]

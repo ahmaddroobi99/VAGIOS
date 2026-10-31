@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import shutil
 import sys
+from typing import Any
 
 from voice_os.audit import AuditLog
 from voice_os.engine import Engine
@@ -170,9 +171,9 @@ def answer_phrase(
     dry_run: bool = False,
     read_only: bool = False,
     profile: str | None = None,
-    desktop=None,
-    audit=None,
-    spawn=None,
+    desktop: Any = None,
+    audit: Any = None,
+    spawn: Any = None,
 ) -> str:
     """One typed phrase through the same actor the window uses."""
     from voice_os.cancel import CancelToken

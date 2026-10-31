@@ -39,8 +39,8 @@ class WriteResult:
 class Writer:
     """Type only when the active window id is a real Mousepad window."""
 
-    def __init__(self, desktop, *, dry_run: bool = False, read_only: bool = False, command_line=None, reader=None, clock=None, cancel=None,
-                 approvals: Broker | None = None):
+    def __init__(self, desktop: Any, *, dry_run: bool = False, read_only: bool = False, command_line: Any = None,
+                 reader: Any = None, clock: Any = None, cancel: Any = None, approvals: Broker | None = None):
         self.clock = clock or time.monotonic
         self.cancel = cancel
         # Replacing the draft (tier 2) waits in the actor's shared broker (voice_os.approvals).
@@ -368,7 +368,7 @@ class Writer:
                 self._key(wid, "End")
                 return None
             self._key(wid, "End")
-            return copied
+            return str(copied)
         finally:
             try:
                 self.desktop.set_clipboard_text(previous)
@@ -422,7 +422,7 @@ class Writer:
             return None
         if active.id not in self._candidates():
             return None
-        return active.id
+        return int(active.id)
 
     def _candidates(self) -> list[int]:
         try:
@@ -495,13 +495,13 @@ def _atspi_text(pid: int) -> str | None:
     return max(chunks, key=len)
 
 
-def _is_editable(node, pyatspi) -> bool:
+def _is_editable(node: Any, pyatspi: Any) -> bool:
     try:
         role = node.getRole()
         state = node.getState()
         if state.contains(pyatspi.STATE_EDITABLE):
             return True
-        return role == pyatspi.ROLE_TEXT
+        return bool(role == pyatspi.ROLE_TEXT)
     except Exception:
         return False
 

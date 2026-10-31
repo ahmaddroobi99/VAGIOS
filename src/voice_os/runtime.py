@@ -77,6 +77,11 @@ class Runtime:
         self.assistant: Any = None
         # The local model on this computer, the default for explanations.
         self.local_model: Any = None
+        # Set by the window and the command line for add-on installs: the installer, a speaker for
+        # progress lines, and what the browser planner resolved (the add-on install step reads all three).
+        self.installer: Any = None
+        self.speaker: Callable[[str], Any] | None = None
+        self.addon_stash: dict[str, Any] = {}
         self.desktop = desktop
         self.cancel = cancel
         self.audit = audit or AuditLog()

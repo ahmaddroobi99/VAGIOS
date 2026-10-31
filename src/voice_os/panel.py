@@ -78,7 +78,7 @@ def outcome_lamp(records: list[dict[str, Any]], said: str) -> str:
     return _OUTCOME_LAMPS.get(result_from_records(records, said).outcome.value, "")
 
 
-def _style(gdk, gtk) -> None:
+def _style(gdk: Any, gtk: Any) -> None:
     provider = gtk.CssProvider()
     provider.load_from_data(
         b"""
@@ -299,7 +299,7 @@ class Panel:
         self.actor.runtime.addon_stash = planner.stash
         self.actor.runtime.speaker = lambda text: print(text, flush=True) if text else None
         self.actor.runtime.on_plan = lambda text: self._idle_plan(text)
-        self.transcriber = None
+        self.transcriber: Any = None
         self.model_error = ""
         self.device: tuple[str, str] | None = None
         self.holding = False
@@ -547,13 +547,13 @@ class Panel:
         finally:
             self._syncing = False
 
-    def _focus_lost(self, *_args) -> bool:
+    def _focus_lost(self, *_args: Any) -> bool:
         # A missed key release must not leave the microphone recording.
         self.holding = False
         self._space_down = False
         return False
 
-    def _mode_changed(self, combo) -> None:
+    def _mode_changed(self, combo: Any) -> None:
         self.collect_draft = combo.get_active() == 1
         self.pages.set_visible_child_name("draft" if self.collect_draft else "commands")
         self.draft_actions.set_visible(self.collect_draft)
@@ -564,9 +564,9 @@ class Panel:
 
     def _draft_text(self) -> str:
         buffer = self.draft_view.get_buffer()
-        return buffer.get_text(buffer.get_start_iter(), buffer.get_end_iter(), True)
+        return str(buffer.get_text(buffer.get_start_iter(), buffer.get_end_iter(), True))
 
-    def _clear_draft(self, *_args) -> None:
+    def _clear_draft(self, *_args: Any) -> None:
         if self._worker_alive:
             return
         self.draft.clear()
@@ -581,7 +581,7 @@ class Panel:
             self.draft_count.set_text("No clear words added, or draft limit reached. Please try again.")
         return False
 
-    def _insert_draft(self, *_args) -> None:
+    def _insert_draft(self, *_args: Any) -> None:
         if self._worker_alive or self.actor.runtime.read_only:
             return
         text = self._draft_text()
@@ -708,7 +708,7 @@ class Panel:
     def _end(self) -> None:
         self.holding = False
 
-    def _key_press(self, _widget, event) -> bool:
+    def _key_press(self, _widget: Any, event: Any) -> bool:
         if event.keyval == self._gdk.KEY_Escape:
             self.stop_now()
             return True
@@ -722,7 +722,7 @@ class Panel:
         self._begin()
         return True
 
-    def _key_release(self, _widget, event) -> bool:
+    def _key_release(self, _widget: Any, event: Any) -> bool:
         if event.keyval != self._gdk.KEY_space:
             return False
         self._space_down = False
@@ -1058,7 +1058,7 @@ class Panel:
 
         GLib.idle_add(self._show, state, detail)
 
-    def _on_destroy(self, *_args) -> None:
+    def _on_destroy(self, *_args: Any) -> None:
         self._closed = True
         self.holding = False
         self.cancel.cancel()
