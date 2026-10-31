@@ -5,7 +5,10 @@ Vosk model decodes it with the panel's own passes (``decode_hold``), and the
 parser decides the command. Topics are spoken on a YouTube page too, to count
 controls that steal ordinary words.
 
-    .venv/bin/python scripts/voice_eval.py [samples]
+    .venv/bin/python scripts/voice_eval.py [samples] [phrase ...]
+
+Phrases after the sample count limit the run to commands containing them
+(searches, sentences and topics are then skipped).
 """
 
 from __future__ import annotations
@@ -85,6 +88,17 @@ COMMANDS: list[tuple[str, str, dict[str, str]]] = [
     ("AIOS, click save.", "click_control", {"label": "save", "index": "only"}),
     # A label that is not a listed phrase must come through the free pass, not become a listed one.
     ("click random article", "click_control", {"label": "random article", "index": "only"}),
+    # Added 2026-10-31 (autonomous session): the mission's listed phrases and the new commands.
+    ("go to git hub", "open_site", {}),
+    ("what can i click", "list_controls", {}),
+    ("approve", "", {}),
+    ("approve submit", "", {}),
+    ("open the file menu", "menu_key", {"action": "open", "menu": "file"}),
+    ("next menu", "menu_key", {"action": "next", "menu": "this"}),
+    ("close the menu", "menu_key", {"action": "close", "menu": "this"}),
+    ("model status", "", {}),
+    ("propose a fix for the failing tests", "propose_fix", {"project": "this"}),
+    ("AIOS, open the edit menu.", "menu_key", {"action": "open", "menu": "edit"}),
 ]
 # Several commands in one breath: the commands their steps must become.
 SENTENCES: list[tuple[str, list[str]]] = [
@@ -106,6 +120,9 @@ SEARCHES: list[tuple[str, str, str]] = [
 ]
 # Piper's synthesis is stochastic, so each phrase is spoken afresh this many times (first argument).
 SAMPLES = int(sys.argv[1]) if len(sys.argv) > 1 else 3
+ONLY = [word.casefold() for word in sys.argv[2:]]
+if ONLY:
+    COMMANDS = [item for item in COMMANDS if any(word in item[0].casefold() for word in ONLY)]
 TOPICS = [
     "john nash movie",
     "stephen wolfram",
@@ -193,6 +210,8 @@ def main() -> int:
                     total[mode] += 1
                     if not good:
                         print(f"MISS {voice:4} {mode:8} | {phrase:30} -> {heard!r}")
+            if ONLY:
+                continue
             for phrase, name, query in SEARCHES:
                 heard = decode_hold(ears, pcm16k(speech._ENGINE.wav(phrase) or b""), "commands")
                 command = parse(understood(heard))
@@ -222,7 +241,8 @@ def main() -> int:
                     print(f"STOLEN {voice:4} page     | {topic:30} -> {heard!r} ({command.name})")
     speech._ENGINE.reset()
     for key in keys:
-        print(f"{key:8}: {score[key]}/{total[key]}")
+        if total[key]:
+            print(f"{key:8}: {score[key]}/{total[key]}")
     timings.sort()
     print(f"decode median {timings[len(timings) // 2]:.3f}s, max {timings[-1]:.3f}s")
     return 0

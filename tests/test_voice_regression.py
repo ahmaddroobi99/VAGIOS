@@ -1,0 +1,85 @@
+"""Phrases that matter most, checked as text: in the grammar, in the model's vocabulary, and parsed to the right command.
+
+No audio here (scripts/voice_eval.py speaks them with Piper). The vocabulary
+test loads the small Vosk model when it is present and is skipped otherwise.
+"""
+
+from __future__ import annotations
+
+import unittest
+
+from voice_os.handsfree import _ANSWERS
+from voice_os.parse import _in_model, _page_phrases, command_phrases, heard_slips, is_command_phrase, is_page_command, parse
+from voice_os.paths import COMMAND_MODEL
+from voice_os.ptt import _APPROVE, _MODEL_STATUS, _STOP, _words
+from voice_os.parse import strip_aios
+
+# Phrase → (command name, arguments) it must parse to; "" names a phrase the actor answers itself.
+PHRASES: dict[str, tuple[str, dict[str, str]]] = {
+    "click save": ("click_control", {"label": "save", "index": "only"}),
+    "open firefox": ("open_app", {"mode": "launch"}),
+    "go to git hub": ("open_site", {}),
+    "what can i click": ("list_controls", {}),
+    "open the file menu": ("menu_key", {"action": "open", "menu": "file"}),
+    "next menu": ("menu_key", {"action": "next", "menu": "this"}),
+    "close the menu": ("menu_key", {"action": "close", "menu": "this"}),
+    "propose a fix for the failing tests": ("propose_fix", {"project": "this"}),
+}
+ACTOR_PHRASES = ("stop", "approve", "approve submit", "model status")
+
+
+class GrammarTests(unittest.TestCase):
+    def test_each_phrase_is_a_whole_grammar_phrase_with_or_without_the_name(self):
+        for phrase in [*PHRASES, *ACTOR_PHRASES]:
+            with self.subTest(phrase=phrase):
+                self.assertTrue(is_command_phrase(phrase))
+                self.assertTrue(is_command_phrase(f"a i o s {phrase}"))
+
+    def test_each_phrase_parses_to_its_command(self):
+        for phrase, (name, extra) in PHRASES.items():
+            with self.subTest(phrase=phrase):
+                command = parse(strip_aios(_words(f"AIOS, {phrase}.")))
+                self.assertEqual(command.name, name)
+                if extra:
+                    self.assertEqual(command.extra, extra)
+
+    def test_the_actor_and_the_hands_free_gate_know_the_answers(self):
+        self.assertIn("stop", _STOP)
+        self.assertIn("approve", _APPROVE)
+        self.assertIn("model status", _MODEL_STATUS)
+        for answer in ("approve", "approve submit", "reject"):
+            self.assertIn(answer, _ANSWERS)
+
+    def test_approvals_are_whole_phrases_on_a_page_too(self):
+        for phrase in ("approve", "approve submit", "reject", "stop"):
+            with self.subTest(phrase=phrase):
+                self.assertTrue(is_page_command(phrase))
+
+    def test_observed_slips_are_corrected_only_where_they_mean_nothing_else(self):
+        self.assertEqual(heard_slips("go to get hub"), "go to git hub")
+        self.assertEqual(heard_slips("open get hub"), "open git hub")
+        self.assertEqual(heard_slips("get hub"), "get hub")
+        self.assertEqual(heard_slips("go to get hub stars"), "go to get hub stars")
+        # An approval is never guessed from a near miss.
+        for near in ("approved submit", "a submit", "a proof submit"):
+            self.assertNotIn(strip_aios(_words(near)), {"approve submit", *_APPROVE})
+
+
+class VocabularyTests(unittest.TestCase):
+    def test_every_grammar_word_is_in_the_small_models_vocabulary(self):
+        try:
+            import vosk
+        except ImportError:
+            self.skipTest("vosk is not installed")
+        if not (COMMAND_MODEL / "conf").is_dir():
+            self.skipTest("the small command model is not present")
+        vosk.SetLogLevel(-1)
+        model = vosk.Model(str(COMMAND_MODEL))
+        words = sorted({word for phrase in _in_model([*command_phrases(), *_page_phrases()]) for word in phrase.split()})
+        # Vosk drops a grammar word it does not know, so its phrase could never be heard.
+        missing = [word for word in words if model.vosk_model_find_word(word) < 0]
+        self.assertEqual(missing, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

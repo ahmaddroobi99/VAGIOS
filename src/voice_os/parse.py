@@ -7,6 +7,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import lru_cache
+from typing import Any
 
 from voice_os.apps import _ALIASES, resolve_app
 from voice_os.controls import control_command, control_phrases
@@ -149,7 +150,7 @@ class Command:
     field_number: int | None = None
     sheet: str = ""
     query: str = ""
-    extra: dict = field(default_factory=dict)
+    extra: dict[str, Any] = field(default_factory=dict)
     target: str = ""
 
 
@@ -201,6 +202,10 @@ def heard_slips(norm: str) -> str:
     slip = re.match(r"^fine (?P<text>.+ on (?:the|this) page)$", norm)
     if slip is not None:
         return f"find {slip.group('text')}"
+    slip = re.match(r"^(?P<verb>go to|open|navigate to) get hub$", norm)
+    if slip is not None:
+        # Both synthetic voices heard "go to git hub" as "go to get hub" on a page (4 of 4, 2026-10-31).
+        return f"{slip.group('verb')} git hub"
     slip = re.match(r"^open (?P<name>.+) and (?P<editor>vs code|visual studio code)$", norm)
     if slip is not None and resolve_app(slip.group("name")) is None:
         # "open firefox and vs code" names two apps; a name that is no app is a project.
@@ -435,6 +440,7 @@ def command_phrases() -> list[str]:
         "what did you hear",
         "model status",
         "which model are you using",
+        "go to git hub",
         "what are you about to do",
         "why do you need approval",
         "what failed",
@@ -498,6 +504,9 @@ def _page_phrases() -> tuple[str, ...]:
         "resume listening",
         "approve",
         "reject",
+        # Approving a form submit happens on a page; without it the page pass heard
+        # "a submit", "approved submit" and "a proof submit" (4 of 4 synthetic, 2026-10-31).
+        "approve submit",
         "what did you hear",
         "undo last action",
         "help",
