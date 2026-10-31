@@ -135,10 +135,12 @@ class Orchestrator:
                 self.store.mark_step(task, index, "verified")
                 self.store.move(task, "completed", self.hooks.screen())
                 return f"{said} Dictation is on, so I did not run: {', '.join(left)}."
-            if left and not records:
+            if not records:
+                # Nothing was recorded, so nothing proves the step happened: never reported as done.
                 self.store.mark_step(task, index, "failed")
                 self.store.move(task, "failed", self.hooks.screen())
-                return f"Step {index + 1}, {step}: {said} I could not check it, so I stopped.{rest}"
+                stopped = ", so I stopped" if left else ""
+                return f"Step {index + 1}, {step}: {said} I could not check it{stopped}.{rest}"
             self.store.mark_step(task, index, "verified")
             done.append(said)
         if previewed:

@@ -227,3 +227,16 @@ class ValidationTests(unittest.TestCase):
         self.assertIsNone(actor.approvals.waiting())
         self.assertEqual(actor.accept("approve"), "There is nothing to approve.")
         self.assertEqual(actor.runtime.audit.records, [])
+
+
+class NoEvidenceTests(unittest.TestCase):
+    def test_a_last_step_that_recorded_nothing_is_never_reported_done(self):
+        store = TaskStore(None)
+
+        def run(step):
+            return (f"Did {step}.", _ok(step)[1]) if step == "open firefox" else ("I will not do that.", [])
+
+        hooks = Hooks(run=run, cancelled=lambda: False, waiting=lambda: False, drafting=lambda: False)
+        said = Orchestrator(hooks, store).start("demo", ["open firefox", "do the last thing"])
+        self.assertEqual(said, "Step 2, do the last thing: I will not do that. I could not check it.")
+        self.assertEqual(store.recent(1)[0].status, "failed")
