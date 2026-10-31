@@ -97,6 +97,11 @@ class MatchTests(unittest.TestCase):
 
     def test_phrases(self):
         self.assertEqual(parse("click the second next").extra, {"label": "next", "index": "2"})
+        # A result by its place still picks from the result list, as it did before clicks by words.
+        for phrase in ("click the first video", "click on the second link please", "click the last one", "click number two"):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(parse(phrase).name, "pick_result")
+        self.assertEqual(parse("click the first save").extra, {"label": "save", "index": "1"})
         self.assertEqual(parse("press the sign in button").extra, {"label": "sign in", "index": "only"})
         self.assertEqual(parse("press enter").kind, "refuse")
         self.assertEqual(parse("click it").kind, "refuse")

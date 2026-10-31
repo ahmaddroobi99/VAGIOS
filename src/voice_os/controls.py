@@ -608,6 +608,9 @@ def _click(phrase: str) -> Control | None:
     found = _CLICK.match(phrase)
     if found is None or _JOINED.search(phrase) is not None:
         return None
+    if _pick(phrase) is not None:
+        # "click the first video", "click on the second link": a result by its place, as before clicks by words.
+        return None
     label = found.group("label").strip()
     if label in PRONOUNS:
         return Control(refusal="Say the words on the control, such as click save.")
