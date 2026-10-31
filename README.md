@@ -169,6 +169,26 @@ approve
 
 `maximize`, `minimize` and `restore` act on the window you were using (the one under Voice OS) when you say `it`, `this window` or nothing, or on the front window of an app Voice OS can open, such as `firefox`, `vs code` or `mousepad`. The Voice OS window itself is never touched. Each change is read back from the window manager. `close this window` or `close firefox` waits for `approve`; the window is then asked to close as its title-bar button would. When the program asks about unsaved work, the window stays open and Voice OS says so; it does not answer that question for you. The speech model does not know “unmaximize”; say `restore`.
 
+## Clicking, copying and pasting
+
+```text
+click save
+click the second next
+press the sign in button
+click send
+approve submit
+copy that
+paste it
+```
+
+`click save` reads the window you were using with OCR, finds the words you said, and clicks their middle. The screenshot is deleted as soon as it is read. The words must appear in exactly one place; when they appear more than once, Voice OS says how many and you say `click the first save` or `click the second save` (top to bottom, up to the fifth, or `the last`). A click counts only when something visible changed afterwards: the title, the window in front, or a small picture of the window taken with the pointer already resting on the control, so a hover colour alone does not count. When nothing changed, Voice OS says so and does not click again. Buttons whose words send, buy, pay, order, delete, remove, install, publish, share, confirm, accept or apply wait for `approve submit`; `reject` cancels. Keys are never "clicked": `press enter` is refused, and terminals are never clicked. Labels have to be readable text: an icon without words cannot be clicked by name.
+
+`copy that` presses Ctrl+Insert in the window you were using and keeps what it copied on the clipboard; Voice OS says how many characters, never the text, and the log keeps only the count. When nothing is selected, the clipboard you had is put back. Terminals get no keys.
+
+`paste it` works only while dictation is on (`start dictation`, Mousepad writing, or a chat page): the clipboard text goes in through the same insert as a spoken phrase, so in a proven field it is read back. Up to 2,000 characters. Outside dictation Ctrl+V is never pressed, because in a file manager it would paste files.
+
+An empty clipboard no longer stops dictation: before 2026-10-31 a paste was refused whenever nothing had been copied, which is how “That did not land in ChatGPT” happened. A copied picture is put back as a picture.
+
 ## Dictation into the field you were using
 
 ```text
@@ -252,11 +272,22 @@ When the command grammar hears no whole listed phrase, a second, free pass decid
 ## Explaining a project
 
 ```text
+open classroom os in vs code
 explain the project architecture
 explain the architecture of voice os
 ask claude to explain the architecture
 approve
 ```
+
+“The project” means the folder in the VS Code window you were using, read from its title (“README.md - ClassroomOS - Visual Studio Code”); else the GitHub repository open in Firefox; else the last project you used; else the only approved project. It is always one listed in `config/approved-roots.txt`. A folder that is not listed is named back (“AIOS-main is not an approved project, so I will not read it”) and nothing is read. `find`, `read the file` and `explain this project` without a project name use the same rule. `open classroom os in vs code` opens an approved project's folder with `code`, or brings its window forward when it is already open; a new window needs 1,200 MiB free, because one took about 700 MiB here. It is checked by the VS Code title naming the folder.
+
+To approve ClassroomOS, add this line to `config/approved-roots.txt` (a tab between the name and the path):
+
+```text
+classroomos	/home/ahmad/Projects/ClassroomOS
+```
+
+Its `.env` and other secret-looking files are never listed or read.
 
 This is the one place Voice OS uses a language model, and the model never chooses actions. `explain the project architecture` uses a free, open-source model on this computer: Qwen3 0.6B (Apache 2.0, published on Hugging Face as Qwen/Qwen3-0.6B), served by the Ollama server already running at `127.0.0.1:11434`. Nothing leaves the computer, so it needs no approval. `config/local-model.txt` names the model and the server; an address that is not this computer is refused. Before asking, Voice OS checks that the server answers, that the model is installed, and that free memory exceeds the model's size plus 1,000 MiB; otherwise it says which is missing. The small model gets a small bundle (about 8,000 characters: the start of the README, the dependency file, 60 paths, the first 3 lines of each source file), in a 3,072-token window, and Ollama unloads it a minute later. On this laptop one answer took about 75 seconds and the model used about 950 MB while loaded. Its answers are short and general.
 
@@ -271,6 +302,8 @@ The window writes one line a minute to `state/logs/memory.log`: Voice OS, the pr
 `state/logs/panel.log` records each start and stop with the reason: “window closed”, “signal SIGTERM” (earlyoom or a logout), “signal SIGHUP” (the session ended), or the error. A start without a stop means the process was killed outright.
 
 `./voice-os hear` checks the microphone itself: press Enter, say a command, and it shows the input level, clipping, and what the command pass and the free pass heard, with their times. Nothing is saved.
+
+`what was i doing` says the last three finished actions, newest first, with their times, from `state/audit.jsonl`, so it works after a restart. Only the goals are spoken (“At 10:11 PM, open ChatGPT”); the log never holds page text or dictated words.
 
 The Stop button and a spoken `stop` do the same thing: dictation ends, every waiting approval is dropped, and the running step is cancelled.
 

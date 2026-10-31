@@ -159,3 +159,23 @@ Also MANUAL-PENDING. The guide includes these steps.
     what windows are open”. The answers must match the screen.
 36. Say “AIOS, pause listening”, then “AIOS, open firefox”: nothing may
     happen and the lamp must say Paused. Click Resume: listening returns.
+
+## Empty clipboard, clicks, copy and paste, this project (added 2026-10-31 overnight)
+
+Also MANUAL-PENDING. The guide includes these steps.
+
+37. With nothing copied since login, say “AIOS, open chat gee pee tee”,
+    “AIOS, start writing” and a sentence. It must appear in the ChatGPT box
+    and must not be sent. (At 22:11 on 2026-10-30 this failed with “That did
+    not land in ChatGPT” because the clipboard was empty.)
+38. On a page you can safely click, say “AIOS, click random article” (or any
+    visible link text): the page must change. Where one word appears twice,
+    “click <word>” must ask which, and “click the second <word>” must click
+    the lower one. “click send” on a test page must wait for “approve
+    submit”, and “reject” must cancel it.
+39. Select a sentence, say “AIOS, copy that”, click a text box, “AIOS, start
+    dictation”, “AIOS, paste it”: the sentence must appear and be read back.
+40. After adding the ClassroomOS line to `config/approved-roots.txt`, say
+    “AIOS, open classroom os in vs code”, then “AIOS, explain the project
+    architecture”: the answer must describe ClassroomOS. “AIOS, what was i
+    doing” must list those actions with times.

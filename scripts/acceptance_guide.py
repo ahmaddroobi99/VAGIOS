@@ -110,6 +110,30 @@ STEPS: dict[str, tuple[str, list[str], str]] = {
         ["Say: AIOS, pause listening", "Say: AIOS, open firefox", "Click Resume."],
         "After pausing nothing is heard (the lamp says Paused); after Resume it listens again.",
     ),
+    "37": (
+        "Dictation with nothing copied (the 22:11 ChatGPT failure)",
+        ["Copy nothing after logging in (or restart Firefox so the clipboard is empty).", "AIOS, open chat gee pee tee",
+         "AIOS, start writing", "hello from voice os", "AIOS, stop writing"],
+        "The words appear in the ChatGPT box and nothing is sent. Before the fix this said “That did not land in ChatGPT.”",
+    ),
+    "38": (
+        "Click a control by its words",
+        ["Open a page with a link or button you can safely press, such as Wikipedia's Random article.",
+         "AIOS, click random article", "Open a page where one word appears twice, then: AIOS, click <that word>",
+         "AIOS, click the second <that word>", "On a test page with a Send button: AIOS, click send", "reject"],
+        "The first click opens the page; the repeated word is asked about, then the second one is clicked; Send waits for approve submit and reject cancels it.",
+    ),
+    "39": (
+        "Copy and paste",
+        ["Select a sentence on a page.", "AIOS, copy that", "Click into a text box you can safely type in.",
+         "AIOS, start dictation", "AIOS, paste it", "AIOS, stop dictation"],
+        "Voice OS says how many characters it copied; the sentence appears in the box and is read back.",
+    ),
+    "40": (
+        "This project, in VS Code (after adding ClassroomOS to config/approved-roots.txt)",
+        ["AIOS, open classroom os in vs code", "AIOS, explain the project architecture", "AIOS, what was i doing"],
+        "ClassroomOS opens (or comes forward) in VS Code; the explanation is about ClassroomOS, not Voice OS; the last actions are read with times.",
+    ),
     "29": (
         "Memory log",
         ["Leave Voice OS open for five minutes, then in a terminal run:", "./voice-os memory"],
