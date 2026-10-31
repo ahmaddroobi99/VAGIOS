@@ -29,7 +29,7 @@ system settings, or wider file access.
 
 ## Evidence
 
-- pytest 381 passed, 82 subtests. mypy --strict src: 96 errors (210 at the
+- pytest 381 passed, 82 subtests. mypy --strict src: 95 errors (210 at the
   start; registry, runtime, apps, audit, cancel, desktop, task, writer typed).
 - Live field checks at 00:05–00:10 (throwaway windows): clicks 7/7, menu 3/3,
   copy 5/5, empty 3/3, windows 6/6, browse 7/7, github 6/6, form 10/10,
