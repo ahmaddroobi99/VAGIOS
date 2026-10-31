@@ -10,7 +10,7 @@ requires-python = ">=3.14"
 dependencies = ["vosk==0.3.45", "anthropic==1.15.0"]
 
 [project.optional-dependencies]
-dev = ["pytest==9.0.2", "mypy==1.19.1"]
+dev = ["pytest==9.0.2", "mypy==1.19.1", "ruff==0.16.10"]
 
 [project.scripts]
 voice-os = "voice_os.__main__:main"
@@ -35,3 +35,12 @@ ignore_missing_imports = true
 [tool.ruff]
 target-version = "py314"
 line-length = 110
+
+[tool.ruff.lint]
+# Correctness first: syntax and runtime errors, pyflakes, bugbear. Style rules are not enforced.
+select = ["E4", "E7", "E9", "F", "B", "PLE"]
+
+[tool.ruff.lint.per-file-ignores]
+# GTK needs gi.require_version() before its modules are imported.
+"scripts/preview_ui.py" = ["E402"]
+"tests/fixtures/*_gtk.py" = ["E402"]

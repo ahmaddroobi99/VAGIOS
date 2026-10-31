@@ -127,7 +127,7 @@ def changed(before: Look, after: Look) -> str:
     if after.active != before.active:
         return "another window came to the front"
     if before.picture and len(after.picture) == len(before.picture):
-        moved = sum(1 for old, new in zip(before.picture, after.picture) if abs(old - new) > _PIXEL_STEP)
+        moved = sum(1 for old, new in zip(before.picture, after.picture, strict=True) if abs(old - new) > _PIXEL_STEP)
         if moved >= _PIXELS_CHANGED:
             return f"{moved} of {len(before.picture)} thumbnail pixels changed"
     return ""

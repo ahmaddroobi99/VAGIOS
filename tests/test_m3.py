@@ -1513,7 +1513,6 @@ class MisheardFollowTests(unittest.TestCase):
 
 class IsolationTests(unittest.TestCase):
     def test_command_modules_still_do_not_import_the_network(self):
-        import ast
 
         for name in ("runtime.py", "registry.py", "policy.py", "audit.py", "task.py", "ptt.py"):
             source = (ROOT / "src" / "voice_os" / name).read_text(encoding="utf-8")

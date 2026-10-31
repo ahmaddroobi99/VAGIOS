@@ -31,7 +31,7 @@ def browser_capabilities() -> dict[str, Capability]:
     return {**CAPABILITIES, "install_extension": INSTALL_EXTENSION}
 
 
-def browser_planner(profile: str | None = None, chooser: Any = None, here: Callable[[], str] | None = None) -> Any:
+def browser_planner(profile: str | None = None, chooser: Any = None, here: Callable[[], str] | None = None) -> "_Planner":
     """Resolve the listing first. The browser stays closed until approve.
 
     ``here`` names the approved project in view, for file requests that name none.
@@ -70,8 +70,18 @@ def browser_planner(profile: str | None = None, chooser: Any = None, here: Calla
         return install_task(addon, safe, command.query, open_after)
 
     # Read back by the window and the command line: which add-on the planner resolved.
-    setattr(planner, "stash", stash)
-    return planner
+    return _Planner(planner, stash)
+
+
+class _Planner:
+    """The browser planner and the add-on it last resolved (``stash``)."""
+
+    def __init__(self, plan_text: Callable[[str], Task | str | None], stash: dict[str, Any]) -> None:
+        self._plan = plan_text
+        self.stash = stash
+
+    def __call__(self, text: str) -> Task | str | None:
+        return self._plan(text)
 
 
 def install_task(addon: Addon, profile: str, query: str, open_after: str = "") -> Task:

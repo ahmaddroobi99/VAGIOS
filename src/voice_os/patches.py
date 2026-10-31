@@ -33,7 +33,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from voice_os.assistant import speakable
 from voice_os import patchfiles
 from voice_os.cancel import CancelToken, Cancelled
 from voice_os.dictation import plain_title, window_in_use
@@ -394,7 +393,7 @@ def _save_private(path: Path, data: bytes, ctx: Any, *, exists_ok: bool = False)
             info = os.fstat(stream.fileno())
             if (not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o600
                     or stream.read(len(data) + 1) != data):
-                raise patchfiles.FileChanged("The saved original changed.")
+                raise patchfiles.FileChanged("The saved original changed.") from None
         ctx.cancel.check()
         return
     try:

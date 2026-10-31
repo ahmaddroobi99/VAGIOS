@@ -11,7 +11,6 @@ from typing import Any
 from voice_os.agent import split_steps
 from voice_os.approvals import EXPIRED, Broker, Request
 from voice_os.audit import AuditLog
-from voice_os.contracts import Outcome, result_from_records
 from voice_os.cancel import CancelToken
 from voice_os.dictation import FieldDictation, Target, describe, window_in_use
 from voice_os.copying import paste_text

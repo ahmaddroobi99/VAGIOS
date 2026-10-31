@@ -292,7 +292,8 @@ class ClickTests(unittest.TestCase):
                 desk, _wid, actor = self._with_controls([("menu item", "Save", 10, 40, 120, 20)])
                 desk.open_popups = [900]
                 actor.runtime.screen.popup_words = {900: [_word("Save", 8, 6, 1)]}
-                desk.on_point = lambda _x, _y: setattr(actor.runtime.screen, "accessible_controls", lambda _wid: later)
+                desk.on_point = lambda _x, _y, actor=actor, later=later: setattr(
+                    actor.runtime.screen, "accessible_controls", lambda _wid: later)
                 with patch("voice_os.clicks.CHANGE_SECONDS", 0):
                     actor.accept("click save")
                 self.assertEqual(desk.clicks, [])
@@ -308,7 +309,8 @@ class ClickTests(unittest.TestCase):
         ):
             with self.subTest(later=later):
                 desk, _wid, actor = self._with_controls([("push button", "Save", 400, 300, 24, 24)], SAVE_BAR)
-                desk.on_point = lambda _x, _y: setattr(actor.runtime.screen, "accessible_controls", lambda _wid: later)
+                desk.on_point = lambda _x, _y, actor=actor, later=later: setattr(
+                    actor.runtime.screen, "accessible_controls", lambda _wid: later)
                 with patch("voice_os.clicks.CHANGE_SECONDS", 0):
                     actor.accept("click save")
                 self.assertEqual(desk.clicks, [])

@@ -24,10 +24,8 @@ from voice_os.media import (
 from voice_os.pagecontrol import (
     run_list_results,
     run_page_control,
-    run_pick_result,
     verify_list_results,
     verify_page_control,
-    verify_pick_result,
 )
 from voice_os.sysinfo import run_system_status, verify_system_status
 from voice_os.desktop import Window
@@ -96,7 +94,6 @@ from voice_os.browse import (
 )
 from voice_os.sites import (
     ask_search_line,
-    blocked_search_line,
     github_target,
     library_target,
     maps_target,

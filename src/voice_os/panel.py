@@ -225,7 +225,7 @@ def run_panel(read_only: bool = False) -> int:
 
         gi.require_version("Gdk", "3.0")
         gi.require_version("Gtk", "3.0")
-        from gi.repository import Gtk
+        from gi.repository import Gtk  # noqa: F401 - imported only to prove GTK 3 loads
     except Exception as exc:
         print(f"The status window needs GTK 3, which did not load: {exc}", file=sys.stderr)
         return 1
@@ -605,7 +605,7 @@ class Panel:
         self.mode.set_sensitive(False)
         self.draft_view.set_editable(False)
         self._show("Working", "Inserting the reviewed draft into Mousepad.")
-        token = self.cancel
+
         def insert() -> None:
             from gi.repository import GLib
             try:

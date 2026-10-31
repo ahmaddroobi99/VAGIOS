@@ -26,7 +26,7 @@ def main() -> None:
         while Gtk.events_pending():
             Gtk.main_iteration_do(False)
         loop = GLib.MainLoop()
-        GLib.timeout_add(300, lambda: (loop.quit(), False)[1])
+        GLib.timeout_add(300, lambda loop=loop: (loop.quit(), False)[1])
         loop.run()
         image = offscreen.get_pixbuf()
         if image is None:
