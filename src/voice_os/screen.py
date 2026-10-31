@@ -5,9 +5,11 @@ from __future__ import annotations
 import os
 import subprocess
 import tempfile
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from voice_os.desktop import Desktop
 from voice_os.paths import DEBUG
@@ -104,6 +106,31 @@ def best_name_hit(words: list[Word], name: str) -> Word | None:
 class Screen:
     def __init__(self, desktop: Desktop):
         self.desktop = desktop
+
+    def accessible_controls(self, wid: int, wait: float = 2.0) -> list[Any]:
+        """Clickable controls of the window from the accessibility tree; [] when it does not answer within ``wait``.
+
+        A program that hangs on the accessibility bus must not hang a click,
+        so the reading runs in its own thread and is abandoned after ``wait``.
+        """
+        from voice_os.a11y import controls_in
+
+        try:
+            pid = self.desktop.pid(wid)
+            title = str(self.desktop.title(wid) or "")
+        except Exception:
+            return []
+        if pid <= 0:
+            return []
+        box: dict[str, list[Any]] = {}
+
+        def read() -> None:
+            box["found"] = list(controls_in(pid, title))
+
+        worker = threading.Thread(target=read, daemon=True)
+        worker.start()
+        worker.join(wait)
+        return box.get("found", [])
 
     def words(self, wid: int) -> list[Word]:
         path = DEBUG / "latest.png"

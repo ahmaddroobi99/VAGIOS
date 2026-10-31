@@ -49,7 +49,33 @@ _COLORS = {
     "Working": "#e37400",
     "Speaking": "#1a73e8",
     "Paused": "#e37400",
+    # After an action, for a few seconds: what its audit records say happened.
+    "Done": "#188038",
+    "Failed": "#b3261e",
+    "Refused": "#b3261e",
+    "Stopped": "#e37400",
+    "Unconfirmed": "#e37400",
+    "Approval": "#a142f4",
 }
+_OUTCOME_LAMPS = {
+    "succeeded": "Done",
+    "failed": "Failed",
+    "blocked": "Refused",
+    "cancelled": "Stopped",
+    "waiting_approval": "Approval",
+    "unknown": "Unconfirmed",
+}
+# How long the outcome lamp shows before the window goes back to listening.
+OUTCOME_SECONDS = 3.0
+
+
+def outcome_lamp(records: list[dict[str, Any]], said: str) -> str:
+    """The lamp word after an action, from the audit records it wrote; "" when it wrote none (a reply only)."""
+    if not records:
+        return ""
+    from voice_os.contracts import result_from_records
+
+    return _OUTCOME_LAMPS.get(result_from_records(records, said).outcome.value, "")
 
 
 def _style(gdk, gtk) -> None:
@@ -844,6 +870,8 @@ class Panel:
         if self.hands_free is not None and self.hands_free.running:
             if self.actor.paused:
                 return "Paused", "Paused: the microphone is off. Click Resume to listen again."
+            if self.actor.runtime.pending is not None or self.actor.forms.pending is not None:
+                return "Approval", f"Waiting for you: {self.actor.about_line()} Say approve or reject. The microphone is on."
             return "Hands-free", self.memory_note + "Listening for “AIOS” or “computer”, then a command. The microphone is on."
         return "Idle", self._hint()
 
@@ -913,6 +941,7 @@ class Panel:
         self.cancel = token
         self.actor.use_cancel(token)
         said = ""
+        before = self.actor.runtime.audit.mark()
         try:
             print(f"heard: {text}", flush=True)
             self._set_heard(text)
@@ -928,7 +957,18 @@ class Panel:
             print(str(exc), file=sys.stderr)
         finally:
             self._worker_alive = False
-        self._idle_show(*self._resting())
+        lamp = outcome_lamp(self.actor.runtime.audit.since(before), said)
+        state, detail = self._resting()
+        if lamp and state == "Hands-free":
+            # Done, Failed, Stopped… for a few seconds; the line still says the microphone is on.
+            self._idle_show(lamp, f"{_clip(said, 160)} {detail}".strip())
+            threading.Timer(OUTCOME_SECONDS, self._back_to_rest).start()
+        else:
+            self._idle_show(state, detail)
+
+    def _back_to_rest(self) -> None:
+        if not self._worker_alive and not self._closed:
+            self._idle_show(*self._resting())
 
     def _watch_screen(self) -> None:
         """The Screen line: what is in front, every few seconds. Titles only; nothing is stored."""

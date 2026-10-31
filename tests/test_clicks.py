@@ -118,7 +118,7 @@ class ClickTests(unittest.TestCase):
         self.assertEqual(desk.clicks, [(80, 15)])
         self.assertEqual(desk.points, [(80, 15)])
         record = actor.runtime.audit.records[-1]
-        self.assertEqual((record["capability"], record["tier"], record["verified"], record["evidence"]), ("click_control", 1, True, "title changed"))
+        self.assertEqual((record["capability"], record["tier"], record["verified"], record["evidence"]), ("click_control", 1, True, "title changed; found by screen words"))
 
     def test_two_matches_ask_which_and_an_ordinal_picks_one(self):
         words = [_word("Next", 10, 10, 1), _word("Next", 10, 300, 2)]
@@ -199,6 +199,48 @@ class ClickTests(unittest.TestCase):
         desk.on_click = lambda x, y: desk.windows[wid].update(title="Saved - Mousepad")
         self.assertEqual(actor.accept("click save"), "Clicked save in Mousepad.")
         self.assertEqual(desk.clicks, [(80, 15)])
+
+    def _with_controls(self, controls, words=()):
+        from voice_os.a11y import Control
+
+        desk, wid, actor = _setup(list(words))
+        actor.runtime.screen.accessible_controls = lambda _wid: [Control(*item) for item in controls]
+        desk.active = wid
+        return desk, wid, actor
+
+    def test_an_icon_button_is_clicked_by_its_accessible_name(self):
+        # No words on screen: the button is an icon, named "Save" in the accessibility tree.
+        desk, wid, actor = self._with_controls([("push button", "Save", 400, 300, 24, 24)])
+        desk.on_click = lambda x, y: desk.windows[wid].update(title="Saved - Mousepad")
+        self.assertEqual(actor.accept("click save"), "Clicked save in Mousepad.")
+        # Screen pixels, not window pixels: no window is given.
+        self.assertEqual((desk.clicks, desk.clicked_in), ([(412, 312)], [None]))
+        self.assertEqual(actor.runtime.screen.reads, 0)
+        self.assertEqual(actor.runtime.audit.records[-1]["evidence"], "title changed; found by push button by accessibility")
+
+    def test_two_accessible_controls_ask_which_with_their_roles(self):
+        desk, _wid, actor = self._with_controls([("menu item", "Save", 10, 40, 80, 20), ("push button", "Save", 400, 300, 24, 24)])
+        said = actor.accept("click save")
+        self.assertEqual(said, "I see 2 controls called save: a menu item and a push button. Say click the first save, or the second.")
+        self.assertEqual(desk.clicks, [])
+
+    def test_an_exact_accessible_name_wins_over_a_longer_one(self):
+        desk, wid, actor = self._with_controls([("menu item", "Save As…", 10, 40, 80, 20), ("push button", "Save", 400, 300, 24, 24)])
+        desk.on_click = lambda x, y: desk.windows[wid].update(title="Saved - Mousepad")
+        self.assertEqual(actor.accept("click save"), "Clicked save in Mousepad.")
+        self.assertEqual(desk.clicks, [(412, 312)])
+
+    def test_an_accessible_name_that_sends_is_not_pressed_by_part_of_it(self):
+        desk, _wid, actor = self._with_controls([("push button", "Save and Send", 400, 300, 90, 24)])
+        said = actor.accept("click save")
+        self.assertTrue(said.startswith("That control says save and send."), said)
+        self.assertEqual(desk.clicks, [])
+
+    def test_without_accessible_controls_the_words_on_screen_are_used(self):
+        desk, wid, actor = self._with_controls([], SAVE_BAR)
+        desk.on_click = lambda x, y: desk.windows[wid].update(title="Saved - Mousepad")
+        self.assertEqual(actor.accept("click save"), "Clicked save in Mousepad.")
+        self.assertEqual(desk.clicked_in, [wid])
 
     def test_the_terminal_is_never_clicked(self):
         desk, wid, actor = _setup(SAVE_BAR, cls="xfce4-terminal xfce4-terminal", title="Terminal")

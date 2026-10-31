@@ -170,6 +170,23 @@ class DefaultTests(unittest.TestCase):
         self.assertIn("Hold", intro_text(False))
 
 
+class LampTests(unittest.TestCase):
+    def test_the_lamp_after_an_action_says_what_its_records_say(self):
+        from voice_os.panel import outcome_lamp
+
+        self.assertEqual(outcome_lamp([], "Hello."), "")
+        self.assertEqual(outcome_lamp([{"capability": "launch_application", "verified": True, "outcome": "Firefox is open."}],
+                                      "Firefox is open."), "Done")
+        self.assertEqual(outcome_lamp([{"capability": "click_control", "verified": False, "approval": "pending",
+                                        "outcome": "Say approve submit to click the send control.", "evidence": "waiting"}],
+                                      "Say approve submit to click the send control."), "Approval")
+        self.assertEqual(outcome_lamp([{"capability": "click_control", "verified": False, "approval": "not_required",
+                                        "outcome": "I clicked save.", "evidence": "nothing changed after click"}],
+                                      "I clicked save."), "Unconfirmed")
+        self.assertEqual(outcome_lamp([{"capability": "launch_application", "verified": False, "approval": "cancelled",
+                                        "outcome": "Stopped.", "evidence": "cancelled"}], "Stopped."), "Stopped")
+
+
 class SegmentTests(unittest.TestCase):
     def test_speech_is_cut_from_the_quiet_around_it(self):
         audio = segment([QUIET] * 5 + [LOUD] * 6 + [QUIET] * 10, threshold=800)
