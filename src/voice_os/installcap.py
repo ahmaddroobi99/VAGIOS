@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import uuid
 from pathlib import Path
 
@@ -28,14 +30,16 @@ def browser_capabilities() -> dict[str, Capability]:
     return {**CAPABILITIES, "install_extension": INSTALL_EXTENSION}
 
 
-def browser_planner(profile: str | None = None, chooser=None):
-    """Resolve the listing first. The browser stays closed until approve."""
+def browser_planner(profile: str | None = None, chooser=None, here: Callable[[], str] | None = None):
+    """Resolve the listing first. The browser stays closed until approve.
+
+    ``here`` names the approved project in view, for file requests that name none.
+    """
     pick = chooser or choose
     stash: dict = {}
 
     def planner(text: str) -> Task | str | None:
-        # The window sets planner.here to the runtime's project-in-view lookup once both exist.
-        base = plan(text, here=getattr(planner, "here", None))
+        base = plan(text, here=here)
         if base is not None:
             return base
         command = parse(normalize(text).strip(" ?.!"))
@@ -65,7 +69,6 @@ def browser_planner(profile: str | None = None, chooser=None):
         return install_task(addon, safe, command.query, open_after)
 
     planner.stash = stash
-    planner.here = None
     return planner
 
 

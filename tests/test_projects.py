@@ -251,9 +251,10 @@ class WindowPlannerTests(unittest.TestCase):
         desk.add("voice-os voice-os", "Voice OS")
         wid = desk.add(CODE, "README.md - ClassroomOS - Visual Studio Code")
         desk.order = [wid, desk.order[0]]
-        planner = browser_planner()
+        actors = []
+        planner = browser_planner(here=lambda: actors[0].runtime.project_here())
         actor = _actor(desk, files=library, planner=planner)
-        planner.here = actor.runtime.project_here
+        actors.append(actor)
         with patch("voice_os.runtime.load_library", return_value=library):
             self.assertIn("in classroomos", actor.accept("find classroom platform"))
 

@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Callable
 
 from voice_os import controls
-from voice_os.apps import _candidates, focus_or_launch, resolve_app
+from voice_os.apps import App, _candidates, focus_or_launch, resolve_app
 from voice_os.files import explain_report, plan_report, read_report, search_report
 from voice_os.media import (
     run_media_control,
@@ -222,7 +222,7 @@ def run_focus(arguments: dict, ctx) -> str:
     return focus_or_launch(replace(app, launch=()), ctx.desktop, ctx.cancel, spawn=ctx.spawn)
 
 
-def _recent_project_window(app, ctx) -> str:
+def _recent_project_window(app: App, ctx: Any) -> str:
     """VS Code's window for the repository just opened on GitHub, brought forward; "" when there is none."""
     if app.key != "vscode":
         return ""

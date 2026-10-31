@@ -185,7 +185,8 @@ def answer_phrase(
     from voice_os.screen import Screen
     from voice_os.sysinfo import SystemInfo
 
-    planner = browser_planner(profile)
+    # Called only after the actor below exists.
+    planner = browser_planner(profile, here=lambda: actor.runtime.project_here())
     real = desktop is None
     screen_desktop = desktop if desktop is not None else Desktop()
     actor = Actor(
@@ -208,7 +209,6 @@ def answer_phrase(
         local_model=LocalModel() if real else None,
     )
     actor.runtime.addon_stash = planner.stash
-    planner.here = actor.runtime.project_here
     return actor.accept(phrase)
 
 

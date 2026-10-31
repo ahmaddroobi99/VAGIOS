@@ -221,7 +221,8 @@ class Panel:
         from voice_os.installcap import browser_capabilities, browser_planner
 
         self.cancel = CancelToken()
-        planner = browser_planner()
+        # The lookup runs only after the actor below exists.
+        planner = browser_planner(here=lambda: self.actor.runtime.project_here())
         desktop = Desktop()
         self.actor = Actor(
             desktop,
@@ -241,7 +242,6 @@ class Panel:
             local_model=LocalModel(),
         )
         self.actor.runtime.addon_stash = planner.stash
-        planner.here = self.actor.runtime.project_here
         self.actor.runtime.speaker = lambda text: print(text, flush=True) if text else None
         self.actor.runtime.on_plan = lambda text: self._idle_plan(text)
         self.transcriber = None
