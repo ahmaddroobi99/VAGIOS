@@ -312,6 +312,10 @@ def _ask(actor: Actor, desk: Desktop, wid: int, phrase: str) -> tuple[str, bool]
     The result counts only when every audit record the phrase wrote is verified.
     """
     if target_browser(desk) != wid:
+        # Firefox's own helper windows can sit above it for a moment after it starts.
+        desk.activate(wid)
+        time.sleep(0.5)
+    if target_browser(desk) != wid:
         return "another Firefox window is in front; nothing sent", False
     before = actor.runtime.audit.mark()
     said = actor.accept(phrase)
