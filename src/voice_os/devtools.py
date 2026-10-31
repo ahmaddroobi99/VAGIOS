@@ -138,10 +138,12 @@ def run_tests(arguments: dict[str, str], ctx: Any) -> str:
     if command is None:
         return f"{root.name} declares no test command I know: pytest, npm test, cargo test or go test."
     ctx.notes["project"] = root.name
-    return _execute(root, command, ctx)
+    run = execute_tests(root, command, ctx)
+    return run.summary() if isinstance(run, TestRun) else run
 
 
-def _execute(root: ApprovedRoot, command: TestCommand, ctx: Any) -> str:
+def execute_tests(root: ApprovedRoot, command: TestCommand, ctx: Any) -> TestRun | str:
+    """Run ``command`` in ``root``: the run (also kept in ctx.notes["tests"]), or why it could not start."""
     ctx.cancel.check()
     RUNS.mkdir(parents=True, exist_ok=True)
     started = time.monotonic()
@@ -172,7 +174,7 @@ def _execute(root: ApprovedRoot, command: TestCommand, ctx: Any) -> str:
     run = TestRun(root.name, command.shown(), process.returncode, time.monotonic() - started, counts, failed,
                   str(log), timed_out)
     ctx.notes["tests"] = run
-    return run.summary()
+    return run
 
 
 def verify_run_tests(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:

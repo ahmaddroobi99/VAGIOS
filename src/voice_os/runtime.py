@@ -323,7 +323,7 @@ class Runtime:
 _REPOSITORY_STEPS = frozenset({controls.OWN_REPO, controls.FIND_REPO, controls.OPEN_REPO, controls.OPEN_README})
 _SPOKEN_ONLY = frozenset(
     {"read_page", "read_selection", "explain_architecture", "explain_with_claude", "screen_report", "describe_screen", "list_windows",
-     "test_results"}
+     "test_results", "show_change"}
 )
 
 

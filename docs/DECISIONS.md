@@ -637,3 +637,10 @@ Append only. The stack is not locked. Locking waits on M0.5 measurements.
 - **Alternatives:** leave the older code running, start a duplicate panel, or supply automated answers to the microphone checklist.
 - **Reason:** acceptance must cover the integrated code and requires real user observations under AGENTS.md §5. The existing signal handler closes the panel and cancels work; unrelated services and windows remain intact.
 - **Evidence:** PID 3095 exited normally through SIGTERM handler; PID 70040 visible, labels report hands-free listening; guide PID 71023 running. Commands and measurements are in TESTLOG. No human test has been marked passed by Codex.
+
+## 2026-10-31 12:40 — Code changes: whole-file proposals, local diff, approve to write, no git
+
+- **Decision:** `propose a change …` sends one file (the one open in VS Code, or a named one) of an approved project to the local model, which returns the file's new text; Voice OS computes the diff with difflib, checks it, and saves it in `state/patches/` (600). Writing needs `apply the change` (tier 2) and the file must still match its proposal digest; the project's declared tests run after. `undo the change` (tier 2) restores the original only if the file still matches what the change wrote; otherwise it names the saved original. No git command runs.
+- **Alternatives:** Ask the model for a unified diff (small models get hunk headers wrong); apply with `git apply` and commit (touches your repository state; commits and pushes stay yours); several files per change (harder to review by ear).
+- **Limits:** one file, at most 160 lines and 80 changed lines; refused for secret-named files, files with password-like lines, answers without a code block, and answers that delete most of the file (cut-off output). Local model only; no cloud.
+- **Evidence:** tests/test_patches.py (8, real pytest run after apply).

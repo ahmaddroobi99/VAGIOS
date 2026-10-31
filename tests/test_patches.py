@@ -1,0 +1,148 @@
+"""Code changes by voice: proposal, diff, approval, apply with tests, undo — and every refusal.
+
+The model is a stand-in returning fixed text. The project is a scratch folder
+listed as an approved root; its one test runs with this repository's Python.
+"""
+
+from __future__ import annotations
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from tests.test_assistant import FakeAssistant
+from tests.test_controls import _actor
+from tests.test_dictation import Desk
+from voice_os.assistant import Answer
+from voice_os.files import load_library
+from voice_os.patches import spoken_files
+
+CODE = "code com.microsoft.vscode"
+ORIGINAL = "def total(values):\n    return sum(values)\n"
+NEW = 'def total(values):\n    """Add the values."""\n    return sum(values)\n'
+
+
+def _fenced(text: str) -> str:
+    return f"Here it is:\n```python\n{text}```\n"
+
+
+class PatchTests(unittest.TestCase):
+    def setUp(self):
+        base = Path(tempfile.mkdtemp())
+        self.root = base / "demo"
+        (self.root / "tests").mkdir(parents=True)
+        (self.root / "pyproject.toml").write_text("[project]\nname='demo'\n", encoding="utf-8")
+        (self.root / "app.py").write_text(ORIGINAL, encoding="utf-8")
+        (self.root / "tests" / "test_app.py").write_text(
+            "import sys, pathlib\nsys.path.insert(0, str(pathlib.Path(__file__).parents[1]))\n"
+            "from app import total\n\ndef test_total():\n    assert total([1, 2]) == 3\n", encoding="utf-8")
+        (self.root / ".venv" / "bin").mkdir(parents=True)
+        (self.root / ".venv" / "bin" / "python").symlink_to(sys.executable)
+        (self.root / ".env").write_text("API_KEY=not-real\n", encoding="utf-8")
+        roots = base / "roots.txt"
+        roots.write_text(f"demo\t{self.root}\n", encoding="utf-8")
+        self.desk = Desk()
+        self.desk.add("voice-os voice-os", "Voice OS")
+        wid = self.desk.add(CODE, "app.py - demo - Visual Studio Code")
+        self.desk.order = [wid, self.desk.order[0]]
+        self.model = FakeAssistant(answer=Answer(text=_fenced(NEW), model="stub", stop_reason="end_turn"))
+        self.patches = Path(tempfile.mkdtemp())
+        self.runs = Path(tempfile.mkdtemp())
+        for target, folder in (("voice_os.patches.PATCHES", self.patches), ("voice_os.devtools.RUNS", self.runs)):
+            patcher = patch(target, folder)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.actor = _actor(self.desk, files=load_library(roots), local_model=self.model)
+
+    def _app(self) -> str:
+        return (self.root / "app.py").read_text(encoding="utf-8")
+
+    def test_propose_then_apply_with_tests_then_undo(self):
+        said = self.actor.accept("propose a change to add a docstring to total")
+        self.assertTrue(said.startswith("Proposed change to app.py: 1 line added, 0 removed. Nothing is changed yet"), said)
+        self.assertEqual(self._app(), ORIGINAL)
+        self.assertIn("File app.py:", self.model.prompts[0])
+        diffs = list(self.patches.glob("*.diff"))
+        self.assertEqual(len(diffs), 1)
+        self.assertEqual(diffs[0].stat().st_mode & 0o777, 0o600)
+        self.assertIn('+    """Add the values."""', diffs[0].read_text())
+        self.assertIn("added", self.actor.accept("show the change"))
+        said = self.actor.accept("apply the change")
+        self.assertEqual(said, "Say approve to apply the proposed code change to its file and run the project's tests.")
+        self.assertEqual(self._app(), ORIGINAL)
+        said = self.actor.accept("approve")
+        self.assertTrue(said.startswith("Applied the change to app.py"), said)
+        self.assertIn("1 passed", said)
+        self.assertEqual(self._app(), NEW)
+        record = self.actor.runtime.audit.records[-1]
+        self.assertEqual((record["capability"], record["tier"], record["verified"]), ("apply_change", 2, True))
+        self.assertEqual(self.actor.accept("undo the change"), "Say approve to put the changed file back as it was before the change.")
+        self.assertEqual(self.actor.accept("approve"), "Put app.py back as it was before the change.")
+        self.assertEqual(self._app(), ORIGINAL)
+
+    def test_a_rejected_apply_writes_nothing(self):
+        self.actor.accept("propose a change to add a docstring to total")
+        self.actor.accept("apply the change")
+        self.assertEqual(self.actor.accept("reject"), "Rejected.")
+        self.assertEqual(self._app(), ORIGINAL)
+        self.assertEqual(self.actor.accept("discard the change"), "Discarded the proposed change to app.py. Nothing was changed.")
+
+    def test_a_file_edited_after_the_proposal_is_not_overwritten(self):
+        self.actor.accept("propose a change to add a docstring to total")
+        (self.root / "app.py").write_text(ORIGINAL + "# my own edit\n", encoding="utf-8")
+        self.actor.accept("apply the change")
+        said = self.actor.accept("approve")
+        self.assertIn("changed since the proposal, so I did not apply it", said)
+        self.assertTrue(self._app().endswith("# my own edit\n"))
+
+    def test_undo_refuses_when_the_file_changed_after_apply(self):
+        self.actor.accept("propose a change to add a docstring to total")
+        self.actor.accept("apply the change")
+        self.actor.accept("approve")
+        (self.root / "app.py").write_text(NEW + "# later edit\n", encoding="utf-8")
+        self.actor.accept("undo the change")
+        said = self.actor.accept("approve")
+        self.assertIn("changed after the change was applied, so I did not undo it. The original is in", said)
+        self.assertTrue(self._app().endswith("# later edit\n"))
+
+    def test_a_named_file_and_spoken_names(self):
+        self.assertEqual(spoken_files("app dot py"), ["app.py"])
+        self.assertIn("test_app.py", spoken_files("test app dot py"))
+        said = self.actor.accept("propose a change in test app dot py to add a second test")
+        self.assertIn("File tests/test_app.py:", self.model.prompts[-1])
+        self.assertTrue(said.startswith("The model proposed") or said.startswith("Proposed change"), said)
+
+    def test_secret_files_and_secret_lines_never_reach_the_model(self):
+        said = self.actor.accept("propose a change in dot env to add a key")
+        self.assertIn("secret file", said)
+        (self.root / "app.py").write_text(ORIGINAL + "password = 'hunter2'\n", encoding="utf-8")
+        said = self.actor.accept("propose a change to add a docstring")
+        self.assertIn("look like passwords or keys", said)
+        self.assertEqual(self.model.prompts, [])
+
+    def test_cut_off_or_huge_answers_are_not_kept(self):
+        long_file = "".join(f"line_{index} = {index}\n" for index in range(40))
+        (self.root / "app.py").write_text(long_file, encoding="utf-8")
+        self.model.answer = Answer(text=_fenced("line_0 = 0\n"), model="stub", stop_reason="end_turn")
+        self.assertIn("delete most of the file", self.actor.accept("propose a change to tidy the file"))
+        self.model.answer = Answer(text=_fenced("".join(f"x_{index} = {index}\n" for index in range(60))), model="stub",
+                                   stop_reason="end_turn")
+        self.assertIn("I accept at most", self.actor.accept("propose a change to rename everything"))
+        self.model.answer = Answer(text="I would add a docstring.", model="stub", stop_reason="end_turn")
+        self.assertIn("did not answer with the file's new text", self.actor.accept("propose a change to add a docstring"))
+        self.assertEqual(list(self.patches.glob("*.diff")), [])
+
+    def test_without_a_model_or_outside_vs_code_it_says_why(self):
+        self.model.key = ""
+        self.assertIn("needs the local model", self.actor.accept("propose a change to add a docstring"))
+        self.model.key = "set"
+        pad = self.desk.add("mousepad org.xfce.mousepad", "notes.txt - Mousepad")
+        self.desk.order = [self.desk.order[0], pad, self.desk.order[-1]]
+        self.assertIn("Open the file in VS Code first", self.actor.accept("propose a change to add a docstring"))
+        self.assertEqual(self.model.prompts, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

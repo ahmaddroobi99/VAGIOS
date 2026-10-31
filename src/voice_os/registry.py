@@ -49,6 +49,18 @@ from voice_os.projects import (
 )
 from voice_os.clicks import run_click, tier_for_label, verify_click
 from voice_os.devtools import run_test_results, run_tests, verify_run_tests, verify_test_results
+from voice_os.patches import (
+    run_apply_change,
+    run_discard_change,
+    run_propose_change,
+    run_show_change,
+    run_undo_change,
+    verify_apply_change,
+    verify_discard_change,
+    verify_propose_change,
+    verify_show_change,
+    verify_undo_change,
+)
 from voice_os.copying import run_copy_selection, verify_copy_selection
 from voice_os.recall import run_recall, verify_recall
 from voice_os.dictation import (
@@ -174,6 +186,15 @@ def _control_arguments_ok(name: str, arguments: dict[str, object]) -> bool:
             set(arguments) == {"label", "index"}
             and arguments.get("index") in {"only", "1", "2", "3", "4", "5", "last"}
             and re.fullmatch(r"[a-z0-9][a-z0-9 .'-]{0,39}", label) is not None
+        )
+    if name == controls.PROPOSE_CHANGE:
+        file = str(arguments.get("file", ""))
+        return (
+            set(arguments) == {"project", "file", "instruction"}
+            and arguments.get("project") == "this"
+            and (file == "this" or re.fullmatch(r"[a-z0-9][a-z0-9 _./-]{0,60}", file) is not None)
+            and ".." not in file
+            and 3 <= len(str(arguments.get("instruction", ""))) <= 200
         )
     if name in {controls.EXPLAIN, controls.EXPLAIN_CLAUDE, controls.OPEN_PROJECT, controls.RUN_TESTS}:
         project = arguments.get("project")
@@ -730,6 +751,14 @@ CAPABILITIES: dict[str, Capability] = {
     # Tier 1, raised to 3 by tier_for when the label sends, pays, deletes or publishes. Never repeated.
     controls.RUN_TESTS: _spec(controls.RUN_TESTS, 2, frozenset({"project"}), run_tests, verify_run_tests, 620.0, 0, idempotent=False),
     controls.TEST_RESULTS: _spec(controls.TEST_RESULTS, 0, frozenset(), run_test_results, verify_test_results, 5.0, 0),
+    controls.PROPOSE_CHANGE: _spec(controls.PROPOSE_CHANGE, 1, frozenset({"project", "file", "instruction"}),
+                                   run_propose_change, verify_propose_change, 170.0, 0, idempotent=False),
+    controls.SHOW_CHANGE: _spec(controls.SHOW_CHANGE, 0, frozenset(), run_show_change, verify_show_change, 5.0, 0),
+    controls.APPLY_CHANGE: _spec(controls.APPLY_CHANGE, 2, frozenset(), run_apply_change, verify_apply_change, 640.0, 0,
+                                 idempotent=False),
+    controls.UNDO_CHANGE: _spec(controls.UNDO_CHANGE, 2, frozenset(), run_undo_change, verify_undo_change, 10.0, 0,
+                                idempotent=False),
+    controls.DISCARD_CHANGE: _spec(controls.DISCARD_CHANGE, 0, frozenset(), run_discard_change, verify_discard_change, 5.0, 0),
     controls.CLICK: _spec(
         controls.CLICK, 1, frozenset({"label", "index"}), run_click, verify_click, 45.0, 0, idempotent=False
     ),

@@ -30,14 +30,16 @@ command; no button. PID 70040 was relaunched at 10:02 PDT from verified
 - F: state/tasks.sqlite3; task history, resume (asks, no repeats), cancel,
   forget (approve).
 - G: `run the tests` (declared commands of approved projects, tier 2),
-  `which tests failed`; the brief's 7-step example runs on fakes.
+  `which tests failed`; the brief's 7-step example runs on fakes. Write mode:
+  propose a change (local model) → diff in state/patches → apply (approve,
+  then tests) → undo (approve); no git commands.
 - H: model rewrites of Mousepad drafts as approved previews; secrets never sent.
 - E/I: stale-page refusal; typing 95 → 84 errors; docs and roadmap.
 
 ## Evidence
 
-- Fresh shared fa2b781: pytest **450 passed, 113 subtests**, 35.88 s,
-  1 existing deprecation warning. Four safety files match reviewed 05161a7.
+- pytest **458 passed, 113 subtests** (12:40), 1 existing deprecation
+  warning. Four safety files match reviewed 05161a7.
   mypy --strict src: 84 errors in 13 files. Ruff not installed (no lint run).
 - Live 09:50 (pre-integration code): menu 4/4, clicks 9/9, VS Code 6/6.
   Live 10:23 on the integrated code: menu 4/4 (GTK icon button by its
@@ -62,9 +64,9 @@ command; no button. PID 70040 was relaunched at 10:02 PDT from verified
   (`.venv/bin/python scripts/acceptance_guide.py mic`).
 - Add ClassroomOS to `config/approved-roots.txt`; choose a local model in
   `config/local-model.txt` (or set the Claude key) for planning/rewrites.
-- Not built: code-edit mode (patch → diff → approve → apply → test →
-  rollback), keyboard menu navigation, structured browser DOM (snap Firefox
-  is outside the accessibility tree), one approval store, linting.
+- Not built: keyboard menu navigation, structured browser DOM (snap Firefox
+  is outside the accessibility tree), one approval store, linting; code
+  changes across several files.
 - Still yours from before: earlyoom `--avoid dbus-daemon` (DECISIONS).
 
 ## Next gate
@@ -72,4 +74,4 @@ command; no button. PID 70040 was relaunched at 10:02 PDT from verified
 Complete the open `acceptance_guide.py mic` using actual spoken commands
 and user observations (the integrated live menu/click checks passed 13/13).
 Click-safety implementation/integration plan is complete; human acceptance
-and quality debt remain open. Stage G write mode follows a separate scope gate.
+and quality debt remain open. Stage G write mode is built on stub models; its live use needs a model.

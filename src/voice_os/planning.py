@@ -33,6 +33,7 @@ PLAN_SYSTEM = (
     "open firefox | open vs code | open terminal | open mousepad | open git hub | open you tube | open wikipedia | "
     "switch to <app> | go to my repositories | find my <repository name> repository | open its read me | "
     "explain the project architecture | open <project name> in vs code | run the tests | explain the test results | "
+    "propose a change to <what to change in the file open in vs code> | "
     "search the web for <words> | search you tube for <words> | search git hub for <words> | scroll down | scroll up | "
     "go back | new tab | close this tab | read this page | find <words> on the page | click <words on screen> | "
     "what windows are open | what is on my screen | maximize the window | minimize the window. "

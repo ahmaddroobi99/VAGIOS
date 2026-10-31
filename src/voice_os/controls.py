@@ -44,12 +44,18 @@ WINDOW_ACTIONS = frozenset({"maximize", "minimize", "restore"})
 OPEN_PROJECT = "open_project"
 RUN_TESTS = "run_tests"
 TEST_RESULTS = "test_results"
+PROPOSE_CHANGE = "propose_change"
+SHOW_CHANGE = "show_change"
+APPLY_CHANGE = "apply_change"
+UNDO_CHANGE = "undo_change"
+DISCARD_CHANGE = "discard_change"
 CLICK = "click_control"
 COPY = "copy_selection"
 RECALL = "recall_activity"
 CAPABILITIES = frozenset(
     {PAGE, MEDIA, SEEK, PLAYING, VOLUME, LOUDNESS, PICK, RESULTS, SYSTEM, WINDOW, CLOSE_WINDOW, EXPLAIN, EXPLAIN_CLAUDE,
-     SCREEN, DESCRIBE_SCREEN, WINDOWS, OPEN_PROJECT, CLICK, COPY, RECALL, RUN_TESTS, TEST_RESULTS}
+     SCREEN, DESCRIBE_SCREEN, WINDOWS, OPEN_PROJECT, CLICK, COPY, RECALL, RUN_TESTS, TEST_RESULTS,
+     PROPOSE_CHANGE, SHOW_CHANGE, APPLY_CHANGE, UNDO_CHANGE, DISCARD_CHANGE}
 ) | BROWSING
 
 MAX_VOLUME = 150
@@ -320,6 +326,18 @@ _RUN_TESTS = re.compile(
     r"^(?:run|start) (?:the |its |all |all the )?(?:(?P<a>[a-z0-9 .'-]{1,40}?) )?tests"
     r"(?: (?:of|for|in) (?:the )?(?P<b>[a-z0-9 .'-]{1,40}?))?(?: project)?$"
 )
+# "propose a change to add a docstring to main", "propose a change in app dot py to rename count to total".
+_PROPOSE_CHANGE = re.compile(
+    r"^(?:propose|suggest) (?:a )?(?:code )?change"
+    r"(?: in (?P<file>(?:[a-z0-9 _/-]{1,50}? )?dot [a-z0-9]{1,8}|[a-z0-9_./-]{0,60}\.[a-z0-9]{1,8}))?"
+    r"[:,]?(?: to| that)? (?P<instruction>[a-z0-9].{2,199})$"
+)
+_CHANGE_COMMANDS = {
+    SHOW_CHANGE: frozenset({"show the change", "show me the change", "read the change", "what is the change"}),
+    APPLY_CHANGE: frozenset({"apply the change", "apply the proposed change", "apply the code change"}),
+    UNDO_CHANGE: frozenset({"undo the change", "revert the change", "roll back the change", "rollback the change"}),
+    DISCARD_CHANGE: frozenset({"discard the change", "drop the change", "forget the change", "throw away the change"}),
+}
 _THIS_PROJECT = frozenset({"this", "it", "this project", "this folder", "project", "the project", "its", "project's"})
 _TEST_RESULTS = frozenset(
     {"explain the test results", "explain the results", "which tests failed", "what failed", "read the test results",
@@ -597,6 +615,13 @@ def control_command(norm: str) -> Control | None:
         return Control(OPEN_PROJECT, {"project": "this" if name in _THIS_PROJECT else name})
     if phrase in _TEST_RESULTS:
         return Control(TEST_RESULTS, {})
+    for capability, phrases in _CHANGE_COMMANDS.items():
+        if phrase in phrases:
+            return Control(capability, {})
+    found = _PROPOSE_CHANGE.match(phrase)
+    if found:
+        return Control(PROPOSE_CHANGE, {"project": "this", "file": (found.group("file") or "this").strip(),
+                                        "instruction": found.group("instruction").strip()})
     found = _RUN_TESTS.match(phrase)
     if found and _JOINED.search(phrase) is None:
         name = (found.group("a") or found.group("b") or "").strip()
@@ -831,6 +856,18 @@ def goal_line(capability: str, arguments: dict[str, str]) -> str:
         return f"run the declared tests of {'this project' if project == 'this' else project}, which runs its code here"
     if capability == TEST_RESULTS:
         return "Say the last test results."
+    if capability == PROPOSE_CHANGE:
+        where = "the file open in VS Code" if arguments.get("file", "this") == "this" else arguments.get("file", "")
+        return f"Propose a code change to {where}: {arguments.get('instruction', '')}."
+    if capability == SHOW_CHANGE:
+        return "Show the proposed code change."
+    if capability == APPLY_CHANGE:
+        # Read inside "Say approve to ...".
+        return "apply the proposed code change to its file and run the project's tests"
+    if capability == UNDO_CHANGE:
+        return "put the changed file back as it was before the change"
+    if capability == DISCARD_CHANGE:
+        return "Discard the proposed code change."
     if capability == WINDOW:
         return f"{arguments.get('action', 'change').capitalize()} {_window_label(arguments.get('window', 'this'))}."
     if capability == CLOSE_WINDOW:
@@ -935,6 +972,10 @@ _GRAMMAR = (
     "task history",
     "resume the task",
     "cancel the task",
+    "show the change",
+    "apply the change",
+    "undo the change",
+    "discard the change",
     "make it shorter",
     "make it more formal",
     "make it friendlier",
