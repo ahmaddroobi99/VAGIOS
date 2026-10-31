@@ -553,6 +553,7 @@ class Actor:
         self.approvals.cancel("stopped")
         self.confirm_wait = None
         self.confirm_ticket = None
+        self.orchestrator.stop_waiting()
         self.cancel.cancel()
         release = getattr(self.desktop, "release_modifiers", None)
         if callable(release):

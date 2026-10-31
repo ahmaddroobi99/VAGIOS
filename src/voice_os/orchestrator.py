@@ -172,6 +172,14 @@ class Orchestrator:
         left = task.steps[index + 1 :]
         return f"I did not run: {', '.join(left)}." if left else ""
 
+    def stop_waiting(self) -> None:
+        """Stop while a step waits for approval: the task ends cancelled and nothing more of it runs."""
+        task = self.waiting_task
+        if task is None:
+            return
+        self.waiting_task = None
+        self.store.move(task, "cancelled", self.hooks.screen())
+
     def after_rejection(self) -> str:
         task, index = self.waiting_task, self.waiting_index
         if task is None:
