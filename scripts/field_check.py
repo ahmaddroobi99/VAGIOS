@@ -513,6 +513,9 @@ CLICK_PAGE = f"""<!doctype html><meta charset="utf-8"><title>{CLICK_TITLE}</titl
 <p><button style="font-size: 22px" onclick="document.title='{CLICK_TITLE}: first more'">More</button></p>
 <p style="margin-top: 160px"><button style="font-size: 22px" onclick="document.title='{CLICK_TITLE}: second more'">More</button></p>
 <p><button style="font-size: 22px" onclick="document.title='{CLICK_TITLE}: SENT'">Send</button></p>
+<p><button style="font-size: 22px" onclick="document.title='{CLICK_TITLE}: archived'">Archive</button>
+<button style="font-size: 22px" onclick="document.title='{CLICK_TITLE}: REMOVED'">Remove</button></p>
+<p><button style="font-size: 22px" onclick="document.title='{CLICK_TITLE}: PUBLISHED'">Draft and publish</button></p>
 </body>"""
 CLICK_TWO = f"""<!doctype html><meta charset="utf-8"><title>{CLICK_TITLE} two</title><p>Second page.</p>"""
 
@@ -548,6 +551,11 @@ def check_clicks(desk: Desktop) -> list[bool]:
         results.append(step("reject cancels it", said, said == "Rejected." and "SENT" not in desk.title(wid)))
         said, _ok = _ask(actor, desk, wid, "click pricing")
         results.append(step("words that are not there", said, said == "I cannot see pricing in Firefox."))
+        said, ok = _ask(actor, desk, wid, "click archive")
+        results.append(step("a button beside Remove is clicked", said, ok and desk.title(wid).startswith(f"{CLICK_TITLE}: archived")))
+        said, _ok = _ask(actor, desk, wid, "click draft")
+        results.append(step("part of 'Draft and publish' is refused", said,
+                            said.startswith("That control says draft and publish.") and "PUBLISHED" not in desk.title(wid)))
     finally:
         _close_throwaway(desk, wid, browser)
     return results

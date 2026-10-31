@@ -570,3 +570,16 @@ Append only. The stack is not locked. Locking waits on M0.5 measurements.
 - **Decision:** With a menu or list open, only its items are matched; the window is read only when the menu has no match. Phrases the result picker knows (“click the first video”, “click on the second link please”, “click the last one”, “click number two”) go to it before clicks by words; “click the first save” stays a click.
 - **Reason:** A click outside an open GTK menu only closes it. Clicks by words had taken over eleven “click …” phrases that picked search results before the overnight work; found by parsing 520 phrases (tests, grammar, README, acceptance guide) with the code before and after the night and comparing; nothing else changed.
 - **Evidence:** tests/test_clicks.py (2 new).
+
+## 2026-10-31 (morning) — A click never presses more than was said
+
+- **Decision:** After choosing a match, `click_control` reads the whole label it sits in: the words of the same OCR line that run on from it with gaps under 0.6 word heights (wider gaps separate controls). When that label holds a consequential word that was not said (“click save” on “Save and Send”), nothing is clicked and Voice OS says “That control says save and send. Say click save and send to press it; I will ask for approve submit.” Click labels may now contain “and” or “then” (“click save and close”, “click terms and conditions”) unless the words after it start another command (“click save and open firefox” is still two steps). “click”, “press”, “tap” and “copy” start steps in a sentence (“open you tube and click subscribe”), and “search the web for …” keeps its words like the other searches, so “search the web for press release” and “search the web for go back” stay one search.
+- **Alternatives:** Compute the tier from the label on screen at plan time (the screen is read only when the step runs). Refuse every match that is part of a longer label (would block “click save” in a tightly set menu bar).
+- **Reason:** The tier came only from the spoken words, so a partial match could send, delete or buy at tier 1, against AGENTS.md. Any “and” used to make a click phrase unheard (“I did not catch that.”), which the new refusal would have asked for.
+- **Evidence:** tests/test_clicks.py (2 new), tests/test_browse.py StepTests (1 new); splits of 540 phrases compared with this morning's and the pre-night code: only the intended changes.
+
+## 2026-10-31 (morning) — “what was i doing” leaves out `voice-os run`
+
+- **Decision:** `AuditLog(source=…)` puts a source on every record; `voice-os run` writes “command line”, and recall skips those records.
+- **Reason:** The log is shared with `voice-os run`, which the dectator session and the checks use: at 23:07–23:11 it opened Mousepad four times, after you had closed Voice OS, and recall would have said you did it. Older records carry no source and still count.
+- **Evidence:** tests/test_recall.py (1 new).
