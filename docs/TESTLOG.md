@@ -667,3 +667,14 @@ for app in pyatspi.Registry.getDesktop(0):
 - **After the second fixes** (“sign and”, the article, two letters off for long names), `voice_eval.py 1` → commands **96/100**, page 96/100, sentences 1/2, topics 20/20. Left: mute, “in vs code” heard as “n b s code”, “fine installation on the page” and “fire [unk] on the page”, “click say”, “open last resume o s in vs code”, “open classroom o s and vs code”, Amy's sentence. “fine … on the page” and “and vs code” were then fixed in code and tests; the three-sample run started after that was cut off when the session ended, so it has no result.
 - **Command:** `.venv/bin/python -m pytest -q` → **394 passed, 98 subtests**. `mypy --strict src/voice_os` → 95 errors (unchanged).
 - **Not run:** the live click check's two new cases (“click archive” beside a Remove button, “click draft” on “Draft and publish”) and the VS Code check's close step: you were at the computer, and from 08:49 Voice OS was running hands-free.
+
+## 2026-10-31 — Codex/Claude Phase 5 click-safety contribution (isolated)
+
+- **Scope:** user requested next-step work with the existing Claude session. Coordination is docs/COLLABORATION.md. Codex edits isolated in state/worktrees/codex-click-safety on fix/phase5-click-safety at base f0cfaf3. Existing .venv/models reused by symlink; no installs or live desktop actions.
+- **PASS baseline:** `.venv/bin/python -m pytest -q tests/test_clicks.py` in that worktree → 16 passed, 4 subtests passed in 2.28s.
+- **FAIL (expected, regressions before implementation):** same command after adding cases → 12 failed, 17 passed, 4 subtests passed in 5.36s. Nine test failures plus three subtest failures reproduced stale title/geometry/menu/visibility clicks, pointer movement after Stop during OCR, missing cancellation during verification, and missing observations mistaken for success.
+- **PASS targeted after fix:** same command → 26 passed, 7 subtests passed in 2.44s.
+- **PASS full isolated suite:** `.venv/bin/python -m pytest -q` → 404 passed, 1 warning, 101 subtests passed in 33.78s. Existing GLib.unix_signal_add_full deprecation warning.
+- **FAIL unchanged strict-typing baseline:** `.venv/bin/python -m mypy --strict src/ > state-click-mypy.log` → Found 95 errors in 14 files (checked 51 source files). `rg 'clicks.py' state-click-mypy.log` found none. Ruff was previously unavailable; no install.
+- **MANUAL-PENDING:** actual microphone Stop latency and live clicks after page/menu/focus changes. Automated tests use a fake desktop and cancellation injected at deterministic boundaries, not live-device timing evidence.
+- **Integration:** pending review by the existing Claude session, which is implementing accessibility targets in the same click code. No shared source files overwritten. Current guards detect title, geometry, visibility and popup presence changes; they are not an atomic desktop snapshot and cannot identify every same-title content mutation.

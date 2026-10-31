@@ -117,7 +117,11 @@ def _look(desktop: Any, wid: int) -> Look:
 
 def changed(before: Look, after: Look) -> str:
     """Why the window counts as changed, or "" when it does not."""
-    if after.title != before.title:
+    # Failed observations use None/empty strings. Losing that evidence is not
+    # proof of a successful click, especially when a window disappears.
+    if before.active is None or after.active is None:
+        return ""
+    if before.title and after.title and after.title != before.title:
         return "title changed"
     if after.active != before.active:
         return "another window came to the front"
@@ -173,6 +177,39 @@ def _pick(places: list[tuple[int, Word, str]], index: str) -> tuple[int, Word, s
     return None
 
 
+@dataclass(frozen=True)
+class ClickTarget:
+    """Window and menu coordinates observed before reading their controls.
+
+    This is a conservative identity check, not an atomic desktop snapshot:
+    title/geometry changes invalidate the OCR coordinates instead of causing
+    an automatic retry on a different page.
+    """
+
+    wid: int
+    title: str
+    label: str
+    geometry: tuple[int, int, int, int]
+    where: int
+    control_geometry: tuple[int, int, int, int]
+
+    def problem(self, desktop: Any) -> str:
+        try:
+            if not desktop.viewable(self.wid) or desktop.geometry(self.wid) != self.geometry:
+                return f"{self.label} changed, so I did not click."
+            if self.where != self.wid:
+                if self.where not in desktop.popups(self.wid) or desktop.geometry(self.where) != self.control_geometry:
+                    return "The menu changed, so I did not click."
+            active = desktop.active_window()
+            if active is None or active.id != self.wid:
+                return f"{self.label} lost focus, so I did not click."
+            if active.title != self.title:
+                return f"The page or window changed in {self.label}, so I did not click."
+        except Exception:
+            return f"I could not check {self.label}, so I did not click."
+        return ""
+
+
 def run_click(arguments: dict[str, str], ctx: Any) -> str:
     label = arguments["label"]
     index = arguments["index"]
@@ -194,9 +231,16 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
         return f"{target.label} did not take focus, so I did not click."
     ctx.cancel.check()
     # An open menu or list, topmost first, wins over the window: a click outside a menu only closes it.
-    places = [place for popup in desktop.popups(target.wid) for place in _found(popup, ctx.screen.control_words(popup), label)]
+    bounds = {target.wid: desktop.geometry(target.wid)}
+    places: list[tuple[int, Word, str]] = []
+    for popup in desktop.popups(target.wid):
+        ctx.cancel.check()
+        bounds[popup] = desktop.geometry(popup)
+        places.extend(_found(popup, ctx.screen.control_words(popup), label))
+    ctx.cancel.check()
     if not places:
         places = _found(target.wid, ctx.screen.control_words(target.wid), label)
+    ctx.cancel.check()
     if not places:
         return f"I cannot see {label} in {target.label}."
     if index == "only" and len(places) > 1:
@@ -209,19 +253,31 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
     if beyond:
         # A click never presses more than was said: "click save" on "Save and Send" would send at tier 1.
         return f"That control says {whole}. Say click {whole} to press it; I will ask for approve submit."
+    snapshot = ClickTarget(target.wid, target.title, target.label, bounds[target.wid], where, bounds[where])
+    problem = snapshot.problem(desktop)
+    ctx.cancel.check()
+    if problem:
+        return problem
     x, y = word.left + word.width // 2, word.top + word.height // 2
     desktop.point(x, y, window=where)
+    ctx.cancel.check()
     before = _look(desktop, target.wid)
     ctx.cancel.check()
-    active = desktop.active_window()
-    if active is None or active.id != target.wid:
-        return f"{target.label} lost focus, so I did not click."
+    problem = snapshot.problem(desktop)
+    ctx.cancel.check()
+    if problem:
+        return problem
     desktop.click(x, y, window=where)
+    ctx.cancel.check()
     end = time.monotonic() + CHANGE_SECONDS
     reason = ""
     while not reason and time.monotonic() < end:
+        ctx.cancel.check()
         time.sleep(0.25)
+        ctx.cancel.check()
         reason = changed(before, _look(desktop, target.wid))
+        ctx.cancel.check()
+    ctx.cancel.check()
     ctx.notes["click"] = reason or "nothing changed after click"
     if not reason:
         return f"I clicked {label} in {target.label}, but nothing visible changed. Check it before trying again."
