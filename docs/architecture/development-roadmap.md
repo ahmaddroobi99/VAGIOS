@@ -1,7 +1,22 @@
 # Development roadmap
 
-Status as of 2026-10-31, overnight. Phase numbers follow your plan (4.5–10);
-the blueprint's P0–P12 are in brackets.
+Status as of 2026-10-31, 10:00. Phase numbers follow your plan (4.5–10);
+the blueprint's P0–P12 are in brackets. The stages of the requirements brief
+(`docs/AIOS_NEXT_STEPS_REQUIREMENTS.md`, A–I) are tracked in the first table.
+
+## Requirements brief stages (2026-10-31)
+
+| Stage | Built | Automated evidence | Live or human evidence | Gate |
+|---|---|---|---|---|
+| A Baseline, device checklist | Baseline reproduced (394 + 98 subtests, mypy 95, ruff absent); MIC-01–12 in `acceptance_guide.py mic`; hands-free is the default | tests/test_handsfree.py DefaultTests | Microphone: **MANUAL-PENDING** | Met for automation; device results pending |
+| B Desktop control | Accessibility-first clicks (names, roles, icon buttons, ambiguity named), outcome lamp states, stale-page refusal | tests/test_clicks.py (22), LampTests | Live: GTK icon button by accessible name, menu 4/4, clicks 9/9, VS Code 6/6 (09:50) | Met for Firefox (OCR), VS Code dictation and GTK; keyboard menus not built |
+| C Model plans | `planning.py`: phrases only, each checked by the fixed planner, registry risk; offline fallback | tests/test_planning.py (9) | No live model call: qwen3:0.6b (configured) is not installed; qwen3:4b needs ~3.4 GB free, 1.6 GB was free | Met on a stub model; live model pending your model choice |
+| D Orchestrator | `orchestrator.py`: states, limits, approval continuation, cancellation, summaries | tests/test_orchestrator.py (8), the brief's 7-step example on fakes | — | Met for bounded read-only tasks; edits still need scoped approval |
+| E Screen state | Fresh accessibility/OCR reading per click; title re-checked before the click; task checkpoints record the window | tests/test_clicks.py (stale page) | — | Partial: no structured DOM (snap Firefox is outside the accessibility tree) |
+| F Durable tasks | `taskstore.py` (SQLite, 600), interrupted on start, history, resume (asks first, no repeats), cancel, forget | tests/test_orchestrator.py CrashTests (3) | — | Met on a mocked crash/restart |
+| G Developer agent | `devtools.py`: declared test commands of approved projects, tier 2, summaries, logs | tests/test_devtools.py (5, a real pytest run) | Headless: Voice OS's own suite through `run the tests of voice os` (09:39) | Read-only + tests met; patch/approve/apply/rollback **not built** |
+| H Writing | `rewrite.py`: model rewrites as previews; secrets never sent; offline grammar fallback | tests/test_revision.py ModelRewriteTests (4) | — | Met on a stub model in Mousepad; browser fields not covered |
+| I Hardening | Typing 95 → 84 errors; docs; check lists installed models | full suite | Smoke: `./voice-os check` | Partial: no linter available (ruff not installed) |
 
 ## Phases and gates
 
@@ -13,8 +28,8 @@ the blueprint's P0–P12 are in brackets.
 | 6 [P6] Browser agent | Page model from OCR and keys; links by meaning; downloads; history | Partial (reading, find, tabs, GitHub, forms) | Three different sites navigated by voice and verified |
 | 7 [P7] Development environment | Read-only repository analysis by voice; then edits, tests, commits by separate approval | Partial: approved-root reading and search; the project in view (VS Code title, GitHub title, last used); open an approved project in VS Code | Read-only investigation of one repository, correct repository proven |
 | 8 [P3/P4] World model | One observed state: windows, page, editor focus, mode, task, freshness | Partial (`contracts.Observation`) | No action uses an observation older than its limit |
-| 9 [P5/P9] Orchestration | One approval store, task graph, per-agent tool scopes | Partial (registry, gate, runner) | A multi-step task with one approval, a failure and a clean stop |
-| 10 [P8/P10] Persistent intelligence | SQLite tasks, steps, projects; inspect and forget | Partial: “what was i doing” reads the audit log after a restart. SQLite, forget and resume **Planned** | Resume after restart without repeating a completed step |
+| 9 [P5/P9] Orchestration | One approval store, task graph, per-agent tool scopes | Partial: registry, gate, runner, and the task orchestrator (stage D). One approval store **Planned** | A multi-step task with one approval, a failure and a clean stop |
+| 10 [P8/P10] Persistent intelligence | SQLite tasks, steps, projects; inspect and forget | Partial: SQLite tasks with history, resume, cancel and forget (stage F); “what was i doing” from the audit log. Projects table **Planned** | Resume after restart without repeating a completed step |
 
 Do not start a phase before the previous gate, except that tests and
 documentation move with every phase.
@@ -27,8 +42,8 @@ documentation move with every phase.
    never Voice OS. Verified by reading `_NET_WM_STATE`; close by the window
    leaving the stacking order. Unit: `tests/test_windows.py`; live:
    `field_check.py windows` 6/6.
-2. **Visible control click: built 2026-10-31** (`clicks.py`, `click_control`). OCR
-   only so far; accessibility first is still planned. As planned: “click Save” in the window in use: OCR the
+2. **Visible control click: built 2026-10-31** (`clicks.py`, `click_control`).
+   Accessibility first since 2026-10-31 09:30 (`a11y.controls_in`), then OCR. As planned: “click Save” in the window in use: OCR the
    window, require exactly one match of the spoken label (more than one: ask
    which), refuse labels on a deny list (delete, remove, pay, buy, send,
    submit, publish, install) unless approved at tier 3, click, then verify that
