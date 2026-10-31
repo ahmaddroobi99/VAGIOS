@@ -202,12 +202,17 @@ def check_mousepad(desk: Desktop) -> list[bool]:
 
 
 def check_code(desk: Desktop) -> list[bool]:
+    """Dictation into a scratch file in a separate VS Code (throwaway profile), so your own VS Code is never touched."""
     WORK.mkdir(parents=True, exist_ok=True)
     scratch = WORK / "vscode-check.txt"
     scratch.write_text("existing line\n", encoding="utf-8")
     existing = set(desk.stacking())
-    subprocess.run(["code", "--new-window", str(scratch)], capture_output=True, timeout=30, check=False)
-    wid = wait_window(desk, "vscode-check.txt", 30)
+    profile, extensions = WORK / "vscode-profile", WORK / "vscode-extensions"
+    editor = subprocess.Popen(
+        ["code", "--user-data-dir", str(profile), "--extensions-dir", str(extensions), "--new-window", str(scratch)],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+    )
+    wid = wait_window(desk, "vscode-check.txt", 40)
     if wid is None:
         return [step("new VS Code window on a scratch file", "did not appear", False)]
     if wid in existing:
@@ -235,7 +240,10 @@ def check_code(desk: Desktop) -> list[bool]:
     desk.key("ctrl+s")
     time.sleep(0.5)
     subprocess.run(["wmctrl", "-i", "-c", hex(wid)], check=False)
-    time.sleep(1.5)
+    try:
+        editor.wait(timeout=20)
+    except subprocess.TimeoutExpired:
+        pass
     gone = wid not in desk.stacking()
     results.append(step("scratch window closed", "closed" if gone else "still open: close it by hand", gone))
     return results
