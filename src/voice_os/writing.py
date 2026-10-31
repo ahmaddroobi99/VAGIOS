@@ -107,8 +107,8 @@ class Writer:
                 chars=len(text),
             )
         wid, error = self._lock()
-        if error:
-            return self._refused(error)
+        if error or wid is None:
+            return self._refused(error or "The editor is not in focus.")
         if self.read_only:
             return WriteResult("Read only mode will not type.", False, "read-only", "insert_text", chars=len(text))
         if not self._deliver(wid, text):
@@ -136,8 +136,8 @@ class Writer:
                 outcome="I would read Mousepad.",
             )
         wid, error = self._lock()
-        if error:
-            result = self._refused(error)
+        if error or wid is None:
+            result = self._refused(error or "The editor is not in focus.")
             return WriteResult(result.said, False, result.evidence, "read_editor", goal="Read Mousepad.", tier=0)
         copied, source = self._read_editor(wid)
         if copied is None:
@@ -175,8 +175,8 @@ class Writer:
         if self.read_only:
             return WriteResult("Read only mode will not type.", False, "read-only", "scratch_text", goal="Scratch the last phrase.")
         wid, error = self._lock()
-        if error:
-            result = self._refused(error)
+        if error or wid is None:
+            result = self._refused(error or "The editor is not in focus.")
             return WriteResult(result.said, False, result.evidence, "scratch_text", goal="Scratch the last phrase.")
         if not self._key(wid, "ctrl+z"):
             return WriteResult("The editor is not in focus.", False, "focus refused", "scratch_text", goal="Scratch the last phrase.")
@@ -189,8 +189,8 @@ class Writer:
             return WriteResult("Revision preview is disabled in dry-run or read-only mode.", False,
                                "read-only preview", "preview_revision", log=False)
         wid, error = self._lock()
-        if error:
-            return self._refused(error)
+        if error or wid is None:
+            return self._refused(error or "The editor is not in focus.")
         original = self._copy(wid)
         if original is None or not original.strip():
             return WriteResult("I could not read a draft to revise.", False, "empty or unreadable", "preview_revision")
