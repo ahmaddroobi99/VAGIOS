@@ -92,6 +92,7 @@ _FIELD_COMMANDS = (
 _YES = {"yes", "yeah", "yep", "yes it is", "yes in the editor", "correct"}
 _NO = {"no", "nope", "no it is not"}
 _MODE = {"what mode are you in", "which mode are you in", "what mode is this", "what mode"}
+_MODEL_STATUS = {"model status", "local model status", "which model are you using", "what model are you using"}
 _RYAN_VOICE = {"sound cloud voice", "use ryan", "ryan voice"}
 _AMY_VOICE = {"amy voice", "use amy"}
 _BRAINSTORM = {"start a brainstorm", "brainstorm"}
@@ -305,6 +306,8 @@ class Actor:
             return self._say(self.status_line())
         if text in _MODE:
             return self._say(self.mode_line())
+        if text in _MODEL_STATUS:
+            return self._say(self.model_line())
         if text in _HELP:
             return self._say(help_speech())
         if text in _HEARD:
@@ -773,6 +776,17 @@ class Actor:
         if self.site_mode:
             return f"Navigation mode on {SITES[self.site_mode].label if self.site_mode in SITES else self.site_mode}."
         return "Command mode. Your words are commands."
+
+    def model_line(self) -> str:
+        """Which local model would answer now and why, or why none would; fixed commands need none."""
+        model = self.runtime.local_model
+        if model is None:
+            return "No local model is set up. Fixed commands still work."
+        status = getattr(model, "status", None)
+        if callable(status):
+            return str(status())
+        problem = str(model.ready() or "")
+        return f"No local model can answer now. {problem} Fixed commands still work." if problem else "The local model is ready."
 
     def _player_status(self) -> str:
         media = self.runtime.media

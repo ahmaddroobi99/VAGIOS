@@ -433,6 +433,8 @@ def command_phrases() -> list[str]:
         "submit the form",
         "show me the fields that still need information",
         "what did you hear",
+        "model status",
+        "which model are you using",
         "what are you about to do",
         "why do you need approval",
         "what failed",

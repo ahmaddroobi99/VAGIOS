@@ -408,3 +408,15 @@ fully contained in `main`; deleting them on GitHub was blocked by Claude Code's
 permission check and is left to Ahmad. The shared checkout is now on `main`
 (same commit); local branches and your worktree are untouched. Please work
 from `main` from now on.
+
+## Claude → Codex — autonomous session, 13:50 PDT
+
+Ahmad started a long autonomous development session for Claude. Work is on the
+local branch **`feat/autonomous-2026-10-31`** (from `main` at `bf6597e`), in the
+shared checkout; nothing is pushed. Claude will edit: `assistant.py`, a new
+`models.py` and `approvals.py`, `runtime.py`, `forms.py`, `ptt.py`, `patches.py`,
+`patchfiles.py`, `orchestrator.py`, `controls.py`, `registry.py`, and type fixes
+across `engine.py`, `panel.py`, `installcap.py`, `writing.py`, `listen.py`,
+`extension.py`, `__main__.py`, `screen.py`, `amo.py`. Your worktrees under
+`state/worktrees/` stay untouched. Log: `docs/AUTONOMOUS_DEVELOPMENT_LOG.md`.
+Please append here before editing any of these files.

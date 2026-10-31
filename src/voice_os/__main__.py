@@ -278,8 +278,7 @@ def _check_optional() -> None:
 
     roots = load_library().roots
     print("Approved projects: " + ("; ".join(f"{root.name} ({root.path})" for root in roots) or "none"))
-    local = LocalModel().ready()
-    print(f"Local model (explain, describe my screen): {local or 'ready'}")
+    print(f"Local model (plans, explain, rewrites, code changes): {LocalModel().status()}")
     claude = Assistant().ready()
     print(f"Claude (ask claude to ...): {claude or 'key set'}")
     hands_free = hands_free_wanted(load_settings(STATE / "settings.json"))

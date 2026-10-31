@@ -1,7 +1,8 @@
 """Read-only answers about an approved project, from a local model or from Claude. Only spoken.
 
-The local model (default, chosen 2026-10-30) is Qwen3 0.6B, Apache 2.0, served
-by Ollama on this computer: nothing leaves it. Claude is used only when asked
+The local model is served by Ollama on this computer, so nothing leaves it;
+which installed model answers is chosen per request by voice_os.models from
+the configured one and free memory. Claude is used only when asked
 by name, and sending files to it waits for a spoken "approve" (tier 2); its key
 is read from ANTHROPIC_API_KEY and never stored or logged by Voice OS.
 Neither model gets tools, so nothing either writes can act on this computer;
@@ -11,18 +12,17 @@ the project's files are sent as data and the system prompt says so.
 from __future__ import annotations
 
 import importlib.util
-import json
 import os
 import re
+import time
 import urllib.error
-import urllib.parse
-import urllib.request
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 from voice_os.files import WITHHELD, Bundle, project_bundle
+from voice_os.models import METRICS, Choice, Fetch, ModelManager, available_mib, http_fetch
 from voice_os.projects import resolve
 from voice_os.paths import ROOT
 
@@ -169,19 +169,6 @@ LOCAL_URL = "http://127.0.0.1:11434"
 LOCAL_CONTEXT = 3072
 LOCAL_ANSWER_TOKENS = 400
 LOCAL_TIMEOUT = 150.0
-# Free memory needed beyond the model file before it is loaded; earlyoom here acts near 480 MiB.
-LOCAL_MARGIN_MIB = 1000
-_LOOPBACK = frozenset({"127.0.0.1", "localhost", "::1"})
-
-
-def _available_mib() -> int:
-    try:
-        for line in Path("/proc/meminfo").read_text(encoding="ascii").splitlines():
-            if line.startswith("MemAvailable:"):
-                return int(line.split()[1]) // 1024
-    except (OSError, ValueError, IndexError):
-        return 0
-    return 0
 
 
 def local_settings(path: Path | None = None) -> tuple[str, str]:
@@ -205,53 +192,46 @@ def speakable(text: str) -> str:
 
 
 class LocalModel:
-    """An Ollama server on this computer. Any address that is not this computer is refused."""
+    """An Ollama server on this computer. Any address that is not this computer is refused.
+
+    Which model answers is decided for each request by voice_os.models from
+    what is installed and what fits in free memory at that moment.
+    """
 
     label = "the local model"
 
     def __init__(
         self,
         settings: Callable[[], tuple[str, str]] = local_settings,
-        available_mib: Callable[[], int] = _available_mib,
+        available_mib: Callable[[], int] = available_mib,
         timeout: float = LOCAL_TIMEOUT,
+        fetch: Fetch = http_fetch,
+        metrics: Path | None = METRICS,
     ) -> None:
         self.settings = settings
-        self.available_mib = available_mib
         self.timeout = timeout
-
-    def _call(self, url: str, path: str, body: dict[str, Any] | None, timeout: float) -> dict[str, Any]:
-        data = None if body is None else json.dumps(body).encode("utf-8")
-        request = urllib.request.Request(url.rstrip("/") + path, data=data, headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - loopback only, checked in ready()
-            result: dict[str, Any] = json.loads(response.read().decode("utf-8"))
-        return result
+        self.manager = ModelManager(settings, available_mib, fetch, context_tokens=LOCAL_CONTEXT, metrics=metrics)
+        self.last_choice: Choice | None = None
 
     def ready(self) -> str:
-        model, url = self.settings()
-        if urllib.parse.urlparse(url).hostname not in _LOOPBACK:
-            return "The local model address must be on this computer."
-        try:
-            tags = self._call(url, "/api/tags", None, 3.0)
-        except (OSError, ValueError):
-            return "The local model server is not running. Start Ollama first."
-        sizes = {str(item.get("name")): int(item.get("size") or 0) for item in tags.get("models", [])}
-        if model not in sizes:
-            others = ", ".join(f"{name} ({size // (1024 * 1024)} MiB)" for name, size in sorted(sizes.items()))
-            hint = f" Installed here: {others}; put one in config/local-model.txt." if others else ""
-            return f"The local model {model} is not installed.{hint}"
-        need = sizes[model] // (1024 * 1024) + LOCAL_MARGIN_MIB
-        free = self.available_mib()
-        if free < need:
-            return f"Memory is too low to load the local model: {free} MiB free, {need} MiB needed."
-        return ""
+        choice = self.manager.choose()
+        return "" if choice.ready else choice.reason
+
+    def status(self) -> str:
+        return self.manager.status_line()
+
+    def release(self) -> bool:
+        """Unload the model that answered last, when there was one; memory is short on this computer."""
+        choice = self.last_choice
+        return choice is not None and self.manager.release(choice.model)
 
     def ask(self, prompt: str, system: str = SYSTEM) -> Answer:
-        problem = self.ready()
-        if problem:
-            return Answer(problem=problem)
-        model, url = self.settings()
+        choice = self.manager.choose()
+        if not choice.ready:
+            return Answer(problem=choice.reason)
+        self.last_choice = choice
         body = {
-            "model": model,
+            "model": choice.model,
             "stream": False,
             "think": False,
             # Unload soon after: memory is short on this computer.
@@ -259,23 +239,31 @@ class LocalModel:
             "options": {"num_ctx": LOCAL_CONTEXT, "num_predict": LOCAL_ANSWER_TOKENS, "temperature": 0.2},
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
         }
+        began = time.monotonic()
+        reply: dict[str, Any] | None = None
+        problem = ""
         try:
-            reply = self._call(url, "/api/chat", body, self.timeout)
+            reply = self.manager.fetch(choice.url, "/api/chat", body, self.timeout)
         except TimeoutError:
-            return Answer(problem="The local model did not answer in time.")
+            problem = "The local model did not answer in time."
         except urllib.error.HTTPError as error:
-            return Answer(problem=f"The local model server had an error, status {error.code}.")
+            problem = f"The local model server had an error, status {error.code}."
         except (OSError, ValueError):
-            return Answer(problem="The local model server stopped answering.")
+            problem = "The local model server stopped answering."
+        if reply is None:
+            self.manager.record(choice, None, time.monotonic() - began, problem)
+            return Answer(problem=problem)
         text = speakable(str((reply.get("message") or {}).get("content") or ""))
         meta = Answer(
-            model=str(reply.get("model") or model),
+            model=str(reply.get("model") or choice.model),
             stop_reason="end_turn" if reply.get("done_reason") == "stop" else str(reply.get("done_reason") or ""),
             input_tokens=int(reply.get("prompt_eval_count") or 0),
             output_tokens=int(reply.get("eval_count") or 0),
         )
-        if not text:
-            return replace(meta, problem="The local model returned no answer.")
+        problem = "" if text else "The local model returned no answer."
+        self.manager.record(choice, reply, time.monotonic() - began, problem)
+        if problem:
+            return replace(meta, problem=problem)
         return replace(meta, text=text)
 
 

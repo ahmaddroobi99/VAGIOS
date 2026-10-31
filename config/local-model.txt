@@ -1,3 +1,5 @@
-# The local model for "explain the project architecture": <model> [server address on this computer].
-# qwen3:0.6b is Qwen3 0.6B (Apache 2.0, from Hugging Face Qwen/Qwen3-0.6B), already in the local Ollama.
+# The preferred local model: <model> [server address on this computer].
+# voice_os.models uses it when it is installed and fits in free memory; otherwise the
+# largest installed chat model that fits, or none (fixed commands keep working).
+# Say "model status" or run ./voice-os check to hear which one would answer now.
 qwen3:0.6b http://127.0.0.1:11434

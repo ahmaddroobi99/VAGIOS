@@ -209,11 +209,17 @@ class SdkTests(unittest.TestCase):
 
 
 class StandInOllama:
-    """A tiny HTTP server on 127.0.0.1 that answers like Ollama's /api/tags and /api/chat."""
+    """A tiny HTTP server on 127.0.0.1 that answers like Ollama: /api/tags, /api/ps, /api/show, /api/chat."""
 
-    def __init__(self, models=(("qwen3:0.6b", 522_000_000),), reply="<think></think>**Lesson Builder** turns notes into slides."):
+    def __init__(self, models=(("qwen3:0.6b", 522_000_000),), reply="<think></think>**Lesson Builder** turns notes into slides.",
+                 loaded=(), shapes=None):
         owner = self
+        # Chat requests only: what reached a model.
         self.requests: list[dict] = []
+        self.unloaded: list[str] = []
+        self.loaded = list(loaded)
+        # Qwen3 0.6B's shape: 28 layers, 8 KV heads, 128 wide; 336 MiB of cache at 3,072 tokens.
+        self.shapes = shapes or {}
 
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *args):
@@ -228,13 +234,27 @@ class StandInOllama:
                 self.wfile.write(data)
 
             def do_GET(self):
-                self._send({"models": [{"name": name, "size": size} for name, size in models]})
+                if self.path == "/api/ps":
+                    self._send({"models": [{"name": name} for name in owner.loaded]})
+                    return
+                self._send({"models": [{"name": name, "size": size, "capabilities": ["completion"]} for name, size in models]})
 
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                if self.path == "/api/show":
+                    layers, heads, width = owner.shapes.get(body["model"], (28, 8, 128))
+                    self._send({"details": {"family": "qwen3"}, "model_info": {
+                        "general.architecture": "qwen3", "qwen3.block_count": layers,
+                        "qwen3.attention.head_count_kv": heads, "qwen3.attention.key_length": width}})
+                    return
+                if self.path == "/api/generate":
+                    owner.unloaded.append(body["model"])
+                    self._send({"done": True})
+                    return
                 owner.requests.append(body)
                 self._send({"model": body["model"], "message": {"role": "assistant", "content": reply},
-                            "done": True, "done_reason": "stop", "prompt_eval_count": 1500, "eval_count": 60})
+                            "done": True, "done_reason": "stop", "prompt_eval_count": 1500, "eval_count": 60,
+                            "load_duration": 2_000_000_000})
 
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
@@ -250,8 +270,8 @@ class LocalModelTests(unittest.TestCase):
         self.ollama = StandInOllama()
         self.addCleanup(self.ollama.close)
 
-    def _model(self, model="qwen3:0.6b", url=None, free=4000):
-        return LocalModel(settings=lambda: (model, url or self.ollama.url), available_mib=lambda: free)
+    def _model(self, model="qwen3:0.6b", url=None, free=4000, metrics=None):
+        return LocalModel(settings=lambda: (model, url or self.ollama.url), available_mib=lambda: free, metrics=metrics)
 
     def test_a_request_with_a_small_window_no_thinking_and_a_short_keep_alive(self):
         answer = self._model().ask("Explain this.")
@@ -264,14 +284,39 @@ class LocalModelTests(unittest.TestCase):
         self.assertEqual(body["messages"][0]["role"], "system")
 
     def test_nothing_is_asked_when_it_cannot_be_answered_safely(self):
-        self.assertEqual(self._model(free=900).ask("x").problem, "Memory is too low to load the local model: 900 MiB free, 1497 MiB needed.")
-        self.assertEqual(self._model(model="qwen3:8b").ask("x").problem,
-                         "The local model qwen3:8b is not installed. Installed here: qwen3:0.6b (497 MiB); "
-                         "put one in config/local-model.txt.")
+        # 497 MiB of weights + 336 MiB of cache + 200 runner + 600 kept free.
+        self.assertEqual(self._model(free=900).ask("x").problem,
+                         "Memory is too low to load a local model: 900 MiB free, 1633 MiB needed for qwen3:0.6b.")
+        self.assertEqual(self._model(model="qwen3:8b", free=900).ask("x").problem,
+                         "Memory is too low to load a local model: 900 MiB free, 1633 MiB needed for qwen3:0.6b. "
+                         "qwen3:8b is not installed.")
         self.assertEqual(self._model(url="http://example.com:11434").ask("x").problem, "The local model address must be on this computer.")
         self.assertEqual(self.ollama.requests, [])
         self.ollama.close()
         self.assertTrue(self._model().ask("x").problem.startswith("The local model server is not running."))
+
+    def test_a_missing_configured_model_falls_back_to_an_installed_one_that_fits(self):
+        answer = self._model(model="qwen3:8b").ask("x")
+        self.assertEqual((answer.problem, answer.model), ("", "qwen3:0.6b"))
+        self.assertEqual(self.ollama.requests[0]["model"], "qwen3:0.6b")
+
+    def test_metrics_hold_timings_and_counts_but_never_the_prompt_or_answer(self):
+        path = Path(tempfile.mkdtemp()) / "models.jsonl"
+        model = self._model(metrics=path)
+        model.ask("my secret request")
+        line = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual((line["model"], line["prompt_tokens"], line["output_tokens"], line["load_seconds"], line["ok"]),
+                         ("qwen3:0.6b", 1500, 60, 2.0, True))
+        self.assertNotIn("secret", path.read_text(encoding="utf-8"))
+        self.assertNotIn("Lesson", path.read_text(encoding="utf-8"))
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+    def test_release_unloads_the_model_that_answered(self):
+        model = self._model()
+        self.assertFalse(model.release())
+        model.ask("x")
+        self.assertTrue(model.release())
+        self.assertEqual(self.ollama.unloaded, ["qwen3:0.6b"])
 
     def test_spoken_text_has_no_markdown_or_thinking(self):
         self.assertEqual(speakable("<think>plan</think>## Parts\n* **panel** and `ptt`"), "Parts panel and ptt")
