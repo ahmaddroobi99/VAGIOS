@@ -2,9 +2,9 @@
 
 You turn this on yourself (the window's switch or settings.json); the window
 then says the microphone is on. A command must start with the name: "AIOS",
-"hey AIOS" or "computer". For FOLLOW_SECONDS after an addressed command the
-next words need no name, so "AIOS, open YouTube" then "search for robotics"
-works. Without the name, only these act: stop words, the words of a waiting
+"hey AIOS" or "computer". For FOLLOW_SECONDS after the reply to an addressed
+command the next words need no name, so "AIOS, open YouTube" then "search for
+robotics" works. Without the name, only these act: stop words, the words of a waiting
 approval or VS Code question, "resume listening" while paused, and dictation
 while it is on (dictated words are typed into the proven field, as with the
 button). Listening pauses while Voice OS speaks and while the button is held.
@@ -53,16 +53,26 @@ def _is_command(text: str) -> bool:
 
 
 class Gate:
-    """Decides, for each stretch of speech, what the actor hears. None means it is ignored."""
+    """Decides, for each stretch of speech, what the actor hears. None means it is ignored.
+
+    The follow-up window restarts when the reply to a named command, or to a
+    follow-up that is itself a command, has been spoken: an action and its
+    reply can take longer than the window. Free words in the window (a topic
+    for a search, words typed into a chat page) act once and do not extend it,
+    so a conversation near the microphone cannot keep it open.
+    """
 
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self.clock = clock
         self.follow_until = 0.0
+        self.renew = False
 
     def admit(self, heard: str, actor: Any) -> str | None:
+        self.renew = False
         rest, woke = addressed(heard)
         if woke:
             self.follow_until = self.clock() + FOLLOW_SECONDS
+            self.renew = bool(rest)
             # The name alone: listen for the command without it.
             return rest if rest else None
         text = rest
@@ -78,9 +88,17 @@ class Gate:
         if waiting and text in _ANSWERS:
             return text
         if self.clock() < self.follow_until:
-            self.follow_until = self.clock() + FOLLOW_SECONDS
+            if is_command_phrase(text) or _is_command(text):
+                self.follow_until = self.clock() + FOLLOW_SECONDS
+                self.renew = True
             return text
         return None
+
+    def acted(self) -> None:
+        """The reply has been spoken: a command's follow-up window starts now."""
+        if self.renew:
+            self.follow_until = self.clock() + FOLLOW_SECONDS
+        self.renew = False
 
 
 class HandsFree:
@@ -133,6 +151,7 @@ class HandsFree:
                 self.ignored(heard)
             return "ignored"
         self.act(text)
+        self.gate.acted()
         return "acted"
 
     def run(self) -> None:

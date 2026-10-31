@@ -65,6 +65,28 @@ class GateTests(unittest.TestCase):
         self.clock.now += FOLLOW_SECONDS + 1
         self.assertIsNone(self.gate.admit("open the second result", self.actor))
 
+    def test_the_window_restarts_after_a_reply_but_free_words_do_not_extend_it(self):
+        self.assertEqual(self.gate.admit("a i o s open you tube", self.actor), "open you tube")
+        # Opening the page and saying so took longer than the window.
+        self.clock.now += FOLLOW_SECONDS + 3
+        self.gate.acted()
+        self.clock.now += FOLLOW_SECONDS - 1
+        self.assertEqual(self.gate.admit("robotics", self.actor), "robotics")
+        self.gate.acted()
+        self.clock.now += 2
+        # "robotics" was free words: the window from the reply has run out, so talk nearby is ignored.
+        self.assertIsNone(self.gate.admit("said something or new to", self.actor))
+
+    def test_a_command_follow_up_keeps_the_window_open(self):
+        self.gate.admit("a i o s open you tube", self.actor)
+        self.gate.acted()
+        self.clock.now += FOLLOW_SECONDS - 1
+        self.assertEqual(self.gate.admit("scroll down", self.actor), "scroll down")
+        self.clock.now += 5
+        self.gate.acted()
+        self.clock.now += FOLLOW_SECONDS - 1
+        self.assertEqual(self.gate.admit("pause the video", self.actor), "pause the video")
+
     def test_stop_always_works_and_the_name_alone_waits_for_the_command(self):
         self.assertEqual(self.gate.admit("stop", self.actor), "stop")
         self.assertIsNone(self.gate.admit("a i o s", self.actor))
