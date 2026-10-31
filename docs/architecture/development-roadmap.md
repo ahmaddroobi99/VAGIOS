@@ -9,7 +9,7 @@ the blueprint's P0–P12 are in brackets.
 |---|---|---|---|
 | 4 [P0–P1] Baseline and memory | Test baseline, OOM evidence, memory log, start/stop reasons | Done | Baseline reproduced (283→296 tests); incident bounded: session ended by earlyoom killing D-Bus |
 | 4.5 [P2] Real voice | Microphone acceptance 1–33, `./voice-os hear`, duplicate-runtime report, stop and soak tests | Code done; **microphone not tested** | You run `scripts/acceptance_guide.py`; results file shows the core steps passing |
-| 5 [P4/P7 desktop] Desktop control | Window maximize/minimize/restore/close; then visible-control click; then copy/paste | Window control built, live 6/6. Click by words and copy/paste **built** (unit tests; live checks `field_check.py clicks`, `copy`). Menus **Planned** | Your Phase 5 sentence by microphone, every step verified |
+| 5 [P4/P7 desktop] Desktop control | Window maximize/minimize/restore/close; then visible-control click; then copy/paste | Window control built, live 6/6. Click by words (live 7/7), menus by clicks (live 3/3), copy/paste (live 5/5) **built**. Keyboard menus and icons without text **Planned** | Your Phase 5 sentence by microphone, every step verified |
 | 6 [P6] Browser agent | Page model from OCR and keys; links by meaning; downloads; history | Partial (reading, find, tabs, GitHub, forms) | Three different sites navigated by voice and verified |
 | 7 [P7] Development environment | Read-only repository analysis by voice; then edits, tests, commits by separate approval | Partial: approved-root reading and search; the project in view (VS Code title, GitHub title, last used); open an approved project in VS Code | Read-only investigation of one repository, correct repository proven |
 | 8 [P3/P4] World model | One observed state: windows, page, editor focus, mode, task, freshness | Partial (`contracts.Observation`) | No action uses an observation older than its limit |
@@ -38,8 +38,11 @@ documentation move with every phase.
    in `ptt.py`). As planned: “copy that” copies the selection in the
    window in use with Ctrl+Insert and keeps it; “paste it” only while field
    dictation is on (a proven field), through the normal insert with read-back.
-4. **Menus: last.** F10/Alt navigation with OCR of the opened menu; same rules
-   as clicks.
+4. **Menus: partly built 2026-10-31.** “click file” opens a menu and “click save
+   as” clicks an item in it: open menus of the same program (override-redirect
+   windows, `Desktop.popups`) are read before the window, with the same rules
+   (live: GTK menu 3/3). Hands-free only, since holding the button moves focus
+   and closes the menu. F10/Alt keyboard navigation is not built.
 
 Each increment: unit tests with fakes, a focus-change test, a permission test,
 a cancellation test, an isolated live check, then the microphone step.

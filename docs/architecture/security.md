@@ -143,7 +143,7 @@ is never written anywhere by Voice OS.
 | Credential leakage | Redaction; no credentials handled | Built |
 | Resource exhaustion | Memory log, low-memory hint, live checks refuse under pressure | Partial: no model budget manager |
 | Closing a window with unsaved work | Tier 2 approval; the program's own save question is reported | Built, live |
-| Clicking the wrong thing | `click_control`: only OCR'd words that match the spoken label in exactly one place (or a spoken ordinal), focus re-checked just before the click, a visible change required, never repeated; consequential labels are tier 3 | Built (unit tests); live check in `field_check.py clicks` |
+| Clicking the wrong thing | `click_control`: only OCR'd words that match the spoken label in exactly one place across the window and its own open menus (or a spoken ordinal), focus re-checked just before the click, a visible change required, never repeated; consequential labels are tier 3. Other programs' windows and Voice OS's own are never read for it | Built, live (clicks 7/7, menu 3/3) |
 | A hidden window taken as the target | `window_in_use` skips minimized, unmapped and other-workspace windows (`Desktop.viewable`) | Built |
 | Pasting into the wrong place | `paste it` only while dictation is on, through the read-back insert; Ctrl+V never pressed otherwise | Built |
 | Clipboard loss | Saved by type (text or picture) and put back after every paste; an empty clipboard stays empty | Built, live |
