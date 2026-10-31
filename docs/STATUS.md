@@ -4,7 +4,7 @@
 acceptance remains open. No milestone acceptance claimed by Codex.
 **Shared branch:** feat/end-to-end-readiness; Claude is actively developing here.
 **Codex candidate:** fix/phase5-click-safety, in
-state/worktrees/codex-click-safety. Read docs/COLLABORATION.md before edits.
+state/worktrees/codex-click-safety, commit 05161a7. See docs/COLLABORATION.md.
 **Authorization:** Ahmad asked for next-step work collaboratively with his
 existing Claude session. No new installs, models, services, sudo, settings or
 expanded approved roots authorized by this Codex session.
@@ -13,7 +13,8 @@ expanded approved roots authorized by this Codex session.
 
 - Claude committed hands-free defaults and MIC-01–12 acceptance instructions
   (289a7ce), accessible control targeting/status lamps (e373c30), and later
-  planning/orchestration/project-test work (e41725b).
+  planning/orchestration/project-test work (e41725b), then seven-step tasks
+  (533eb4e). These later features remain outside this candidate.
 - Codex reviewed and combined Claude's work **through e373c30 only** in the
   isolated candidate. The later Claude work is not part of Codex's verification.
 - Candidate fixes: refuse stale title/geometry/visibility/menu targets; check
@@ -23,7 +24,8 @@ expanded approved roots authorized by this Codex session.
   when OCR omits words. Hidden duplicate-title frames do not block valid ones.
 - Independent review of the candidate's final safety changes is complete.
   The existing Claude session has not yet acknowledged the shared handoff;
-  shared integration is pending. No shared source overwritten by Codex.
+  shared integration is pending. Its newer click edits overlap the patch:
+  apply-check fails; manual merge needed. No shared source overwritten by Codex.
 
 ## Verification evidence
 
