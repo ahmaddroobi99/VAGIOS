@@ -184,25 +184,42 @@ class Screen:
         """Text along the bottom edge of the window, such as Firefox's find bar.
 
         A whole-window pass missed the bar's small grey words on 2026-10-30; the
-        same words read cleanly from a cropped strip at twice the size.
+        same words read cleanly from a cropped strip at twice the size. With a
+        dark theme (2026-10-31) light words on the dark bar read as noise until
+        the strip was inverted, made black and white, and tripled. The
+        screenshot is deleted as soon as it is read.
         """
-        path = DEBUG / "bottom.png"
-        self.capture(wid, path)
+        handle, name = tempfile.mkstemp(prefix="voice-os-bottom-", suffix=".png")
+        os.close(handle)
+        path = Path(name)
         try:
+            self.capture(wid, path)
             subprocess.run(
-                ["convert", str(path), "-gravity", "South", "-crop", f"0x{strip}+0+0", "+repage",
-                 "-colorspace", "Gray", "-resize", "200%", str(path)],
+                ["convert", str(path), "-gravity", "South", "-crop", f"0x{strip}+0+0", "+repage", "-colorspace", "Gray", str(path)],
                 capture_output=True, timeout=8, check=False,
             )
+            look = ["-resize", "300%", "-negate", "-threshold", "50%"] if _dark(path) else ["-resize", "200%"]
+            subprocess.run(["convert", str(path), *look, str(path)], capture_output=True, timeout=8, check=False)
             result = subprocess.run(
                 ["tesseract", str(path), "stdout", "--psm", "6"], capture_output=True, text=True, timeout=20, check=False
             )
         except (OSError, subprocess.SubprocessError):
             return ""
+        finally:
+            path.unlink(missing_ok=True)
         return " ".join(result.stdout.split())
 
     def see(self, wid: int, phrase: str) -> Word | None:
         return find_phrase(self.words(wid), phrase)
+
+
+def _dark(path: Path) -> bool:
+    """True when a grey picture is mostly dark, as a dark theme's bar is."""
+    try:
+        result = subprocess.run(["convert", str(path), "-format", "%[fx:mean]", "info:"], capture_output=True, text=True, timeout=8, check=False)
+        return float(result.stdout.strip() or 1.0) < 0.5
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return False
 
 
 def _frame_origin(wid: int) -> tuple[int, int]:

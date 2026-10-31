@@ -176,6 +176,8 @@ def run_find_on_page(arguments: dict[str, str], ctx: Any) -> str:
     desktop.key("ctrl+f")
     time.sleep(0.4)
     if find_bar(ctx.screen.bottom_text(wid)) is None:
+        # The bar may be open but unread; Escape closes it so later keys reach the page.
+        desktop.key("Escape")
         return "The find bar did not open, so I typed nothing."
     ctx.cancel.check()
     desktop.type_text(text)

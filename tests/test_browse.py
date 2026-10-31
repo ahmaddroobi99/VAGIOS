@@ -223,6 +223,8 @@ class FindTests(unittest.TestCase):
         desk.find_works = False
         self.assertEqual(actor.accept("scroll to the installation section"), "The find bar did not open, so I typed nothing.")
         self.assertEqual(desk.typed, [])
+        # A bar that opened but could not be read is closed, so later keys reach the page.
+        self.assertEqual(desk.keys, ["ctrl+f", "Escape"])
 
 
 class TabTests(unittest.TestCase):
