@@ -42,7 +42,7 @@ Claude key, hands-free and start at login.
 | AIOS, click file · AIOS, click save as | Menus too (hands-free: holding the button moves focus and closes the menu). |
 | AIOS, find installation on the page | Works again with the dark theme. |
 | AIOS, open classroom os in vs code · AIOS, explain the project architecture | “About classroomos. …” (after step 2). |
-| AIOS, open firefox go to my repositories find my classroom os repository open its read me switch to vs code and explain the project architecture | The final scenario: six checked steps. Needs your signed-in Firefox (ClassroomOS is private) and step 2. |
+| AIOS, open firefox go to my repositories find my classroom os repository open its read me switch to vs code and explain the project architecture | The final scenario: six checked steps. Needs your signed-in Firefox (ClassroomOS is private) and step 2. If ClassroomOS is not open in VS Code, “switch to vs code” opens it; before step 2 it stops there and says the line to add (it used to explain Voice OS instead). |
 
 Then record what happened, with your microphone:
 
@@ -70,7 +70,14 @@ Then record what happened, with your microphone:
   `scripts/field_check.py clicks|copy|empty|project|menu`.
 - **Checked live at 00:05–00:10** (throwaway windows only): clicks 7/7, menu
   3/3, copy 5/5, empty 3/3, windows 6/6, browse 7/7, GitHub 6/6, form 10/10,
-  Firefox dictation 10/10, project 3/3.
+  Firefox dictation 10/10, project 3/3. At 07:32: Mousepad 3/3, focus change
+  3/3, VS Code dictation 5/6 (in a separate VS Code; the failed step was the
+  check looking for the closed window too early).
+- **Fixed in the morning review (07:20–07:45):** the final sentence explained
+  Voice OS whenever ClassroomOS was not already open in VS Code; “click the
+  first video” and ten similar phrases had stopped picking search results;
+  a menu item and a toolbar button with the same words asked “first or
+  second” although a click outside a menu only closes it.
 - **Not changed:** no package, model, service, sudo or system setting. The
   speech model stays the small one (the larger one on disk was five times
   slower for little gain on clean speech; real-voice results decide).
@@ -82,9 +89,7 @@ Then record what happened, with your microphone:
 - Clicking needs readable words: an icon without text cannot be clicked by
   name, and a click that changes nothing visible is reported as unconfirmed.
   Menus open only in hands-free mode stay open for the next click.
-- Not checked live: Mousepad, focus-change and VS Code dictation (your unsaved
-  “Untitled 1 - Mousepad” was open). Their own code changed only in type
-  annotations; the shared paste now waits 0.4 s instead of 0.12 s. Unit tests
-  cover them.
+- Mousepad, focus-change and VS Code dictation were checked live at 07:32
+  with separate windows; your unsaved “Untitled 1 - Mousepad” was not touched.
 - Explanations need a model (step 2). Private GitHub repositories need your
   signed-in Firefox.

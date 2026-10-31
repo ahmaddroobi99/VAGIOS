@@ -557,3 +557,16 @@ Append only. The stack is not locked. Locking waits on M0.5 measurements.
 - **Decision:** The find-bar strip is inverted, made black and white and tripled when it is mostly dark; the strip's screenshot is now a temporary file. When the bar cannot be read, Escape closes it. Pastes wait 0.4 s after Ctrl+V before the clipboard is put back (was 0.12 s).
 - **Reason:** The theme turned dark; and right after a page load Firefox fetched the clipboard only after it had been restored, so an address bar paste was empty (0.2 s failed, 0.3 s worked).
 - **Evidence:** live browse 7/7 and github 6/6 (from 4/7 and 5/6); TESTLOG 00:10.
+
+## 2026-10-31 (morning) — “switch to vs code” in the final sentence opens the repository it found
+
+- **Decision:** When a sentence of several commands opened a GitHub repository in an earlier step and no VS Code window shows it, “switch to vs code” (or “open vs code”) opens that repository's approved folder in VS Code, with the same rules as `open <project> in vs code` (approved roots only, 1,200 MiB floor, verified from the title). A repository that is not approved stops the sentence there: “ClassroomOS is not an approved project, so I will not open it in VS Code. Add it to config/approved-roots.txt.” The runtime knows the sentence by an id the actor sets for its steps (`Runtime.utterance`, else the task id). A separate later “switch to vs code” still brings the window used last; “focus vs code” never starts a process. A VS Code title with one part (“ClassroomOS - Visual Studio Code”, a folder with no editor open) now names that folder; a lone file name or VS Code page (“Welcome”) names none.
+- **Alternatives:** Keep switching to the last-used window (the old behaviour). Prefer the GitHub repository over the VS Code title for every explanation within five minutes.
+- **Reason:** With ClassroomOS not open in VS Code, the final scenario explained Voice OS: “Done, 6 steps. … Visual Studio Code is open. About voice-os. …” (reproduced in a test before the fix). Within one sentence the meaning is not in doubt; across commands the window in view still decides.
+- **Evidence:** tests/test_windows.py FinalScenarioRunTests (3), tests/test_projects.py (3 new).
+
+## 2026-10-31 (morning) — An open menu wins; “click the first video” picks a result again
+
+- **Decision:** With a menu or list open, only its items are matched; the window is read only when the menu has no match. Phrases the result picker knows (“click the first video”, “click on the second link please”, “click the last one”, “click number two”) go to it before clicks by words; “click the first save” stays a click.
+- **Reason:** A click outside an open GTK menu only closes it. Clicks by words had taken over eleven “click …” phrases that picked search results before the overnight work; found by parsing 520 phrases (tests, grammar, README, acceptance guide) with the code before and after the night and comparing; nothing else changed.
+- **Evidence:** tests/test_clicks.py (2 new).

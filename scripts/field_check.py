@@ -240,10 +240,11 @@ def check_code(desk: Desktop) -> list[bool]:
     desk.key("ctrl+s")
     time.sleep(0.5)
     subprocess.run(["wmctrl", "-i", "-c", hex(wid)], check=False)
-    try:
-        editor.wait(timeout=20)
-    except subprocess.TimeoutExpired:
-        pass
+    # The `code` launcher exits as soon as VS Code starts, so wait for the window itself.
+    end = time.monotonic() + 15
+    while wid in desk.stacking() and time.monotonic() < end:
+        time.sleep(0.3)
+    editor.poll()
     gone = wid not in desk.stacking()
     results.append(step("scratch window closed", "closed" if gone else "still open: close it by hand", gone))
     return results
