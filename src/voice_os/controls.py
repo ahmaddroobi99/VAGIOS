@@ -46,6 +46,7 @@ RUN_TESTS = "run_tests"
 TEST_RESULTS = "test_results"
 LIST_CONTROLS = "list_controls"
 PROPOSE_CHANGE = "propose_change"
+PROPOSE_FIX = "propose_fix"
 SHOW_CHANGE = "show_change"
 APPLY_CHANGE = "apply_change"
 UNDO_CHANGE = "undo_change"
@@ -56,7 +57,7 @@ RECALL = "recall_activity"
 CAPABILITIES = frozenset(
     {PAGE, MEDIA, SEEK, PLAYING, VOLUME, LOUDNESS, PICK, RESULTS, SYSTEM, WINDOW, CLOSE_WINDOW, EXPLAIN, EXPLAIN_CLAUDE,
      SCREEN, DESCRIBE_SCREEN, WINDOWS, OPEN_PROJECT, CLICK, COPY, RECALL, RUN_TESTS, TEST_RESULTS,
-     PROPOSE_CHANGE, SHOW_CHANGE, APPLY_CHANGE, UNDO_CHANGE, DISCARD_CHANGE, LIST_CONTROLS}
+     PROPOSE_CHANGE, PROPOSE_FIX, SHOW_CHANGE, APPLY_CHANGE, UNDO_CHANGE, DISCARD_CHANGE, LIST_CONTROLS}
 ) | BROWSING
 
 MAX_VOLUME = 150
@@ -336,6 +337,11 @@ _PROPOSE_CHANGE = re.compile(
 _LIST_CONTROLS = frozenset(
     {"what can i click", "what can i click here", "list the buttons", "what buttons are there", "read the buttons",
      "what menus are there", "list the controls"}
+)
+# A fix across the files the last failing test run points to (voice_os.fixes).
+_PROPOSE_FIX = frozenset(
+    {"propose a fix", "propose a fix for the failing tests", "propose a fix for the tests", "suggest a fix",
+     "suggest a fix for the failing tests", "propose a fix for the test failures", "propose a fix for the failures"}
 )
 _CHANGE_COMMANDS = {
     SHOW_CHANGE: frozenset({"show the change", "show me the change", "read the change", "what is the change"}),
@@ -625,6 +631,8 @@ def control_command(norm: str) -> Control | None:
     for capability, phrases in _CHANGE_COMMANDS.items():
         if phrase in phrases:
             return Control(capability, {})
+    if phrase in _PROPOSE_FIX:
+        return Control(PROPOSE_FIX, {"project": "this"})
     found = _PROPOSE_CHANGE.match(phrase)
     if found:
         return Control(PROPOSE_CHANGE, {"project": "this", "file": (found.group("file") or "this").strip(),
@@ -863,6 +871,8 @@ def goal_line(capability: str, arguments: dict[str, str]) -> str:
         return f"run the declared tests of {'this project' if project == 'this' else project}, which runs its code here"
     if capability == TEST_RESULTS:
         return "Say the last test results."
+    if capability == PROPOSE_FIX:
+        return "Propose a fix for the failing tests, across the files they point to."
     if capability == PROPOSE_CHANGE:
         where = "the file open in VS Code" if arguments.get("file", "this") == "this" else arguments.get("file", "")
         return f"Propose a code change to {where}: {arguments.get('instruction', '')}."
@@ -982,6 +992,7 @@ _GRAMMAR = (
     "resume the task",
     "cancel the task",
     "what can i click",
+    "propose a fix for the failing tests",
     "show the change",
     "apply the change",
     "undo the change",

@@ -11,11 +11,19 @@ the file must still be exactly as it was when the change was proposed. The
 project's own declared tests run after it. “undo the change” (tier 2) puts
 the original back, but only if the file is still exactly as the change left
 it. No git command runs: nothing is staged, committed or pushed.
+
+A change can also span several files (a ChangeSet, made by voice_os.fixes):
+each file is checked as above, the diff holds one section per file and is
+shown file by file, and apply is all or none: every file must still be as
+proposed before the first is written, and a failure part way puts back the
+files already written. Undo restores every file or, if one was edited since,
+none. Each step goes to state/patches/history.jsonl (names and counts only).
 """
 
 from __future__ import annotations
 
 import difflib
+import json
 import os
 import re
 import stat
@@ -27,6 +35,7 @@ from typing import Any
 
 from voice_os.assistant import speakable
 from voice_os import patchfiles
+from voice_os.cancel import CancelToken, Cancelled
 from voice_os.dictation import plain_title, window_in_use
 from voice_os.files import SKIP_DIRS, _withhold, is_secret
 from voice_os.paths import STATE
@@ -36,6 +45,9 @@ PATCHES = STATE / "patches"
 MAX_LINES = 160
 MAX_BYTES = patchfiles.MAX_BYTES
 MAX_CHANGED = 80
+# A change set: at most this many files and changed lines in all.
+MAX_FILES = 4
+MAX_CHANGED_TOTAL = 160
 SYSTEM = (
     "You edit one source file as the person asks. Answer with the complete new content of the file only, "
     "inside one fenced code block, and change nothing that was not asked for. The file and the request are "
@@ -63,6 +75,53 @@ class Proposal:
 
     def summary(self) -> str:
         return f"{self.relative}: {self.added} line{'s' if self.added != 1 else ''} added, {self.removed} removed"
+
+
+@dataclass
+class ChangeSet:
+    """Several files changed together: shown file by file, applied all or none, undone together."""
+
+    patch_id: str
+    project: str
+    instruction: str
+    files: list[Proposal]
+    diff_file: Path
+
+    @property
+    def applied(self) -> bool:
+        return any(member.applied for member in self.files)
+
+    @property
+    def relative(self) -> str:
+        return ", ".join(member.relative for member in self.files)
+
+    def summary(self) -> str:
+        return f"{len(self.files)} files: " + "; ".join(member.summary() for member in self.files)
+
+
+def _members(entry: Proposal | ChangeSet) -> list[Proposal]:
+    return list(entry.files) if isinstance(entry, ChangeSet) else [entry]
+
+
+def _backup(entry: Proposal | ChangeSet, index: int) -> Path:
+    """Where the original of file ``index`` is kept (600) while the change is applied."""
+    return entry.diff_file.with_suffix(".orig" if isinstance(entry, Proposal) else f".{index + 1}.orig")
+
+
+def _history(entry: Proposal | ChangeSet, event: str, **extra: Any) -> None:
+    """One line per step of a change: names and counts, never contents."""
+    members = _members(entry)
+    line = {"time": time.strftime("%Y-%m-%dT%H:%M:%S"), "patch": entry.patch_id, "project": entry.project,
+            "event": event, "files": [member.relative for member in members],
+            "added": sum(member.added for member in members), "removed": sum(member.removed for member in members),
+            **extra}
+    try:
+        PATCHES.mkdir(parents=True, exist_ok=True)
+        fd = os.open(PATCHES / "history.jsonl", os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as stream:
+            stream.write(json.dumps(line) + "\n")
+    except OSError:
+        pass
 
 
 def spoken_files(text: str) -> list[str]:
@@ -168,6 +227,29 @@ def _check_and_save(project: str, path: Path, relative: str, instruction: str, o
         patchfiles.check(snapshot)
     except (OSError, patchfiles.FileChanged):
         return f"{relative} changed while the proposal was being prepared. Propose it again."
+    prepared = _prepared(relative, original, proposed)
+    if isinstance(prepared, str):
+        return prepared
+    proposed, diff, added, removed = prepared
+    ctx.cancel.check()
+    PATCHES.mkdir(parents=True, exist_ok=True)
+    patch_id = uuid.uuid4().hex[:8]
+    diff_file = PATCHES / f"{project}-{patch_id}.diff"
+    _save_private(diff_file, (f"# {instruction}\n" + "".join(diff)).encode("utf-8"), ctx)
+    ctx.cancel.check()
+    proposal = Proposal(patch_id, project, path, relative, instruction, original, proposed, diff_file,
+                        added, removed, snapshot)
+    ctx.notes["patch"] = proposal
+    ctx.notes["patch_new"] = True
+    _history(proposal, "proposed")
+    return (
+        f"Proposed change to {proposal.summary()}. Nothing is changed yet; the diff is in {diff_file}. "
+        "Say show the change, apply the change, or discard the change."
+    )
+
+
+def _prepared(relative: str, original: str, proposed: str) -> tuple[str, list[str], int, int] | str:
+    """The proposal with the original's line endings, its diff and counts; or why it is refused."""
     if not proposed.strip():
         return "The model did not answer with the file's new text, so there is no change."
     if original.count("\r\n") == original.count("\n") and "\r\n" in original:
@@ -189,30 +271,82 @@ def _check_and_save(project: str, path: Path, relative: str, instruction: str, o
         return "The proposal would delete most of the file, which looks like a cut-off answer, so I did not keep it."
     if _withhold(proposed)[1] and not _withhold(original)[1]:
         return "The proposal adds lines that look like passwords or keys, so I did not keep it."
+    return proposed, diff, added, removed
+
+
+@dataclass(frozen=True)
+class Edit:
+    """One file of a change set, before checks: its snapshot (taken when it was read) and new text."""
+
+    path: Path
+    relative: str
+    original: str
+    proposed: str
+    snapshot: patchfiles.Snapshot
+
+
+def save_changeset(project: str, instruction: str, edits: list[Edit], ctx: Any) -> str:
+    """Check every file of a change and keep it as one change set; what to say."""
     ctx.cancel.check()
-    PATCHES.mkdir(parents=True, exist_ok=True)
+    root = ctx.files.named(project)
+    if root is None:
+        return "That project is no longer approved."
+    members: list[Proposal] = []
+    diffs: list[str] = []
     patch_id = uuid.uuid4().hex[:8]
+    PATCHES.mkdir(parents=True, exist_ok=True)
     diff_file = PATCHES / f"{project}-{patch_id}.diff"
-    _save_private(diff_file, (f"# {instruction}\n" + "".join(diff)).encode("utf-8"), ctx)
+    for edit in edits:
+        try:
+            if root.path != edit.snapshot.root or edit.original.encode("utf-8") != edit.snapshot.contents:
+                raise patchfiles.FileChanged("changed while proposed")
+            patchfiles.check(edit.snapshot)
+        except (OSError, patchfiles.FileChanged):
+            return f"{edit.relative} changed while the proposal was being prepared. Propose it again."
+        if is_secret(edit.path) or not _inside(root.path, edit.path):
+            return f"{edit.relative} may not be changed, so I did not keep the proposal."
+        prepared = _prepared(edit.relative, edit.original, edit.proposed)
+        if prepared == "The model proposed no change.":
+            continue
+        if isinstance(prepared, str):
+            return f"{edit.relative}: {prepared}"
+        proposed, diff, added, removed = prepared
+        members.append(Proposal(patch_id, project, edit.path, edit.relative, instruction, edit.original, proposed,
+                                diff_file, added, removed, edit.snapshot))
+        diffs.append("".join(diff))
+    if not members:
+        return "The model proposed no change."
+    if len({member.relative for member in members}) != len(members):
+        return "The proposal changed one file twice, so I did not keep it."
+    if len(members) > MAX_FILES:
+        return f"The proposal changes {len(members)} files; I accept at most {MAX_FILES}. Ask for a smaller change."
+    total = sum(member.added + member.removed for member in members)
+    if total > MAX_CHANGED_TOTAL:
+        return f"The proposal touches {total} lines in all; I accept at most {MAX_CHANGED_TOTAL}. Ask for a smaller change."
     ctx.cancel.check()
-    proposal = Proposal(patch_id, project, path, relative, instruction, original, proposed, diff_file,
-                        added, removed, snapshot)
-    ctx.notes["patch"] = proposal
+    _save_private(diff_file, (f"# {instruction}\n" + "".join(diffs)).encode("utf-8"), ctx)
+    ctx.cancel.check()
+    entry: Proposal | ChangeSet = members[0] if len(members) == 1 else ChangeSet(
+        patch_id, project, instruction, members, diff_file)
+    ctx.notes["patch"] = entry
     ctx.notes["patch_new"] = True
+    _history(entry, "proposed")
     return (
-        f"Proposed change to {proposal.summary()}. Nothing is changed yet; the diff is in {diff_file}. "
+        f"Proposed change to {entry.summary()}. Nothing is changed yet; the diff is in {diff_file}. "
         "Say show the change, apply the change, or discard the change."
     )
 
 
 def verify_propose_change(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     proposal = ctx.notes.get("patch")
-    made = bool(ctx.notes.get("patch_new")) and isinstance(proposal, Proposal)
+    made = bool(ctx.notes.get("patch_new")) and isinstance(proposal, (Proposal, ChangeSet))
     return made and said.startswith("Proposed change"), str(proposal.diff_file) if made else said
 
 
 def run_show_change(_arguments: dict[str, str], ctx: Any) -> str:
     proposal = ctx.notes.get("patch")
+    if isinstance(proposal, ChangeSet):
+        return _show_set(proposal)
     if not isinstance(proposal, Proposal):
         return "There is no proposed change."
     lines = proposal.diff_file.read_text(encoding="utf-8").splitlines()
@@ -224,8 +358,27 @@ def run_show_change(_arguments: dict[str, str], ctx: Any) -> str:
     return f"Change to {proposal.summary()}, {state}: {shown}{more}. The whole diff is in {proposal.diff_file}."
 
 
+def _show_set(change: ChangeSet) -> str:
+    """Each file in turn: its counts and its first changed lines."""
+    sections: dict[str, list[str]] = {}
+    current = ""
+    for line in change.diff_file.read_text(encoding="utf-8").splitlines():
+        if line.startswith("+++ b/"):
+            current = line[6:]
+            sections[current] = []
+        elif current and line[:1] in "+-" and not line.startswith(("+++", "---")) and line[1:].strip():
+            sections[current].append(("added " if line[0] == "+" else "removed ") + line[1:].strip()[:80])
+    parts = []
+    for number, member in enumerate(change.files, 1):
+        changed = sections.get(member.relative, [])
+        more = f" and {len(changed) - 2} more lines" if len(changed) > 2 else ""
+        parts.append(f"File {number}, {member.summary()}: {'; '.join(changed[:2])}{more}.")
+    state = "applied" if change.applied else "not applied"
+    return f"Change to {len(change.files)} files, {state}. " + " ".join(parts) + f" The whole diff is in {change.diff_file}."
+
+
 def verify_show_change(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
-    return isinstance(ctx.notes.get("patch"), Proposal), said
+    return isinstance(ctx.notes.get("patch"), (Proposal, ChangeSet)), said
 
 
 def _save_private(path: Path, data: bytes, ctx: Any, *, exists_ok: bool = False) -> None:
@@ -265,83 +418,161 @@ def _approved(proposal: Proposal, ctx: Any) -> None:
 def run_apply_change(_arguments: dict[str, str], ctx: Any) -> str:
     from voice_os.devtools import TestRun, declared_tests, execute_tests
 
-    proposal = ctx.notes.get("patch")
-    if not isinstance(proposal, Proposal):
+    entry = ctx.notes.get("patch")
+    if not isinstance(entry, (Proposal, ChangeSet)):
         return "There is no proposed change to apply."
-    if proposal.applied:
-        return f"The change to {proposal.relative} is already applied."
+    members = _members(entry)
+    if entry.applied:
+        return f"The change to {entry.relative} is already applied."
+    written: list[Proposal] = []
     try:
-        _approved(proposal, ctx)
-        patchfiles.check(proposal.before)
+        _approved(members[0], ctx)
+        # All or none: every file must still be exactly as proposed before the first one is written.
+        for member in members:
+            patchfiles.check(member.before)
         ctx.cancel.check()
-        backup = proposal.diff_file.with_suffix(".orig")
-        _save_private(backup, proposal.before.contents, ctx, exists_ok=True)
-        proposal.after = patchfiles.replace(proposal.before, proposal.proposed.encode("utf-8"), ctx.cancel)
-    except (OSError, patchfiles.FileChanged):
-        return f"{proposal.relative} changed since the proposal, so I did not apply it. Propose it again."
-    proposal.applied = True
+        for index, member in enumerate(members):
+            _save_private(_backup(entry, index), member.before.contents, ctx, exists_ok=True)
+        for member in members:
+            member.after = patchfiles.replace(member.before, member.proposed.encode("utf-8"), ctx.cancel)
+            member.applied = True
+            written.append(member)
+    except (OSError, patchfiles.FileChanged, Cancelled) as failure:
+        stuck = _put_back(written)
+        _history(entry, "apply_failed", put_back=len(written) - len(stuck), not_put_back=[m.relative for m in stuck])
+        if isinstance(failure, Cancelled):
+            raise
+        if stuck:
+            names = ", ".join(member.relative for member in stuck)
+            return (f"The change could not be written in full, and I could not put back {names}. "
+                    f"The originals are in {PATCHES}.")
+        if written:
+            return (f"{members[len(written)].relative} could not be written, so I put back the {len(written)} "
+                    "file" + ("s" if len(written) != 1 else "") + " already changed. Nothing is changed now.")
+        if isinstance(entry, ChangeSet):
+            return "A file changed since the proposal, so I did not apply any of it. Propose it again."
+        return f"{entry.relative} changed since the proposal, so I did not apply it. Propose it again."
     ctx.notes["patch_applied_at"] = time.time()
+    _history(entry, "applied")
     ctx.cancel.check()
-    said = f"Applied the change to {proposal.summary()}."
-    root = ctx.files.named(proposal.project)
+    said = f"Applied the change to {entry.summary()}."
+    root = ctx.files.named(entry.project)
     command = declared_tests(root.path) if root is not None else None
+    undo = "Say undo the change to put the file back." if isinstance(entry, Proposal) else \
+        "Say undo the change to put the files back."
     if command is None:
-        return f"{said} The project declares no tests I know. Say undo the change to put the file back."
+        return f"{said} The project declares no tests I know. {undo}"
     run = execute_tests(root, command, ctx)
-    if isinstance(run, TestRun) and run.exit_code == 0:
-        return f"{said} {run.summary()} Say undo the change to put the file back."
-    return f"{said} {run.summary() if isinstance(run, TestRun) else run} Say undo the change to put the file back."
+    if isinstance(run, TestRun):
+        _history(entry, "tested", exit_code=run.exit_code)
+    return f"{said} {run.summary() if isinstance(run, TestRun) else run} {undo}"
+
+
+def _put_back(written: list[Proposal]) -> list[Proposal]:
+    """Restore files this change already wrote, newest first, even after Stop; the ones that could not be."""
+    keep = CancelToken()
+    stuck: list[Proposal] = []
+    for member in reversed(written):
+        try:
+            if member.after is None:
+                raise patchfiles.FileChanged("no record of the write")
+            member.before = patchfiles.replace(member.after, member.before.contents, keep)
+            member.applied = False
+            member.after = None
+        except (OSError, patchfiles.FileChanged):
+            stuck.append(member)
+    return stuck
 
 
 def verify_apply_change(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
-    proposal = ctx.notes.get("patch")
-    if not isinstance(proposal, Proposal) or not proposal.applied or proposal.after is None:
+    entry = ctx.notes.get("patch")
+    if not isinstance(entry, (Proposal, ChangeSet)):
+        return False, said
+    members = _members(entry)
+    if not all(member.applied and member.after is not None for member in members):
         return False, said
     try:
-        _approved(proposal, ctx)
-        patchfiles.check(proposal.after)
+        _approved(members[0], ctx)
+        for member in members:
+            assert member.after is not None
+            patchfiles.check(member.after)
         written = True
     except (OSError, patchfiles.FileChanged):
         written = False
-    return written and said.startswith("Applied the change"), f"{proposal.relative} now matches the proposal" if written else said
+    evidence = f"{entry.relative} now matches the proposal" if isinstance(entry, Proposal) else \
+        f"{len(members)} files match the proposal"
+    return written and said.startswith("Applied the change"), evidence if written else said
 
 
 def run_undo_change(_arguments: dict[str, str], ctx: Any) -> str:
-    proposal = ctx.notes.get("patch")
-    if not isinstance(proposal, Proposal) or not proposal.applied or proposal.after is None:
+    entry = ctx.notes.get("patch")
+    if not isinstance(entry, (Proposal, ChangeSet)):
+        return "There is no applied change to undo."
+    members = _members(entry)
+    if not all(member.applied and member.after is not None for member in members):
         return "There is no applied change to undo."
     try:
-        _approved(proposal, ctx)
-        proposal.before = patchfiles.replace(proposal.after, proposal.before.contents, ctx.cancel)
+        _approved(members[0], ctx)
+        # None or all: a file edited since the change keeps every file as it is.
+        for member in members:
+            assert member.after is not None
+            patchfiles.check(member.after)
+        ctx.cancel.check()
     except (OSError, patchfiles.FileChanged):
-        backup = proposal.diff_file.with_suffix(".orig")
-        return f"{proposal.relative} changed after the change was applied, so I did not undo it. The original is in {backup}."
-    proposal.applied = False
-    proposal.after = None
+        if isinstance(entry, ChangeSet):
+            return ("A file changed after the change was applied, so I did not undo any of it. "
+                    f"The originals are in {PATCHES}.")
+        backup = _backup(entry, 0)
+        return f"{entry.relative} changed after the change was applied, so I did not undo it. The original is in {backup}."
+    restored: list[Proposal] = []
+    failed: list[Proposal] = []
+    for member in reversed(members):
+        try:
+            assert member.after is not None
+            # Once the first file is back, the rest follow: Stop does not leave a change half undone.
+            member.before = patchfiles.replace(member.after, member.before.contents,
+                                               ctx.cancel if not restored else CancelToken())
+        except (OSError, patchfiles.FileChanged):
+            failed.append(member)
+            continue
+        member.applied = False
+        member.after = None
+        restored.append(member)
+    _history(entry, "undone" if not failed else "undo_partial", not_restored=[member.relative for member in failed])
+    if failed:
+        names = ", ".join(member.relative for member in failed)
+        return f"I put back {len(restored)} files but not {names}. The originals are in {PATCHES}."
     ctx.cancel.check()
-    return f"Put {proposal.relative} back as it was before the change."
+    if isinstance(entry, ChangeSet):
+        return f"Put {len(members)} files back as they were before the change."
+    return f"Put {entry.relative} back as it was before the change."
 
 
 def verify_undo_change(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
-    proposal = ctx.notes.get("patch")
-    if not isinstance(proposal, Proposal) or proposal.applied:
+    entry = ctx.notes.get("patch")
+    if not isinstance(entry, (Proposal, ChangeSet)) or entry.applied:
         return False, said
+    members = _members(entry)
     try:
-        _approved(proposal, ctx)
-        patchfiles.check(proposal.before)
+        _approved(members[0], ctx)
+        for member in members:
+            patchfiles.check(member.before)
         restored = True
     except (OSError, patchfiles.FileChanged):
         restored = False
-    return restored and said.startswith("Put "), f"{proposal.relative} matches the original" if restored else said
+    evidence = f"{entry.relative} matches the original" if isinstance(entry, Proposal) else \
+        f"{len(members)} files match the originals"
+    return restored and said.startswith("Put "), evidence if restored else said
 
 
 def run_discard_change(_arguments: dict[str, str], ctx: Any) -> str:
     proposal = ctx.notes.get("patch")
-    if not isinstance(proposal, Proposal):
+    if not isinstance(proposal, (Proposal, ChangeSet)):
         return "There is no proposed change."
     if proposal.applied:
         return "The change is applied. Say undo the change first."
     ctx.notes.pop("patch", None)
+    _history(proposal, "discarded")
     return f"Discarded the proposed change to {proposal.relative}. Nothing was changed."
 
 

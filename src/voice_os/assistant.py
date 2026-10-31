@@ -225,8 +225,10 @@ class LocalModel:
         choice = self.last_choice
         return choice is not None and self.manager.release(choice.model)
 
-    def ask(self, prompt: str, system: str = SYSTEM) -> Answer:
-        choice = self.manager.choose()
+    def ask(self, prompt: str, system: str = SYSTEM, *, context_tokens: int = LOCAL_CONTEXT,
+            answer_tokens: int = LOCAL_ANSWER_TOKENS) -> Answer:
+        """One request; a larger window (code changes) is charged its larger cache before the model is chosen."""
+        choice = self.manager.choose(context_tokens)
         if not choice.ready:
             return Answer(problem=choice.reason)
         self.last_choice = choice
@@ -236,7 +238,7 @@ class LocalModel:
             "think": False,
             # Unload soon after: memory is short on this computer.
             "keep_alive": "1m",
-            "options": {"num_ctx": LOCAL_CONTEXT, "num_predict": LOCAL_ANSWER_TOKENS, "temperature": 0.2},
+            "options": {"num_ctx": context_tokens, "num_predict": answer_tokens, "temperature": 0.2},
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
         }
         began = time.monotonic()

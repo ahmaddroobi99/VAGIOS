@@ -128,7 +128,8 @@ class ModelManager:
         self.clock = clock
         self.metrics = metrics
         self._installed: tuple[float, str, tuple[Installed, ...]] | None = None
-        self._cache_bytes: dict[str, int] = {}
+        # Attention-cache bytes per token of context, by model; 0 when the model's metadata did not say.
+        self._per_token: dict[str, int] = {}
 
     def _get(self, url: str, path: str, body: dict[str, Any] | None = None, timeout: float = 3.0) -> dict[str, Any]:
         if urllib.parse.urlparse(url).hostname not in LOOPBACK:
@@ -171,9 +172,10 @@ class ModelManager:
             return frozenset()
         return frozenset(str(item.get("name")) for item in running.get("models") or [] if isinstance(item, dict))
 
-    def cache_mib(self, url: str, model: Installed) -> int:
+    def cache_mib(self, url: str, model: Installed, context_tokens: int | None = None) -> int:
         """The attention cache for the context window, from the model's metadata; 15% of the file without it."""
-        if model.name not in self._cache_bytes:
+        tokens = context_tokens or self.context_tokens
+        if model.name not in self._per_token:
             per_token = 0
             try:
                 shown = self._get(url, "/api/show", {"model": model.name}, 5.0)
@@ -187,17 +189,17 @@ class ModelManager:
                 per_token = 2 * layers * heads * width * 2
             except (OSError, ValueError, TypeError, PermissionError, ZeroDivisionError):
                 per_token = 0
-            if per_token > 0:
-                self._cache_bytes[model.name] = per_token * self.context_tokens
-            else:
-                self._cache_bytes[model.name] = int(model.size_bytes * 0.15)
-        return self._cache_bytes[model.name] // (1024 * 1024)
+            self._per_token[model.name] = max(per_token, 0)
+        per_token = self._per_token[model.name]
+        if per_token:
+            return per_token * tokens // (1024 * 1024)
+        return int(model.size_bytes * 0.15 * tokens / self.context_tokens) // (1024 * 1024)
 
-    def need_mib(self, url: str, model: Installed) -> int:
-        """Free memory needed before loading ``model``."""
-        return model.size_mib + self.cache_mib(url, model) + RUNNER_MIB + SAFETY_MIB
+    def need_mib(self, url: str, model: Installed, context_tokens: int | None = None) -> int:
+        """Free memory needed before loading ``model`` with a window of ``context_tokens``."""
+        return model.size_mib + self.cache_mib(url, model, context_tokens) + RUNNER_MIB + SAFETY_MIB
 
-    def choose(self) -> Choice:
+    def choose(self, context_tokens: int | None = None) -> Choice:
         """The model to use for the next request, decided from what is true now."""
         wanted, url = self.settings()
         found = self.installed(url)
@@ -213,7 +215,7 @@ class ModelManager:
         if named is not None and named.name in loaded:
             return Choice(named.name, url, 0, free, True, f"{named.name} is configured and already loaded.", found)
         if named is not None:
-            need = self.need_mib(url, named)
+            need = self.need_mib(url, named, context_tokens)
             if free >= need:
                 return Choice(named.name, url, need, free, False, f"{named.name} is configured and fits.", found)
         resident = [model for model in chats if model.name in loaded]
@@ -221,14 +223,14 @@ class ModelManager:
             pick = max(resident, key=lambda model: model.size_bytes)
             why = f"{wanted} is not installed" if named is None else f"{wanted} does not fit now"
             return Choice(pick.name, url, 0, free, True, f"Using {pick.name}, already loaded; {why}.", found)
-        fitting = [(model, self.need_mib(url, model)) for model in chats]
+        fitting = [(model, self.need_mib(url, model, context_tokens)) for model in chats]
         fits = [(model, need) for model, need in fitting if need <= free]
         if fits:
             pick, need = max(fits, key=lambda pair: pair[0].size_bytes)
             if named is None:
                 why = f"{wanted} is not installed" if wanted else "no model is configured"
             else:
-                why = f"{wanted} needs {_gib(self.need_mib(url, named))} and {_gib(free)} is free"
+                why = f"{wanted} needs {_gib(self.need_mib(url, named, context_tokens))} and {_gib(free)} is free"
             return Choice(pick.name, url, need, free, False, f"Using {pick.name}, the largest model that fits; {why}.", found)
         smallest, need = min(fitting, key=lambda pair: pair[1])
         missing = "" if named is not None or not wanted else f" {wanted} is not installed."

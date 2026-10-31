@@ -96,7 +96,11 @@ def declared_tests(root: Path) -> TestCommand | None:
 
 
 def _environment() -> dict[str, str]:
-    return {name: value for name, value in os.environ.items() if not _SECRET_NAME.search(name)}
+    environment = {name: value for name, value in os.environ.items() if not _SECRET_NAME.search(name)}
+    # No bytecode written into the project: a change applied within a second of the last run, with the
+    # same file size, would otherwise be shadowed by its stale .pyc (Python checks mtime in whole seconds).
+    environment["PYTHONDONTWRITEBYTECODE"] = "1"
+    return environment
 
 
 def _shown_line(line: str) -> str:

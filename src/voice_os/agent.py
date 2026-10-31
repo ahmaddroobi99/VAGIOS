@@ -48,6 +48,7 @@ _VERBS = (
     "analyze",
     "review",
     "run",
+    "propose",
 )
 _JOINERS = frozenset({"and", "then", "also"})
 _SEARCHES = frozenset({"search_site", "search_web", "search_maps", "search_github", "search_approved_files"})
