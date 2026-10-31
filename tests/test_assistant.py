@@ -318,6 +318,8 @@ class LocalModelTests(unittest.TestCase):
         model.ask("x")
         self.assertTrue(model.release())
         self.assertEqual(self.ollama.unloaded, ["qwen3:0.6b"])
+        # Released once; nothing more to unload until it answers again.
+        self.assertFalse(model.release())
 
     def test_spoken_text_has_no_markdown_or_thinking(self):
         self.assertEqual(speakable("<think>plan</think>## Parts\n* **panel** and `ptt`"), "Parts panel and ptt")

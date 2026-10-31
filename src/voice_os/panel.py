@@ -669,6 +669,10 @@ class Panel:
         except OSError:
             return True
         self.memory_note = f"Memory is low: {item.available_kib // 1024} MiB free. " if item.low else ""
+        model = self.actor.runtime.local_model
+        if item.low and getattr(model, "last_choice", None) is not None:
+            # A model Voice OS used is unloaded now rather than a minute later; off the window's thread.
+            threading.Thread(target=model.release, daemon=True).start()
         return True
 
     def stop_now(self) -> None:

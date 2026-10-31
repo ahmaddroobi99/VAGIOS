@@ -32,6 +32,9 @@ class MenuDesk(ClickDesk):
                 self.picture = bytes(1024)
             return
         if combo.startswith("alt+"):
+            if self.open_popups:
+                # Another menu of the bar opens in place of the one that was open.
+                self.menu_x += 120
             self.open_popups = [MENU_WINDOW]
         elif combo in {"Right", "Left"} and self.open_popups:
             self.menu_x += 60 if combo == "Right" else -60
@@ -90,6 +93,11 @@ class MenuTests(unittest.TestCase):
         desk, _wid, actor = _setup("gimp gimp", "GIMP")
         self.assertTrue(actor.accept("open the file menu").startswith("I do not know the menu keys of gimp."))
         self.assertEqual(desk.keys, [])
+
+    def test_opening_a_menu_while_another_is_open_is_seen_by_the_new_menu_window(self):
+        desk, _wid, actor = _setup("mousepad org.xfce.mousepad", "notes.txt - Mousepad")
+        actor.accept("open the file menu")
+        self.assertTrue(actor.accept("open the help menu").startswith("The help menu is open."))
 
     def test_a_menu_that_does_not_appear_is_not_reported_open(self):
         desk, _wid, actor = _setup("mousepad org.xfce.mousepad", "notes.txt - Mousepad")

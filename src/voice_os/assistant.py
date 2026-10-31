@@ -223,7 +223,10 @@ class LocalModel:
     def release(self) -> bool:
         """Unload the model that answered last, when there was one; memory is short on this computer."""
         choice = self.last_choice
-        return choice is not None and self.manager.release(choice.model)
+        if choice is None or not self.manager.release(choice.model):
+            return False
+        self.last_choice = None
+        return True
 
     def ask(self, prompt: str, system: str = SYSTEM, *, context_tokens: int = LOCAL_CONTEXT,
             answer_tokens: int = LOCAL_ANSWER_TOKENS) -> Answer:

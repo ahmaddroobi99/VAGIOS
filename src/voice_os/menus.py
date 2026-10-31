@@ -123,7 +123,7 @@ def _seen(action: str, before: list[int], after: list[int], before_shapes: list[
           after_shapes: list[tuple[int, Any]], picture: str) -> str:
     """What shows the key did its work, or "" when nothing does yet."""
     if action == "open":
-        if after and not before:
+        if after and (not before or after_shapes != before_shapes):
             return "a menu window opened"
         return f"window picture: {picture}" if picture and not after else ""
     if action == "close":
