@@ -10,6 +10,7 @@ from typing import Any
 
 from voice_os import controls
 from voice_os.apps import resolve_app
+from voice_os.approvals import EXPIRED, GONE, PHRASE, Broker, Request
 from voice_os.audit import AuditLog
 from voice_os.cancel import CancelToken, Cancelled
 from voice_os.files import CONFIG, FileIntent, FileLibrary, interpret, load_library
@@ -56,6 +57,7 @@ class Runtime:
         volume: Any = None,
         screen: Any = None,
         system: Any = None,
+        approvals: Broker | None = None,
     ) -> None:
         # Real players, volume, screen reading and system figures are passed in by
         # the window and the command line only, so tests never touch this machine.
@@ -95,6 +97,9 @@ class Runtime:
         self.pending_until = 0.0
         self.pending_mode = ""
         self.pending_echo = ""
+        # Every approval goes through one broker (voice_os.approvals); the actor shares its own.
+        self.approvals = approvals if approvals is not None else Broker()
+        self.ticket: Request | None = None
 
     @property
     def files(self) -> FileLibrary:
@@ -145,20 +150,30 @@ class Runtime:
     def approve(self, text: str) -> str:
         if self.pending is None:
             return "There is nothing to approve."
-        if self.clock() > self.pending_until:
-            task = self.pending
+        task = self.pending
+        index = self.pending_index
+        waiting = task.steps[index] if index < len(task.steps) else None
+        if waiting is None:
+            problem = GONE
+        else:
+            # The tier is computed again now: a grant for tier 2 cannot run a step that has become tier 3.
+            tier = tier_for(waiting.capability, waiting.arguments, self.capabilities)
+            problem = self.approvals.grant(self.ticket, normalize(text), waiting.capability, waiting.arguments, tier)
+        if problem == EXPIRED:
             self._clear_pending()
             task.status = "expired"
             self.plan_text = describe(task)
             self._log(task, None, approval="expired", outcome="That approval expired.", verified=False, evidence="15s")
             return "That approval expired."
-        if self.pending_mode == "echo":
-            if normalize(text) != self.pending_echo:
-                return f"Say {self.pending_echo}."
-        elif normalize(text) not in {"approve", "approve step"}:
-            return "Say approve or reject."
-        task = self.pending
-        index = self.pending_index
+        if problem == PHRASE:
+            return f"Say {self.pending_echo}." if self.pending_mode == "echo" else "Say approve or reject."
+        if problem:
+            self._clear_pending()
+            task.status = "blocked"
+            self.plan_text = describe(task)
+            said = "That approval is no longer valid, so I did not run it."
+            self._log(task, waiting, approval="rejected", outcome=said, verified=False, evidence=f"approval {problem}")
+            return said
         self._clear_pending()
         try:
             said = self._run(task, task.steps[index], "spoken")
@@ -184,6 +199,8 @@ class Runtime:
         if self.pending is None:
             return "There is nothing to reject."
         task = self.pending
+        if self.ticket is not None:
+            self.approvals.reject(self.ticket)
         self._clear_pending()
         task.status = "rejected"
         self.plan_text = describe(task)
@@ -230,10 +247,16 @@ class Runtime:
             self._log(task, step, approval="rejected", outcome=said, verified=False, evidence="read only" if self.read_only else "blocked")
             return said
         if decision in {"confirm", "confirm_echo"}:
+            # Asked first: a request that waited before is superseded and its owner forgets it.
+            ticket = self.approvals.ask(
+                "runtime", capability=step.capability, arguments=step.arguments, tier=tier, summary=task.goal,
+                seconds=_APPROVAL_SECONDS, clock=self.clock, task_id=task.id, step_id=step.id, on_drop=self._dropped,
+            )
             task.status = "awaiting_confirmation"
             self.pending = task
             self.pending_index = index
-            self.pending_until = self.clock() + _APPROVAL_SECONDS
+            self.ticket = ticket
+            self.pending_until = ticket.deadline
             self.pending_mode = "echo" if decision == "confirm_echo" else "approve"
             self.pending_echo = "approve submit"
             said = f"Say {self.pending_echo} to {task.goal}." if decision == "confirm_echo" else f"Say approve to {task.goal}."
@@ -318,6 +341,15 @@ class Runtime:
         self.pending = None
         self.pending_mode = ""
         self.pending_echo = ""
+        self.ticket = None
+
+    def _dropped(self) -> None:
+        """The broker dropped this step's request (Stop, or a newer request): none of it will run."""
+        task = self.pending
+        self._clear_pending()
+        if task is not None:
+            task.status = "cancelled"
+            self.plan_text = describe(task)
 
 
 _REPOSITORY_STEPS = frozenset({controls.OWN_REPO, controls.FIND_REPO, controls.OPEN_REPO, controls.OPEN_README})

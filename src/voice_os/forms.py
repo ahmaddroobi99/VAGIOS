@@ -8,6 +8,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from voice_os.approvals import EXPIRED, Broker, Request
 from voice_os.text import apply_punctuation, normalize
 
 _BLOCKED_PIDS = {301690, 275136}
@@ -138,9 +139,14 @@ class FormSession:
         drafts: Path | None = None,
         profile: Path | None = None,
         desktop=None,
+        approvals: Broker | None = None,
     ):
         self.audit = audit
         self.clock = clock
+        # Fill (tier 2) and submit (tier 3) wait in the actor's shared broker (voice_os.approvals).
+        self.approvals = approvals if approvals is not None else Broker()
+        self.fill_ticket: Request | None = None
+        self.submit_ticket: Request | None = None
         self.dry_run = dry_run
         self.read_only = read_only
         self.command_line = command_line or _proc_cmdline
@@ -163,9 +169,24 @@ class FormSession:
                     continue
 
     def clear(self) -> None:
+        for ticket in (self.fill_ticket, self.submit_ticket):
+            if ticket is not None:
+                self.approvals.reject(ticket)
+        self._dropped()
+
+    def _dropped(self) -> None:
+        """Rejected, stopped, or superseded by another request: nothing of the form waits any more."""
         self.pending = None
         self.submit_pid = 0
         self.submit_until = 0.0
+        self.fill_ticket = None
+        self.submit_ticket = None
+
+    def _ask_fill(self, pid: int, title: str, changes: dict[str, str]) -> None:
+        self.fill_ticket = self.approvals.ask(
+            "forms", capability="fill_form", arguments={"pid": pid, "changes": changes}, tier=2,
+            summary=f"fill the form in {title}", seconds=_APPROVAL_SECONDS, clock=self.clock, on_drop=self._dropped,
+        )
 
     def fill_waiting(self) -> bool:
         return self.pending is not None and self.clock() <= self.pending.until
@@ -181,6 +202,13 @@ class FormSession:
             return "That approval expired."
         proposal = self.pending
         self.pending = None
+        ticket, self.fill_ticket = self.fill_ticket, None
+        problem = self.approvals.grant(ticket, "approve", "fill_form", {"pid": proposal.pid, "changes": proposal.changes}, 2)
+        if problem == EXPIRED:
+            return "That approval expired."
+        if problem:
+            self._log("fill_form", 2, "The form was not changed.", False, f"approval {problem}", 0, "", "rejected")
+            return "That approval is no longer valid. The form was not changed."
         if self.dry_run or self.read_only:
             self._log("fill_form", 2, "The form was not changed.", False, "not applied", 0, "", "rejected")
             return "Read only mode will not fill the form." if self.read_only else "The form would not change."
@@ -222,6 +250,11 @@ class FormSession:
         pid = self.submit_pid
         self.submit_pid = 0
         self.submit_until = 0.0
+        ticket, self.submit_ticket = self.submit_ticket, None
+        problem = self.approvals.grant(ticket, "approve submit", "submit_form", {"pid": pid}, 3)
+        if problem:
+            self._log("submit_form", 3, "The form was not submitted.", False, f"approval {problem}", 0, "", "rejected")
+            return "That approval is no longer valid. I have not submitted the form."
         if self.dry_run or self.read_only:
             self._log("submit_form", 3, "The form was not submitted.", False, "not clicked", 0, "", "rejected")
             return "Read only mode will not submit the form." if self.read_only else "The form would not be submitted."
@@ -288,6 +321,7 @@ class FormSession:
         if self.dry_run:
             self._log("fill_form", 2, "Preview ready.", False, "dry-run", len(changes), ",".join(changes), "not_required")
             return f"{speech} The form would not change."
+        self._ask_fill(current.pid, current.title, changes)
         self.pending = Proposal(
             pid=current.pid,
             title=current.title,
@@ -330,6 +364,7 @@ class FormSession:
                 continue
             merged[key] = item
         speech, changes = _plan_changes(current, merged, notes)
+        self._ask_fill(current.pid, current.title, changes)
         self.pending = Proposal(
             pid=current.pid,
             title=current.title,
@@ -356,6 +391,11 @@ class FormSession:
             return "Read only mode will not submit the form."
         if self.dry_run:
             return "The form would not be submitted."
+        self.submit_ticket = self.approvals.ask(
+            "forms", capability="submit_form", arguments={"pid": current.pid}, tier=3,
+            summary=f"submit the form in {current.title}", seconds=_APPROVAL_SECONDS, clock=self.clock,
+            on_drop=self._dropped,
+        )
         self.submit_pid = current.pid
         self.submit_until = self.clock() + _APPROVAL_SECONDS
         self._log("submit_form", 3, "Waiting for approve submit.", False, "not clicked", 0, "", "pending")

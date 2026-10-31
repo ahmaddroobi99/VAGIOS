@@ -84,7 +84,10 @@ class Gate:
             return text if "resume" in text.split() else None
         if actor.field.drafting or actor.writer.drafting or actor.page.drafting:
             return text
-        waiting = actor.runtime.pending is not None or actor.field.awaiting_confirmation or actor.forms.pending is not None
+        waiting = (
+            actor.runtime.pending is not None or actor.field.awaiting_confirmation or actor.forms.pending is not None
+            or actor.approvals.waiting() is not None
+        )
         if waiting and text in _ANSWERS:
             return text
         if self.clock() < self.follow_until:

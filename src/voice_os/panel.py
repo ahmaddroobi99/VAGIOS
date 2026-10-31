@@ -292,6 +292,7 @@ class Panel:
             local_model=LocalModel(),
             # Only the window keeps tasks on disk: it is the one instance, so it alone may mark open tasks interrupted.
             tasks=STATE / "tasks.sqlite3",
+            approvals_log=STATE / "approvals.jsonl",
         )
         if self.actor.interrupted_at_start:
             print(f"tasks interrupted by the last exit: {self.actor.interrupted_at_start}", flush=True)
