@@ -155,3 +155,21 @@ class OpenProjectTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SwitchTests(unittest.TestCase):
+    def test_switch_to_vs_code_brings_the_window_used_last_not_the_largest(self):
+        class Sized(Desk):
+            def windows_by_name(self, token):
+                return [wid for wid, item in self.windows.items() if token in item["title"]]
+
+            def geometry(self, wid):
+                return (0, 0, 1900, 1000) if wid == big else (0, 0, 900, 700)
+
+        desk = Sized()
+        big = desk.add(CODE, "Welcome - OS - Visual Studio Code")
+        recent = desk.add(CODE, "README.md - ClassroomOS - Visual Studio Code")
+        desk.raise_(desk.add("voice-os voice-os", "Voice OS"))
+        actor = _actor(desk)
+        self.assertEqual(actor.accept("switch to vs code"), "Visual Studio Code is open.")
+        self.assertEqual(desk.active, recent)

@@ -167,9 +167,19 @@ def _candidates(desktop, app: App) -> list[int]:
     return found
 
 
+def _front(desktop, found: list[int]) -> int:
+    """The one used last: highest in the stacking order. The largest when the order is unknown."""
+    try:
+        order = list(desktop.stacking())
+    except Exception:
+        order = []
+    listed = [wid for wid in order if wid in found]
+    return listed[-1] if listed else max(found, key=desktop.area)
+
+
 def _focus(desktop, app: App, found: list[int], cancel: CancelToken) -> str:
     cancel.check()
-    wid = max(found, key=desktop.area)
+    wid = _front(desktop, found)
     desktop.activate(wid)
     cancel.check()
     active = desktop.active_window()
