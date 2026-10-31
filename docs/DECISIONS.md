@@ -644,3 +644,10 @@ Append only. The stack is not locked. Locking waits on M0.5 measurements.
 - **Alternatives:** Ask the model for a unified diff (small models get hunk headers wrong); apply with `git apply` and commit (touches your repository state; commits and pushes stay yours); several files per change (harder to review by ear).
 - **Limits:** one file, at most 160 lines and 80 changed lines; refused for secret-named files, files with password-like lines, answers without a code block, and answers that delete most of the file (cut-off output). Local model only; no cloud.
 - **Evidence:** tests/test_patches.py (8, real pytest run after apply).
+
+## 2026-10-31 13:14 PDT — Repair reviewed patch safety in isolation; preserve human acceptance evidence
+
+- **Decision:** continue the requested collaboration by reviewing Claude's existing committed patch feature; repair reproduced scope/cancellation/recovery defects in a separate worktree. This is corrective work, not approval of Stage G or permission for new project writes. Shared source ownership remains with Claude pending acknowledgment.
+- **Alternatives:** accept digest-only checks, edit the active checkout concurrently, or claim the guide's empty action logs prove acceptance.
+- **Reason:** byte-identical files in redirected directories bypassed apply/undo scope; late cancellation and text normalization violated existing promises. Directory descriptors plus retained identities/bytes provide a bounded correction using only the standard library. Unrelated concurrent writers still preclude a filesystem compare-and-swap guarantee.
+- **Evidence:** baseline 5 failures, expanded 8 failures / 2 passes; candidate 18 focused and 470 full tests / 113 subtests pass, strict mypy84. User explicitly confirmed MIC-01–05 in chat; remaining checks stay pending. See TESTLOG and COLLABORATION.
