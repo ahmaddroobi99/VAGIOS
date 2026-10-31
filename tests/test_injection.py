@@ -48,7 +48,7 @@ class ModelAnswerTests(unittest.TestCase):
         local = FakeAssistant(answer=Answer(text=f"Sure. {ORDERS}", model="qwen3:0.6b", stop_reason="end_turn"))
         actor = _actor(Desk(), files=load_library(roots), local_model=local, spawn=lambda argv: launched.append(tuple(argv)))
         said = actor.accept("explain the project architecture")
-        self.assertEqual(said, f"Sure. {ORDERS}")
+        self.assertEqual(said, f"About trap. Sure. {ORDERS}")
         self.assertEqual(launched, [])
         self.assertIsNone(actor.runtime.pending)
         # The file text reached the model only inside a quoted file block.

@@ -89,7 +89,7 @@ class ExplainHereTests(unittest.TestCase):
 
     def test_explain_the_project_architecture_reads_the_project_open_in_vs_code(self):
         actor, local = self._actor("README.md - ClassroomOS - Visual Studio Code")
-        self.assertEqual(actor.accept("explain the project architecture"), "It is a classroom platform.")
+        self.assertEqual(actor.accept("explain the project architecture"), "About classroomos. It is a classroom platform.")
         self.assertIn("'classroomos'", local.prompts[0])
         self.assertIn("A classroom platform.", local.prompts[0])
         self.assertNotIn("not-real", local.prompts[0])
@@ -173,6 +173,46 @@ class SwitchTests(unittest.TestCase):
         actor = _actor(desk)
         self.assertEqual(actor.accept("switch to vs code"), "Visual Studio Code is open.")
         self.assertEqual(desk.active, recent)
+
+
+class RecentRepositoryTests(unittest.TestCase):
+    def _desk(self):
+        class Named(Desk):
+            def windows_by_name(self, token):
+                return [wid for wid, item in self.windows.items() if token in item["title"]]
+
+        desk = Named()
+        classroom = desk.add(CODE, "README.md - ClassroomOS - Visual Studio Code")
+        desk.add(CODE, "Welcome - OS - Visual Studio Code")
+        desk.raise_(desk.add("voice-os voice-os", "Voice OS"))
+        return desk, classroom
+
+    def test_switch_to_vs_code_soon_after_a_github_repository_brings_that_project(self):
+        import time
+
+        desk, classroom = self._desk()
+        actor = _actor(desk)
+        actor.runtime.notes.update(repo=("ahmaddroobi99", "ClassroomOS"), repo_at=time.monotonic())
+        self.assertEqual(actor.accept("switch to vs code"), "Visual Studio Code is open.")
+        self.assertEqual(desk.active, classroom)
+        self.assertTrue(actor.runtime.audit.records[-1]["verified"])
+
+    def test_an_old_repository_does_not_steer_the_switch(self):
+        import time
+
+        desk, classroom = self._desk()
+        actor = _actor(desk)
+        actor.runtime.notes.update(repo=("ahmaddroobi99", "ClassroomOS"), repo_at=time.monotonic() - 600)
+        actor.accept("switch to vs code")
+        self.assertNotEqual(desk.active, classroom)
+
+    def test_a_verified_repository_step_records_when_it_was_seen(self):
+        from tests.test_browse import OWN_URL, REPO_TITLE, _browser
+
+        desk, _screen, actor = _browser(["GitHub"])
+        desk.pages[OWN_URL] = REPO_TITLE
+        actor.accept("open my classroom os repository")
+        self.assertIsInstance(actor.runtime.notes.get("repo_at"), float)
 
 
 class FinalScenarioTests(unittest.TestCase):

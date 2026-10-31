@@ -19,6 +19,8 @@ from voice_os.files import ApprovedRoot, FileLibrary
 from voice_os.stt import available_memory_bytes
 
 CODE_SUFFIX = " - Visual Studio Code"
+# "switch to vs code" this soon after a repository opened on GitHub brings that project's window.
+RECENT_REPO_SECONDS = 300.0
 # A new VS Code window took about 700 MiB on 2026-10-30 (2.2 GB free became 1.5 GB).
 OPEN_FLOOR_MIB = 1200
 OPEN_SECONDS = 30.0
@@ -119,6 +121,22 @@ def _code_windows(desktop: Any, folder: str) -> list[int]:
         except Exception:
             continue
     return found
+
+
+def window_for_recent_repo(ctx: Any) -> int | None:
+    """The VS Code window showing the repository opened on GitHub in the last five minutes, when one is open.
+
+    "go to my classroom os repository ... switch to vs code" then lands on
+    ClassroomOS rather than on whichever VS Code window was used last.
+    """
+    repo, at = ctx.notes.get("repo"), ctx.notes.get("repo_at")
+    if not (isinstance(repo, tuple) and len(repo) == 2 and isinstance(at, float)):
+        return None
+    if time.monotonic() - at > RECENT_REPO_SECONDS:
+        return None
+    root = find_root(ctx.files, str(repo[1]))
+    shown = _code_windows(ctx.desktop, root.path.name if root is not None else str(repo[1]))
+    return shown[-1] if shown else None
 
 
 def run_open_project(arguments: dict[str, str], ctx: Any) -> str:

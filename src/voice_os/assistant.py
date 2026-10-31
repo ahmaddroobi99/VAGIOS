@@ -321,7 +321,8 @@ def _explain(arguments: dict[str, str], ctx: Any, model: Any, missing: str, size
     ctx.notes["bundle"] = bundle
     if answer.problem:
         return answer.problem
-    return answer.text
+    # The project's name first, so a wrong guess about "this project" is heard at once.
+    return f"About {root.name}. {answer.text}"
 
 
 def run_explain_architecture(arguments: dict[str, str], ctx: Any) -> str:
@@ -342,7 +343,7 @@ def verify_explain_architecture(_arguments: dict[str, str], ctx: Any, said: str)
     bundle = ctx.notes.get("bundle")
     if not isinstance(answer, Answer) or not isinstance(bundle, Bundle) or answer.problem:
         return False, said
-    finished = answer.stop_reason == "end_turn" and said == answer.text
+    finished = answer.stop_reason == "end_turn" and said == f"About {bundle.root}. {answer.text}"
     evidence = (
         f"{answer.model} {answer.stop_reason}; {answer.input_tokens} in, {answer.output_tokens} out tokens; "
         f"{len(bundle.files)} guide files, {len(bundle.heads)} source heads, {bundle.skipped} withheld"

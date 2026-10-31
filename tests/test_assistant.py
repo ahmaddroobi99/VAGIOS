@@ -60,7 +60,7 @@ class LocalExplainTests(unittest.TestCase):
     def test_the_local_model_answers_without_approval_and_nothing_goes_to_claude(self):
         local = FakeAssistant(answer=Answer(text="It turns notes into slides.", model="qwen3:0.6b", stop_reason="end_turn", input_tokens=1500, output_tokens=60))
         actor, claude = _explainer(local=local)
-        self.assertEqual(actor.accept("explain the project architecture"), "It turns notes into slides.")
+        self.assertEqual(actor.accept("explain the project architecture"), "About lessons. It turns notes into slides.")
         self.assertEqual(claude.prompts, [])
         prompt = local.prompts[0]
         self.assertIn("Turns notes into slides.", prompt)
@@ -82,7 +82,7 @@ class ExplainTests(unittest.TestCase):
         said = actor.accept("ask claude to explain the project architecture")
         self.assertEqual(said, "Say approve to send this project's files to Claude Opus 5.5 to explain its architecture.")
         self.assertEqual(fake.prompts, [])
-        self.assertEqual(actor.accept("approve"), "Lesson Builder turns notes into slides.")
+        self.assertEqual(actor.accept("approve"), "About lessons. Lesson Builder turns notes into slides.")
         prompt = fake.prompts[0]
         self.assertIn("Turns notes into slides.", prompt)
         self.assertIn("src/app.py", prompt)

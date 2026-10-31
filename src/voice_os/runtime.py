@@ -228,6 +228,9 @@ class Runtime:
             task.evidence.append(evidence)
             if verified:
                 task.status = "verified"
+                if step.capability in _REPOSITORY_STEPS:
+                    # When a repository was last seen on GitHub; "switch to vs code" uses it for a few minutes.
+                    self.notes["repo_at"] = time.monotonic()
                 self._log(task, step, approval=approval, outcome=said, verified=True, evidence=evidence)
                 return said
             if not _can_retry(said) or attempt + 1 >= attempts:
@@ -289,6 +292,7 @@ class Runtime:
         self.pending_echo = ""
 
 
+_REPOSITORY_STEPS = frozenset({controls.OWN_REPO, controls.FIND_REPO, controls.OPEN_REPO, controls.OPEN_README})
 _SPOKEN_ONLY = frozenset(
     {"read_page", "read_selection", "explain_architecture", "explain_with_claude", "screen_report", "describe_screen", "list_windows"}
 )
