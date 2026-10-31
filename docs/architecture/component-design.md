@@ -18,13 +18,14 @@ join them. Status words are defined in [system-overview.md](system-overview.md).
 | Actor (mode router) | `ptt.py` (`Actor.accept`) | Stop/pause first, then dictation controls, approvals, dictation, steps, commands |
 | Planning and running | `runtime.py`, `task.py` | `plan(text)` → `Task`; `Runtime.execute(task)` gates, runs, verifies, logs |
 | Permission | `policy.py`, `registry.tier_for`, `registry.validate` | Tier comes from the registry, never from the phrase |
-| Capabilities | `registry.py` (36 entries), `installcap.py` (add-on install, built separately) | Name → `Capability(tier, arguments, run, verify, timeout, retry, idempotent)` |
+| Capabilities | `registry.py` (45 entries), `installcap.py` (add-on install, built separately) | Name → `Capability(tier, arguments, run, verify, timeout, retry, idempotent)` |
 | Browser actions | `sites.py`, `pagecontrol.py`, `browse.py`, `extension.py`, `amo.py` | Allowlisted hosts; keys, OCR and window titles |
-| Desktop actions | `desktop.py`, `apps.py`, `windows.py`, `controls.py`, `media.py`, `sysinfo.py` | xdotool/wmctrl/xprop; EWMH window state; MPRIS via gdbus; wpctl; /proc |
+| Desktop actions | `desktop.py`, `apps.py`, `windows.py`, `clicks.py`, `copying.py`, `controls.py`, `media.py`, `sysinfo.py` | xdotool/wmctrl/xprop; EWMH window state; MPRIS via gdbus; wpctl; /proc |
 | Text entry | `dictation.py` (Firefox, editors, VS Code), `writing.py` (Mousepad), `sites.PageDraft`, `dictate.py`, `forms.py` | Every insert proven and read back |
 | Perception | `screen.py`, `a11y.py`, `dictation.window_in_use`, `contracts.observe` | OCR words with positions; AT-SPI where an app exposes it |
 | Contracts | `contracts.py` | Typed `Observation`, `ActionRequest`, `ActionResult`, `Outcome` |
-| Records | `audit.py`, `memwatch.py`, `session.py` | Audit JSONL (last 2,000 in memory, `mark`/`since`), memory log, the Mousepad session |
+| Projects | `projects.py`, `files.py` | The approved project in view (VS Code title, GitHub title, last used); open one in VS Code |
+| Records | `audit.py`, `recall.py`, `memwatch.py`, `session.py` | Audit JSONL (last 2,000 in memory, `mark`/`since`), memory log, the Mousepad session |
 | Safety helpers | `cancel.py`, `revision.py`, `draft.py`, `resume.py` | Stop token; bounded offline edits; private drafts |
 
 ## Key interfaces

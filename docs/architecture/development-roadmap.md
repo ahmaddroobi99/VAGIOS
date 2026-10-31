@@ -1,6 +1,6 @@
 # Development roadmap
 
-Status as of 2026-10-30, 14:10 PDT. Phase numbers follow your plan (4.5–10);
+Status as of 2026-10-31, overnight. Phase numbers follow your plan (4.5–10);
 the blueprint's P0–P12 are in brackets.
 
 ## Phases and gates
@@ -9,12 +9,12 @@ the blueprint's P0–P12 are in brackets.
 |---|---|---|---|
 | 4 [P0–P1] Baseline and memory | Test baseline, OOM evidence, memory log, start/stop reasons | Done | Baseline reproduced (283→296 tests); incident bounded: session ended by earlyoom killing D-Bus |
 | 4.5 [P2] Real voice | Microphone acceptance 1–33, `./voice-os hear`, duplicate-runtime report, stop and soak tests | Code done; **microphone not tested** | You run `scripts/acceptance_guide.py`; results file shows the core steps passing |
-| 5 [P4/P7 desktop] Desktop control | Window maximize/minimize/restore/close; then visible-control click; then copy/paste | Window control built, live 6/6. Click and clipboard **Planned** | Your Phase 5 sentence by microphone, every step verified |
+| 5 [P4/P7 desktop] Desktop control | Window maximize/minimize/restore/close; then visible-control click; then copy/paste | Window control built, live 6/6. Click by words and copy/paste **built** (unit tests; live checks `field_check.py clicks`, `copy`). Menus **Planned** | Your Phase 5 sentence by microphone, every step verified |
 | 6 [P6] Browser agent | Page model from OCR and keys; links by meaning; downloads; history | Partial (reading, find, tabs, GitHub, forms) | Three different sites navigated by voice and verified |
-| 7 [P7] Development environment | Read-only repository analysis by voice; then edits, tests, commits by separate approval | Partial (approved-root file reading and search) | Read-only investigation of one repository, correct repository proven |
+| 7 [P7] Development environment | Read-only repository analysis by voice; then edits, tests, commits by separate approval | Partial: approved-root reading and search; the project in view (VS Code title, GitHub title, last used); open an approved project in VS Code | Read-only investigation of one repository, correct repository proven |
 | 8 [P3/P4] World model | One observed state: windows, page, editor focus, mode, task, freshness | Partial (`contracts.Observation`) | No action uses an observation older than its limit |
 | 9 [P5/P9] Orchestration | One approval store, task graph, per-agent tool scopes | Partial (registry, gate, runner) | A multi-step task with one approval, a failure and a clean stop |
-| 10 [P8/P10] Persistent intelligence | SQLite tasks, steps, projects; inspect and forget | Planned | Resume after restart without repeating a completed step |
+| 10 [P8/P10] Persistent intelligence | SQLite tasks, steps, projects; inspect and forget | Partial: “what was i doing” reads the audit log after a restart. SQLite, forget and resume **Planned** | Resume after restart without repeating a completed step |
 
 Do not start a phase before the previous gate, except that tests and
 documentation move with every phase.
@@ -27,13 +27,15 @@ documentation move with every phase.
    never Voice OS. Verified by reading `_NET_WM_STATE`; close by the window
    leaving the stacking order. Unit: `tests/test_windows.py`; live:
    `field_check.py windows` 6/6.
-2. **Visible control click: next.** “click Save” in the window in use: OCR the
+2. **Visible control click: built 2026-10-31** (`clicks.py`, `click_control`). OCR
+   only so far; accessibility first is still planned. As planned: “click Save” in the window in use: OCR the
    window, require exactly one match of the spoken label (more than one: ask
    which), refuse labels on a deny list (delete, remove, pay, buy, send,
    submit, publish, install) unless approved at tier 3, click, then verify that
    something changed (title, or a 32×32 thumbnail difference). Accessibility
    (`a11y`) first where the app exposes buttons.
-3. **Copy and paste: after that.** “copy that” copies the selection in the
+3. **Copy and paste: built 2026-10-31** (`copying.py`, `copy_selection`; “paste it”
+   in `ptt.py`). As planned: “copy that” copies the selection in the
    window in use with Ctrl+Insert and keeps it; “paste it” only while field
    dictation is on (a proven field), through the normal insert with read-back.
 4. **Menus: last.** F10/Alt navigation with OCR of the opened menu; same rules
@@ -75,10 +77,10 @@ README, switch to VS Code, and explain the project architecture.”
 | Part | Today |
 |---|---|
 | Recognize real speech | Not tested by microphone |
-| Split into steps | Yes for the first five commands; “explain the project architecture” is not a command |
+| Split into steps | Yes, all six, including “explain the project architecture” (`tests/test_projects.py`; `split_steps` on the sentence) |
 | Open Firefox, my repositories, ClassroomOS, README | Built, live (signed out: ClassroomOS is private, so it needs your signed-in Firefox) |
-| Switch to VS Code | Built |
-| Explain the architecture | Built for approved local roots: local model live (75.6 s); Claude after approve, not yet called; ClassroomOS must be added to `config/approved-roots.txt` first |
+| Switch to VS Code | Built; brings the VS Code window used last. Or “open classroom os in vs code” |
+| Explain the architecture | Explains the project in VS Code (or the repository on GitHub); local model live once (75.6 s) when its server runs; Claude after approve, not yet called. **ClassroomOS must be added to `config/approved-roots.txt` by you** (the overnight session was not allowed to widen the allowlist); until then it says ClassroomOS is not approved and reads nothing |
 
 ## Test traceability
 

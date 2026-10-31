@@ -45,10 +45,10 @@ What keeps untrusted text from gaining authority:
 
 | Code tier | Blueprint | Gate (`policy.gate`) | Today |
 |---|---|---|---|
-| 0 | R0 read | allow | 11 capabilities: read page, results, selection, status, memory, files |
-| 1 | R1 navigate / R2 local edit | allow | 23: open/focus apps and sites, tabs, scroll, media, volume, find, repositories, maximize/minimize/restore, explain with the local model |
+| 0 | R0 read | allow | 14 capabilities: read page, results, selection, status, memory, files, screen, windows, recent actions |
+| 1 | R1 navigate / R2 local edit | allow | 27: open/focus apps and sites, tabs, scroll, media, volume, find, repositories, maximize/minimize/restore, explain with the local model, click an ordinary control, copy the selection, open an approved project in VS Code |
 | 2 | R2 needing consent | “approve” | 2: close a window; send project files to Claude to explain them. Outside the registry: Mousepad revision, form fill (`forms.py`) |
-| 3 | R3 consequential | “approve submit” spoken exactly | 2: send a chat message, submit a web form |
+| 3 | R3 consequential | “approve submit” spoken exactly | 2: send a chat message, submit a web form. Also `click_control` when the label sends, pays, orders, deletes, removes, installs, publishes, shares, confirms, accepts or applies (`clicks.tier_for_label`, applied by `registry.tier_for`) |
 | 4 | R4 | always refused | Privileged arguments |
 
 Read-only mode refuses every tier above 0; dry-run previews everything.
@@ -60,8 +60,10 @@ checked phrase by phrase rather than approved up front.
 An approval belongs to one waiting task: `Runtime.pending`, set when the gate
 says confirm. It expires after 15 seconds, is consumed once, and is cleared by
 “reject”, “stop”, the Stop button or any new task. Tier 3 needs the exact
-phrase “approve submit”; plain “approve” is answered “Say approve submit.”
-A repeated “approve submit” finds nothing waiting and presses nothing.
+phrase “approve submit”; plain “approve” is answered “Say approve submit.”,
+and “reject” cancels it (before 2026-10-31 “reject” was also answered “Say
+approve submit.”). A repeated “approve submit” finds nothing waiting and
+presses nothing.
 
 **Gap:** approvals live in three places: `Runtime.pending` (registry tasks),
 `FormSession.pending`/`submit_pid` (accessibility forms), and
@@ -141,7 +143,10 @@ is never written anywhere by Voice OS.
 | Credential leakage | Redaction; no credentials handled | Built |
 | Resource exhaustion | Memory log, low-memory hint, live checks refuse under pressure | Partial: no model budget manager |
 | Closing a window with unsaved work | Tier 2 approval; the program's own save question is reported | Built, live |
-| Clicking the wrong thing | Clicks only on OCR'd text that matches a spoken name, then a title check | Partial: no general element click yet |
+| Clicking the wrong thing | `click_control`: only OCR'd words that match the spoken label in exactly one place (or a spoken ordinal), focus re-checked just before the click, a visible change required, never repeated; consequential labels are tier 3 | Built (unit tests); live check in `field_check.py clicks` |
+| A hidden window taken as the target | `window_in_use` skips minimized, unmapped and other-workspace windows (`Desktop.viewable`) | Built |
+| Pasting into the wrong place | `paste it` only while dictation is on, through the read-back insert; Ctrl+V never pressed otherwise | Built |
+| Clipboard loss | Saved by type (text or picture) and put back after every paste; an empty clipboard stays empty | Built, live |
 
 Adversarial tests that exist: refusals (`test_controls`), joined names
 (`test_browse`), terminals and focus changes (`test_dictation`), repeated
