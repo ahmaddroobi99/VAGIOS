@@ -162,3 +162,27 @@ class GrammarVocabularyTests(unittest.TestCase):
             self.assertIn("open vs code", json.loads(grammar))
         # Typed commands keep them.
         self.assertTrue(is_command_phrase("open vscode"))
+
+
+class ViewableTests(unittest.TestCase):
+    def test_minimized_and_unmapped_windows_are_not_viewable(self):
+        import subprocess
+        from voice_os.desktop import Desktop
+
+        def answer(state: bytes, mapped: bytes):
+            def run(args, **kwargs):
+                if args[0] == "xprop":
+                    return subprocess.CompletedProcess(args, 0, state, b"")
+                return subprocess.CompletedProcess(args, 0, b"  Map State: " + mapped + b"\n", b"")
+            return run
+
+        cases = (
+            (b"_NET_WM_STATE(ATOM) = _NET_WM_STATE_FOCUSED", b"IsViewable", True),
+            (b"_NET_WM_STATE(ATOM) = _NET_WM_STATE_HIDDEN", b"IsViewable", False),
+            (b"_NET_WM_STATE:  not found.", b"IsUnMapped", False),
+            (b"_NET_WM_STATE:  not found.", b"IsUnviewable", False),
+        )
+        for state, mapped, expected in cases:
+            with self.subTest(state=state, mapped=mapped):
+                with patch("voice_os.desktop.subprocess.run", side_effect=answer(state, mapped)):
+                    self.assertIs(Desktop().viewable(42), expected)
