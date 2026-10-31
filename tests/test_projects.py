@@ -1,0 +1,157 @@
+"""Which project "this project" means, and opening an approved project in VS Code.
+
+The fake desktop from the dictation tests stands in for windows; spawning
+VS Code adds a window to it. Nothing here touches the real desktop.
+"""
+
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from tests.test_assistant import FakeAssistant
+from tests.test_controls import _actor
+from tests.test_dictation import Desk
+from voice_os.assistant import Answer
+from voice_os.files import load_library
+from voice_os.parse import parse
+from voice_os.projects import Here, code_folders, current_project
+
+CODE = "code com.microsoft.vscode"
+FIREFOX = "navigator firefox_firefox"
+
+
+def _two_projects() -> tuple[Path, Path, Path]:
+    base = Path(tempfile.mkdtemp())
+    for folder, heading in (("ClassroomOS", "# ClassroomOS\n\nA classroom platform.\n"), ("OS", "# Voice OS\n\nVoice control.\n")):
+        (base / folder).mkdir()
+        (base / folder / "README.md").write_text(heading, encoding="utf-8")
+    (base / "ClassroomOS" / ".env").write_text("DATABASE_PASSWORD=not-real\n", encoding="utf-8")
+    roots = base / "roots.txt"
+    roots.write_text(f"voice-os\t{base / 'OS'}\nclassroomos\t{base / 'ClassroomOS'}\n", encoding="utf-8")
+    return roots, base / "ClassroomOS", base / "OS"
+
+
+class TitleTests(unittest.TestCase):
+    def test_folder_names_come_from_vs_code_titles(self):
+        self.assertEqual(code_folders("app.py - ClassroomOS - Visual Studio Code")[0], "ClassroomOS")
+        self.assertEqual(code_folders("● README.md - OS - Visual Studio Code")[0], "OS")
+        self.assertEqual(code_folders("Welcome - Visual Studio Code"), [])
+        self.assertEqual(code_folders("main.ts - Studio (Workspace) - Visual Studio Code")[0], "Studio")
+        self.assertEqual(code_folders("GitHub - Mozilla Firefox"), [])
+
+
+class HereTests(unittest.TestCase):
+    def setUp(self):
+        roots, _classroom, _voice = _two_projects()
+        self.library = load_library(roots)
+        self.desk = Desk()
+        self.desk.add("voice-os voice-os", "Voice OS")
+
+    def _under(self, cls: str, title: str) -> None:
+        wid = self.desk.add(cls, title)
+        panel = self.desk.order[0]
+        self.desk.order = [wid, panel]
+
+    def test_the_vs_code_folder_is_this_project(self):
+        self._under(CODE, "README.md - ClassroomOS - Visual Studio Code")
+        self.assertEqual(current_project(self.desk, self.library), Here("classroomos", "ClassroomOS", "VS Code"))
+
+    def test_this_repository_folder_matches_its_listed_name(self):
+        self._under(CODE, "Welcome - OS - Visual Studio Code")
+        self.assertEqual(current_project(self.desk, self.library).root, "voice-os")
+
+    def test_a_github_repository_in_firefox_is_this_project(self):
+        self._under(FIREFOX, "GitHub - ahmaddroobi99/ClassroomOS: A classroom platform — Mozilla Firefox")
+        self.assertEqual(current_project(self.desk, self.library).root, "classroomos")
+
+    def test_an_unlisted_folder_is_named_but_not_chosen(self):
+        self._under(CODE, "main.py - AIOS-main - Visual Studio Code")
+        self.assertEqual(current_project(self.desk, self.library), Here("", "AIOS-main", "VS Code"))
+
+    def test_otherwise_the_last_project_used(self):
+        self._under("mousepad org.xfce.mousepad", "Untitled 1 - Mousepad")
+        self.assertEqual(current_project(self.desk, self.library, "classroomos").root, "classroomos")
+        self.assertEqual(current_project(self.desk, self.library).root, "")
+
+
+class ExplainHereTests(unittest.TestCase):
+    def _actor(self, title: str):
+        roots, _classroom, _voice = _two_projects()
+        desk = Desk()
+        desk.add("voice-os voice-os", "Voice OS")
+        wid = desk.add(CODE, title)
+        desk.order = [wid, desk.order[0]]
+        local = FakeAssistant(answer=Answer(text="It is a classroom platform.", model="qwen3:0.6b", stop_reason="end_turn"))
+        return _actor(desk, files=load_library(roots), local_model=local), local
+
+    def test_explain_the_project_architecture_reads_the_project_open_in_vs_code(self):
+        actor, local = self._actor("README.md - ClassroomOS - Visual Studio Code")
+        self.assertEqual(actor.accept("explain the project architecture"), "It is a classroom platform.")
+        self.assertIn("'classroomos'", local.prompts[0])
+        self.assertIn("A classroom platform.", local.prompts[0])
+        self.assertNotIn("not-real", local.prompts[0])
+
+    def test_an_unlisted_folder_in_vs_code_is_refused_and_nothing_is_sent(self):
+        actor, local = self._actor("main.py - AIOS-main - Visual Studio Code")
+        said = actor.accept("explain the project architecture")
+        self.assertIn("AIOS-main is not an approved project", said)
+        self.assertEqual(local.prompts, [])
+
+    def test_file_search_without_a_name_uses_the_project_in_view(self):
+        actor, _local = self._actor("README.md - ClassroomOS - Visual Studio Code")
+        self.assertIn("in classroomos", actor.accept("find classroom platform"))
+
+
+class OpenProjectTests(unittest.TestCase):
+    def setUp(self):
+        roots, self.classroom, _voice = _two_projects()
+        self.desk = Desk()
+        self.desk.add("voice-os voice-os", "Voice OS")
+        self.launched: list[tuple[str, ...]] = []
+
+        def spawn(argv):
+            self.launched.append(tuple(argv))
+            self.desk.add(CODE, f"Welcome - {Path(argv[-1]).name} - Visual Studio Code")
+            self.desk.raise_(self.desk.order[-1])
+            return None
+
+        self.actor = _actor(self.desk, files=load_library(roots), spawn=spawn)
+
+    def test_the_phrase_names_an_approved_project(self):
+        command = parse("open classroom os in vs code")
+        self.assertEqual((command.name, command.extra), ("open_project", {"project": "classroom os"}))
+
+    def test_an_approved_project_opens_in_vs_code_and_is_verified(self):
+        with patch("voice_os.projects.available_memory_bytes", return_value=4 << 30):
+            said = self.actor.accept("open classroom os in vs code")
+        self.assertEqual(said, "classroomos is open in VS Code.")
+        self.assertEqual(self.launched, [("code", str(self.classroom.resolve()))])
+        record = self.actor.runtime.audit.records[-1]
+        self.assertEqual((record["capability"], record["tier"], record["verified"]), ("open_project", 1, True))
+        # The project is now "this project" for the next request.
+        self.assertEqual(self.actor.runtime.project_here(), "classroomos")
+
+    def test_an_open_window_is_brought_forward_without_launching_again(self):
+        wid = self.desk.add(CODE, "app.ts - ClassroomOS - Visual Studio Code")
+        self.desk.order.insert(0, self.desk.order.pop())
+        self.assertEqual(self.actor.accept("open classroom os in vs code"), "classroomos is open in VS Code.")
+        self.assertEqual(self.launched, [])
+        self.assertEqual(self.desk.active, wid)
+
+    def test_an_unlisted_project_is_not_opened(self):
+        said = self.actor.accept("open the moon base in vs code")
+        self.assertIn("moon base is not an approved project", said)
+        self.assertEqual(self.launched, [])
+
+    def test_low_memory_refuses_a_new_window(self):
+        with patch("voice_os.projects.available_memory_bytes", return_value=600 << 20):
+            said = self.actor.accept("open classroom os in vs code")
+        self.assertIn("Memory is too low", said)
+        self.assertEqual(self.launched, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

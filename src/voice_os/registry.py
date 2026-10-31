@@ -41,6 +41,7 @@ from voice_os.awareness import (
 )
 from voice_os.assistant import run_explain_architecture, run_explain_with_claude, verify_explain_architecture
 from voice_os.windows import run_close_window, run_window_control, verify_close_window, verify_window_control
+from voice_os.projects import run_open_project, verify_open_project
 from voice_os.dictation import (
     PANEL_TITLE,
     run_send_message,
@@ -158,7 +159,7 @@ def _control_arguments_ok(name: str, arguments: dict[str, object]) -> bool:
         return arguments.get("index") in {"1", "2", "3", "4", "5", "last"}
     if name == controls.SYSTEM:
         return arguments.get("topic") in controls.SYSTEM_TOPICS
-    if name in {controls.EXPLAIN, controls.EXPLAIN_CLAUDE}:
+    if name in {controls.EXPLAIN, controls.EXPLAIN_CLAUDE, controls.OPEN_PROJECT}:
         project = arguments.get("project")
         return set(arguments) == {"project"} and isinstance(project, str) and re.fullmatch(r"[a-z0-9][a-z0-9 .'-]{0,40}", project) is not None
     if name == controls.WINDOW:
@@ -676,6 +677,10 @@ CAPABILITIES: dict[str, Capability] = {
     controls.WINDOW: _spec(controls.WINDOW, 1, frozenset({"action", "window"}), run_window_control, verify_window_control, 10.0, 0),
     # Closing may lose unsaved work in programs that do not ask: it waits for approve.
     controls.CLOSE_WINDOW: _spec(controls.CLOSE_WINDOW, 2, frozenset({"window"}), run_close_window, verify_close_window, 12.0, 0),
+    # Only folders in config/approved-roots.txt; a new VS Code window needs memory, checked first.
+    controls.OPEN_PROJECT: _spec(
+        controls.OPEN_PROJECT, 1, frozenset({"project"}), run_open_project, verify_open_project, 40.0, 0
+    ),
     controls.OWN_REPO: _spec(controls.OWN_REPO, 1, frozenset({"name"}), run_open_own_repository, verify_own_repository, 50.0, 0),
     controls.OWN_REPOS: _spec(controls.OWN_REPOS, 1, frozenset(), run_open_own_repositories, verify_own_repositories, 25.0, 0),
     # Enter in a dictated chat box sends it, so it is tier 3 and needs "approve submit".

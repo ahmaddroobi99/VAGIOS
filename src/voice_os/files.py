@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -81,6 +82,16 @@ class FileLibrary:
                 return root
         return None
 
+    def by_folder(self, folder: str) -> ApprovedRoot | None:
+        """The root whose folder has this name, as VS Code titles and GitHub show it."""
+        key = _key(folder)
+        if not key:
+            return None
+        for root in self.roots:
+            if _key(root.path.name) == key:
+                return root
+        return None
+
 
 @dataclass(frozen=True)
 class FileIntent:
@@ -143,27 +154,28 @@ def file_command(text: str) -> tuple[str, str]:
     return "", ""
 
 
-def interpret(text: str, library: FileLibrary) -> FileIntent | None:
+def interpret(text: str, library: FileLibrary, here: Callable[[], str] | None = None) -> FileIntent | None:
+    """A file request, or None. ``here`` names the project in view when none is spoken."""
     kind, rest = file_command(text)
     if not kind:
         return None
     if kind == "refuse_edit":
         return FileIntent("message", message="I can read this project. I do not edit files.")
     if kind == "explain_project":
-        return _rooted(library, "explain_project", rest)
+        return _rooted(library, "explain_project", rest, here)
     if kind == "plan_change":
-        intent = _rooted(library, "plan_change", "")
+        intent = _rooted(library, "plan_change", "", here)
         if intent.kind == "message":
             return intent
         return FileIntent("plan_change", root=intent.root, query=rest or "unspecified")
     if kind == "search_approved_files":
         query, spoken = _split_root(library, rest)
-        intent = _rooted(library, "search_approved_files", spoken)
+        intent = _rooted(library, "search_approved_files", spoken, here)
         if intent.kind == "message":
             return intent
         return FileIntent("search_approved_files", root=intent.root, query=query)
     path_text, spoken = _split_root(library, spoken_path(rest))
-    intent = _rooted(library, "read_document", spoken)
+    intent = _rooted(library, "read_document", spoken, here)
     if intent.kind == "message":
         return intent
     return FileIntent("read_document", root=intent.root, path=path_text)
@@ -433,7 +445,7 @@ def _allow_root(base: Path, raw: str) -> Path | None:
     return resolved
 
 
-def _rooted(library: FileLibrary, kind: str, spoken: str) -> FileIntent:
+def _rooted(library: FileLibrary, kind: str, spoken: str, here: Callable[[], str] | None = None) -> FileIntent:
     if not library.roots:
         return FileIntent("message", message="No approved project is configured.")
     if spoken:
@@ -445,6 +457,9 @@ def _rooted(library: FileLibrary, kind: str, spoken: str) -> FileIntent:
         return FileIntent(kind, root=root.name)
     if len(library.roots) == 1:
         return FileIntent(kind, root=library.roots[0].name)
+    shown = here() if here is not None else ""
+    if shown and library.named(shown) is not None:
+        return FileIntent(kind, root=shown)
     names = ", ".join(root.name for root in library.roots)
     return FileIntent("message", message=f"Name the project. Approved roots are {names}.")
 

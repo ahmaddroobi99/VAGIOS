@@ -105,7 +105,7 @@ class ExplainTests(unittest.TestCase):
     def test_unknown_project_or_missing_key_sends_nothing(self):
         actor, fake = _explainer()
         actor.accept("ask claude to explain the architecture of the moon base")
-        self.assertIn("I do not have an approved project by that name", actor.accept("approve"))
+        self.assertIn("moon base is not an approved project", actor.accept("approve"))
         self.assertEqual(fake.prompts, [])
         self.assertFalse(actor.runtime.audit.records[-1]["verified"])
         actor, fake = _explainer(FakeAssistant(key=""))

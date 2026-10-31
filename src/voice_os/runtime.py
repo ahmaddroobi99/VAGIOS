@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from typing import Any
 
 from voice_os import controls
@@ -80,13 +81,19 @@ class Runtime:
         self.clock = clock
         self.on_plan = on_plan
         self.files = files if files is not None else load_library()
-        self.planner = planner or (lambda text, library=self.files: plan(text, library))
+        self.planner = planner or (lambda text, library=self.files: plan(text, library, here=self.project_here))
         self.plan_text = ""
         self.pending: Task | None = None
         self.pending_index = 0
         self.pending_until = 0.0
         self.pending_mode = ""
         self.pending_echo = ""
+
+    def project_here(self) -> str:
+        """The approved project in view, for file requests that name none."""
+        from voice_os.projects import current_project
+
+        return current_project(self.desktop, self.files, str(self.notes.get("project", ""))).root
 
     def command(self, text: str) -> str:
         planned = self.planner(text)
@@ -285,10 +292,10 @@ _SPOKEN_ONLY = frozenset(
 )
 
 
-def plan(text: str, library: FileLibrary | None = None) -> Task | str | None:
+def plan(text: str, library: FileLibrary | None = None, here: Callable[[], str] | None = None) -> Task | str | None:
     lib = library if library is not None else load_library()
     norm = normalize(text).strip(" ?.!")
-    intent = interpret(norm, lib)
+    intent = interpret(norm, lib, here)
     if intent is not None:
         return _intent_task(intent)
     if norm in {"read the screen", "what is open", "what window is this"}:

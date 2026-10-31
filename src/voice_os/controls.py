@@ -41,7 +41,11 @@ EXPLAIN_CLAUDE = "explain_with_claude"
 WINDOW = "window_control"
 CLOSE_WINDOW = "close_window"
 WINDOW_ACTIONS = frozenset({"maximize", "minimize", "restore"})
-CAPABILITIES = frozenset({PAGE, MEDIA, SEEK, PLAYING, VOLUME, LOUDNESS, PICK, RESULTS, SYSTEM, WINDOW, CLOSE_WINDOW, EXPLAIN, EXPLAIN_CLAUDE, SCREEN, DESCRIBE_SCREEN, WINDOWS}) | BROWSING
+OPEN_PROJECT = "open_project"
+CAPABILITIES = frozenset(
+    {PAGE, MEDIA, SEEK, PLAYING, VOLUME, LOUDNESS, PICK, RESULTS, SYSTEM, WINDOW, CLOSE_WINDOW, EXPLAIN, EXPLAIN_CLAUDE,
+     SCREEN, DESCRIBE_SCREEN, WINDOWS, OPEN_PROJECT}
+) | BROWSING
 
 MAX_VOLUME = 150
 MAX_SEEK_SECONDS = 3 * 60 * 60
@@ -297,6 +301,11 @@ _EXPLAIN = re.compile(
     r"(?: of (?:the |this )?(?P<a>[a-z0-9 .'-]{1,40}?))?(?: project)?$"
     r"|^(?:explain|describe) (?:the |this )?(?P<b>[a-z0-9 .'-]{1,40}?) (?:project )?architecture$"
 )
+# "open classroom os in vs code", "open the voice os project in visual studio code".
+_OPEN_PROJECT = re.compile(
+    r"^(?:open|show|load)(?: up)? (?:the |my )?(?P<name>[a-z0-9 .'-]{1,40}?)(?: project| folder| repository| repo)?"
+    r" in (?:vs code|visual studio code|visual studio|the editor)$"
+)
 _SCREEN = frozenset(
     {
         "what is on my screen", "what is on the screen", "what am i looking at", "what do you see",
@@ -545,6 +554,10 @@ def control_command(norm: str) -> Control | None:
     window = _window(phrase)
     if window is not None:
         return window
+    found = _OPEN_PROJECT.match(phrase)
+    if found and _JOINED.search(phrase) is None:
+        name = found.group("name").strip()
+        return Control(OPEN_PROJECT, {"project": "this" if name in {"this", "it", "this project"} else name})
     # "ask claude to explain the architecture" goes to Claude; without the name, to the local model.
     claude = re.match(r"^(?:ask|use) claude (?:to )?", phrase)
     found = _EXPLAIN.match(phrase[claude.end():] if claude else phrase)
@@ -730,6 +743,9 @@ def goal_line(capability: str, arguments: dict[str, str]) -> str:
             return f"Explain {whose} architecture with the local model."
         # Read inside "Say approve to ...": the person hears that files leave the computer.
         return f"send {whose} files to Claude Opus 5.5 to explain its architecture"
+    if capability == OPEN_PROJECT:
+        project = arguments.get("project", "this")
+        return f"Open {'this project' if project == 'this' else project} in VS Code."
     if capability == WINDOW:
         return f"{arguments.get('action', 'change').capitalize()} {_window_label(arguments.get('window', 'this'))}."
     if capability == CLOSE_WINDOW:

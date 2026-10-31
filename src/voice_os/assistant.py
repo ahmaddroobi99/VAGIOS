@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 from voice_os.files import WITHHELD, Bundle, project_bundle
+from voice_os.projects import resolve
 from voice_os.paths import ROOT
 
 MODEL = "claude-opus-5-5"
@@ -258,13 +259,6 @@ def prompt_for(bundle: Bundle) -> str:
     return "\n\n".join(parts)
 
 
-def _project(arguments: dict[str, str], ctx: Any) -> str:
-    wanted = arguments["project"]
-    if wanted != "this":
-        return wanted
-    return str(ctx.files.roots[0].name) if ctx.files.roots else ""
-
-
 # What fits a 3,072-token window with room for the answer.
 _LOCAL_BUNDLE: dict[str, Any] = {
     "limit": 8000, "head_lines": 3, "guides": ("README.md", "pyproject.toml", "package.json"), "tree_limit": 60,
@@ -274,12 +268,16 @@ _LOCAL_BUNDLE: dict[str, Any] = {
 def _explain(arguments: dict[str, str], ctx: Any, model: Any, missing: str, sizes: dict[str, Any]) -> str:
     if model is None:
         return missing
+    root, unknown = resolve(arguments, ctx)
+    if root is None:
+        return unknown
     problem: str = model.ready()
     if problem:
         return problem
-    bundle = project_bundle(ctx.files, _project(arguments, ctx), **sizes)
+    bundle = project_bundle(ctx.files, root.name, **sizes)
     if bundle is None:
         return "I do not have an approved project by that name. Approved projects are listed in config/approved-roots.txt."
+    ctx.notes["project"] = root.name
     ctx.cancel.check()
     answer: Answer = model.ask(prompt_for(bundle))
     ctx.notes["answer"] = answer
