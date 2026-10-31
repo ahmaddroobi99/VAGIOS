@@ -356,6 +356,24 @@ GUIDE = (
     ("sound cloud voice", "Ryan, the male voice already on this computer"),
     ("amy voice", "Amy"),
     ("start writing", "I click the text field. Do not press Enter"),
+    ("start dictation", "Types into the field you were using, checking every phrase"),
+    ("paste it", "While dictating: pastes the clipboard and reads it back"),
+    ("send it", "While dictating in a chat: waits for approve submit"),
+    ("copy that", "Copies the selection in the window you were using"),
+    ("click save", "Clicks the words you name, read with OCR. Also click the second next"),
+    ("click send", "Sends, pays, deletes or installs: waits for approve submit"),
+    ("maximize it    minimize it", "The window you were using. Also restore the window"),
+    ("close this window", "Waits for approve"),
+    ("what is on my screen", "Reads the front window. Also what windows are open"),
+    ("describe my screen", "The local model describes the front window"),
+    ("read this page", "Reads the page aloud. Also find install on this page"),
+    ("open my repositories", "Your GitHub repositories"),
+    ("open my classroom os repository", "Then open its read me"),
+    ("open classroom os in vs code", "An approved project opens in VS Code"),
+    ("explain the project architecture", "The project in VS Code or on GitHub, with the local model"),
+    ("ask claude to explain the architecture", "Sends the files to Claude after approve"),
+    ("what was i doing", "The last finished actions, even after a restart"),
+    ("pause listening", "Closes the microphone. Say resume listening"),
     ("what did you hear", "Repeat the last transcript"),
     ("what can I say", "Hear this list"),
 )
@@ -403,6 +421,13 @@ def help_speech() -> str:
         "Say the add-on name. I cannot install a desktop program. "
         "It waits for approve and can take a minute or two. "
         "Say sound cloud voice for Ryan. Say amy voice for Amy. "
+        "Say start dictation to type into the field you were using. Say paste it to paste there. "
+        "Say copy that to copy the selection. Say click, then the words on a button. "
+        "Buttons that send, pay or delete wait for approve submit. "
+        "Say maximize it, minimize it, or close this window. "
+        "Say what is on my screen, or what windows are open. "
+        "Say open classroom os in vs code, then explain the project architecture. "
+        "Say what was i doing to hear the last actions. "
         "The window lists every phrase."
     )
 
