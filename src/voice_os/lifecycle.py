@@ -61,7 +61,7 @@ def entry_text(command: Path, *, autostart: bool) -> str:
         "Version=1.0",
         "Name=Voice OS",
         "GenericName=Voice control",
-        "Comment=Push-to-talk voice control. The microphone is on only while you hold the button.",
+        "Comment=Voice control. The microphone is on while you hold the button, or all the time when Listen without holding is on.",
         f"Exec={exec_value(command)}",
         "Icon=audio-input-microphone",
         "Terminal=false",

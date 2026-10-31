@@ -1,4 +1,4 @@
-"""Visible push-to-talk window. The microphone is on only while the button is held."""
+"""The visible Voice OS window. The microphone is on while the button is held, or all the time with hands-free on."""
 
 from __future__ import annotations
 
