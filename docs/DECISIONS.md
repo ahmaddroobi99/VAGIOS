@@ -544,3 +544,16 @@ Append only. The stack is not locked. Locking waits on M0.5 measurements.
 
 - **Decision:** After 22:36 the overnight session ran live checks only after 15 minutes with no keyboard or mouse input.
 - **Reason:** You were using the computer: a copy check at 22:35 ran while you were active, found nothing copied, and its clean-up emptied your clipboard (a terminal error message), which was put back at 22:36 from the bytes it had printed.
+
+## 2026-10-31 — Clicks read controls as sparse text, open menus too, without --sync
+
+- **Decision:** `Screen.control_words` reads the window doubled and grey as sparse text (`--psm 11`); clicks use it. Open menus and lists of the same program (shown override-redirect windows with the same WM_CLASS, `Desktop.popups`) are read first and clicked in their own window; the window is not re-activated when it is already in front, since that could close its menu. `click` and `point` no longer pass `--sync` to xdotool.
+- **Alternatives:** Accessibility for buttons and menus (GTK exposes them; snap Firefox does not). A root-window capture of the area around the window (would include other programs' text, Voice OS's own buttons among them).
+- **Reason:** Measured: page-layout OCR missed bordered buttons; window pictures never include menus; `--sync` waited 15 s whenever the pointer was already on the spot.
+- **Evidence:** live field_check clicks 7/7, menu 3/3; TESTLOG 00:10.
+
+## 2026-10-31 — Dark find bar, and a slower clipboard hand-back
+
+- **Decision:** The find-bar strip is inverted, made black and white and tripled when it is mostly dark; the strip's screenshot is now a temporary file. When the bar cannot be read, Escape closes it. Pastes wait 0.4 s after Ctrl+V before the clipboard is put back (was 0.12 s).
+- **Reason:** The theme turned dark; and right after a page load Firefox fetched the clipboard only after it had been restored, so an address bar paste was empty (0.2 s failed, 0.3 s worked).
+- **Evidence:** live browse 7/7 and github 6/6 (from 4/7 and 5/6); TESTLOG 00:10.

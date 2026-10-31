@@ -21,17 +21,21 @@ system settings, or wider file access.
   window of a repository just opened, explanations start “About <project>.”,
   `what was i doing`, Claude key from `~/.config/voice-os/.env` (mode 600),
   approved roots reread without restart, richer `./voice-os check`.
+- Clicks also read open menus (click a menu, then its item) and bordered
+  buttons; the find bar reads in the dark theme; address-bar pastes no longer
+  race the clipboard.
 - Tests: prompt-injection suite; the final scenario sentence end to end
-  (six verified steps on fakes); live checks `field_check.py clicks|copy|empty|project`.
+  (six verified steps on fakes); live checks `field_check.py clicks|copy|empty|project|menu`.
 
 ## Evidence
 
-- pytest 378 passed, 78 subtests. mypy --strict src: 101 errors (210 at the
+- pytest 381 passed, 82 subtests. mypy --strict src: 96 errors (210 at the
   start; registry, runtime, apps, audit, cancel, desktop, task, writer typed).
-- Live: paste with an empty clipboard into a throwaway GTK window; click
-  “press me” once, verified (5/1,024 thumbnail pixels, 1.36 s); “click delete
-  everything” waited for approve submit; real window in use skipped Handy's
-  hidden window. See TESTLOG for the later field checks.
+- Live field checks at 00:05–00:10 (throwaway windows): clicks 7/7, menu 3/3,
+  copy 5/5, empty 3/3, windows 6/6, browse 7/7, github 6/6, form 10/10,
+  firefox 10/10, project 3/3. Found and fixed on the way: bordered buttons
+  unread, menus invisible to window pictures, a 15 s xdotool wait per click,
+  Firefox's dark find bar, and a clipboard hand-back race in address pastes.
 - Spike: small model WER 2.5% at RTF 0.30 vs lgraph 1.9% at RTF 1.50: kept small.
 
 ## State of this machine
@@ -48,8 +52,9 @@ system settings, or wider file access.
   blocked the overnight session from widening the allowlist); start Ollama or
   set the Claude key for explanations.
 - MANUAL-PENDING: microphone steps 1–40 (`scripts/acceptance_guide.py`).
-- Planned: accessibility-first clicks, pop-up menus (window capture misses
-  them), one approval store, SQLite task state, X11 only.
+- Planned: accessibility-first clicks (icons without text), one approval
+  store, SQLite task state, X11 only. Not run live: mousepad, focus, code
+  checks (your unsaved Mousepad was open).
 - Still yours from before: earlyoom `--avoid dbus-daemon` (sudo command in
   DECISIONS).
 
