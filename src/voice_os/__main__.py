@@ -263,7 +263,26 @@ def _check() -> int:
     except Exception:
         print("GTK: MISSING")
         ok = False
+    _check_optional()
     return 0 if ok else 1
+
+
+def _check_optional() -> None:
+    """What some commands need beyond the basics. None of these changes the exit code."""
+    from voice_os.assistant import Assistant, LocalModel
+    from voice_os.files import load_library
+    from voice_os.lifecycle import autostart_enabled, load_settings
+    from voice_os.paths import STATE
+
+    roots = load_library().roots
+    print("Approved projects: " + ("; ".join(f"{root.name} ({root.path})" for root in roots) or "none"))
+    local = LocalModel().ready()
+    print(f"Local model (explain, describe my screen): {local or 'ready'}")
+    claude = Assistant().ready()
+    print(f"Claude (ask claude to ...): {claude or 'key set'}")
+    hands_free = bool(load_settings(STATE / "settings.json").get("hands_free"))
+    print(f"Hands-free listening: {'on' if hands_free else 'off'}")
+    print(f"Start at login: {'on' if autostart_enabled() else 'off'}")
 
 
 def _speak(text: str) -> None:
