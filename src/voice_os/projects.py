@@ -120,9 +120,10 @@ def sounds_like_root(library: FileLibrary, name: str) -> ApprovedRoot | None:
 
     On synthetic speech "classroom os" came out as "classroom or was" and
     "close resume o s" (2026-10-31). Each root's listed name and folder name
-    are compared by sound_key; a short key must match exactly, a longer one
-    may be one letter off, and the nearest root must be the only one that near.
-    Used for spoken names only, never for names read from a window title.
+    are compared by sound_key: up to three letters must match exactly, up to
+    five may be one letter off, longer ones two; and the nearest root must be
+    the only one that near. Used for spoken names only, never for names read
+    from a window title.
     """
     spoken = sound_key(name)
     if not spoken:
@@ -131,7 +132,7 @@ def sounds_like_root(library: FileLibrary, name: str) -> ApprovedRoot | None:
     for root in library.roots:
         keys = {sound_key(root.name), sound_key(root.path.name)} - {""}
         allowed = [(_distance(spoken, key), key) for key in keys]
-        best = min((gap for gap, key in allowed if gap <= (0 if len(key) <= 3 else 1)), default=None)
+        best = min((gap for gap, key in allowed if gap <= (0 if len(key) <= 3 else 1 if len(key) <= 5 else 2)), default=None)
         if best is not None:
             scored.append((best, root))
     scored.sort(key=lambda item: item[0])

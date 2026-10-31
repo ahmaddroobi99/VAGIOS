@@ -204,7 +204,8 @@ class ReadTests(unittest.TestCase):
 class FindTests(unittest.TestCase):
     def test_find_types_only_into_a_find_bar_seen_on_screen(self):
         desk, _screen, actor = _browser(["Install notes"], {"Install notes": NOTES})
-        self.assertEqual(actor.accept("find installation on the page"), "Found installation.")
+        # Synthetic speech added "the"; the article only narrows the search, so it is dropped.
+        self.assertEqual(actor.accept("find the installation on the page"), "Found installation.")
         self.assertEqual(desk.keys, ["ctrl+f", "Escape"])
         self.assertEqual(desk.typed, ["installation"])
         entry = _entries(actor.runtime.audit)[-1]

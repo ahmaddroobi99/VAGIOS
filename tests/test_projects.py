@@ -55,7 +55,7 @@ class SoundAlikeTests(unittest.TestCase):
         roots, _classroom, _voice = _two_projects()
         library = load_library(roots)
         # As synthetic speech heard "classroom os" on 2026-10-31.
-        for heard in ("classroom or was", "close resume o s", "class room os"):
+        for heard in ("classroom or was", "close resume o s", "class room os", "classroom or less"):
             with self.subTest(heard=heard):
                 self.assertEqual(sounds_like_root(library, heard).name, "classroomos")
         for heard in ("last resume o s", "moon base", "us", ""):

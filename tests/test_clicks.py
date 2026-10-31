@@ -102,6 +102,8 @@ class MatchTests(unittest.TestCase):
             with self.subTest(phrase=phrase):
                 self.assertEqual(parse(phrase).name, "pick_result")
         self.assertEqual(parse("click the first save").extra, {"label": "save", "index": "1"})
+        # The speech model hears "sign in" as "sign and"; no label ends in "and".
+        self.assertEqual(parse("press the sign and button").extra, {"label": "sign in", "index": "only"})
         self.assertEqual(parse("press the sign in button").extra, {"label": "sign in", "index": "only"})
         self.assertEqual(parse("press enter").kind, "refuse")
         self.assertEqual(parse("click it").kind, "refuse")

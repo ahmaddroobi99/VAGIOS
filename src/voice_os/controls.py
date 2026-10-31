@@ -616,6 +616,8 @@ def _click(phrase: str) -> Control | None:
         # "click the first video", "click on the second link": a result by its place, as before clicks by words.
         return None
     label = found.group("label").strip()
+    # No control's words end in "and": the speech model hears "sign in" as "sign and".
+    label = re.sub(r" and$", " in", label)
     if label in PRONOUNS:
         return Control(refusal="Say the words on the control, such as click save.")
     if label in KEY_LABELS or label.endswith(" key"):
@@ -679,6 +681,8 @@ def _browsing(phrase: str) -> Control | None:
     found = _FIND_TEXT.match(phrase)
     if found:
         text = next(group for group in found.groups() if group)
+        # "find the installation on the page": the article only narrows the search.
+        text = re.sub(r"^(?:the|a|an) (?=\S)", "", text)
         return Control(FIND_TEXT, {"text": text})
     return None
 
