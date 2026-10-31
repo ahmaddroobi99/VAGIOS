@@ -46,6 +46,8 @@ WAKES = (
 # "they chose".
 AIOS_SOUNDS = frozenset(
     {
+        # Typed: "AIOS, open firefox".
+        "aios",
         "videos",
         "those",
         "his",
@@ -171,9 +173,9 @@ def strip_aios(norm: str, accept: Callable[[str], bool] | None = None) -> str:
     ``accept`` replaces the command test, as dictation does for its own controls.
     """
     words = norm.split()
-    # Six covers "hey a i o s" plus one more sound.
+    # Six covers "hey a i o s" plus one more sound. A typed "AIOS," keeps its comma.
     for count in range(min(6, len(words) - 1), 0, -1):
-        if all(word in AIOS_SOUNDS for word in words[:count]):
+        if all(word.strip(",.!?;:") in AIOS_SOUNDS for word in words[:count]):
             rest = " ".join(words[count:])
             if accept is not None:
                 if accept(rest):

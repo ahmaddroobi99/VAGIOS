@@ -11,6 +11,8 @@ through the normal path with its own permission check and verification.
 
 from __future__ import annotations
 
+import re
+
 _VERBS = (
     "open",
     "go to",
@@ -42,6 +44,10 @@ _VERBS = (
     "press",
     "tap",
     "copy",
+    "examine",
+    "analyze",
+    "review",
+    "run",
 )
 _JOINERS = frozenset({"and", "then", "also"})
 _SEARCHES = frozenset({"search_site", "search_web", "search_maps", "search_github", "search_approved_files"})
@@ -100,6 +106,8 @@ def _is_fixed(phrase: str) -> bool:
 
 def split_steps(text: str) -> list[str]:
     """The steps in ``text``, or ``[text]`` when it is one command or not a clean list."""
+    # Typed sentences have commas; speech has none. Either way the words decide.
+    text = " ".join(re.sub(r"[,;.!?](?=\s|$)", " ", text).split())
     if is_step(text) and not _is_search(text):
         # One command already, such as "download the app and open git". A search
         # would swallow the words after it, so a search is still split.

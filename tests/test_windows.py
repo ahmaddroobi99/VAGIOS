@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import tempfile
 import unittest
+from pathlib import Path
 
 from tests.test_browse import BrowserDesk, BrowserScreen, LIST_URL
 from tests.test_controls import _actor
@@ -222,6 +224,43 @@ class FinalScenarioRunTests(unittest.TestCase):
         self.assertEqual(desk.active.id, self.classroom)
         self.assertEqual(self.launched, [])
         self.assertIn("'classroomos'", self.local.prompts[0])
+
+    def test_the_brief_example_runs_seven_steps_and_the_tests_wait_for_approve(self):
+        import sys
+        from unittest.mock import patch
+
+        desk, actor = self._scenario(open_in_code=False)
+        classroom = Path(actor.runtime.files.named("classroomos").path)
+        (classroom / "pyproject.toml").write_text("[project]\nname='classroom'\n", encoding="utf-8")
+        (classroom / "tests").mkdir()
+        (classroom / "tests" / "test_lessons.py").write_text("def test_ok():\n    assert True\n", encoding="utf-8")
+        (classroom / ".venv" / "bin").mkdir(parents=True)
+        (classroom / ".venv" / "bin" / "python").symlink_to(sys.executable)
+        opened = actor.runtime.spawn
+
+        def spawn(argv):
+            # Firefox opens GitHub in its window; code opens the folder in a new VS Code window.
+            return opened(argv) if argv[0] == "code" else desk._show("GitHub")
+
+        actor.runtime.spawn = spawn
+        sentence = ("AIOS, open Firefox, go to GitHub, find my ClassroomOS repository, examine its architecture, "
+                    "open the project in VS Code, run its tests, and explain the results.")
+        runs = Path(tempfile.mkdtemp())
+        with patch("voice_os.projects.available_memory_bytes", return_value=4 << 30), patch("voice_os.devtools.RUNS", runs):
+            said = actor.accept(sentence)
+            self.assertTrue(said.startswith("Say approve to run the declared tests of this project"), said)
+            self.assertTrue(said.endswith("After that, I continue with: explain the results."), said)
+            said = actor.accept("approve")
+        self.assertIn("Tests of classroomos", said)
+        self.assertIn("1 passed", said)
+        capabilities = [record["capability"] for record in actor.runtime.audit.records if record.get("verified")]
+        self.assertEqual(
+            capabilities,
+            ["launch_application", "open_site", "open_own_repository", "explain_architecture", "open_project",
+             "run_tests", "test_results"],
+        )
+        task = actor.tasks.recent(1)[0]
+        self.assertEqual((task.status, task.step_states.count("verified")), ("completed", 7))
 
     def test_switch_heard_as_search_still_switches(self):
         from voice_os.parse import parse
