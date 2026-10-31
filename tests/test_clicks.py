@@ -242,6 +242,15 @@ class ClickTests(unittest.TestCase):
         self.assertEqual(actor.accept("click save"), "Clicked save in Mousepad.")
         self.assertEqual(desk.clicked_in, [wid])
 
+    def test_a_page_that_changed_after_it_was_read_is_not_clicked(self):
+        desk, wid, actor = _setup(SAVE_BAR)
+        desk.active = wid
+        # The page navigates between reading it and the click (pointing is the last step before it).
+        desk.on_point = lambda x, y: desk.windows[wid].update(title="Other page - Mousepad")
+        said = actor.accept("click save")
+        self.assertTrue(said.startswith("Mousepad changed while I was looking"), said)
+        self.assertEqual(desk.clicks, [])
+
     def test_the_terminal_is_never_clicked(self):
         desk, wid, actor = _setup(SAVE_BAR, cls="xfce4-terminal xfce4-terminal", title="Terminal")
         self.assertEqual(actor.accept("click save"), "I will not click in the terminal.")

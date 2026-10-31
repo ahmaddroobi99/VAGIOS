@@ -17,6 +17,7 @@ from voice_os.copying import paste_text
 from voice_os.forms import FormSession
 from voice_os.orchestrator import Hooks, Orchestrator
 from voice_os.planning import looks_like_task, plan_request
+from voice_os.rewrite import GRAMMAR_ONLY, INSTRUCTIONS as REWRITES, rewriter
 from voice_os.taskstore import TaskStore
 from voice_os.runtime import Runtime, send_task, submit_task
 from voice_os.apps import resolve_app
@@ -353,8 +354,16 @@ class Actor:
             if self.runtime.pending or self.forms.pending is not None:
                 return self._say("Say approve or reject the current action first.")
             return self._logged(self.writer.propose_revision(correction[1], correction[2]))
-        if text in {"rewrite professionally", "rewrite that", "professional rewrite"}:
-            return self._say("Professional rewriting needs an approved language model provider. Offline cleanup is available: say proofread that.")
+        if text in REWRITES and not self.field.drafting:
+            if self.runtime.pending or self.forms.pending is not None:
+                return self._say("Say approve or reject the current action first.")
+            model = self.runtime.local_model
+            if model is None or str(model.ready() or ""):
+                if text in GRAMMAR_ONLY:
+                    return self._logged(self.writer.propose_revision())
+                why = str(model.ready()) if model is not None else "no local model is set up."
+                return self._say(f"Rewriting needs a local language model provider: {why} Offline cleanup is available: say proofread that.")
+            return self._logged(self.writer.propose_revision(rewrite=rewriter(model, text)))
         echo = self.runtime.pending and self.runtime.pending_mode == "echo"
         if text == "approve submit" and self.forms.submit_pid and not echo:
             return self._say(self.forms.confirm_submit())

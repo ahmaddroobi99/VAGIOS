@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from voice_os.text import apply_punctuation
 from voice_os.revision import Revision, cleanup, replace_words
@@ -183,7 +184,7 @@ class Writer:
         self.chunks.pop()
         return WriteResult("Scratched that.", True, "ctrl+z", "scratch_text", goal="Scratch the last phrase.")
 
-    def propose_revision(self, old: str = "", new: str = "") -> WriteResult:
+    def propose_revision(self, old: str = "", new: str = "", rewrite: Any = None) -> WriteResult:
         self.revision = None
         if self.dry_run or self.read_only:
             return WriteResult("Revision preview is disabled in dry-run or read-only mode.", False,
@@ -196,7 +197,13 @@ class Writer:
             return WriteResult("I could not read a draft to revise.", False, "empty or unreadable", "preview_revision")
         if len(original) > 600:
             return WriteResult("This draft is too long for a complete revision preview. Use a draft under 600 characters.", False, "size limit", "preview_revision")
-        proposed = replace_words(original, old, new) if old else cleanup(original)
+        if rewrite is not None:
+            # A model's rewrite (voice_os.rewrite): the same preview, approval and undo as a cleanup.
+            proposed, problem = rewrite(original)
+            if problem:
+                return WriteResult(problem, False, "rewrite unavailable", "preview_revision")
+        else:
+            proposed = replace_words(original, old, new) if old else cleanup(original)
         if proposed == original:
             return WriteResult("No matching correction found. Offline cleanup only adjusts typography.", True,
                                "unchanged", "preview_revision", outcome="No correction needed.")

@@ -116,6 +116,13 @@ def _look(desktop: Any, wid: int) -> Look:
     return Look(title, getattr(active, "id", None), picture)
 
 
+def _title(desktop: Any, wid: int) -> str:
+    try:
+        return str(desktop.title(wid) or "")
+    except Exception:
+        return ""
+
+
 def changed(before: Look, after: Look) -> str:
     """Why the window counts as changed, or "" when it does not."""
     if after.title != before.title:
@@ -255,6 +262,7 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
     if active is None or active.id != target.wid:
         return f"{target.label} did not take focus, so I did not click."
     ctx.cancel.check()
+    seen = _title(desktop, target.wid)
     # Accessibility first: named buttons, menu items, links and tabs, icon buttons too.
     places = accessible_places(_accessible(ctx.screen, target.wid), label)
     via = "accessibility"
@@ -283,6 +291,9 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
     active = desktop.active_window()
     if active is None or active.id != target.wid:
         return f"{target.label} lost focus, so I did not click."
+    if before.title != seen:
+        # The page moved on between reading it and clicking: the place found may now be something else.
+        return f"{target.label} changed while I was looking ({seen!r} became {before.title!r}), so I did not click. Say it again."
     desktop.click(x, y, window=where)
     end = time.monotonic() + CHANGE_SECONDS
     reason = ""

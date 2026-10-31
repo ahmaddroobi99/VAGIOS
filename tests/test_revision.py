@@ -102,6 +102,43 @@ class RevisionTests(unittest.TestCase):
         self.assertIn('provider', actor.accept('rewrite professionally').lower())
         self.assertEqual(desk.body[wid], 'hello  NASA . i work here')
 
+class ModelRewriteTests(unittest.TestCase):
+    def _model(self, text):
+        from tests.test_assistant import FakeAssistant
+        from voice_os.assistant import Answer
+
+        return FakeAssistant(answer=Answer(text=text, model="stub", stop_reason="end_turn"))
+
+    def test_a_model_rewrite_is_a_preview_until_approve(self):
+        model = self._model("Hello NASA. I work here.")
+        desk, wid, actor = setup(local_model=model)
+        preview = actor.accept('make it shorter')
+        self.assertEqual(preview, "Revision preview: Hello NASA. I work here. Say approve within 15 seconds, or reject.")
+        self.assertEqual(desk.body[wid], 'hello  NASA . i work here')
+        self.assertIn("Instruction: Make this text shorter.", model.prompts[0])
+        self.assertIn('Replaced', actor.accept('approve'))
+        self.assertEqual(desk.body[wid], 'Hello NASA. I work here.')
+
+    def test_a_rejected_rewrite_leaves_the_original(self):
+        desk, wid, actor = setup(local_model=self._model("Something else entirely."))
+        actor.accept('rewrite professionally')
+        actor.accept('reject')
+        self.assertEqual(desk.body[wid], 'hello  NASA . i work here')
+
+    def test_a_draft_with_a_secret_never_reaches_the_model(self):
+        model = self._model("x")
+        desk, wid, actor = setup(local_model=model)
+        desk.body[wid] = 'my password = hunter2'
+        self.assertIn('password or key', actor.accept('make it more formal'))
+        self.assertEqual(model.prompts, [])
+
+    def test_without_a_model_fix_the_grammar_is_the_offline_cleanup(self):
+        desk, wid, actor = setup()
+        self.assertIn('Hello NASA. I work here', actor.accept('fix the grammar'))
+        actor.accept('reject')
+        self.assertIn('provider', actor.accept('make it shorter').lower())
+
+
 class ReviewRegressionTests(unittest.TestCase):
     def test_revision_reads_exact_editor_not_other_accessible_document(self):
         desk, wid, actor = setup(reader=lambda _pid: 'OTHER DOCUMENT  needs cleanup')
