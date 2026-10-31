@@ -334,8 +334,8 @@ class Actor:
             return said
         if text in _APPROVE and self.forms.pending is not None:
             return self._say(self.forms.approve_fill())
-        if text in _APPROVE or echo or text == "approve submit":
-            # A repeated "approve submit" finds nothing waiting and presses nothing.
+        if text in _APPROVE or (echo and text not in _REJECT) or text == "approve submit":
+            # A repeated "approve submit" finds nothing waiting and presses nothing. "reject" still rejects.
             return self._say(self.runtime.approve(text))
         if text in _REJECT:
             waiting = self.forms.pending is not None or self.forms.submit_pid != 0
