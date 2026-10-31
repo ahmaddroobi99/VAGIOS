@@ -116,16 +116,13 @@ def _look(desktop: Any, wid: int) -> Look:
     return Look(title, getattr(active, "id", None), picture)
 
 
-def _title(desktop: Any, wid: int) -> str:
-    try:
-        return str(desktop.title(wid) or "")
-    except Exception:
-        return ""
-
-
 def changed(before: Look, after: Look) -> str:
     """Why the window counts as changed, or "" when it does not."""
-    if after.title != before.title:
+    # Failed observations use None/empty strings. Losing that evidence is not
+    # proof of a successful click, especially when a window disappears.
+    if before.active is None or after.active is None:
+        return ""
+    if before.title and after.title and after.title != before.title:
         return "title changed"
     if after.active != before.active:
         return "another window came to the front"
@@ -226,12 +223,58 @@ def _accessible(screen: Any, wid: int) -> list[Control]:
         return []
 
 
+def _risky_accessible_label(controls: list[Control], label: str) -> str:
+    """Refuse incomplete popup words when accessibility names a consequential match.
+
+    Popup identity is not known from the accessibility name alone. Disagreement
+    must cause a refusal, not permission to discard the more complete label.
+    """
+    for control in controls:
+        for place in accessible_places([control], label):
+            if CONSEQUENTIAL.intersection(place.whole.split()) - set(label.split()):
+                return f"A matching control says {place.whole}. Say click {place.whole}; I will ask for approve submit."
+    return ""
+
+
 def _pick(places: list[Place], index: str) -> Place | None:
     if index == "last":
         return places[-1]
     if index.isdigit() and 1 <= int(index) <= len(places):
         return places[int(index) - 1]
     return None
+
+
+@dataclass(frozen=True)
+class ClickTarget:
+    """Window and menu coordinates observed before reading their controls.
+
+    This is a conservative identity check, not an atomic desktop snapshot:
+    title/geometry changes invalidate the OCR coordinates instead of causing
+    an automatic retry on a different page.
+    """
+
+    wid: int
+    title: str
+    label: str
+    geometry: tuple[int, int, int, int]
+    where: int | None
+    control_geometry: tuple[int, int, int, int]
+
+    def problem(self, desktop: Any) -> str:
+        try:
+            if not desktop.viewable(self.wid) or desktop.geometry(self.wid) != self.geometry:
+                return f"{self.label} changed, so I did not click."
+            if self.where is not None and self.where != self.wid:
+                if self.where not in desktop.popups(self.wid) or desktop.geometry(self.where) != self.control_geometry:
+                    return "The menu changed, so I did not click."
+            active = desktop.active_window()
+            if active is None or active.id != self.wid:
+                return f"{self.label} lost focus, so I did not click."
+            if active.title != self.title:
+                return f"The page or window changed in {self.label}, so I did not click."
+        except Exception:
+            return f"I could not check {self.label}, so I did not click."
+        return ""
 
 
 def _which(places: list[Place], label: str) -> str:
@@ -262,16 +305,25 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
     if active is None or active.id != target.wid:
         return f"{target.label} did not take focus, so I did not click."
     ctx.cancel.check()
-    seen = _title(desktop, target.wid)
-    # Accessibility first: named buttons, menu items, links and tabs, icon buttons too.
-    places = accessible_places(_accessible(ctx.screen, target.wid), label)
-    via = "accessibility"
+    bounds = {target.wid: desktop.geometry(target.wid)}
+    accessible = _accessible(ctx.screen, target.wid)
+    ctx.cancel.check()
+    # Open menu matches win: activating a toolbar behind a menu just closes it.
+    places: list[Place] = []
+    via = "screen words"
+    for popup in desktop.popups(target.wid):
+        ctx.cancel.check()
+        bounds[popup] = desktop.geometry(popup)
+        places.extend(_found(popup, ctx.screen.control_words(popup), label))
+    ctx.cancel.check()
+    if not places:
+        # For the window itself, accessibility names icon buttons that OCR cannot read.
+        places = accessible_places(accessible, label)
+        via = "accessibility"
     if not places:
         via = "screen words"
-        # An open menu or list, topmost first, wins over the window: a click outside a menu only closes it.
-        places = [place for popup in desktop.popups(target.wid) for place in _found(popup, ctx.screen.control_words(popup), label)]
-    if not places:
         places = _found(target.wid, ctx.screen.control_words(target.wid), label)
+    ctx.cancel.check()
     if not places:
         return f"I cannot see {label} in {target.label}."
     if index == "only" and len(places) > 1:
@@ -284,22 +336,53 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
         # A click never presses more than was said: "click save" on "Save and Send" would send at tier 1.
         return f"That control says {chosen.whole}. Say click {chosen.whole} to press it; I will ask for approve submit."
     word, where = chosen.word, chosen.where
+    popup = where is not None and where != target.wid
+    popup_controls = [control for control in accessible if accessible_places([control], label)] if popup else []
+    if popup:
+        problem = _risky_accessible_label(accessible, label)
+        if problem:
+            return problem
+    snapshot = ClickTarget(target.wid, target.title, target.label, bounds[target.wid], where,
+                           bounds[target.wid if where is None else where])
+    problem = snapshot.problem(desktop)
+    ctx.cancel.check()
+    if problem:
+        return problem
     x, y = word.left + word.width // 2, word.top + word.height // 2
     desktop.point(x, y, window=where)
+    ctx.cancel.check()
     before = _look(desktop, target.wid)
     ctx.cancel.check()
-    active = desktop.active_window()
-    if active is None or active.id != target.wid:
-        return f"{target.label} lost focus, so I did not click."
-    if before.title != seen:
-        # The page moved on between reading it and clicking: the place found may now be something else.
-        return f"{target.label} changed while I was looking ({seen!r} became {before.title!r}), so I did not click. Say it again."
+    if chosen.role:
+        # Absolute accessible coordinates are stale if the control moves or its
+        # action/name changes. Do not fall back to a different OCR target here.
+        current = accessible_places(_accessible(ctx.screen, target.wid), label)
+        ctx.cancel.check()
+        if chosen not in current:
+            return "The control changed, so I did not click."
+    elif popup:
+        current_controls = _accessible(ctx.screen, target.wid)
+        ctx.cancel.check()
+        problem = _risky_accessible_label(current_controls, label)
+        if problem:
+            return problem
+        if any(control not in current_controls for control in popup_controls):
+            return "The control changed, so I did not click."
+    problem = snapshot.problem(desktop)
+    ctx.cancel.check()
+    if problem:
+        return problem
     desktop.click(x, y, window=where)
+    ctx.cancel.check()
     end = time.monotonic() + CHANGE_SECONDS
     reason = ""
     while not reason and time.monotonic() < end:
+        ctx.cancel.check()
         time.sleep(0.25)
+        ctx.cancel.check()
         reason = changed(before, _look(desktop, target.wid))
+        ctx.cancel.check()
+    ctx.cancel.check()
     ctx.notes["click"] = reason or "nothing changed after click"
     ctx.notes["click_via"] = f"{chosen.role} by accessibility" if chosen.role else via
     if not reason:

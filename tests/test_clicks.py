@@ -11,7 +11,8 @@ from unittest.mock import patch
 
 from tests.test_controls import _actor
 from tests.test_dictation import Desk
-from voice_os.clicks import changed, label_matches, Look, tier_for_label
+from voice_os.cancel import Cancelled
+from voice_os.clicks import changed, label_matches, Look, run_click, tier_for_label
 from voice_os.parse import parse
 from voice_os.screen import Word
 
@@ -107,6 +108,12 @@ class MatchTests(unittest.TestCase):
         self.assertEqual(parse("press the sign in button").extra, {"label": "sign in", "index": "only"})
         self.assertEqual(parse("press enter").kind, "refuse")
         self.assertEqual(parse("click it").kind, "refuse")
+
+    def test_missing_window_observations_do_not_prove_a_click_succeeded(self):
+        before = Look("Notes", 1, bytes(1024))
+        for after in (Look("", 1, b""), Look("Notes", None, b""), Look("", None, b"")):
+            with self.subTest(after=after):
+                self.assertEqual(changed(before, after), "")
 
 
 class ClickTests(unittest.TestCase):
@@ -242,13 +249,84 @@ class ClickTests(unittest.TestCase):
         self.assertEqual(actor.accept("click save"), "Clicked save in Mousepad.")
         self.assertEqual(desk.clicked_in, [wid])
 
-    def test_a_page_that_changed_after_it_was_read_is_not_clicked(self):
-        desk, wid, actor = _setup(SAVE_BAR)
-        desk.active = wid
-        # The page navigates between reading it and the click (pointing is the last step before it).
-        desk.on_point = lambda x, y: desk.windows[wid].update(title="Other page - Mousepad")
+    def test_open_menu_match_wins_over_accessible_toolbar_match(self):
+        controls = [("menu item", "Save", 10, 40, 80, 20), ("push button", "Save", 400, 300, 24, 24)]
+        desk, wid, actor = self._with_controls(controls, SAVE_BAR)
+        desk.open_popups = [900]
+        actor.runtime.screen.popup_words = {900: [_word("Save", 8, 6, 1)]}
+        desk.on_click = lambda _x, _y: desk.windows[wid].update(title="Saved - Mousepad")
         said = actor.accept("click save")
-        self.assertTrue(said.startswith("Mousepad changed while I was looking"), said)
+        self.assertTrue(said.startswith("Clicked save"), said)
+        self.assertEqual(desk.clicked_in, [900])
+
+    def test_popup_ocr_cannot_hide_consequential_words_from_accessibility(self):
+        controls = [("menu item", "Save and Send", 10, 40, 120, 20)]
+        desk, wid, actor = self._with_controls(controls)
+        desk.open_popups = [900]
+        actor.runtime.screen.popup_words = {900: [_word("Save", 8, 6, 1)]}
+        desk.on_click = lambda _x, _y: desk.windows[wid].update(title="Sent - Mousepad")
+        said = actor.accept("click save")
+        self.assertEqual(desk.clicks, [])
+        self.assertIn("save and send", said.lower())
+
+    def test_popup_risk_information_is_rechecked_after_pointing(self):
+        from voice_os.a11y import Control
+
+        desk, _wid, actor = self._with_controls([("menu item", "Save", 10, 40, 120, 20)])
+        desk.open_popups = [900]
+        actor.runtime.screen.popup_words = {900: [_word("Save", 8, 6, 1)]}
+        desk.on_point = lambda _x, _y: setattr(actor.runtime.screen, "accessible_controls", lambda _wid: [
+            Control("menu item", "Save and Send", 10, 40, 120, 20),
+        ])
+        with patch("voice_os.clicks.CHANGE_SECONDS", 0):
+            said = actor.accept("click save")
+        self.assertEqual(desk.clicks, [])
+        self.assertIn("save and send", said.lower())
+
+    def test_popup_with_accessible_match_is_not_clicked_when_that_match_changes(self):
+        from voice_os.a11y import Control
+
+        for later in ([], [Control("menu item", "Delete", 10, 40, 120, 20)],
+                      [Control("menu item", "Save", 10, 90, 120, 20)]):
+            with self.subTest(later=later):
+                desk, _wid, actor = self._with_controls([("menu item", "Save", 10, 40, 120, 20)])
+                desk.open_popups = [900]
+                actor.runtime.screen.popup_words = {900: [_word("Save", 8, 6, 1)]}
+                desk.on_point = lambda _x, _y: setattr(actor.runtime.screen, "accessible_controls", lambda _wid: later)
+                with patch("voice_os.clicks.CHANGE_SECONDS", 0):
+                    actor.accept("click save")
+                self.assertEqual(desk.clicks, [])
+
+
+    def test_accessible_control_changed_after_pointing_is_not_clicked_or_retried(self):
+        from voice_os.a11y import Control
+
+        for later in (
+            [],
+            [Control("push button", "Save and Send", 400, 300, 24, 24)],
+            [Control("push button", "Save", 800, 500, 24, 24)],
+        ):
+            with self.subTest(later=later):
+                desk, _wid, actor = self._with_controls([("push button", "Save", 400, 300, 24, 24)], SAVE_BAR)
+                desk.on_point = lambda _x, _y: setattr(actor.runtime.screen, "accessible_controls", lambda _wid: later)
+                with patch("voice_os.clicks.CHANGE_SECONDS", 0):
+                    actor.accept("click save")
+                self.assertEqual(desk.clicks, [])
+                self.assertEqual(actor.runtime.screen.reads, 0)
+
+    def test_stop_during_accessible_recheck_means_no_click(self):
+        from voice_os.a11y import Control
+
+        desk, _wid, actor = self._with_controls([("push button", "Save", 400, 300, 24, 24)])
+
+        def recheck(_wid):
+            actor.cancel.cancel()
+            return [Control("push button", "Save", 400, 300, 24, 24)]
+
+        desk.on_point = lambda _x, _y: setattr(actor.runtime.screen, "accessible_controls", recheck)
+        with patch("voice_os.clicks.CHANGE_SECONDS", 0):
+            said = actor.accept("click save")
+        self.assertEqual(said, "Stopped.")
         self.assertEqual(desk.clicks, [])
 
     def test_the_terminal_is_never_clicked(self):
@@ -269,6 +347,101 @@ class ClickTests(unittest.TestCase):
         desk.on_point = lambda x, y: actor.cancel.cancel()
         self.assertEqual(actor.accept("click save"), "Stopped.")
         self.assertEqual(desk.clicks, [])
+
+    def test_page_changed_during_ocr_is_not_pointed_at_or_clicked(self):
+        desk, wid, actor = _setup(SAVE_BAR)
+
+        def read(_wid):
+            desk.windows[wid]["title"] = "A different page"
+            return SAVE_BAR
+
+        with patch.object(actor.runtime.screen, "control_words", side_effect=read):
+            said = actor.accept("click save")
+        self.assertEqual((desk.points, desk.clicks), ([], []))
+        self.assertIn("changed", said.lower())
+        self.assertFalse(actor.runtime.audit.records[-1]["verified"])
+
+    def test_page_changed_after_pointing_is_not_clicked(self):
+        desk, wid, actor = _setup(SAVE_BAR)
+        desk.on_point = lambda _x, _y: desk.windows[wid].update(title="A different page")
+        with patch("voice_os.clicks.CHANGE_SECONDS", 0):
+            said = actor.accept("click save")
+        self.assertEqual(desk.clicks, [])
+        self.assertIn("changed", said.lower())
+
+    def test_window_resized_after_pointing_is_not_clicked(self):
+        desk, _wid, actor = _setup(SAVE_BAR)
+        with patch.object(desk, "geometry", return_value=(0, 0, 800, 600)) as geometry:
+            desk.on_point = lambda _x, _y: setattr(geometry, "return_value", (0, 0, 400, 300))
+            with patch("voice_os.clicks.CHANGE_SECONDS", 0):
+                actor.accept("click save")
+        self.assertEqual(desk.clicks, [])
+
+    def test_window_hidden_after_pointing_is_not_clicked(self):
+        desk, wid, actor = _setup(SAVE_BAR)
+        desk.on_point = lambda _x, _y: desk.windows[wid].update(hidden=True)
+        with patch("voice_os.clicks.CHANGE_SECONDS", 0):
+            actor.accept("click save")
+        self.assertEqual(desk.clicks, [])
+
+    def test_menu_dismissed_after_pointing_is_not_clicked(self):
+        desk, wid, actor = _setup(SAVE_BAR)
+        desk.open_popups = [900]
+        desk.active = wid
+        actor.runtime.screen.popup_words = {900: [_word("Save", 8, 6, 1)]}
+        desk.on_point = lambda _x, _y: desk.open_popups.clear()
+        with patch("voice_os.clicks.CHANGE_SECONDS", 0):
+            actor.accept("click save")
+        self.assertEqual(desk.clicks, [])
+
+    def test_stop_during_ocr_means_no_pointer_movement_or_click(self):
+        desk, _wid, actor = _setup(SAVE_BAR)
+
+        def read(_wid):
+            actor.cancel.cancel()
+            return SAVE_BAR
+
+        with patch.object(actor.runtime.screen, "control_words", side_effect=read):
+            self.assertEqual(actor.accept("click save"), "Stopped.")
+        self.assertEqual((desk.points, desk.clicks), ([], []))
+
+    def test_stop_immediately_after_click_interrupts_verification(self):
+        desk, _wid, actor = _setup(SAVE_BAR)
+        desk.on_click = lambda _x, _y: actor.cancel.cancel()
+        with patch("voice_os.clicks.CHANGE_SECONDS", 0.01):
+            with self.assertRaises(Cancelled):
+                run_click({"label": "save", "index": "only"}, actor.runtime)
+        self.assertEqual(len(desk.clicks), 1)
+
+    def test_stop_during_verification_wait_interrupts_without_another_observation(self):
+        desk, _wid, actor = _setup(SAVE_BAR)
+        observations_after_stop = []
+
+        def thumbnail(_wid):
+            if actor.cancel.cancelled:
+                observations_after_stop.append(_wid)
+            return bytes(1024)
+
+        with patch.object(desk, "thumbnail", side_effect=thumbnail):
+            with patch("voice_os.clicks.time.sleep", side_effect=lambda _seconds: actor.cancel.cancel()):
+                with patch("voice_os.clicks.CHANGE_SECONDS", 0.01):
+                    with self.assertRaises(Cancelled):
+                        run_click({"label": "save", "index": "only"}, actor.runtime)
+        self.assertEqual(len(desk.clicks), 1)
+        self.assertEqual(observations_after_stop, [])
+
+    def test_stop_during_verification_snapshot_cannot_return_success(self):
+        desk, _wid, actor = _setup(SAVE_BAR)
+
+        def thumbnail(_wid):
+            if desk.clicks:
+                actor.cancel.cancel()
+                return bytes([200] * 1024)
+            return bytes(1024)
+
+        with patch.object(desk, "thumbnail", side_effect=thumbnail):
+            with self.assertRaises(Cancelled):
+                run_click({"label": "save", "index": "only"}, actor.runtime)
 
 
 if __name__ == "__main__":

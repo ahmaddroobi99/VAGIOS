@@ -137,8 +137,6 @@ CLICKABLE = frozenset(
         "button",
     }
 )
-# Top-level windows of a program that hold its open menus and lists.
-_POPUP_ROLES = frozenset({"window", "popup menu", "menu"})
 
 
 @dataclass(frozen=True)
@@ -156,9 +154,10 @@ class Control:
 def controls_in(pid: int, title: str, budget: float = 1.0, limit: int = 4000) -> list[Control]:
     """Clickable, showing, enabled controls of the window titled ``title`` in the program with this pid.
 
-    The window is the program's frame with that title (or its active frame),
-    plus the program's open menus and lists, which are separate top-level
-    windows. Icon buttons count by their accessible name, which a screenshot
+    The window must be the unique program frame with that title (or its
+    active frame when no title is available). Unrelated top-level windows
+    and menus are excluded; X11 popup matching handles open menus separately.
+    Icon buttons count by their accessible name, which a screenshot
     cannot show. GTK programs are in the tree; snap Firefox is not, and VS
     Code only when started with --force-renderer-accessibility. An empty list
     means nothing usable was found within the time and node budget.
@@ -182,7 +181,10 @@ def controls_in(pid: int, title: str, budget: float = 1.0, limit: int = 4000) ->
         except Exception:
             continue
         roots = [top for top in tops if _is_window_for(top, title, pyatspi)]
-        roots += [top for top in tops if top not in roots and _is_open_popup(top, pyatspi)]
+        # A PID can own several documents. A missing or duplicate title is
+        # not permission to inspect controls from another document or popup.
+        if len(roots) != 1:
+            return []
         found: list[Control] = []
         seen = 0
         stack = list(reversed(roots))
@@ -216,14 +218,9 @@ def _is_window_for(top: Any, title: str, pyatspi: Any) -> bool:
         if top.getRoleName() not in {"frame", "dialog", "window"}:
             return False
         state = top.getState()
+        if not state.contains(pyatspi.STATE_SHOWING):
+            return False
         return (top.name or "") == title or (not title and state.contains(pyatspi.STATE_ACTIVE))
-    except Exception:
-        return False
-
-
-def _is_open_popup(top: Any, pyatspi: Any) -> bool:
-    try:
-        return top.getRoleName() in _POPUP_ROLES and top.getState().contains(pyatspi.STATE_SHOWING) and (top.name or "") == ""
     except Exception:
         return False
 
