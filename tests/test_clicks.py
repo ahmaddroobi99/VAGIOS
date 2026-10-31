@@ -329,6 +329,20 @@ class ClickTests(unittest.TestCase):
         self.assertEqual(said, "Stopped.")
         self.assertEqual(desk.clicks, [])
 
+    def test_what_can_i_click_names_the_accessible_controls_by_kind(self):
+        _desk, _wid, actor = self._with_controls([
+            ("menu", "File", 10, 5, 40, 20), ("menu", "Edit", 60, 5, 40, 20),
+            ("push button", "Save", 400, 300, 24, 24), ("page tab", "notes.txt", 10, 40, 90, 20),
+        ])
+        said = actor.accept("what can i click")
+        self.assertEqual(said, "In Mousepad, menus: File, Edit; buttons: Save; tabs: notes.txt. Say click and a name.")
+        record = actor.runtime.audit.records[-1]
+        self.assertEqual((record["capability"], record["tier"], record["verified"]), ("list_controls", 0, True))
+
+    def test_what_can_i_click_without_an_accessibility_tree_says_what_works(self):
+        _desk, _wid, actor = self._with_controls([], SAVE_BAR)
+        self.assertIn("does not list its controls to me. Say click and the words you see", actor.accept("what can i click"))
+
     def test_the_terminal_is_never_clicked(self):
         desk, wid, actor = _setup(SAVE_BAR, cls="xfce4-terminal xfce4-terminal", title="Terminal")
         self.assertEqual(actor.accept("click save"), "I will not click in the terminal.")

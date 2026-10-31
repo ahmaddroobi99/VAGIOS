@@ -761,3 +761,9 @@ for app in pyatspi.Registry.getDesktop(0):
 - **Command:** `.venv/bin/python -m pytest -q tests/test_patches.py` → 8 passed (propose → diff 600 → show → apply waits for approve → file written and the scratch project's real test passes → undo waits for approve → original back; rejection writes nothing; a file edited after the proposal is not overwritten; undo refuses after a later edit; spoken file names; secret file and password-like lines never reach the model; cut-off, oversized and fence-less answers kept nothing; no model / not VS Code say why).
 - **Command:** `.venv/bin/python -m pytest -q` → **458 passed, 113 subtests**, 1 existing warning (37.2 s); `mypy --strict src/voice_os` → 84 errors in 13 files (none new); `git diff --check` → clean.
 - **Not run:** any live model proposal (no model ready); no live desktop action during the microphone acceptance window.
+
+## 2026-10-31 12:50 — “what can i click”
+
+- **New:** capability `list_controls` (tier 0, spoken only): the accessible controls of the window in use, grouped by kind, up to 15 names; a program outside the accessibility tree gets “Say click and the words you see”.
+- **Read only, real desktop:** `controls_in(pid, "OS - Thunar")` → 12 controls in 0.16 s: menus File, Edit, View, Go, Bookmarks, Help; buttons Open Parent, Home, OS, Desktop, ahmad, Search for Files... (toolbar icons named only in the accessibility tree). Nothing was clicked or focused.
+- **Command:** `.venv/bin/python -m pytest -q` → **460 passed, 113 subtests**; mypy 84 errors (unchanged).

@@ -47,7 +47,7 @@ from voice_os.projects import (
     verify_open_project,
     window_for_recent_repo,
 )
-from voice_os.clicks import run_click, tier_for_label, verify_click
+from voice_os.clicks import run_click, run_list_controls, tier_for_label, verify_click, verify_list_controls
 from voice_os.devtools import run_test_results, run_tests, verify_run_tests, verify_test_results
 from voice_os.patches import (
     run_apply_change,
@@ -753,6 +753,7 @@ CAPABILITIES: dict[str, Capability] = {
     controls.TEST_RESULTS: _spec(controls.TEST_RESULTS, 0, frozenset(), run_test_results, verify_test_results, 5.0, 0),
     controls.PROPOSE_CHANGE: _spec(controls.PROPOSE_CHANGE, 1, frozenset({"project", "file", "instruction"}),
                                    run_propose_change, verify_propose_change, 170.0, 0, idempotent=False),
+    controls.LIST_CONTROLS: _spec(controls.LIST_CONTROLS, 0, frozenset(), run_list_controls, verify_list_controls, 8.0, 0),
     controls.SHOW_CHANGE: _spec(controls.SHOW_CHANGE, 0, frozenset(), run_show_change, verify_show_change, 5.0, 0),
     controls.APPLY_CHANGE: _spec(controls.APPLY_CHANGE, 2, frozenset(), run_apply_change, verify_apply_change, 640.0, 0,
                                  idempotent=False),

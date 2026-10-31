@@ -44,6 +44,7 @@ WINDOW_ACTIONS = frozenset({"maximize", "minimize", "restore"})
 OPEN_PROJECT = "open_project"
 RUN_TESTS = "run_tests"
 TEST_RESULTS = "test_results"
+LIST_CONTROLS = "list_controls"
 PROPOSE_CHANGE = "propose_change"
 SHOW_CHANGE = "show_change"
 APPLY_CHANGE = "apply_change"
@@ -55,7 +56,7 @@ RECALL = "recall_activity"
 CAPABILITIES = frozenset(
     {PAGE, MEDIA, SEEK, PLAYING, VOLUME, LOUDNESS, PICK, RESULTS, SYSTEM, WINDOW, CLOSE_WINDOW, EXPLAIN, EXPLAIN_CLAUDE,
      SCREEN, DESCRIBE_SCREEN, WINDOWS, OPEN_PROJECT, CLICK, COPY, RECALL, RUN_TESTS, TEST_RESULTS,
-     PROPOSE_CHANGE, SHOW_CHANGE, APPLY_CHANGE, UNDO_CHANGE, DISCARD_CHANGE}
+     PROPOSE_CHANGE, SHOW_CHANGE, APPLY_CHANGE, UNDO_CHANGE, DISCARD_CHANGE, LIST_CONTROLS}
 ) | BROWSING
 
 MAX_VOLUME = 150
@@ -331,6 +332,10 @@ _PROPOSE_CHANGE = re.compile(
     r"^(?:propose|suggest) (?:a )?(?:code )?change"
     r"(?: in (?P<file>(?:[a-z0-9 _/-]{1,50}? )?dot [a-z0-9]{1,8}|[a-z0-9_./-]{0,60}\.[a-z0-9]{1,8}))?"
     r"[:,]?(?: to| that)? (?P<instruction>[a-z0-9].{2,199})$"
+)
+_LIST_CONTROLS = frozenset(
+    {"what can i click", "what can i click here", "list the buttons", "what buttons are there", "read the buttons",
+     "what menus are there", "list the controls"}
 )
 _CHANGE_COMMANDS = {
     SHOW_CHANGE: frozenset({"show the change", "show me the change", "read the change", "what is the change"}),
@@ -615,6 +620,8 @@ def control_command(norm: str) -> Control | None:
         return Control(OPEN_PROJECT, {"project": "this" if name in _THIS_PROJECT else name})
     if phrase in _TEST_RESULTS:
         return Control(TEST_RESULTS, {})
+    if phrase in _LIST_CONTROLS:
+        return Control(LIST_CONTROLS, {})
     for capability, phrases in _CHANGE_COMMANDS.items():
         if phrase in phrases:
             return Control(capability, {})
@@ -861,6 +868,8 @@ def goal_line(capability: str, arguments: dict[str, str]) -> str:
         return f"Propose a code change to {where}: {arguments.get('instruction', '')}."
     if capability == SHOW_CHANGE:
         return "Show the proposed code change."
+    if capability == LIST_CONTROLS:
+        return "List what can be clicked by name."
     if capability == APPLY_CHANGE:
         # Read inside "Say approve to ...".
         return "apply the proposed code change to its file and run the project's tests"
@@ -972,6 +981,7 @@ _GRAMMAR = (
     "task history",
     "resume the task",
     "cancel the task",
+    "what can i click",
     "show the change",
     "apply the change",
     "undo the change",
