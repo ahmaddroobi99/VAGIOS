@@ -619,3 +619,51 @@ Each check opens its own windows (a throwaway Firefox profile, a separate VS Cod
 - **Parse before and after the night:** 520 phrases (every phrase in the tests of both versions, the speech grammars, backticked phrases in README, MORNING and MANUAL-ACCEPTANCE, and 64 written for click and pick) parsed with the code at 8d2e1ab (a scratch worktree) and at HEAD. Differences: 21 intended new commands, and 11 regressions, all “click …” phrases that used to pick a result (“click the first video”, “click on the second link please”, “click the last one”, “click number two”) and had become clicks on the word. After the fix: none. Planned tasks for the same phrases: no change for any phrase that had a plan before.
 - **Command:** `.venv/bin/python -m pytest -q` → **386 passed, 86 subtests** (from 381/82). `mypy --strict src/voice_os` → 95 errors (unchanged).
 - **Live, after 15 idle minutes (07:32, throwaway windows only; your clipboard compared before and after: same; your “Untitled 1 - Mousepad” untouched):** `field_check.py mousepad focus code` → **mousepad 3/3** (a separate Mousepad, `--disable-server`: Writing in Mousepad; Wrote that, read back by accessibility; Stopped writing), **focus 3/3** (throwaway Firefox dictation stopped when a scratch Mousepad came to the front: “Focus moved to Mousepad. Dictation stopped.”, the box still empty), **code 5/6** in a separate VS Code with a throwaway profile (asks about the editor; marker proof; “Wrote that.”; file read independently `'existing line\n\n\nA dictated line.'`; every phrase undone, the file back to `existing line`). The failed step was the harness: it checked for the closed window at once, because the `code` launcher exits as soon as VS Code starts; the window and that VS Code's processes were gone 30 s later. The harness now waits up to 15 s for the window; not re-run, because you were back at the computer.
+
+## 2026-10-31 08:54 PDT — Requested project launch
+
+- **PASS — existing-instance inventory:** `pgrep -af '[p]ython.*-m voice_os|[v]oice-os|[a]record'` → panel PID 3095. `wmctrl -lp` → Voice OS window 0x03400007 owned by PID 3095. `xwininfo -id 0x03400007 -stats` → IsViewable, 540×820. `ps -p 3095 -o pid,lstart,etime,%cpu,rss,args` → started 08:49:14. No existing process stopped or restarted.
+- **PASS — launch:** `./voice-os` → exit 0 in 0.118 s, “Voice OS is already running. Its window is in front.”
+- **PASS — focus verification:** `xdotool getactivewindow getwindowname` → Voice OS; `xprop -id 0x03400007 _NET_WM_PID _NET_WM_STATE` → PID 3095, _NET_WM_STATE_FOCUSED. Concurrent `pgrep -af '[p]ython.*-m voice_os'` saw the panel plus the transient check command, not a second panel.
+- **PASS — startup dependencies:** `./voice-os check` → exit 0 in 0.188 s; small and lgraph model directories, arecord, xdotool, tesseract, xclip, espeak, Firefox, ImageMagick, Ryan voice, DMIC/DMIC16kHz/HDA Analog, GTK and accessibility available. Approved project voice-os; hands-free on; start at login on. Optional capabilities unavailable: local qwen3:0.6b not installed; Claude API key not set.
+- **OBSERVED — resources:** `ps -p 3095 -o pid,etime,%cpu,rss,args` → elapsed 05:10, lifetime CPU 10.1%, RSS 275460 KiB. `rg 'VmRSS|VmHWM' /proc/3095/status` → current and high-water RSS 275460 KiB (269 MiB). `free -m` → 3611 MiB available, swap 11996 MiB total and 0 used. Not a controlled idle/peak workload benchmark; speech latency not measured.
+- **PASS — panel status read only:** `.venv/bin/python` with the following accessibility inspection reported “Hands-free” and a status ending “Listening for ‘AIOS’ or ‘computer’, then a command. The microphone is on.” This confirms displayed state only, not recognition accuracy:
+
+```python
+import pyatspi
+for app in pyatspi.Registry.getDesktop(0):
+    if app.get_process_id() != 3095:
+        continue
+    pending = [(app, 0)]
+    while pending:
+        node, depth = pending.pop()
+        if node.name:
+            print(f'{node.getRoleName()}: {node.name}')
+        if depth < 9:
+            pending.extend((child, depth + 1) for child in reversed(list(node)))
+```
+
+- **MANUAL-PENDING — microphone and speakers:** (1) Say “AIOS, what can I say” with the visible panel open. (2) Confirm it recognizes the command and the spoken reply is audible. (3) Use Pause to stop listening when finished and report the result. No microphone acceptance marked passed. Existing Phase 4.5 acceptance gate remains open; no milestone advanced.
+- **Scope/diff:** this session updates STATUS and appends DECISIONS, TESTLOG and ENV only. Existing README, DECISIONS and scripts/voice_eval.py edits predate this request and are preserved. No application-code changes or regression-test run needed for bringing forward the existing process.
+
+- **PASS — final review:** `git diff --check` → no output, exit 0; `wc -l docs/STATUS.md` → 73 (under 80); final anchored `pgrep` → one panel, PID 3095. `git diff --stat` → six changed files, 128 insertions/11 deletions before this appended result; this session touched only the four state/evidence docs, preserving pre-existing changes.
+
+## 2026-10-31 09:00 PDT — Current-state verification for feature report
+
+- **PASS:** `.venv/bin/python -m pytest -q` → exit 0, **394 passed, 1 warning, 98 subtests passed in 33.21s**. Warning: PyGIDeprecationWarning for GLib.unix_signal_add_full in tests/test_dictation.py::FormTests::test_a_repeated_approval_never_presses_enter_twice.
+- **FAIL (existing baseline):** `.venv/bin/python -m mypy --strict src/` → exit 1, **Found 95 errors in 14 files (checked 51 source files)**. Includes missing annotations, untyped third-party imports and Runtime attributes. No fixes attempted during this status request.
+- **UNAVAILABLE:** `.venv/bin/python -m ruff --version` → exit 1, `No module named ruff`. No installation attempted; lint verification remains open.
+- **Acceptance evidence:** `rg --files state/acceptance` lists one file; `cat state/acceptance/results-20261030-145310.jsonl` → two rows (21, Firefox dictation; 22, VS Code dictation) marked PASS with note `y`, each with `logged: []`. Preserve these recorded verdicts; they do not establish other steps or the complete current-build microphone gate. `scripts/acceptance_guide.py` contains steps 21–40; earlier steps are in docs/MANUAL-ACCEPTANCE.md.
+- **MANUAL-PENDING:** current-build speech accuracy, false activations, live approvals/rejections, stop latency, sustained use and the complete six-step ClassroomOS scenario. Proposed next manual command: `.venv/bin/python scripts/acceptance_guide.py 30 34 36 37 38 39` (hearing, wake phrase, pause, empty-clipboard dictation, click and copy/paste); run project step 40 after project approval and model configuration. No live desktop actions performed for this review.
+- **Scope:** updated STATUS and appended DECISIONS/TESTLOG; preserved existing code and README changes. No milestone gate closed.
+
+- **PASS — documentation review:** `git diff --check` produced no output; `wc -l docs/STATUS.md` returned 76. `git diff --stat -- docs/STATUS.md docs/DECISIONS.md docs/TESTLOG.md` showed 71 insertions/8 deletions across three files before this appended result, including prior-session documentation edits.
+
+## 2026-10-31 08:10–08:40 — Second pass: click safety, step splitting, recall source, synthetic speech of the new phrases
+
+- **Splits before and after:** 540 phrases split with the code at 8d2e1ab, at 77991db and at the working tree (scratch worktrees). Only intended changes: “open you tube and click subscribe”, “search you tube for cats and click the first video”, “open firefox and copy that” now split; “click save and close”, “click terms and conditions” are one click; “search the web for go back” is no longer cut in two; “search the web for press release”, “click bait”, “tap water” stay one search.
+- **Command:** `scripts/voice_eval.py 3` with the overnight phrases added (Piper Ryan and Amy, in memory, through `decode_hold`; nothing played or recorded; `nice -n 19`, 8 min 39 s) → commands **270/294**, page 267/294, searches 24/24, **sentences 0/6**, topics 60/60, decode median 0.308 s, max 1.438 s. Misses by phrase: open classroom os in vs code 12 (“classroom or was”, “classroom o s and vs code”, “last resume o s”), press the sign in button 8 (“sign and”), mute 6 (old), click send 6 (“click sam”, “click sen”), click save as 6 (“click save us” every time), the final sentence 6 (“find my close resume o s repository”, “search to vs code”), click save 4 (“play say”, “click safe”), click file 3 (“play fire”, “quick file”), un mute 2, hey AIOS 2, AIOS stop 1, AIOS click save 1.
+- **After the first fixes** (listed click phrases, sound-alike names, “search to”), `voice_eval.py 1` → commands **95/100**, page 96/100, searches 8/8, sentences 1/2, topics 20/20 (no topic taken by the new click phrases). Left: mute, “press the sign and button”, “find the installation on the page”, “click say”, “classroom or less”, and Amy's sentence (“find my [unk] o s repository”: the name is lost).
+- **After the second fixes** (“sign and”, the article, two letters off for long names), `voice_eval.py 1` → commands **96/100**, page 96/100, sentences 1/2, topics 20/20. Left: mute, “in vs code” heard as “n b s code”, “fine installation on the page” and “fire [unk] on the page”, “click say”, “open last resume o s in vs code”, “open classroom o s and vs code”, Amy's sentence. “fine … on the page” and “and vs code” were then fixed in code and tests; the three-sample run started after that was cut off when the session ended, so it has no result.
+- **Command:** `.venv/bin/python -m pytest -q` → **394 passed, 98 subtests**. `mypy --strict src/voice_os` → 95 errors (unchanged).
+- **Not run:** the live click check's two new cases (“click archive” beside a Remove button, “click draft” on “Draft and publish”) and the VS Code check's close step: you were at the computer, and from 08:49 Voice OS was running hands-free.

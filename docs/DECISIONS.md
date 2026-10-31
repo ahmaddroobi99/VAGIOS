@@ -583,3 +583,24 @@ Append only. The stack is not locked. Locking waits on M0.5 measurements.
 - **Decision:** `AuditLog(source=…)` puts a source on every record; `voice-os run` writes “command line”, and recall skips those records.
 - **Reason:** The log is shared with `voice-os run`, which the dectator session and the checks use: at 23:07–23:11 it opened Mousepad four times, after you had closed Voice OS, and recall would have said you did it. Older records carry no source and still count.
 - **Evidence:** tests/test_recall.py (1 new).
+
+## 2026-10-31 (morning) — Listed click phrases, sound-alike project names, “search to”
+
+- **Decision:** 29 “click <word>” phrases for common controls join the speech grammar (send, save, save as, file, edit, view, help, next, more, sign in, log in, submit, cancel, ok, yes, no, close, open, new, search, settings, done, continue, back, reply, delete, accept, subscribe, download); every other label still comes from the free pass. A spoken project name that matches no approved root is compared by a rough sound spelling (first letter, then consonants, alike letters merged); a short spelling must match exactly, a longer one may be one letter off, and only one root may be that near (`projects.sounds_like_root`). It is used for spoken names only: `open … in vs code`, `explain the … architecture`, and the GitHub address of “my … repository”, tried after the spoken address 404s; never for window titles. “search to <app>” means “switch to <app>” (`parse.heard_slips`).
+- **Alternatives:** A larger speech model (a gate: no model installs; the larger one on disk is five times slower). Letting OCR words on screen correct click labels by spelling distance (would need care with tier 3; the partial-label rule would catch “send”, but not every slip).
+- **Reason:** The synthetic-voice evaluation of the overnight phrases missed most of them: “click save as” → “click save us” every time, “click send” → “click sam”/“click sen”, “classroom os” → “classroom or was”/“close resume o s”, and the final sentence 0/6 (TESTLOG 08:14). A wrong project or repository is heard at once: replies name the project.
+- **Evidence:** tests/test_projects.py SoundAlikeTests (2), tests/test_browse.py (1 new), tests/test_windows.py (1 new); `scripts/voice_eval.py 1` before and after (TESTLOG).
+
+## 2026-10-31 08:54 PDT — Run the existing Voice OS window
+
+- **Decision:** In response to “run the project”, ran `./voice-os`; its single-instance guard brought the existing PID 3095 window forward. No restart, installation, model download, service, or settings change.
+- **Alternatives:** Start a second panel or restart the existing one.
+- **Reason:** Voice OS had already started at 08:49; the documented launcher can focus it without interrupting the running session.
+- **Evidence:** Launcher exit 0, “Voice OS is already running. Its window is in front.”; active-window name Voice OS; `./voice-os check` exit 0; accessibility labels report hands-free listening with the microphone on. Microphone acceptance remains for the user.
+
+## 2026-10-31 09:00 PDT — Feature and remaining-work assessment
+
+- **Decision:** Report implemented functionality separately from completed acceptance. Current work remains Phase 5 with Phase 4.5 voice acceptance open; later-phase features are partial, not permission to advance.
+- **Alternatives:** Treat passing unit tests as full product acceptance, or repeat outdated gaps from the 2026-10-29 audit.
+- **Reason:** The current roadmap, README and source include newer clicks, web forms, project context, revision and factual resume features. The original completion audit and AIOS-PLAN contain superseded details. Saved acceptance rows for steps 21 and 22 are PASS but have empty `logged` arrays; they do not establish the full microphone gate.
+- **Evidence:** Current pytest 394 passed and 98 subtests; strict mypy 95 errors; Ruff absent. Current startup check (08:54) finds no installed configured local model and no Claude key. Read docs/architecture/development-roadmap.md, README.md, SPEC acceptance/risk sections, source feature declarations and state/acceptance/results-20261030-145310.jsonl. No feature implementation, install or configuration change in this assessment.

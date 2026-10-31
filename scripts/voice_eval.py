@@ -5,13 +5,14 @@ Vosk model decodes it with the panel's own passes (``decode_hold``), and the
 parser decides the command. Topics are spoken on a YouTube page too, to count
 controls that steal ordinary words.
 
-    .venv/bin/python scripts/voice_eval.py
+    .venv/bin/python scripts/voice_eval.py [samples]
 """
 
 from __future__ import annotations
 
 import io
 import sys
+import tempfile
 import time
 import wave
 from pathlib import Path
@@ -21,6 +22,9 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from voice_os import speech  # noqa: E402
+from voice_os.agent import split_steps  # noqa: E402
+from voice_os.files import FileLibrary, load_library  # noqa: E402
+from voice_os.projects import find_root, sounds_like_root  # noqa: E402
 from voice_os.panel import decode_hold  # noqa: E402
 from voice_os.parse import parse, strip_aios  # noqa: E402
 from voice_os.paths import COMMAND_MODEL  # noqa: E402
@@ -63,7 +67,36 @@ COMMANDS: list[tuple[str, str, dict[str, str]]] = [
     ("AIOS, scroll down.", "page_control", {"action": "down"}),
     ("Stop AIOS.", "stop", {}),
     ("AIOS, stop.", "stop", {}),
+    # Added 2026-10-31: clicks, copy and paste, recall, the project in VS Code.
+    ("copy that", "copy_selection", {}),
+    ("paste it", "", {}),
+    ("what was i doing", "recall_activity", {}),
+    ("click save", "click_control", {"label": "save", "index": "only"}),
+    ("click the second next", "click_control", {"label": "next", "index": "2"}),
+    ("click file", "click_control", {"label": "file", "index": "only"}),
+    ("click save as", "click_control", {"label": "save as", "index": "only"}),
+    ("click send", "click_control", {"label": "send", "index": "only"}),
+    ("press the sign in button", "click_control", {"label": "sign in", "index": "only"}),
+    ("click the first video", "pick_result", {"index": "1"}),
+    ("open classroom os in vs code", "open_project", {"project": "classroom os"}),
+    ("explain the project architecture", "explain_architecture", {"project": "this"}),
+    ("find installation on the page", "find_on_page", {"text": "installation"}),
+    ("what windows are open", "list_windows", {}),
+    ("AIOS, click save.", "click_control", {"label": "save", "index": "only"}),
+    # A label that is not a listed phrase must come through the free pass, not become a listed one.
+    ("click random article", "click_control", {"label": "random article", "index": "only"}),
 ]
+# Several commands in one breath: the commands their steps must become.
+SENTENCES: list[tuple[str, list[str]]] = [
+    (
+        "AIOS, open Firefox, go to my repositories, find my classroom os repository, open its read me, "
+        "switch to VS Code and explain the project architecture.",
+        ["open_app", "open_own_repositories", "open_own_repository", "open_readme", "open_app", "explain_architecture"],
+    ),
+]
+# Project and repository names are checked the way the steps resolve them, against these approved roots.
+PROJECTS = {"voice-os": "OS", "classroomos": "ClassroomOS"}
+SPOKEN_PROJECT = "classroomos"
 # Searches spoken from the idle window: the topic must survive the command grammar.
 SEARCHES: list[tuple[str, str, str]] = [
     ("search you tube for cats", "search_site", "cats"),
@@ -71,7 +104,8 @@ SEARCHES: list[tuple[str, str, str]] = [
     ("search google maps for beach", "search_maps", "beach"),
     ("search the web for kalman filter", "search_web", "kalman filter"),
 ]
-SAMPLES = 3  # Piper's synthesis is stochastic, so each phrase is spoken afresh this many times.
+# Piper's synthesis is stochastic, so each phrase is spoken afresh this many times (first argument).
+SAMPLES = int(sys.argv[1]) if len(sys.argv) > 1 else 3
 TOPICS = [
     "john nash movie",
     "stephen wolfram",
@@ -101,19 +135,47 @@ def understood(heard: str) -> str:
     return strip_aios(_words(heard))
 
 
-def matches(heard: str, name: str, extra: dict[str, str]) -> bool:
+def _library() -> FileLibrary:
+    base = Path(tempfile.mkdtemp())
+    for folder in PROJECTS.values():
+        (base / folder).mkdir()
+    roots = base / "roots.txt"
+    roots.write_text("".join(f"{name}\t{base / folder}\n" for name, folder in PROJECTS.items()), encoding="utf-8")
+    return load_library(roots)
+
+
+LIBRARY = _library()
+
+
+def project_of(name: str) -> str:
+    """The approved project a spoken name resolves to, as open, explain and the GitHub steps resolve it."""
+    root = find_root(LIBRARY, name) or sounds_like_root(LIBRARY, name)
+    return root.name if root is not None else ""
+
+
+def matches(heard: str, phrase: str, name: str, extra: dict[str, str]) -> bool:
     text = understood(heard)
     if name == "":
-        return text == "pause"
+        # A phrase the window's actor answers itself ("pause", "paste it").
+        return text == phrase
     command = parse(text)
     if command.name != name:
         return False
+    if name == "open_project":
+        return project_of(command.extra.get("project", "")) == SPOKEN_PROJECT
     return not extra or command.extra == extra
+
+
+def sentence_matches(heard: str, names: list[str]) -> bool:
+    steps = [parse(step) for step in split_steps(understood(heard))]
+    if [step.name for step in steps] != names:
+        return False
+    return all(project_of(step.extra.get("name", "")) == SPOKEN_PROJECT for step in steps if step.name == "open_own_repository")
 
 
 def main() -> int:
     ears = Transcriber(COMMAND_MODEL)
-    keys = ("commands", "page", "searches", "topics")
+    keys = ("commands", "page", "searches", "sentences", "topics")
     score = dict.fromkeys(keys, 0)
     total = dict.fromkeys(keys, 0)
     timings: list[float] = []
@@ -126,7 +188,7 @@ def main() -> int:
                     start = time.monotonic()
                     heard = decode_hold(ears, audio, mode)
                     timings.append(time.monotonic() - start)
-                    good = matches(heard, name, extra)
+                    good = matches(heard, phrase, name, extra)
                     score[mode] += good
                     total[mode] += 1
                     if not good:
@@ -139,6 +201,13 @@ def main() -> int:
                 total["searches"] += 1
                 if not good:
                     print(f"MISS {voice:4} search   | {phrase:30} -> {heard!r}")
+            for phrase, steps in SENTENCES:
+                heard = decode_hold(ears, pcm16k(speech._ENGINE.wav(phrase) or b""), "commands")
+                good = sentence_matches(heard, steps)
+                score["sentences"] += good
+                total["sentences"] += 1
+                if not good:
+                    print(f"MISS {voice:4} sentence | {phrase[:30]:30} -> {heard!r}")
             for topic in TOPICS:
                 heard = decode_hold(ears, pcm16k(speech._ENGINE.wav(topic) or b""), "page")
                 command = parse(understood(heard))

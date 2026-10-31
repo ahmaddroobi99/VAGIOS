@@ -78,6 +78,13 @@ Then record what happened, with your microphone:
   first video” and ten similar phrases had stopped picking search results;
   a menu item and a toolbar button with the same words asked “first or
   second” although a click outside a menu only closes it.
+- **Second pass (08:10–08:40):** “click save” could have pressed a “Save and
+  Send” button without asking; now Voice OS names the whole label and you
+  say it, which waits for approve submit. Labels with “and” work (“click save
+  and close”). A synthetic-voice test of the new phrases found the speech
+  model bending them (“click sam”, “click save us”, “classroom or was”,
+  “search to vs code”); common click words are now listed phrases, project
+  names also match by sound, and those slips are corrected.
 - **Not changed:** no package, model, service, sudo or system setting. The
   speech model stays the small one (the larger one on disk was five times
   slower for little gain on clean speech; real-voice results decide).

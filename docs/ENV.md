@@ -113,3 +113,9 @@ Facts from the M0 probes on 2026-10-28. Each line is the command that produced i
 - `curl -s 127.0.0.1:11434/api/tags` at 22:50 → no answer; `pgrep -af "ollama|llama-server|runtime.launch"` → nothing. The local model server (from `~/Desktop/AIOS-main (2)/runtime/launch_ollama.sh`) was not running.
 - Desktop idle time via `XScreenSaverQueryInfo` (libXss): reset every few seconds between 22:36 and 23:05 while you worked; checks that open windows waited for 15 idle minutes.
 - `./voice-os check` → exit 0: both Vosk models, xdotool, tesseract, xclip, espeak, firefox, import, three capture devices (DMIC, DMIC16kHz, HDA Analog), Ryan voice, accessibility and GTK available.
+
+## 2026-10-31 08:54 PDT — Current startup check
+
+- `./voice-os check` → exit 0: both speech-model directories, desktop tools, three capture devices, GTK and accessibility available; Ryan voice; approved project voice-os; hands-free and start at login on.
+- The same command reports “The local model qwen3:0.6b is not installed.” and Claude API key not set; supersedes the earlier local-server-not-running observation for this session.
+- `free -m` → 7,609 MiB RAM, 3,611 MiB available; 11,996 MiB swap, 0 used. `ps -p 3095 -o pid,lstart,etime,%cpu,rss,args` → Voice OS started 08:49:14, lifetime CPU 10.1%, RSS 275,460 KiB. `rg 'VmRSS|VmHWM' /proc/3095/status` → both 275,460 KiB (269 MiB); not a controlled idle benchmark.
