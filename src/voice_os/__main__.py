@@ -208,6 +208,7 @@ def answer_phrase(
         local_model=LocalModel() if real else None,
     )
     actor.runtime.addon_stash = planner.stash
+    planner.here = actor.runtime.project_here
     return actor.accept(phrase)
 
 

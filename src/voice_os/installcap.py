@@ -34,7 +34,8 @@ def browser_planner(profile: str | None = None, chooser=None):
     stash: dict = {}
 
     def planner(text: str) -> Task | str | None:
-        base = plan(text)
+        # The window sets planner.here to the runtime's project-in-view lookup once both exist.
+        base = plan(text, here=getattr(planner, "here", None))
         if base is not None:
             return base
         command = parse(normalize(text).strip(" ?.!"))
@@ -64,6 +65,7 @@ def browser_planner(profile: str | None = None, chooser=None):
         return install_task(addon, safe, command.query, open_after)
 
     planner.stash = stash
+    planner.here = None
     return planner
 
 

@@ -241,6 +241,7 @@ class Panel:
             local_model=LocalModel(),
         )
         self.actor.runtime.addon_stash = planner.stash
+        planner.here = self.actor.runtime.project_here
         self.actor.runtime.speaker = lambda text: print(text, flush=True) if text else None
         self.actor.runtime.on_plan = lambda text: self._idle_plan(text)
         self.transcriber = None

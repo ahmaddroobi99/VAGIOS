@@ -239,3 +239,36 @@ class FinalScenarioTests(unittest.TestCase):
             split_steps("open classroom os in vs code and explain the project architecture"),
             ["open classroom os in vs code", "explain the project architecture"],
         )
+
+
+class WindowPlannerTests(unittest.TestCase):
+    def test_the_window_planner_uses_the_project_in_view_too(self):
+        from voice_os.installcap import browser_planner
+
+        roots, _classroom, _voice = _two_projects()
+        library = load_library(roots)
+        desk = Desk()
+        desk.add("voice-os voice-os", "Voice OS")
+        wid = desk.add(CODE, "README.md - ClassroomOS - Visual Studio Code")
+        desk.order = [wid, desk.order[0]]
+        planner = browser_planner()
+        actor = _actor(desk, files=library, planner=planner)
+        planner.here = actor.runtime.project_here
+        with patch("voice_os.runtime.load_library", return_value=library):
+            self.assertIn("in classroomos", actor.accept("find classroom platform"))
+
+
+class ConfigReloadTests(unittest.TestCase):
+    def test_a_root_added_while_running_is_seen_without_a_restart(self):
+        import os
+
+        roots, classroom, voice = _two_projects()
+        config = roots.with_name("approved-roots.txt")
+        config.write_text(f"voice-os\t{voice}\n", encoding="utf-8")
+        with patch("voice_os.runtime.CONFIG", config), patch("voice_os.files.CONFIG", config):
+            actor = _actor(Desk())
+            self.assertEqual([root.name for root in actor.runtime.files.roots], ["voice-os"])
+            config.write_text(f"voice-os\t{voice}\nclassroomos\t{classroom}\n", encoding="utf-8")
+            later = config.stat().st_mtime + 5
+            os.utime(config, (later, later))
+            self.assertEqual([root.name for root in actor.runtime.files.roots], ["voice-os", "classroomos"])

@@ -12,7 +12,7 @@ from voice_os import controls
 from voice_os.apps import resolve_app
 from voice_os.audit import AuditLog
 from voice_os.cancel import CancelToken, Cancelled
-from voice_os.files import FileIntent, FileLibrary, interpret, load_library
+from voice_os.files import CONFIG, FileIntent, FileLibrary, interpret, load_library
 from voice_os.parse import parse
 from voice_os.policy import gate
 from voice_os.registry import CAPABILITIES, validate, tier_for
@@ -80,14 +80,31 @@ class Runtime:
         self.capabilities = capabilities if capabilities is not None else CAPABILITIES
         self.clock = clock
         self.on_plan = on_plan
-        self.files = files if files is not None else load_library()
-        self.planner = planner or (lambda text, library=self.files: plan(text, library, here=self.project_here))
+        # Given libraries (tests, field checks) stay fixed; the configured one follows its file.
+        self._given_files = files
+        self._config_files: FileLibrary | None = None
+        self._config_stamp: float | None = None
+        self.planner = planner or (lambda text: plan(text, self.files, here=self.project_here))
         self.plan_text = ""
         self.pending: Task | None = None
         self.pending_index = 0
         self.pending_until = 0.0
         self.pending_mode = ""
         self.pending_echo = ""
+
+    @property
+    def files(self) -> FileLibrary:
+        """The approved roots: config/approved-roots.txt, read again whenever the file changes, so no restart is needed."""
+        if self._given_files is not None:
+            return self._given_files
+        try:
+            stamp: float | None = CONFIG.stat().st_mtime
+        except OSError:
+            stamp = None
+        if self._config_files is None or stamp != self._config_stamp:
+            self._config_files = load_library()
+            self._config_stamp = stamp
+        return self._config_files
 
     def project_here(self) -> str:
         """The approved project in view, for file requests that name none."""
