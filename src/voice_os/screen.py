@@ -140,6 +140,46 @@ class Screen:
         finally:
             path.unlink(missing_ok=True)
 
+    def control_words(self, wid: int, scale: int = 2) -> list[Word]:
+        """Words on buttons and links: a grey picture at twice the size, read as sparse text, then scaled back.
+
+        The page pass (--psm 3) read a bordered “More” button as “|More|” at
+        confidence 0 and missed a second “More” and “Send” on 2026-10-31; the
+        same picture doubled and read as sparse text (--psm 11) gave all four
+        labels at 96, in 0.34 s. The screenshot is deleted as soon as it is read.
+        """
+        handle, name = tempfile.mkstemp(prefix="voice-os-controls-", suffix=".png")
+        os.close(handle)
+        path = Path(name)
+        try:
+            self.capture(wid, path)
+            subprocess.run(
+                ["convert", str(path), "-colorspace", "Gray", "-resize", f"{scale * 100}%", str(path)],
+                capture_output=True, timeout=10, check=False,
+            )
+            result = subprocess.run(
+                ["tesseract", str(path), "stdout", "--psm", "11", "tsv"], capture_output=True, text=True, timeout=40, check=False
+            )
+        except (OSError, subprocess.SubprocessError):
+            return []
+        finally:
+            path.unlink(missing_ok=True)
+        origin_x, origin_y = _frame_origin(wid)
+        return [
+            Word(
+                text=word.text,
+                left=word.left // scale,
+                top=word.top // scale,
+                width=max(1, word.width // scale),
+                height=max(1, word.height // scale),
+                conf=word.conf,
+                line=word.line,
+                origin_x=origin_x,
+                origin_y=origin_y,
+            )
+            for word in read_tsv(result.stdout or "")
+        ]
+
     def bottom_text(self, wid: int, strip: int = 80) -> str:
         """Text along the bottom edge of the window, such as Firefox's find bar.
 

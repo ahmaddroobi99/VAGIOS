@@ -46,7 +46,7 @@ class FakeScreen:
         self.words = words
         self.reads = 0
 
-    def words_private(self, wid):
+    def control_words(self, wid):
         self.reads += 1
         return list(self.words)
 

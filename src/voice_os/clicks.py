@@ -1,8 +1,8 @@
 """Click a control by the words on it, in the window in use.
 
 "click save", "press the sign in button", "click the second next". The window
-under Voice OS is read with Tesseract; the screenshot is deleted as soon as
-it is read. The spoken label must match exactly one place on the window, or a
+under Voice OS is read with Tesseract, doubled and as sparse text so bordered
+buttons read cleanly; the screenshot is deleted as soon as it is read. The spoken label must match exactly one place on the window, or a
 spoken ordinal picks one, top to bottom. Labels that send, buy, delete,
 install or publish make the click tier 3, so it waits for "approve submit"
 (the tier is computed here from the label, never from page text). A click
@@ -148,7 +148,7 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
     if active is None or active.id != target.wid:
         return f"{target.label} did not take focus, so I did not click."
     ctx.cancel.check()
-    matches = label_matches(ctx.screen.words_private(target.wid), label)
+    matches = label_matches(ctx.screen.control_words(target.wid), label)
     if not matches:
         return f"I cannot see {label} in {target.label}."
     if index == "only" and len(matches) > 1:
