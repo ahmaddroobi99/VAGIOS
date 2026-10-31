@@ -16,10 +16,9 @@ it. No git command runs: nothing is staged, committed or pushed.
 from __future__ import annotations
 
 import difflib
-import hashlib
 import os
 import re
-import tempfile
+import stat
 import time
 import uuid
 from dataclasses import dataclass
@@ -27,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from voice_os.assistant import speakable
+from voice_os import patchfiles
 from voice_os.dictation import plain_title, window_in_use
 from voice_os.files import SKIP_DIRS, _withhold, is_secret
 from voice_os.paths import STATE
@@ -34,7 +34,7 @@ from voice_os.projects import resolve
 
 PATCHES = STATE / "patches"
 MAX_LINES = 160
-MAX_BYTES = 12_000
+MAX_BYTES = patchfiles.MAX_BYTES
 MAX_CHANGED = 80
 SYSTEM = (
     "You edit one source file as the person asks. Answer with the complete new content of the file only, "
@@ -57,14 +57,12 @@ class Proposal:
     diff_file: Path
     added: int
     removed: int
+    before: patchfiles.Snapshot
     applied: bool = False
+    after: patchfiles.Snapshot | None = None
 
     def summary(self) -> str:
         return f"{self.relative}: {self.added} line{'s' if self.added != 1 else ''} added, {self.removed} removed"
-
-
-def _digest(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def spoken_files(text: str) -> list[str]:
@@ -135,8 +133,9 @@ def run_propose_change(arguments: dict[str, str], ctx: Any) -> str:
     if is_secret(path):
         return f"{relative} looks like a secret file, so I will not send it to the model."
     try:
-        original = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeError):
+        snapshot = patchfiles.capture(root.path, path)
+        original = snapshot.contents.decode("utf-8")
+    except (OSError, UnicodeError, patchfiles.FileChanged):
         return f"I could not read {relative} as text."
     if len(original.encode("utf-8")) > MAX_BYTES or original.count("\n") > MAX_LINES:
         return f"{relative} is too long for the local model to rewrite safely (over {MAX_LINES} lines). Change it by hand."
@@ -149,18 +148,34 @@ def run_propose_change(arguments: dict[str, str], ctx: Any) -> str:
     ctx.cancel.check()
     prompt = f"Request: {arguments['instruction']}\nFile {relative}:\n```\n{original}```"
     answer = model.ask(prompt, system=SYSTEM)
+    ctx.cancel.check()
     if getattr(answer, "problem", ""):
         return f"The model could not propose a change: {answer.problem}"
     proposed = _new_text(str(getattr(answer, "text", "")))
-    return _check_and_save(root.name, path, relative, arguments["instruction"], original, proposed, ctx)
+    return _check_and_save(root.name, path, relative, arguments["instruction"], original, proposed, ctx, snapshot)
 
 
 def _check_and_save(project: str, path: Path, relative: str, instruction: str, original: str, proposed: str,
-                    ctx: Any) -> str:
+                    ctx: Any, snapshot: patchfiles.Snapshot | None = None) -> str:
+    ctx.cancel.check()
+    try:
+        root = ctx.files.named(project)
+        if root is None:
+            return "That project is no longer approved."
+        snapshot = snapshot or patchfiles.capture(root.path, path)
+        if root.path != snapshot.root or original.encode("utf-8") != snapshot.contents:
+            return f"{relative} changed while the proposal was being prepared. Propose it again."
+        patchfiles.check(snapshot)
+    except (OSError, patchfiles.FileChanged):
+        return f"{relative} changed while the proposal was being prepared. Propose it again."
     if not proposed.strip():
         return "The model did not answer with the file's new text, so there is no change."
+    if original.count("\r\n") == original.count("\n") and "\r\n" in original:
+        proposed = proposed.replace("\r\n", "\n").replace("\n", "\r\n")
     if original.endswith("\n") and not proposed.endswith("\n"):
-        proposed += "\n"
+        proposed += "\r\n" if original.endswith("\r\n") else "\n"
+    if len(proposed.encode("utf-8")) > MAX_BYTES:
+        return "The proposed file is too large for a safe patch. Ask for a smaller change."
     if proposed == original:
         return "The model proposed no change."
     diff = list(difflib.unified_diff(original.splitlines(keepends=True), proposed.splitlines(keepends=True),
@@ -174,12 +189,14 @@ def _check_and_save(project: str, path: Path, relative: str, instruction: str, o
         return "The proposal would delete most of the file, which looks like a cut-off answer, so I did not keep it."
     if _withhold(proposed)[1] and not _withhold(original)[1]:
         return "The proposal adds lines that look like passwords or keys, so I did not keep it."
+    ctx.cancel.check()
     PATCHES.mkdir(parents=True, exist_ok=True)
     patch_id = uuid.uuid4().hex[:8]
     diff_file = PATCHES / f"{project}-{patch_id}.diff"
-    diff_file.write_text(f"# {instruction}\n" + "".join(diff), encoding="utf-8")
-    diff_file.chmod(0o600)
-    proposal = Proposal(patch_id, project, path, relative, instruction, original, proposed, diff_file, added, removed)
+    _save_private(diff_file, (f"# {instruction}\n" + "".join(diff)).encode("utf-8"), ctx)
+    ctx.cancel.check()
+    proposal = Proposal(patch_id, project, path, relative, instruction, original, proposed, diff_file,
+                        added, removed, snapshot)
     ctx.notes["patch"] = proposal
     ctx.notes["patch_new"] = True
     return (
@@ -211,17 +228,38 @@ def verify_show_change(_arguments: dict[str, str], ctx: Any, said: str) -> tuple
     return isinstance(ctx.notes.get("patch"), Proposal), said
 
 
-def _write(path: Path, text: str) -> None:
-    mode = path.stat().st_mode & 0o7777
-    handle, temporary = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".voice-os")
+def _save_private(path: Path, data: bytes, ctx: Any, *, exists_ok: bool = False) -> None:
+    """Create private artifacts with their final permissions, never following links."""
+    ctx.cancel.check()
     try:
-        with os.fdopen(handle, "w", encoding="utf-8") as stream:
-            stream.write(text)
-        os.chmod(temporary, mode)
-        os.replace(temporary, path)
+        handle = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    except FileExistsError:
+        if not exists_ok:
+            raise
+        handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(handle, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            if (not stat.S_ISREG(info.st_mode) or stat.S_IMODE(info.st_mode) != 0o600
+                    or stream.read(len(data) + 1) != data):
+                raise patchfiles.FileChanged("The saved original changed.")
+        ctx.cancel.check()
+        return
+    try:
+        with os.fdopen(handle, "wb") as stream:
+            stream.write(data)
+        ctx.cancel.check()
     except BaseException:
-        Path(temporary).unlink(missing_ok=True)
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass
         raise
+
+
+def _approved(proposal: Proposal, ctx: Any) -> None:
+    root = ctx.files.named(proposal.project)
+    if root is None or root.path != proposal.before.root:
+        raise patchfiles.FileChanged("The approved project changed.")
 
 
 def run_apply_change(_arguments: dict[str, str], ctx: Any) -> str:
@@ -233,18 +271,17 @@ def run_apply_change(_arguments: dict[str, str], ctx: Any) -> str:
     if proposal.applied:
         return f"The change to {proposal.relative} is already applied."
     try:
-        current = proposal.path.read_text(encoding="utf-8")
-    except (OSError, UnicodeError):
-        return f"I could not read {proposal.relative}, so I did not change it."
-    if _digest(current) != _digest(proposal.original):
+        _approved(proposal, ctx)
+        patchfiles.check(proposal.before)
+        ctx.cancel.check()
+        backup = proposal.diff_file.with_suffix(".orig")
+        _save_private(backup, proposal.before.contents, ctx, exists_ok=True)
+        proposal.after = patchfiles.replace(proposal.before, proposal.proposed.encode("utf-8"), ctx.cancel)
+    except (OSError, patchfiles.FileChanged):
         return f"{proposal.relative} changed since the proposal, so I did not apply it. Propose it again."
-    ctx.cancel.check()
-    backup = proposal.diff_file.with_suffix(".orig")
-    backup.write_text(proposal.original, encoding="utf-8")
-    backup.chmod(0o600)
-    _write(proposal.path, proposal.proposed)
     proposal.applied = True
     ctx.notes["patch_applied_at"] = time.time()
+    ctx.cancel.check()
     said = f"Applied the change to {proposal.summary()}."
     root = ctx.files.named(proposal.project)
     command = declared_tests(root.path) if root is not None else None
@@ -258,29 +295,30 @@ def run_apply_change(_arguments: dict[str, str], ctx: Any) -> str:
 
 def verify_apply_change(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     proposal = ctx.notes.get("patch")
-    if not isinstance(proposal, Proposal) or not proposal.applied:
+    if not isinstance(proposal, Proposal) or not proposal.applied or proposal.after is None:
         return False, said
     try:
-        written = proposal.path.read_text(encoding="utf-8") == proposal.proposed
-    except (OSError, UnicodeError):
+        _approved(proposal, ctx)
+        patchfiles.check(proposal.after)
+        written = True
+    except (OSError, patchfiles.FileChanged):
         written = False
     return written and said.startswith("Applied the change"), f"{proposal.relative} now matches the proposal" if written else said
 
 
 def run_undo_change(_arguments: dict[str, str], ctx: Any) -> str:
     proposal = ctx.notes.get("patch")
-    if not isinstance(proposal, Proposal) or not proposal.applied:
+    if not isinstance(proposal, Proposal) or not proposal.applied or proposal.after is None:
         return "There is no applied change to undo."
     try:
-        current = proposal.path.read_text(encoding="utf-8")
-    except (OSError, UnicodeError):
-        return f"I could not read {proposal.relative}, so I did not change it."
-    if _digest(current) != _digest(proposal.proposed):
+        _approved(proposal, ctx)
+        proposal.before = patchfiles.replace(proposal.after, proposal.before.contents, ctx.cancel)
+    except (OSError, patchfiles.FileChanged):
         backup = proposal.diff_file.with_suffix(".orig")
         return f"{proposal.relative} changed after the change was applied, so I did not undo it. The original is in {backup}."
-    ctx.cancel.check()
-    _write(proposal.path, proposal.original)
     proposal.applied = False
+    proposal.after = None
+    ctx.cancel.check()
     return f"Put {proposal.relative} back as it was before the change."
 
 
@@ -289,8 +327,10 @@ def verify_undo_change(_arguments: dict[str, str], ctx: Any, said: str) -> tuple
     if not isinstance(proposal, Proposal) or proposal.applied:
         return False, said
     try:
-        restored = proposal.path.read_text(encoding="utf-8") == proposal.original
-    except (OSError, UnicodeError):
+        _approved(proposal, ctx)
+        patchfiles.check(proposal.before)
+        restored = True
+    except (OSError, patchfiles.FileChanged):
         restored = False
     return restored and said.startswith("Put "), f"{proposal.relative} matches the original" if restored else said
 
