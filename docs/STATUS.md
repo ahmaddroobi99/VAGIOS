@@ -39,10 +39,10 @@ command; no button. PID 70040 was relaunched at 10:02 PDT from verified
 - Fresh shared fa2b781: pytest **450 passed, 113 subtests**, 35.88 s,
   1 existing deprecation warning. Four safety files match reviewed 05161a7.
   mypy --strict src: 84 errors in 13 files. Ruff not installed (no lint run).
-- Live 09:50 (throwaway windows; clipboard and windows unchanged; on the
-  pre-integration click code): menu 4/4 incl. a GTK icon button clicked by
-  its accessible name, clicks 9/9 (incl. partial-label refusal), VS Code
-  dictation 6/6. Re-run on the integrated code is pending (you were back).
+- Live 09:50 (pre-integration code): menu 4/4, clicks 9/9, VS Code 6/6.
+  Live 10:23 on the integrated code: menu 4/4 (GTK icon button by its
+  accessible name) and clicks 9/9 = 13/13; throwaway windows, clipboard and
+  window list unchanged (ran after 15 idle minutes; see TESTLOG).
 - Headless: Voice OS's own suite through “run the tests of voice os” (35.8 s).
 - Codex candidate (isolated): 422 passed / 107 subtests; cancel → 201 ms (fake).
 
@@ -70,6 +70,6 @@ command; no button. PID 70040 was relaunched at 10:02 PDT from verified
 ## Next gate
 
 Complete the open `acceptance_guide.py mic` using actual spoken commands
-and user observations; then arrange the integrated live menu/click checks.
+and user observations (the integrated live menu/click checks passed 13/13).
 Click-safety implementation/integration plan is complete; human acceptance
 and quality debt remain open. Stage G write mode follows a separate scope gate.
