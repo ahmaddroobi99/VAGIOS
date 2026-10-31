@@ -184,13 +184,25 @@ def strip_aios(norm: str, accept: Callable[[str], bool] | None = None) -> str:
 
 
 def heard_slips(norm: str) -> str:
-    """Fixed mishearings of whole commands: the speech model hears "switch to vs code" as "search to vs code"."""
-    slip = re.match(r"^search to (?P<app>.+)$", norm)
-    if slip is not None:
-        from voice_os.apps import resolve_app
+    """Fixed mishearings of whole commands, from the synthetic-voice runs of 2026-10-31.
 
-        if resolve_app(slip.group("app")) is not None:
-            return f"switch to {slip.group('app')}"
+    "switch to vs code" came out as "search to vs code", "find … on the page"
+    as "fine … on the page", and "open classroom os in vs code" as "open
+    classroom o s and vs code". Each rewrite applies only where the heard
+    words mean nothing else.
+    """
+    from voice_os.apps import resolve_app
+
+    slip = re.match(r"^search to (?P<app>.+)$", norm)
+    if slip is not None and resolve_app(slip.group("app")) is not None:
+        return f"switch to {slip.group('app')}"
+    slip = re.match(r"^fine (?P<text>.+ on (?:the|this) page)$", norm)
+    if slip is not None:
+        return f"find {slip.group('text')}"
+    slip = re.match(r"^open (?P<name>.+) and (?P<editor>vs code|visual studio code)$", norm)
+    if slip is not None and resolve_app(slip.group("name")) is None:
+        # "open firefox and vs code" names two apps; a name that is no app is a project.
+        return f"open {slip.group('name')} in {slip.group('editor')}"
     return norm
 
 

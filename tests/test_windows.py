@@ -230,6 +230,10 @@ class FinalScenarioRunTests(unittest.TestCase):
         self.assertEqual((command.name, command.target), ("open_app", "vs code"))
         # A real search is untouched.
         self.assertNotEqual(parse("search to the moon").name, "open_app")
+        # Two more slips from the same runs; "open firefox and vs code" still names two apps.
+        self.assertEqual(parse("fine installation on the page").extra, {"text": "installation"})
+        self.assertEqual(parse("open classroom o s and vs code").extra, {"project": "classroom o s"})
+        self.assertNotEqual(parse("open firefox and vs code").name, "open_project")
 
     def test_a_repository_not_open_in_vs_code_is_opened_there_and_explained(self):
         from unittest.mock import patch
