@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import time
+import uuid
 
 from voice_os.agent import split_steps
 from voice_os.audit import AuditLog
@@ -485,6 +486,8 @@ class Actor:
         heard = self.heard
         done: list[str] = []
         self.agent_steps = list(steps)
+        # Every step of this sentence is one spoken command to the runtime.
+        self.runtime.utterance = uuid.uuid4().hex[:12]
         try:
             for index, step in enumerate(steps):
                 self.agent_at = index
@@ -511,6 +514,7 @@ class Actor:
                     return self._say(f"Step {index + 1}, {step}: {said} I could not check it, so I stopped.{rest}")
                 done.append(said)
         finally:
+            self.runtime.utterance = ""
             self.agent_steps = []
             self.agent_at = 0
             if heard:

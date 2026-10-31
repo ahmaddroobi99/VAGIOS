@@ -65,6 +65,10 @@ class Runtime:
         self.system = system
         # What a capability's run leaves for its own verify, such as a page picture.
         self.notes: dict[str, Any] = {}
+        # The task whose step is running, and the utterance it came from when one sentence held
+        # several commands (set by the actor), so a step can tell what the same command did before.
+        self.task_id = ""
+        self.utterance = ""
         # The field dictation session, for the approved send step. Set by the actor.
         self.dictation: Any = None
         # The Claude API client for read-only explanations. Set by the actor; None in tests unless faked.
@@ -105,6 +109,11 @@ class Runtime:
             self._config_files = load_library()
             self._config_stamp = stamp
         return self._config_files
+
+    @property
+    def command_key(self) -> str:
+        """The spoken command the running step belongs to: the utterance of several steps, else its task."""
+        return self.utterance or self.task_id
 
     def project_here(self) -> str:
         """The approved project in view, for file requests that name none."""
@@ -235,6 +244,7 @@ class Runtime:
 
     def _run(self, task: Task, step: Step, approval: str) -> str:
         capability = self.capabilities[step.capability]
+        self.task_id = task.id
         attempts = step.retry_limit + 1 if step.idempotent else 1
         said = "That did not finish."
         evidence = "not run"
@@ -246,8 +256,9 @@ class Runtime:
             if verified:
                 task.status = "verified"
                 if step.capability in _REPOSITORY_STEPS:
-                    # When a repository was last seen on GitHub; "switch to vs code" uses it for a few minutes.
+                    # When, and in which command, a repository was last seen on GitHub; "switch to vs code" uses both.
                     self.notes["repo_at"] = time.monotonic()
+                    self.notes["repo_command"] = self.command_key
                 self._log(task, step, approval=approval, outcome=said, verified=True, evidence=evidence)
                 return said
             if not _can_retry(said) or attempt + 1 >= attempts:

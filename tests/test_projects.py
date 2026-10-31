@@ -39,6 +39,11 @@ class TitleTests(unittest.TestCase):
         self.assertEqual(code_folders("app.py - ClassroomOS - Visual Studio Code")[0], "ClassroomOS")
         self.assertEqual(code_folders("● README.md - OS - Visual Studio Code")[0], "OS")
         self.assertEqual(code_folders("Welcome - Visual Studio Code"), [])
+        # One part: a folder with no editor open, or an editor with no folder.
+        self.assertEqual(code_folders("ClassroomOS - Visual Studio Code"), ["ClassroomOS"])
+        self.assertEqual(code_folders("notes.txt - Visual Studio Code"), [])
+        self.assertEqual(code_folders("● Untitled-1 - Visual Studio Code"), [])
+        self.assertEqual(code_folders("Extension: Codex - Visual Studio Code"), [])
         self.assertEqual(code_folders("main.ts - Studio (Workspace) - Visual Studio Code")[0], "Studio")
         self.assertEqual(code_folders("GitHub - Mozilla Firefox"), [])
 
@@ -134,6 +139,18 @@ class OpenProjectTests(unittest.TestCase):
         # The project is now "this project" for the next request.
         self.assertEqual(self.actor.runtime.project_here(), "classroomos")
 
+    def test_a_folder_that_opens_with_no_editor_is_verified_too(self):
+        def bare(argv):
+            self.launched.append(tuple(argv))
+            self.desk.raise_(self.desk.add(CODE, f"{Path(argv[-1]).name} - Visual Studio Code"))
+
+        self.actor.runtime.spawn = bare
+        with patch("voice_os.projects.available_memory_bytes", return_value=4 << 30):
+            said = self.actor.accept("open classroom os in vs code")
+        self.assertEqual(said, "classroomos is open in VS Code.")
+        self.assertTrue(self.actor.runtime.audit.records[-1]["verified"])
+        self.assertEqual(self.actor.runtime.project_here(), "classroomos")
+
     def test_an_open_window_is_brought_forward_without_launching_again(self):
         wid = self.desk.add(CODE, "app.ts - ClassroomOS - Visual Studio Code")
         self.desk.order.insert(0, self.desk.order.pop())
@@ -165,10 +182,6 @@ class OpenProjectTests(unittest.TestCase):
         self.assertEqual(self.launched, [])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class SwitchTests(unittest.TestCase):
     def test_switch_to_vs_code_brings_the_window_used_last_not_the_largest(self):
         class Sized(Desk):
@@ -187,12 +200,13 @@ class SwitchTests(unittest.TestCase):
         self.assertEqual(desk.active, recent)
 
 
+class Named(Desk):
+    def windows_by_name(self, token):
+        return [wid for wid, item in self.windows.items() if token in item["title"]]
+
+
 class RecentRepositoryTests(unittest.TestCase):
     def _desk(self):
-        class Named(Desk):
-            def windows_by_name(self, token):
-                return [wid for wid, item in self.windows.items() if token in item["title"]]
-
         desk = Named()
         classroom = desk.add(CODE, "README.md - ClassroomOS - Visual Studio Code")
         desk.add(CODE, "Welcome - OS - Visual Studio Code")
@@ -208,6 +222,19 @@ class RecentRepositoryTests(unittest.TestCase):
         self.assertEqual(actor.accept("switch to vs code"), "Visual Studio Code is open.")
         self.assertEqual(desk.active, classroom)
         self.assertTrue(actor.runtime.audit.records[-1]["verified"])
+
+    def test_a_repository_from_an_earlier_command_is_not_opened_by_a_switch(self):
+        import time
+
+        desk = Named()
+        other = desk.add(CODE, "Welcome - OS - Visual Studio Code")
+        desk.raise_(desk.add("voice-os voice-os", "Voice OS"))
+        launched: list[tuple[str, ...]] = []
+        actor = _actor(desk, spawn=lambda argv: launched.append(tuple(argv)))
+        actor.runtime.notes.update(repo=("ahmaddroobi99", "ClassroomOS"), repo_at=time.monotonic(), repo_command="earlier")
+        self.assertEqual(actor.accept("switch to vs code"), "Visual Studio Code is open.")
+        self.assertEqual(desk.active, other)
+        self.assertEqual(launched, [])
 
     def test_an_old_repository_does_not_steer_the_switch(self):
         import time
@@ -285,3 +312,7 @@ class ConfigReloadTests(unittest.TestCase):
             later = config.stat().st_mtime + 5
             os.utime(config, (later, later))
             self.assertEqual([root.name for root in actor.runtime.files.roots], ["voice-os", "classroomos"])
+
+
+if __name__ == "__main__":
+    unittest.main()

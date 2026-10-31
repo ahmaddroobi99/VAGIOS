@@ -9,6 +9,7 @@ is named back, never read.
 
 from __future__ import annotations
 
+import re
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -38,16 +39,20 @@ class Here:
 def code_folders(title: str) -> list[str]:
     """Folder candidates in a VS Code title, nearest the app name first.
 
-    "app.py - ClassroomOS - Visual Studio Code" gives ["ClassroomOS", "app.py"];
-    "Welcome - Visual Studio Code" names no folder. A profile name, when one is
-    shown, sits between the folder and the app name, so every part is a candidate.
+    "app.py - ClassroomOS - Visual Studio Code" gives ["ClassroomOS"]. A title
+    with one part is a folder with no editor open ("ClassroomOS - Visual Studio
+    Code" gives ["ClassroomOS"]) or an editor with no folder ("Welcome - Visual
+    Studio Code" and "notes.txt - Visual Studio Code" give []). A profile name,
+    when one is shown, sits between the folder and the app name, so every part
+    after the editor is a candidate.
     """
     text = plain_title(title)
     if not text.endswith(CODE_SUFFIX):
         return []
     parts = [part.strip() for part in text[: -len(CODE_SUFFIX)].split(" - ")]
-    if len(parts) < 2:
-        return []
+    if len(parts) == 1:
+        alone = parts[0].lstrip("● ").strip()
+        return [] if _editor_only(alone) else [alone]
     names = []
     for part in reversed(parts[1:]):
         if part.endswith(" (Workspace)"):
@@ -57,6 +62,21 @@ def code_folders(title: str) -> list[str]:
         if part:
             names.append(part)
     return names
+
+
+# Pages VS Code shows when no folder is open, as in "Welcome - Visual Studio Code".
+_PAGES = frozenset({"Welcome", "Get Started", "Settings", "Keyboard Shortcuts", "Release Notes", "Running Extensions"})
+
+
+def _editor_only(part: str) -> bool:
+    """A lone title part that names an editor, not a folder: a file, an untitled buffer or a VS Code page."""
+    return (
+        not part
+        or part in _PAGES
+        or ": " in part
+        or part.startswith("Untitled-")
+        or re.search(r"\.\w{1,8}$", part) is not None
+    )
 
 
 _KIND_WORDS = (" project", " folder", " repository", " repo")
@@ -147,6 +167,24 @@ def window_for_recent_repo(ctx: Any) -> int | None:
     root = find_root(ctx.files, str(repo[1]))
     shown = _code_windows(ctx.desktop, root.path.name if root is not None else str(repo[1]))
     return shown[-1] if shown else None
+
+
+def open_repo_of_this_command(ctx: Any) -> str:
+    """For "switch to vs code" in the same command as a GitHub repository step, when no VS Code window shows it.
+
+    "... open its read me, switch to vs code and explain the project
+    architecture" means that repository: an approved one is opened in VS Code,
+    and one that is not approved stops the command there, so the explanation is
+    never about whichever project VS Code showed last. "" when no repository
+    step ran earlier in this command.
+    """
+    repo, command = ctx.notes.get("repo"), ctx.notes.get("repo_command")
+    if not (isinstance(repo, tuple) and len(repo) == 2) or not command or command != getattr(ctx, "command_key", ""):
+        return ""
+    root = find_root(ctx.files, str(repo[1]))
+    if root is None:
+        return f"{repo[1]} is not an approved project, so I will not open it in VS Code. Add it to config/approved-roots.txt."
+    return run_open_project({"project": root.name}, ctx)
 
 
 def run_open_project(arguments: dict[str, str], ctx: Any) -> str:

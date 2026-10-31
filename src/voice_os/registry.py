@@ -41,7 +41,12 @@ from voice_os.awareness import (
 )
 from voice_os.assistant import run_explain_architecture, run_explain_with_claude, verify_explain_architecture
 from voice_os.windows import run_close_window, run_window_control, verify_close_window, verify_window_control
-from voice_os.projects import run_open_project, verify_open_project, window_for_recent_repo
+from voice_os.projects import (
+    open_repo_of_this_command,
+    run_open_project,
+    verify_open_project,
+    window_for_recent_repo,
+)
 from voice_os.clicks import run_click, tier_for_label, verify_click
 from voice_os.copying import run_copy_selection, verify_copy_selection
 from voice_os.recall import run_recall, verify_recall
@@ -205,7 +210,7 @@ def run_launch(arguments: dict[str, str], ctx: Any) -> str:
     app = resolve_app(arguments["app"])
     if app is None:
         return "I cannot open that."
-    recent = _recent_project_window(app, ctx)
+    recent = _recent_project_window(app, ctx, may_open=True)
     if recent:
         return recent
     return focus_or_launch(app, ctx.desktop, ctx.cancel, spawn=ctx.spawn)
@@ -222,13 +227,18 @@ def run_focus(arguments: dict[str, str], ctx: Any) -> str:
     return focus_or_launch(replace(app, launch=()), ctx.desktop, ctx.cancel, spawn=ctx.spawn)
 
 
-def _recent_project_window(app: App, ctx: Any) -> str:
-    """VS Code's window for the repository just opened on GitHub, brought forward; "" when there is none."""
+def _recent_project_window(app: App, ctx: Any, may_open: bool = False) -> str:
+    """VS Code's window for the repository just opened on GitHub, brought forward; "" when there is none.
+
+    With ``may_open`` (open or switch to, never focus), a repository from an
+    earlier step of the same command is opened in VS Code when no window shows it.
+    """
     if app.key != "vscode":
         return ""
     wid = window_for_recent_repo(ctx)
     if wid is None:
-        return ""
+        said = open_repo_of_this_command(ctx) if may_open else ""
+        return f"{app.label} is open." if said.endswith(" is open in VS Code.") else said
     ctx.cancel.check()
     ctx.desktop.activate(wid)
     active = ctx.desktop.active_window()

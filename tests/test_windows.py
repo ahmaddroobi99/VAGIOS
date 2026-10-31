@@ -169,7 +169,7 @@ class FinalScenarioRunTests(unittest.TestCase):
         "switch to vs code and explain the project architecture"
     )
 
-    def test_all_six_steps_run_verified_and_the_explanation_is_about_classroomos(self):
+    def _scenario(self, approved=True, open_in_code=True):
         import tempfile
         from pathlib import Path
 
@@ -183,17 +183,30 @@ class FinalScenarioRunTests(unittest.TestCase):
             (base / folder).mkdir()
             (base / folder / "README.md").write_text(heading, encoding="utf-8")
         roots = base / "roots.txt"
-        roots.write_text(f"voice-os\t{base / 'OS'}\nclassroomos\t{base / 'ClassroomOS'}\n", encoding="utf-8")
+        listed = f"voice-os\t{base / 'OS'}\n" + (f"classroomos\t{base / 'ClassroomOS'}\n" if approved else "")
+        roots.write_text(listed, encoding="utf-8")
 
         desk = WindowDesk(tabs=("GitHub",))
-        classroom = desk.add("code", "README.md - ClassroomOS - Visual Studio Code")
-        desk.states[classroom] = set()
-        # The VS Code window used last is this repository's, as when you talk to Claude in it.
-        desk.order = [classroom, desk.code, desk.wid, desk.panel]
+        self.launched: list[tuple[str, ...]] = []
+        if open_in_code:
+            self.classroom = desk.add("code", "README.md - ClassroomOS - Visual Studio Code")
+            desk.states[self.classroom] = set()
+            # The VS Code window used last is this repository's, as when you talk to Claude in it.
+            desk.order = [self.classroom, desk.code, desk.wid, desk.panel]
+
+        def spawn(argv):
+            self.launched.append(tuple(argv))
+            self.classroom = desk.add("code", f"Welcome - {Path(argv[-1]).name} - Visual Studio Code")
+            desk.order.insert(len(desk.order) - 1, self.classroom)
+
         desk.pages[OWN_URL] = REPO_TITLE
         desk.pages[README_URL] = README_TITLE
-        local = FakeAssistant(answer=Answer(text="It is a classroom platform.", model="qwen3:0.6b", stop_reason="end_turn"))
-        actor = _actor(desk, screen=BrowserScreen(desk, {}), files=load_library(roots), local_model=local)
+        self.local = FakeAssistant(answer=Answer(text="It is a classroom platform.", model="qwen3:0.6b", stop_reason="end_turn"))
+        actor = _actor(desk, screen=BrowserScreen(desk, {}), files=load_library(roots), local_model=self.local, spawn=spawn)
+        return desk, actor
+
+    def test_all_six_steps_run_verified_and_the_explanation_is_about_classroomos(self):
+        desk, actor = self._scenario()
 
         said = actor.accept(self.SENTENCE)
 
@@ -206,5 +219,34 @@ class FinalScenarioRunTests(unittest.TestCase):
              "launch_application", "explain_architecture"],
         )
         self.assertTrue(all(record["verified"] for record in records))
-        self.assertEqual(desk.active.id, classroom)
-        self.assertIn("'classroomos'", local.prompts[0])
+        self.assertEqual(desk.active.id, self.classroom)
+        self.assertEqual(self.launched, [])
+        self.assertIn("'classroomos'", self.local.prompts[0])
+
+    def test_a_repository_not_open_in_vs_code_is_opened_there_and_explained(self):
+        from unittest.mock import patch
+
+        desk, actor = self._scenario(open_in_code=False)
+
+        with patch("voice_os.projects.available_memory_bytes", return_value=4 << 30):
+            said = actor.accept(self.SENTENCE)
+
+        self.assertTrue(said.startswith("Done, 6 steps."), said)
+        self.assertTrue(said.endswith("About classroomos. It is a classroom platform."), said)
+        self.assertEqual([argv[0] for argv in self.launched], ["code"])
+        self.assertTrue(self.launched[0][1].endswith("ClassroomOS"))
+        self.assertEqual(desk.active.id, self.classroom)
+        self.assertTrue(all(record["verified"] for record in actor.runtime.audit.records))
+
+    def test_a_repository_that_is_not_approved_stops_the_command_before_any_explanation(self):
+        _desk, actor = self._scenario(approved=False, open_in_code=False)
+
+        said = actor.accept(self.SENTENCE)
+
+        self.assertIn("ClassroomOS is not an approved project, so I will not open it in VS Code.", said)
+        records = actor.runtime.audit.records
+        self.assertEqual(records[-1]["capability"], "launch_application")
+        self.assertFalse(records[-1]["verified"])
+        self.assertEqual(self.launched, [])
+        # Nothing about Voice OS (the other VS Code window) was explained instead.
+        self.assertEqual(self.local.prompts, [])
