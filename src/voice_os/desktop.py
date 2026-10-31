@@ -338,7 +338,10 @@ class Desktop:
             if guard is not None and not guard():
                 return False
             self.key("ctrl+v")
-            time.sleep(0.12)
+            # The program fetches the clipboard after the key. Put back too soon, the old
+            # clipboard won: right after a GitHub 404 loaded, Firefox pasted nothing at
+            # 0.2 s and the whole address at 0.3 s (2026-10-31).
+            time.sleep(0.4)
             return True
         except (OSError, subprocess.SubprocessError):
             return False
