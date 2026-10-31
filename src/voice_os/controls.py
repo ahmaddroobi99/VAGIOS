@@ -603,10 +603,14 @@ def control_command(norm: str) -> Control | None:
 
 
 def _click(phrase: str) -> Control | None:
+    from voice_os.agent import starts_command
     from voice_os.clicks import KEY_LABELS, ORDINALS, PRONOUNS
 
     found = _CLICK.match(phrase)
-    if found is None or _JOINED.search(phrase) is not None:
+    if found is None:
+        return None
+    # "click save and open firefox" is two commands; "click save and send" is one label.
+    if any(starts_command(part.strip()) for part in _JOINED.split(phrase)[1:]):
         return None
     if _pick(phrase) is not None:
         # "click the first video", "click on the second link": a result by its place, as before clicks by words.

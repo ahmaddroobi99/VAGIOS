@@ -7,7 +7,10 @@ separate windows, and their items win over the window's own words); each
 screenshot is deleted as soon as it is read. The spoken label must match
 exactly one place, or a spoken ordinal picks one, top to bottom. Labels that send, buy, delete,
 install or publish make the click tier 3, so it waits for "approve submit"
-(the tier is computed here from the label, never from page text). A click
+(the tier is computed here from the label, never from page text). A label
+that is only part of a longer one with such a word ("save" in "Save and
+Send") is not clicked: the whole label has to be said, so the approval
+applies. A click
 counts only when something visible changed afterwards: the title, the window
 in front, or a 32x32 thumbnail taken with the pointer already on the control,
 so a hover colour alone does not count. A click that changed nothing is
@@ -125,7 +128,44 @@ def changed(before: Look, after: Look) -> str:
     return ""
 
 
-def _pick(places: list[tuple[int, Word]], index: str) -> tuple[int, Word] | None:
+# Words closer than this many word heights read as one label ("save and send"); separate controls sit further apart.
+_SAME_LABEL_GAP = 0.6
+
+
+def _spoken_words(text: str) -> str:
+    return " ".join(re.findall(r"[a-z0-9]+", text.casefold()))
+
+
+def control_text(words: list[Word], match: Word) -> str:
+    """The whole label a match sits in: the words of its line that run on from it without a control-sized gap."""
+    line = sorted(
+        (word for word in words if word.line == match.line and word.conf >= _MIN_CONFIDENCE and _plain(word.text)),
+        key=lambda item: item.left,
+    )
+    inside = [
+        index
+        for index, word in enumerate(line)
+        if word.left >= match.left and word.left + word.width <= match.left + match.width
+    ]
+    if not inside:
+        return _spoken_words(match.text)
+
+    def joined(left: Word, right: Word) -> bool:
+        return right.left - (left.left + left.width) <= _SAME_LABEL_GAP * max(left.height, right.height)
+
+    first, last = inside[0], inside[-1]
+    while first > 0 and joined(line[first - 1], line[first]):
+        first -= 1
+    while last + 1 < len(line) and joined(line[last], line[last + 1]):
+        last += 1
+    return " ".join(_spoken_words(word.text) for word in line[first : last + 1])
+
+
+def _found(where: int, words: list[Word], label: str) -> list[tuple[int, Word, str]]:
+    return [(where, word, control_text(words, word)) for word in label_matches(words, label)]
+
+
+def _pick(places: list[tuple[int, Word, str]], index: str) -> tuple[int, Word, str] | None:
     if index == "last":
         return places[-1]
     if index.isdigit() and 1 <= int(index) <= len(places):
@@ -154,9 +194,9 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
         return f"{target.label} did not take focus, so I did not click."
     ctx.cancel.check()
     # An open menu or list, topmost first, wins over the window: a click outside a menu only closes it.
-    places = [(popup, word) for popup in desktop.popups(target.wid) for word in label_matches(ctx.screen.control_words(popup), label)]
+    places = [place for popup in desktop.popups(target.wid) for place in _found(popup, ctx.screen.control_words(popup), label)]
     if not places:
-        places = [(target.wid, word) for word in label_matches(ctx.screen.control_words(target.wid), label)]
+        places = _found(target.wid, ctx.screen.control_words(target.wid), label)
     if not places:
         return f"I cannot see {label} in {target.label}."
     if index == "only" and len(places) > 1:
@@ -164,7 +204,11 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
     chosen = places[0] if index == "only" else _pick(places, index)
     if chosen is None:
         return f"I see only {len(places)} places that say {label}." if len(places) > 1 else f"I see only one {label}."
-    where, word = chosen
+    where, word, whole = chosen
+    beyond = CONSEQUENTIAL.intersection(whole.split()) - set(label.split())
+    if beyond:
+        # A click never presses more than was said: "click save" on "Save and Send" would send at tier 1.
+        return f"That control says {whole}. Say click {whole} to press it; I will ask for approve submit."
     x, y = word.left + word.width // 2, word.top + word.height // 2
     desktop.point(x, y, window=where)
     before = _look(desktop, target.wid)

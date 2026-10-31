@@ -38,6 +38,10 @@ _VERBS = (
     "start dictation",
     "show",
     "turn",
+    "click",
+    "press",
+    "tap",
+    "copy",
 )
 _JOINERS = frozenset({"and", "then", "also"})
 _SEARCHES = frozenset({"search_site", "search_web", "search_maps", "search_github", "search_approved_files"})
@@ -74,10 +78,17 @@ def is_step(phrase: str) -> bool:
     return command.kind in {"action", "control", "refuse", "start_writing"}
 
 
+def starts_command(phrase: str) -> bool:
+    """True when the words begin with a command verb and are a command on their own ("open firefox")."""
+    tokens = phrase.split()
+    return bool(tokens) and _verb_at(tokens, 0) and is_step(phrase)
+
+
 def _is_search(phrase: str) -> bool:
     from voice_os.parse import parse
 
-    return parse(phrase).name in _SEARCHES
+    # "search the web for" is a listed phrase that waits for its words, so it is a search too.
+    return parse(phrase).name in _SEARCHES or phrase.startswith("search ")
 
 
 def _is_fixed(phrase: str) -> bool:

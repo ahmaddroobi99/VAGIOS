@@ -382,6 +382,16 @@ class StepTests(unittest.TestCase):
         ):
             self.assertEqual(split_steps(text), [text])
 
+    def test_clicks_and_copies_are_steps_but_labels_with_and_stay_whole(self):
+        self.assertEqual(split_steps("open you tube and click subscribe"), ["open you tube", "click subscribe"])
+        self.assertEqual(split_steps("search you tube for cats and click the first video"),
+                         ["search you tube for cats", "click the first video"])
+        self.assertEqual(split_steps("click save and open firefox"), ["click save", "open firefox"])
+        for text in ("click save and close", "click terms and conditions", "search the web for press release",
+                     "search the web for go back"):
+            with self.subTest(text=text):
+                self.assertEqual(split_steps(text), [text])
+
     def _github_run(self, results, found=True):
         desk, screen, actor = _browser(["New Tab"], {"Repository search results · GitHub": results})
         desk.click_titles["ahmaddroobi99/ClassroomOS"] = REPO_TITLE

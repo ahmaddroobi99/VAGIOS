@@ -181,6 +181,23 @@ class ClickTests(unittest.TestCase):
         # The window itself was not read: the menu answered.
         self.assertEqual(actor.runtime.screen.reads, 1)
 
+    def test_part_of_a_label_that_sends_is_not_clicked(self):
+        tight = [_word("Save", 60, 5, 1), _word("and", 105, 5, 1), _word("Send", 140, 5, 1)]
+        desk, _wid, actor = _setup(tight)
+        said = actor.accept("click save")
+        self.assertEqual(said, "That control says save and send. Say click save and send to press it; I will ask for approve submit.")
+        self.assertEqual((desk.points, desk.clicks), ([], []))
+        # Said whole, it is a send and waits for the echo.
+        self.assertEqual(actor.accept("click save and send"), "Say approve submit to click the save and send control.")
+        self.assertEqual(desk.clicks, [])
+
+    def test_a_separate_send_button_beside_save_does_not_block_save(self):
+        apart = [_word("Save", 60, 5, 1), _word("Send", 140, 5, 1)]
+        desk, wid, actor = _setup(apart)
+        desk.on_click = lambda x, y: desk.windows[wid].update(title="Saved - Mousepad")
+        self.assertEqual(actor.accept("click save"), "Clicked save in Mousepad.")
+        self.assertEqual(desk.clicks, [(80, 15)])
+
     def test_the_terminal_is_never_clicked(self):
         desk, wid, actor = _setup(SAVE_BAR, cls="xfce4-terminal xfce4-terminal", title="Terminal")
         self.assertEqual(actor.accept("click save"), "I will not click in the terminal.")
