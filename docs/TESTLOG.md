@@ -395,3 +395,12 @@ Append only. Do not rewrite past entries.
 - **Command:** `git push origin main`. Then two passes of `gh pr merge --squash` over open pull requests in `ahmaddroobi99` repositories, skipping drafts. A second pass covered pull requests that were still open and that this account can merge. `aios` #1 was updated and a squash merge was tried again.
 - **Result:** Push `1671741..3112dbe` on `https://github.com/ahmaddroobi99/voice-os.git`. History is 52 commits. First pass: merged 182, failed 72, drafts 7. Second pass: merged 143, failed 35. Combined merges 325. The last `gh search prs --owner ahmaddroobi99 --state open` returned 85, 7 of them drafts. Failures were missing permission, merge conflicts, or a required check. `aios` #2, ClassroomOS #4, and ClassroomOS #5 are merged. `aios` #1 is open and blocked by the base branch policy. Admin override was not used.
 - **Verdict:** PASS for the voice-os push and for the merges GitHub accepted. PARTIAL for the account: 85 pull requests stayed open. M7 did not start. No Voice OS source file was edited.
+
+## 2026-10-31 — Accessibility-focus patch tested in isolated environment
+
+- **Location:** isolated container staging `/mnt/data/voice-os-focus-slice`, code proposed on GitHub branch `aios/focus-safety-2026-10-31`.
+- **Command:** `PYTHONPATH=/mnt/data/voice-os-focus-slice/src python3 -m unittest discover -s /mnt/data/voice-os-focus-slice/tests -p 'test_*.py' -v`
+- **Observed result:** 10 tests, 0 failures/errors, `OK` (0.002 s). Tests are fake AT-SPI cases, NOT real desktop acceptance.
+- **Command:** `python3 -m compileall -q /mnt/data/voice-os-focus-slice/src /mnt/data/voice-os-focus-slice/tests`
+- **Observed result:** exit 0, no output.
+- **Not run:** original full suite (`.venv` unavailable in isolated environment), mypy, ruff, application startup/check, real GUI and microphone acceptance. **Verdict:** PARTIAL / MANUAL-PENDING for device gates.
