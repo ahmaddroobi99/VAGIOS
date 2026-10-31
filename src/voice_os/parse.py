@@ -440,9 +440,19 @@ def command_phrases() -> list[str]:
     return phrases
 
 
+# Words the small command model does not have; Vosk logged "Ignoring word missing
+# in vocabulary" for each on every grammar (docs/ENV.md, 2026-10-30). Typed
+# commands may still use them; the grammar leaves their phrases out.
+_NOT_IN_MODEL = frozenset({"vscode", "readme", "unmute", "unpause", "sudo"})
+
+
+def _in_model(phrases: tuple[str, ...] | list[str]) -> list[str]:
+    return [phrase for phrase in phrases if _NOT_IN_MODEL.isdisjoint(phrase.split())]
+
+
 def command_grammar() -> str:
     """JSON grammar for the small command model, including unknown speech."""
-    return json.dumps([*command_phrases(), "[unk]"])
+    return json.dumps([*_in_model(command_phrases()), "[unk]"])
 
 
 @lru_cache(maxsize=1)
@@ -472,7 +482,7 @@ def _page_phrases() -> tuple[str, ...]:
 
 def page_grammar() -> str:
     """Commands that are whole phrases, for a page whose other words are free speech."""
-    return json.dumps([*_page_phrases(), "[unk]"])
+    return json.dumps([*_in_model(_page_phrases()), "[unk]"])
 
 
 @lru_cache(maxsize=1)

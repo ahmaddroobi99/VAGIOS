@@ -88,8 +88,11 @@ def available_memory_bytes() -> int | None:
 
 class Transcriber:
     def __init__(self, model_path: Path | None = None, config: SpeechConfig | None = None):
-        from vosk import KaldiRecognizer, Model
+        from vosk import KaldiRecognizer, Model, SetLogLevel
 
+        # Kaldi logs every grammar it builds; hands-free builds one per utterance
+        # (2.2 MB of panel.log in seven hours on 2026-10-30). Warnings and errors stay.
+        SetLogLevel(-1)
         available = available_memory_bytes()
         budget = config or SpeechConfig()
         if available is not None and available < budget.minimum_available_bytes:
