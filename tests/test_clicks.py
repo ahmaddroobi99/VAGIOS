@@ -164,6 +164,18 @@ class ClickTests(unittest.TestCase):
         # The window was already in front, so it was not activated again (that could close the menu).
         self.assertEqual(desk.activations, 0)
 
+    def test_with_a_menu_open_its_item_wins_over_the_same_words_in_the_window(self):
+        menu = 900
+        desk, wid, actor = _setup(SAVE_BAR)
+        actor.runtime.screen.popup_words = {menu: [_word("Save", 8, 6, 1)]}
+        desk.open_popups = [menu]
+        desk.active = wid
+        desk.on_click = lambda x, y: desk.windows[wid].update(title="Save As - Mousepad")
+        self.assertEqual(actor.accept("click save"), "Clicked save in Mousepad.")
+        self.assertEqual(desk.clicked_in, [menu])
+        # The window itself was not read: the menu answered.
+        self.assertEqual(actor.runtime.screen.reads, 1)
+
     def test_the_terminal_is_never_clicked(self):
         desk, wid, actor = _setup(SAVE_BAR, cls="xfce4-terminal xfce4-terminal", title="Terminal")
         self.assertEqual(actor.accept("click save"), "I will not click in the terminal.")

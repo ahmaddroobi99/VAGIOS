@@ -3,8 +3,9 @@
 "click save", "press the sign in button", "click the second next". The window
 under Voice OS is read with Tesseract, doubled and as sparse text so bordered
 buttons read cleanly, and so is any menu or list it has open (those are
-separate windows); each screenshot is deleted as soon as it is read. The spoken label must match exactly one place on the window, or a
-spoken ordinal picks one, top to bottom. Labels that send, buy, delete,
+separate windows, and their items win over the window's own words); each
+screenshot is deleted as soon as it is read. The spoken label must match
+exactly one place, or a spoken ordinal picks one, top to bottom. Labels that send, buy, delete,
 install or publish make the click tier 3, so it waits for "approve submit"
 (the tier is computed here from the label, never from page text). A click
 counts only when something visible changed afterwards: the title, the window
@@ -152,9 +153,10 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
     if active is None or active.id != target.wid:
         return f"{target.label} did not take focus, so I did not click."
     ctx.cancel.check()
-    # An open menu or list first, topmost first, then the window itself.
+    # An open menu or list, topmost first, wins over the window: a click outside a menu only closes it.
     places = [(popup, word) for popup in desktop.popups(target.wid) for word in label_matches(ctx.screen.control_words(popup), label)]
-    places += [(target.wid, word) for word in label_matches(ctx.screen.control_words(target.wid), label)]
+    if not places:
+        places = [(target.wid, word) for word in label_matches(ctx.screen.control_words(target.wid), label)]
     if not places:
         return f"I cannot see {label} in {target.label}."
     if index == "only" and len(places) > 1:
