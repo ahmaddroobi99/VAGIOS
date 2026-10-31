@@ -100,6 +100,11 @@ class Desktop:
         self._run(["xdotool", "key", "--clearmodifiers", combo])
         time.sleep(0.08)
 
+    def release_modifiers(self) -> None:
+        """Release every modifier key, so a Stop in the middle of a key press leaves none held down."""
+        self._run(["xdotool", "keyup", "Shift_L", "Shift_R", "Control_L", "Control_R", "Alt_L", "Alt_R",
+                   "Super_L", "Super_R", "ISO_Level3_Shift"])
+
     def key_repeat(self, combo: str, count: int) -> None:
         """Press one key several times in one xdotool call."""
         if count <= 0:

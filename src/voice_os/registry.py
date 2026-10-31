@@ -50,6 +50,7 @@ from voice_os.projects import (
 from voice_os.clicks import run_click, run_list_controls, tier_for_label, verify_click, verify_list_controls
 from voice_os.devtools import run_test_results, run_tests, verify_run_tests, verify_test_results
 from voice_os.fixes import run_propose_fix, verify_propose_fix
+from voice_os.menus import ACTIONS as MENU_ACTIONS, MENU_NAMES, run_menu_key, verify_menu_key
 from voice_os.patches import (
     run_apply_change,
     run_discard_change,
@@ -197,6 +198,9 @@ def _control_arguments_ok(name: str, arguments: dict[str, object]) -> bool:
             and ".." not in file
             and 3 <= len(str(arguments.get("instruction", ""))) <= 200
         )
+    if name == controls.MENU:
+        action, menu = arguments.get("action"), arguments.get("menu")
+        return action in MENU_ACTIONS and (menu in MENU_NAMES if action == "open" else menu == "this")
     if name in {controls.EXPLAIN, controls.EXPLAIN_CLAUDE, controls.OPEN_PROJECT, controls.RUN_TESTS, controls.PROPOSE_FIX}:
         project = arguments.get("project")
         return set(arguments) == {"project"} and isinstance(project, str) and re.fullmatch(r"[a-z0-9][a-z0-9 .'-]{0,40}", project) is not None
@@ -757,6 +761,9 @@ CAPABILITIES: dict[str, Capability] = {
     # Reads the project and asks the local model; writes only its own diff under state/patches/.
     controls.PROPOSE_FIX: _spec(controls.PROPOSE_FIX, 1, frozenset({"project"}), run_propose_fix, verify_propose_fix,
                                 320.0, 0, idempotent=False),
+    # Opens, moves between or closes menus; never presses Enter, so it chooses nothing.
+    controls.MENU: _spec(controls.MENU, 1, frozenset({"action", "menu"}), run_menu_key, verify_menu_key, 6.0, 0,
+                         idempotent=False),
     controls.LIST_CONTROLS: _spec(controls.LIST_CONTROLS, 0, frozenset(), run_list_controls, verify_list_controls, 8.0, 0),
     controls.SHOW_CHANGE: _spec(controls.SHOW_CHANGE, 0, frozenset(), run_show_change, verify_show_change, 5.0, 0),
     controls.APPLY_CHANGE: _spec(controls.APPLY_CHANGE, 2, frozenset(), run_apply_change, verify_apply_change, 640.0, 0,

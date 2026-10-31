@@ -52,12 +52,13 @@ APPLY_CHANGE = "apply_change"
 UNDO_CHANGE = "undo_change"
 DISCARD_CHANGE = "discard_change"
 CLICK = "click_control"
+MENU = "menu_key"
 COPY = "copy_selection"
 RECALL = "recall_activity"
 CAPABILITIES = frozenset(
     {PAGE, MEDIA, SEEK, PLAYING, VOLUME, LOUDNESS, PICK, RESULTS, SYSTEM, WINDOW, CLOSE_WINDOW, EXPLAIN, EXPLAIN_CLAUDE,
      SCREEN, DESCRIBE_SCREEN, WINDOWS, OPEN_PROJECT, CLICK, COPY, RECALL, RUN_TESTS, TEST_RESULTS,
-     PROPOSE_CHANGE, PROPOSE_FIX, SHOW_CHANGE, APPLY_CHANGE, UNDO_CHANGE, DISCARD_CHANGE, LIST_CONTROLS}
+     PROPOSE_CHANGE, PROPOSE_FIX, SHOW_CHANGE, APPLY_CHANGE, UNDO_CHANGE, DISCARD_CHANGE, LIST_CONTROLS, MENU}
 ) | BROWSING
 
 MAX_VOLUME = 150
@@ -338,6 +339,13 @@ _LIST_CONTROLS = frozenset(
     {"what can i click", "what can i click here", "list the buttons", "what buttons are there", "read the buttons",
      "what menus are there", "list the controls"}
 )
+# Menus by keyboard (voice_os.menus): "open the file menu", "next menu", "close the menu".
+_OPEN_MENU = re.compile(r"^(?:open|show) (?:the |its )?(?P<menu>[a-z]+) menu$")
+_MENU_MOVES = {
+    "close": frozenset({"close the menu", "close this menu", "close menu", "close the menus"}),
+    "next": frozenset({"next menu", "the next menu", "menu to the right"}),
+    "previous": frozenset({"previous menu", "the previous menu", "menu to the left"}),
+}
 # A fix across the files the last failing test run points to (voice_os.fixes).
 _PROPOSE_FIX = frozenset(
     {"propose a fix", "propose a fix for the failing tests", "propose a fix for the tests", "suggest a fix",
@@ -626,6 +634,16 @@ def control_command(norm: str) -> Control | None:
         return Control(OPEN_PROJECT, {"project": "this" if name in _THIS_PROJECT else name})
     if phrase in _TEST_RESULTS:
         return Control(TEST_RESULTS, {})
+    found = _OPEN_MENU.match(phrase)
+    if found:
+        from voice_os.menus import MENU_NAMES
+
+        name = found.group("menu")
+        if name in MENU_NAMES:
+            return Control(MENU, {"action": "open", "menu": name})
+    for action, phrases in _MENU_MOVES.items():
+        if phrase in phrases:
+            return Control(MENU, {"action": action, "menu": "this"})
     if phrase in _LIST_CONTROLS:
         return Control(LIST_CONTROLS, {})
     for capability, phrases in _CHANGE_COMMANDS.items():
@@ -878,6 +896,10 @@ def goal_line(capability: str, arguments: dict[str, str]) -> str:
         return f"Propose a code change to {where}: {arguments.get('instruction', '')}."
     if capability == SHOW_CHANGE:
         return "Show the proposed code change."
+    if capability == MENU:
+        action, menu = arguments.get("action", ""), arguments.get("menu", "")
+        return {"open": f"Open the {menu} menu.", "close": "Close the open menu.",
+                "next": "Move to the next menu.", "previous": "Move to the previous menu."}.get(action, "Use a menu.")
     if capability == LIST_CONTROLS:
         return "List what can be clicked by name."
     if capability == APPLY_CHANGE:
@@ -993,6 +1015,13 @@ _GRAMMAR = (
     "cancel the task",
     "what can i click",
     "propose a fix for the failing tests",
+    "open the file menu",
+    "open the edit menu",
+    "open the view menu",
+    "open the help menu",
+    "next menu",
+    "previous menu",
+    "close the menu",
     "show the change",
     "apply the change",
     "undo the change",

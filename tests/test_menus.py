@@ -1,0 +1,115 @@
+"""Menus by keyboard: the program's own mnemonic, the menu seen to open, no Enter, modifiers released on Stop."""
+
+from __future__ import annotations
+
+import unittest
+from unittest.mock import patch
+
+from tests.test_clicks import ClickDesk
+from tests.test_controls import _actor
+
+MENU_WINDOW = 900
+
+
+class MenuDesk(ClickDesk):
+    """Alt+<letter> opens a menu window of the program; Right/Left swap it; Escape closes it."""
+
+    def __init__(self, draws_inside: bool = False) -> None:
+        super().__init__()
+        self.draws_inside = draws_inside
+        self.menu_x = 0
+        self.released = 0
+
+    def geometry(self, wid):
+        return (self.menu_x, 30, 200, 300) if wid == MENU_WINDOW else (0, 0, 800, 600)
+
+    def key(self, combo):
+        super().key(combo)
+        if self.draws_inside:
+            if combo.startswith("alt+") or combo in {"Right", "Left"}:
+                self.picture = bytes([200]) * 1024
+            elif combo == "Escape":
+                self.picture = bytes(1024)
+            return
+        if combo.startswith("alt+"):
+            self.open_popups = [MENU_WINDOW]
+        elif combo in {"Right", "Left"} and self.open_popups:
+            self.menu_x += 60 if combo == "Right" else -60
+        elif combo == "Escape":
+            self.open_popups = []
+
+    def release_modifiers(self):
+        self.released += 1
+
+
+def _setup(cls: str, title: str, draws_inside: bool = False):
+    desk = MenuDesk(draws_inside)
+    desk.add("voice-os voice-os", "Voice OS")
+    wid = desk.add(cls, title)
+    desk.order = [wid, desk.order[0]]
+    desk.active = desk.order[-1]
+    return desk, wid, _actor(desk)
+
+
+class MenuTests(unittest.TestCase):
+    def setUp(self):
+        patcher = patch("voice_os.menus._WAIT_SECONDS", 0.05)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_open_move_and_close_a_menu_in_mousepad(self):
+        desk, wid, actor = _setup("mousepad org.xfce.mousepad", "notes.txt - Mousepad")
+        self.assertEqual(actor.accept("open the file menu"),
+                         "The file menu is open. Say click and an item, next menu, or close the menu.")
+        self.assertEqual(desk.keys, ["alt+f"])
+        self.assertEqual(desk.active, wid)
+        record = actor.runtime.audit.records[-1]
+        self.assertEqual((record["capability"], record["tier"], record["verified"], record["evidence"]),
+                         ("menu_key", 1, True, "alt+f: a menu window opened"))
+        self.assertEqual(actor.accept("next menu"), "Moved to the next menu.")
+        self.assertEqual(actor.accept("previous menu"), "Moved to the previous menu.")
+        self.assertEqual(actor.accept("close the menu"), "The menu is closed.")
+        self.assertEqual(desk.keys, ["alt+f", "Right", "Left", "Escape"])
+        self.assertNotIn("Return", desk.keys)
+
+    def test_each_program_uses_its_own_mnemonic_and_unknown_menus_are_refused(self):
+        desk, _wid, actor = _setup("navigator firefox", "GitHub — Mozilla Firefox")
+        actor.accept("open the history menu")
+        self.assertEqual(desk.keys, ["alt+s"])
+        desk, _wid, actor = _setup("mousepad org.xfce.mousepad", "notes.txt - Mousepad")
+        said = actor.accept("open the history menu")
+        self.assertEqual(said, "Mousepad has no history menu that I know. Its menus are: file, edit, search, view, document, help.")
+        self.assertEqual(desk.keys, [])
+
+    def test_no_key_without_an_open_menu_a_known_program_or_focus(self):
+        desk, _wid, actor = _setup("mousepad org.xfce.mousepad", "notes.txt - Mousepad")
+        self.assertEqual(actor.accept("next menu"), "No menu is open.")
+        self.assertEqual(actor.accept("close the menu"), "No menu is open.")
+        desk, _wid, actor = _setup("xterm xterm", "bash")
+        self.assertEqual(actor.accept("open the file menu"), "I will not press keys in the terminal.")
+        desk, _wid, actor = _setup("gimp gimp", "GIMP")
+        self.assertTrue(actor.accept("open the file menu").startswith("I do not know the menu keys of gimp."))
+        self.assertEqual(desk.keys, [])
+
+    def test_a_menu_that_does_not_appear_is_not_reported_open(self):
+        desk, _wid, actor = _setup("mousepad org.xfce.mousepad", "notes.txt - Mousepad")
+        desk.key = lambda combo: desk.keys.append(combo)
+        self.assertEqual(actor.accept("open the edit menu"), "The edit menu did not open.")
+        self.assertFalse(actor.runtime.audit.records[-1]["verified"])
+
+    def test_vs_code_menus_drawn_inside_the_window_need_a_menu_opened_by_voice(self):
+        desk, _wid, actor = _setup("code com.microsoft.vscode", "app.py - demo - Visual Studio Code", draws_inside=True)
+        self.assertEqual(actor.accept("next menu"), "No menu is open.")
+        self.assertTrue(actor.accept("open the selection menu").startswith("The selection menu is open."))
+        self.assertEqual(desk.keys, ["alt+s"])
+        self.assertEqual(actor.accept("close the menu"), "The menu is closed.")
+        self.assertEqual(actor.accept("next menu"), "No menu is open.")
+
+    def test_stop_releases_every_modifier(self):
+        desk, _wid, actor = _setup("mousepad org.xfce.mousepad", "notes.txt - Mousepad")
+        actor.accept("stop")
+        self.assertEqual(desk.released, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

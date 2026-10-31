@@ -555,6 +555,12 @@ class Actor:
         self.confirm_wait = None
         self.confirm_ticket = None
         self.cancel.cancel()
+        release = getattr(self.desktop, "release_modifiers", None)
+        if callable(release):
+            try:
+                release()
+            except Exception:
+                pass
         self.paused = False
         self.site_mode = ""
         self.site_query = ""
