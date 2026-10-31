@@ -11,6 +11,7 @@
     .venv/bin/python scripts/field_check.py copy      # throwaway Firefox: copy that, paste it; clipboard put back
     .venv/bin/python scripts/field_check.py empty     # throwaway Firefox: dictation with an empty clipboard
     .venv/bin/python scripts/field_check.py project   # separate VS Code on a scratch project: "this project"
+    .venv/bin/python scripts/field_check.py menu      # a menu bar this script draws: click a menu, then an item
 
 Nothing is spoken or recorded: the phrases go straight to the dictation
 engine. Only windows created here receive keys, and only after the engine has
@@ -677,6 +678,60 @@ def check_project(desk: Desktop) -> list[bool]:
     return results
 
 
+def check_menu(desk: Desktop) -> list[bool]:
+    """A menu bar in a window this script draws: "click document", then an item in the open menu."""
+    import tempfile
+    import threading
+
+    import gi
+
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import GLib, Gtk
+
+    from voice_os.runtime import Runtime
+
+    title = "Voice OS menu check"
+    win = Gtk.Window(title=title)
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    bar, top, menu = Gtk.MenuBar(), Gtk.MenuItem(label="Document"), Gtk.Menu()
+    fired: list[str] = []
+    for name in ("Export Copy", "Rename Draft"):
+        item = Gtk.MenuItem(label=name)
+        item.connect("activate", lambda _item, label=name: (fired.append(label), win.set_title(f"{title}: {label}")))
+        menu.append(item)
+    top.set_submenu(menu)
+    bar.append(top)
+    box.pack_start(bar, False, False, 0)
+    box.pack_start(Gtk.Label(label="A window to open a menu in."), True, True, 0)
+    win.add(box)
+    win.set_default_size(500, 300)
+    win.show_all()
+    results: list[bool] = []
+
+    def work() -> None:
+        try:
+            wid = wait_window(desk, title, 10)
+            if wid is None:
+                results.append(step("menu window", "did not appear", False))
+                return
+            desk.activate(wid)
+            runtime = Runtime(desk, CancelToken(), audit=AuditLog(Path(tempfile.mkdtemp()) / "audit.jsonl"), screen=Screen(desk))
+            for phrase, expect in (("click document", "Clicked document"), ("click export copy", "Clicked export copy")):
+                started = time.monotonic()
+                said = runtime.command(phrase)
+                verified = bool(runtime.audit.records) and runtime.audit.records[-1].get("verified") is True
+                results.append(step(phrase, f"{said} ({time.monotonic() - started:.1f} s)", said.startswith(expect) and verified))
+            results.append(step("the menu item ran", ", ".join(fired) or "nothing", fired == ["Export Copy"]))
+        finally:
+            GLib.idle_add(Gtk.main_quit)
+
+    threading.Thread(target=work, daemon=True).start()
+    GLib.timeout_add_seconds(60, Gtk.main_quit)
+    Gtk.main()
+    win.destroy()
+    return results
+
+
 def _close_throwaway(desk: Desktop, wid: int | None, process: subprocess.Popen[bytes]) -> None:
     """Close the one window this script opened. Its title changes on GitHub, so it is closed by id."""
     if wid is not None and wid in desk.stacking():
@@ -703,6 +758,7 @@ def main() -> int:
         "copy": check_copy,
         "empty": check_empty_clipboard,
         "project": check_project,
+        "menu": check_menu,
     }
     passed = total = 0
     for name in which:
