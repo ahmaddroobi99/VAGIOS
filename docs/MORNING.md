@@ -83,6 +83,8 @@ Then record what happened, with your microphone:
   name, and a click that changes nothing visible is reported as unconfirmed.
   Menus open only in hands-free mode stay open for the next click.
 - Not checked live: Mousepad, focus-change and VS Code dictation (your unsaved
-  “Untitled 1 - Mousepad” was open); their code did not change tonight.
+  “Untitled 1 - Mousepad” was open). Their own code changed only in type
+  annotations; the shared paste now waits 0.4 s instead of 0.12 s. Unit tests
+  cover them.
 - Explanations need a model (step 2). Private GitHub repositories need your
   signed-in Firefox.
