@@ -102,11 +102,11 @@ class Capability:
     retry_limit: int
     idempotent: bool
     arguments: frozenset[str]
-    run: Callable
-    verify: Callable
+    run: Callable[[dict[str, str], Any], str]
+    verify: Callable[[dict[str, str], Any, str], tuple[bool, str]]
 
 
-def validate(capability: Capability, arguments: dict) -> str | None:
+def validate(capability: Capability, arguments: dict[str, Any]) -> str | None:
     if set(arguments) != set(capability.arguments):
         return "arguments do not match"
     for key, value in arguments.items():
@@ -186,7 +186,7 @@ def _window_ok(window: object) -> bool:
     return window == "this" or (isinstance(window, str) and resolve_app(window) is not None)
 
 
-def tier_for(name: str, arguments: dict, capabilities: dict[str, Capability]) -> int | None:
+def tier_for(name: str, arguments: dict[str, Any], capabilities: dict[str, Capability]) -> int | None:
     """Tier comes from the registry and the arguments, not from a task file or a model."""
     capability = capabilities.get(name)
     if capability is None:
@@ -201,7 +201,7 @@ def tier_for(name: str, arguments: dict, capabilities: dict[str, Capability]) ->
     return capability.tier
 
 
-def run_launch(arguments: dict, ctx) -> str:
+def run_launch(arguments: dict[str, str], ctx: Any) -> str:
     app = resolve_app(arguments["app"])
     if app is None:
         return "I cannot open that."
@@ -211,7 +211,7 @@ def run_launch(arguments: dict, ctx) -> str:
     return focus_or_launch(app, ctx.desktop, ctx.cancel, spawn=ctx.spawn)
 
 
-def run_focus(arguments: dict, ctx) -> str:
+def run_focus(arguments: dict[str, str], ctx: Any) -> str:
     app = resolve_app(arguments["app"])
     if app is None:
         return "I cannot open that."
@@ -235,7 +235,7 @@ def _recent_project_window(app: App, ctx: Any) -> str:
     return f"{app.label} is open." if active is not None and active.id == wid else ""
 
 
-def verify_window(arguments: dict, ctx, said: str) -> tuple[bool, str]:
+def verify_window(arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     app = resolve_app(arguments["app"])
     if app is None:
         return False, "unknown app"
@@ -248,7 +248,7 @@ def verify_window(arguments: dict, ctx, said: str) -> tuple[bool, str]:
     return False, "active window did not match"
 
 
-def run_open_site(arguments: dict, ctx) -> str:
+def run_open_site(arguments: dict[str, str], ctx: Any) -> str:
     site = resolve_site(arguments["site"])
     if site is None:
         return "I cannot open that page."
@@ -263,7 +263,7 @@ def run_open_site(arguments: dict, ctx) -> str:
     )
 
 
-def verify_open_site(arguments: dict, ctx, said: str) -> tuple[bool, str]:
+def verify_open_site(arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     site = resolve_site(arguments["site"])
     if site is None:
         return False, "unknown site"
@@ -276,7 +276,7 @@ def verify_open_site(arguments: dict, ctx, said: str) -> tuple[bool, str]:
     return True, title
 
 
-def run_search_web(arguments: dict, ctx) -> str:
+def run_search_web(arguments: dict[str, str], ctx: Any) -> str:
     target = search_target(arguments["query"])
     if target is None:
         return "Say what to search for."
@@ -298,7 +298,7 @@ def run_search_web(arguments: dict, ctx) -> str:
     return said
 
 
-def verify_search_web(arguments: dict, ctx, said: str) -> tuple[bool, str]:
+def verify_search_web(arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     query = arguments["query"]
     if said != f"Searching the web for {query}.":
         return False, said
@@ -309,7 +309,7 @@ def verify_search_web(arguments: dict, ctx, said: str) -> tuple[bool, str]:
     return True, title or "search"
 
 
-def run_search_github(arguments: dict, ctx) -> str:
+def run_search_github(arguments: dict[str, str], ctx: Any) -> str:
     target = github_target(arguments["query"], arguments["kind"])
     if target is None:
         return "Say what to search for on GitHub."
@@ -331,7 +331,7 @@ def run_search_github(arguments: dict, ctx) -> str:
     return said
 
 
-def run_search_maps(arguments: dict, ctx) -> str:
+def run_search_maps(arguments: dict[str, str], ctx: Any) -> str:
     target = maps_target(arguments["query"])
     if target is None:
         return "Say what to search for on Google Maps."
@@ -353,7 +353,7 @@ def run_search_maps(arguments: dict, ctx) -> str:
     return said
 
 
-def run_search_site(arguments: dict, ctx) -> str:
+def run_search_site(arguments: dict[str, str], ctx: Any) -> str:
     site = arguments["site"]
     kind = arguments["kind"]
     query = arguments["query"]
@@ -378,7 +378,7 @@ def run_search_site(arguments: dict, ctx) -> str:
     return said
 
 
-def verify_search_site(arguments: dict, ctx, said: str) -> tuple[bool, str]:
+def verify_search_site(arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     site = arguments["site"]
     kind = arguments["kind"]
     query = arguments["query"]
@@ -402,7 +402,7 @@ def verify_search_site(arguments: dict, ctx, said: str) -> tuple[bool, str]:
     return True, title or site
 
 
-def run_open_library(arguments: dict, ctx) -> str:
+def run_open_library(arguments: dict[str, str], ctx: Any) -> str:
     target = library_target(arguments["page"])
     if target is None:
         return "I cannot open that page."
@@ -419,7 +419,7 @@ def run_open_library(arguments: dict, ctx) -> str:
     )
 
 
-def run_open_section(arguments: dict, ctx) -> str:
+def run_open_section(arguments: dict[str, str], ctx: Any) -> str:
     target = section_target(arguments["site"], arguments["section"])
     if target is None:
         return "I cannot open that page."
@@ -441,7 +441,7 @@ def run_open_section(arguments: dict, ctx) -> str:
     return said
 
 
-def verify_open_section(arguments: dict, ctx, said: str) -> tuple[bool, str]:
+def verify_open_section(arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     target = section_target(arguments["site"], arguments["section"])
     if target is None:
         return False, "unknown page"
@@ -455,7 +455,7 @@ def verify_open_section(arguments: dict, ctx, said: str) -> tuple[bool, str]:
     return True, title or label
 
 
-def verify_open_library(arguments: dict, ctx, said: str) -> tuple[bool, str]:
+def verify_open_library(arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     target = library_target(arguments["page"])
     if target is None:
         return False, "unknown page"
@@ -469,7 +469,7 @@ def verify_open_library(arguments: dict, ctx, said: str) -> tuple[bool, str]:
     return True, title or label
 
 
-def verify_search_maps(arguments: dict, ctx, said: str) -> tuple[bool, str]:
+def verify_search_maps(arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     query = arguments["query"]
     if said != f"Searching Google Maps for {query}.":
         return False, said
@@ -481,7 +481,7 @@ def verify_search_maps(arguments: dict, ctx, said: str) -> tuple[bool, str]:
     return True, title or "maps"
 
 
-def verify_search_github(arguments: dict, ctx, said: str) -> tuple[bool, str]:
+def verify_search_github(arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     target = github_target(arguments["query"], arguments["kind"])
     if target is None:
         return False, "bad argument"
@@ -507,14 +507,14 @@ def _window_used(ctx: Any) -> Window | None:
     return active if isinstance(active, Window) else None
 
 
-def run_inspect(_arguments: dict, ctx) -> str:
+def run_inspect(_arguments: dict[str, str], ctx: Any) -> str:
     active = _window_used(ctx)
     if active is None or not (active.title or "").strip():
         return "Nothing is in focus."
     return f"The window is {active.title}."
 
 
-def verify_inspect(_arguments: dict, ctx, said: str) -> tuple[bool, str]:
+def verify_inspect(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     active = _window_used(ctx)
     title = "" if active is None else (active.title or "")
     if said == "Nothing is in focus.":
@@ -524,48 +524,48 @@ def verify_inspect(_arguments: dict, ctx, said: str) -> tuple[bool, str]:
     return False, "title did not match"
 
 
-def run_explain(arguments: dict, ctx) -> str:
+def run_explain(arguments: dict[str, str], ctx: Any) -> str:
     speech, _evidence = explain_report(ctx.files, arguments["project"])
     return speech
 
 
-def verify_explain(arguments: dict, ctx, said: str) -> tuple[bool, str]:
+def verify_explain(arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     speech, evidence = explain_report(ctx.files, arguments["project"])
     if speech != said:
         return False, "did not match"
     return True, evidence
 
 
-def run_search(arguments: dict, ctx) -> str:
+def run_search(arguments: dict[str, str], ctx: Any) -> str:
     speech, _evidence = search_report(ctx.files, arguments["project"], arguments["query"])
     return speech
 
 
-def verify_search(arguments: dict, ctx, said: str) -> tuple[bool, str]:
+def verify_search(arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     speech, evidence = search_report(ctx.files, arguments["project"], arguments["query"])
     if speech != said:
         return False, "did not match"
     return True, evidence
 
 
-def run_read(arguments: dict, ctx) -> str:
+def run_read(arguments: dict[str, str], ctx: Any) -> str:
     speech, _evidence = read_report(ctx.files, arguments["project"], arguments["path"])
     return speech
 
 
-def verify_read(arguments: dict, ctx, said: str) -> tuple[bool, str]:
+def verify_read(arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     speech, evidence = read_report(ctx.files, arguments["project"], arguments["path"])
     if speech != said:
         return False, "did not match"
     return True, evidence
 
 
-def run_plan(arguments: dict, ctx) -> str:
+def run_plan(arguments: dict[str, str], ctx: Any) -> str:
     speech, _evidence = plan_report(ctx.files, arguments["project"], arguments["topic"])
     return speech
 
 
-def verify_plan(arguments: dict, ctx, said: str) -> tuple[bool, str]:
+def verify_plan(arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     speech, evidence = plan_report(ctx.files, arguments["project"], arguments["topic"])
     if speech != said:
         return False, "did not match"
@@ -573,7 +573,15 @@ def verify_plan(arguments: dict, ctx, said: str) -> tuple[bool, str]:
 
 
 def _spec(
-    name: str, tier: int, arguments: frozenset[str], run, verify, timeout_s: float, retry_limit: int, *, idempotent: bool = True
+    name: str,
+    tier: int,
+    arguments: frozenset[str],
+    run: Callable[[dict[str, str], Any], str],
+    verify: Callable[[dict[str, str], Any, str], tuple[bool, str]],
+    timeout_s: float,
+    retry_limit: int,
+    *,
+    idempotent: bool = True,
 ) -> Capability:
     return Capability(
         name=name,
