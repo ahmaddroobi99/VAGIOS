@@ -2,7 +2,8 @@
 
 "what was i doing" says the last few verified actions, newest first, with
 their local times. Only goals are spoken; the log never holds page text or
-dictated words, so neither can be.
+dictated words, so neither can be. Commands run with `voice-os run` (other
+programs and checks use it) are marked in the log and left out.
 """
 
 from __future__ import annotations
@@ -61,6 +62,8 @@ def recent_actions(records: list[dict[str, Any]], now: datetime, limit: int = SP
     last_goal = ""
     for item in reversed(records):
         if item.get("verified") is not True or item.get("dry_run") or item.get("capability") == "recall_activity":
+            continue
+        if item.get("source") == "command line":
             continue
         goal = str(item.get("goal") or "").strip().rstrip(".")
         if not goal or goal == last_goal:

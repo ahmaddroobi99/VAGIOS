@@ -195,7 +195,8 @@ def answer_phrase(
         dry_run=dry_run,
         read_only=read_only,
         spawn=spawn,
-        audit=audit if audit is not None else AuditLog(AUDIT),
+        # Marked, so "what was i doing" leaves out what other programs ran this way.
+        audit=audit if audit is not None else AuditLog(AUDIT, source="command line"),
         capabilities=browser_capabilities(),
         planner=planner,
         drafts=STATE / "form-drafts.jsonl",

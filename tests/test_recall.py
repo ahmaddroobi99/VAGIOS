@@ -51,6 +51,17 @@ class RecallTests(unittest.TestCase):
         self.assertEqual(records[-1]["capability"], "recall_activity")
         self.assertEqual(len(tail_records(path, [])), 3)
 
+    def test_commands_run_from_the_command_line_are_left_out(self):
+        path = Path(tempfile.mkdtemp()) / "audit.jsonl"
+        AuditLog(path).append({"goal": "Open YouTube.", "capability": "open_site", "verified": True})
+        AuditLog(path, source="command line").append({"goal": "Open Mousepad.", "capability": "launch_application", "verified": True})
+        self.assertEqual(json.loads(path.read_text().splitlines()[-1])["source"], "command line")
+        actor = _actor(Desk())
+        actor.runtime.audit = AuditLog(path)
+        said = actor.accept("what was i doing")
+        self.assertIn("open YouTube", said)
+        self.assertNotIn("Mousepad", said)
+
     def test_with_nothing_on_record_it_says_so(self):
         actor = _actor(Desk())
         actor.runtime.audit = AuditLog(Path(tempfile.mkdtemp()) / "audit.jsonl")

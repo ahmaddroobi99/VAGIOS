@@ -14,8 +14,10 @@ _SECRET = re.compile(r"password|token|secret|api[_-]?key|authorization", re.IGNO
 
 
 class AuditLog:
-    def __init__(self, path: Path | None = None):
+    def __init__(self, path: Path | None = None, source: str = ""):
         self.path = path
+        # Where the commands come from, kept on every record when set: "command line" for `voice-os run`.
+        self.source = source
         self.records: list[dict[str, Any]] = []
         if path is not None and path.is_file():
             self._load_last(path)
@@ -33,6 +35,8 @@ class AuditLog:
 
     def append(self, record: dict[str, Any]) -> dict[str, Any]:
         payload = {"ts": _now(), **record}
+        if self.source:
+            payload.setdefault("source", self.source)
         clean: dict[str, Any] = redact(payload)
         self.records.append(clean)
         self.count += 1
