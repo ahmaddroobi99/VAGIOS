@@ -180,9 +180,32 @@ class SdkTests(unittest.TestCase):
 
     def test_no_key_means_no_request(self):
         calls = []
-        answer = Assistant({}, _transport_client(lambda request: calls.append(1) or httpx2.Response(200, json=_message()))).ask("x")
+        nowhere = Path(tempfile.mkdtemp()) / ".env"
+        client = _transport_client(lambda request: calls.append(1) or httpx2.Response(200, json=_message()))
+        answer = Assistant({}, client, key_file=nowhere).ask("x")
         self.assertIn("ANTHROPIC_API_KEY", answer.problem)
         self.assertEqual(calls, [])
+
+    def test_the_key_file_is_used_only_when_only_you_can_read_it(self):
+        seen = []
+
+        def handler(request):
+            seen.append(request.headers.get("x-api-key"))
+            return httpx2.Response(200, json=_message())
+
+        path = Path(tempfile.mkdtemp()) / ".env"
+        path.write_text('# Voice OS\nexport ANTHROPIC_API_KEY="file-key"\n', encoding="utf-8")
+        path.chmod(0o644)
+        open_answer = Assistant({}, _transport_client(handler), key_file=path).ask("x")
+        self.assertIn("chmod 600", open_answer.problem)
+        self.assertEqual(seen, [])
+        path.chmod(0o600)
+        answer = Assistant({}, _transport_client(handler), key_file=path).ask("x")
+        self.assertEqual(answer.problem, "")
+        self.assertEqual(seen, ["file-key"])
+        # The environment wins over the file.
+        Assistant({"ANTHROPIC_API_KEY": "env-key"}, _transport_client(handler), key_file=path).ask("x")
+        self.assertEqual(seen[-1], "env-key")
 
 
 class StandInOllama:

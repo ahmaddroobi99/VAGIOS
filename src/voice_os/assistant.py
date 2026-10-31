@@ -59,15 +59,52 @@ def _client(key: str) -> Any:
     return anthropic.Anthropic(api_key=key, timeout=TIMEOUT_SECONDS, max_retries=1)
 
 
+# AGENTS.md: keys come from the environment or this file, readable by you alone (mode 600).
+KEY_FILE = Path.home() / ".config" / "voice-os" / ".env"
+
+
+def key_from_file(path: Path) -> tuple[str, str]:
+    """(key, problem) from ``ANTHROPIC_API_KEY=...`` in ``path``. A file others can read is not used."""
+    try:
+        mode = path.stat().st_mode
+    except OSError:
+        return "", ""
+    if mode & 0o077:
+        return "", f"{path} can be read by other users, so I do not use it. Run: chmod 600 {path}"
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeError):
+        return "", f"I could not read {path}."
+    for line in lines:
+        name, _sep, value = line.strip().removeprefix("export ").partition("=")
+        if name.strip() == "ANTHROPIC_API_KEY":
+            return value.strip().strip("'\""), ""
+    return "", ""
+
+
 class Assistant:
-    def __init__(self, environ: Mapping[str, str] = os.environ, client: Callable[[str], Any] = _client) -> None:
+    def __init__(
+        self, environ: Mapping[str, str] = os.environ, client: Callable[[str], Any] = _client, key_file: Path = KEY_FILE
+    ) -> None:
         self.environ = environ
         self.client = client
+        self.key_file = key_file
+
+    def _key(self) -> tuple[str, str]:
+        """The key from the environment, else from the key file; never logged or spoken."""
+        key = self.environ.get("ANTHROPIC_API_KEY", "").strip()
+        return (key, "") if key else key_from_file(self.key_file)
 
     def ready(self) -> str:
         """Empty when a request can be made; otherwise what is missing."""
-        if not self.environ.get("ANTHROPIC_API_KEY", "").strip():
-            return "The Claude API key is not set. Start Voice OS with ANTHROPIC_API_KEY set."
+        key, problem = self._key()
+        if problem:
+            return problem
+        if not key:
+            return (
+                "The Claude API key is not set. Put ANTHROPIC_API_KEY in ~/.config/voice-os/.env with mode 600, "
+                "or start Voice OS with it set."
+            )
         if importlib.util.find_spec("anthropic") is None:
             return "The Anthropic library is not installed in Voice OS."
         return ""
@@ -78,7 +115,7 @@ class Assistant:
             return Answer(problem=problem)
         import anthropic
 
-        client = self.client(self.environ["ANTHROPIC_API_KEY"].strip())
+        client = self.client(self._key()[0])
         try:
             response = client.beta.messages.create(
                 model=MODEL,
