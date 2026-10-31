@@ -937,6 +937,15 @@ class Actor:
             self.last = text
         return text
 
+    def _write_target(self, goal: str) -> str:
+        """Where a writing result happened, for the audit: the goal's place, else the field or Mousepad."""
+        named = _goal_target(goal)
+        if named:
+            return named
+        if self.field.drafting and self.field.target is not None:
+            return self.field.target.label.casefold()
+        return "mousepad"
+
     def _logged(self, result) -> str:
         if result.log:
             self.runtime.audit.append(
@@ -945,7 +954,7 @@ class Actor:
                     "goal": result.goal,
                     "step_id": f"{result.capability}-1",
                     "capability": result.capability,
-                    "arguments": {"target": "mousepad", "chars": result.chars},
+                    "arguments": {"target": self._write_target(result.goal), "chars": result.chars},
                     "tier": result.tier,
                     "approval": "approved" if result.capability == "replace_text" else "not_required",
                     "outcome": result.logged_outcome,
@@ -956,6 +965,12 @@ class Actor:
                 }
             )
         return self._say(result.said)
+
+
+def _goal_target(goal: str) -> str:
+    """The place a writing goal names: "Write in ChatGPT." gives "chatgpt"."""
+    found = re.search(r"\b(?:in|into) (?P<label>[^.]+)\.?$", goal)
+    return found.group("label").strip().casefold() if found else ""
 
 
 def _dictation_control(rest: str) -> bool:

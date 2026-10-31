@@ -2045,6 +2045,7 @@ class PageDraft:
                     False,
                     "aim refused",
                     "insert_text",
+                    goal="Write in Gmail.",
                 )
             evidence = "aimed the message box and pasted into Gmail"
         elif has_text_field(site.key):
@@ -2054,18 +2055,23 @@ class PageDraft:
                     False,
                     "aim refused",
                     "insert_text",
+                    goal=f"Write in {site.label}.",
                 )
             evidence = f"aimed the text field and pasted into {site.title_token}"
         else:
             if not self._still():
-                return WriteResult(f"{site.label} is not in focus.", False, "focus refused", "insert_text")
+                return WriteResult(
+                    f"{site.label} is not in focus.", False, "focus refused", "insert_text", goal=f"Write in {site.label}."
+                )
             evidence = f"pasted into {site.title_token}"
         try:
             pasted = self.desktop.paste_text(text)
         except Exception:
             pasted = False
         if not pasted or not self._still():
-            return WriteResult(f"That did not land in {site.label}.", False, "paste failed", "insert_text")
+            return WriteResult(
+                f"That did not land in {site.label}.", False, "paste failed", "insert_text", goal=f"Write in {site.label}."
+            )
         self.chunks.append(text)
         said = f"Typed into {site.label}. I cannot read the page back."
         if site.key == "gmail":
