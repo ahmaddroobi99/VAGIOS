@@ -140,6 +140,16 @@ def save_settings(path: Path, settings: Mapping[str, object]) -> None:
     temporary.replace(path)
 
 
+def hands_free_wanted(settings: Mapping[str, object]) -> bool:
+    """Listening without the button is the default; only a saved choice turns it off.
+
+    You asked on 2026-10-31 to stop holding a button: Voice OS listens like a
+    voice assistant, and acts only on words that start with “AIOS” or
+    “computer”. The microphone lamp stays red while it listens.
+    """
+    return bool(settings.get("hands_free", True))
+
+
 def should_ask_autostart(settings: Mapping[str, object], enabled: bool) -> bool:
     """The first-run question shows once, and never when start-at-login is already on."""
     return not enabled and not settings.get("asked_autostart")

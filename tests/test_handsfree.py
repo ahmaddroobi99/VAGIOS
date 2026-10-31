@@ -154,6 +154,22 @@ class LoopTests(unittest.TestCase):
         self.assertFalse(loop.recording)
 
 
+class DefaultTests(unittest.TestCase):
+    def test_listening_without_the_button_is_the_default_and_the_window_says_so(self):
+        from voice_os.lifecycle import hands_free_wanted
+        from voice_os.panel import intro_text, next_hint, talk_label
+
+        self.assertTrue(hands_free_wanted({}))
+        self.assertTrue(hands_free_wanted({"hands_free": True}))
+        # A saved choice to hold the button is kept.
+        self.assertFalse(hands_free_wanted({"hands_free": False}))
+        self.assertIn("No button needed", intro_text(True))
+        self.assertNotIn("Hold", intro_text(True))
+        self.assertEqual(talk_label(True), "Or hold to talk")
+        self.assertIn("AIOS", next_hint(True))
+        self.assertIn("Hold", intro_text(False))
+
+
 class SegmentTests(unittest.TestCase):
     def test_speech_is_cut_from_the_quiet_around_it(self):
         audio = segment([QUIET] * 5 + [LOUD] * 6 + [QUIET] * 10, threshold=800)

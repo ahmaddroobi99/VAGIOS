@@ -19,6 +19,7 @@ from voice_os.desktop import Desktop
 from voice_os.lifecycle import (
     SingleInstance,
     autostart_enabled,
+    hands_free_wanted,
     load_settings,
     quiet_output,
     raise_window,
@@ -103,6 +104,29 @@ MEMORY_SECONDS = 60
 SCREEN_SECONDS = 3
 # After Voice OS speaks, hands-free waits this long so it does not hear its own last word.
 ECHO_SECONDS = 0.6
+
+
+def intro_text(hands_free: bool) -> str:
+    """The first words in the conversation pane, for the way Voice OS is listening."""
+    if hands_free:
+        return (
+            "Your voice, a little more capable.\n\nNo button needed: say “AIOS” and a command, "
+            "such as “AIOS, open Firefox” or “AIOS, what can I say”. After a reply, the next command "
+            "needs no name for a few seconds.\nSay “AIOS, pause listening” or click Pause to turn the microphone off."
+        )
+    return (
+        "Your voice, a little more capable.\n\nHold Space or the button to speak.\n"
+        "Choose Draft to collect and edit words before inserting them."
+    )
+
+
+def talk_label(hands_free: bool) -> str:
+    """The button is optional while Voice OS listens on its own."""
+    return "Or hold to talk" if hands_free else "Hold to talk"
+
+
+def next_hint(hands_free: bool) -> str:
+    return "Next: say “AIOS, what can I say”." if hands_free else "Next: Hold the button and say a phrase from the list."
 
 
 def _readings(transcriber: Any, audio: bytes, grammar: str) -> list[tuple[str, float]]:
@@ -255,7 +279,7 @@ class Panel:
         self.memory_note = ""
         self.exit_reason = ""
         # Hands-free listening: chosen in Settings and kept in settings.json.
-        self.hands_free_on = bool(load_settings(STATE / "settings.json").get("hands_free"))
+        self.hands_free_on = hands_free_wanted(load_settings(STATE / "settings.json"))
         self.hands_free: HandsFree | None = None
         self.speaking = False
         self._quiet_until = 0.0
@@ -315,9 +339,7 @@ class Panel:
         self.transcript.set_right_margin(12)
         self.transcript.set_top_margin(12)
         self.transcript.set_bottom_margin(12)
-        self.transcript.get_buffer().set_text(
-            "Your voice, a little more capable.\n\nHold Space or the button to speak.\nChoose Draft to collect and edit words before inserting them."
-        )
+        self.transcript.get_buffer().set_text(intro_text(self.hands_free_on))
         thread = Gtk.ScrolledWindow()
         thread.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         thread.set_min_content_height(240)
@@ -347,7 +369,7 @@ class Panel:
         self.screen_line.set_line_wrap(True)
         self.screen_line.set_max_width_chars(48)
         self.screen_line.get_style_context().add_class("muted")
-        self.next_line = Gtk.Label(label="Next: Hold the button and say a phrase from the list.")
+        self.next_line = Gtk.Label(label=next_hint(self.hands_free_on))
         self.next_line.set_xalign(0)
         self.next_line.set_line_wrap(True)
         self.next_line.set_max_width_chars(48)
@@ -364,7 +386,7 @@ class Panel:
         scroll.add(self.guide)
         phrases = Gtk.Expander(label="Explore voice commands")
         phrases.add(scroll)
-        self.talk = Gtk.Button(label="Hold to talk")
+        self.talk = Gtk.Button(label=talk_label(self.hands_free_on))
         self.talk.get_style_context().add_class("talk")
         self.talk.set_size_request(-1, 60)
         self.talk.set_tooltip_text("Hold to record; release to process. Space works when not editing the draft.")
@@ -821,7 +843,7 @@ class Panel:
         """The lamp and line when nothing is happening."""
         if self.hands_free is not None and self.hands_free.running:
             if self.actor.paused:
-                return "Paused", "Paused: the microphone is off. Click Resume, or hold the button and say “resume listening”."
+                return "Paused", "Paused: the microphone is off. Click Resume to listen again."
             return "Hands-free", self.memory_note + "Listening for “AIOS” or “computer”, then a command. The microphone is on."
         return "Idle", self._hint()
 
@@ -830,6 +852,8 @@ class Panel:
         settings["hands_free"] = bool(button.get_active())
         save_settings(self.settings_path, settings)
         self.hands_free_on = bool(button.get_active())
+        self.talk.set_label(talk_label(self.hands_free_on))
+        self.next_line.set_text(next_hint(self.hands_free_on))
         if self.hands_free_on:
             threading.Thread(target=self._start_hands_free, daemon=True).start()
         elif self.hands_free is not None:
