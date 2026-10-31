@@ -1,4 +1,8 @@
-"""Focus fields and sheet tabs when the app exposes them."""
+"""Focus safe, accessible edit fields and uniquely identified sheet tabs.
+
+An active AT-SPI frame is required. A stale frame, hidden/disabled control,
+password field, or duplicate tab label is refused rather than guessed.
+"""
 
 from __future__ import annotations
 
@@ -12,17 +16,31 @@ _MAX_DEPTH = 14
 
 class A11y:
     def focus_field(self, index: int) -> bool:
-        fields = self._editables()
-        if index < 0 or index >= len(fields):
+        pyatspi = _pyatspi()
+        if pyatspi is None or index < 0:
             return False
-        return _focus(fields[index])
+        frame = self._active_frame(pyatspi)
+        fields = self._editables_in(frame, pyatspi)
+        if index >= len(fields) or not _frame_still_active(self, pyatspi, frame):
+            return False
+        node = fields[index]
+        if not _safe_editable(node, pyatspi):
+            return False
+        return _focus(node)
 
     def focus_sheet(self, name: str) -> bool:
-        wanted = name.lower()
-        for tab in self._sheet_tabs():
-            if _name(tab).lower() == wanted:
-                return _focus(tab)
-        return False
+        pyatspi = _pyatspi()
+        wanted = name.strip().casefold()
+        if pyatspi is None or not wanted:
+            return False
+        frame = self._active_frame(pyatspi)
+        tabs = [tab for tab in self._sheet_tabs_in(frame, pyatspi)
+                if _name(tab).strip().casefold() == wanted]
+        if len(tabs) != 1 or not _frame_still_active(self, pyatspi, frame):
+            return False
+        if not _safe_tab(tabs[0], pyatspi):
+            return False
+        return _focus(tabs[0])
 
     def editable_count(self) -> int:
         return len(self._editables())
@@ -31,38 +49,27 @@ class A11y:
         pyatspi = _pyatspi()
         if pyatspi is None:
             return []
-        found: list[Any] = []
-        for node in _walk(self._active_frame(pyatspi)):
-            try:
-                role = node.getRole()
-                state = node.getState()
-                showing = state.contains(pyatspi.STATE_SHOWING)
-                editable = state.contains(pyatspi.STATE_EDITABLE)
-                entry = role in (pyatspi.ROLE_ENTRY, pyatspi.ROLE_PASSWORD_TEXT)
-            except Exception:
-                continue
-            if showing and (editable or entry):
-                found.append(node)
-        return found
+        return self._editables_in(self._active_frame(pyatspi), pyatspi)
+
+    def _editables_in(self, frame: Any, pyatspi: Any) -> list[Any]:
+        return [node for node in _walk(frame) if _safe_editable(node, pyatspi)]
 
     def _sheet_tabs(self) -> list[Any]:
         pyatspi = _pyatspi()
         if pyatspi is None:
             return []
-        found: list[Any] = []
-        for node in _walk(self._active_frame(pyatspi)):
-            try:
-                if node.getRole() == pyatspi.ROLE_PAGE_TAB and node.getState().contains(pyatspi.STATE_SHOWING):
-                    found.append(node)
-            except Exception:
-                continue
-        return found
+        return self._sheet_tabs_in(self._active_frame(pyatspi), pyatspi)
+
+    def _sheet_tabs_in(self, frame: Any, pyatspi: Any) -> list[Any]:
+        return [node for node in _walk(frame) if _safe_tab(node, pyatspi)]
 
     def _active_frame(self, pyatspi: Any) -> Any:
         try:
             desktop = pyatspi.Registry.getDesktop(0)
         except Exception:
             return None
+        # Multiple active frames mean target identity is ambiguous.
+        active: list[Any] = []
         for app in desktop:
             try:
                 count = app.childCount
@@ -71,14 +78,37 @@ class A11y:
             for index in range(count):
                 try:
                     frame = app.getChildAtIndex(index)
-                except Exception:
-                    continue
-                try:
                     if frame.getState().contains(pyatspi.STATE_ACTIVE):
-                        return frame
+                        active.append(frame)
+                        if len(active) > 1:
+                            return None
                 except Exception:
                     continue
-        return None
+        return active[0] if active else None
+
+
+def _frame_still_active(a11y: A11y, pyatspi: Any, frame: Any) -> bool:
+    return frame is not None and frame == a11y._active_frame(pyatspi)
+
+
+def _safe_editable(node: Any, pyatspi: Any) -> bool:
+    try:
+        role = node.getRole()
+        state = node.getState()
+        if role == pyatspi.ROLE_PASSWORD_TEXT:
+            return False
+        return bool(state.contains(pyatspi.STATE_SHOWING)
+                    and (state.contains(pyatspi.STATE_EDITABLE) or role == pyatspi.ROLE_ENTRY))
+    except Exception:
+        return False
+
+
+def _safe_tab(node: Any, pyatspi: Any) -> bool:
+    try:
+        return bool(node.getRole() == pyatspi.ROLE_PAGE_TAB
+                    and node.getState().contains(pyatspi.STATE_SHOWING))
+    except Exception:
+        return False
 
 
 def focused_in(pid: int, budget: float = 1.5, limit: int = 6000) -> tuple[str, str] | None:
@@ -265,8 +295,8 @@ def _name(node: Any) -> str:
 def _focus(node: Any) -> bool:
     try:
         component = node.queryComponent()
-        component.grabFocus()
-        return True
+        # AT-SPI returns a bool: a false result is not successful focus.
+        return component.grabFocus() is True
     except Exception:
         pass
     try:
@@ -274,11 +304,8 @@ def _focus(node: Any) -> bool:
         for index in range(action.nActions):
             label = (action.getName(index) or "").lower()
             if label in {"click", "press", "activate"}:
-                action.doAction(index)
-                return True
-        if action.nActions:
-            action.doAction(0)
-            return True
+                return action.doAction(index) is True
+        # Never invoke arbitrary action zero (possibly submit/delete).
     except Exception:
-        return False
+        pass
     return False

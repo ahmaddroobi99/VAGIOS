@@ -65,3 +65,5 @@ To resume the guide: `.venv/bin/python scripts/acceptance_guide.py MIC-06
 MIC-07 MIC-08 MIC-09 MIC-10 MIC-11 MIC-12` (one terminal command).
 Model/allowlist decisions and a live approved patch demonstration require
 separate explicit choices. No milestone advancement claimed.
+
+The remote branch `aios/focus-safety-2026-10-31` (accessibility field and tab focus guards: password fields and ambiguous frames refused, no arbitrary action zero) was merged here at 13:30 and the remote now has one branch, `main`.

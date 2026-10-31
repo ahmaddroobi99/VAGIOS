@@ -807,3 +807,11 @@ for app in pyatspi.Registry.getDesktop(0):
 - **Human gate:** MIC-01–05 explicitly confirmed by Ahmad and saved as supplemental chat-observation records. MIC-06 prompt sent, no result yet; MIC-07–12 pending. No automated microphone/desktop verdict, real project modification, model call or app restart during this correction.
 - **Residual limit:** a writer racing the final byte/identity check and atomic replace is not excluded by a global lock. Failed temporary cleanup cannot mask Stop/completed replacement but can leave an uncommitted temporary file.
 - **PASS final documentation check:** `git diff --check` → exit 0, no output. Six documentation files staged separately from the four-file source fix; STATUS is 67 lines.
+## 2026-10-31 — Accessibility-focus patch tested in isolated environment
+
+- **Location:** isolated container staging `/mnt/data/voice-os-focus-slice`, code proposed on GitHub branch `aios/focus-safety-2026-10-31`.
+- **Command:** `PYTHONPATH=/mnt/data/voice-os-focus-slice/src python3 -m unittest discover -s /mnt/data/voice-os-focus-slice/tests -p 'test_*.py' -v`
+- **Observed result:** 10 tests, 0 failures/errors, `OK` (0.002 s). Tests are fake AT-SPI cases, NOT real desktop acceptance.
+- **Command:** `python3 -m compileall -q /mnt/data/voice-os-focus-slice/src /mnt/data/voice-os-focus-slice/tests`
+- **Observed result:** exit 0, no output.
+- **Not run:** original full suite (`.venv` unavailable in isolated environment), mypy, ruff, application startup/check, real GUI and microphone acceptance. **Verdict:** PARTIAL / MANUAL-PENDING for device gates.
