@@ -149,14 +149,13 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
         return f"{target.label} did not take focus, so I did not click."
     ctx.cancel.check()
     matches = label_matches(ctx.screen.words_private(target.wid), label)
-    ctx.notes["click_matches"] = len(matches)
     if not matches:
         return f"I cannot see {label} in {target.label}."
     if index == "only" and len(matches) > 1:
         return f"I see {len(matches)} places that say {label}. Say click the first {label}, or the second."
     chosen = matches[0] if index == "only" else _pick(matches, index)
     if chosen is None:
-        return f"I see only {len(matches)} places that say {label}."
+        return f"I see only {len(matches)} places that say {label}." if len(matches) > 1 else f"I see only one {label}."
     x, y = chosen.left + chosen.width // 2, chosen.top + chosen.height // 2
     desktop.point(x, y, window=target.wid)
     before = _look(desktop, target.wid)
