@@ -589,3 +589,10 @@ Append only. Do not rewrite past entries.
 - **Spike, dictation models (Piper Ryan and Amy, 20 clips, 65 s, nothing played or recorded):** small: load 0.6 s, +133 MiB, WER 2.5% (4/162), RTF 0.30. lgraph 0.22: load 1.4 s, +254 MiB, WER 1.9% (3/162), RTF 1.50.
 - **Blocked:** appending ClassroomOS to config/approved-roots.txt was denied by Claude Code's permission classifier (“Permission Grant”); not retried another way.
 - **Not run:** any microphone step; a real Claude call; the local model (its server was not running).
+
+## 2026-10-31 — Overnight, later: the window planner, config reload, strict typing
+
+- **Found by reading the window's code:** the window and `./voice-os run` use `installcap.browser_planner`, which called `plan(text)` without the project-in-view lookup, so the new default for `find …` worked only in tests. Fixed (the lookup is passed in); `WindowPlannerTests` covers the window's planner. Approved roots are reread when `config/approved-roots.txt` changes (`ConfigReloadTests`).
+- **Command:** `.venv/bin/python -m pytest -q` → 378 passed, 78 subtests (adds the final scenario end to end: six verified steps on the fake desktop, the switch landing on the ClassroomOS VS Code window although the OS window was used last, and “About classroomos. …”).
+- **Command:** `PYTHONPATH=src .venv/bin/python -m mypy --strict src/voice_os` → **101 errors in 16 files** (51 checked), from 210. Annotations and one-time lookups only; while typing the runtime, mypy caught a leftover `listed[1]` in the open-section plan that the rename would have broken, fixed before commit, and `./voice-os run --dry-run "you tube history"` → “YouTube History would be opened.”
+- **Seen:** `voice-os run` records at 22:47, 23:03 and 23:07 from another session (`~/Desktop/dectator`), which imports `voice_os.panel.decode_hold`, `voice_os.stt.Transcriber` and `voice_os.paths.COMMAND_MODEL`; their “open Mousepad” runs were verified on the new code.

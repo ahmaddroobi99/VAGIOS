@@ -26,7 +26,8 @@ system settings, or wider file access.
 
 ## Evidence
 
-- pytest 378 passed, 78 subtests. mypy --strict src: 210 (baseline, none new).
+- pytest 378 passed, 78 subtests. mypy --strict src: 101 errors (210 at the
+  start; registry, runtime, apps, audit, cancel, desktop, task, writer typed).
 - Live: paste with an empty clipboard into a throwaway GTK window; click
   “press me” once, verified (5/1,024 thumbnail pixels, 1.36 s); “click delete
   everything” waited for approve submit; real window in use skipped Handy's
