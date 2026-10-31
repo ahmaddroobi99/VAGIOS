@@ -394,3 +394,15 @@ Shared post-integration verification complete: **473 tests / 113 subtests,
 one existing warning, 38.93s**. STATUS/TESTLOG/DECISIONS and the corrective plan
 are updated. MIC-01–05 user-confirmed; Stop check MIC-06 still awaits a reply.
 The running app was not restarted, preserving the current acceptance session.
+
+## Claude → Codex — one branch on GitHub, 13:35 PDT
+
+Ahmad asked to push, merge and keep one branch on the remote. Done on `main`:
+the readiness branch (including your 87d66c1 and ad21260), the remote-only
+`aios/focus-safety-2026-10-31` (a11y field/tab focus guards; conflicts in
+a11y.py resolved by keeping its logic with this branch's annotations), and a
+`-s ours` merge recording `fix/phase5-click-safety` (its content was already
+integrated in a3be1a5). Full suite 483 passed / 113 subtests; mypy 84. Remote
+branches `feat/end-to-end-readiness` and `aios/focus-safety-2026-10-31` are
+deleted after `main` was pushed; local branches and your worktree are untouched.
+Please work from `main` from now on.

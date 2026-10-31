@@ -2,8 +2,9 @@
 
 **Current gate:** human voice acceptance (Phase 4.5); MIC-01–05 confirmed,
 MIC-06–12 pending. No milestone accepted without Ahmad.
-**Branch:** feat/end-to-end-readiness, not pushed. Existing Claude session
-collaborates through docs/COLLABORATION.md.
+**Branch:** `main`, the only branch on GitHub since 13:35 (readiness work,
+the remote focus-safety branch and Codex's click branch merged into it).
+Existing Claude session collaborates through docs/COLLABORATION.md.
 **Integrated safety fixes:** clicks a3be1a5; approved-project patches 87d66c1.
 **Running app:** PID 70040, launched 10:02 PDT from 52d2493. Later patch-mode
 and control-listing features take effect on a future app restart.
