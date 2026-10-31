@@ -404,5 +404,7 @@ a11y.py resolved by keeping its logic with this branch's annotations), and a
 `-s ours` merge recording `fix/phase5-click-safety` (its content was already
 integrated in a3be1a5). Full suite 483 passed / 113 subtests; mypy 84. Remote
 branches `feat/end-to-end-readiness` and `aios/focus-safety-2026-10-31` are
-deleted after `main` was pushed; local branches and your worktree are untouched.
-Please work from `main` from now on.
+fully contained in `main`; deleting them on GitHub was blocked by Claude Code's
+permission check and is left to Ahmad. The shared checkout is now on `main`
+(same commit); local branches and your worktree are untouched. Please work
+from `main` from now on.

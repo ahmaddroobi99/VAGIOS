@@ -2,8 +2,11 @@
 
 **Current gate:** human voice acceptance (Phase 4.5); MIC-01–05 confirmed,
 MIC-06–12 pending. No milestone accepted without Ahmad.
-**Branch:** `main`, the only branch on GitHub since 13:35 (readiness work,
+**Branch:** `main` on GitHub holds everything since 13:35 (readiness work,
 the remote focus-safety branch and Codex's click branch merged into it).
+The old remote branches `feat/end-to-end-readiness` and
+`aios/focus-safety-2026-10-31` are fully contained in main but still exist:
+deleting them was blocked by the permission check and is left to Ahmad.
 Existing Claude session collaborates through docs/COLLABORATION.md.
 **Integrated safety fixes:** clicks a3be1a5; approved-project patches 87d66c1.
 **Running app:** PID 70040, launched 10:02 PDT from 52d2493. Later patch-mode
