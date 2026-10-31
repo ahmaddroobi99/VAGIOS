@@ -90,6 +90,9 @@ class Desk:
     def window_kind(self, wid):
         return self.windows[wid]["kind"]
 
+    def viewable(self, wid):
+        return not self.windows[wid].get("hidden", False)
+
     def windows_by_class(self, cls):
         return [wid for wid, item in self.windows.items() if cls in item["cls"]]
 
@@ -220,6 +223,14 @@ class ClassifyTests(unittest.TestCase):
         editor = desk.add("gedit gedit", "notes.txt - gedit")
         desk.add("xfce4-panel xfce4-panel", "xfce4-panel", kind="dock")
         desk.raise_(desk.add("python3 python3", "Voice OS"))
+        self.assertEqual(window_in_use(desk).wid, editor)
+
+    def test_a_hidden_window_on_top_is_not_the_window_in_use(self):
+        # Handy keeps an unmapped "Recording" window on top of the stacking order.
+        desk = Desk()
+        editor = desk.add("gedit gedit", "notes.txt - gedit")
+        overlay = desk.add("handy handy", "Recording")
+        desk.windows[overlay]["hidden"] = True
         self.assertEqual(window_in_use(desk).wid, editor)
 
     def test_helpers(self):

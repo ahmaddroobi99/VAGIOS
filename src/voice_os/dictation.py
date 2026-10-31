@@ -116,7 +116,11 @@ def describe(desktop: Any, wid: int) -> Target:
 
 
 def window_in_use(desktop: Any) -> Target | None:
-    """The ordinary window directly under the Voice OS window, or the top one."""
+    """The ordinary visible window directly under the Voice OS window, or the top one.
+
+    Minimized windows, windows on another workspace and hidden ones stay in
+    the stacking order; they are skipped.
+    """
     try:
         order = list(desktop.stacking())
     except Exception:
@@ -126,6 +130,8 @@ def window_in_use(desktop: Any) -> Target | None:
             if str(desktop.title(wid) or "") == PANEL_TITLE:
                 continue
             if desktop.window_kind(wid) not in {"normal", "dialog", ""}:
+                continue
+            if not desktop.viewable(wid):
                 continue
             return describe(desktop, wid)
         except Exception:

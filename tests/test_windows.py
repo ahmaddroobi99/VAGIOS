@@ -26,6 +26,9 @@ class WindowDesk(BrowserDesk):
     def window_kind(self, wid):
         return "normal"
 
+    def viewable(self, wid):
+        return "hidden" not in self.states.get(wid, set())
+
     def wm_class(self, wid):
         return {"firefox": "navigator firefox_firefox", "code": "code code"}.get(self._get(wid)["cls"], "python3 python3")
 
@@ -92,6 +95,14 @@ class WindowTests(unittest.TestCase):
         desk.windows = [item for item in desk.windows if item["id"] == desk.panel]
         self.assertEqual(actor.accept("maximize this window"), "I cannot see a window to act on.")
         self.assertEqual(actor.accept("minimize mousepad"), "Mousepad has no open window.")
+
+    def test_restore_it_brings_back_the_window_just_minimized(self):
+        desk, actor = _windows()
+        self.assertEqual(actor.accept("minimize it"), "Firefox is minimized.")
+        # The minimized window is no longer the window in use, but "it" still means it.
+        self.assertEqual(actor.accept("restore it"), "Firefox is restored.")
+        self.assertEqual(desk.states[desk.wid], set())
+        self.assertEqual(desk.states[desk.code], set())
 
     def test_a_window_manager_that_ignores_the_request_is_reported(self):
         desk, actor = _windows()

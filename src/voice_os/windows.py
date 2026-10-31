@@ -22,8 +22,14 @@ CLOSE_SECONDS = 5.0
 _MAXIMIZED = frozenset({"maximized_vert", "maximized_horz"})
 
 
-def target_window(desktop: Any, window: str) -> tuple[int | None, str, str]:
-    """(window id, label, problem). The front window of an allowlisted app, or the window in use."""
+def target_window(desktop: Any, window: str, minimized: int | None = None) -> tuple[int | None, str, str]:
+    """(window id, label, problem). The front window of an allowlisted app, or the window in use.
+
+    ``minimized`` is a window Voice OS minimized: "restore it" means that one,
+    since a minimized window is no longer the window in use.
+    """
+    if window == THIS and minimized is not None and minimized in _listed(desktop) and "hidden" in _state(desktop, minimized):
+        return minimized, describe(desktop, minimized).label, ""
     if window == THIS:
         found = window_in_use(desktop)
         if found is None:
@@ -42,6 +48,13 @@ def target_window(desktop: Any, window: str) -> tuple[int | None, str, str]:
     if not order:
         return None, app.label, f"{app.label} has no open window."
     return order[-1], describe(desktop, order[-1]).label, ""
+
+
+def _listed(desktop: Any) -> list[int]:
+    try:
+        return list(desktop.stacking())
+    except Exception:
+        return []
 
 
 def _state(desktop: Any, wid: int) -> set[str]:
@@ -75,7 +88,8 @@ _DONE = {"maximize": "maximized", "minimize": "minimized", "restore": "restored"
 
 def run_window_control(arguments: dict[str, str], ctx: Any) -> str:
     action = arguments["action"]
-    wid, label, problem = target_window(ctx.desktop, arguments["window"])
+    last = ctx.notes.get("window") if action == "restore" else None
+    wid, label, problem = target_window(ctx.desktop, arguments["window"], last if isinstance(last, int) else None)
     if problem or wid is None:
         return problem
     desktop = ctx.desktop

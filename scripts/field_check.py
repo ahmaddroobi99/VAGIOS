@@ -442,7 +442,9 @@ def check_windows(desk: Desktop) -> list[bool]:
             ("approve", "Closed the Firefox window.", None),
         ):
             used = window_in_use(desk)
-            if used is None or used.wid != wid:
+            # A minimized window is skipped as the window in use; "restore it" means the one just minimized.
+            hidden = wid in desk.stacking() and "hidden" in desk.window_state(wid)
+            if (used is None or used.wid != wid) and not hidden:
                 results.append(step(phrase, "the throwaway window is not the one in use; stopped", False))
                 break
             said = actor.accept(phrase)

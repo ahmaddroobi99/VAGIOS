@@ -124,6 +124,18 @@ class Desktop:
         result = self._run(["xprop", "-id", str(wid), "_NET_WM_STATE"])
         return {name.casefold() for name in re.findall(r"_NET_WM_STATE_([A-Z_]+)", result.stdout.decode(errors="replace"))}
 
+    def viewable(self, wid: int) -> bool:
+        """False for a listed window that cannot be seen: minimized, on another workspace, or never shown.
+
+        Handy's hidden "Recording" window sat on top of the stacking order on
+        2026-10-30 (Map State IsUnMapped), and would have been taken for the
+        window in use.
+        """
+        if "hidden" in self.window_state(wid):
+            return False
+        result = self._run(["xwininfo", "-id", str(wid)])
+        return "IsViewable" in result.stdout.decode(errors="replace")
+
     def maximize(self, wid: int) -> None:
         self._run(["wmctrl", "-i", "-r", hex(wid), "-b", "add,maximized_vert,maximized_horz"])
 
