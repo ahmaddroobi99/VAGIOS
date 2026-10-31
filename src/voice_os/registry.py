@@ -689,7 +689,6 @@ CAPABILITIES: dict[str, Capability] = {
     controls.WINDOW: _spec(controls.WINDOW, 1, frozenset({"action", "window"}), run_window_control, verify_window_control, 10.0, 0),
     # Closing may lose unsaved work in programs that do not ask: it waits for approve.
     controls.CLOSE_WINDOW: _spec(controls.CLOSE_WINDOW, 2, frozenset({"window"}), run_close_window, verify_close_window, 12.0, 0),
-    # Only folders in config/approved-roots.txt; a new VS Code window needs memory, checked first.
     # Tier 1, raised to 3 by tier_for when the label sends, pays, deletes or publishes. Never repeated.
     controls.CLICK: _spec(
         controls.CLICK, 1, frozenset({"label", "index"}), run_click, verify_click, 45.0, 0, idempotent=False
@@ -697,6 +696,7 @@ CAPABILITIES: dict[str, Capability] = {
     # Copying changes only the clipboard, which is the point; what was copied is counted, not logged.
     controls.COPY: _spec(controls.COPY, 1, frozenset(), run_copy_selection, verify_copy_selection, 6.0, 0),
     controls.RECALL: _spec(controls.RECALL, 0, frozenset(), run_recall, verify_recall, 4.0, 0),
+    # Only folders in config/approved-roots.txt; a new VS Code window needs memory, checked first.
     controls.OPEN_PROJECT: _spec(
         controls.OPEN_PROJECT, 1, frozenset({"project"}), run_open_project, verify_open_project, 40.0, 0
     ),
