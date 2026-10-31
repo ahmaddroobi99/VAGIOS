@@ -18,7 +18,7 @@ from voice_os.parse import AIOS_SOUNDS, parse, strip_aios
 from voice_os.sites import SITES, PageDraft, has_text_field, help_speech, site_followup
 from voice_os.speech import use_voice
 from voice_os.text import normalize
-from voice_os.writing import Writer
+from voice_os.writing import WriteResult, Writer
 from voice_os.resume import ResumeDraft
 from voice_os.paths import STATE
 
@@ -726,7 +726,7 @@ class Actor:
 
     def _mousepad_id(self) -> int | None:
         try:
-            found = list(self.desktop.windows_by_class("mousepad"))
+            found = [int(wid) for wid in self.desktop.windows_by_class("mousepad")]
         except Exception:
             return None
         if not found:
@@ -964,7 +964,7 @@ class Actor:
             return self.field.target.label.casefold()
         return "mousepad"
 
-    def _logged(self, result) -> str:
+    def _logged(self, result: WriteResult) -> str:
         if result.log:
             self.runtime.audit.append(
                 {

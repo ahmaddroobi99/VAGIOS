@@ -12,6 +12,7 @@ import subprocess
 import time
 import urllib.parse
 from dataclasses import dataclass
+from typing import Any
 
 from voice_os.apps import resolve_app
 from voice_os.cancel import CancelToken
@@ -1910,7 +1911,7 @@ def _focus_matching(desktop, title_token: str, cancel: CancelToken) -> bool:
     return False
 
 
-def _matching_id(desktop, title_token: str) -> int | None:
+def _matching_id(desktop: Any, title_token: str) -> int | None:
     token = title_token.casefold()
     found = [wid for wid in _firefox_ids(desktop) if token in _window_title(desktop, wid).casefold()]
     if not found:
@@ -1921,21 +1922,21 @@ def _matching_id(desktop, title_token: str) -> int | None:
         return found[0]
 
 
-def _window_title(desktop, wid: int) -> str:
+def _window_title(desktop: Any, wid: int) -> str:
     try:
-        return desktop.title(wid) or ""
+        return str(desktop.title(wid) or "")
     except Exception:
         return ""
 
 
-def _firefox_ids(desktop) -> list[int]:
+def _firefox_ids(desktop: Any) -> list[int]:
     try:
-        return list(desktop.windows_by_class("firefox"))
+        return [int(wid) for wid in desktop.windows_by_class("firefox")]
     except Exception:
         return []
 
 
-def _firefox_window(desktop, active: Window) -> bool:
+def _firefox_window(desktop: Any, active: Window) -> bool:
     if "firefox" in (active.cls or "").casefold() or "firefox" in (active.title or "").casefold():
         return True
     return active.id in _firefox_ids(desktop)
@@ -1944,7 +1945,7 @@ def _firefox_window(desktop, active: Window) -> bool:
 class PageDraft:
     """Type into a focused allowlisted page. Enter is never pressed."""
 
-    def __init__(self, desktop):
+    def __init__(self, desktop: Any) -> None:
         self.desktop = desktop
         self.drafting = False
         self.paused = False
