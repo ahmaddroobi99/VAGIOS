@@ -10,6 +10,7 @@ from voice_os.audit import AuditLog
 from voice_os.contracts import Outcome, result_from_records
 from voice_os.cancel import CancelToken
 from voice_os.dictation import FieldDictation, Target, describe, window_in_use
+from voice_os.copying import paste_text
 from voice_os.forms import FormSession
 from voice_os.runtime import Runtime, send_task, submit_task
 from voice_os.apps import resolve_app
@@ -68,11 +69,12 @@ _SUBMIT_FORM = {"submit the form", "submit this form", "submit the page"}
 _READ_FIELD = {"read this field", "read the field", "read the box", "what is in this field", "what is in the field"}
 _CLEAR_FIELD = {"clear this field", "clear the field", "clear the box", "empty this field"}
 _CHANGE_FIELD = re.compile(r"^(?:change|set|replace) (?:this|the) (?:field|box) (?:to|with) (?P<text>.+)$")
+_PASTE = {"paste", "paste it", "paste that", "paste the clipboard", "paste here"}
 _NEXT_FIELD = {"next field", "next box", "next text field"}
 _PREVIOUS_FIELD = {"previous field", "last field"}
 _FIELD_COMMANDS = (
     _DELETE_SENTENCE | _SELECT_ALL | _FIELD_UNDO | _SEND | _NEXT_FIELD | _PREVIOUS_FIELD | _FIELD_RESUME
-    | _SUBMIT_FORM | _READ_FIELD | _CLEAR_FIELD
+    | _SUBMIT_FORM | _READ_FIELD | _CLEAR_FIELD | _PASTE
 )
 _YES = {"yes", "yeah", "yep", "yes it is", "yes in the editor", "correct"}
 _NO = {"no", "nope", "no it is not"}
@@ -347,6 +349,8 @@ class Actor:
             return self._say("Say approve or reject.")
         if self.field.drafting:
             return self._field_turn(text)
+        if text in _PASTE:
+            return self._paste_into_draft()
         if text in {"draft resume", "prepare my resume", "read resume draft", "save resume draft"}:
             if self.dry_run:
                 return self._say("I would prepare or save a local resume from your approved profile facts.")
@@ -585,7 +589,21 @@ class Actor:
             return self._logged(self.field.next_field(forward=text in _NEXT_FIELD))
         if text in _READ:
             return self._say(self.field.written.strip() or "I have not written anything yet.")
+        if text in _PASTE:
+            clip, problem = paste_text(self.desktop)
+            return self._say(problem) if problem else self._logged(self.field.insert(clip, literal=True))
         return self._logged(self.field.insert(text))
+
+    def _paste_into_draft(self) -> str:
+        """"paste it" while writing in Mousepad or a page; outside dictation Ctrl+V is never pressed."""
+        if not (self.writer.drafting or self.page.drafting):
+            return self._say("I paste only while dictation is on, so I can check it. Say start dictation in the field, then paste it.")
+        clip, problem = paste_text(self.desktop)
+        if problem:
+            return self._say(problem)
+        if self.page.drafting:
+            return self._logged(self.page.insert(clip, literal=True))
+        return self._logged(self.writer.insert(clip, literal=True))
 
     def mode_line(self) -> str:
         if self.agent_steps:

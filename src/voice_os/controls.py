@@ -43,9 +43,10 @@ CLOSE_WINDOW = "close_window"
 WINDOW_ACTIONS = frozenset({"maximize", "minimize", "restore"})
 OPEN_PROJECT = "open_project"
 CLICK = "click_control"
+COPY = "copy_selection"
 CAPABILITIES = frozenset(
     {PAGE, MEDIA, SEEK, PLAYING, VOLUME, LOUDNESS, PICK, RESULTS, SYSTEM, WINDOW, CLOSE_WINDOW, EXPLAIN, EXPLAIN_CLAUDE,
-     SCREEN, DESCRIBE_SCREEN, WINDOWS, OPEN_PROJECT, CLICK}
+     SCREEN, DESCRIBE_SCREEN, WINDOWS, OPEN_PROJECT, CLICK, COPY}
 ) | BROWSING
 
 MAX_VOLUME = 150
@@ -249,6 +250,9 @@ SYSTEM_TOPICS = frozenset(_SYSTEM.values())
 
 _READ_PAGE = frozenset(
     {"read this page", "read the page", "read the current page", "read me the page", "read me this page"}
+)
+_COPY = frozenset(
+    {"copy that", "copy this", "copy it", "copy the selection", "copy selection", "copy the selected text", "copy the text"}
 )
 _READ_SELECTION = frozenset(
     {"read the selection", "read the selected text", "read selected text", "read what is selected", "read my selection"}
@@ -557,6 +561,8 @@ def control_command(norm: str) -> Control | None:
         return Control(DESCRIBE_SCREEN, {})
     if phrase in _WINDOWS:
         return Control(WINDOWS, {})
+    if phrase in _COPY:
+        return Control(COPY, {})
     window = _window(phrase)
     if window is not None:
         return window
@@ -767,6 +773,8 @@ def goal_line(capability: str, arguments: dict[str, str]) -> str:
             return f"Explain {whose} architecture with the local model."
         # Read inside "Say approve to ...": the person hears that files leave the computer.
         return f"send {whose} files to Claude Opus 5.5 to explain its architecture"
+    if capability == COPY:
+        return "Copy the selected text."
     if capability == CLICK:
         place = {"only": "", "last": "last "}.get(arguments.get("index", ""), "")
         if not place and arguments.get("index", "").isdigit():
@@ -865,6 +873,7 @@ _GRAMMAR = (
     "minimize the window",
     "restore the window",
     "close this window",
+    "copy that",
     "explain the architecture",
     "what is on my screen",
     "describe my screen",

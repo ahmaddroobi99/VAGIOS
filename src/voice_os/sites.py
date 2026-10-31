@@ -2029,13 +2029,14 @@ class PageDraft:
         self.paused = False
         return "Writing resumed."
 
-    def insert(self, spoken: str) -> WriteResult:
+    def insert(self, spoken: str, *, literal: bool = False) -> WriteResult:
+        """Paste into the page. ``literal`` text (a paste) keeps its own punctuation; lines still become spaces."""
         site = self.site
         if not self.drafting or site is None:
             return WriteResult("Writing is not started.", False, "not drafting", "insert_text", log=False)
         if self.paused:
             return WriteResult("Writing is paused.", False, "paused", "insert_text", log=False)
-        text = apply_punctuation(spoken).replace("\n", " ").strip()
+        text = (spoken if literal else apply_punctuation(spoken)).replace("\n", " ").strip()
         if not text:
             return WriteResult("I did not catch that.", False, "empty", "insert_text", log=False)
         if site.key == "gmail":

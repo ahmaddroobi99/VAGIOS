@@ -403,6 +403,7 @@ def command_phrases() -> list[str]:
         "pause writing",
         "resume writing",
         "scratch that",
+        "paste it",
         "review the form",
         "submit the form",
         "show me the fields that still need information",
