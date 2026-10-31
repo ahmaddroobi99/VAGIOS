@@ -8,13 +8,13 @@
 candidate (fix/phase5-click-safety, 05161a7) is reviewed and integrated
 (a3be1a5); see docs/COLLABORATION.md.
 **Gates kept:** no installs, model downloads, services, sudo, system settings,
-or wider approved roots. Voice OS was not restarted by either session.
+or wider approved roots. Ahmad approved relaunching Voice OS for acceptance.
 
 ## Launch
 
 `./voice-os` (or the menu). Hands-free is the default: say “AIOS” and a
-command; no button. The running window (PID 3095, started 08:49) has the code
-up to 08:37; restart it yourself to get today's later changes.
+command; no button. PID 70040 was relaunched at 10:02 PDT from verified
+52d2493. The microphone acceptance guide is open in its own terminal.
 
 ## Built today (verified by automated tests; live where stated)
 
@@ -48,9 +48,9 @@ up to 08:37; restart it yourself to get today's later changes.
 
 ## Machine
 
-- Voice OS PID 3095 running hands-free since 08:49. Fresh startup check exit 0.
-  Older running code: RSS 219 MiB, peak 289 MiB, lifetime CPU 5.4%; not a
-  resource benchmark of the integrated code.
+- Voice OS PID 70040: panel labels say Hands-free / microphone on.
+  At 51 s: RSS/peak 219 MiB; lifetime CPU 2.9% (startup sample, not a
+  sustained idle/peak workload benchmark). Guide PID 71023 is waiting for input.
 - Ollama answers; configured qwen3:0.6b is not installed; qwen3:4b is (2.3
   GB) but needs ~3.4 GB free and 1.6 GB was free. No Claude key. So model
   plans and rewrites are unavailable until you pick a model or free memory.
@@ -69,7 +69,7 @@ up to 08:37; restart it yourself to get today's later changes.
 
 ## Next gate
 
-Restart Voice OS, run `acceptance_guide.py mic` and record results; then the
-live re-run of `field_check.py menu clicks` on the integrated click code.
+Complete the open `acceptance_guide.py mic` using actual spoken commands
+and user observations; then arrange the integrated live menu/click checks.
 Click-safety implementation/integration plan is complete; human acceptance
 and quality debt remain open. Stage G write mode follows a separate scope gate.

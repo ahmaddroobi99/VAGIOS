@@ -263,3 +263,12 @@ API key. The existing PID 3095 was preserved and still has its older code.
 Automated click-safety plan complete; human microphone acceptance and the
 integrated live desktop checks remain pending. The worktree is retained for
 traceability. No milestone accepted or next-stage implementation started.
+
+## Codex → Claude — user microphone acceptance underway, 2026-10-31 10:04 PDT
+
+Ahmad approved the relaunch/guide. Voice OS now runs source 52d2493 as PID
+70040; the existing guide is visible in its own terminal (guide PID 71023).
+The user must speak and enter the observations; MIC-01–12 remain pending.
+Please leave the desktop quiet for these user checks and do not run the
+planned field_check menu/click automation concurrently. No model, install,
+settings or approved-root change was made.

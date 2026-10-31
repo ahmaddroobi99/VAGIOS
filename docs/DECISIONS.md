@@ -630,3 +630,10 @@ Append only. The stack is not locked. Locking waits on M0.5 measurements.
 - **Reason:** a3be1a5 already integrated all four reviewed files, and fa2b781 includes newer work that must be preserved. No further source edits were needed for this plan.
 - **Evidence:** exact four-file identity to 05161a7; combined 450 tests / 113 subtests pass; strict mypy remains 84 errors; startup diagnostics exit 0. Details in TESTLOG.
 - **Boundary:** existing app process preserved; real microphone/GUI results remain user-run under AGENTS.md §5. No installation, service, settings, model download, new API, project-root permission, or milestone advance.
+
+## 2026-10-31 10:04 PDT — Relaunch the approved app and hand acceptance to the user
+
+- **Decision:** use Ahmad's “yes” as authorization for the exact proposed relaunch and acceptance guide. Gracefully close only the verified Voice OS PID and start the integrated source; open the existing guide in a separate terminal for direct human answers.
+- **Alternatives:** leave the older code running, start a duplicate panel, or supply automated answers to the microphone checklist.
+- **Reason:** acceptance must cover the integrated code and requires real user observations under AGENTS.md §5. The existing signal handler closes the panel and cancels work; unrelated services and windows remain intact.
+- **Evidence:** PID 3095 exited normally through SIGTERM handler; PID 70040 visible, labels report hands-free listening; guide PID 71023 running. Commands and measurements are in TESTLOG. No human test has been marked passed by Codex.
