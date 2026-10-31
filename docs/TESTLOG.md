@@ -767,3 +767,43 @@ for app in pyatspi.Registry.getDesktop(0):
 - **New:** capability `list_controls` (tier 0, spoken only): the accessible controls of the window in use, grouped by kind, up to 15 names; a program outside the accessibility tree gets “Say click and the words you see”.
 - **Read only, real desktop:** `controls_in(pid, "OS - Thunar")` → 12 controls in 0.16 s: menus File, Edit, View, Go, Bookmarks, Help; buttons Open Parent, Home, OS, Desktop, ahmad, Search for Files... (toolbar icons named only in the accessibility tree). Nothing was clicked or focused.
 - **Command:** `.venv/bin/python -m pytest -q` → **460 passed, 113 subtests**; mypy 84 errors (unchanged).
+
+## 2026-10-31 13:14 PDT — Existing Claude patch-mode review and isolated repairs
+
+- **Scope:** user requested continuation; existing Claude invited review of d5f3e5d/fc095f2. No shared source edits or new feature/milestone acceptance. Candidate base c401f27 in state/worktrees/codex-patch-safety, branch fix/approved-patch-safety.
+- **FAIL reproduced safety defects:** `.venv/bin/python -m pytest -q state/review/test_patch_safety.py --basetemp=state/review/patch-safety-56002902` against shared code → **5 failed in 0.09s**. Apply/undo followed a replaced parent symlink into an unapproved sibling; Stop during backup still wrote source; cancelled model reply published a proposal; undo changed CRLF to LF. Fixtures stayed under repository state/review, with no live model or desktop.
+- **FAIL expanded baseline:** `.venv/bin/python -m pytest -q state/worktrees/codex-patch-safety/tests/test_patch_safety.py -o pythonpath=/home/ahmad/Desktop/OS/src --import-mode=importlib --basetemp=state/review/patch-expanded-baseline-01` → **8 failed, 2 passed in 0.12s**. Also reproduced redirect at the replace boundary, same-content replacement inheriting approval, and missing current-root recheck. Two positive lifecycle cases passed. Full output saved to state/review/patch-expanded-baseline.log.
+- **Harness error, corrected:** initial focused run in the candidate used --basetemp=state/review/patch-focused-01 before its parent existed → 8 passed, 10 setup errors in 2.42s; the initial mypy redirect failed for the same missing directory. Created state/review before rerunning. These were setup errors, not application regressions.
+- **PASS focused candidate:** `.venv/bin/python -m pytest -q tests/test_patches.py tests/test_patch_safety.py --basetemp=state/review/patch-focused-02` → **18 passed in 2.02s**. Existing positive tests and eight failing baseline behaviors are green.
+- **PASS full candidate:** `TMPDIR=/home/ahmad/Desktop/OS/state/worktrees/codex-patch-safety/state/review/tmp .venv/bin/python -m pytest -q --basetemp=state/review/patch-full-01` → **470 passed, 1 warning, 113 subtests in 38.06s**, exit 0. Existing GLib deprecation warning only.
+- **FAIL unchanged type debt:** `.venv/bin/python -m mypy --strict src/ > state/review/patch-mypy.log` → **84 errors in 13 files (58 checked)**. No new patchfiles.py/patches.py errors. Ruff remains unavailable; no installation.
+- **Implementation:** byte snapshots bind root/parent/file identities; no-follow directory handles bind atomic replacement; identity/byte/permission comparisons refuse stale targets; cancellation is checked after the model and before writes; original bytes, CRLF and executable mode survive undo. Applied state is retained if Stop arrives just after replacement, preserving recovery.
+- **Review/integration pending:** independent reviewer checking candidate; existing Claude received findings and focused results through COLLABORATION. Candidate remains isolated. No app restart, real project write or model call.
+- **Limit:** file comparison plus atomic replacement is not a global compare-and-swap against an unrelated concurrent writer. Descriptor binding prevents a substituted symlink from redirecting the write to a different file.
+
+## 2026-10-31 13:14 PDT — Human microphone checkpoint
+
+- **USER-CONFIRMED PASS MIC-01:** Ahmad said “It listed the supported commands.”
+- **USER-CONFIRMED PASS MIC-02–05:** when asked specifically about opening Firefox, opening GitHub, scrolling and dictation, Ahmad answered “Yes, all four worked.”
+- The visible guide saved MIC-01–05 PASS rows in state/acceptance/results-20261031-100311.jsonl, each with logged=[]; it then closed. Explicit chat confirmations were appended separately to state/acceptance/confirmation-20261031-codex.jsonl (mode 600); existing records were preserved. No action-level evidence or latency measurement was invented.
+- Attempts to advance MIC-01 programmatically encountered a changed prompt and aborted on assertions before entering any verdict. Only the user's observations establish PASS. Guide/terminal PIDs 71023/70938 exited; Voice OS PID 70040 remains running.
+- **MANUAL-PENDING MIC-06–12:** MIC-06 prompt sent to the user: multi-step Firefox/repositories/YouTube command, then Stop during execution. No result received yet. Further microphone checks and milestone approval remain open.
+
+### Final candidate review and verification
+
+- Independent read-only review found three additional defects: cleanup after successful replacement could hide a completed write and lose undo state; inode reuse could pass a dev/inode-only comparison; an existing backup with public permissions was accepted. Reviewer reproduced each in repository-local scratch space; its focused run was 18 passed in 2.67s.
+- **FAIL review regressions before fixes:** `.venv/bin/python -m pytest -q tests/test_patch_safety.py -k 'completed_write_survives or recycled_inode or public_existing_backup' --basetemp=state/review/patch-review-red-01` → **3 failed, 10 deselected in 0.10s**.
+- Fixes: skip temporary unlink after successful replacement; retain the open file descriptor through rename and capture post-rename ctime; compare ctime as well as identity/bytes/mode; preserve cancellation if cleanup fails; refuse existing backups unless mode 0600 and bytes match. Recovery remains available after a completed write even if parent-directory access disappears.
+- **PASS final focused:** `.venv/bin/python -m pytest -q tests/test_patches.py tests/test_patch_safety.py --basetemp=state/review/patch-final-focused-01` → **21 passed in 2.21s**.
+- **PASS final full candidate:** `TMPDIR=/home/ahmad/Desktop/OS/state/worktrees/codex-patch-safety/state/review/tmp .venv/bin/python -m pytest -q --basetemp=state/review/patch-final-full-01` → **473 passed, 1 existing warning, 113 subtests in 38.31s**, exit 0.
+- **FAIL unchanged strict typing:** `.venv/bin/python -m mypy --strict src/ > state/review/patch-final-mypy.log` → **84 errors in 13 files (58 checked)**. No new patch-module errors; no lint installation.
+- **Integration ruling:** primary e071357 adds only Claude's architecture memo after candidate base c401f27; the four proposed integration files are unchanged and the shared index is empty. The user has authorized continuation. Integrate only those verified files if a final overlap check remains clean; preserve all other work and do not restart the acceptance app. This supersedes isolation-only delivery without treating silence as approval.
+
+## 2026-10-31 13:22 PDT — Scoped repair integrated and shared verification complete
+
+- **PASS integration guards:** before mutation, shared e071357 had no staged files, no local changes in the four integration paths, and no path diff from base c401f27. `git cherry-pick -x 9d7ec71` → **87d66c1**, four files, 467 insertions / 45 deletions; other Claude commits and uncommitted documentation preserved.
+- **PASS identity:** `git diff --exit-code 9d7ec71 HEAD -- src tests pyproject.toml README.md` → no output, exit 0 immediately after integration. README later clarified that backups retain bytes privately while undo restores original permissions.
+- **PASS full shared suite:** `TMPDIR=/home/ahmad/Desktop/OS/state/review/integration-tmp .venv/bin/python -m pytest -q --basetemp=state/review/patch-integrated-01` → **473 passed, 1 existing warning, 113 subtests in 38.93s**, exit 0.
+- **Human gate:** MIC-01–05 explicitly confirmed by Ahmad and saved as supplemental chat-observation records. MIC-06 prompt sent, no result yet; MIC-07–12 pending. No automated microphone/desktop verdict, real project modification, model call or app restart during this correction.
+- **Residual limit:** a writer racing the final byte/identity check and atomic replace is not excluded by a global lock. Failed temporary cleanup cannot mask Stop/completed replacement but can leave an uncommitted temporary file.
+- **PASS final documentation check:** `git diff --check` → exit 0, no output. Six documentation files staged separately from the four-file source fix; STATUS is 67 lines.
