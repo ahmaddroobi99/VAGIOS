@@ -101,11 +101,11 @@ def resolve_app(phrase: str) -> App | None:
 
 def focus_or_launch(
     app: App,
-    desktop,
+    desktop: Any,
     cancel: CancelToken,
     *,
     dry_run: bool = False,
-    spawn=None,
+    spawn: Any = None,
 ) -> str:
     """Focus the app, or launch it when the allowlist says to. Stop means no further step."""
     cancel.check()
@@ -131,12 +131,13 @@ def focus_or_launch(
     return _focus(desktop, app, found, cancel)
 
 
-def _spawn(app: App, spawn) -> subprocess.Popen | None:
+def _spawn(app: App, spawn: Any) -> subprocess.Popen[bytes] | None:
     launcher = spawn or _default_spawn
-    return launcher(app.launch)
+    process: subprocess.Popen[bytes] | None = launcher(app.launch)
+    return process
 
 
-def _default_spawn(argv: tuple[str, ...]) -> subprocess.Popen:
+def _default_spawn(argv: tuple[str, ...]) -> subprocess.Popen[bytes]:
     return subprocess.Popen(
         list(argv),
         start_new_session=True,
@@ -145,7 +146,7 @@ def _default_spawn(argv: tuple[str, ...]) -> subprocess.Popen:
     )
 
 
-def _candidates(desktop, app: App) -> list[int]:
+def _candidates(desktop: Any, app: App) -> list[int]:
     if app.title_token:
         ids = desktop.windows_by_name(app.title_token)
     else:
@@ -178,7 +179,7 @@ def _front(desktop: Any, found: list[int]) -> int:
     return listed[-1] if listed else max(found, key=desktop.area)
 
 
-def _focus(desktop, app: App, found: list[int], cancel: CancelToken) -> str:
+def _focus(desktop: Any, app: App, found: list[int], cancel: CancelToken) -> str:
     cancel.check()
     wid = _front(desktop, found)
     desktop.activate(wid)
