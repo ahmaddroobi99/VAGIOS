@@ -622,3 +622,11 @@ Append only. The stack is not locked. Locking waits on M0.5 measurements.
 - **Rewrites stay local and previewed.** Model rewrites reuse the existing revision preview/approve/undo; drafts that look like they hold secrets are not sent; no cloud.
 - **Codex's click-safety candidate integrated.** Its review found three real defects in this session's accessibility clicks (menu priority, frame scope, recheck before the click); its four files were taken as reviewed, superseding this session's own stale-title check. Coordination record: docs/COLLABORATION.md.
 - **Not done, by choice:** no linter installed (ruff absent; a package install is a gate), no change to `config/local-model.txt` (qwen3:4b needs ~3.4 GB free on a 7.4 GB laptop where earlyoom acts near 480 MiB: your call), ClassroomOS not approved (your call), Voice OS not restarted.
+
+## 2026-10-31 09:58 PDT — Resume with verification of Claude's completed integration
+
+- **Decision:** treat the user's “begin execution” as continuation of the pending click-safety integration plan. Confirm Claude's recorded ACK and integration, then run the current combined suite rather than replaying the older patch.
+- **Alternatives:** apply the stale patch again, replace the shared branch with the isolated snapshot, or start stage G write mode before finishing this acceptance gate.
+- **Reason:** a3be1a5 already integrated all four reviewed files, and fa2b781 includes newer work that must be preserved. No further source edits were needed for this plan.
+- **Evidence:** exact four-file identity to 05161a7; combined 450 tests / 113 subtests pass; strict mypy remains 84 errors; startup diagnostics exit 0. Details in TESTLOG.
+- **Boundary:** existing app process preserved; real microphone/GUI results remain user-run under AGENTS.md §5. No installation, service, settings, model download, new API, project-root permission, or milestone advance.

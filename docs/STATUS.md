@@ -36,7 +36,8 @@ up to 08:37; restart it yourself to get today's later changes.
 
 ## Evidence
 
-- pytest **449 passed, 113 subtests**, 1 existing deprecation warning.
+- Fresh shared fa2b781: pytest **450 passed, 113 subtests**, 35.88 s,
+  1 existing deprecation warning. Four safety files match reviewed 05161a7.
   mypy --strict src: 84 errors in 13 files. Ruff not installed (no lint run).
 - Live 09:50 (throwaway windows; clipboard and windows unchanged; on the
   pre-integration click code): menu 4/4 incl. a GTK icon button clicked by
@@ -47,7 +48,9 @@ up to 08:37; restart it yourself to get today's later changes.
 
 ## Machine
 
-- Voice OS PID 3095 running hands-free since 08:49. Startup check exit 0.
+- Voice OS PID 3095 running hands-free since 08:49. Fresh startup check exit 0.
+  Older running code: RSS 219 MiB, peak 289 MiB, lifetime CPU 5.4%; not a
+  resource benchmark of the integrated code.
 - Ollama answers; configured qwen3:0.6b is not installed; qwen3:4b is (2.3
   GB) but needs ~3.4 GB free and 1.6 GB was free. No Claude key. So model
   plans and rewrites are unavailable until you pick a model or free memory.
@@ -68,4 +71,5 @@ up to 08:37; restart it yourself to get today's later changes.
 
 Restart Voice OS, run `acceptance_guide.py mic` and record results; then the
 live re-run of `field_check.py menu clicks` on the integrated click code.
-Next engineering task: the stage G write mode (patch preview and rollback).
+Click-safety implementation/integration plan is complete; human acceptance
+and quality debt remain open. Stage G write mode follows a separate scope gate.

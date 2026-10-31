@@ -52,7 +52,7 @@ Files: src/voice_os/clicks.py; tests/test_clicks.py.
 - [x] Run targeted tests and the full suite in the isolated worktree.
 - [x] Run strict mypy, compare against the 95-error baseline, check whitespace.
 - [x] Record evidence, commit only owned files, publish review handoff to Claude.
-- [ ] Integrate after ownership/review acknowledgment; run combined suite.
+- [x] Integrate after ownership/review acknowledgment; run combined suite.
 
 ## Progress
 
@@ -68,3 +68,9 @@ Full candidate evidence: 418 tests / 104 subtests, mypy84; shared integration
 still waits for coordination. No planning/orchestration code included.
 
 Final candidate: 422 tests / 107 subtests; independent review ready. Existing-Claude acknowledgment and shared integration remain pending.
+
+Integration checkpoint 2026-10-31 09:58 PDT: Claude acknowledged, reviewed and integrated
+the four files in a3be1a5. Codex confirmed exact identity against 05161a7 and
+verified shared HEAD fa2b781: 450 tests / 113 subtests, mypy84. Implementation
+and automated integration steps complete; live microphone/desktop acceptance
+remains pending. No next milestone started.
