@@ -151,5 +151,6 @@ is never written anywhere by Voice OS.
 Adversarial tests that exist: refusals (`test_controls`), joined names
 (`test_browse`), terminals and focus changes (`test_dictation`), repeated
 approval and stop (`test_reliability`), timeouts never repeated
-(`test_contracts`). A dedicated prompt-injection suite (page text that
-contains command phrases) is **Planned**.
+(`test_contracts`). `tests/test_injection.py` puts command phrases in
+page text, a window title, a project file and a model's answer, and checks
+that nothing ran (2026-10-31).
