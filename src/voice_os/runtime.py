@@ -185,6 +185,8 @@ class Runtime:
             task.status = "blocked"
             self._log(task, step, approval="rejected", outcome="I cannot do that.", verified=False, evidence="unknown capability")
             return "I cannot do that."
+        # The task's tier is at least its step's, so the log and "why approval" say the tier that applied.
+        task.risk = max(task.risk, tier)
         problem = validate(capability, step.arguments)
         if problem is not None or tier >= 4:
             task.status = "blocked"
@@ -307,7 +309,7 @@ def plan(text: str, library: FileLibrary | None = None, here: Callable[[], str] 
         arguments = {key: str(value) for key, value in command.extra.items()}
         return _task(
             controls.goal_line(command.name, arguments),
-            CAPABILITIES[command.name].tier,
+            tier_for(command.name, arguments, CAPABILITIES) or CAPABILITIES[command.name].tier,
             command.name,
             arguments,
             "The observed state matches the request.",

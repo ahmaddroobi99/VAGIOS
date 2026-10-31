@@ -1,0 +1,163 @@
+"""Clicking a visible control by its words: one match, ordinals, risky labels, and proof of change.
+
+The fake screen returns OCR words; the fake desktop records pointer moves and
+clicks and changes its title or picture as a real window would.
+"""
+
+from __future__ import annotations
+
+import unittest
+from unittest.mock import patch
+
+from tests.test_controls import _actor
+from tests.test_dictation import Desk
+from voice_os.clicks import changed, label_matches, Look, tier_for_label
+from voice_os.parse import parse
+from voice_os.screen import Word
+
+
+def _word(text: str, left: int, top: int, line: int) -> Word:
+    return Word(text=text, left=left, top=top, width=10 * len(text), height=20, conf=90.0, line=(1, line, 1))
+
+
+class ClickDesk(Desk):
+    def __init__(self) -> None:
+        super().__init__()
+        self.points: list[tuple[int, int]] = []
+        self.clicks: list[tuple[int, int]] = []
+        self.picture = bytes(1024)
+        self.on_click = lambda x, y: None
+        self.on_point = lambda x, y: None
+
+    def thumbnail(self, wid):
+        return self.picture
+
+    def point(self, x, y, window=None):
+        self.points.append((x, y))
+        self.on_point(x, y)
+
+    def click(self, x, y, window=None):
+        self.clicks.append((x, y))
+        self.on_click(x, y)
+
+
+class FakeScreen:
+    def __init__(self, words: list[Word]) -> None:
+        self.words = words
+        self.reads = 0
+
+    def words_private(self, wid):
+        self.reads += 1
+        return list(self.words)
+
+
+def _setup(words: list[Word], cls: str = "mousepad org.xfce.mousepad", title: str = "notes.txt - Mousepad"):
+    desk = ClickDesk()
+    desk.add("voice-os voice-os", "Voice OS")
+    wid = desk.add(cls, title)
+    desk.order = [wid, desk.order[0]]
+    desk.active = desk.order[-1]
+    actor = _actor(desk, screen=FakeScreen(words))
+    return desk, wid, actor
+
+
+SAVE_BAR = [_word("File", 10, 5, 1), _word("Save", 60, 5, 1), _word("Close", 120, 5, 1)]
+
+
+class MatchTests(unittest.TestCase):
+    def test_labels_match_whole_words_in_a_row_top_to_bottom(self):
+        words = [_word("Sign", 10, 100, 2), _word("in", 60, 100, 2), _word("Sign", 10, 10, 1), _word("in", 60, 10, 1)]
+        self.assertEqual([item.top for item in label_matches(words, "sign in")], [10, 100])
+        self.assertEqual(label_matches([_word("Saved", 0, 0, 1)], "save"), [])
+        self.assertEqual(len(label_matches([_word("Save…", 0, 0, 1)], "save")), 1)
+
+    def test_risky_labels_are_tier_three(self):
+        for label in ("send", "delete everything", "buy now", "install", "submit"):
+            self.assertEqual(tier_for_label(label), 3, label)
+        for label in ("save", "next", "sign in", "settings"):
+            self.assertEqual(tier_for_label(label), 1, label)
+
+    def test_a_hover_colour_is_not_a_change_but_a_new_title_is(self):
+        before = Look("A", 1, bytes(1024))
+        self.assertEqual(changed(before, Look("A", 1, bytes([30, 30]) + bytes(1022))), "")
+        self.assertEqual(changed(before, Look("B", 1, bytes(1024))), "title changed")
+        self.assertIn("thumbnail", changed(before, Look("A", 1, bytes([40] * 10) + bytes(1014))))
+
+    def test_phrases(self):
+        self.assertEqual(parse("click the second next").extra, {"label": "next", "index": "2"})
+        self.assertEqual(parse("press the sign in button").extra, {"label": "sign in", "index": "only"})
+        self.assertEqual(parse("press enter").kind, "refuse")
+        self.assertEqual(parse("click it").kind, "refuse")
+
+
+class ClickTests(unittest.TestCase):
+    def test_one_match_is_clicked_at_its_centre_and_proved_by_the_title(self):
+        desk, wid, actor = _setup(SAVE_BAR)
+        desk.on_click = lambda x, y: desk.windows[wid].update(title="notes.txt - Mousepad (saved)")
+        said = actor.accept("click save")
+        self.assertEqual(said, "Clicked save in Mousepad.")
+        self.assertEqual(desk.clicks, [(80, 15)])
+        self.assertEqual(desk.points, [(80, 15)])
+        record = actor.runtime.audit.records[-1]
+        self.assertEqual((record["capability"], record["tier"], record["verified"], record["evidence"]), ("click_control", 1, True, "title changed"))
+
+    def test_two_matches_ask_which_and_an_ordinal_picks_one(self):
+        words = [_word("Next", 10, 10, 1), _word("Next", 10, 300, 2)]
+        desk, wid, actor = _setup(words)
+        self.assertIn("I see 2 places that say next", actor.accept("click next"))
+        self.assertEqual(desk.clicks, [])
+        desk.on_click = lambda x, y: setattr(desk, "picture", bytes([200] * 1024))
+        self.assertEqual(actor.accept("click the second next"), "Clicked next in Mousepad.")
+        self.assertEqual(desk.clicks, [(30, 310)])
+
+    def test_nothing_is_clicked_when_the_label_is_not_seen(self):
+        desk, wid, actor = _setup(SAVE_BAR)
+        self.assertEqual(actor.accept("click publish later"), "Say approve submit to click the publish later control.")
+        self.assertEqual(actor.accept("reject"), "Rejected.")
+        self.assertEqual(actor.accept("click settings"), "I cannot see settings in Mousepad.")
+        self.assertEqual(desk.clicks, [])
+
+    def test_a_send_button_waits_for_approve_submit(self):
+        words = [_word("Send", 400, 500, 1)]
+        desk, wid, actor = _setup(words, cls="navigator firefox_firefox", title="Inbox — Mozilla Firefox")
+        desk.on_click = lambda x, y: desk.windows[wid].update(title="Sent — Mozilla Firefox")
+        said = actor.accept("click send")
+        self.assertEqual(said, "Say approve submit to click the send control.")
+        self.assertEqual(actor.why_line(), "Tier 3. click the send control waits for approval. I have not done it.")
+        self.assertEqual(actor.accept("approve"), "Say approve submit.")
+        self.assertEqual(desk.clicks, [])
+        self.assertEqual(actor.accept("approve submit"), "Clicked send in Firefox.")
+        self.assertEqual(len(desk.clicks), 1)
+
+    def test_a_click_that_changes_nothing_is_unconfirmed_and_never_repeated(self):
+        desk, wid, actor = _setup(SAVE_BAR)
+        # Only the hover colour changes, before the "before" picture is taken.
+        desk.on_point = lambda x, y: setattr(desk, "picture", bytes([90] * 1024))
+        with patch("voice_os.clicks.CHANGE_SECONDS", 0.3):
+            said = actor.accept("click save and scroll down")
+        self.assertIn("nothing visible changed", said)
+        self.assertIn("I could not confirm it, so I stopped and will not repeat it", said)
+        self.assertEqual(len(desk.clicks), 1)
+
+    def test_the_terminal_is_never_clicked(self):
+        desk, wid, actor = _setup(SAVE_BAR, cls="xfce4-terminal xfce4-terminal", title="Terminal")
+        self.assertEqual(actor.accept("click save"), "I will not click in the terminal.")
+        self.assertEqual(desk.clicks, [])
+
+    def test_focus_lost_before_the_click_means_no_click(self):
+        desk, wid, actor = _setup(SAVE_BAR)
+        other = desk.add("mousepad org.xfce.mousepad", "other - Mousepad")
+        desk.order.insert(0, desk.order.pop())
+        desk.on_point = lambda x, y: setattr(desk, "active", other)
+        self.assertEqual(actor.accept("click save"), "Mousepad lost focus, so I did not click.")
+        self.assertEqual(desk.clicks, [])
+
+    def test_stop_before_the_click_means_no_click(self):
+        desk, wid, actor = _setup(SAVE_BAR)
+        desk.on_point = lambda x, y: actor.cancel.cancel()
+        self.assertEqual(actor.accept("click save"), "Stopped.")
+        self.assertEqual(desk.clicks, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -31,7 +31,7 @@ _NOT_RUN = frozenset(
     {"dry run", "read only", "blocked", "unknown capability", "arguments do not match", "privileged argument"}
 )
 # The key may already have been pressed or the work may have started.
-_UNCONFIRMED = frozenset({"timeout", "error", "title unchanged", "no read-back"})
+_UNCONFIRMED = frozenset({"timeout", "error", "title unchanged", "no read-back", "nothing changed after click"})
 
 
 @dataclass(frozen=True)

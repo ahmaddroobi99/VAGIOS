@@ -42,6 +42,7 @@ from voice_os.awareness import (
 from voice_os.assistant import run_explain_architecture, run_explain_with_claude, verify_explain_architecture
 from voice_os.windows import run_close_window, run_window_control, verify_close_window, verify_window_control
 from voice_os.projects import run_open_project, verify_open_project
+from voice_os.clicks import run_click, tier_for_label, verify_click
 from voice_os.dictation import (
     PANEL_TITLE,
     run_send_message,
@@ -159,6 +160,13 @@ def _control_arguments_ok(name: str, arguments: dict[str, object]) -> bool:
         return arguments.get("index") in {"1", "2", "3", "4", "5", "last"}
     if name == controls.SYSTEM:
         return arguments.get("topic") in controls.SYSTEM_TOPICS
+    if name == controls.CLICK:
+        label = str(arguments.get("label", ""))
+        return (
+            set(arguments) == {"label", "index"}
+            and arguments.get("index") in {"only", "1", "2", "3", "4", "5", "last"}
+            and re.fullmatch(r"[a-z0-9][a-z0-9 .'-]{0,39}", label) is not None
+        )
     if name in {controls.EXPLAIN, controls.EXPLAIN_CLAUDE, controls.OPEN_PROJECT}:
         project = arguments.get("project")
         return set(arguments) == {"project"} and isinstance(project, str) and re.fullmatch(r"[a-z0-9][a-z0-9 .'-]{0,40}", project) is not None
@@ -186,6 +194,8 @@ def tier_for(name: str, arguments: dict, capabilities: dict[str, Capability]) ->
     for value in arguments.values():
         if isinstance(value, str) and value.strip() in {"sudo", "su", "pkexec"}:
             return 4
+    if name == controls.CLICK:
+        return max(capability.tier, tier_for_label(str(arguments.get("label", ""))))
     return capability.tier
 
 
@@ -678,6 +688,10 @@ CAPABILITIES: dict[str, Capability] = {
     # Closing may lose unsaved work in programs that do not ask: it waits for approve.
     controls.CLOSE_WINDOW: _spec(controls.CLOSE_WINDOW, 2, frozenset({"window"}), run_close_window, verify_close_window, 12.0, 0),
     # Only folders in config/approved-roots.txt; a new VS Code window needs memory, checked first.
+    # Tier 1, raised to 3 by tier_for when the label sends, pays, deletes or publishes. Never repeated.
+    controls.CLICK: _spec(
+        controls.CLICK, 1, frozenset({"label", "index"}), run_click, verify_click, 45.0, 0, idempotent=False
+    ),
     controls.OPEN_PROJECT: _spec(
         controls.OPEN_PROJECT, 1, frozenset({"project"}), run_open_project, verify_open_project, 40.0, 0
     ),

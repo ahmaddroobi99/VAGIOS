@@ -42,9 +42,10 @@ WINDOW = "window_control"
 CLOSE_WINDOW = "close_window"
 WINDOW_ACTIONS = frozenset({"maximize", "minimize", "restore"})
 OPEN_PROJECT = "open_project"
+CLICK = "click_control"
 CAPABILITIES = frozenset(
     {PAGE, MEDIA, SEEK, PLAYING, VOLUME, LOUDNESS, PICK, RESULTS, SYSTEM, WINDOW, CLOSE_WINDOW, EXPLAIN, EXPLAIN_CLAUDE,
-     SCREEN, DESCRIBE_SCREEN, WINDOWS, OPEN_PROJECT}
+     SCREEN, DESCRIBE_SCREEN, WINDOWS, OPEN_PROJECT, CLICK}
 ) | BROWSING
 
 MAX_VOLUME = 150
@@ -306,6 +307,11 @@ _OPEN_PROJECT = re.compile(
     r"^(?:open|show|load)(?: up)? (?:the |my )?(?P<name>[a-z0-9 .'-]{1,40}?)(?: project| folder| repository| repo)?"
     r" in (?:vs code|visual studio code|visual studio|the editor)$"
 )
+# "click save", "press the sign in button", "click the second next", "tap on accept".
+_CLICK = re.compile(
+    r"^(?:click|press|tap|hit)(?: on)? (?:the )?(?:(?P<ord>first|second|third|fourth|fifth|last) )?"
+    r"(?P<label>[a-z0-9][a-z0-9 .'-]{0,39}?)(?: button| link| tab| item| option| icon| box| menu)?$"
+)
 _SCREEN = frozenset(
     {
         "what is on my screen", "what is on the screen", "what am i looking at", "what do you see",
@@ -554,6 +560,9 @@ def control_command(norm: str) -> Control | None:
     window = _window(phrase)
     if window is not None:
         return window
+    click = _click(phrase)
+    if click is not None:
+        return click
     found = _OPEN_PROJECT.match(phrase)
     if found and _JOINED.search(phrase) is None:
         name = found.group("name").strip()
@@ -575,6 +584,21 @@ def control_command(norm: str) -> Control | None:
     if volume is not None:
         return volume
     return _pick(phrase)
+
+
+def _click(phrase: str) -> Control | None:
+    from voice_os.clicks import KEY_LABELS, ORDINALS, PRONOUNS
+
+    found = _CLICK.match(phrase)
+    if found is None or _JOINED.search(phrase) is not None:
+        return None
+    label = found.group("label").strip()
+    if label in PRONOUNS:
+        return Control(refusal="Say the words on the control, such as click save.")
+    if label in KEY_LABELS or label.endswith(" key"):
+        return Control(refusal="I do not press keys by voice. I never press Enter.")
+    index = ORDINALS[found.group("ord")] if found.group("ord") else "only"
+    return Control(CLICK, {"label": label, "index": index})
 
 
 def window_name(what: str) -> str:
@@ -743,6 +767,12 @@ def goal_line(capability: str, arguments: dict[str, str]) -> str:
             return f"Explain {whose} architecture with the local model."
         # Read inside "Say approve to ...": the person hears that files leave the computer.
         return f"send {whose} files to Claude Opus 5.5 to explain its architecture"
+    if capability == CLICK:
+        place = {"only": "", "last": "last "}.get(arguments.get("index", ""), "")
+        if not place and arguments.get("index", "").isdigit():
+            place = {"1": "first ", "2": "second ", "3": "third ", "4": "fourth ", "5": "fifth "}[arguments["index"]]
+        # Read inside "Say approve submit to ..." when the label sends or deletes, so it stays lower case.
+        return f"click the {place}{arguments.get('label', '')} control"
     if capability == OPEN_PROJECT:
         project = arguments.get("project", "this")
         return f"Open {'this project' if project == 'this' else project} in VS Code."

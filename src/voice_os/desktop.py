@@ -85,6 +85,12 @@ class Desktop:
         self._run(args)
         time.sleep(0.15)
 
+    def point(self, x: int, y: int, window: int | None = None) -> None:
+        """Move the pointer without clicking, so a hover colour shows before a click is judged."""
+        where = [] if window is None else ["--window", str(window)]
+        self._run(["xdotool", "mousemove", *where, "--sync", str(int(x)), str(int(y))])
+        time.sleep(0.15)
+
     def click_word(self, window: int, word) -> None:
         self.click(word.left + word.width // 2, word.top + word.height // 2, window=window)
 
