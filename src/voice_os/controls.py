@@ -313,9 +313,10 @@ _EXPLAIN = re.compile(
     r"(?: of (?:the |this )?(?P<a>[a-z0-9 .'-]{1,40}?))?(?: project)?$"
     r"|^(?:explain|describe) (?:the |this )?(?P<b>[a-z0-9 .'-]{1,40}?) (?:project )?architecture$"
 )
-# "open classroom os in vs code", "open the voice os project in visual studio code".
+# "open classroom os in vs code", "open the voice os project in visual studio code". A trailing
+# "project" stays in the name: "demo project" may be the root's own name (projects.resolve).
 _OPEN_PROJECT = re.compile(
-    r"^(?:open|show|load)(?: up)? (?:the |my )?(?P<name>[a-z0-9 .'-]{1,40}?)(?: project| folder| repository| repo)?"
+    r"^(?:open|show|load)(?: up)? (?:the |my )?(?P<name>[a-z0-9 .'-]{1,40}?)"
     r" in (?:vs code|visual studio code|visual studio|the editor)$"
 )
 # "click save", "press the sign in button", "click the second next", "tap on accept".
@@ -581,7 +582,7 @@ def control_command(norm: str) -> Control | None:
     found = _OPEN_PROJECT.match(phrase)
     if found and _JOINED.search(phrase) is None:
         name = found.group("name").strip()
-        return Control(OPEN_PROJECT, {"project": "this" if name in {"this", "it", "this project"} else name})
+        return Control(OPEN_PROJECT, {"project": "this" if name in {"this", "it", "this project", "this folder"} else name})
     # "ask claude to explain the architecture" goes to Claude; without the name, to the local model.
     claude = re.match(r"^(?:ask|use) claude (?:to )?", phrase)
     found = _EXPLAIN.match(phrase[claude.end():] if claude else phrase)

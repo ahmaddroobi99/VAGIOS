@@ -141,6 +141,18 @@ class OpenProjectTests(unittest.TestCase):
         self.assertEqual(self.launched, [])
         self.assertEqual(self.desk.active, wid)
 
+    def test_a_trailing_project_word_may_be_part_of_the_name_or_not(self):
+        from voice_os.projects import find_root
+
+        roots, _classroom, _voice = _two_projects()
+        library = load_library(roots)
+        dashed = Path(tempfile.mkdtemp()) / "roots.txt"
+        dashed.write_text(f"demo-project\t{_voice}\n", encoding="utf-8")
+        self.assertEqual(find_root(load_library(dashed), "demo project").name, "demo-project")
+        self.assertEqual(find_root(library, "voice os project").name, "voice-os")
+        self.assertEqual(find_root(library, "classroom os repo").name, "classroomos")
+        self.assertIsNone(find_root(library, "project"))
+
     def test_an_unlisted_project_is_not_opened(self):
         said = self.actor.accept("open the moon base in vs code")
         self.assertIn("moon base is not an approved project", said)

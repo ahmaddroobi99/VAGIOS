@@ -59,9 +59,18 @@ def code_folders(title: str) -> list[str]:
     return names
 
 
+_KIND_WORDS = (" project", " folder", " repository", " repo")
+
+
 def find_root(library: FileLibrary, name: str) -> ApprovedRoot | None:
-    """An approved root by its listed name or by its folder name."""
-    return library.named(name) or library.by_folder(name)
+    """An approved root by its listed name or its folder name, with or without a last word such as "project"."""
+    found = library.named(name) or library.by_folder(name)
+    if found is None:
+        for word in _KIND_WORDS:
+            if name.endswith(word):
+                stem = name[: -len(word)].strip()
+                return (library.named(stem) or library.by_folder(stem)) if stem else None
+    return found
 
 
 def current_project(desktop: Any, library: FileLibrary, last: str = "") -> Here:
@@ -108,7 +117,8 @@ def resolve(arguments: dict[str, str], ctx: Any) -> tuple[ApprovedRoot | None, s
     root = find_root(library, wanted)
     if root is None:
         names = ", ".join(item.name for item in library.roots) or "none"
-        return None, f"{wanted} is not an approved project. Approved projects are {names}."
+        shown = next((wanted[: -len(word)] for word in _KIND_WORDS if wanted.endswith(word)), wanted).strip() or wanted
+        return None, f"{shown} is not an approved project. Approved projects are {names}."
     return root, ""
 
 
