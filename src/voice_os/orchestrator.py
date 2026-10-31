@@ -1,5 +1,9 @@
 """Runs a task of several steps: one sentence with several commands, or a checked model plan.
 
+Before anything runs, every step is checked (Hooks.check): a step the fixed
+planner refuses, cannot map to a registered capability with valid arguments,
+or that is tier 4 refuses the whole task, and the tiers of the others are
+stored with it. A resumed task is checked again the same way.
 Each step takes the normal path (its own permission check, verification and
 audit records) and its outcome comes from those records (voice_os.contracts).
 The task moves created → planned → running → verifying → completed, or to
@@ -38,6 +42,8 @@ class Hooks:
     drafting: Callable[[], bool]
     screen: Callable[[], str] = lambda: ""
     announce: Callable[[str], None] = lambda _line: None
+    # A step's tier, or why it cannot run (a full sentence); called for every step before the first runs.
+    check: Callable[[str], tuple[int, str]] = lambda _step: (0, "")
 
 
 def check_limits(steps: list[str]) -> str:
@@ -59,12 +65,25 @@ class Orchestrator:
         self.waiting_task: StoredTask | None = None
         self.waiting_index = 0
 
+    def validate(self, steps: list[str], first: int = 0) -> tuple[list[int], str]:
+        """Every step's tier, and why the task may not start ("" when it may). Nothing runs here."""
+        tiers: list[int] = []
+        for number, step in enumerate(steps, 1):
+            tier, problem = self.hooks.check(step) if number > first else (0, "")
+            if problem:
+                return tiers, f"Step {number}, {step}: {problem} I did not start the task, so nothing ran."
+            tiers.append(tier)
+        return tiers, ""
+
     def start(self, goal: str, steps: list[str], tiers: list[int] | None = None, source: str = "sentence",
               task_id: str = "") -> str:
         refused = check_limits(steps)
         if refused:
             return refused
-        task = self.store.create(task_id or uuid.uuid4().hex[:12], goal, steps, tiers or [0] * len(steps), source)
+        checked, refused = self.validate(steps)
+        if refused:
+            return refused
+        task = self.store.create(task_id or uuid.uuid4().hex[:12], goal, steps, tiers or checked, source)
         self.store.move(task, "planned", self.hooks.screen())
         return self.run(task, 0)
 

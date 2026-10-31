@@ -165,3 +165,65 @@ class CrashTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ValidationTests(unittest.TestCase):
+    """Every step is checked before the first runs; a resumed task is checked again."""
+
+    def _actor(self, path: Path | None = None):
+        desk = BrowserDesk(["New Tab"])
+        return desk, _actor(desk, screen=BrowserScreen(desk, {}), spawn=lambda argv: desk._show("GitHub"), tasks=path)
+
+    def test_a_forbidden_step_anywhere_refuses_the_whole_task_before_anything_runs(self):
+        desk, actor = self._actor()
+        said = actor.accept("open git hub and run apt upgrade")
+        self.assertTrue(said.startswith("Step 2, run apt upgrade:"), said)
+        self.assertTrue(said.endswith("I did not start the task, so nothing ran."), said)
+        self.assertEqual(desk.keys, [])
+        self.assertEqual(actor.runtime.audit.records, [])
+        self.assertEqual(actor.tasks.count(), 0)
+
+    def test_the_stored_task_holds_each_steps_tier_from_the_registry(self):
+        _desk, actor = self._actor()
+        actor.accept("open git hub and close this window")
+        stored = actor.tasks.recent(1)[0]
+        self.assertEqual(stored.tiers, [1, 2])
+        self.assertEqual(stored.status, "awaiting_approval")
+
+    def test_a_missing_capability_or_a_refusal_from_the_check_stops_the_task(self):
+        run = Run()
+        hooks = run.hooks()
+        hooks.check = lambda step: (0, "That is not a command I can run.") if step == "fly" else (1, "")
+        said = Orchestrator(hooks, TaskStore(None)).start("demo", ["open firefox", "fly", "open git hub"])
+        self.assertEqual(said, "Step 2, fly: That is not a command I can run. I did not start the task, so nothing ran.")
+        self.assertEqual(run.ran, [])
+
+    def test_an_unconfirmed_step_ends_the_task_and_resume_warns_it_may_have_happened(self):
+        store = TaskStore(None)
+
+        def timeout(step):
+            if step == "open git hub":
+                return "That timed out.", [{"capability": "open_site", "verified": False, "evidence": "timeout",
+                                            "approval": "not_required", "outcome": "That timed out."}]
+            return _ok(step)
+
+        hooks = Hooks(run=timeout, cancelled=lambda: False, waiting=lambda: False, drafting=lambda: False)
+        said = Orchestrator(hooks, store).start("demo", ["open firefox", "open git hub", "open its read me"])
+        self.assertEqual(said, "Step 2, open git hub: That timed out. I could not confirm it, so I stopped and will not "
+                               "repeat it. I did not run: open its read me.")
+        task = store.recent(1)[0]
+        self.assertEqual((task.status, task.step_states), ("failed", ["verified", "running", "pending"]))
+        self.assertEqual(store.resumable(), task)
+
+    def test_a_resumed_task_is_checked_again(self):
+        path = Path(tempfile.mkdtemp()) / "tasks.sqlite3"
+        store = TaskStore(path)
+        task = store.create("abc", "clean up", ["open git hub", "delete everything in downloads"], [1, 4], "sentence")
+        store.move(task, "running")
+        store.mark_step(task, 0, "verified")
+        _desk, actor = self._actor(path)
+        said = actor.accept("resume the task")
+        self.assertTrue(said.startswith("I cannot resume clean up. Step 2, delete everything in downloads:"), said)
+        self.assertIsNone(actor.approvals.waiting())
+        self.assertEqual(actor.accept("approve"), "There is nothing to approve.")
+        self.assertEqual(actor.runtime.audit.records, [])
