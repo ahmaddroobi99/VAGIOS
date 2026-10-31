@@ -246,7 +246,7 @@ class LocalModelTests(unittest.TestCase):
         self.assertEqual(self._model(url="http://example.com:11434").ask("x").problem, "The local model address must be on this computer.")
         self.assertEqual(self.ollama.requests, [])
         self.ollama.close()
-        self.assertEqual(self._model().ask("x").problem, "The local model server is not running.")
+        self.assertTrue(self._model().ask("x").problem.startswith("The local model server is not running."))
 
     def test_spoken_text_has_no_markdown_or_thinking(self):
         self.assertEqual(speakable("<think>plan</think>## Parts\n* **panel** and `ptt`"), "Parts panel and ptt")

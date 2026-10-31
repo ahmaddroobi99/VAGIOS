@@ -7,6 +7,10 @@
     .venv/bin/python scripts/field_check.py github    # throwaway profile, public GitHub pages
     .venv/bin/python scripts/field_check.py form      # throwaway profile, a local form, approve submit
     .venv/bin/python scripts/field_check.py windows   # throwaway Firefox: maximize, minimize, restore, close
+    .venv/bin/python scripts/field_check.py clicks    # throwaway Firefox: click by words, ordinals, Send waits
+    .venv/bin/python scripts/field_check.py copy      # throwaway Firefox: copy that, paste it; clipboard put back
+    .venv/bin/python scripts/field_check.py empty     # throwaway Firefox: dictation with an empty clipboard
+    .venv/bin/python scripts/field_check.py project   # separate VS Code on a scratch project: "this project"
 
 Nothing is spoken or recorded: the phrases go straight to the dictation
 engine. Only windows created here receive keys, and only after the engine has
@@ -486,6 +490,186 @@ def check_github(desk: Desktop) -> list[bool]:
     return results
 
 
+CLICK_TITLE = "Voice OS click check"
+CLICK_PAGE = f"""<!doctype html><meta charset="utf-8"><title>{CLICK_TITLE}</title>
+<body style="font: 22px sans-serif; margin: 40px">
+<p><a href="click-two.html">Next page</a></p>
+<p><button style="font-size: 22px" onclick="document.title='{CLICK_TITLE}: first more'">More</button></p>
+<p style="margin-top: 160px"><button style="font-size: 22px" onclick="document.title='{CLICK_TITLE}: second more'">More</button></p>
+<p><button style="font-size: 22px" onclick="document.title='{CLICK_TITLE}: SENT'">Send</button></p>
+</body>"""
+CLICK_TWO = f"""<!doctype html><meta charset="utf-8"><title>{CLICK_TITLE} two</title><p>Second page.</p>"""
+
+
+def check_clicks(desk: Desktop) -> list[bool]:
+    """Click by visible words: a link, a repeated word and its ordinal, and a Send button that waits."""
+    WORK.mkdir(parents=True, exist_ok=True)
+    page = WORK / "click.html"
+    page.write_text(CLICK_PAGE, encoding="utf-8")
+    (WORK / "click-two.html").write_text(CLICK_TWO, encoding="utf-8")
+    browser = _throwaway_firefox(page)
+    results: list[bool] = []
+    wid = None
+    try:
+        wid = wait_window(desk, CLICK_TITLE, 40)
+        if wid is None:
+            return [step("throwaway Firefox window", "did not appear", False)]
+        time.sleep(1.5)
+        desk.activate(wid)
+        actor = Actor(desk, CancelToken(), audit=AuditLog(WORK / "click-audit.jsonl"), screen=Screen(desk))
+        said, ok = _ask(actor, desk, wid, "click next page")
+        results.append(step("click a link by its words", said, ok and desk.title(wid).startswith(f"{CLICK_TITLE} two")))
+        said, ok = _ask(actor, desk, wid, "go back")
+        results.append(step("go back", said, ok))
+        time.sleep(1.0)
+        said, _ok = _ask(actor, desk, wid, "click more")
+        results.append(step("a repeated word is asked about", said, said.startswith("I see 2 places that say more")))
+        said, ok = _ask(actor, desk, wid, "click the second more")
+        results.append(step("the second one is clicked", said, ok and desk.title(wid).startswith(f"{CLICK_TITLE}: second more")))
+        said, _ok = _ask(actor, desk, wid, "click send")
+        results.append(step("send waits for approve submit", said, said == "Say approve submit to click the send control."))
+        said = actor.accept("reject")
+        results.append(step("reject cancels it", said, said == "Rejected." and "SENT" not in desk.title(wid)))
+        said, _ok = _ask(actor, desk, wid, "click pricing")
+        results.append(step("words that are not there", said, said == "I cannot see pricing in Firefox."))
+    finally:
+        _close_throwaway(desk, wid, browser)
+    return results
+
+
+COPY_TITLE = "Voice OS copy check"
+COPY_PAGE = f"""<!doctype html><meta charset="utf-8"><title>{COPY_TITLE}</title>
+<body style="font: 20px sans-serif; margin: 40px">
+<p><textarea rows="3" cols="50" autofocus>The quick brown fox</textarea></p>
+<p><input size="40"></p>
+</body>"""
+
+
+def check_copy(desk: Desktop) -> list[bool]:
+    """Copy a selection, then paste it into a proven field; your clipboard is put back at the end."""
+    WORK.mkdir(parents=True, exist_ok=True)
+    page = WORK / "copy.html"
+    page.write_text(COPY_PAGE, encoding="utf-8")
+    saved = desk.save_clipboard()
+    browser = _throwaway_firefox(page)
+    results: list[bool] = []
+    wid = None
+    try:
+        wid = wait_window(desk, COPY_TITLE, 40)
+        if wid is None:
+            return [step("throwaway Firefox window", "did not appear", False)]
+        time.sleep(1.5)
+        desk.activate(wid)
+        actor = Actor(desk, CancelToken(), audit=AuditLog(WORK / "copy-audit.jsonl"))
+        desk.key("ctrl+a")
+        said, ok = _ask(actor, desk, wid, "copy that")
+        results.append(step("copy that", said, ok and desk.clipboard_text() == "The quick brown fox"))
+        desk.activate(wid)
+        desk.key("Tab")
+        time.sleep(0.3)
+        for phrase, expect in (("start dictation", "Dictation on in Firefox."), ("paste it", "Wrote that.")):
+            said = actor.accept(phrase)
+            results.append(step(phrase, said, said.startswith(expect)))
+        actor.accept("stop dictation")
+        text = field_text(desk, wid)
+        results.append(step("the field holds the copy", repr(text), text == "The quick brown fox"))
+        desk.activate(wid)
+        desk.key("ctrl+Home")
+        said, _ok = _ask(actor, desk, wid, "copy that")
+        results.append(step("nothing selected, clipboard kept", said, said.startswith("Nothing is selected")))
+    finally:
+        _close_throwaway(desk, wid, browser)
+        if saved is not None:
+            desk.restore_clipboard(saved)
+    return results
+
+
+def _empty_clipboard() -> None:
+    """Leave the clipboard with no owner, as after the program that copied has closed.
+
+    xclip serves one request (-loops 1), the request is made, and xclip exits.
+    """
+    quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    subprocess.run(["xclip", "-selection", "clipboard", "-i", "-loops", "1"], input=b"", check=False, **quiet)
+    subprocess.run(["xclip", "-selection", "clipboard", "-o"], check=False, timeout=3, **quiet)
+    time.sleep(0.3)
+
+
+def check_empty_clipboard(desk: Desktop) -> list[bool]:
+    """Dictation with nothing on the clipboard, as at 22:11 on 2026-10-30; your clipboard is put back."""
+    WORK.mkdir(parents=True, exist_ok=True)
+    page = WORK / "page.html"
+    page.write_text(PAGE, encoding="utf-8")
+    saved = desk.save_clipboard()
+    browser = _throwaway_firefox(page)
+    results: list[bool] = []
+    wid = None
+    try:
+        wid = wait_window(desk, PAGE_TITLE, 40)
+        if wid is None:
+            return [step("throwaway Firefox window", "did not appear", False)]
+        time.sleep(1.5)
+        desk.activate(wid)
+        _empty_clipboard()
+        results.append(step("clipboard has no owner", str(desk.save_clipboard()), desk.save_clipboard() == ("", b"")))
+        actor = Actor(desk, CancelToken(), audit=AuditLog(WORK / "empty-audit.jsonl"))
+        for phrase, expect in (("start dictation", "Dictation on in Firefox."), ("hello there", "Wrote that.")):
+            said = actor.accept(phrase)
+            results.append(step(phrase, said, said.startswith(expect)))
+        actor.accept("stop dictation")
+        text = field_text(desk, wid)
+        results.append(step("the field holds the words", repr(text), text == "Hello there"))
+    finally:
+        _close_throwaway(desk, wid, browser)
+        if saved is not None:
+            desk.restore_clipboard(saved)
+    return results
+
+
+def check_project(desk: Desktop) -> list[bool]:
+    """A scratch approved project opened in a separate VS Code (throwaway profile), then found as "this project"."""
+    from voice_os.files import load_library
+
+    project = WORK / "demo-project"
+    (project / "src").mkdir(parents=True, exist_ok=True)
+    (project / "README.md").write_text("# Demo Project\n\nA scratch project for the Voice OS check.\n", encoding="utf-8")
+    (project / "src" / "lighthouse.py").write_text('"""The lighthouse keeper."""\n', encoding="utf-8")
+    roots = WORK / "project-roots.txt"
+    roots.write_text(f"voice-os\t{ROOT}\ndemo-project\t{project}\n", encoding="utf-8")
+    profile, extensions = WORK / "vscode-profile", WORK / "vscode-extensions"
+    launched: list[subprocess.Popen[bytes]] = []
+
+    def spawn(argv: tuple[str, ...]) -> subprocess.Popen[bytes]:
+        process = subprocess.Popen(
+            ["code", "--user-data-dir", str(profile), "--extensions-dir", str(extensions), "--new-window", argv[-1]],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+        )
+        launched.append(process)
+        return process
+
+    actor = Actor(desk, CancelToken(), audit=AuditLog(WORK / "project-audit.jsonl"), files=load_library(roots), spawn=spawn)
+    results: list[bool] = []
+    wid = None
+    try:
+        said = actor.accept("open demo project in vs code")
+        results.append(step("open demo project in vs code", said, said == "demo-project is open in VS Code."))
+        found = [w for w in desk.windows_by_class("code") if "demo-project" in (desk.title(w) or "")]
+        wid = found[-1] if found else None
+        here = actor.runtime.project_here()
+        results.append(step("this project is the VS Code folder", here, here == "demo-project"))
+        said = actor.accept("find lighthouse keeper")
+        results.append(step("a search names no project", said, said.startswith("I found 1 file in demo-project")))
+    finally:
+        if wid is not None:
+            subprocess.run(["wmctrl", "-i", "-c", hex(wid)], check=False)
+        for process in launched:
+            try:
+                process.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                print("NOTE  the separate VS Code may still be open; close it by hand", flush=True)
+    return results
+
+
 def _close_throwaway(desk: Desktop, wid: int | None, process: subprocess.Popen[bytes]) -> None:
     """Close the one window this script opened. Its title changes on GitHub, so it is closed by id."""
     if wid is not None and wid in desk.stacking():
@@ -508,6 +692,10 @@ def main() -> int:
         "github": check_github,
         "form": check_form,
         "windows": check_windows,
+        "clicks": check_clicks,
+        "copy": check_copy,
+        "empty": check_empty_clipboard,
+        "project": check_project,
     }
     passed = total = 0
     for name in which:
