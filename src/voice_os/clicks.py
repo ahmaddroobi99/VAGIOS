@@ -24,6 +24,7 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
+from voice_os.a11y import Control
 from voice_os.dictation import window_in_use
 from voice_os.screen import Word
 
@@ -165,11 +166,77 @@ def control_text(words: list[Word], match: Word) -> str:
     return " ".join(_spoken_words(word.text) for word in line[first : last + 1])
 
 
-def _found(where: int, words: list[Word], label: str) -> list[tuple[int, Word, str]]:
-    return [(where, word, control_text(words, word)) for word in label_matches(words, label)]
+@dataclass(frozen=True)
+class Place:
+    """Where a spoken label was found: the window whose pixels ``word`` is in (None: the screen's), and the whole label."""
+
+    where: int | None
+    word: Word
+    whole: str
+    # The accessible role ("push button", "menu item") when the accessibility tree named it.
+    role: str = ""
 
 
-def _pick(places: list[tuple[int, Word, str]], index: str) -> tuple[int, Word, str] | None:
+def _found(where: int, words: list[Word], label: str) -> list[Place]:
+    return [Place(where, word, control_text(words, word)) for word in label_matches(words, label)]
+
+
+def accessible_places(controls: list[Control], label: str) -> list[Place]:
+    """Controls whose accessible name holds the label's words in a row, top to bottom; exact names win.
+
+    An icon button has a name here ("Save", "Search") that no screenshot shows.
+    """
+    wanted = _spoken_words(label).split()
+    if not wanted:
+        return []
+    exact: list[Place] = []
+    partial: list[Place] = []
+    boxes: set[tuple[int, int, int, int]] = set()
+    for control in controls:
+        words = _spoken_words(control.name).split()
+        if not words or (control.x, control.y, control.width, control.height) in boxes:
+            continue
+        place = Place(
+            None,
+            Word(text=control.name, left=control.x, top=control.y, width=control.width, height=control.height,
+                 conf=100.0, line=(0, 0, 0)),
+            " ".join(words),
+            control.role,
+        )
+        if words == wanted:
+            exact.append(place)
+        elif any(words[start : start + len(wanted)] == wanted for start in range(len(words) - len(wanted) + 1)):
+            partial.append(place)
+        else:
+            continue
+        boxes.add((control.x, control.y, control.width, control.height))
+    return sorted(exact or partial, key=lambda item: (item.word.top, item.word.left))
+
+
+def _accessible(screen: Any, wid: int) -> list[Control]:
+    reader = getattr(screen, "accessible_controls", None)
+    if reader is None:
+        return []
+    try:
+        return list(reader(wid))
+    except Exception:
+        return []
+
+
+def _risky_accessible_label(controls: list[Control], label: str) -> str:
+    """Refuse incomplete popup words when accessibility names a consequential match.
+
+    Popup identity is not known from the accessibility name alone. Disagreement
+    must cause a refusal, not permission to discard the more complete label.
+    """
+    for control in controls:
+        for place in accessible_places([control], label):
+            if CONSEQUENTIAL.intersection(place.whole.split()) - set(label.split()):
+                return f"A matching control says {place.whole}. Say click {place.whole}; I will ask for approve submit."
+    return ""
+
+
+def _pick(places: list[Place], index: str) -> Place | None:
     if index == "last":
         return places[-1]
     if index.isdigit() and 1 <= int(index) <= len(places):
@@ -190,14 +257,14 @@ class ClickTarget:
     title: str
     label: str
     geometry: tuple[int, int, int, int]
-    where: int
+    where: int | None
     control_geometry: tuple[int, int, int, int]
 
     def problem(self, desktop: Any) -> str:
         try:
             if not desktop.viewable(self.wid) or desktop.geometry(self.wid) != self.geometry:
                 return f"{self.label} changed, so I did not click."
-            if self.where != self.wid:
+            if self.where is not None and self.where != self.wid:
                 if self.where not in desktop.popups(self.wid) or desktop.geometry(self.where) != self.control_geometry:
                     return "The menu changed, so I did not click."
             active = desktop.active_window()
@@ -210,11 +277,19 @@ class ClickTarget:
         return ""
 
 
+def _which(places: list[Place], label: str) -> str:
+    if all(place.role for place in places):
+        roles = ", ".join(f"a {place.role}" for place in places[:-1]) + f" and a {places[-1].role}"
+        return f"I see {len(places)} controls called {label}: {roles}. Say click the first {label}, or the second."
+    return f"I see {len(places)} places that say {label}. Say click the first {label}, or the second."
+
+
 def run_click(arguments: dict[str, str], ctx: Any) -> str:
     label = arguments["label"]
     index = arguments["index"]
     desktop = ctx.desktop
     ctx.notes.pop("click", None)
+    ctx.notes.pop("click_via", None)
     target = window_in_use(desktop)
     if target is None:
         return "I cannot see a window to click in."
@@ -230,30 +305,45 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
     if active is None or active.id != target.wid:
         return f"{target.label} did not take focus, so I did not click."
     ctx.cancel.check()
-    # An open menu or list, topmost first, wins over the window: a click outside a menu only closes it.
     bounds = {target.wid: desktop.geometry(target.wid)}
-    places: list[tuple[int, Word, str]] = []
+    accessible = _accessible(ctx.screen, target.wid)
+    ctx.cancel.check()
+    # Open menu matches win: activating a toolbar behind a menu just closes it.
+    places: list[Place] = []
+    via = "screen words"
     for popup in desktop.popups(target.wid):
         ctx.cancel.check()
         bounds[popup] = desktop.geometry(popup)
         places.extend(_found(popup, ctx.screen.control_words(popup), label))
     ctx.cancel.check()
     if not places:
+        # For the window itself, accessibility names icon buttons that OCR cannot read.
+        places = accessible_places(accessible, label)
+        via = "accessibility"
+    if not places:
+        via = "screen words"
         places = _found(target.wid, ctx.screen.control_words(target.wid), label)
     ctx.cancel.check()
     if not places:
         return f"I cannot see {label} in {target.label}."
     if index == "only" and len(places) > 1:
-        return f"I see {len(places)} places that say {label}. Say click the first {label}, or the second."
+        return _which(places, label)
     chosen = places[0] if index == "only" else _pick(places, index)
     if chosen is None:
         return f"I see only {len(places)} places that say {label}." if len(places) > 1 else f"I see only one {label}."
-    where, word, whole = chosen
-    beyond = CONSEQUENTIAL.intersection(whole.split()) - set(label.split())
+    beyond = CONSEQUENTIAL.intersection(chosen.whole.split()) - set(label.split())
     if beyond:
         # A click never presses more than was said: "click save" on "Save and Send" would send at tier 1.
-        return f"That control says {whole}. Say click {whole} to press it; I will ask for approve submit."
-    snapshot = ClickTarget(target.wid, target.title, target.label, bounds[target.wid], where, bounds[where])
+        return f"That control says {chosen.whole}. Say click {chosen.whole} to press it; I will ask for approve submit."
+    word, where = chosen.word, chosen.where
+    popup = where is not None and where != target.wid
+    popup_controls = [control for control in accessible if accessible_places([control], label)] if popup else []
+    if popup:
+        problem = _risky_accessible_label(accessible, label)
+        if problem:
+            return problem
+    snapshot = ClickTarget(target.wid, target.title, target.label, bounds[target.wid], where,
+                           bounds[target.wid if where is None else where])
     problem = snapshot.problem(desktop)
     ctx.cancel.check()
     if problem:
@@ -263,6 +353,21 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
     ctx.cancel.check()
     before = _look(desktop, target.wid)
     ctx.cancel.check()
+    if chosen.role:
+        # Absolute accessible coordinates are stale if the control moves or its
+        # action/name changes. Do not fall back to a different OCR target here.
+        current = accessible_places(_accessible(ctx.screen, target.wid), label)
+        ctx.cancel.check()
+        if chosen not in current:
+            return "The control changed, so I did not click."
+    elif popup:
+        current_controls = _accessible(ctx.screen, target.wid)
+        ctx.cancel.check()
+        problem = _risky_accessible_label(current_controls, label)
+        if problem:
+            return problem
+        if any(control not in current_controls for control in popup_controls):
+            return "The control changed, so I did not click."
     problem = snapshot.problem(desktop)
     ctx.cancel.check()
     if problem:
@@ -279,6 +384,7 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
         ctx.cancel.check()
     ctx.cancel.check()
     ctx.notes["click"] = reason or "nothing changed after click"
+    ctx.notes["click_via"] = f"{chosen.role} by accessibility" if chosen.role else via
     if not reason:
         return f"I clicked {label} in {target.label}, but nothing visible changed. Check it before trying again."
     return f"Clicked {label} in {target.label}."
@@ -286,4 +392,7 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
 
 def verify_click(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     evidence = str(ctx.notes.get("click", said))
-    return said.startswith("Clicked ") and evidence != "nothing changed after click", evidence
+    found = ctx.notes.get("click_via")
+    done = said.startswith("Clicked ") and evidence != "nothing changed after click"
+    # An unconfirmed click keeps its exact evidence: contracts read it as UNKNOWN, never repeated.
+    return done, f"{evidence}; found by {found}" if done and found else evidence

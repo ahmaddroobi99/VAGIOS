@@ -273,7 +273,7 @@ def _check_optional() -> None:
     """What some commands need beyond the basics. None of these changes the exit code."""
     from voice_os.assistant import Assistant, LocalModel
     from voice_os.files import load_library
-    from voice_os.lifecycle import autostart_enabled, load_settings
+    from voice_os.lifecycle import autostart_enabled, hands_free_wanted, load_settings
     from voice_os.paths import STATE
 
     roots = load_library().roots
@@ -282,8 +282,8 @@ def _check_optional() -> None:
     print(f"Local model (explain, describe my screen): {local or 'ready'}")
     claude = Assistant().ready()
     print(f"Claude (ask claude to ...): {claude or 'key set'}")
-    hands_free = bool(load_settings(STATE / "settings.json").get("hands_free"))
-    print(f"Hands-free listening: {'on' if hands_free else 'off'}")
+    hands_free = hands_free_wanted(load_settings(STATE / "settings.json"))
+    print(f"Hands-free listening: {'on (say “AIOS” and a command; no button)' if hands_free else 'off (hold the button to talk)'}")
     print(f"Start at login: {'on' if autostart_enabled() else 'off'}")
 
 

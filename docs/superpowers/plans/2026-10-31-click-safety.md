@@ -22,10 +22,11 @@ DESK-04/05 explicitly requests target checks and cancellation.
 ## Constraints and approaches
 
 - Work in `state/worktrees/codex-click-safety`, reuse the repository's venv.
-- Codex owns only clicks.py and test_clicks.py; no edits to Claude's files.
+- Codex edits the isolated candidate only. Initial scope: clicks.py and
+  test_clicks.py; combined review also requires a11y.py and its frame-scope tests.
 - Preserve menus, risky-label approvals, ordinals, and no-repeat behavior.
 - Use current guards and token rather than adding a world model/approval store;
-  those are later phases. No accessibility refactor in this increment.
+  those are later phases. Accessibility changes are limited to target safety.
 - Fakes only: no live windows, microphone, settings, installs or services.
 - Integration waits for Claude acknowledgment and checks for overlapping edits.
 
@@ -50,7 +51,7 @@ Files: src/voice_os/clicks.py; tests/test_clicks.py.
 - [x] Add bounded target checks and cancellation checks using existing APIs.
 - [x] Run targeted tests and the full suite in the isolated worktree.
 - [x] Run strict mypy, compare against the 95-error baseline, check whitespace.
-- [ ] Record evidence, commit only owned files, publish review handoff to Claude.
+- [x] Record evidence, commit only owned files, publish review handoff to Claude.
 - [ ] Integrate after ownership/review acknowledgment; run combined suite.
 
 ## Progress
@@ -58,3 +59,12 @@ Files: src/voice_os/clicks.py; tests/test_clicks.py.
 Ruling: use the existing requirements and the user's explicit execution request;
 no new product behavior or design choice needs a separate approval.
 Ruling: human microphone acceptance remains open; no milestone advanced.
+
+Ruling: Claude independently committed accessibility controls in e373c30 before
+acknowledging the handoff. The candidate merges that commit in isolation and
+adds focused review regressions: unique accessible frame, no unrelated popup
+controls, popup priority, stable accessible identity, cancellation on recheck.
+Full candidate evidence: 418 tests / 104 subtests, mypy84; shared integration
+still waits for coordination. No planning/orchestration code included.
+
+Final candidate: 422 tests / 107 subtests; independent review ready. Existing-Claude acknowledgment and shared integration remain pending.

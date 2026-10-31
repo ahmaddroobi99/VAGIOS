@@ -678,3 +678,26 @@ for app in pyatspi.Registry.getDesktop(0):
 - **FAIL unchanged strict-typing baseline:** `.venv/bin/python -m mypy --strict src/ > state-click-mypy.log` → Found 95 errors in 14 files (checked 51 source files). `rg 'clicks.py' state-click-mypy.log` found none. Ruff was previously unavailable; no install.
 - **MANUAL-PENDING:** actual microphone Stop latency and live clicks after page/menu/focus changes. Automated tests use a fake desktop and cancellation injected at deterministic boundaries, not live-device timing evidence.
 - **Integration:** pending review by the existing Claude session, which is implementing accessibility targets in the same click code. No shared source files overwritten. Current guards detect title, geometry, visibility and popup presence changes; they are not an atomic desktop snapshot and cannot identify every same-title content mutation.
+
+## 2026-10-31 — Isolated combination of Claude accessibility and Codex safety
+
+- **Scope:** merged Claude's committed e373c30 (and parent 289a7ce) into the Codex worktree only; resolved the clicks.py conflict to keep accessibility Place values, popup priority and the new guards. Shared source remains owned by the active Claude session.
+- **PASS initial combined click tests:** `.venv/bin/python -m pytest -q tests/test_clicks.py` → 31 passed, 7 subtests in 3.25s.
+- **FAIL before review fixes:** `.venv/bin/python -m pytest -q tests/test_clicks.py tests/test_a11y_target_scope.py` → 7 failed, 33 passed, 7 subtests in 3.33s. Reproduced popup priority loss, disappearing/renamed/moved accessible targets still clicked, Stop ignored during accessible recheck, and missing/ambiguous frame selection.
+- **PASS after review fixes:** same command → 37 passed, 10 subtests in 3.53s.
+- **FAIL additional backend regression before fix:** `.venv/bin/python -m pytest -q tests/test_a11y_target_scope.py` → 1 failed, 3 passed in 0.04s. Even with a valid frame, an unrelated top-level popup's Publish control was included. Removed generic process-level popup collection; existing X11 popup matching handles menus separately.
+- **PASS final full combined suite:** `.venv/bin/python -m pytest -q` → **418 passed, 1 warning, 104 subtests passed in 35.01s**. Existing GLib deprecation warning remains.
+- **FAIL strict typing, reduced from 95:** `.venv/bin/python -m mypy --strict src/ > state-click-mypy.log` → **84 errors in 13 files (51 checked)**. No clicks.py/a11y.py errors; existing screen.py PixelAccess errors remain. No lint installation.
+- **PASS:** `git diff --check` → no output. Conflict-marker search in clicks.py → no matches. Integration/review acknowledgment from Claude is still pending; this is not the source currently loaded by the running app. Human microphone and GUI acceptance remain MANUAL-PENDING.
+
+## 2026-10-31 — Final review and verified Phase 5 candidate
+
+- Independent read-only reviewer found two candidate regressions: popup OCR could omit consequential words present in accessibility (Save vs Save and Send), and a hidden duplicate-title frame disabled a visible accessible target. Both were reproduced before correction: targeted pytest → 2 failed in 0.38s. Risk changing after pointing was also reproduced → 1 failed in 0.11s.
+- The candidate now preserves popup priority while refusing ambiguous consequential accessible matches before pointing and before clicking. It checks uniqueness among showing frames. Removing/renaming/moving an initially matching accessible popup control also refuses the click; this extra regression first produced 3 failed subtests in 0.14s.
+- **PASS final focused suite:** `.venv/bin/python -m pytest -q tests/test_clicks.py tests/test_a11y_target_scope.py` → 42 passed, 13 subtests in 3.51s.
+- **PASS full suite before the final popup-identity case:** `.venv/bin/python -m pytest -q` → 421 passed, 104 subtests, 1 warning in 34.96s.
+- **PASS final candidate full suite:** `.venv/bin/python -m pytest -q` → **422 passed, 1 warning, 107 subtests passed in 35.00s**. Existing GLib deprecation warning only.
+- **FAIL remaining type debt:** `.venv/bin/python -m mypy --strict src/ > state-click-mypy.log` → **84 errors in 13 files (51 checked)**, unchanged by final fixes. `git diff --check` → no output.
+- **Independent review:** final P1/P2 delta reviewed ready; focused reviewer run 41 tests/10 subtests in 3.47s. Final popup-identity extension reviewed ready; focused run 5 tests/3 subtests, 32 deselected in 0.35s. This reviewer was not Claude; existing-Claude acknowledgment remains pending.
+- **Accepted limit:** when accessibility cannot correlate a matching control to a particular popup, another matching control's risk or disappearance can cause a conservative refusal. No guess or permission escalation is made. Same-title/same-geometry changes without available accessible identity remain outside these guards.
+- **MANUAL-PENDING:** after integrating and relaunching the app, test a named icon in a scratch window; open a menu and click its item; change target/focus during a click; say Stop during a multi-step command and confirm later steps do not run. These are user-run GUI/microphone tests, not inferred from mocks.

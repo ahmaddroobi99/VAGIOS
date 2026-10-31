@@ -154,6 +154,39 @@ class LoopTests(unittest.TestCase):
         self.assertFalse(loop.recording)
 
 
+class DefaultTests(unittest.TestCase):
+    def test_listening_without_the_button_is_the_default_and_the_window_says_so(self):
+        from voice_os.lifecycle import hands_free_wanted
+        from voice_os.panel import intro_text, next_hint, talk_label
+
+        self.assertTrue(hands_free_wanted({}))
+        self.assertTrue(hands_free_wanted({"hands_free": True}))
+        # A saved choice to hold the button is kept.
+        self.assertFalse(hands_free_wanted({"hands_free": False}))
+        self.assertIn("No button needed", intro_text(True))
+        self.assertNotIn("Hold", intro_text(True))
+        self.assertEqual(talk_label(True), "Or hold to talk")
+        self.assertIn("AIOS", next_hint(True))
+        self.assertIn("Hold", intro_text(False))
+
+
+class LampTests(unittest.TestCase):
+    def test_the_lamp_after_an_action_says_what_its_records_say(self):
+        from voice_os.panel import outcome_lamp
+
+        self.assertEqual(outcome_lamp([], "Hello."), "")
+        self.assertEqual(outcome_lamp([{"capability": "launch_application", "verified": True, "outcome": "Firefox is open."}],
+                                      "Firefox is open."), "Done")
+        self.assertEqual(outcome_lamp([{"capability": "click_control", "verified": False, "approval": "pending",
+                                        "outcome": "Say approve submit to click the send control.", "evidence": "waiting"}],
+                                      "Say approve submit to click the send control."), "Approval")
+        self.assertEqual(outcome_lamp([{"capability": "click_control", "verified": False, "approval": "not_required",
+                                        "outcome": "I clicked save.", "evidence": "nothing changed after click"}],
+                                      "I clicked save."), "Unconfirmed")
+        self.assertEqual(outcome_lamp([{"capability": "launch_application", "verified": False, "approval": "cancelled",
+                                        "outcome": "Stopped.", "evidence": "cancelled"}], "Stopped."), "Stopped")
+
+
 class SegmentTests(unittest.TestCase):
     def test_speech_is_cut_from_the_quiet_around_it(self):
         audio = segment([QUIET] * 5 + [LOUD] * 6 + [QUIET] * 10, threshold=800)

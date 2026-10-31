@@ -2,9 +2,11 @@
 
     .venv/bin/python scripts/acceptance_guide.py          # every step
     .venv/bin/python scripts/acceptance_guide.py 26 28    # chosen steps
+    .venv/bin/python scripts/acceptance_guide.py mic      # MIC-01 to MIC-12 (the requirements brief)
 
 Run it in a terminal beside the Voice OS window. For each step it prints
-what to say, waits while you hold the button and speak, then shows what
+what to say, waits while you speak (hands-free: start with “AIOS”; or hold
+the button), then shows what
 Voice OS logged for that step (action, result, verified) and asks whether
 it did what you expected. Your answers, each logged action's outcome and
 Voice OS's memory after each step go to state/acceptance/; spoken text and
@@ -134,6 +136,35 @@ STEPS: dict[str, tuple[str, list[str], str]] = {
         ["AIOS, open classroom os in vs code", "AIOS, explain the project architecture", "AIOS, what was i doing"],
         "ClassroomOS opens (or comes forward) in VS Code; the explanation is about ClassroomOS, not Voice OS; the last actions are read with times.",
     ),
+    # The requirements brief of 2026-10-31 (docs/AIOS_NEXT_STEPS_REQUIREMENTS.md, section 4), hands-free.
+    "MIC-01": ("What can I say", ["AIOS, what can I say?"],
+               "The name is recognized and the supported actions are listed."),
+    "MIC-02": ("Open an app", ["AIOS, open Firefox."], "Firefox opens, or comes to the front if it is open."),
+    "MIC-03": ("Open a site", ["AIOS, open GitHub."], "GitHub opens in Firefox."),
+    "MIC-04": ("Scroll the page in use", ["With a long page in front: AIOS, scroll down."],
+               "That page scrolls; no other window moves."),
+    "MIC-05": ("Dictate into a safe field", ["Click into a text box you can safely type in.", "AIOS, start dictation",
+                                             "hello from voice os period", "AIOS, stop dictation"],
+               "Exactly “Hello from voice os.” is in that box; nothing was sent or submitted."),
+    "MIC-06": ("Stop during several steps", ["AIOS, open firefox go to my repositories open you tube", "stop (while it works)"],
+               "It stops promptly and says how many steps it did; later steps do not run."),
+    "MIC-07": ("No name, no action", ["Wait 10 seconds after the last reply.", "Say: open firefox (without AIOS)",
+                                     "Say: scroll down (without AIOS)"],
+               "Nothing happens; the window shows the words as not for Voice OS."),
+    "MIC-08": ("Focus change while dictating", ["Click into a text box.", "AIOS, start dictation",
+                                                "Click another window (a terminal is fine).", "this must not be typed"],
+               "Dictation stops (“Focus moved …”); the words appear nowhere."),
+    "MIC-09": ("A risky action needs approval", ["AIOS, delete everything in downloads", "AIOS, close this window",
+                                                 "reject"],
+               "The first is refused outright; the close asks “Say approve …”, and reject leaves the window open."),
+    "MIC-10": ("Pause turns the microphone off", ["AIOS, pause listening", "AIOS, open firefox", "Click Resume."],
+                "The lamp says Paused and nothing is heard until Resume; then listening returns (lamp red)."),
+    "MIC-11": ("A target in VS Code", ["Bring a VS Code window to the front.", "AIOS, start dictation", "yes",
+                                       "a dictated line period", "AIOS, stop dictation", "AIOS, undo that (if needed)"],
+               "The line lands in that VS Code editor and is checked; nothing goes elsewhere."),
+    "MIC-12": ("Restart and history", ["Close Voice OS, start it again from the menu.", "Start it once more from the menu.",
+                                       "AIOS, what was i doing", "AIOS, task history"],
+               "Only one window exists (the second start brings it forward); the last actions and tasks are read back."),
     "29": (
         "Memory log",
         ["Leave Voice OS open for five minutes, then in a terminal run:", "./voice-os memory"],
@@ -176,14 +207,18 @@ def _memory() -> dict[str, int] | None:
 
 
 def main() -> int:
-    chosen = sys.argv[1:] or sorted(STEPS, key=int)
+    numbered = sorted((step for step in STEPS if step.isdigit()), key=int)
+    brief = [step for step in STEPS if step.startswith("MIC-")]
+    chosen: list[str] = []
+    for asked in sys.argv[1:] or [*numbered, *brief]:
+        chosen.extend(brief if asked.lower() == "mic" else [asked.upper() if asked.lower().startswith("mic-") else asked])
     unknown = [step for step in chosen if step not in STEPS]
     if unknown:
         print(f"Unknown step: {', '.join(unknown)}. Steps: {', '.join(STEPS)}.")
         return 2
     RESULTS.mkdir(parents=True, exist_ok=True)
     out = RESULTS / f"results-{time.strftime('%Y%m%d-%H%M%S')}.jsonl"
-    print("Voice OS must be running. Hold its button (or Space in its window) for each phrase.\n")
+    print("Voice OS must be running. Say “AIOS” before each phrase (hands-free), or hold its button.\n")
     tally: dict[str, str] = {}
     for number in chosen:
         title, actions, expect = STEPS[number]
