@@ -485,7 +485,7 @@ def _looks_python(base: Path) -> bool:
     for name in ("pyproject.toml", "requirements.txt", "setup.py"):
         if _inside_file(base, name) is not None:
             return True
-    return _inside_dir(base, "src")
+    return _inside_dir(base, "src") is not None
 
 
 def _entry(base: Path) -> str:
