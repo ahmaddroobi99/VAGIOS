@@ -159,3 +159,52 @@ class PhaseFiveTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FinalScenarioRunTests(unittest.TestCase):
+    """The roadmap's final sentence, end to end on the fake desktop, with a stand-in local model."""
+
+    SENTENCE = (
+        "a i o s open firefox go to my repositories find my classroom os repository open its read me "
+        "switch to vs code and explain the project architecture"
+    )
+
+    def test_all_six_steps_run_verified_and_the_explanation_is_about_classroomos(self):
+        import tempfile
+        from pathlib import Path
+
+        from tests.test_assistant import FakeAssistant
+        from tests.test_browse import OWN_URL, README_TITLE, README_URL, REPO_TITLE
+        from voice_os.assistant import Answer
+        from voice_os.files import load_library
+
+        base = Path(tempfile.mkdtemp())
+        for folder, heading in (("ClassroomOS", "# ClassroomOS\n\nA classroom platform.\n"), ("OS", "# Voice OS\n")):
+            (base / folder).mkdir()
+            (base / folder / "README.md").write_text(heading, encoding="utf-8")
+        roots = base / "roots.txt"
+        roots.write_text(f"voice-os\t{base / 'OS'}\nclassroomos\t{base / 'ClassroomOS'}\n", encoding="utf-8")
+
+        desk = WindowDesk(tabs=("GitHub",))
+        classroom = desk.add("code", "README.md - ClassroomOS - Visual Studio Code")
+        desk.states[classroom] = set()
+        # The VS Code window used last is this repository's, as when you talk to Claude in it.
+        desk.order = [classroom, desk.code, desk.wid, desk.panel]
+        desk.pages[OWN_URL] = REPO_TITLE
+        desk.pages[README_URL] = README_TITLE
+        local = FakeAssistant(answer=Answer(text="It is a classroom platform.", model="qwen3:0.6b", stop_reason="end_turn"))
+        actor = _actor(desk, screen=BrowserScreen(desk, {}), files=load_library(roots), local_model=local)
+
+        said = actor.accept(self.SENTENCE)
+
+        self.assertTrue(said.startswith("Done, 6 steps."), said)
+        self.assertTrue(said.endswith("About classroomos. It is a classroom platform."), said)
+        records = actor.runtime.audit.records
+        self.assertEqual(
+            [record["capability"] for record in records],
+            ["launch_application", "open_own_repositories", "open_own_repository", "open_readme",
+             "launch_application", "explain_architecture"],
+        )
+        self.assertTrue(all(record["verified"] for record in records))
+        self.assertEqual(desk.active.id, classroom)
+        self.assertIn("'classroomos'", local.prompts[0])
