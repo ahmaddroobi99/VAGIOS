@@ -105,3 +105,11 @@ Facts from the M0 probes on 2026-10-28. Each line is the command that produced i
 - The same dry run with `dbus-daemon` added to `--avoid` parsed and printed the new pattern. `/etc/default/earlyoom` itself is unchanged: the sudo edit was blocked by Claude Code's permission rules.
 - VS Code 1.143.1 `out/mainImpl.js`: argv.json switches on Linux are `disable-hardware-acceleration`, `force-color-profile`, `disable-lcd-text`, `proxy-bypass-list`, `remote-debugging-port`, plus `force-renderer-accessibility` and `password-store`. `~/.vscode/argv.json` (modified 13:27) has `"force-renderer-accessibility": true`; the running VS Code main process started at 12:08:22, so it is not active yet (`a11y.focused_in` on it returned nothing).
 - An isolated VS Code launch took available memory from about 2.2 GB to 1.5 GB before its first step; the probe stopped at its 1.6 GB floor.
+
+## 2026-10-30 night — Clipboard, hidden windows, servers
+
+- `xclip -selection clipboard -o; echo $?` with nothing copied → “Error: target STRING not available”, exit 1; `-t TARGETS` → “target TARGETS not available”, exit 1. The SECONDARY selection behaves the same. An owned clipboard lists its targets (UTF8_STRING, STRING, TEXT, or image/png for a picture).
+- `xprop -root _NET_CLIENT_LIST_STACKING` at 22:56 listed Handy's “Recording” window (WM_CLASS “handy”, 256×200) on top; `xwininfo -id` → Map State IsUnMapped, no `_NET_WM_STATE`. Windows on other workspaces and minimized ones stay in the stacking list too.
+- `curl -s 127.0.0.1:11434/api/tags` at 22:50 → no answer; `pgrep -af "ollama|llama-server|runtime.launch"` → nothing. The local model server (from `~/Desktop/AIOS-main (2)/runtime/launch_ollama.sh`) was not running.
+- Desktop idle time via `XScreenSaverQueryInfo` (libXss): reset every few seconds between 22:36 and 23:05 while you worked; checks that open windows waited for 15 idle minutes.
+- `./voice-os check` → exit 0: both Vosk models, xdotool, tesseract, xclip, espeak, firefox, import, three capture devices (DMIC, DMIC16kHz, HDA Analog), Ryan voice, accessibility and GTK available.

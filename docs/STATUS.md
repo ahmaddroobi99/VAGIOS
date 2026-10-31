@@ -1,58 +1,58 @@
 # Status
 
-**Milestone:** Phase 4.5 readiness and the first Phase 5 increment (window
-control) built; architecture documented. Microphone acceptance waits for you.
-**Branch:** feat/end-to-end-readiness, pushed to origin. `main` unchanged.
-**Authorization:** Your blueprint brief and your Phase 5–10 sprint prompt:
-inspect first, finish 4.5, then the smallest safe Phase 5 increment; do not
-disrupt the running Voice OS; no microphone or real-account tests without you.
+**Milestone:** Phase 5 increments 2–3 (click by words, copy and paste) and the
+final scenario's project step built overnight on 2026-10-31; Phase 4.5
+microphone acceptance still waits for you. Start with `docs/MORNING.md`.
+**Branch:** feat/end-to-end-readiness. `main` unchanged.
+**Authorization:** “complete the project overnight, make it ready end to end
+to be used in the morning.” Gates kept: no installs, models, services, sudo,
+system settings, or wider file access.
 
-## Built this round
+## Built overnight
 
-- Hands-free listening (Settings switch, on): commands start with “AIOS” or
-  “computer”; 8 s follow-ups; pause closes the microphone.
-- Screen awareness: Screen line, “what is on my screen”, “describe my
-  screen”, “what windows are open”; screenshots deleted after OCR.
-
-- docs/architecture/: nine pages (overview and layer map, components, data
-  flow, security, task orchestration, memory, reliability, deployment,
-  roadmap with traceability and ADRs), each claim with a status word.
-- `contracts.py`: typed observation/request/result and outcomes; the
-  several-steps runner stops on UNKNOWN and never repeats it; send and submit
-  marked non-idempotent.
-- Phase 4.5: Stop button and spoken stop share `Actor.halt()` (the button had
-  left field dictation on); audit list capped; `./voice-os hear`; other
-  runtimes listed by `./voice-os memory`; guide steps 30–33.
-- Phase 5: maximize, minimize, restore (tier 1) and close with approve
-  (tier 2), read back from the window manager.
+- Fixed: paste refused with an empty clipboard (all dictation failed, 22:11);
+  Kaldi log flood; reject during “approve submit”; hands-free follow-up window
+  (starts after the reply, only commands extend it); hidden or other-workspace
+  windows taken as the window in use; switch picked the largest window;
+  audit targets; the window planner ignored the project in view.
+- New: `click <words>` (tier 3 for send/buy/delete/install/…), `copy that`,
+  `paste it` (dictation only), the project in view (VS Code title, GitHub
+  title, last used), `open <project> in vs code`, switch to the VS Code
+  window of a repository just opened, explanations start “About <project>.”,
+  `what was i doing`, Claude key from `~/.config/voice-os/.env` (mode 600),
+  approved roots reread without restart, richer `./voice-os check`.
+- Tests: prompt-injection suite; the final scenario sentence end to end
+  (six verified steps on fakes); live checks `field_check.py clicks|copy|empty|project`.
 
 ## Evidence
 
-- pytest 296 passed, 74 subtests. mypy whole src 210 (44 files checked).
-- Live synthetic: windows 6/6 on xfwm4 (after a Mousepad session-restore
-  false start). Earlier today: form 10/10, firefox 10/10, github 6/6.
-- Soak: 600 commands, about 0 objects of growth with the cap, 1,199 without.
+- pytest 378 passed, 78 subtests. mypy --strict src: 210 (baseline, none new).
+- Live: paste with an empty clipboard into a throwaway GTK window; click
+  “press me” once, verified (5/1,024 thumbnail pixels, 1.36 s); “click delete
+  everything” waited for approve submit; real window in use skipped Handy's
+  hidden window. See TESTLOG for the later field checks.
+- Spike: small model WER 2.5% at RTF 0.30 vs lgraph 1.9% at RTF 1.50: kept small.
 
 ## State of this machine
 
-- Voice OS PID 354170 running since 15:02:32 on the latest code, hands-free
-  on (microphone open). Acceptance guide steps 21–36.
-- `~/Desktop/AIOS-main (2)` runtime and ollama still running (another
-  session's); not touched. Autostart entry unchanged.
-- The blueprint is committed as `docs/AIOS_FULL_SYSTEM_DESIGN.md`.
+- Voice OS not running (you closed it 22:12; left closed overnight).
+  Autostart and hands-free unchanged (on).
+- Another session (`~/Desktop/dectator`) calls `voice-os run`, `decode_hold`,
+  `Transcriber`; those interfaces are unchanged.
+- Ollama (local model) not running; no Claude key configured.
 
 ## Not done / blockers
 
-- MANUAL-PENDING: microphone steps 1–33 (`scripts/acceptance_guide.py`).
-- Phase 5 next: click a visible control, then copy/paste, then menus.
-- You approved: earlyoom `--avoid dbus-daemon` (blocked for me; your sudo
-  command is in DECISIONS), VS Code accessibility (already in argv.json;
-  active after VS Code restarts), the language model: local Qwen3 0.6B by
-  default (live: 75.6 s, ~950 MB); Claude by “ask claude to …” (needs
-  ANTHROPIC_API_KEY in the window's environment; no live call yet).
-- Approvals still held in three places; no durable task state; X11 only.
+- Yours: add ClassroomOS to `config/approved-roots.txt` (the classifier
+  blocked the overnight session from widening the allowlist); start Ollama or
+  set the Claude key for explanations.
+- MANUAL-PENDING: microphone steps 1–40 (`scripts/acceptance_guide.py`).
+- Planned: accessibility-first clicks, pop-up menus (window capture misses
+  them), one approval store, SQLite task state, X11 only.
+- Still yours from before: earlyoom `--avoid dbus-daemon` (sudo command in
+  DECISIONS).
 
 ## Next gate
 
-Restart Voice OS, run the guide with your microphone, and share the results
-file. Then Phase 5 increment 2 (visible-control click).
+Run `docs/MORNING.md` §3 with your microphone and the guide steps 37–40, then
+share the results file. Then Phase 5 increment 4 (menus) or Phase 9.

@@ -1,0 +1,76 @@
+# Start here (morning of 2026-10-31)
+
+What changed overnight, what to do first, and five minutes of things to say.
+Details are in the README; the evidence is in TESTLOG and DECISIONS.
+
+## 1. Start it
+
+Voice OS is **not running**: you closed it at 22:12 and it was left closed,
+so no microphone stayed open overnight. Start it from the applications menu
+(**Voice OS**) or with `./voice-os`. It also starts at your next login.
+Hands-free listening is still on: begin each command with “AIOS”.
+
+`./voice-os check` now also shows the approved projects, the local model, the
+Claude key, hands-free and start at login.
+
+## 2. Two minutes of setup (your decisions)
+
+1. **Let it read ClassroomOS** (needed for the final scenario). The overnight
+   session was not allowed to widen what Voice OS may read, so add this line
+   yourself (a tab between the name and the path):
+
+   ```bash
+   printf 'classroomos\t/home/ahmad/Projects/ClassroomOS\n' >> config/approved-roots.txt
+   ```
+
+   Its `.env` and other secret-looking files are never listed or read.
+2. **Explanations need a model.** The local model's Ollama server is not
+   running now (it belongs to the AIOS-main project). Either start it there
+   (`runtime/launch_ollama.sh`), or use Claude: put
+   `ANTHROPIC_API_KEY=...` in `~/.config/voice-os/.env` and run
+   `chmod 600 ~/.config/voice-os/.env`; a window started from the menu reads it.
+
+## 3. Five minutes of things to say
+
+| Say | Expect |
+|---|---|
+| AIOS, open chat gee pee tee · AIOS, start writing · *a sentence* · AIOS, stop writing | The sentence in the ChatGPT box, not sent. This failed last night (“That did not land in ChatGPT”) because nothing was on the clipboard; fixed. |
+| AIOS, what was i doing | Your last three finished actions, with times. |
+| *(select text on a page)* AIOS, copy that | “Copied N characters from Firefox.” |
+| *(click a text box)* AIOS, start dictation · AIOS, paste it | The copied text appears and is read back. |
+| AIOS, click *words on a link or button* | It clicks them and checks that something changed. Twice on the page: it asks “the first or the second”. Send, buy, delete: waits for “approve submit”; “reject” cancels. |
+| AIOS, open classroom os in vs code · AIOS, explain the project architecture | “About classroomos. …” (after step 2). |
+| AIOS, open firefox go to my repositories find my classroom os repository open its read me switch to vs code and explain the project architecture | The final scenario: six checked steps. Needs your signed-in Firefox (ClassroomOS is private) and step 2. |
+
+Then record what happened, with your microphone:
+
+```bash
+.venv/bin/python scripts/acceptance_guide.py 37 38 39 40
+```
+
+## 4. What changed overnight
+
+- **Fixed:** dictation and typing failed whenever the clipboard was empty;
+  Kaldi wrote 2.2 MB of log lines in seven hours; “reject” could not cancel
+  an “approve submit” wait; hands-free follow-ups expired while Voice OS was
+  still answering, and nearby talk kept them open (“said something or new to”
+  became a YouTube search); a hidden window (Handy's “Recording”) could be
+  taken for the window you were using; “switch to vs code” picked the largest
+  window, not the last used; audit records called every page “mousepad”.
+- **New:** click by visible words; copy that / paste it; the project in view
+  (VS Code title, GitHub title, last used) for explain, find and read;
+  open an approved project in VS Code; what was I doing; the Claude key file;
+  a richer `./voice-os check`; a prompt-injection test suite; live checks
+  `scripts/field_check.py clicks|copy|empty|project`.
+- **Not changed:** no package, model, service, sudo or system setting. The
+  speech model stays the small one (the larger one on disk was five times
+  slower for little gain on clean speech; real-voice results decide).
+
+## 5. Known limits
+
+- Microphone steps 1–40 are still yours to run; nothing was marked passed
+  without your microphone.
+- Clicking needs readable words: an icon without text cannot be clicked by
+  name, and a click that changes nothing visible is reported as unconfirmed.
+- Explanations need a model (step 2). Private GitHub repositories need your
+  signed-in Firefox.
