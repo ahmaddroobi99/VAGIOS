@@ -28,9 +28,15 @@ class ClickDesk(Desk):
         self.picture = bytes(1024)
         self.on_click = lambda x, y: None
         self.on_point = lambda x, y: None
+        self.open_popups: list[int] = []
+        self.clicked_in: list[int | None] = []
+        self.activations = 0
 
     def thumbnail(self, wid):
         return self.picture
+
+    def popups(self, wid):
+        return list(self.open_popups)
 
     def point(self, x, y, window=None):
         self.points.append((x, y))
@@ -38,17 +44,23 @@ class ClickDesk(Desk):
 
     def click(self, x, y, window=None):
         self.clicks.append((x, y))
+        self.clicked_in.append(window)
         self.on_click(x, y)
+
+    def activate(self, wid):
+        self.activations += 1
+        super().activate(wid)
 
 
 class FakeScreen:
-    def __init__(self, words: list[Word]) -> None:
+    def __init__(self, words: list[Word], popup_words: dict[int, list[Word]] | None = None) -> None:
         self.words = words
+        self.popup_words = popup_words or {}
         self.reads = 0
 
     def control_words(self, wid):
         self.reads += 1
-        return list(self.words)
+        return list(self.popup_words.get(wid, self.words))
 
 
 def _setup(words: list[Word], cls: str = "mousepad org.xfce.mousepad", title: str = "notes.txt - Mousepad"):
@@ -138,6 +150,19 @@ class ClickTests(unittest.TestCase):
         self.assertIn("nothing visible changed", said)
         self.assertIn("I could not confirm it, so I stopped and will not repeat it", said)
         self.assertEqual(len(desk.clicks), 1)
+
+    def test_an_open_menu_is_read_first_and_clicked_in_its_own_window(self):
+        menu = 900
+        words = [_word("Document", 10, 5, 1)]
+        desk, wid, actor = _setup(words)
+        actor.runtime.screen.popup_words = {menu: [_word("Export", 8, 6, 1), _word("Copy", 70, 6, 1)]}
+        desk.open_popups = [menu]
+        desk.active = wid
+        desk.on_click = lambda x, y: desk.windows[wid].update(title="Export - Mousepad")
+        self.assertEqual(actor.accept("click export copy"), "Clicked export copy in Mousepad.")
+        self.assertEqual(desk.clicked_in, [menu])
+        # The window was already in front, so it was not activated again (that could close the menu).
+        self.assertEqual(desk.activations, 0)
 
     def test_the_terminal_is_never_clicked(self):
         desk, wid, actor = _setup(SAVE_BAR, cls="xfce4-terminal xfce4-terminal", title="Terminal")

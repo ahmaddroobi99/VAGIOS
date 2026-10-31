@@ -17,6 +17,11 @@ _DETACHED: dict[str, Any] = {"stdout": subprocess.DEVNULL, "stderr": subprocess.
 _TEXT_TARGETS = ("UTF8_STRING", "text/plain;charset=utf-8", "STRING", "TEXT", "text/plain")
 
 
+def _move(x: int, y: int, window: int | None) -> list[str]:
+    where = [] if window is None else ["--window", str(window)]
+    return ["mousemove", *where, str(int(x)), str(int(y))]
+
+
 class DesktopError(RuntimeError):
     pass
 
@@ -77,18 +82,15 @@ class Desktop:
         return int(result.stdout.decode().strip() or "0")
 
     def click(self, x: int, y: int, window: int | None = None) -> None:
-        if window is None:
-            args = ["xdotool", "mousemove", "--sync", str(int(x)), str(int(y)), "click", "1"]
-        else:
-            # Coordinates are inside the window image, not the whole screen.
-            args = ["xdotool", "mousemove", "--window", str(window), "--sync", str(int(x)), str(int(y)), "click", "1"]
-        self._run(args)
+        # Coordinates are inside the window image when a window is given, else on the screen.
+        # No --sync: when the pointer already sat on the spot, xdotool waited 15 s for a move
+        # that never came (2026-10-31). The server handles the move before the press either way.
+        self._run(["xdotool", *_move(x, y, window), "sleep", "0.05", "click", "1"])
         time.sleep(0.15)
 
     def point(self, x: int, y: int, window: int | None = None) -> None:
         """Move the pointer without clicking, so a hover colour shows before a click is judged."""
-        where = [] if window is None else ["--window", str(window)]
-        self._run(["xdotool", "mousemove", *where, "--sync", str(int(x)), str(int(y))])
+        self._run(["xdotool", *_move(x, y, window)])
         time.sleep(0.15)
 
     def click_word(self, window: int, word: Any) -> None:
@@ -135,6 +137,30 @@ class Desktop:
             return False
         result = self._run(["xwininfo", "-id", str(wid)])
         return "IsViewable" in result.stdout.decode(errors="replace")
+
+    def popups(self, wid: int) -> list[int]:
+        """Menus and lists the program of ``wid`` has open, topmost first.
+
+        They are separate override-redirect windows, so a picture of ``wid``
+        does not show them (a GTK menu, 2026-10-31). Kept: shown windows of the
+        same WM_CLASS that the window manager does not manage.
+        """
+        names = re.findall(r'"([^"]*)"', self._run(["xprop", "-id", str(wid), "WM_CLASS"]).stdout.decode(errors="replace"))
+        if len(names) < 2:
+            return []
+        tree = self._run(["xwininfo", "-root", "-children"]).stdout.decode(errors="replace")
+        found = []
+        for line in tree.splitlines():
+            child = re.match(r'\s*(0x[0-9a-fA-F]+) .*\("([^"]*)" "([^"]*)"\)\s+(\d+)x(\d+)', line)
+            if child is None or [child.group(2), child.group(3)] != names[:2]:
+                continue
+            window = int(child.group(1), 16)
+            if window == wid or int(child.group(4)) < 20 or int(child.group(5)) < 10:
+                continue
+            info = self._run(["xwininfo", "-id", hex(window)]).stdout.decode(errors="replace")
+            if "IsViewable" in info and "Override Redirect State: yes" in info:
+                found.append(window)
+        return list(reversed(found))
 
     def maximize(self, wid: int) -> None:
         self._run(["wmctrl", "-i", "-r", hex(wid), "-b", "add,maximized_vert,maximized_horz"])

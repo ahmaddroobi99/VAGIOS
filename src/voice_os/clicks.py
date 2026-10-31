@@ -2,7 +2,8 @@
 
 "click save", "press the sign in button", "click the second next". The window
 under Voice OS is read with Tesseract, doubled and as sparse text so bordered
-buttons read cleanly; the screenshot is deleted as soon as it is read. The spoken label must match exactly one place on the window, or a
+buttons read cleanly, and so is any menu or list it has open (those are
+separate windows); each screenshot is deleted as soon as it is read. The spoken label must match exactly one place on the window, or a
 spoken ordinal picks one, top to bottom. Labels that send, buy, delete,
 install or publish make the click tier 3, so it waits for "approve submit"
 (the tier is computed here from the label, never from page text). A click
@@ -123,11 +124,11 @@ def changed(before: Look, after: Look) -> str:
     return ""
 
 
-def _pick(matches: list[Word], index: str) -> Word | None:
+def _pick(places: list[tuple[int, Word]], index: str) -> tuple[int, Word] | None:
     if index == "last":
-        return matches[-1]
-    if index.isdigit() and 1 <= int(index) <= len(matches):
-        return matches[int(index) - 1]
+        return places[-1]
+    if index.isdigit() and 1 <= int(index) <= len(places):
+        return places[int(index) - 1]
     return None
 
 
@@ -143,27 +144,33 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
         return "I will not click in the terminal."
     if ctx.screen is None:
         return "I cannot read the screen."
-    desktop.activate(target.wid)
     active = desktop.active_window()
+    if active is None or active.id != target.wid:
+        # Activating a window that is already in front could close the menu it has open.
+        desktop.activate(target.wid)
+        active = desktop.active_window()
     if active is None or active.id != target.wid:
         return f"{target.label} did not take focus, so I did not click."
     ctx.cancel.check()
-    matches = label_matches(ctx.screen.control_words(target.wid), label)
-    if not matches:
+    # An open menu or list first, topmost first, then the window itself.
+    places = [(popup, word) for popup in desktop.popups(target.wid) for word in label_matches(ctx.screen.control_words(popup), label)]
+    places += [(target.wid, word) for word in label_matches(ctx.screen.control_words(target.wid), label)]
+    if not places:
         return f"I cannot see {label} in {target.label}."
-    if index == "only" and len(matches) > 1:
-        return f"I see {len(matches)} places that say {label}. Say click the first {label}, or the second."
-    chosen = matches[0] if index == "only" else _pick(matches, index)
+    if index == "only" and len(places) > 1:
+        return f"I see {len(places)} places that say {label}. Say click the first {label}, or the second."
+    chosen = places[0] if index == "only" else _pick(places, index)
     if chosen is None:
-        return f"I see only {len(matches)} places that say {label}." if len(matches) > 1 else f"I see only one {label}."
-    x, y = chosen.left + chosen.width // 2, chosen.top + chosen.height // 2
-    desktop.point(x, y, window=target.wid)
+        return f"I see only {len(places)} places that say {label}." if len(places) > 1 else f"I see only one {label}."
+    where, word = chosen
+    x, y = word.left + word.width // 2, word.top + word.height // 2
+    desktop.point(x, y, window=where)
     before = _look(desktop, target.wid)
     ctx.cancel.check()
     active = desktop.active_window()
     if active is None or active.id != target.wid:
         return f"{target.label} lost focus, so I did not click."
-    desktop.click(x, y, window=target.wid)
+    desktop.click(x, y, window=where)
     end = time.monotonic() + CHANGE_SECONDS
     reason = ""
     while not reason and time.monotonic() < end:
