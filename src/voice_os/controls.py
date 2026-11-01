@@ -57,6 +57,8 @@ PROJECT_CHANGES = "project_changes"
 OPEN_FILE = "open_file"
 PROPOSE_TESTS = "propose_tests"
 OPEN_FOLDER = "open_folder"
+RECENT_DOWNLOADS = "recent_downloads"
+FIND_HOME_FILE = "find_home_file"
 EXPLAIN_FILE = "explain_file"
 EXPLAIN_FAILURES = "explain_failures"
 SUMMARIZE_PAGE = "summarize_page"
@@ -66,7 +68,8 @@ CAPABILITIES = frozenset(
     {PAGE, MEDIA, SEEK, PLAYING, VOLUME, LOUDNESS, PICK, RESULTS, SYSTEM, WINDOW, CLOSE_WINDOW, EXPLAIN, EXPLAIN_CLAUDE,
      SCREEN, DESCRIBE_SCREEN, WINDOWS, OPEN_PROJECT, CLICK, COPY, RECALL, RUN_TESTS, TEST_RESULTS,
      PROPOSE_CHANGE, PROPOSE_FIX, SHOW_CHANGE, APPLY_CHANGE, UNDO_CHANGE, DISCARD_CHANGE, LIST_CONTROLS, MENU,
-     PROJECT_CHANGES, EXPLAIN_FAILURES, SUMMARIZE_PAGE, OPEN_FILE, PROPOSE_TESTS, OPEN_FOLDER, EXPLAIN_FILE}
+     PROJECT_CHANGES, EXPLAIN_FAILURES, SUMMARIZE_PAGE, OPEN_FILE, PROPOSE_TESTS, OPEN_FOLDER, EXPLAIN_FILE,
+     RECENT_DOWNLOADS, FIND_HOME_FILE}
 ) | BROWSING
 
 MAX_VOLUME = 150
@@ -358,6 +361,15 @@ _PROPOSE_TESTS = re.compile(r"^(?:propose|generate|suggest) (?:a |some )?tests? 
 _NAMED_FILE = re.compile(rf"^(?:the file )?(?P<file>{_FILE_NAME})$")
 # One of your own folders in the file manager (voice_os.folders): "open my downloads folder".
 _OPEN_FOLDER = re.compile(r"^(?:open|show) (?:me )?(?:my |the )?(?P<name>home|documents|downloads|desktop|pictures|music|videos) folder$")
+# The folder of the file "where is the file …" just found.
+_FOUND_FOLDER = frozenset({"open that folder", "open the folder", "show that folder", "open the folder it is in",
+                           "show me where it is", "open its folder"})
+# Your own files, read only (voice_os.homefiles): "what did i download", "where is the file resume dot pdf".
+_RECENT_DOWNLOADS = frozenset({"what did i download", "what did i just download", "what are my latest downloads",
+                               "what are my recent downloads", "what is in my downloads folder", "what is in my downloads",
+                               "list my downloads", "what was my last download"})
+_FIND_HOME_FILE = re.compile(rf"^(?:where is|where's|find|look for|search for) (?:the |my )?file (?:called |named )?(?P<file>{_FILE_NAME})$"
+                             rf"|^where (?:is|did i put|did i save) (?:the |my )?(?P<b>{_FILE_NAME})$")
 # Read-only help with code and pages (voice_os.codehelp).
 _READ_ONLY_HELP = {
     PROJECT_CHANGES: frozenset({"what changed in the project", "what changed in this project", "what did i change",
@@ -661,6 +673,13 @@ def control_command(norm: str) -> Control | None:
     found = _OPEN_FOLDER.match(phrase)
     if found:
         return Control(OPEN_FOLDER, {"folder": found.group("name")})
+    if phrase in _FOUND_FOLDER:
+        return Control(OPEN_FOLDER, {"folder": "found"})
+    if phrase in _RECENT_DOWNLOADS:
+        return Control(RECENT_DOWNLOADS, {})
+    found = _FIND_HOME_FILE.match(phrase)
+    if found:
+        return Control(FIND_HOME_FILE, {"file": found.group("file") or found.group("b")})
     found = _OPEN_FILE.match(phrase)
     if found and _JOINED.search(phrase) is None:
         line = spoken_number(found.group("line")) if found.group("line") else 0
@@ -947,7 +966,14 @@ def goal_line(capability: str, arguments: dict[str, str]) -> str:
     if capability == EXPLAIN_FILE:
         return "Explain the file open in VS Code."
     if capability == OPEN_FOLDER:
+        if arguments.get("folder") == "found":
+            return "Open the folder of the file just found in the file manager."
         return f"Open your {arguments.get('folder', 'home')} folder in the file manager."
+    if capability == RECENT_DOWNLOADS:
+        return "Say your newest downloads."
+    if capability == FIND_HOME_FILE:
+        # The file's name stays out of the goal, which the audit log keeps.
+        return "Find a file by name in your home folders."
     if capability == PROPOSE_TESTS:
         return f"Propose a new test file for {arguments.get('what', 'the file open in VS Code')}."
     if capability == OPEN_FILE:
@@ -1082,6 +1108,9 @@ _GRAMMAR = (
     "open the file read me dot md",
     "open my downloads folder",
     "open my documents folder",
+    "what did i download",
+    "where is the file read me dot md",
+    "open that folder",
     "why did the tests fail",
     "summarize this page",
     "explain this file",

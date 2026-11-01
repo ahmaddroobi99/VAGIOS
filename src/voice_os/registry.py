@@ -59,6 +59,7 @@ from voice_os.codehelp import (
 )
 from voice_os.editor import run_open_file, verify_open_file
 from voice_os.folders import FOLDERS, run_open_folder, verify_open_folder
+from voice_os.homefiles import run_find_home_file, run_recent_downloads, verify_find_home_file, verify_recent_downloads
 from voice_os.testgen import run_propose_tests, verify_propose_tests
 from voice_os.fixes import run_propose_fix, verify_propose_fix
 from voice_os.menus import ACTIONS as MENU_ACTIONS, MENU_NAMES, run_menu_key, verify_menu_key
@@ -211,7 +212,12 @@ def _control_arguments_ok(name: str, arguments: dict[str, object]) -> bool:
     if name == controls.EXPLAIN_FILE:
         return arguments == {"project": "this", "file": "this"}
     if name == controls.OPEN_FOLDER:
-        return set(arguments) == {"folder"} and arguments.get("folder") in FOLDERS
+        return set(arguments) == {"folder"} and (arguments.get("folder") in FOLDERS or arguments.get("folder") == "found")
+    if name == controls.RECENT_DOWNLOADS:
+        return arguments == {}
+    if name == controls.FIND_HOME_FILE:
+        file = str(arguments.get("file", ""))
+        return set(arguments) == {"file"} and 3 <= len(file) <= 90 and "/" not in file and ".." not in file
     if name == controls.PROPOSE_TESTS:
         named, what = str(arguments.get("file", "")), str(arguments.get("what", ""))
         return (arguments.get("project") == "this" and ".." not in named
@@ -792,6 +798,11 @@ CAPABILITIES: dict[str, Capability] = {
     # Opens one of your home folders in Thunar; nothing in it is touched.
     controls.OPEN_FOLDER: _spec(controls.OPEN_FOLDER, 1, frozenset({"folder"}), run_open_folder, verify_open_folder,
                                 15.0, 0, idempotent=False),
+    # Read only: names in Downloads, or where a file of that name is in your home folders; spoken, not logged.
+    controls.RECENT_DOWNLOADS: _spec(controls.RECENT_DOWNLOADS, 0, frozenset(), run_recent_downloads,
+                                     verify_recent_downloads, 10.0, 0),
+    controls.FIND_HOME_FILE: _spec(controls.FIND_HOME_FILE, 0, frozenset({"file"}), run_find_home_file,
+                                   verify_find_home_file, 15.0, 0),
     # Opens an approved project's file in VS Code (code -g); no key is pressed in the editor.
     controls.OPEN_FILE: _spec(controls.OPEN_FILE, 1, frozenset({"project", "file", "line"}), run_open_file,
                               verify_open_file, 40.0, 0, idempotent=False),

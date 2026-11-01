@@ -433,6 +433,7 @@ def help_speech() -> str:
         "open the file app dot py at line ten, explain this file, and what changed in the project. "
         "Changes wait for approve and can be undone. "
         "Say open the file menu, next menu, or close the menu. Say open my downloads folder, open files, or open task manager. "
+        "Say what did i download, or where is the file resume dot pdf, then open that folder. "
         "Say what time is it, set a timer for ten minutes, or remind me in an hour to call home. "
         "Ask a question, such as how does a kalman filter work, and the local model answers in words. "
         "Say model status to hear which local model can answer. "

@@ -318,7 +318,7 @@ open the file ops dot py at line twelve
 
 ## Everyday
 
-`what time is it`, `what is the date`, `set a timer for ten minutes`, `remind me in an hour to call home`, `what reminders are set`, `cancel the timers`. Reminders live only in the window's memory (not on disk, not in the audit log) and are lost if Voice OS closes; at most 10, at most a day ahead; `stop` does not drop them. `open my downloads folder` (home, documents, downloads, desktop, pictures, music, videos) opens it in the file manager; `open files` and `open task manager` start those programs. `summarize this page` has the local model summarize the words on the page in front.
+`what time is it`, `what is the date`, `set a timer for ten minutes`, `remind me in an hour to call home`, `what reminders are set`, `cancel the timers`. Reminders live only in the window's memory (not on disk, not in the audit log) and are lost if Voice OS closes; at most 10, at most a day ahead; `stop` does not drop them. `open my downloads folder` (home, documents, downloads, desktop, pictures, music, videos) opens it in the file manager; `open files` and `open task manager` start those programs. `what did i download` says your three newest finished downloads and how many are still arriving. `where is the file resume dot pdf` looks for that name (any letter case) in Desktop, Documents, Downloads, Pictures, Music and Videos, never in hidden folders and never for a secret-looking name, and says which folder it is in; `open that folder` then opens it in the file manager. Both only read folder listings, and the names they find are spoken, not logged. `summarize this page` has the local model summarize the words on the page in front.
 
 ## Explaining a project
 
