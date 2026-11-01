@@ -797,3 +797,11 @@ dependencies in the venv, and no installs/models/pushes/sudo. Work is on `feat/a
   knowledge older than the shutdown and was not checked before being suggested; Ahmad created a token for it.
 - **Done:** provider removed; the token removed from the key file; Ahmad asked to revoke it. Groq stays the
   recommended free alternative, and its October 2026 free tier was checked as published.
+
+## 2026-11-01 — Developers Digest as a credit-priced provider after Groq
+
+- **Decision:** a "prompt"-style provider: one prompt, answered with {text, model, creditsSpent, balance}. It sits after Groq
+  (free, faster) so its 22 credits are spent only when Groq cannot answer. Each request logs credits and balance;
+  `model status` shows what is left. TLS verification stays on (the vendor sample code disables it).
+- **Alternative:** put it first, as Ahmad's newest key. Rejected: 1 credit per request with 22 credits would last
+  about 11 autopilot goals. It is one word in config/agent.txt to move.

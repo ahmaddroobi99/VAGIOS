@@ -64,6 +64,9 @@ class Provider:
     label: str
     # Models of the same provider tried in order when this one has no credit (402), is gone (404) or is busy (429).
     fallbacks: tuple[str, ...] = ()
+    # "openai": /chat/completions with messages. "prompt": one prompt string to <base_url>/text, answered with
+    # {text, model, creditsSpent, balance} (Developers Digest).
+    style: str = "openai"
 
 
 PROVIDERS: tuple[Provider, ...] = (
@@ -85,6 +88,10 @@ PROVIDERS: tuple[Provider, ...] = (
     ),
     Provider("cerebras", "https://api.cerebras.ai/v1", "llama-3.3-70b", "CEREBRAS_API_KEY", "Cerebras"),
     # GitHub Models is not here: GitHub retired it on 2026-07-30, and models.github.ai answers "OK" to everything.
+    # Developers Digest (Ahmad's key, 2026-11-01): one prompt per request, 1-3 credits each by model tier, 20
+    # requests per 5 minutes. An empty model is the service's default (economy tier, 1 credit; kimi-k2.6 that day).
+    Provider("devdigest", "https://www.developersdigest.tech/api/v1", "", "DEVDIGEST_API_KEY", "Developers Digest",
+             style="prompt"),
     # OpenRouter's free models with the same key: no credit needed, but slow (9-115 s a plan, 2026-11-01) and
     # limited per day, so they come after the faster free providers.
     Provider("openrouter-free", "https://openrouter.ai/api/v1", "openrouter/free", "OPENROUTER_API_KEY",
@@ -139,8 +146,11 @@ def usage_summary(path: Path = USAGE_LOG, day: str | None = None) -> str:
     failed = sum(1 for entry in entries if not entry.get("ok"))
     seconds = statistics.median(float(entry.get("seconds") or 0.0) for entry in entries)
     count = len(entries)
+    credits = sum(float(entry.get("credits") or 0.0) for entry in entries)
+    balances = [entry["balance"] for entry in entries if isinstance(entry.get("balance"), (int, float))]
+    spent = f", {credits:g} credit{'s' if credits != 1 else ''} spent ({balances[-1]:g} left)" if balances else ""
     return (f"Today: {count} cloud request{'s' if count != 1 else ''}"
-            + (f", {failed} failed" if failed else "") + f", about ${cost:.4f}, median {seconds:.1f} s.")
+            + (f", {failed} failed" if failed else "") + f", about ${cost:.4f}{spent}, median {seconds:.1f} s.")
 
 
 def model_fallbacks(path: Path = MODELS_FILE) -> dict[str, tuple[str, ...]]:
@@ -203,6 +213,8 @@ class CloudModel:
         self.label = provider.label
         # After a "no credit" answer the model is skipped for NO_CREDIT_SECONDS, so the chain moves on at once.
         self.no_credit_until = 0.0
+        # The credit balance a credit-priced provider last reported; None until it has answered once.
+        self.balance: float | None = None
 
     def _key(self) -> tuple[str, str]:
         key = self.environ.get(self.provider.key_env, "").strip()
@@ -244,6 +256,8 @@ class CloudModel:
 
     def _ask_model(self, name: str, key: str, messages: list[dict[str, str]], tokens: int) -> tuple[Answer, int]:
         """One request to one model: the answer, and the HTTP error code when there was one (else 0)."""
+        if self.provider.style == "prompt":
+            return self._ask_prompt(name, key, messages)
         body = {
             "model": name,
             "messages": messages,
@@ -312,7 +326,54 @@ class CloudModel:
         text = re.sub(r"<think>.*?</think>", " ", raw, flags=re.DOTALL).strip()
         return Answer(text, meta.model, meta.stop_reason, meta.input_tokens, meta.output_tokens), 0
 
-    def _record(self, name: str, began: float, ok: bool, problem: str, usage: Mapping[str, Any] | None = None) -> None:
+    def _ask_prompt(self, name: str, key: str, messages: list[dict[str, str]]) -> tuple[Answer, int]:
+        """A prompt-only API (Developers Digest): instructions and request as one prompt; credits spent are logged.
+
+        TLS certificates are verified as for every provider: the sample code that came with the key turned that
+        off (verify=False), which would let anyone on the network read the key and every prompt.
+        """
+        prompt = "\n\n".join(message["content"] for message in messages if message.get("content"))
+        if len(prompt) > PROMPT_LIMIT:
+            return Answer(problem=f"The request is too long for {self.label} ({len(prompt)} characters)."), 413
+        body: dict[str, Any] = {"prompt": prompt}
+        if name:
+            body["model"] = name
+        request = urllib.request.Request(
+            self.provider.base_url.rstrip("/") + "/text", data=json.dumps(body).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}", "User-Agent": "voice-os/0.1"},
+        )
+        began = self.clock()
+        try:
+            with self.opener(request, self.timeout) as response:
+                reply: dict[str, Any] = json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as error:
+            self._record(name or "default", began, False, f"status {error.code}")
+            if error.code in {401, 403}:
+                return Answer(problem=f"{self.label} refused the key in {self.provider.key_env}."), error.code
+            if error.code == 402:
+                return Answer(problem=f"The {self.label} account has no credits left."), error.code
+            if error.code == 429:
+                return Answer(problem=f"{self.label} is rate limited right now (20 requests per 5 minutes)."), error.code
+            return Answer(problem=f"{self.label} had an error, status {error.code}."), error.code
+        except TimeoutError:
+            self._record(name or "default", began, False, "timeout")
+            return Answer(problem=f"{self.label} did not answer in time."), 0
+        except (OSError, ValueError):
+            self._record(name or "default", began, False, "unreachable")
+            return Answer(problem=f"I could not reach {self.label}. Check the network."), 0
+        raw = str(reply.get("text") or "")
+        used = str(reply.get("model") or name or "default")
+        credits, balance = reply.get("creditsSpent"), reply.get("balance")
+        self._record(used, began, bool(raw.strip()), "", {}, credits=credits, balance=balance)
+        if isinstance(balance, (int, float)):
+            self.balance = balance
+        if not raw.strip():
+            return Answer(model=f"{self.provider.name}:{used}", problem=f"{self.label} returned no answer."), 0
+        text = re.sub(r"<think>.*?</think>", " ", raw, flags=re.DOTALL).strip()
+        return Answer(text, f"{self.provider.name}:{used}", "stop"), 0
+
+    def _record(self, name: str, began: float, ok: bool, problem: str, usage: Mapping[str, Any] | None = None,
+                credits: Any = None, balance: Any = None) -> None:
         usage = usage or {}
         cost = usage.get("cost")
         record_usage(self.usage, {
@@ -321,10 +382,15 @@ class CloudModel:
             "input_tokens": int(usage.get("prompt_tokens") or 0), "output_tokens": int(usage.get("completion_tokens") or 0),
             # The provider's own figure (OpenRouter reports it); free tiers report none.
             "cost_usd": float(cost) if isinstance(cost, (int, float)) else 0.0,
+            # A credit-priced provider (Developers Digest): credits spent and the balance left after the request.
+            **({"credits": credits} if isinstance(credits, (int, float)) else {}),
+            **({"balance": balance} if isinstance(balance, (int, float)) else {}),
         })
 
 
 NO_CREDIT_SECONDS = 600.0
+# Developers Digest takes prompts of 1 to 24,000 characters.
+PROMPT_LIMIT = 24000
 # A model with no credit (402), gone (404) or busy (429): the provider's next model may still answer.
 _FALL_THROUGH = frozenset({402, 404, 429})
 
@@ -413,7 +479,7 @@ def _named(model: Any) -> str:
     if not isinstance(model, CloudModel):
         return str(model.label)
     later = f" (then {', '.join(model.provider.fallbacks)})" if model.provider.fallbacks else ""
-    return f"{model.label} {model.provider.model}{later}"
+    return f"{model.label} {model.provider.model or 'default model'}{later}"
 
 
 def default_chain(

@@ -1080,3 +1080,15 @@ engine with verification and recovery, test, document; commit to a dedicated bra
   state/tasks.sqlite3 holds no unfinished task; main = origin/main. Merged branches left for Ahmad to delete:
   local feat/agent-engine-2026-11-01, feat/aios-roadmap-2026-11-01, fix/approved-patch-safety,
   fix/phase5-click-safety (worktrees); remote feat/aios-roadmap-2026-11-01, claude/ecstatic-euler-f36h9e.
+
+## 2026-11-01 14:20–14:35 MST — Developers Digest integrated (Ahmad's key)
+
+- Key stored in ~/.config/voice-os/.env as DEVDIGEST_API_KEY (mode 600). The sample code that came with it turned off
+  TLS verification (`verify=False`). Not copied: with verification on, the probe answered 200 application/json in
+  4.5 s, {"text": "'OK'", "model": "moonshotai/kimi-k2.6", "creditsSpent": 1, "balance": 22}.
+- API from developersdigest.tech/docs/api: POST /api/v1/text {prompt 1–24,000 chars, optional model}; 1–3 credits by
+  model tier; 20 requests / 5 minutes; errors {error, message}.
+- **PASS** DevDigestTests (3): request shape (system + request as one prompt, no model field for the default), credits and
+  balance logged without text and summed in `model status`, 429/402 messages, an over-long prompt not sent, order after
+  Groq. Live through CloudModel: kimi-k2.6, 10.7 s, a correct one-sentence answer, balance 21.
+- **PASS** pytest 708 passed, 203 subtests; mypy clean; Ruff clean.

@@ -12,7 +12,7 @@ in config/agent.txt, one "<name> <value>" per line:
     cloud_command_output yes   scrubbed output of allowlisted developer commands, for the autopilot
     cloud_screen_text no       OCR text of the front window, for the autopilot (titles are always shared)
     cloud_files yes            project files for explanations, code changes and new tests
-    providers openrouter groq gemini cerebras openrouter-free   ("providers local": the local model only)
+    providers openrouter groq devdigest gemini cerebras openrouter-free   ("providers local": the local model only)
 
 With a local model everything stays on this computer and these switches do
 not apply.
@@ -41,7 +41,7 @@ class AgentSettings:
     cloud_screen_text: bool = False
     # Project files (explanations, code changes, tests written): may they go to a cloud model?
     cloud_files: bool = True
-    providers: tuple[str, ...] = ("openrouter", "groq", "gemini", "cerebras", "openrouter-free")
+    providers: tuple[str, ...] = ("openrouter", "groq", "devdigest", "gemini", "cerebras", "openrouter-free")
 
 
 def load_settings(path: Path = AGENT_FILE) -> AgentSettings:

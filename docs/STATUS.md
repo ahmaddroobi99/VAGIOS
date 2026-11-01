@@ -38,6 +38,8 @@ PR #5's line + PR #4 + the agent engine + the model alternatives, fast-forwarded
 ## Blockers
 
 - **Model:** Groq (Ahmad's key) answers since 14:05: gpt-oss-120b, 0.6–2 s a plan.
+  Developers Digest (Ahmad's key) is next when Groq cannot: 21 credits left
+  at 14:30, about 11 s an answer, 1 credit a request at its default model.
   OpenRouter GPT-4o has no credit (402, skipped 10 minutes at a time).
   OpenRouter's free models stay the last cloud fallback.
 - Not tried on the real desktop or with the microphone: MIC-06–12, guide

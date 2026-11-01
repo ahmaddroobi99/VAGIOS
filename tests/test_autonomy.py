@@ -652,3 +652,43 @@ class ProviderOrderTests(unittest.TestCase):
         self.assertEqual(groq.model, "openai/gpt-oss-120b")
         CloudModel(groq, environ={"GROQ_API_KEY": "k"}, opener=_opener(seen=seen)).ask("x")
         self.assertEqual(json.loads(seen[0].data)["reasoning_effort"], "low")
+
+
+class DevDigestTests(unittest.TestCase):
+    """Developers Digest: one prompt per request, priced in credits (2026-11-01). No network here."""
+
+    def _model(self, opener, usage=None):
+        provider = next(p for p in PROVIDERS if p.name == "devdigest")
+        return CloudModel(provider, environ={"DEVDIGEST_API_KEY": "dd_live_test"}, opener=opener, usage=usage)
+
+    def test_the_prompt_api_its_answer_and_the_credits_are_logged_without_text(self):
+        from voice_os.llm import usage_summary
+
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / "usage.jsonl"
+            seen: list = []
+            reply = {"text": "Plan ready.", "model": "moonshotai/kimi-k2.6", "creditsSpent": 1, "balance": 21}
+            answer = self._model(_opener(reply=reply, seen=seen), usage=log).ask("my request", system="the rules")
+            self.assertEqual((answer.text, answer.model), ("Plan ready.", "devdigest:moonshotai/kimi-k2.6"))
+            request = seen[0]
+            self.assertEqual(request.full_url, "https://www.developersdigest.tech/api/v1/text")
+            self.assertEqual(request.get_header("Authorization"), "Bearer dd_live_test")
+            self.assertEqual(json.loads(request.data), {"prompt": "the rules\n\nmy request"})
+            entry = json.loads(log.read_text().splitlines()[0])
+            self.assertEqual((entry["credits"], entry["balance"], entry["model"]), (1, 21, "moonshotai/kimi-k2.6"))
+            self.assertNotIn("my request", log.read_text())
+            self.assertIn("1 credit spent (21 left)", usage_summary(log, entry["ts"][:10]))
+
+    def test_limits_and_errors_are_said_and_a_long_prompt_is_not_sent(self):
+        busy = self._model(_opener(error=429)).ask("x")
+        self.assertIn("20 requests per 5 minutes", busy.problem)
+        self.assertIn("no credits left", self._model(_opener(error=402)).ask("x").problem)
+        seen: list = []
+        long = self._model(_opener(seen=seen)).ask("x" * 24001)
+        self.assertIn("too long", long.problem)
+        self.assertEqual(seen, [])
+
+    def test_it_comes_after_groq_so_its_credits_wait_for_when_groq_cannot_answer(self):
+        from voice_os.report import AgentSettings
+
+        self.assertLess(AgentSettings().providers.index("groq"), AgentSettings().providers.index("devdigest"))

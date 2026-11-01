@@ -47,6 +47,8 @@ Autopilot needs a model that can plan. It tries these in the order set in `confi
 | Groq (fast, default first) | `GROQ_API_KEY` | https://console.groq.com/keys |
 | Google Gemini | `GEMINI_API_KEY` | https://aistudio.google.com/apikey |
 | OpenRouter: `openai/gpt-4o` (paid, needs account credit) | `OPENROUTER_API_KEY` | https://openrouter.ai/keys |
+| Groq: `openai/gpt-oss-120b` (free, fast; the Llama models are gone) | `GROQ_API_KEY` | https://console.groq.com/keys |
+| Developers Digest: default model (kimi-k2.6 on 2026-11-01), 1–3 credits a request, 20 requests per 5 minutes | `DEVDIGEST_API_KEY` | https://www.developersdigest.tech/docs/api |
 | OpenRouter free models (`openrouter-free`, last: slow, limited per day) | `OPENROUTER_API_KEY` | same key |
 | Cerebras | `CEREBRAS_API_KEY` | https://cloud.cerebras.ai |
 | Local Ollama (last, no key, nothing leaves) | — | `config/local-model.txt` |
@@ -75,7 +77,7 @@ With a cloud provider, the planning prompt (your goal, window titles, step resul
 | `cloud_page_text` | `yes` | Page text for `summarize this page`. |
 | `cloud_command_output` | `yes` | Scrubbed output of allowlisted commands, so the model can read test failures. |
 | `cloud_screen_text` | `no` | OCR text of the front window on every round. Turn on for a more "screen-aware" agent if you accept that whatever is on screen is sent. |
-| `providers` | `openrouter groq gemini cerebras openrouter-free` | Order to try; remove any you do not want; `local` keeps everything on this computer. |
+| `providers` | `openrouter groq devdigest gemini cerebras openrouter-free` | Order to try; remove any you do not want; `local` keeps everything on this computer. |
 | `cloud_files` | `yes` | Project files (explanations, code changes, new tests) may go to the cloud model. |
 
 Anything shaped like an API key or `password: …` is replaced with `[withheld]` before a prompt is sent. Lines like that in command output are withheld too.
