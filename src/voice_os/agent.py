@@ -51,8 +51,16 @@ _VERBS = (
     "propose",
     "summarize",
     "fix",
+    "write",
 )
 _JOINERS = frozenset({"and", "then", "also"})
+# One phrase that means two commands in a row: each part still runs and is checked on its own.
+COMPOUNDS: dict[str, tuple[str, ...]] = {
+    **{f"summarize {which} {name}": ("open its read me", "summarize this page")
+       for which in ("its", "the") for name in ("read me", "readme")},
+    **{f"read {which} {name}": ("open its read me", "read this page")
+       for which in ("its", "the") for name in ("read me", "readme")},
+}
 _SEARCHES = frozenset({"search_site", "search_web", "search_maps", "search_github", "search_approved_files"})
 # A search that ends on one of these is still asking: "search for how to pause the video".
 _DANGLING = frozenset({"how", "to", "for", "about", "of", "the", "a", "an", "with", "in", "on", "what", "why", "is", "can", "i"})
@@ -79,6 +87,8 @@ def is_step(phrase: str) -> bool:
     text = strip_aios(phrase)
     if not text:
         return False
+    if text.lower() in COMPOUNDS:
+        return True
     if is_command_phrase(text):
         return True
     command = parse(text)
@@ -111,6 +121,12 @@ def split_steps(text: str) -> list[str]:
     """The steps in ``text``, or ``[text]`` when it is one command or not a clean list."""
     # Typed sentences have commas; speech has none. Either way the words decide.
     text = " ".join(re.sub(r"[,;.!?](?=\s|$)", " ", text).split())
+    from voice_os.parse import strip_aios
+
+    return [part for step in _split(text) for part in COMPOUNDS.get(strip_aios(step.lower()), (step,))]
+
+
+def _split(text: str) -> list[str]:
     if is_step(text) and not _is_search(text):
         # One command already, such as "download the app and open git". A search
         # would swallow the words after it, so a search is still split.

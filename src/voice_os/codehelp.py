@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from voice_os.assistant import speakable
+from voice_os.extract import key_sentences
 from voice_os.files import is_secret
 
 GIT_SECONDS = 10.0
@@ -186,9 +187,7 @@ def run_summarize_page(_arguments: dict[str, str], ctx: Any) -> str:
     if ctx.screen is None:
         return "I cannot read the page."
     model: Any = getattr(ctx, "local_model", None)
-    problem = str(model.ready() or "") if model is not None else "no local model is set up."
-    if problem:
-        return f"Summarizing needs the local model: {problem} Say read this page instead."
+    unready = str(model.ready() or "") if model is not None else "no local model is set up."
     wid, title, problem = _browser(ctx)
     if problem or wid is None:
         return problem
@@ -196,6 +195,14 @@ def run_summarize_page(_arguments: dict[str, str], ctx: Any) -> str:
     if not text:
         return "I could not read any text on this page."
     ctx.cancel.check()
+    if unready:
+        # No model fits: the page's own most representative sentences (voice_os.extract), said as such.
+        picked = key_sentences(text)
+        if not picked:
+            return f"Summarizing needs the local model: {unready} Say read this page instead."
+        summary = " ".join(picked)
+        ctx.notes["summary"] = summary
+        return f"{page_name(title)}. Without the local model, its key sentences are: {summary}"
     prompt = f"Page title: {page_name(title)}\n<page_text>\n{text[:MAX_CONTEXT_CHARS]}\n</page_text>"
     answer = model.ask(prompt, system=SUMMARY_SYSTEM)
     ctx.cancel.check()
