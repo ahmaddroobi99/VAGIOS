@@ -1,0 +1,6 @@
+# Model per free provider: "<provider> <model>". Change a name here when a provider retires a model.
+# These were current when written; check the provider's model list if one stops answering.
+groq llama-3.3-70b-versatile
+gemini gemini-2.5-flash
+openrouter meta-llama/llama-3.3-70b-instruct:free
+cerebras llama-3.3-70b
