@@ -138,22 +138,23 @@ def intro_text(hands_free: bool) -> str:
     if hands_free:
         return (
             "Your voice, a little more capable.\n\nNo button needed: say “AIOS” and a command, "
-            "such as “AIOS, open Firefox” or “AIOS, what can I say”. After a reply, the next command "
-            "needs no name for a few seconds.\nSay “AIOS, pause listening” or click Pause to turn the microphone off."
+            "such as “AIOS, open Firefox” or “AIOS, what can I say”. Then just talk: more commands, or several in "
+            "one sentence, need no name until 30 seconds of quiet. Say “that's all” to end the conversation.\n"
+            "Say “AIOS, pause listening” or click Pause to turn the microphone off."
         )
     return (
-        "Your voice, a little more capable.\n\nHold Space or the button to speak.\n"
+        "Your voice, a little more capable.\n\nClick Start listening, or hold Space to speak once.\n"
         "Choose Draft to collect and edit words before inserting them."
     )
 
 
 def talk_label(hands_free: bool) -> str:
-    """The button is optional while Voice OS listens on its own."""
-    return "Or hold to talk" if hands_free else "Hold to talk"
+    """The big button turns listening on and off (2026-11-01: it replaced hold-to-talk)."""
+    return "Listening · say “AIOS”, then just talk — click to stop" if hands_free else "Start listening"
 
 
 def next_hint(hands_free: bool) -> str:
-    return "Next: say “AIOS, what can I say”." if hands_free else "Next: Hold the button and say a phrase from the list."
+    return "Next: say “AIOS, what can I say”." if hands_free else "Next: click Start listening, or hold Space and speak."
 
 
 def _readings(transcriber: Any, audio: bytes, grammar: str) -> list[tuple[str, float]]:
@@ -443,9 +444,9 @@ class Panel:
         self.talk = Gtk.Button(label=talk_label(self.hands_free_on))
         self.talk.get_style_context().add_class("talk")
         self.talk.set_size_request(-1, 60)
-        self.talk.set_tooltip_text("Hold to record; release to process. Space works when not editing the draft.")
-        self.talk.connect("pressed", lambda *_: self._begin())
-        self.talk.connect("released", lambda *_: self._end())
+        self.talk.set_tooltip_text("Turns listening on or off. Say “AIOS” and a command; more commands need no name until "
+                                   "30 seconds of quiet, or until you say “that's all”. Holding Space still records once.")
+        self.talk.connect("clicked", lambda *_: self._flip_listening())
         self.talk.connect("key-press-event", self._key_press)
         self.talk.connect("key-release-event", self._key_release)
         row = Gtk.Box(spacing=8)
@@ -523,8 +524,9 @@ class Panel:
         self.login_toggle.set_tooltip_text("Adds or removes ~/.config/autostart/voice-os.desktop.")
         self._sync_login_toggle()
         self.login_toggle.connect("toggled", self._toggle_autostart)
-        self.listen_toggle = Gtk.CheckButton(label="Listen without holding (say “AIOS” first)")
-        self.listen_toggle.set_tooltip_text("Keeps the microphone on. Commands need the name AIOS or computer first.")
+        self.listen_toggle = Gtk.CheckButton(label="Listen (say “AIOS” to start a conversation)")
+        self.listen_toggle.set_tooltip_text("Keeps the microphone on. After “AIOS” and a command, commands need no name "
+                                            "until 30 seconds of quiet.")
         self.listen_toggle.set_active(self.hands_free_on)
         self.listen_toggle.connect("toggled", self._toggle_hands_free)
         settings_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
@@ -919,8 +921,17 @@ class Panel:
             if self.actor.runtime.pending is not None or self.actor.forms.pending is not None:
                 return "Approval", f"Waiting for you: {self.actor.about_line()} Say approve or reject. The microphone is on."
             waiting = " A task was interrupted: say “AIOS, resume the task”." if self.actor.interrupted_at_start and self.actor.tasks.resumable() else ""
+            left = self.hands_free.gate.conversing()
+            if left > 0:
+                return "Hands-free", (self.memory_note + f"In conversation: commands need no “AIOS” for {int(left)} more "
+                                      "seconds of quiet; say “that's all” to end it." + waiting + " The microphone is on.")
             return "Hands-free", self.memory_note + "Listening for “AIOS” or “computer”, then a command." + waiting + " The microphone is on."
         return "Idle", self._hint()
+
+    def _flip_listening(self) -> None:
+        """The big button: listening on or off, through the same switch as Settings, so the choice is saved."""
+        toggle: Any = self.listen_toggle
+        toggle.set_active(not toggle.get_active())
 
     def _toggle_hands_free(self, button: Any) -> None:
         settings = load_settings(self.settings_path)

@@ -11,7 +11,7 @@ import unittest
 
 from tests.test_dictation import Box, Desk, _actor
 from voice_os.awareness import open_windows, screen_line
-from voice_os.handsfree import FOLLOW_SECONDS, MIN_AUDIO_BYTES, Gate, HandsFree, addressed
+from voice_os.handsfree import CONVERSATION_SECONDS, FOLLOW_SECONDS, MIN_AUDIO_BYTES, Gate, HandsFree, addressed
 from voice_os.listen import segment
 from voice_os.screen import Word
 
@@ -75,7 +75,8 @@ class GateTests(unittest.TestCase):
         self.assertEqual(self.gate.admit("a i o s open you tube", self.actor), "open you tube")
         self.clock.now += FOLLOW_SECONDS - 1
         self.assertEqual(self.gate.admit("search for robotics", self.actor), "search for robotics")
-        self.clock.now += FOLLOW_SECONDS + 1
+        # Past the conversation's quiet limit the name is needed again.
+        self.clock.now += CONVERSATION_SECONDS + 1
         self.assertIsNone(self.gate.admit("open the second result", self.actor))
 
     def test_the_window_restarts_after_a_reply_but_free_words_do_not_extend_it(self):
@@ -99,6 +100,36 @@ class GateTests(unittest.TestCase):
         self.gate.acted()
         self.clock.now += FOLLOW_SECONDS - 1
         self.assertEqual(self.gate.admit("pause the video", self.actor), "pause the video")
+
+    def test_a_conversation_takes_commands_without_the_name_until_quiet_and_never_other_talk(self):
+        self.assertEqual(self.gate.admit("a i o s open you tube", self.actor), "open you tube")
+        self.gate.acted()
+        self.clock.now += FOLLOW_SECONDS + 5
+        # After the short follow-up window: commands, sentences of commands and goals still need no name ...
+        self.assertEqual(self.gate.admit("scroll down", self.actor), "scroll down")
+        self.gate.acted()
+        self.clock.now += CONVERSATION_SECONDS - 2
+        self.assertEqual(self.gate.admit("open firefox and go to git hub", self.actor), "open firefox and go to git hub")
+        self.gate.acted()
+        self.clock.now += FOLLOW_SECONDS + 1
+        self.assertEqual(self.gate.admit("autopilot play the second kalman filter video", self.actor),
+                         "autopilot play the second kalman filter video")
+        self.assertGreater(self.gate.conversing(), 0)
+        # ... while talk nearby that is no command is ignored, and does not keep the conversation open.
+        self.gate.acted()
+        self.clock.now += FOLLOW_SECONDS + 1
+        self.assertIsNone(self.gate.admit("so I told him the meeting moved", self.actor))
+        self.clock.now += CONVERSATION_SECONDS
+        self.assertIsNone(self.gate.admit("scroll down", self.actor))
+        self.assertEqual(self.gate.conversing(), 0)
+
+    def test_thats_all_ends_the_conversation(self):
+        self.gate.admit("a i o s open you tube", self.actor)
+        self.gate.acted()
+        self.clock.now += FOLLOW_SECONDS + 1
+        self.assertIsNone(self.gate.admit("that's all", self.actor))
+        self.assertIsNone(self.gate.admit("scroll down", self.actor))
+        self.assertEqual(self.gate.admit("a i o s scroll down", self.actor), "scroll down")
 
     def test_stop_always_works_and_the_name_alone_waits_for_the_command(self):
         self.assertEqual(self.gate.admit("stop", self.actor), "stop")
@@ -177,10 +208,13 @@ class DefaultTests(unittest.TestCase):
         # A saved choice to hold the button is kept.
         self.assertFalse(hands_free_wanted({"hands_free": False}))
         self.assertIn("No button needed", intro_text(True))
+        self.assertIn("need no name until 30 seconds of quiet", intro_text(True))
         self.assertNotIn("Hold", intro_text(True))
-        self.assertEqual(talk_label(True), "Or hold to talk")
+        # The big button turns listening on and off; holding it is gone (Ahmad, 2026-11-01).
+        self.assertTrue(talk_label(True).startswith("Listening"))
+        self.assertEqual(talk_label(False), "Start listening")
         self.assertIn("AIOS", next_hint(True))
-        self.assertIn("Hold", intro_text(False))
+        self.assertIn("Start listening", intro_text(False))
 
 
 class LampTests(unittest.TestCase):

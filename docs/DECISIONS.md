@@ -818,3 +818,12 @@ dependencies in the venv, and no installs/models/pushes/sudo. Work is on `feat/a
   reported as typed live runs, never as voice acceptance.
 - **Found:** MPRIS calls from processes started inside VS Code carry the AppArmor label "vscode" and are refused by
   snap Firefox. Playback checks only work for a Voice OS started outside VS Code.
+
+## 2026-11-01 — Conversation mode instead of hold-to-talk
+
+- **Decision (Ahmad's, from three options):** the button toggles listening. After the name, a conversation lasts
+  until 30 s of quiet, and only command-shaped speech acts in it.
+- **Why not "direct mode" (no name ever):** a playing video or a conversation nearby could act. In conversation
+  mode, ambient speech still needs the name, or must be a whole command, inside 30 s of the person's last command.
+- **MIC-07 changes meaning:** "no name, no action" now holds outside a conversation. Inside one, a whole command acts
+  without the name. Approvals and tiers are unchanged.

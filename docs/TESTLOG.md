@@ -1136,3 +1136,14 @@ long-lived real actor (the window's), no speech, no microphone; records in state
 - **PASS** unit tests: test_makefiles 7 (names, folder+file sentence, never overwrite, "inside it", compose into a
   stand-in Mousepad, no model, save summaries); engine pause/continue/state/history; usage line and rotation.
 - **PASS final** (HEAD before docs): pytest 719 passed, 203 subtests; mypy clean (80 files); Ruff clean.
+
+## 2026-11-01 15:40–15:55 MST — Conversation mode replaces hold-to-talk (Ahmad's choice)
+
+- Asked first (a change to MIC-07 "no name, no action"). Ahmad chose "Conversation mode": the big button is a listening
+  on/off toggle; after "AIOS" and a command, commands, sentences of commands and autopilot goals need no name until
+  30 s of quiet; other speech is never admitted; "that's all" ends it.
+- **PASS** tests/test_handsfree.py 19 (conversation admits commands past the 8 s follow-up and up to 30 s of quiet, a
+  sentence and an autopilot goal included; ignores talk that is no command; expires; "that's all" ends it; labels);
+  pytest 721 passed; mypy clean; Ruff clean.
+- Live: the window started (pid 315105); screenshot shows "Listening · say “AIOS”, then just talk — click to stop"
+  and the new intro text. Not yet spoken to: MANUAL-PENDING.

@@ -4,7 +4,10 @@ You turn this on yourself (the window's switch or settings.json); the window
 then says the microphone is on. A command must start with the name: "AIOS",
 "hey AIOS" or "computer". For FOLLOW_SECONDS after the reply to an addressed
 command the next words need no name, so "AIOS, open YouTube" then "search for
-robotics" works. Without the name, only these act: stop words, the words of a waiting
+robotics" works. After that a conversation goes on for CONVERSATION_SECONDS of
+quiet: commands, sentences of commands and autopilot goals need no name, each one
+renewing it, while other speech is ignored; "that's all" ends it at once.
+Without the name, only these act: stop words, the words of a waiting
 approval or VS Code question, "resume listening" while paused, and dictation
 while it is on (dictated words are typed into the proven field, as with the
 button). Listening pauses while Voice OS speaks and while the button is held.
@@ -20,6 +23,11 @@ from voice_os.parse import AIOS_SOUNDS, WAKES, is_command_phrase, strip_wake
 from voice_os.text import normalize
 
 FOLLOW_SECONDS = 8.0
+# Conversation mode (Ahmad, 2026-11-01): after "AIOS" and a command, more commands need no name until this much
+# quiet. Only command-shaped speech counts in it, so a video or a conversation nearby still cannot act.
+CONVERSATION_SECONDS = 30.0
+# Said in a conversation, these end it at once: the name is needed again.
+_DONE = frozenset({"that's all", "that is all", "thats all", "we are done", "that will be all", "end the conversation"})
 # Shorter than this is a cough or a click, not words.
 MIN_AUDIO_BYTES = 9600
 _STOP = frozenset({"stop", "cancel", "cancel everything", "stop listening", "stop dictation", "stop writing"})
@@ -54,6 +62,12 @@ def addressed(heard: str) -> tuple[str, bool]:
     return text, False
 
 
+def _is_goal(text: str) -> bool:
+    from voice_os.autopilot import explicit_goal
+
+    return explicit_goal(text) is not None
+
+
 def _is_command(text: str) -> bool:
     """One command, or a sentence of several ("open firefox and go to git hub") where every step is one."""
     from voice_os.agent import is_step, split_steps
@@ -74,13 +88,19 @@ class Gate:
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self.clock = clock
         self.follow_until = 0.0
+        self.talk_until = 0.0
         self.renew = False
+
+    def conversing(self) -> float:
+        """Seconds left in the conversation (no name needed for commands); 0 when the name is needed."""
+        return max(0.0, self.talk_until - self.clock())
 
     def admit(self, heard: str, actor: Any) -> str | None:
         self.renew = False
         rest, woke = addressed(heard)
         if woke:
             self.follow_until = self.clock() + FOLLOW_SECONDS
+            self.talk_until = self.clock() + CONVERSATION_SECONDS
             self.renew = bool(rest)
             # The name alone: listen for the command without it.
             return rest if rest else None
@@ -99,17 +119,30 @@ class Gate:
         )
         if waiting and text in _ANSWERS:
             return text
+        if self.clock() < self.talk_until and text in _DONE:
+            # "that's all": the conversation ends; nothing runs.
+            self.talk_until = 0.0
+            self.follow_until = 0.0
+            return None
         if self.clock() < self.follow_until:
             if is_command_phrase(text) or _is_command(text):
                 self.follow_until = self.clock() + FOLLOW_SECONDS
+                self.talk_until = self.clock() + CONVERSATION_SECONDS
                 self.renew = True
+            return text
+        if self.clock() < self.talk_until and (is_command_phrase(text) or _is_command(text) or _is_goal(text)):
+            # In the conversation, commands (or a sentence of them, or an autopilot goal) need no name.
+            self.follow_until = self.clock() + FOLLOW_SECONDS
+            self.talk_until = self.clock() + CONVERSATION_SECONDS
+            self.renew = True
             return text
         return None
 
     def acted(self) -> None:
-        """The reply has been spoken: a command's follow-up window starts now."""
+        """The reply has been spoken: a command's follow-up window and the conversation start now."""
         if self.renew:
             self.follow_until = self.clock() + FOLLOW_SECONDS
+            self.talk_until = self.clock() + CONVERSATION_SECONDS
         self.renew = False
 
 
