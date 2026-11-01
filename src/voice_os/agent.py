@@ -121,8 +121,9 @@ def split_steps(text: str) -> list[str]:
     """The steps in ``text``, or ``[text]`` when it is one command or not a clean list."""
     # Typed sentences have commas; speech has none. Either way the words decide.
     text = " ".join(re.sub(r"[,;.!?](?=\s|$)", " ", text).split())
-    from voice_os.parse import strip_aios
+    from voice_os.parse import sentence_slips, strip_aios
 
+    text = sentence_slips(text)
     return [part for step in _split(text) for part in COMPOUNDS.get(strip_aios(step.lower()), (step,))]
 
 

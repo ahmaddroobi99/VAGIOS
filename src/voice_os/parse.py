@@ -187,6 +187,16 @@ def strip_aios(norm: str, accept: Callable[[str], bool] | None = None) -> str:
     return norm
 
 
+def sentence_slips(text: str) -> str:
+    """Mishearings fixed anywhere in a sentence: "which to vs code" and "search which to vs code" → "switch to vs code".
+
+    Both synthetic voices heard "switch to VS Code" that way inside long sentences (2026-11-01). Only before an
+    allowlisted program's name, where "which to" and "search to" mean nothing else.
+    """
+    names = "|".join(re.escape(alias) for alias in sorted(_ALIASES, key=len, reverse=True))
+    return re.sub(rf"\b(?:search which|which|search) to (?=(?:{names})\b)", "switch to ", text)
+
+
 def heard_slips(norm: str) -> str:
     """Fixed mishearings of whole commands, from the synthetic-voice runs of 2026-10-31.
 
@@ -197,6 +207,7 @@ def heard_slips(norm: str) -> str:
     """
     from voice_os.apps import resolve_app
 
+    norm = sentence_slips(norm)
     slip = re.match(r"^search to (?P<app>.+)$", norm)
     if slip is not None and resolve_app(slip.group("app")) is not None:
         return f"switch to {slip.group('app')}"

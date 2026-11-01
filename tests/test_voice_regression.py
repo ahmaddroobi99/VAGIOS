@@ -102,3 +102,15 @@ class SpokenNameTests(unittest.TestCase):
         for phrase in ("find my classroom os repository", "open my classroom os repository", "open classroom os in vs code"):
             self.assertIn(phrase, phrases)
             self.assertNotEqual(parse(phrase).kind, "dictation", phrase)
+
+
+class SentenceSlipTests(unittest.TestCase):
+    def test_which_to_before_a_program_is_switch_to_and_nowhere_else(self):
+        from voice_os.agent import split_steps
+        from voice_os.parse import sentence_slips
+
+        self.assertEqual(split_steps("open its read me which to vs code and explain the project architecture"),
+                         ["open its read me", "switch to vs code", "explain the project architecture"])
+        self.assertEqual(sentence_slips("search which to firefox"), "switch to firefox")
+        self.assertEqual(sentence_slips("search for which to choose"), "search for which to choose")
+        self.assertEqual(sentence_slips("tell me which to pick"), "tell me which to pick")
