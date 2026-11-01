@@ -71,6 +71,7 @@ from voice_os.codehelp import (
 )
 from voice_os.editor import run_open_file, verify_open_file
 from voice_os.folders import FOLDERS, run_open_folder, verify_open_folder
+from voice_os.makefiles import run_create_file, run_create_folder, verify_made
 from voice_os.organize import DESTINATIONS, plain_name, run_move_back, run_move_download, verify_move, verify_move_back
 from voice_os.projectreport import run_project_summary, verify_project_summary
 from voice_os.homefiles import run_find_home_file, run_recent_downloads, verify_find_home_file, verify_recent_downloads
@@ -240,6 +241,13 @@ def _control_arguments_ok(name: str, arguments: dict[str, object]) -> bool:
                 and plain_name(str(arguments.get("file", ""))))
     if name == controls.MOVE_BACK:
         return arguments == {}
+    if name == controls.CREATE_FOLDER:
+        return (set(arguments) == {"name", "where"} and arguments.get("where") in FOLDERS
+                and 1 <= len(str(arguments.get("name", ""))) <= 60)
+    if name == controls.CREATE_FILE:
+        return (set(arguments) == {"name", "where", "text"} and 1 <= len(str(arguments.get("name", ""))) <= 60
+                and len(str(arguments.get("text", ""))) <= 300
+                and (arguments.get("where") in FOLDERS or arguments.get("where") in {"it", "there", "that folder", "the new folder"}))
     if name == controls.PROJECT_SUMMARY:
         return set(arguments) == {"project"} and 1 <= len(str(arguments["project"])) <= 60
     if name == controls.FIND_HOME_FILE:
@@ -838,6 +846,11 @@ CAPABILITIES: dict[str, Capability] = {
                                      verify_recent_downloads, 10.0, 0),
     controls.FIND_HOME_FILE: _spec(controls.FIND_HOME_FILE, 0, frozenset({"file"}), run_find_home_file,
                                    verify_find_home_file, 15.0, 0),
+    # New folders and text files only, never over anything (voice_os.makefiles); checked on disk afterwards.
+    controls.CREATE_FOLDER: _spec(controls.CREATE_FOLDER, 1, frozenset({"name", "where"}), run_create_folder, verify_made,
+                                  5.0, 0, idempotent=False),
+    controls.CREATE_FILE: _spec(controls.CREATE_FILE, 1, frozenset({"name", "where", "text"}), run_create_file, verify_made,
+                                5.0, 0, idempotent=False),
     # Moves one finished download into a home folder, never over a file; waits for approve. "move it back" undoes it.
     controls.MOVE_DOWNLOAD: _spec(controls.MOVE_DOWNLOAD, 2, frozenset({"file", "to"}), run_move_download, verify_move,
                                   10.0, 0, idempotent=False),

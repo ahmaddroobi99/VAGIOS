@@ -376,6 +376,8 @@ COMMANDS = (
     "open the file <file name> at line <number> | write a summary of my current project | "
     "open my <documents|downloads|desktop|pictures|music|videos> folder | what did i download | "
     "where is the file <file name> | open that folder | move my newest download to my <folder> folder | "
+    "create a folder called <name> in my <home|documents|desktop> folder | create a text file called <name> inside it "
+    "saying <text> | write a short explanation of <topic> (into Mousepad, after open mousepad) | "
     "read the report | save the report | move it back | start dictation | fix the failing tests | "
     "what time is it | set a timer for <duration>"
 )

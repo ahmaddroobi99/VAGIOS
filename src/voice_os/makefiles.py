@@ -1,0 +1,122 @@
+"""New folders and text files in your home folders: "create a folder called aios test in my home directory",
+then "create a text file inside it" (or "… called notes dot txt inside it saying hello").
+
+Tier 1, because nothing that exists is changed: a folder is made only where none of that name exists
+(mkdir without exist_ok) and a file only with O_CREAT|O_EXCL|O_NOFOLLOW, mode 600. Places: your home folder or
+one of the folders voice_os.folders names, or "it", the folder made just before in this session. Names are
+plain words (spoken "dash", "underscore" and "dot" become - _ .), joined with "-", never hidden, never a path.
+Verified by what is on disk afterwards: the folder exists as a directory; the file exists with exactly the
+bytes written.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from pathlib import Path
+from typing import Any
+
+from voice_os.files import is_secret
+from voice_os.folders import FOLDERS
+
+MAX_NAME = 64
+MAX_TEXT = 2000
+_SPOKEN = (("dash", "-"), ("underscore", "_"), ("dot", "."))
+
+
+def spoken_name(words: str) -> str:
+    """ "aios test" → "aios-test"; "notes dot txt" → "notes.txt"; "" when the result is not a plain name."""
+    text = " ".join(words.split())
+    for spoken, mark in _SPOKEN:
+        text = re.sub(rf"\s*\b{spoken}\b\s*", mark, text)
+    name = "-".join(text.split())
+    if not name or len(name) > MAX_NAME or name.startswith((".", "-")) or not re.fullmatch(r"[a-z0-9._-]+", name):
+        return ""
+    if ".." in name or is_secret(Path(name)):
+        return ""
+    return name
+
+
+def _home(ctx: Any) -> Path:
+    return Path(getattr(ctx, "home", None) or Path.home())
+
+
+def _place(where: str, ctx: Any) -> tuple[Path | None, str]:
+    home = _home(ctx)
+    if where in {"it", "there", "that folder", "the new folder"}:
+        made = ctx.notes.get("made_folder")
+        if not made:
+            return None, "Say which folder first: no folder was made in this session."
+        path = Path(str(made))
+        return (path, "") if path.is_dir() and not path.is_symlink() else (None, "The folder made earlier is gone.")
+    if where not in FOLDERS:
+        return None, "I can only make things in your home folder or one of its folders."
+    path = home / FOLDERS[where] if FOLDERS[where] else home
+    return (path, "") if path.is_dir() else (None, f"You have no {where} folder.")
+
+
+def run_create_folder(arguments: dict[str, str], ctx: Any) -> str:
+    ctx.notes.pop("made", None)
+    name = spoken_name(arguments["name"])
+    if not name:
+        return "Say a plain name for the folder: letters, numbers, dash or underscore."
+    place, problem = _place(arguments["where"], ctx)
+    if place is None:
+        return problem
+    target = place / name
+    ctx.cancel.check()
+    try:
+        target.mkdir()
+    except FileExistsError:
+        return f"There is already something called {name} there, so I made nothing."
+    except OSError as error:
+        return f"I could not make the folder: {error.strerror or error}."
+    ctx.notes["made_folder"] = str(target)
+    ctx.notes["made"] = ("folder", str(target), "")
+    where = "your home folder" if place == _home(ctx) else place.name
+    return f"Made the folder {name} in {where}."
+
+
+def run_create_file(arguments: dict[str, str], ctx: Any) -> str:
+    ctx.notes.pop("made", None)
+    name = spoken_name(arguments["name"])
+    if name and "." not in name:
+        name += ".txt"
+    if not name:
+        return "Say a plain name for the file: letters, numbers, dash or underscore."
+    # "-" is "no text" (an argument may not be empty): the file is made empty.
+    given = arguments.get("text", "-")
+    text = "" if given == "-" else " ".join(given.split())[:MAX_TEXT]
+    data = (text + "\n").encode("utf-8") if text else b""
+    place, problem = _place(arguments["where"], ctx)
+    if place is None:
+        return problem
+    target = place / name
+    ctx.cancel.check()
+    try:
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    except FileExistsError:
+        return f"There is already a file called {name} there, so I changed nothing."
+    except OSError as error:
+        return f"I could not make the file: {error.strerror or error}."
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(data)
+    ctx.notes["made"] = ("file", str(target), data.decode("utf-8"))
+    what = f" with {len(text.split())} words" if text else ", empty"
+    return f"Made the file {name} in {place.name or 'your home folder'}{what}."
+
+
+def verify_made(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
+    made = ctx.notes.get("made")
+    if not isinstance(made, tuple):
+        return False, "nothing made"
+    kind, raw, content = made
+    path = Path(raw)
+    if kind == "folder":
+        ok = path.is_dir() and not path.is_symlink()
+        return ok and said.startswith("Made the folder"), f"folder {'exists' if ok else 'missing'}"
+    try:
+        same = path.is_file() and not path.is_symlink() and path.read_bytes() == content.encode("utf-8")
+    except OSError:
+        same = False
+    return same and said.startswith("Made the file"), f"file bytes {'match' if same else 'differ'}"

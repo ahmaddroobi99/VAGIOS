@@ -60,6 +60,7 @@ from voice_os.taskplan import (
 )
 
 MAX_TOTAL_STEPS = 30
+HISTORY = 200
 MAX_REPLANS = 2
 MAX_DECIDES = 4
 MAX_PLAN_TRIES = 2
@@ -96,6 +97,8 @@ class Hooks:
     inspect: Callable[[str], tuple[str, list[str]]] = lambda _run_id: ("", [])
     # Ask "approve" before the plan runs (autonomy "plan"); None runs at once.
     confirm: Callable[[str, Callable[[], str]], str] | None = None
+    # True while the person has paused (the window's Pause): the plan holds before its next step.
+    paused: Callable[[], bool] = lambda: False
 
 
 @dataclass
@@ -118,6 +121,14 @@ class Session:
     # Parts the final check found not done although their steps were verified, and whether it already replanned.
     undone: set[int] = field(default_factory=set)
     rechecked: bool = False
+    # created → planned → running → waiting / paused / recovering → completed, failed or cancelled; and a bounded
+    # history of (step id, event) for the window and the record.
+    state: str = "created"
+    history: list[tuple[str, str]] = field(default_factory=list)
+
+    def note(self, step_id: str, event: str) -> None:
+        self.history.append((step_id, event))
+        del self.history[:-HISTORY]
 
 
 def _clean_phrase(phrase: str) -> str:
@@ -168,13 +179,17 @@ def actor_step(phrase: str) -> Checked | None:
     """Phrases the actor itself handles that a plan may use: the bounded fix job (it asks its own approve),
     starting dictation, and the clock. Anything else the fixed planner does not know is refused."""
     from voice_os.everyday import DATE_PHRASES, TIME_PHRASES, _REMIND_IN, _REMIND_TO, _TIMER
-    from voice_os.ptt import _FIX_LOOP, _START
+    from voice_os.controls import control_command
+    from voice_os.ptt import _FIX_LOOP, _START, COMPOSE
 
     if phrase in _FIX_LOOP:
         # A tier-2 job: one approve opens its task-scoped lease (voice_os.autofix).
         return Checked(phrase, 2, "fix_loop", False)
     if phrase in _START:
         return Checked(phrase, 1, "start_dictation", False)
+    if COMPOSE.match(phrase) and control_command(phrase) is None:
+        # A model's text typed into Mousepad, read back like dictation (Actor._compose).
+        return Checked(phrase, 1, "compose_write", False)
     if phrase in TIME_PHRASES or phrase in DATE_PHRASES:
         return Checked(phrase, 0, "clock", True)
     if _TIMER.match(phrase) or _REMIND_IN.match(phrase) or _REMIND_TO.match(phrase):
@@ -226,8 +241,10 @@ class Autopilot:
         self.hooks = hooks
         # A run waiting for an approval, continued by resume() after the step was approved and ran.
         self.paused: Session | None = None
-        # The last session, kept for "what was the plan" and the tests.
+        # The last session, kept for "what was the plan", the window and the tests.
         self.last: Session | None = None
+        # A plan the person paused between steps; "continue the plan" runs the rest.
+        self.held: Session | None = None
 
     def ready(self) -> str:
         if self.model is None:
@@ -236,6 +253,40 @@ class Autopilot:
 
     def drop(self) -> None:
         self.paused = None
+        self.held = None
+        if self.last is not None and self.last.state not in {"completed", "failed"}:
+            self.last.state = "cancelled"
+
+    def continue_plan(self) -> str:
+        """Run the rest of a plan that was paused between steps."""
+        session, self.held = self.held, None
+        if session is None:
+            return "There is no paused plan."
+        if self.hooks.paused():
+            self.held = session
+            return "Listening is still paused. Resume listening first, then say continue the plan."
+        session.state = "running"
+        return self._run(session)
+
+    def progress(self) -> str:
+        """The current or last plan, one mark a step, for the window: done, running, failed, skipped, to do."""
+        session = self.last
+        if session is None or session.plan is None:
+            return ""
+        marks = []
+        for step in session.plan.steps:
+            if step.id in session.done:
+                mark = "done"
+            elif step.id in session.failed:
+                mark = "failed"
+            elif step.id in session.blocked:
+                mark = "skipped"
+            elif session.plan.steps.index(step) == session.position and session.state in {"running", "waiting", "paused"}:
+                mark = {"running": "now", "waiting": "waiting", "paused": "paused"}[session.state]
+            else:
+                mark = "to do"
+            marks.append(f"{step.phrase or step.text} ({mark})")
+        return f"Autopilot, {session.state}: " + "; ".join(marks)
 
     def _check(self, item: Any) -> Checked | str:
         return check_step(item, self.hooks.plan)
@@ -270,7 +321,9 @@ class Autopilot:
         if isinstance(plan, str):
             return f"I could not plan that: {plan}."
         session.plan = plan
+        session.state = "planned"
         if not plan.steps:
+            session.state = "failed"
             return f"I cannot do that: {plan.preview()}"
         self.hooks.announce(plan.preview())
         if self.hooks.confirm is not None:
@@ -294,9 +347,17 @@ class Autopilot:
     def _run(self, session: Session) -> str:
         plan = session.plan
         assert plan is not None
+        session.state = "running"
         while session.position < len(plan.steps):
             if self.hooks.cancelled():
+                session.state = "cancelled"
                 return "Stopped. Autopilot ended."
+            if self.hooks.paused():
+                session.state = "paused"
+                self.held = session
+                done = len(session.done)
+                return (f"Paused the plan after {done} of {len(plan.steps)} steps. Resume listening, then say "
+                        "continue the plan, or stop.")
             step = plan.steps[session.position]
             if step.id in session.blocked or step.id in session.failed:
                 session.position += 1
@@ -321,6 +382,8 @@ class Autopilot:
             if status == "awaiting_approval":
                 session.waiting = (run_id, first, len(segment))
                 session.results.append(said)
+                session.state = "waiting"
+                session.note(segment[0].id, "waiting for approve")
                 self.paused = session
                 return said
             _status, states = self.hooks.inspect(run_id)
@@ -346,6 +409,7 @@ class Autopilot:
             state = states[offset] if offset < len(states) else "pending"
             if state in {"verified", "skipped"}:
                 session.done[step.id] = said
+                session.note(step.id, "verified")
                 session.steps_run += 1
                 continue
             if state in {"failed", "running"}:
@@ -365,6 +429,8 @@ class Autopilot:
     def _recover(self, session: Session, step: PlanStep, state: str, said: str) -> str | None:
         plan = session.plan
         assert plan is not None
+        session.state = "recovering"
+        session.note(step.id, f"failed ({state})")
         if state == "running":
             # The outcome is unknown: the step may have happened. It is never repeated.
             return self._finish(session, f"{said} I will not repeat a step that may have happened; check it, then "
@@ -506,6 +572,15 @@ class Autopilot:
         return None
 
     def _finish(self, session: Session, tail: str = "") -> str:
+        said = self._finish_line(session, tail)
+        if session.state not in {"waiting", "paused"}:
+            plan = session.plan
+            assert plan is not None
+            every = all(_part_done(session, number) for number in range(1, len(plan.parts) + 1))
+            session.state = "completed" if every else "failed"
+        return said
+
+    def _finish_line(self, session: Session, tail: str = "") -> str:
         plan = session.plan
         assert plan is not None
         last = session.results[-1] if session.results else ""

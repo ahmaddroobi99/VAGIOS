@@ -61,6 +61,8 @@ RECENT_DOWNLOADS = "recent_downloads"
 FIND_HOME_FILE = "find_home_file"
 PROJECT_SUMMARY = "project_summary"
 MOVE_DOWNLOAD = "move_download"
+CREATE_FOLDER = "create_folder"
+CREATE_FILE = "create_file"
 MOVE_BACK = "move_back"
 EXPLAIN_FILE = "explain_file"
 EXPLAIN_FAILURES = "explain_failures"
@@ -72,7 +74,7 @@ CAPABILITIES = frozenset(
      SCREEN, DESCRIBE_SCREEN, WINDOWS, OPEN_PROJECT, CLICK, COPY, RECALL, RUN_TESTS, TEST_RESULTS,
      PROPOSE_CHANGE, PROPOSE_FIX, SHOW_CHANGE, APPLY_CHANGE, UNDO_CHANGE, DISCARD_CHANGE, LIST_CONTROLS, MENU,
      PROJECT_CHANGES, EXPLAIN_FAILURES, SUMMARIZE_PAGE, OPEN_FILE, PROPOSE_TESTS, OPEN_FOLDER, EXPLAIN_FILE,
-     RECENT_DOWNLOADS, FIND_HOME_FILE, PROJECT_SUMMARY, MOVE_DOWNLOAD, MOVE_BACK}
+     RECENT_DOWNLOADS, FIND_HOME_FILE, PROJECT_SUMMARY, MOVE_DOWNLOAD, MOVE_BACK, CREATE_FOLDER, CREATE_FILE}
 ) | BROWSING
 
 MAX_VOLUME = 150
@@ -373,6 +375,14 @@ _PROJECT_SUMMARY = re.compile(
 _MOVE_DOWNLOAD = re.compile(r"^(?:move|put) (?:my |the )?(?:newest|latest|last|new) download (?:to|into|in) (?:my |the )?"
                             r"(?P<to>documents|desktop|pictures|music|videos)(?: folder)?$")
 _MOVE_BACK = frozenset({"move it back", "put it back in downloads", "move it back to downloads", "undo the move"})
+# New folders and text files in your home folders (voice_os.makefiles).
+_PLACE = r"(?:my |the )?(?P<where>home|documents|downloads|desktop|pictures|music|videos)(?: folder| directory)?"
+_CREATE_FOLDER = re.compile(rf"^(?:create|make) (?:me )?(?:a )?(?:new )?(?:folder|directory) (?:called|named) "
+                            rf"(?P<name>[a-z0-9][a-z0-9 ._-]{{0,60}}?)(?: (?:in|inside) {_PLACE})?$")
+_CREATE_FILE = re.compile(r"^(?:create|make) (?:me )?(?:a )?(?:new )?(?:empty )?(?:text )?file"
+                          r"(?: (?:called|named) (?P<name>[a-z0-9][a-z0-9 ._-]{0,60}?))?"
+                          r"(?: (?:in|inside) (?:(?P<it>it|there|that folder|the new folder)|" + _PLACE.replace("where", "where2") + r"))?"
+                          r"(?: (?:saying|with the text|containing|that says) (?P<text>.{1,300}))?$")
 # The folder of the file "where is the file …" just found.
 _FOUND_FOLDER = frozenset({"open that folder", "open the folder", "show that folder", "open the folder it is in",
                            "show me where it is", "open its folder"})
@@ -699,6 +709,14 @@ def control_command(norm: str) -> Control | None:
         return Control(OPEN_FOLDER, {"folder": "found"})
     if phrase in _RECENT_DOWNLOADS:
         return Control(RECENT_DOWNLOADS, {})
+    found = _CREATE_FOLDER.match(phrase)
+    if found:
+        return Control(CREATE_FOLDER, {"name": found.group("name"), "where": found.group("where") or "home"})
+    found = _CREATE_FILE.match(phrase)
+    if found:
+        where = found.group("it") or found.group("where2") or "home"
+        return Control(CREATE_FILE, {"name": found.group("name") or "notes", "where": where,
+                                     "text": found.group("text") or "-"})
     found = _MOVE_DOWNLOAD.match(phrase)
     if found:
         return Control(MOVE_DOWNLOAD, {"file": "newest", "to": found.group("to")})
@@ -1009,6 +1027,12 @@ def goal_line(capability: str, arguments: dict[str, str]) -> str:
         return f"move {what} to your {arguments.get('to', 'documents')} folder"
     if capability == MOVE_BACK:
         return "move the file just moved back to your downloads folder"
+    if capability == CREATE_FOLDER:
+        return f"Make a folder called {arguments.get('name', '')} in your {arguments.get('where', 'home')} folder."
+    if capability == CREATE_FILE:
+        where = arguments.get("where", "home")
+        place = "the folder just made" if where in {"it", "there", "that folder", "the new folder"} else f"your {where} folder"
+        return f"Make a text file called {arguments.get('name', 'notes')} in {place}."
     if capability == PROJECT_SUMMARY:
         where = "the project in view" if arguments.get("project", "this") == "this" else arguments.get("project", "")
         return f"Write a summary of {where} and open it in the text editor."
@@ -1155,6 +1179,8 @@ _GRAMMAR = (
     "write a summary of my current project",
     "move my newest download to my documents folder",
     "move it back",
+    "create a folder called notes in my home folder",
+    "create a text file inside it",
     "why did the tests fail",
     "summarize this page",
     "explain this file",

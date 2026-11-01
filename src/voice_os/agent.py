@@ -52,6 +52,7 @@ _VERBS = (
     "summarize",
     "fix",
     "write",
+    "create",
 )
 _JOINERS = frozenset({"and", "then", "also"})
 # One phrase that means two commands in a row: each part still runs and is checked on its own.
