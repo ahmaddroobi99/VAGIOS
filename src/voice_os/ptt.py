@@ -82,6 +82,8 @@ _TASK_HISTORY = {"task history", "show my tasks", "what tasks were interrupted",
 _TASK_RESUME = {"resume the task", "resume my task", "continue the task", "continue my task", "resume the last task"}
 _TASK_CANCEL = {"cancel the task", "cancel my task", "drop the task"}
 _TASK_FORGET = {"forget my tasks", "forget my task history", "delete my task history", "clear my task history"}
+# Words that open a question no command covers; the local model answers it in words only.
+_QUESTION = re.compile(r"^(?:what|why|how|who|when|where|which|is|are|can|could|should|does|did|explain|tell me|define|describe)\b(?! not\b)")
 # A bounded job you approve once (voice_os.autofix): test, fix, apply, test again.
 _FIX_LOOP = {"fix the failing tests", "fix the tests", "fix my tests", "make the tests pass"}
 # How long a question of the actor's own (resume, a model's plan, forget) waits for approve or reject.
@@ -541,6 +543,8 @@ class Actor:
         """A request the fixed commands do not cover: the local model proposes known commands; you approve the plan."""
         from voice_os.runtime import plan as fixed_plan
 
+        if _QUESTION.match(goal):
+            return self._answer(goal)
         model = self.runtime.local_model
         if model is None:
             return "I did not catch that."
@@ -561,6 +565,25 @@ class Actor:
             lambda: self._run_steps(steps, goal=goal, source=checked.source, task_id=checked.task_id),
             "run_plan", {"task": checked.task_id, "goal": goal, "steps": steps},
         )
+
+    def _answer(self, question: str) -> str:
+        """A question no command covers: the local model answers in words only and cannot act. Not logged as text."""
+        from voice_os.assistant import speakable
+        from voice_os.codehelp import ANSWER_SYSTEM
+
+        model = self.runtime.local_model
+        problem = "no local model is set up." if model is None else str(model.ready() or "")
+        if problem:
+            return f"No command does that, and answering questions needs the local model: {problem}"
+        answer = model.ask(question, system=ANSWER_SYSTEM)
+        failed = str(getattr(answer, "problem", "") or "")
+        text = "" if failed else speakable(str(getattr(answer, "text", "")))
+        self.runtime.audit.append({
+            "capability": "answer_question", "arguments": {}, "tier": 0, "approval": "not_required",
+            "outcome": f"Answered in {len(text)} characters." if text else (failed or "No answer."),
+            "verified": bool(text), "evidence": str(getattr(answer, "model", "") or "local model"),
+        })
+        return text or f"The local model could not answer: {failed or 'it gave no answer'}"
 
     def halt(self) -> None:
         """Spoken stop and the Stop button: end dictation, drop every waiting approval, cancel the step."""

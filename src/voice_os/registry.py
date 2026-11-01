@@ -55,6 +55,7 @@ from voice_os.codehelp import (
     verify_project_changes,
     verify_summarize_page,
 )
+from voice_os.editor import run_open_file, verify_open_file
 from voice_os.fixes import run_propose_fix, verify_propose_fix
 from voice_os.menus import ACTIONS as MENU_ACTIONS, MENU_NAMES, run_menu_key, verify_menu_key
 from voice_os.patches import (
@@ -203,6 +204,11 @@ def _control_arguments_ok(name: str, arguments: dict[str, object]) -> bool:
             and ".." not in file
             and 3 <= len(str(arguments.get("instruction", ""))) <= 200
         )
+    if name == controls.OPEN_FILE:
+        named, line, owner = (str(arguments.get(key, "")) for key in ("file", "line", "project"))
+        return (re.fullmatch(r"[a-z0-9_./ -]{1,80}", named) is not None and ".." not in named
+                and not named.startswith("/") and re.fullmatch(r"\d{1,6}", line) is not None
+                and re.fullmatch(r"[a-z0-9][a-z0-9 .'-]{0,40}", owner) is not None)
     if name == controls.MENU:
         action, menu = arguments.get("action"), arguments.get("menu")
         return action in MENU_ACTIONS and (menu in MENU_NAMES if action == "open" else menu == "this")
@@ -767,6 +773,9 @@ CAPABILITIES: dict[str, Capability] = {
     # Reads the project and asks the local model; writes only its own diff under state/patches/.
     controls.PROPOSE_FIX: _spec(controls.PROPOSE_FIX, 1, frozenset({"project"}), run_propose_fix, verify_propose_fix,
                                 320.0, 0, idempotent=False),
+    # Opens an approved project's file in VS Code (code -g); no key is pressed in the editor.
+    controls.OPEN_FILE: _spec(controls.OPEN_FILE, 1, frozenset({"project", "file", "line"}), run_open_file,
+                              verify_open_file, 40.0, 0, idempotent=False),
     # Read-only: git status of an approved project; why its tests failed; a page's summary. Spoken, not logged.
     controls.PROJECT_CHANGES: _spec(controls.PROJECT_CHANGES, 0, frozenset({"project"}), run_project_changes,
                                     verify_project_changes, 25.0, 0),

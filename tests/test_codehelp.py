@@ -166,3 +166,48 @@ class EverydayTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OpenFileTests(unittest.TestCase):
+    def setUp(self):
+        test_fixes.FixTests.setUp(self)
+        self.spawned: list[tuple[str, ...]] = []
+
+        def spawn(argv):
+            self.spawned.append(tuple(argv))
+            name = Path(argv[-1].split(":")[0]).name
+            self.desk.order.insert(0, self.desk.add("code com.microsoft.vscode", f"{name} - calc-project - Visual Studio Code"))
+
+        self.actor.runtime.spawn = spawn
+
+    def test_a_project_file_opens_at_its_line_with_no_key_pressed(self):
+        said = self.actor.accept("open the file fmt dot py at line two")
+        self.assertEqual(said, "calc/fmt.py is open in VS Code at line 2.")
+        self.assertEqual(self.spawned, [("code", "-g", f"{self.root / 'calc' / 'fmt.py'}:2")])
+        self.assertEqual(self.desk.keys, [])
+        record = self.actor.runtime.audit.records[-1]
+        self.assertEqual((record["capability"], record["tier"], record["verified"]), ("open_file", 1, True))
+
+    def test_secret_unknown_and_outside_files_are_not_opened(self):
+        (self.root / "server.key").write_text("not real\n", encoding="utf-8")
+        self.assertEqual(self.actor.accept("open the file server dot key"), "server.key looks like a secret file, so I will not open it.")
+        self.assertEqual(self.actor.accept("open the file nothing dot py"), "I cannot find nothing.py in the project.")
+        self.assertEqual(self.actor.accept("open the file ../etc/passwd"), "I cannot open that.")
+        self.assertEqual(self.spawned, [])
+
+
+class AnswerTests(unittest.TestCase):
+    def test_a_question_no_command_covers_is_answered_in_words_and_not_logged(self):
+        model = FakeAssistant(answer=Answer(text="A **tuple** cannot change; a list can.", model="stub", stop_reason="end_turn"))
+        actor = _actor(local_model=model)
+        said = actor.accept("what is the difference between a list and a tuple")
+        self.assertEqual(said, "A tuple cannot change; a list can.")
+        record = actor.runtime.audit.records[-1]
+        self.assertEqual((record["capability"], record["tier"], record["verified"]), ("answer_question", 0, True))
+        self.assertNotIn("tuple", str(record))
+        self.assertEqual(actor.accept("what time is it")[:6], "It is ")
+
+    def test_without_a_model_it_says_why(self):
+        actor = _actor()
+        self.assertEqual(actor.accept("how does a kalman filter work"),
+                         "No command does that, and answering questions needs the local model: no local model is set up.")

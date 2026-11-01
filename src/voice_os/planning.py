@@ -35,6 +35,7 @@ PLAN_SYSTEM = (
     "explain the project architecture | open <project name> in vs code | run the tests | explain the test results | "
     "propose a change to <what to change in the file open in vs code> | propose a fix for the failing tests | "
     "what changed in the project | why did the tests fail | summarize this page | "
+    "open the file <file name> at line <number> | "
     "search the web for <words> | search you tube for <words> | search git hub for <words> | scroll down | scroll up | "
     "go back | new tab | close this tab | read this page | find <words> on the page | click <words on screen> | "
     "what windows are open | what is on my screen | maximize the window | minimize the window. "

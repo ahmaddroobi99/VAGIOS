@@ -54,6 +54,7 @@ DISCARD_CHANGE = "discard_change"
 CLICK = "click_control"
 MENU = "menu_key"
 PROJECT_CHANGES = "project_changes"
+OPEN_FILE = "open_file"
 EXPLAIN_FAILURES = "explain_failures"
 SUMMARIZE_PAGE = "summarize_page"
 COPY = "copy_selection"
@@ -62,7 +63,7 @@ CAPABILITIES = frozenset(
     {PAGE, MEDIA, SEEK, PLAYING, VOLUME, LOUDNESS, PICK, RESULTS, SYSTEM, WINDOW, CLOSE_WINDOW, EXPLAIN, EXPLAIN_CLAUDE,
      SCREEN, DESCRIBE_SCREEN, WINDOWS, OPEN_PROJECT, CLICK, COPY, RECALL, RUN_TESTS, TEST_RESULTS,
      PROPOSE_CHANGE, PROPOSE_FIX, SHOW_CHANGE, APPLY_CHANGE, UNDO_CHANGE, DISCARD_CHANGE, LIST_CONTROLS, MENU,
-     PROJECT_CHANGES, EXPLAIN_FAILURES, SUMMARIZE_PAGE}
+     PROJECT_CHANGES, EXPLAIN_FAILURES, SUMMARIZE_PAGE, OPEN_FILE}
 ) | BROWSING
 
 MAX_VOLUME = 150
@@ -342,6 +343,12 @@ _PROPOSE_CHANGE = re.compile(
 _LIST_CONTROLS = frozenset(
     {"what can i click", "what can i click here", "list the buttons", "what buttons are there", "read the buttons",
      "what menus are there", "list the controls"}
+)
+# A project file in VS Code (voice_os.editor): "open the file app dot py", "open ops dot py at line twelve".
+_FILE_NAME = r"(?:[a-z0-9_ /-]{1,60}? dot [a-z0-9]{1,8}|[a-z0-9_./-]{1,80}\.[a-z0-9]{1,8})"
+_OPEN_FILE = re.compile(
+    rf"^open (?:the file (?P<a>{_FILE_NAME})|(?P<b>{_FILE_NAME})(?= in | at line ))"
+    r"(?: in (?:vs code|visual studio code|the editor))?(?: at line (?P<line>[a-z0-9 -]{1,20}))?$"
 )
 # Read-only help with code and pages (voice_os.codehelp).
 _READ_ONLY_HELP = {
@@ -641,6 +648,12 @@ def control_command(norm: str) -> Control | None:
     click = _click(phrase)
     if click is not None:
         return click
+    found = _OPEN_FILE.match(phrase)
+    if found and _JOINED.search(phrase) is None:
+        line = spoken_number(found.group("line")) if found.group("line") else 0
+        if line is not None:
+            return Control(OPEN_FILE, {"project": "this", "file": (found.group("a") or found.group("b")).strip(),
+                                       "line": str(line)})
     found = _OPEN_PROJECT.match(phrase)
     if found and _JOINED.search(phrase) is None:
         name = found.group("name").strip()
@@ -912,6 +925,9 @@ def goal_line(capability: str, arguments: dict[str, str]) -> str:
         return f"Propose a code change to {where}: {arguments.get('instruction', '')}."
     if capability == SHOW_CHANGE:
         return "Show the proposed code change."
+    if capability == OPEN_FILE:
+        line = arguments.get("line", "0")
+        return f"Open {arguments.get('file', 'the file')} in VS Code" + (f" at line {line}." if line != "0" else ".")
     if capability == PROJECT_CHANGES:
         return "Say what changed in the project since its last commit."
     if capability == EXPLAIN_FAILURES:
@@ -1038,6 +1054,7 @@ _GRAMMAR = (
     "what can i click",
     "propose a fix for the failing tests",
     "what changed in the project",
+    "open the file read me dot md",
     "why did the tests fail",
     "summarize this page",
     "open the file menu",
