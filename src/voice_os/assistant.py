@@ -188,7 +188,8 @@ def speakable(text: str) -> str:
     """Model text made fit to be read aloud: no thinking block, no markdown marks."""
     text = re.sub(r"<think>.*?</think>", " ", text, flags=re.DOTALL)
     text = re.sub(r"[`*_#>|]+", " ", text)
-    return " ".join(text.split())
+    # "**subtracts**." must not become "subtracts ." when read aloud.
+    return re.sub(r"\s+([.,;:!?])", r"\1", " ".join(text.split()))
 
 
 class LocalModel:

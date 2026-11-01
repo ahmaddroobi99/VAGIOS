@@ -429,6 +429,13 @@ def help_speech() -> str:
         "Say what is on my screen, or what windows are open. "
         "Say open classroom os in vs code, then explain the project architecture. "
         "Say what was i doing to hear the last actions. "
+        "For code: run the tests, why did the tests fail, fix the failing tests, propose tests for a function, "
+        "open the file app dot py at line ten, explain this file, and what changed in the project. "
+        "Changes wait for approve and can be undone. "
+        "Say open the file menu, next menu, or close the menu. Say open my downloads folder, open files, or open task manager. "
+        "Say what time is it, set a timer for ten minutes, or remind me in an hour to call home. "
+        "Ask a question, such as how does a kalman filter work, and the local model answers in words. "
+        "Say model status to hear which local model can answer. "
         "The window lists every phrase."
     )
 

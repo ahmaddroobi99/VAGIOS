@@ -49,6 +49,8 @@ from voice_os.clicks import run_click, run_list_controls, tier_for_label, verify
 from voice_os.devtools import run_test_results, run_tests, verify_run_tests, verify_test_results
 from voice_os.codehelp import (
     run_explain_failures,
+    run_explain_file,
+    verify_explain_file,
     run_project_changes,
     run_summarize_page,
     verify_explain_failures,
@@ -56,6 +58,7 @@ from voice_os.codehelp import (
     verify_summarize_page,
 )
 from voice_os.editor import run_open_file, verify_open_file
+from voice_os.folders import FOLDERS, run_open_folder, verify_open_folder
 from voice_os.testgen import run_propose_tests, verify_propose_tests
 from voice_os.fixes import run_propose_fix, verify_propose_fix
 from voice_os.menus import ACTIONS as MENU_ACTIONS, MENU_NAMES, run_menu_key, verify_menu_key
@@ -205,6 +208,10 @@ def _control_arguments_ok(name: str, arguments: dict[str, object]) -> bool:
             and ".." not in file
             and 3 <= len(str(arguments.get("instruction", ""))) <= 200
         )
+    if name == controls.EXPLAIN_FILE:
+        return arguments == {"project": "this", "file": "this"}
+    if name == controls.OPEN_FOLDER:
+        return set(arguments) == {"folder"} and arguments.get("folder") in FOLDERS
     if name == controls.PROPOSE_TESTS:
         named, what = str(arguments.get("file", "")), str(arguments.get("what", ""))
         return (arguments.get("project") == "this" and ".." not in named
@@ -782,6 +789,9 @@ CAPABILITIES: dict[str, Capability] = {
     # Asks the local model for a new test file and keeps it as a proposal; writes only its own diff.
     controls.PROPOSE_TESTS: _spec(controls.PROPOSE_TESTS, 1, frozenset({"project", "file", "what"}), run_propose_tests,
                                   verify_propose_tests, 320.0, 0, idempotent=False),
+    # Opens one of your home folders in Thunar; nothing in it is touched.
+    controls.OPEN_FOLDER: _spec(controls.OPEN_FOLDER, 1, frozenset({"folder"}), run_open_folder, verify_open_folder,
+                                15.0, 0, idempotent=False),
     # Opens an approved project's file in VS Code (code -g); no key is pressed in the editor.
     controls.OPEN_FILE: _spec(controls.OPEN_FILE, 1, frozenset({"project", "file", "line"}), run_open_file,
                               verify_open_file, 40.0, 0, idempotent=False),
@@ -790,6 +800,8 @@ CAPABILITIES: dict[str, Capability] = {
                                     verify_project_changes, 25.0, 0),
     controls.EXPLAIN_FAILURES: _spec(controls.EXPLAIN_FAILURES, 0, frozenset(), run_explain_failures,
                                      verify_explain_failures, 170.0, 0, idempotent=False),
+    controls.EXPLAIN_FILE: _spec(controls.EXPLAIN_FILE, 0, frozenset({"project", "file"}), run_explain_file,
+                                 verify_explain_file, 170.0, 0, idempotent=False),
     controls.SUMMARIZE_PAGE: _spec(controls.SUMMARIZE_PAGE, 0, frozenset(), run_summarize_page, verify_summarize_page,
                                    170.0, 0, idempotent=False),
     # Opens, moves between or closes menus; never presses Enter, so it chooses nothing.

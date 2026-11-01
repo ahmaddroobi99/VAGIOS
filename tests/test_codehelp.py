@@ -259,3 +259,45 @@ class ProposeTestsTests(unittest.TestCase):
         said = self.actor.accept("approve")
         self.assertIn("changed after the change was applied, so I did not undo it", said)
         self.assertEqual(self.target.read_text(encoding="utf-8"), "# edited after\n")
+
+
+class FolderAndAppTests(unittest.TestCase):
+    def test_a_home_folder_opens_in_the_file_manager_and_unknown_ones_are_refused(self):
+        home = Path(tempfile.mkdtemp())
+        (home / "Downloads").mkdir()
+        desk = Desk()
+        desk.add("voice-os voice-os", "Voice OS")
+        spawned: list[tuple[str, ...]] = []
+
+        def spawn(argv):
+            spawned.append(tuple(argv))
+            desk.order.insert(0, desk.add("thunar Thunar", f"{Path(argv[1]).name} - Thunar"))
+
+        actor = _actor(desk, spawn=spawn)
+        actor.runtime.home = home
+        self.assertEqual(actor.accept("open my downloads folder"), "Your downloads folder is open.")
+        self.assertEqual(spawned, [("thunar", str(home / "Downloads"))])
+        self.assertTrue(actor.runtime.audit.records[-1]["verified"])
+        self.assertEqual(actor.accept("open my music folder"), "You have no music folder.")
+        self.assertEqual(actor.accept("open my secrets folder"), "I cannot open that.")
+
+    def test_the_file_manager_and_task_manager_are_on_the_list_and_a_calculator_is_not(self):
+        from voice_os.apps import resolve_app
+
+        self.assertEqual(resolve_app("file manager").key, "files")
+        self.assertEqual(resolve_app("task manager").key, "task_manager")
+        self.assertIsNone(resolve_app("calculator"))
+
+
+class ExplainFileTests(unittest.TestCase):
+    def test_the_file_in_vs_code_is_explained_with_secret_lines_withheld(self):
+        test_fixes.FixTests.setUp(self)
+        (self.root / "calc" / "ops.py").write_text("def add(a, b):\n    return a - b\npassword = 'hunter2'\n",
+                                                   encoding="utf-8")
+        self.model.answer = Answer(text="It adds two numbers, but **subtracts**.", model="stub", stop_reason="end_turn")
+        said = self.actor.accept("explain this file")
+        self.assertEqual(said, "About calc/ops.py. It adds two numbers, but subtracts.")
+        prompt = self.model.prompts[-1]
+        self.assertIn("def add(a, b):", prompt)
+        self.assertNotIn("hunter2", prompt)
+        self.assertIn("1 lines that may hold secrets were replaced", prompt)

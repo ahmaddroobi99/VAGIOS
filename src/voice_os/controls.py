@@ -56,6 +56,8 @@ MENU = "menu_key"
 PROJECT_CHANGES = "project_changes"
 OPEN_FILE = "open_file"
 PROPOSE_TESTS = "propose_tests"
+OPEN_FOLDER = "open_folder"
+EXPLAIN_FILE = "explain_file"
 EXPLAIN_FAILURES = "explain_failures"
 SUMMARIZE_PAGE = "summarize_page"
 COPY = "copy_selection"
@@ -64,7 +66,7 @@ CAPABILITIES = frozenset(
     {PAGE, MEDIA, SEEK, PLAYING, VOLUME, LOUDNESS, PICK, RESULTS, SYSTEM, WINDOW, CLOSE_WINDOW, EXPLAIN, EXPLAIN_CLAUDE,
      SCREEN, DESCRIBE_SCREEN, WINDOWS, OPEN_PROJECT, CLICK, COPY, RECALL, RUN_TESTS, TEST_RESULTS,
      PROPOSE_CHANGE, PROPOSE_FIX, SHOW_CHANGE, APPLY_CHANGE, UNDO_CHANGE, DISCARD_CHANGE, LIST_CONTROLS, MENU,
-     PROJECT_CHANGES, EXPLAIN_FAILURES, SUMMARIZE_PAGE, OPEN_FILE, PROPOSE_TESTS}
+     PROJECT_CHANGES, EXPLAIN_FAILURES, SUMMARIZE_PAGE, OPEN_FILE, PROPOSE_TESTS, OPEN_FOLDER, EXPLAIN_FILE}
 ) | BROWSING
 
 MAX_VOLUME = 150
@@ -354,6 +356,8 @@ _OPEN_FILE = re.compile(
 # A new test file (voice_os.testgen): "propose tests for the add function", "propose tests for ops dot py".
 _PROPOSE_TESTS = re.compile(r"^(?:propose|generate|suggest) (?:a |some )?tests? for (?P<what>[a-z0-9].{2,150})$")
 _NAMED_FILE = re.compile(rf"^(?:the file )?(?P<file>{_FILE_NAME})$")
+# One of your own folders in the file manager (voice_os.folders): "open my downloads folder".
+_OPEN_FOLDER = re.compile(r"^(?:open|show) (?:me )?(?:my |the )?(?P<name>home|documents|downloads|desktop|pictures|music|videos) folder$")
 # Read-only help with code and pages (voice_os.codehelp).
 _READ_ONLY_HELP = {
     PROJECT_CHANGES: frozenset({"what changed in the project", "what changed in this project", "what did i change",
@@ -362,6 +366,8 @@ _READ_ONLY_HELP = {
                                  "why are the tests failing", "explain why the tests failed"}),
     SUMMARIZE_PAGE: frozenset({"summarize this page", "summarize the page", "give me a summary of this page",
                                "what is this page about"}),
+    EXPLAIN_FILE: frozenset({"explain this file", "explain the file", "explain this code", "explain the code",
+                             "what does this file do", "what does this code do"}),
 }
 # Menus by keyboard (voice_os.menus): "open the file menu", "next menu", "close the menu".
 _OPEN_MENU = re.compile(r"^(?:open|show) (?:the |its )?(?P<menu>[a-z]+) menu$")
@@ -652,6 +658,9 @@ def control_command(norm: str) -> Control | None:
     click = _click(phrase)
     if click is not None:
         return click
+    found = _OPEN_FOLDER.match(phrase)
+    if found:
+        return Control(OPEN_FOLDER, {"folder": found.group("name")})
     found = _OPEN_FILE.match(phrase)
     if found and _JOINED.search(phrase) is None:
         line = spoken_number(found.group("line")) if found.group("line") else 0
@@ -666,7 +675,8 @@ def control_command(norm: str) -> Control | None:
         return Control(TEST_RESULTS, {})
     for capability, phrases in _READ_ONLY_HELP.items():
         if phrase in phrases:
-            return Control(capability, {"project": "this"} if capability == PROJECT_CHANGES else {})
+            arguments = {"project": "this", "file": "this"} if capability == EXPLAIN_FILE else {}
+            return Control(capability, {"project": "this"} if capability == PROJECT_CHANGES else arguments)
     found = _OPEN_MENU.match(phrase)
     if found:
         from voice_os.menus import MENU_NAMES
@@ -934,6 +944,10 @@ def goal_line(capability: str, arguments: dict[str, str]) -> str:
         return f"Propose a code change to {where}: {arguments.get('instruction', '')}."
     if capability == SHOW_CHANGE:
         return "Show the proposed code change."
+    if capability == EXPLAIN_FILE:
+        return "Explain the file open in VS Code."
+    if capability == OPEN_FOLDER:
+        return f"Open your {arguments.get('folder', 'home')} folder in the file manager."
     if capability == PROPOSE_TESTS:
         return f"Propose a new test file for {arguments.get('what', 'the file open in VS Code')}."
     if capability == OPEN_FILE:
@@ -1066,8 +1080,11 @@ _GRAMMAR = (
     "propose a fix for the failing tests",
     "what changed in the project",
     "open the file read me dot md",
+    "open my downloads folder",
+    "open my documents folder",
     "why did the tests fail",
     "summarize this page",
+    "explain this file",
     "open the file menu",
     "open the edit menu",
     "open the view menu",

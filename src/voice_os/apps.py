@@ -63,6 +63,11 @@ APPS: dict[str, App] = {
         launch=("code",),
         title_token="Visual Studio Code",
     ),
+    # Xubuntu's own file manager and task manager (checked installed 2026-10-31). A calculator stays off the
+    # list: the tests use it as the example of a program Voice OS does not start.
+    "files": App(key="files", label="Files", classes=("thunar",), launch=("thunar",)),
+    "task_manager": App(key="task_manager", label="Task Manager", classes=("xfce4-taskmanager",),
+                        launch=("xfce4-taskmanager",)),
 }
 
 _ALIASES = {
@@ -81,6 +86,9 @@ _ALIASES = {
     "vs code": "vscode",
     "visual studio": "vscode",
     "visual studio code": "vscode",
+    "files": "files",
+    "file manager": "files",
+    "task manager": "task_manager",
 }
 # Words that can sit around an app name without naming a different program.
 _EDGE = frozenset({"please", "now", "just", "up", "my", "the", "a", "an", "me", "to", "for"})
