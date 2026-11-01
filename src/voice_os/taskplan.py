@@ -400,7 +400,8 @@ PLAN_SYSTEM = (
     "4. needs lists the ids of steps that must happen first. Use ids s1, s2, ...\n"
     "4a. A step that is one command of the list is do, never decide. Use decide only when the choice depends on "
     "what will be on the screen. Replace every <placeholder> with real words from the request or the screen; "
-    "if the request does not say which, use decide.\n"
+    "if the request does not say which, use decide. The person's own GitHub repositories ('my <name> "
+    "repository') are reached with find my <name> repository, never with a web search.\n"
     "4b. If a part cannot be done with these commands, or needs facts the person did not give (form values, "
     "names, addresses), do not invent steps or facts: list it as "
     '"cannot": [{"part": <number>, "why": "<short reason>"}]. Never make up personal information. Building '

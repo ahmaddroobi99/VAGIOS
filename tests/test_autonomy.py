@@ -645,3 +645,10 @@ class ProviderOrderTests(unittest.TestCase):
         self.assertIn("scripted answers.", chain.status())
         now[0] += 601
         self.assertEqual(broke.ready(), "")
+
+    def test_groq_gpt_oss_models_reason_at_low_effort(self):
+        seen: list = []
+        groq = next(p for p in PROVIDERS if p.name == "groq")
+        self.assertEqual(groq.model, "openai/gpt-oss-120b")
+        CloudModel(groq, environ={"GROQ_API_KEY": "k"}, opener=_opener(seen=seen)).ask("x")
+        self.assertEqual(json.loads(seen[0].data)["reasoning_effort"], "low")

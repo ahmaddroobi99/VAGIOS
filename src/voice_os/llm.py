@@ -67,7 +67,8 @@ class Provider:
 
 
 PROVIDERS: tuple[Provider, ...] = (
-    Provider("groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", "GROQ_API_KEY", "Groq"),
+    # Groq's chat models on 2026-11-01 (its /models list): gpt-oss-120b, qwen3.8-27b, gpt-oss-20b; the Llama models are gone.
+    Provider("groq", "https://api.groq.com/openai/v1", "openai/gpt-oss-120b", "GROQ_API_KEY", "Groq"),
     Provider(
         "gemini",
         "https://generativelanguage.googleapis.com/v1beta/openai",
@@ -250,6 +251,10 @@ class CloudModel:
             # A feature that needs a long answer (a code change) asks for more; the default bounds the cost.
             "max_tokens": tokens,
         }
+        if self.provider.name == "groq" and name.startswith("openai/gpt-oss"):
+            # Groq's gpt-oss models reason before answering; low effort keeps a plan to about a second and leaves the
+            # token budget (and the free tier's daily tokens) for the answer.
+            body["reasoning_effort"] = "low"
         if self.provider.base_url.startswith("https://openrouter.ai") and (name.endswith(":free") or name == "openrouter/free"):
             # The free models are mostly reasoning models: thinking spent all 2,000 tokens and left no answer
             # (2026-11-01). Low effort and room for both; they cost nothing.

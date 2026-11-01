@@ -1057,3 +1057,17 @@ engine with verification and recovery, test, document; commit to a dedicated bra
   among others); configured as `groq llama-3.3-70b-versatile openai/gpt-oss-120b llama-3.1-8b-instant`, unverified
   until a key exists.
 - **PASS** tests/test_autonomy.py 43 (+34 subtests); mypy clean; Ruff clean.
+
+## 2026-11-01 14:00–14:15 MST — Groq key (Ahmad's), made to work
+
+- GROQ_API_KEY stored in ~/.config/voice-os/.env (mode 600); not in the repository (`git grep` finds nothing).
+- Groq's /models for this key: openai/gpt-oss-120b, openai/gpt-oss-20b, qwen/qwen3.8-27b, allam-2-7b (plus
+  speech/guard models). llama-3.3-70b-versatile, llama-3.1-8b-instant and qwen/qwen3-32b answer **404**; gpt-oss-120b
+  answered "OK" in 0.40 s. Config: `groq openai/gpt-oss-120b qwen/qwen3.8-27b openai/gpt-oss-20b`; provider default
+  changed to gpt-oss-120b; gpt-oss gets reasoning_effort low.
+- Through the chain (OpenRouter gpt-4o 402 → skipped → Groq): an answer in 0.91 s. Plan-only, 4 goals: 0.6–2.0 s per plan.
+  The target sentence first went through a web search for the repository; after a prompt rule ("my <name>
+  repository" → find my <name> repository) → 7 steps: open github; find my classroomos repository; what changed in the
+  project; open classroomos in vs code; run the tests (approve); fix the failing tests (approve); what changed.
+  "Organize my Downloads folder" still plans only "open my downloads folder" (the outcome check is what catches it).
+- **PASS** pytest 705 passed, 203 subtests; mypy clean (79 files); Ruff clean.
