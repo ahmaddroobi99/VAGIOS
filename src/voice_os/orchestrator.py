@@ -126,7 +126,9 @@ class Orchestrator:
                 self.store.mark_step(task, index, "pending")
                 self.store.move(task, "awaiting_approval", self.hooks.screen())
                 self.waiting_task, self.waiting_index = task, index
-                return f"{said} After that, I continue with: {', '.join(left)}." if left else said
+                asked = f"{said} After that, I continue with: {', '.join(left)}." if left else said
+                # What the steps before the question found is said too: a grep's result must not vanish behind it.
+                return " ".join([*done, asked])
             if result.outcome in {Outcome.FAILED, Outcome.BLOCKED}:
                 self.store.mark_step(task, index, "failed")
                 self.store.move(task, "failed", self.hooks.screen())

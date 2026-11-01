@@ -248,7 +248,7 @@ class FinalScenarioRunTests(unittest.TestCase):
         runs = Path(tempfile.mkdtemp())
         with patch("voice_os.projects.available_memory_bytes", return_value=4 << 30), patch("voice_os.devtools.RUNS", runs):
             said = actor.accept(sentence)
-            self.assertTrue(said.startswith("Say approve to run the declared tests of this project"), said)
+            self.assertIn("classroomos is open in VS Code. Say approve to run the declared tests of this project", said)
             self.assertTrue(said.endswith("After that, I continue with: explain the results."), said)
             said = actor.accept("approve")
         self.assertIn("Tests of classroomos", said)

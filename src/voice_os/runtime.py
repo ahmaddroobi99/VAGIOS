@@ -536,7 +536,8 @@ def command_task(line: str, project: str = "this") -> Task | str:
     if isinstance(checked, str):
         return checked
     return _task(
-        f"Run {checked.shown()}.",
+        # Read inside "Say approve to ...", so it stays lower case.
+        f"run {checked.shown()}",
         checked.tier,
         RUN_COMMAND,
         {"project": project, "line": checked.shown()},

@@ -89,7 +89,8 @@ class OrchestratorTests(unittest.TestCase):
         run, store = Run(wait_on="close this window"), TaskStore(None)
         orchestrator = Orchestrator(run.hooks(), store)
         said = orchestrator.start("tidy", ["open firefox", "close this window", "open git hub"])
-        self.assertEqual(said, "Say approve to close it. After that, I continue with: open git hub.")
+        # What ran before the question is said first (2026-11-01), then the question.
+        self.assertEqual(said, "Did open firefox. Say approve to close it. After that, I continue with: open git hub.")
         self.assertEqual(store.recent(1)[0].status, "awaiting_approval")
         run.waiting = False
         said = orchestrator.after_approval([{"capability": "x", "verified": True, "outcome": "Closed."}], "Closed.")
