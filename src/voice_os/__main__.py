@@ -36,9 +36,13 @@ def main(argv: list[str] | None = None) -> int:
     pairing.add_argument("choice", choices=("on", "off", "status", "pair"))
 
     run = sub.add_parser("run", help="Run one phrase as if it had been spoken.")
-    run.add_argument("--dry-run", action="store_true", help="Plan the action and do not touch the desktop.")
-    run.add_argument("--read-only", action="store_true", help="Allow reads of the window and approved files.")
-    run.add_argument("--profile", help="Throwaway Firefox profile. The daily profile is refused.")
+    # SUPPRESS: a subcommand's own default would overwrite the flag given before "run", so
+    # "voice-os --dry-run run …" acted on the real desktop until 2026-11-01.
+    run.add_argument("--dry-run", action="store_true", default=argparse.SUPPRESS,
+                     help="Plan the action and do not touch the desktop.")
+    run.add_argument("--read-only", action="store_true", default=argparse.SUPPRESS,
+                     help="Allow reads of the window and approved files.")
+    run.add_argument("--profile", default=argparse.SUPPRESS, help="Throwaway Firefox profile. The daily profile is refused.")
     run.add_argument("phrase", nargs="+")
 
     args = parser.parse_args(argv)
