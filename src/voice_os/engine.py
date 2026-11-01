@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 from voice_os.a11y import A11y
 from voice_os.amo import choose
@@ -10,6 +12,7 @@ from voice_os.desktop import Desktop
 from voice_os.dictate import Dictator
 from voice_os.extension import ExtensionInstaller
 from voice_os.parse import Command, parse, strip_wake
+from voice_os.runtime import Runtime
 from voice_os.screen import Screen
 from voice_os.session import Session
 from voice_os.text import normalize
@@ -25,17 +28,17 @@ class Outcome:
 class DryInstaller:
     """Resolve the extension and say the three clicks, without touching the desktop."""
 
-    def __init__(self, speaker):
+    def __init__(self, speaker: Callable[[str], Any]) -> None:
         self.speaker = speaker
 
-    def install_addon(self, addon) -> str:
+    def install_addon(self, addon: Any) -> str:
         self.speaker("Opening the browser to extensions.")
         self.speaker(f"Searching for {addon.name}.")
         self.speaker(f"Downloading {addon.name}.")
         self.speaker(f"Finishing setup for {addon.name}.")
         return f"{addon.name} would be installed."
 
-    def finish(self, pending: dict | None) -> str:
+    def finish(self, pending: dict[str, Any] | None) -> str:
         if not pending:
             return "There is no extension waiting to finish."
         return f"{pending.get('name', 'The extension')} would be finished."
@@ -44,18 +47,18 @@ class DryInstaller:
 class Engine:
     def __init__(
         self,
-        speaker,
+        speaker: Callable[[str], Any],
         *,
         dry_run: bool = False,
         read_only: bool = False,
-        audit=None,
+        audit: Any = None,
         profile: str | None = None,
         desktop: Desktop | None = None,
         session: Session | None = None,
-        installer=None,
-        a11y=None,
+        installer: Any = None,
+        a11y: Any = None,
         screen: Screen | None = None,
-    ):
+    ) -> None:
         self.speaker = speaker
         self.session = session or Session.load()
         self.desktop = desktop or Desktop()
@@ -67,7 +70,7 @@ class Engine:
         self.read_only = read_only
         self.audit = audit
         self.profile = profile
-        self._action_runtime = None
+        self._action_runtime: Runtime | None = None
         self.dictator = Dictator(self.desktop, self.a11y, self.screen, self.session)
         if installer is not None:
             self.installer = installer
@@ -110,6 +113,7 @@ class Engine:
         if self._action_runtime is not None and self._action_runtime.pending is not None:
             if command.name == "stop":
                 self._action_runtime.pending = None
+                self._action_runtime.approvals.cancel("stopped")
                 self._action_runtime.cancel.cancel()
                 return Outcome(say="Stopped.")
             return Outcome(say="Say approve or reject.")
@@ -192,7 +196,7 @@ class Engine:
             return "I can download a browser extension."
         return runtime.command(f"download extension {command.query}")
 
-    def _actions(self):
+    def _actions(self) -> Runtime:
         if self._action_runtime is not None:
             return self._action_runtime
         from voice_os.audit import AuditLog
@@ -218,5 +222,5 @@ class Engine:
         return runtime
 
 
-def _choose(query: str):
+def _choose(query: str) -> Any:
     return choose(query)

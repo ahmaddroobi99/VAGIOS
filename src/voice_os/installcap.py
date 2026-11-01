@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from typing import Any
 
 import uuid
 from pathlib import Path
@@ -30,13 +31,13 @@ def browser_capabilities() -> dict[str, Capability]:
     return {**CAPABILITIES, "install_extension": INSTALL_EXTENSION}
 
 
-def browser_planner(profile: str | None = None, chooser=None, here: Callable[[], str] | None = None):
+def browser_planner(profile: str | None = None, chooser: Any = None, here: Callable[[], str] | None = None) -> "_Planner":
     """Resolve the listing first. The browser stays closed until approve.
 
     ``here`` names the approved project in view, for file requests that name none.
     """
     pick = chooser or choose
-    stash: dict = {}
+    stash: dict[str, Any] = {}
 
     def planner(text: str) -> Task | str | None:
         base = plan(text, here=here)
@@ -68,8 +69,19 @@ def browser_planner(profile: str | None = None, chooser=None, here: Callable[[],
         open_after = "github" if command.extra.get("open_git") == "github" else ""
         return install_task(addon, safe, command.query, open_after)
 
-    planner.stash = stash
-    return planner
+    # Read back by the window and the command line: which add-on the planner resolved.
+    return _Planner(planner, stash)
+
+
+class _Planner:
+    """The browser planner and the add-on it last resolved (``stash``)."""
+
+    def __init__(self, plan_text: Callable[[str], Task | str | None], stash: dict[str, Any]) -> None:
+        self._plan = plan_text
+        self.stash = stash
+
+    def __call__(self, text: str) -> Task | str | None:
+        return self._plan(text)
 
 
 def install_task(addon: Addon, profile: str, query: str, open_after: str = "") -> Task:
@@ -119,7 +131,7 @@ def install_task(addon: Addon, profile: str, query: str, open_after: str = "") -
     )
 
 
-def run_install(arguments: dict, ctx) -> str:
+def run_install(arguments: dict[str, str], ctx: Any) -> str:
     try:
         return _install(arguments, ctx)
     except Cancelled:
@@ -129,7 +141,7 @@ def run_install(arguments: dict, ctx) -> str:
         return text or "That did not finish."
 
 
-def verify_install(arguments: dict, ctx, said: str) -> tuple[bool, str]:
+def verify_install(arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     name = str(arguments.get("name") or "")
     guid = str(arguments.get("guid") or "")
     profile = Path(str(arguments.get("profile") or ""))
@@ -147,7 +159,7 @@ def verify_install(arguments: dict, ctx, said: str) -> tuple[bool, str]:
     return False, "extensions.json did not show the extension enabled"
 
 
-def _install(arguments: dict, ctx) -> str:
+def _install(arguments: dict[str, str], ctx: Any) -> str:
     profile = safe_profile(str(arguments.get("profile") or ""))
     if profile is None:
         return "I will not install into the daily Firefox profile."
@@ -165,7 +177,7 @@ def _install(arguments: dict, ctx) -> str:
         return f"{addon.name} is already installed."
     installer = getattr(ctx, "installer", None)
     if installer is not None and not isinstance(installer, ExtensionInstaller):
-        return installer.install_addon(addon)
+        return str(installer.install_addon(addon))
     screen = getattr(ctx, "screen", None) or Screen(ctx.desktop)
     speaker = getattr(ctx, "speaker", None) or (lambda _text: None)
     real = ExtensionInstaller(ctx.desktop, screen, speaker, profile=profile)

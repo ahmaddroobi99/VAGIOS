@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import json
 import urllib.parse
 import urllib.request
@@ -111,7 +113,7 @@ def _score(query: str, addon: Addon) -> int:
     return overlap * 15
 
 
-def _addon(item: dict) -> Addon | None:
+def _addon(item: dict[str, Any]) -> Addon | None:
     name = item.get("name")
     if isinstance(name, dict):
         name = name.get("en-US") or next(iter(name.values()), "")
@@ -131,7 +133,7 @@ def _addon(item: dict) -> Addon | None:
     )
 
 
-def _publisher(item: dict) -> str:
+def _publisher(item: dict[str, Any]) -> str:
     names: list[str] = []
     for author in item.get("authors") or []:
         if not isinstance(author, dict):

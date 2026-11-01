@@ -1,0 +1,148 @@
+"""The mission's developer scenario end to end on the fake desktop, with real pytest runs and a stand-in model.
+
+"AIOS, open GitHub, find my ClassroomOS repository, open the project in VS
+Code, run its tests, explain the results, and propose a fix for the failing
+tests." The desktop and browser are fakes, the model returns fixed edit
+blocks, and ClassroomOS is a disposable fixture listed as an approved root:
+nothing here touches the real desktop, a real model or the real ClassroomOS.
+The project's tests really run, before and after the approved change.
+"""
+
+from __future__ import annotations
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from tests import test_windows
+from voice_os.assistant import Answer
+
+LESSONS = "def count(lessons):\n    return len(lessons) - 1\n"
+TEST = "from classroom.lessons import count\n\n\ndef test_count():\n    assert count(['a', 'b']) == 2\n"
+FIX = "File: classroom/lessons.py\n<<<<<<< SEARCH\n    return len(lessons) - 1\n=======\n    return len(lessons)\n>>>>>>> REPLACE\n"
+SENTENCE = ("AIOS, open GitHub, find my ClassroomOS repository, open the project in VS Code, run its tests, "
+            "explain the results, and propose a fix for the failing tests.")
+
+
+class Scenario(unittest.TestCase):
+    """The fake desktop, a disposable approved ClassroomOS with one failing test, and a stand-in model; no tests here."""
+
+    def setUp(self):
+        self.desk, self.actor = test_windows.FinalScenarioRunTests._scenario(self, open_in_code=False)
+        self.project = Path(self.actor.runtime.files.named("classroomos").path)
+        (self.project / "pyproject.toml").write_text("[project]\nname='classroom'\n", encoding="utf-8")
+        (self.project / "classroom").mkdir()
+        (self.project / "classroom" / "__init__.py").write_text("", encoding="utf-8")
+        (self.project / "classroom" / "lessons.py").write_text(LESSONS, encoding="utf-8")
+        (self.project / "tests").mkdir()
+        (self.project / "tests" / "conftest.py").write_text(
+            "import sys, pathlib\nsys.path.insert(0, str(pathlib.Path(__file__).parents[1]))\n", encoding="utf-8")
+        (self.project / "tests" / "test_lessons.py").write_text(TEST, encoding="utf-8")
+        (self.project / ".venv" / "bin").mkdir(parents=True)
+        (self.project / ".venv" / "bin" / "python").symlink_to(sys.executable)
+        opened = self.actor.runtime.spawn
+
+        def spawn(argv):
+            # Firefox opens GitHub in its window; code opens the folder in a new VS Code window.
+            return opened(argv) if argv[0] == "code" else self.desk._show("GitHub")
+
+        self.actor.runtime.spawn = spawn
+        self.local.answer = Answer(text=FIX, model="stub", stop_reason="end_turn")
+        for target, folder in (("voice_os.devtools.RUNS", tempfile.mkdtemp()), ("voice_os.patches.PATCHES", tempfile.mkdtemp())):
+            patcher = patch(target, Path(folder))
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        memory = patch("voice_os.projects.available_memory_bytes", return_value=4 << 30)
+        memory.start()
+        self.addCleanup(memory.stop)
+
+
+
+class DeveloperScenarioTests(Scenario):
+    def test_open_find_open_run_explain_propose_then_apply_after_approve_and_tests_pass(self):
+        said = self.actor.accept(SENTENCE)
+        # Four steps ran; running the project's code waits for approve, and the rest waits with it.
+        self.assertTrue(said.startswith("Say approve to run the declared tests of this project"), said)
+        self.assertTrue(said.endswith("After that, I continue with: explain the results, propose a fix for the failing tests."), said)
+        stored = self.actor.tasks.recent(1)[0]
+        self.assertEqual(stored.tiers, [1, 1, 1, 2, 0, 1])
+
+        said = self.actor.accept("approve")
+        self.assertIn("Tests of classroomos", said)
+        self.assertIn("1 failed", said)
+        self.assertIn("Proposed change to classroom/lessons.py: 1 line added, 1 removed. Nothing is changed yet", said)
+        self.assertEqual((self.project / "classroom" / "lessons.py").read_text(encoding="utf-8"), LESSONS)
+        verified = [record["capability"] for record in self.actor.runtime.audit.records if record.get("verified")]
+        self.assertEqual(verified, ["open_site", "open_own_repository", "open_project", "run_tests", "test_results",
+                                    "propose_fix"])
+        stored = self.actor.tasks.recent(1)[0]
+        self.assertEqual((stored.status, stored.step_states.count("verified")), ("completed", 6))
+        # The model saw the failing test as data and the source as the one file it may change.
+        prompt = self.local.prompts[-1]
+        self.assertIn('<file path="classroom/lessons.py" editable="yes">', prompt)
+        self.assertIn('<file path="tests/test_lessons.py" editable="no">', prompt)
+
+        self.assertIn("added return len(lessons)", self.actor.accept("show the change"))
+        self.assertEqual(self.actor.accept("apply the change"),
+                         "Say approve to apply the proposed code change to its file and run the project's tests.")
+        said = self.actor.accept("approve")
+        self.assertTrue(said.startswith("Applied the change to classroom/lessons.py"), said)
+        self.assertIn("1 passed", said)
+        self.assertEqual((self.project / "classroom" / "lessons.py").read_text(encoding="utf-8"),
+                         "def count(lessons):\n    return len(lessons)\n")
+
+    def test_rejecting_the_test_run_runs_nothing_after_it(self):
+        self.actor.accept(SENTENCE)
+        self.assertEqual(self.actor.accept("reject"), "Rejected. I did not run: explain the results, propose a fix for the failing tests.")
+        self.assertEqual(self.local.prompts, [])
+        self.assertEqual(self.actor.tasks.recent(1)[0].status, "cancelled")
+
+    def test_stop_during_the_wait_ends_the_task_and_leaves_the_project_untouched(self):
+        self.actor.accept(SENTENCE)
+        self.assertEqual(self.actor.accept("stop"), "Stopped.")
+        from voice_os.cancel import CancelToken
+
+        self.actor.use_cancel(CancelToken())
+        self.assertEqual(self.actor.accept("approve"), "There is nothing to approve.")
+        self.assertEqual(self.local.prompts, [])
+        self.assertEqual((self.project / "classroom" / "lessons.py").read_text(encoding="utf-8"), LESSONS)
+        self.assertEqual(self.actor.tasks.recent(1)[0].status, "cancelled")
+        self.assertEqual(self.actor.accept("resume the task"), "There is no interrupted task to resume.")
+
+
+
+
+class AutonomousScenarioTests(Scenario):
+    """The same project, with the bounded fix job as the sentence's last step: one approve, then it works alone."""
+
+    SENTENCE = ("AIOS, open GitHub, find my ClassroomOS repository, open the project in VS Code, "
+                "and fix the failing tests.")
+
+    def test_open_find_open_then_fix_the_tests_after_one_approve(self):
+        said = self.actor.accept(self.SENTENCE)
+        self.assertTrue(said.startswith("I will work on classroomos by myself"), said)
+        self.assertTrue(said.endswith("Say approve to let me, or reject."), said)
+        verified = [record["capability"] for record in self.actor.runtime.audit.records if record.get("verified")]
+        self.assertEqual(verified, ["open_site", "open_own_repository", "open_project"])
+        self.assertEqual(self.actor.tasks.recent(1)[0].status, "awaiting_approval")
+
+        said = self.actor.accept("approve")
+        self.assertEqual(said, "At the start, 1 failing. Round 1: all tests pass. The tests of classroomos pass now. "
+                               "Say undo the change to put back the newest change.")
+        self.assertEqual((self.project / "classroom" / "lessons.py").read_text(encoding="utf-8"),
+                         "def count(lessons):\n    return len(lessons)\n")
+        stored = self.actor.tasks.recent(1)[0]
+        self.assertEqual((stored.status, stored.step_states), ("completed", ["verified"] * 4))
+        self.assertIsNone(self.actor.approvals.lease)
+
+    def test_rejecting_the_job_ends_the_task_with_nothing_changed(self):
+        self.actor.accept(self.SENTENCE)
+        self.assertEqual(self.actor.accept("reject"), "Rejected. Nothing ran.")
+        self.assertEqual(self.actor.tasks.recent(1)[0].status, "cancelled")
+        self.assertEqual((self.project / "classroom" / "lessons.py").read_text(encoding="utf-8"), LESSONS)
+
+
+if __name__ == "__main__":
+    unittest.main()

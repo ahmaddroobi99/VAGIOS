@@ -79,7 +79,7 @@ def outcome_lamp(records: list[dict[str, Any]], said: str) -> str:
     return _OUTCOME_LAMPS.get(result_from_records(records, said).outcome.value, "")
 
 
-def _style(gdk, gtk) -> None:
+def _style(gdk: Any, gtk: Any) -> None:
     provider = gtk.CssProvider()
     provider.load_from_data(
         b"""
@@ -226,7 +226,7 @@ def run_panel(read_only: bool = False) -> int:
 
         gi.require_version("Gdk", "3.0")
         gi.require_version("Gtk", "3.0")
-        from gi.repository import Gtk
+        from gi.repository import Gtk  # noqa: F401 - imported only to prove GTK 3 loads
     except Exception as exc:
         print(f"The status window needs GTK 3, which did not load: {exc}", file=sys.stderr)
         return 1
@@ -286,7 +286,7 @@ class Panel:
             profile=STATE / "profile.json",
             media=Media(),
             volume=Volume(),
-            screen=Screen(desktop),
+            screen=self._screen(desktop),
             system=SystemInfo(),
             code_focus=focused_in,
             assistant=Assistant(),
@@ -294,13 +294,16 @@ class Panel:
             agent_model=agent_chain(),
             # Only the window keeps tasks on disk: it is the one instance, so it alone may mark open tasks interrupted.
             tasks=STATE / "tasks.sqlite3",
+            approvals_log=STATE / "approvals.jsonl",
         )
         if self.actor.interrupted_at_start:
             print(f"tasks interrupted by the last exit: {self.actor.interrupted_at_start}", flush=True)
         self.actor.runtime.addon_stash = planner.stash
         self.actor.runtime.speaker = lambda text: print(text, flush=True) if text else None
         self.actor.runtime.on_plan = lambda text: self._idle_plan(text)
-        self.transcriber = None
+        # A reminder that is due is shown and spoken from its timer's thread.
+        self.actor.notify = self._confirm
+        self.transcriber: Any = None
         self.model_error = ""
         self.device: tuple[str, str] | None = None
         self.holding = False
@@ -548,13 +551,13 @@ class Panel:
         finally:
             self._syncing = False
 
-    def _focus_lost(self, *_args) -> bool:
+    def _focus_lost(self, *_args: Any) -> bool:
         # A missed key release must not leave the microphone recording.
         self.holding = False
         self._space_down = False
         return False
 
-    def _mode_changed(self, combo) -> None:
+    def _mode_changed(self, combo: Any) -> None:
         self.collect_draft = combo.get_active() == 1
         self.pages.set_visible_child_name("draft" if self.collect_draft else "commands")
         self.draft_actions.set_visible(self.collect_draft)
@@ -563,11 +566,25 @@ class Panel:
         self.draft_count.set_visible(self.collect_draft)
         self._apply_board()
 
+    def _screen(self, desktop: Any) -> Any:
+        """The screen reader, with page controls from the Voice OS Bridge add-on when you turned it on."""
+        from voice_os import bridge
+
+        screen = Screen(desktop)
+        if not bridge.wanted(load_settings(STATE / "settings.json")):
+            return screen
+        started = bridge.start()
+        if isinstance(started, str):
+            print(started, flush=True)
+            return screen
+        print(f"browser bridge listening on 127.0.0.1:{started.port}", flush=True)
+        return bridge.BridgedScreen(screen, started, desktop)
+
     def _draft_text(self) -> str:
         buffer = self.draft_view.get_buffer()
-        return buffer.get_text(buffer.get_start_iter(), buffer.get_end_iter(), True)
+        return str(buffer.get_text(buffer.get_start_iter(), buffer.get_end_iter(), True))
 
-    def _clear_draft(self, *_args) -> None:
+    def _clear_draft(self, *_args: Any) -> None:
         if self._worker_alive:
             return
         self.draft.clear()
@@ -582,7 +599,7 @@ class Panel:
             self.draft_count.set_text("No clear words added, or draft limit reached. Please try again.")
         return False
 
-    def _insert_draft(self, *_args) -> None:
+    def _insert_draft(self, *_args: Any) -> None:
         if self._worker_alive or self.actor.runtime.read_only:
             return
         text = self._draft_text()
@@ -606,7 +623,7 @@ class Panel:
         self.mode.set_sensitive(False)
         self.draft_view.set_editable(False)
         self._show("Working", "Inserting the reviewed draft into Mousepad.")
-        token = self.cancel
+
         def insert() -> None:
             from gi.repository import GLib
             try:
@@ -656,6 +673,10 @@ class Panel:
         except OSError:
             return True
         self.memory_note = f"Memory is low: {item.available_kib // 1024} MiB free. " if item.low else ""
+        model = self.actor.runtime.local_model
+        if item.low and getattr(model, "last_choice", None) is not None:
+            # A model Voice OS used is unloaded now rather than a minute later; off the window's thread.
+            threading.Thread(target=model.release, daemon=True).start()
         return True
 
     def stop_now(self) -> None:
@@ -709,7 +730,7 @@ class Panel:
     def _end(self) -> None:
         self.holding = False
 
-    def _key_press(self, _widget, event) -> bool:
+    def _key_press(self, _widget: Any, event: Any) -> bool:
         if event.keyval == self._gdk.KEY_Escape:
             self.stop_now()
             return True
@@ -723,7 +744,7 @@ class Panel:
         self._begin()
         return True
 
-    def _key_release(self, _widget, event) -> bool:
+    def _key_release(self, _widget: Any, event: Any) -> bool:
         if event.keyval != self._gdk.KEY_space:
             return False
         self._space_down = False
@@ -1059,7 +1080,7 @@ class Panel:
 
         GLib.idle_add(self._show, state, detail)
 
-    def _on_destroy(self, *_args) -> None:
+    def _on_destroy(self, *_args: Any) -> None:
         self._closed = True
         self.holding = False
         self.cancel.cancel()

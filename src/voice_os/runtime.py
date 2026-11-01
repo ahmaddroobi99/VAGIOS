@@ -10,6 +10,7 @@ from typing import Any
 
 from voice_os import controls
 from voice_os.apps import resolve_app
+from voice_os.approvals import EXPIRED, GONE, PHRASE, Broker, Request
 from voice_os.audit import AuditLog
 from voice_os.commands import RUN_COMMAND, parse_line, spoken_line
 from voice_os.report import PHRASES as REPORT_PHRASES
@@ -58,6 +59,7 @@ class Runtime:
         volume: Any = None,
         screen: Any = None,
         system: Any = None,
+        approvals: Broker | None = None,
     ) -> None:
         # Real players, volume, screen reading and system figures are passed in by
         # the window and the command line only, so tests never touch this machine.
@@ -79,6 +81,11 @@ class Runtime:
         self.local_model: Any = None
         # The model for autopilot plans and summaries: free cloud providers, then the local model (voice_os.llm).
         self.agent_model: Any = None
+        # Set by the window and the command line for add-on installs: the installer, a speaker for
+        # progress lines, and what the browser planner resolved (the add-on install step reads all three).
+        self.installer: Any = None
+        self.speaker: Callable[[str], Any] | None = None
+        self.addon_stash: dict[str, Any] = {}
         self.desktop = desktop
         self.cancel = cancel
         self.audit = audit or AuditLog()
@@ -99,6 +106,9 @@ class Runtime:
         self.pending_until = 0.0
         self.pending_mode = ""
         self.pending_echo = ""
+        # Every approval goes through one broker (voice_os.approvals); the actor shares its own.
+        self.approvals = approvals if approvals is not None else Broker()
+        self.ticket: Request | None = None
 
     @property
     def files(self) -> FileLibrary:
@@ -149,20 +159,30 @@ class Runtime:
     def approve(self, text: str) -> str:
         if self.pending is None:
             return "There is nothing to approve."
-        if self.clock() > self.pending_until:
-            task = self.pending
+        task = self.pending
+        index = self.pending_index
+        waiting = task.steps[index] if index < len(task.steps) else None
+        if waiting is None:
+            problem = GONE
+        else:
+            # The tier is computed again now: a grant for tier 2 cannot run a step that has become tier 3.
+            tier = tier_for(waiting.capability, waiting.arguments, self.capabilities)
+            problem = self.approvals.grant(self.ticket, normalize(text), waiting.capability, waiting.arguments, tier)
+        if problem == EXPIRED:
             self._clear_pending()
             task.status = "expired"
             self.plan_text = describe(task)
             self._log(task, None, approval="expired", outcome="That approval expired.", verified=False, evidence="15s")
             return "That approval expired."
-        if self.pending_mode == "echo":
-            if normalize(text) != self.pending_echo:
-                return f"Say {self.pending_echo}."
-        elif normalize(text) not in {"approve", "approve step"}:
-            return "Say approve or reject."
-        task = self.pending
-        index = self.pending_index
+        if problem == PHRASE:
+            return f"Say {self.pending_echo}." if self.pending_mode == "echo" else "Say approve or reject."
+        if problem:
+            self._clear_pending()
+            task.status = "blocked"
+            self.plan_text = describe(task)
+            said = "That approval is no longer valid, so I did not run it."
+            self._log(task, waiting, approval="rejected", outcome=said, verified=False, evidence=f"approval {problem}")
+            return said
         self._clear_pending()
         try:
             said = self._run(task, task.steps[index], "spoken")
@@ -188,6 +208,8 @@ class Runtime:
         if self.pending is None:
             return "There is nothing to reject."
         task = self.pending
+        if self.ticket is not None:
+            self.approvals.reject(self.ticket)
         self._clear_pending()
         task.status = "rejected"
         self.plan_text = describe(task)
@@ -233,11 +255,22 @@ class Runtime:
             said = _blocked(task, step)
             self._log(task, step, approval="rejected", outcome=said, verified=False, evidence="read only" if self.read_only else "blocked")
             return said
+        if decision == "confirm":
+            # A job you approved as a whole (voice_os.autofix) may hold a lease for this tier-2 step in this project.
+            leased = self.approvals.use_lease(step.capability, self._step_project(step), tier)
+            if leased:
+                return self._run(task, step, f"lease {leased}")
         if decision in {"confirm", "confirm_echo"}:
+            # Asked first: a request that waited before is superseded and its owner forgets it.
+            ticket = self.approvals.ask(
+                "runtime", capability=step.capability, arguments=step.arguments, tier=tier, summary=task.goal,
+                seconds=_APPROVAL_SECONDS, clock=self.clock, task_id=task.id, step_id=step.id, on_drop=self._dropped,
+            )
             task.status = "awaiting_confirmation"
             self.pending = task
             self.pending_index = index
-            self.pending_until = self.clock() + _APPROVAL_SECONDS
+            self.ticket = ticket
+            self.pending_until = ticket.deadline
             self.pending_mode = "echo" if decision == "confirm_echo" else "approve"
             self.pending_echo = "approve submit"
             said = f"Say {self.pending_echo} to {task.goal}." if decision == "confirm_echo" else f"Say approve to {task.goal}."
@@ -318,16 +351,40 @@ class Runtime:
             }
         )
 
+    def _step_project(self, step: Step) -> str:
+        """The approved project a step acts on, by its root name; "" when it names none or none is approved."""
+        if step.capability in {controls.APPLY_CHANGE, controls.UNDO_CHANGE}:
+            return str(getattr(self.notes.get("patch"), "project", "") or "")
+        if "project" not in step.arguments:
+            return ""
+        from voice_os.projects import resolve
+
+        try:
+            root, _problem = resolve({"project": step.arguments["project"]}, self)
+        except Exception:
+            return ""
+        return root.name if root is not None else ""
+
     def _clear_pending(self) -> None:
         self.pending = None
         self.pending_mode = ""
         self.pending_echo = ""
+        self.ticket = None
+
+    def _dropped(self) -> None:
+        """The broker dropped this step's request (Stop, or a newer request): none of it will run."""
+        task = self.pending
+        self._clear_pending()
+        if task is not None:
+            task.status = "cancelled"
+            self.plan_text = describe(task)
 
 
 _REPOSITORY_STEPS = frozenset({controls.OWN_REPO, controls.FIND_REPO, controls.OPEN_REPO, controls.OPEN_README})
 _SPOKEN_ONLY = frozenset(
     {"read_page", "read_selection", "explain_architecture", "explain_with_claude", "screen_report", "describe_screen", "list_windows",
-     "test_results", "show_change", "list_controls"}
+     "test_results", "show_change", "list_controls", "project_changes", "explain_failures", "summarize_page",
+     "explain_file", "answer_question", "recent_downloads", "find_home_file"}
 )
 
 

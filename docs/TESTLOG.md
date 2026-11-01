@@ -816,6 +816,89 @@ for app in pyatspi.Registry.getDesktop(0):
 - **Observed result:** exit 0, no output.
 - **Not run:** original full suite (`.venv` unavailable in isolated environment), mypy, ruff, application startup/check, real GUI and microphone acceptance. **Verdict:** PARTIAL / MANUAL-PENDING for device gates.
 
+## 2026-10-31 13:46–15:10 and 19:28–19:50 PDT — Autonomous session (Claude), branch feat/autonomous-2026-10-31
+
+All automated; fake desktop, stand-in model and disposable projects unless stated. No microphone,
+no live GUI keystrokes, no model loaded, no install other than Ruff in `.venv`.
+
+- **PASS baseline** (13:47, main bf6597e): `.venv/bin/python -m pytest -q -p no:cacheprovider` → 483 passed, 113 subtests, 1 warning, 37.96 s, peak RSS 171 MiB. `.venv/bin/python -m mypy` → **FAIL 84 errors in 13 files (58 checked)**. Ruff absent.
+- **PASS live read-only model discovery** (13:58): `LocalModel(metrics=None).manager.choose()` against the running Ollama → qwen3:4b only, need 3,613 MiB, 912 MiB free → refused; `/api/ps` empty after. **BLOCKED real-model acceptance** (no model fits).
+- **FAIL→PASS reproductions on 508143d (archived copy), then fixed:**
+  - Stop then approve ran a model plan: `after stop, approve -> Done, 1 steps. GitHub is open.` → fixed a9ab124 (`tests/test_approvals.py`).
+  - "open git hub and run apt upgrade" → `Done, 2 steps. GitHub is open. I will not run system commands…`, records `[('open_site', True)]`, tiers `[0, 0]` → fixed 45ec276, a1ee5d5.
+  - Same-size patch tested against a stale `.pyc` (`2 failed` after the fix was written) → `PYTHONDONTWRITEBYTECODE=1` in test runs, e54d3d9.
+  - Stop while a task step awaited approval, then approve → `There is nothing to approve. I did not run: …` → fixed df9a7da.
+- **PASS synthetic voice** (Piper ryan+amy → `decode_hold`): before the grammar change, page pass missed "approve submit" 4/4 and heard "go to git hub" as "go to get hub" 4/4; after: `scripts/voice_eval.py 2 "go to git hub" "approve"` → commands 11/12, page 11/12 (one "approve" miss, ryan). Full `scripts/voice_eval.py 1` → commands 117/120, page 118/120, searches 7/8, sentences 1/2, topics 19/20, decode median 0.173 s. Not a microphone result.
+- **PASS vocabulary**: all 273 command/page grammar words found by `vosk_model_find_word` in the small model (`tests/test_voice_regression.py`).
+- **PASS JS syntax**: `node --check` on the add-on's background.js, content.js, options.js. The add-on was **not** loaded in Firefox.
+- **PARTIAL soak #1** (started 14:48, `scripts/soak.py 20`; the session ended before it finished, no summary line): last samples round 635→755 at 534–635 s, RSS 93,992→94,056 KiB, threads 1, fds 4, children 0, stored tasks capped at 200.
+- **PASS final** (19:28, HEAD 4a26af7 + docs; run by the os-33 session): pytest 561 passed, 159 subtests, 1 warning, 53.70 s, max RSS 274,972 KiB; mypy "Success: no issues found in 63 source files"; `ruff check .` "All checks passed!"; `git diff --check` clean. Re-run 19:34 by this session: 561 passed / 159 subtests, 52.11 s, max RSS 275,320 KiB; mypy and Ruff clean.
+- **PASS `./voice-os check`** (19:28, os-33): local model "1982 MiB free, 3613 MiB needed for qwen3:4b; qwen3:0.6b is not installed"; no Claude key; start at login on.
+- **PASS soak #2** (os-33 session, 19:29–19:49): `.venv/bin/python scripts/soak.py 20 <scratchpad>/soak-20.json` → exit 0, `{"rounds": 1374, "minutes": 20.02, "peak_rss_kib": 94596, "problems": []}`. 274 samples: threads 1, fds 5 then 4, children 0 throughout; stored tasks and approval history stop at 200; audit records rotate (1,998 → 1,056 at round 1370). The summary's `rss_growth_kib_after_warmup: -28812` is **not** a memory decrease: RSS fell from 94,596 to 65,288 KiB in one step between rounds 1350 and 1355 with no workload change (swap-out on a 7.4 GiB machine under load). Fair figure: 94,144 KiB at warm-up (round 345) → 94,596 KiB before the drop, +452 KiB over ≈ 1,340 rounds. soak.py now also samples VmSwap and judges growth on RSS + swap.
+- **MANUAL-PENDING:** MIC-06–12; live keyboard-menu check; bridge add-on in Firefox; real-model plan/rewrite/change/fix; ClassroomOS approval.
+
+## 2026-10-31 19:50–20:20 PDT — Feature build (Claude os-2d), branch feat/autonomous-2026-10-31
+
+Ahmad: "Build other features. We can test them later… make it coding assistant." Every feature has
+automated tests on fakes, stand-in models and disposable projects (real pytest and git runs); none
+was used live, with the microphone, or with a real model.
+
+- **PASS** `tests/test_autofix.py` 8 (+4 subtests): one approve → lease → two rounds to green (2 → 1 → 0
+  failing, real pytest), steps logged `lease <id>`, lease gone after; a round that does not help is
+  undone; reject runs nothing; Stop mid-job ends it and the lease with nothing written; passing tests
+  need no job; lease refuses other projects, tier 3, unleasable capabilities, used-up and expired.
+- **PASS** `tests/test_scenario.py` 5: the sentence "open GitHub, find my ClassroomOS repository, open the
+  project in VS Code, and fix the failing tests" → three steps, one question, approve → green; reject →
+  task cancelled, nothing changed.
+- **PASS** `tests/test_codehelp.py` 19: git status/numstat parsing and a real scratch repository (index
+  mtime unchanged — nothing written), why the tests failed (model and no-model fallback), page summary,
+  time/date, reminders (fake scheduler; not in the audit log; Stop keeps them; limits), open a file at a
+  line (`code -g`, secret/unknown refused), questions answered and not logged, new test files proposed →
+  created after approve → deleted by undo; an existing test file never replaced; a file appearing before
+  apply stops it; an edited new file is not deleted; home folders; app allowlist; explain this file with
+  secret lines withheld.
+- **PASS** synthetic voice subset: `scripts/voice_eval.py 1 "fix the failing" "what time" "what changed"
+  "why did" "summarize" "explain this file" "downloads folder"` → commands 14/14, page 13/14 ("fix the
+  failing tests" heard as "thats the failing tests" in the page pass).
+- **PASS final** (20:13, HEAD 6571f8f): `.venv/bin/python -m pytest -q -p no:cacheprovider` → 590 passed,
+  163 subtests, 1 warning, 58.71 s; mypy "Success: no issues found in 69 source files"; Ruff clean.
+- **MANUAL-PENDING:** all of the above on the real desktop; a real model for fixes, tests, answers and
+  summaries.
+
+## 2026-10-31 22:41–22:55 PDT — Your own files (Claude), branch feat/autonomous-2026-10-31
+
+Ahmad: "continue" (after "Build other features. We can test them later."). Commit 2d6da26.
+
+- **PASS** `tests/test_homefiles.py` 14 (+6 subtests): phrases parse ("find … on the page" still the page
+  search); newest downloads first, `.part` counted as arriving, hidden files, folders and symbolic links left
+  out, a secret-looking name said as "a private file"; any letter case; hidden, `node_modules` and
+  outside-the-folders files ignored; depth and entry limits reported as a short search; Stop raises
+  Cancelled; actor: downloads spoken and their names not in the audit log; one match → "open that folder"
+  opens it in a stand-in Thunar, verified, folder name not logged; several, none, a secret name refused;
+  "tax return dot pdf" finds tax_return.pdf; a folder that has gone is not opened.
+- **PASS** read-only timing on this home (counts only, no names printed): an absent name searched all six
+  folders in 0.10 s warm (0.25 s cold) with no limit reached once SCAN_DEPTH ≥ 14 and SCAN_LIMIT ≥ 100,000;
+  set to 16 and 200,000. Downloads listing 0.005 s.
+- **PASS** `scripts/voice_eval.py 2 "what did i download" "where is the file" "open that folder"` →
+  commands 12/12, page 12/12, decode median 0.172 s.
+- **PASS final** (22:48, HEAD 2d6da26): `.venv/bin/python -m pytest -q -p no:cacheprovider` → 604 passed,
+  169 subtests, 1 warning, 57.85 s; mypy "Success: no issues found in 70 source files"; `ruff check .`
+  "All checks passed!"; `git diff --check` clean.
+- **MANUAL-PENDING:** say the three phrases in the real window; Thunar opening the found folder live.
+
+## 2026-10-31 23:00 PDT — Merge to main and push (Ahmad: "push and merge all the open PRs and sub-branches to main")
+
+- `git merge --ff-only feat/autonomous-2026-10-31` on main (bf6597e → 09590bd); `git merge -s ours
+  fix/approved-patch-safety` → c128180 (its 9d7ec71 is 87d66c1; its 798e622 docs already in main, checked
+  by grep and diff); Dependabot #3 pytest 9.0.3 → 18ac022 (pyproject conflict resolved keeping the mypy and
+  Ruff pins); Dependabot #2 setuptools 84.1.0 → 7ba427d.
+- **PASS** `.venv/bin/python -m pytest -q -p no:cacheprovider` on 7ba427d → 604 passed, 169 subtests,
+  60.31 s (venv still has pytest 9.0.2 and setuptools 78.1.1; nothing was installed). pyproject parses.
+- **Unverified:** a build with setuptools 84.1.0 (needs a download).
+- `git push origin main` → bf6597e..7ba427d; `gh pr list --state all` → #2, #3 MERGED. Every local and
+  remote branch: `git rev-list --count main..<branch>` = 0. Deleting the merged branches was not done
+  (permission denied in this session).
+
 ## 2026-11-01 — Autonomy slice (cloud container, headless)
 
 - **Environment:** Claude Code cloud container; Python 3.13.18 (project pins 3.14); scratch venv with pytest 9.0.2, mypy 1.19.1, anthropic 1.15.0, vosk 0.3.45, ruff. No X display, xdotool, microphone, Ollama or provider keys.

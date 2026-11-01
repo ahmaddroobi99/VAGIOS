@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from voice_os.approvals import EXPIRED, Broker, Request
 from voice_os.text import apply_punctuation
 from voice_os.revision import Revision, cleanup, replace_words
 from voice_os.desktop import Desktop
@@ -38,9 +39,13 @@ class WriteResult:
 class Writer:
     """Type only when the active window id is a real Mousepad window."""
 
-    def __init__(self, desktop, *, dry_run: bool = False, read_only: bool = False, command_line=None, reader=None, clock=None, cancel=None):
+    def __init__(self, desktop: Any, *, dry_run: bool = False, read_only: bool = False, command_line: Any = None,
+                 reader: Any = None, clock: Any = None, cancel: Any = None, approvals: Broker | None = None):
         self.clock = clock or time.monotonic
         self.cancel = cancel
+        # Replacing the draft (tier 2) waits in the actor's shared broker (voice_os.approvals).
+        self.approvals = approvals if approvals is not None else Broker()
+        self.ticket: Request | None = None
         self.revision: Revision | None = None
         self.recovery: Revision | None = None
         self.desktop = desktop
@@ -207,11 +212,14 @@ class Writer:
         if proposed == original:
             return WriteResult("No matching correction found. Offline cleanup only adjusts typography.", True,
                                "unchanged", "preview_revision", outcome="No correction needed.")
+        if len(proposed) > 600:
+            return WriteResult("The proposed draft is too long for a complete preview.", False, "preview limit", "preview_revision")
+        self.ticket = self.approvals.ask(
+            "writer", capability="replace_text", arguments=_revision_arguments(wid, original, proposed), tier=2,
+            summary="replace the draft in Mousepad", seconds=15.0, clock=self.clock, on_drop=self._dropped,
+        )
         self.revision = Revision(wid, original, proposed, self.clock() + 15.0)
         self.paused = self.drafting
-        if len(proposed) > 600:
-            self.revision = None
-            return WriteResult("The proposed draft is too long for a complete preview.", False, "preview limit", "preview_revision")
         preview = proposed
         return WriteResult("Revision preview: " + preview + " Say approve within 15 seconds, or reject.",
                            True, "proposal only", "preview_revision", chars=len(proposed), tier=0,
@@ -220,15 +228,31 @@ class Writer:
     def approve_revision(self) -> WriteResult:
         revision = self.revision
         self.revision = None
+        ticket, self.ticket = self.ticket, None
         if revision is None:
             return WriteResult("There is no revision to approve.", False, "no proposal", "replace_text", log=False)
-        if self.clock() > revision.expires:
+        problem = self.approvals.grant(
+            ticket, "approve", "replace_text", _revision_arguments(revision.window_id, revision.original, revision.proposed), 2
+        )
+        if problem == EXPIRED:
             return WriteResult("Revision approval expired. Ask for a new preview.", False, "expired", "replace_text")
+        if problem:
+            return WriteResult("That approval is no longer valid. The draft is unchanged.", False, f"approval {problem}",
+                               "replace_text")
         result = self._replace_revision(revision, undo=False)
         if result.verified:
             self.recovery = revision
             self.chunks.clear()
         return result
+
+    def reject_revision(self) -> None:
+        if self.ticket is not None:
+            self.approvals.reject(self.ticket)
+        self._dropped()
+
+    def _dropped(self) -> None:
+        self.revision = None
+        self.ticket = None
 
     def undo_revision(self) -> WriteResult:
         revision = self.recovery
@@ -344,7 +368,7 @@ class Writer:
                 self._key(wid, "End")
                 return None
             self._key(wid, "End")
-            return copied
+            return str(copied)
         finally:
             try:
                 self.desktop.set_clipboard_text(previous)
@@ -398,7 +422,7 @@ class Writer:
             return None
         if active.id not in self._candidates():
             return None
-        return active.id
+        return int(active.id)
 
     def _candidates(self) -> list[int]:
         try:
@@ -418,6 +442,11 @@ class Writer:
                 continue
             found.append(wid)
         return found
+
+
+def _revision_arguments(window: int, original: str, proposed: str) -> dict[str, str]:
+    """What a revision approval is bound to: the window and both texts (only their digest is kept)."""
+    return {"window": str(window), "original": original, "proposed": proposed}
 
 
 def _atspi_text(pid: int) -> str | None:
@@ -466,13 +495,13 @@ def _atspi_text(pid: int) -> str | None:
     return max(chunks, key=len)
 
 
-def _is_editable(node, pyatspi) -> bool:
+def _is_editable(node: Any, pyatspi: Any) -> bool:
     try:
         role = node.getRole()
         state = node.getState()
         if state.contains(pyatspi.STATE_EDITABLE):
             return True
-        return role == pyatspi.ROLE_TEXT
+        return bool(role == pyatspi.ROLE_TEXT)
     except Exception:
         return False
 

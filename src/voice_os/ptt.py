@@ -9,13 +9,14 @@ from pathlib import Path
 from typing import Any
 
 from voice_os.agent import split_steps
+from voice_os.approvals import EXPIRED, Broker, Request
 from voice_os.audit import AuditLog
 from voice_os.autopilot import Autopilot, Hooks as AutopilotHooks, explicit_goal
 from voice_os.awareness import open_windows
 from voice_os.report import is_cloud, load_settings as agent_settings
-from voice_os.contracts import Outcome, result_from_records
 from voice_os.cancel import CancelToken
 from voice_os.dictation import FieldDictation, Target, describe, window_in_use
+from voice_os.everyday import Reminders
 from voice_os.copying import paste_text
 from voice_os.forms import FormSession
 from voice_os.orchestrator import Hooks, Orchestrator
@@ -84,6 +85,10 @@ _TASK_HISTORY = {"task history", "show my tasks", "what tasks were interrupted",
 _TASK_RESUME = {"resume the task", "resume my task", "continue the task", "continue my task", "resume the last task"}
 _TASK_CANCEL = {"cancel the task", "cancel my task", "drop the task"}
 _TASK_FORGET = {"forget my tasks", "forget my task history", "delete my task history", "clear my task history"}
+# Words that open a question no command covers; the local model answers it in words only.
+_QUESTION = re.compile(r"^(?:what|why|how|who|when|where|which|is|are|can|could|should|does|did|explain|tell me|define|describe)\b(?! not\b)")
+# A bounded job you approve once (voice_os.autofix): test, fix, apply, test again.
+_FIX_LOOP = {"fix the failing tests", "fix the tests", "fix my tests", "make the tests pass"}
 # How long a question of the actor's own (resume, a model's plan, forget) waits for approve or reject.
 CONFIRM_SECONDS = 30.0
 _NEXT_FIELD = {"next field", "next box", "next text field"}
@@ -95,6 +100,7 @@ _FIELD_COMMANDS = (
 _YES = {"yes", "yeah", "yep", "yes it is", "yes in the editor", "correct"}
 _NO = {"no", "nope", "no it is not"}
 _MODE = {"what mode are you in", "which mode are you in", "what mode is this", "what mode"}
+_MODEL_STATUS = {"model status", "local model status", "which model are you using", "what model are you using"}
 _RYAN_VOICE = {"sound cloud voice", "use ryan", "ryan voice"}
 _AMY_VOICE = {"amy voice", "use amy"}
 _BRAINSTORM = {"start a brainstorm", "brainstorm"}
@@ -126,32 +132,33 @@ class Actor:
 
     def __init__(
         self,
-        desktop,
+        desktop: Any,
         cancel: CancelToken,
         *,
         dry_run: bool = False,
         read_only: bool = False,
-        spawn=None,
+        spawn: Any = None,
         audit: AuditLog | None = None,
-        capabilities=None,
-        planner=None,
-        command_line=None,
-        reader=None,
-        clock=None,
-        inspect=None,
-        drafts=None,
-        profile=None,
-        files=None,
-        media=None,
-        volume=None,
-        screen=None,
-        system=None,
-        code_focus=None,
-        assistant=None,
-        local_model=None,
-        agent_model=None,
+        capabilities: Any = None,
+        planner: Any = None,
+        command_line: Any = None,
+        reader: Any = None,
+        clock: Any = None,
+        inspect: Any = None,
+        drafts: Path | None = None,
+        profile: Path | None = None,
+        files: Any = None,
+        media: Any = None,
+        volume: Any = None,
+        screen: Any = None,
+        system: Any = None,
+        code_focus: Any = None,
+        assistant: Any = None,
+        local_model: Any = None,
+        agent_model: Any = None,
         tasks: Path | None = None,
-    ):
+        approvals_log: Path | None = None,
+    ) -> None:
         self.resume_draft = ResumeDraft(profile or STATE / "profile.json", STATE / "resume-drafts")
         self.desktop = desktop
         self.cancel = cancel
@@ -171,6 +178,8 @@ class Actor:
         self.last = ""
         self.heard = ""
         self.phase = "idle"
+        # One broker for every approval: runtime steps, forms, revisions and the actor's own questions.
+        self.approvals = Broker(trail=approvals_log)
         self.page = PageDraft(desktop)
         self.writer = Writer(
             desktop,
@@ -180,6 +189,7 @@ class Actor:
             reader=reader,
             clock=clock,
             cancel=cancel,
+            approvals=self.approvals,
         )
         self.field = FieldDictation(
             desktop,
@@ -203,6 +213,7 @@ class Actor:
             volume=volume,
             screen=screen,
             system=system,
+            approvals=self.approvals,
         )
         # The approved send step reaches the field through the runtime.
         self.runtime.dictation = self.field
@@ -221,6 +232,7 @@ class Actor:
             drafts=drafts,
             profile=profile,
             desktop=desktop,
+            approvals=self.approvals,
         )
         # Tasks of several steps, on disk for the window (state/tasks.sqlite3), in memory otherwise.
         self.tasks = TaskStore(tasks)
@@ -229,12 +241,14 @@ class Actor:
             Hooks(
                 run=self._run_one,
                 cancelled=lambda: self.cancel.cancelled,
-                waiting=lambda: self.runtime.pending is not None or self.forms.pending is not None,
+                waiting=lambda: (self.runtime.pending is not None or self.forms.pending is not None
+                                 or self.confirm_wait is not None),
                 drafting=lambda: bool(
                     self.field.drafting or self.field.awaiting_confirmation or self.writer.drafting or self.page.drafting
                 ),
                 screen=self._screen_note,
                 announce=lambda line: self.runtime.on_plan(line) if self.runtime.on_plan is not None else None,
+                check=self._check_step,
             ),
             self.tasks,
         )
@@ -251,6 +265,13 @@ class Actor:
         )
         # A yes-or-no question of the actor's own (resume a task, run a model's plan, forget tasks): what, until when, and the action.
         self.confirm_wait: tuple[str, float, Any] | None = None
+        # Its request in the broker, with the capability and arguments the grant must match.
+        self.confirm_ticket: tuple[Request, str, dict[str, Any]] | None = None
+        # The request "approve" granted just now, for an action that opens a lease from it.
+        self.last_granted: Request | None = None
+        # How Voice OS speaks when nobody asked just now (a reminder that is due); the window sets it.
+        self.notify: Any = lambda _text: None
+        self.reminders = Reminders(lambda text: self.notify(text))
 
     def use_cancel(self, cancel: CancelToken) -> None:
         self.cancel = cancel
@@ -323,6 +344,8 @@ class Actor:
             return self._say(self.status_line())
         if text in _MODE:
             return self._say(self.mode_line())
+        if text in _MODEL_STATUS:
+            return self._say(self.model_line())
         if text in _HELP:
             return self._say(help_speech())
         if text in _HEARD:
@@ -359,7 +382,7 @@ class Actor:
             if text in _APPROVE:
                 return self._logged(self.writer.approve_revision())
             if text in _REJECT:
-                self.writer.revision = None
+                self.writer.reject_revision()
                 return self._say("Rejected the revision. The original is unchanged.")
             return self._say("Revision waiting. Say approve or reject.")
         if text in {"proofread that", "proofread", "clean up that", "clean up the draft"} and not self.field.drafting:
@@ -386,7 +409,15 @@ class Actor:
         if text == "approve submit" and self.forms.submit_pid and not echo:
             return self._say(self.forms.confirm_submit())
         if self.confirm_wait is not None and not self.runtime.pending and (text in _APPROVE or text in _REJECT):
-            return self._say(self._answer_confirm(text in _APPROVE))
+            answer = self._answer_confirm(text in _APPROVE)
+            if self.orchestrator.waiting_task is None:
+                return self._say(answer)
+            # The question was a step of a task: the task goes on (or ends) with the answer.
+            task = self.orchestrator.waiting_task
+            granted = text in _APPROVE and not answer.startswith(("That question expired", "That approval is no longer"))
+            rest = self._orchestrated(lambda: self.orchestrator.after_question(granted), task.steps,
+                                      self.orchestrator.waiting_index + 1)
+            return self._say(f"{answer} {rest}".strip())
         if text in _APPROVE and self.runtime.pending:
             before = self.runtime.audit.mark()
             said = self._say(self.runtime.approve(text))
@@ -501,6 +532,9 @@ class Actor:
         goal = None if self.addon_wait else explicit_goal(text)
         if goal is not None:
             return self._say(self._autopilot(goal))
+        everyday = None if self.addon_wait else self.reminders.handle(text)
+        if everyday is not None:
+            return self._say(everyday)
         steps = [] if self.addon_wait else split_steps(text)
         if len(steps) > 1:
             return self._run_steps(steps)
@@ -595,6 +629,8 @@ class Actor:
             return self._autopilot(goal)
         from voice_os.runtime import plan as fixed_plan
 
+        if _QUESTION.match(goal):
+            return self._answer(goal)
         model = self.runtime.local_model
         if model is None:
             return "I did not catch that."
@@ -613,7 +649,27 @@ class Actor:
         return self._ask_confirm(
             f"{checked.preview()} Say approve to run it, or reject.",
             lambda: self._run_steps(steps, goal=goal, source=checked.source, task_id=checked.task_id),
+            "run_plan", {"task": checked.task_id, "goal": goal, "steps": steps},
         )
+
+    def _answer(self, question: str) -> str:
+        """A question no command covers: the local model answers in words only and cannot act. Not logged as text."""
+        from voice_os.assistant import speakable
+        from voice_os.codehelp import ANSWER_SYSTEM
+
+        model = self.runtime.local_model
+        problem = "no local model is set up." if model is None else str(model.ready() or "")
+        if problem:
+            return f"No command does that, and answering questions needs the local model: {problem}"
+        answer = model.ask(question, system=ANSWER_SYSTEM)
+        failed = str(getattr(answer, "problem", "") or "")
+        text = "" if failed else speakable(str(getattr(answer, "text", "")))
+        self.runtime.audit.append({
+            "capability": "answer_question", "arguments": {}, "tier": 0, "approval": "not_required",
+            "outcome": f"Answered in {len(text)} characters." if text else (failed or "No answer."),
+            "verified": bool(text), "evidence": str(getattr(answer, "model", "") or "local model"),
+        })
+        return text or f"The local model could not answer: {failed or 'it gave no answer'}"
 
     def halt(self) -> None:
         """Spoken stop and the Stop button: end dictation, drop every waiting approval, cancel the step."""
@@ -623,7 +679,18 @@ class Actor:
         self.forms.clear()
         self.runtime.pending = None
         self.autopilot.drop()
+        # Whatever waited for approval can never be granted after Stop, the actor's own questions included.
+        self.approvals.cancel("stopped")
+        self.confirm_wait = None
+        self.confirm_ticket = None
+        self.orchestrator.stop_waiting()
         self.cancel.cancel()
+        release = getattr(self.desktop, "release_modifiers", None)
+        if callable(release):
+            try:
+                release()
+            except Exception:
+                pass
         self.paused = False
         self.site_mode = ""
         self.site_query = ""
@@ -680,18 +747,43 @@ class Actor:
         more = self.autopilot.resume(said)
         return self._say(f"{said} {more}".strip()) if more else said
 
-    def _ask_confirm(self, question: str, action: Any) -> str:
-        self.confirm_wait = (question, time.monotonic() + CONFIRM_SECONDS, action)
+    def _ask_confirm(self, question: str, action: Any, capability: str, arguments: dict[str, Any]) -> str:
+        """A question of the actor's own, tier 2: "approve" runs ``action`` once, for exactly these arguments."""
+        ticket = self.approvals.ask(
+            "actor", capability=capability, arguments=arguments, tier=2, summary=question, seconds=CONFIRM_SECONDS,
+            clock=time.monotonic, on_drop=self._confirm_dropped,
+        )
+        self.confirm_wait = (question, ticket.deadline, action)
+        self.confirm_ticket = (ticket, capability, arguments)
         return question
 
-    def _answer_confirm(self, yes: bool) -> str:
-        question, until, action = self.confirm_wait or ("", 0.0, lambda: "There is nothing to approve.")
+    def _confirm_dropped(self) -> None:
         self.confirm_wait = None
-        if time.monotonic() > until:
+        self.confirm_ticket = None
+
+    def _answer_confirm(self, yes: bool) -> str:
+        _question, _until, action = self.confirm_wait or ("", 0.0, lambda: "There is nothing to approve.")
+        held = self.confirm_ticket
+        self._confirm_dropped()
+        if held is None:
+            return "There is nothing to approve."
+        ticket, capability, arguments = held
+        if ticket.expired():
+            self.approvals.reject(ticket)
             return "That question expired. Ask again."
         if not yes:
+            self.approvals.reject(ticket)
             return "Rejected. Nothing ran."
-        return str(action())
+        problem = self.approvals.grant(ticket, "approve", capability, arguments, 2)
+        if problem == EXPIRED:
+            return "That question expired. Ask again."
+        if problem:
+            return "That approval is no longer valid. Nothing ran."
+        self.last_granted = ticket
+        try:
+            return str(action())
+        finally:
+            self.last_granted = None
 
     def _task_command(self, text: str) -> str | None:
         """Task history, resume, cancel and forget; None when the words are none of these."""
@@ -705,6 +797,8 @@ class Actor:
                 return "There is no unfinished task to cancel."
             self.tasks.move(task, "cancelled")
             return f"Cancelled the task {task.goal}. Nothing more of it will run."
+        if text in _FIX_LOOP:
+            return self._offer_fix_loop()
         if text in _TASK_FORGET:
             count = self.tasks.count()
             if not count:
@@ -713,8 +807,34 @@ class Actor:
                 f"Say approve to delete {count} stored task{'s' if count != 1 else ''} from state/tasks.sqlite3. "
                 "The audit log is kept.",
                 lambda: f"Deleted {self.tasks.forget()} stored tasks. The audit log is kept.",
+                "forget_tasks", {"count": count},
             )
         return None
+
+    def _offer_fix_loop(self) -> str:
+        """Ask once for the whole bounded job; on approve it runs under a lease for this project only."""
+        from voice_os import autofix
+        from voice_os.projects import resolve
+
+        root, problem = resolve({"project": "this"}, self.runtime)
+        if root is None:
+            return problem
+        if self.dry_run or self.runtime.read_only:
+            return f"I would fix the failing tests of {root.name}. Dry run and read only mode change nothing."
+        name = root.name
+
+        def job() -> str:
+            granted = self.last_granted
+            if granted is None:
+                return "That approval is no longer valid. Nothing ran."
+            self.approvals.open_lease(granted, project=name, capabilities=autofix.LEASED, uses=autofix.LEASE_USES,
+                                      seconds=autofix.MAX_SECONDS)
+            try:
+                return autofix.FixLoop(self._run_one, self.runtime.notes, lambda: self.cancel.cancelled).go(name)
+            finally:
+                self.approvals.end_lease("done")
+
+        return self._ask_confirm(autofix.question(name), job, "lease", {"job": "fix the failing tests", "project": name})
 
     def _task_history(self) -> str:
         tasks = self.tasks.recent(3)
@@ -732,6 +852,9 @@ class Actor:
         if task is None:
             return "There is no interrupted task to resume."
         index = task.next_index()
+        _tiers, refused = self.orchestrator.validate(task.steps, first=index)
+        if refused:
+            return f"I cannot resume {task.goal}. {refused}"
         step = task.steps[index]
         maybe = task.step_states[index] == "running"
         lines = [f"Task: {task.goal}. {index} of {len(task.steps)} steps are done."]
@@ -746,7 +869,30 @@ class Actor:
         return self._ask_confirm(
             " ".join(lines),
             lambda: self._orchestrated(lambda: self.orchestrator.run(task, index), task.steps, index),
+            "resume_task", {"task": task.task_id, "from": index, "steps": task.steps},
         )
+
+    def _check_step(self, step: str) -> tuple[int, str]:
+        """Before a task starts: a step's tier, or why it cannot run. Uses the fixed planner only, which has no side effects."""
+        from voice_os.registry import tier_for, validate
+        from voice_os.runtime import plan as fixed_plan
+
+        planned = fixed_plan(step, self.runtime.files, here=self.runtime.project_here)
+        if isinstance(planned, str):
+            return 0, planned
+        if planned is None:
+            # The actor's own phrases (dictation, follow-ups, add-on lookups) are checked when they run.
+            return 0, ""
+        worst = 0
+        for item in planned.steps:
+            spec = self.runtime.capabilities.get(item.capability)
+            tier = tier_for(item.capability, item.arguments, self.runtime.capabilities)
+            if spec is None or tier is None or validate(spec, item.arguments) is not None:
+                return 0, "That is not a command I can run."
+            if tier >= 4:
+                return tier, "That is never allowed."
+            worst = max(worst, tier)
+        return worst, ""
 
     def _run_one(self, step: str) -> tuple[str, list[dict[str, Any]]]:
         """One step of a task through the normal path, and the audit records it wrote."""
@@ -871,6 +1017,17 @@ class Actor:
         if self.site_mode:
             return f"Navigation mode on {SITES[self.site_mode].label if self.site_mode in SITES else self.site_mode}."
         return "Command mode. Your words are commands."
+
+    def model_line(self) -> str:
+        """Which local model would answer now and why, or why none would; fixed commands need none."""
+        model = self.runtime.local_model
+        if model is None:
+            return "No local model is set up. Fixed commands still work."
+        status = getattr(model, "status", None)
+        if callable(status):
+            return str(status())
+        problem = str(model.ready() or "")
+        return f"No local model can answer now. {problem} Fixed commands still work." if problem else "The local model is ready."
 
     def _player_status(self) -> str:
         media = self.runtime.media
@@ -1005,6 +1162,8 @@ class Actor:
             return f"I am about to {goal}. Say approve or reject."
         if self.forms.pending is not None:
             return "A form fill is waiting. Say approve or reject. I have not submitted it."
+        if self.confirm_wait is not None:
+            return f"I asked: {self.confirm_wait[0]}"
         if self.runtime.plan_text:
             return self.runtime.plan_text
         return "I am not about to do anything."
@@ -1018,12 +1177,15 @@ class Actor:
             return f"Tier {pending.risk}. {goal} waits for approval. I have not done it."
         if self.forms.pending is not None:
             return "Filling the form is tier 2. It waits for approval. I have not submitted it."
+        if self.confirm_wait is not None:
+            return "Running a plan, resuming a task or forgetting tasks is tier 2. It waits for approval. Nothing has run."
         return "Nothing is waiting for approval."
 
     def board_lines(self) -> tuple[str, str, str]:
         """Plan, waiting approval, and last spoken result for the status window."""
         plan = self.runtime.plan_text.strip() or "none"
-        if self.runtime.pending is not None or self.forms.pending is not None or self.writer.revision is not None:
+        if (self.runtime.pending is not None or self.forms.pending is not None or self.writer.revision is not None
+                or self.confirm_wait is not None):
             approval = self.about_line()
         else:
             approval = "none"

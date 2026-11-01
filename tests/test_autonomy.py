@@ -37,7 +37,8 @@ from voice_os.files import ApprovedRoot, FileLibrary
 from voice_os.llm import PROVIDERS, CloudModel, ModelChain, default_chain, model_overrides, scrub
 from voice_os.motion import MotionSettings, glide_args, glide_path, load_motion, minimum_jerk
 from voice_os.registry import CAPABILITIES, tier_for, validate
-from voice_os.report import AgentSettings, load_settings, run_read_report, run_summarize_page
+from voice_os.codehelp import run_summarize_page
+from voice_os.report import AgentSettings, load_settings, run_read_report
 from voice_os.runtime import plan
 
 
@@ -419,7 +420,6 @@ class ReportTests(unittest.TestCase):
                               desktop=desk, notes={}, cancel=CancelToken())
         said = run_summarize_page({}, ctx)
         self.assertTrue(said.endswith("The page explains how to run the installer once."), said)
-        self.assertIn("<data>", model.prompts[0])
         self.assertIn("Run the installer once.", model.prompts[0])
         self.assertTrue(run_read_report({}, ctx).startswith("Report of 1 page."))
 
@@ -428,13 +428,18 @@ class ReportTests(unittest.TestCase):
 
         model = Scripted(cloud=True)
         ctx = SimpleNamespace(agent_model=model, local_model=None, notes={})
+        desk = BrowserDesk(["Notes - Mozilla Firefox"])
+        ctx = SimpleNamespace(agent_model=model, local_model=None, screen=BrowserScreen(desk, {}), desktop=desk,
+                              notes={}, cancel=CancelToken())
         with mock.patch("voice_os.report.load_settings", return_value=AgentSettings(cloud_page_text=False)):
             self.assertIn("cloud_page_text", run_summarize_page({}, ctx))
         self.assertEqual(model.prompts, [])
 
     def test_no_model_no_summary(self):
-        ctx = SimpleNamespace(agent_model=None, local_model=None, notes={})
-        self.assertIn("need a language model", run_summarize_page({}, ctx))
+        desk = BrowserDesk(["Notes - Mozilla Firefox"])
+        ctx = SimpleNamespace(agent_model=None, local_model=None, screen=BrowserScreen(desk, {}), desktop=desk,
+                              notes={}, cancel=CancelToken())
+        self.assertIn("needs the local model", run_summarize_page({}, ctx))
 
 
 class MotionTests(unittest.TestCase):

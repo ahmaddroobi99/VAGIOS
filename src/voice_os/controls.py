@@ -46,17 +46,30 @@ RUN_TESTS = "run_tests"
 TEST_RESULTS = "test_results"
 LIST_CONTROLS = "list_controls"
 PROPOSE_CHANGE = "propose_change"
+PROPOSE_FIX = "propose_fix"
 SHOW_CHANGE = "show_change"
 APPLY_CHANGE = "apply_change"
 UNDO_CHANGE = "undo_change"
 DISCARD_CHANGE = "discard_change"
 CLICK = "click_control"
+MENU = "menu_key"
+PROJECT_CHANGES = "project_changes"
+OPEN_FILE = "open_file"
+PROPOSE_TESTS = "propose_tests"
+OPEN_FOLDER = "open_folder"
+RECENT_DOWNLOADS = "recent_downloads"
+FIND_HOME_FILE = "find_home_file"
+EXPLAIN_FILE = "explain_file"
+EXPLAIN_FAILURES = "explain_failures"
+SUMMARIZE_PAGE = "summarize_page"
 COPY = "copy_selection"
 RECALL = "recall_activity"
 CAPABILITIES = frozenset(
     {PAGE, MEDIA, SEEK, PLAYING, VOLUME, LOUDNESS, PICK, RESULTS, SYSTEM, WINDOW, CLOSE_WINDOW, EXPLAIN, EXPLAIN_CLAUDE,
      SCREEN, DESCRIBE_SCREEN, WINDOWS, OPEN_PROJECT, CLICK, COPY, RECALL, RUN_TESTS, TEST_RESULTS,
-     PROPOSE_CHANGE, SHOW_CHANGE, APPLY_CHANGE, UNDO_CHANGE, DISCARD_CHANGE, LIST_CONTROLS}
+     PROPOSE_CHANGE, PROPOSE_FIX, SHOW_CHANGE, APPLY_CHANGE, UNDO_CHANGE, DISCARD_CHANGE, LIST_CONTROLS, MENU,
+     PROJECT_CHANGES, EXPLAIN_FAILURES, SUMMARIZE_PAGE, OPEN_FILE, PROPOSE_TESTS, OPEN_FOLDER, EXPLAIN_FILE,
+     RECENT_DOWNLOADS, FIND_HOME_FILE}
 ) | BROWSING
 
 MAX_VOLUME = 150
@@ -337,6 +350,49 @@ _LIST_CONTROLS = frozenset(
     {"what can i click", "what can i click here", "list the buttons", "what buttons are there", "read the buttons",
      "what menus are there", "list the controls"}
 )
+# A project file in VS Code (voice_os.editor): "open the file app dot py", "open ops dot py at line twelve".
+_FILE_NAME = r"(?:[a-z0-9_ /-]{1,60}? dot [a-z0-9]{1,8}|[a-z0-9_./-]{1,80}\.[a-z0-9]{1,8})"
+_OPEN_FILE = re.compile(
+    rf"^open (?:the file (?P<a>{_FILE_NAME})|(?P<b>{_FILE_NAME})(?= in | at line ))"
+    r"(?: in (?:vs code|visual studio code|the editor))?(?: at line (?P<line>[a-z0-9 -]{1,20}))?$"
+)
+# A new test file (voice_os.testgen): "propose tests for the add function", "propose tests for ops dot py".
+_PROPOSE_TESTS = re.compile(r"^(?:propose|generate|suggest) (?:a |some )?tests? for (?P<what>[a-z0-9].{2,150})$")
+_NAMED_FILE = re.compile(rf"^(?:the file )?(?P<file>{_FILE_NAME})$")
+# One of your own folders in the file manager (voice_os.folders): "open my downloads folder".
+_OPEN_FOLDER = re.compile(r"^(?:open|show) (?:me )?(?:my |the )?(?P<name>home|documents|downloads|desktop|pictures|music|videos) folder$")
+# The folder of the file "where is the file …" just found.
+_FOUND_FOLDER = frozenset({"open that folder", "open the folder", "show that folder", "open the folder it is in",
+                           "show me where it is", "open its folder"})
+# Your own files, read only (voice_os.homefiles): "what did i download", "where is the file resume dot pdf".
+_RECENT_DOWNLOADS = frozenset({"what did i download", "what did i just download", "what are my latest downloads",
+                               "what are my recent downloads", "what is in my downloads folder", "what is in my downloads",
+                               "list my downloads", "what was my last download"})
+_FIND_HOME_FILE = re.compile(rf"^(?:where is|where's|find|look for|search for) (?:the |my )?file (?:called |named )?(?P<file>{_FILE_NAME})$"
+                             rf"|^where (?:is|did i put|did i save) (?:the |my )?(?P<b>{_FILE_NAME})$")
+# Read-only help with code and pages (voice_os.codehelp).
+_READ_ONLY_HELP = {
+    PROJECT_CHANGES: frozenset({"what changed in the project", "what changed in this project", "what did i change",
+                                "show the git status", "what files changed", "what files did i change", "git status"}),
+    EXPLAIN_FAILURES: frozenset({"why did the tests fail", "explain the test failures", "explain the failures",
+                                 "why are the tests failing", "explain why the tests failed"}),
+    SUMMARIZE_PAGE: frozenset({"summarize this page", "summarize the page", "give me a summary of this page",
+                               "what is this page about"}),
+    EXPLAIN_FILE: frozenset({"explain this file", "explain the file", "explain this code", "explain the code",
+                             "what does this file do", "what does this code do"}),
+}
+# Menus by keyboard (voice_os.menus): "open the file menu", "next menu", "close the menu".
+_OPEN_MENU = re.compile(r"^(?:open|show) (?:the |its )?(?P<menu>[a-z]+) menu$")
+_MENU_MOVES = {
+    "close": frozenset({"close the menu", "close this menu", "close menu", "close the menus"}),
+    "next": frozenset({"next menu", "the next menu", "menu to the right"}),
+    "previous": frozenset({"previous menu", "the previous menu", "menu to the left"}),
+}
+# A fix across the files the last failing test run points to (voice_os.fixes).
+_PROPOSE_FIX = frozenset(
+    {"propose a fix", "propose a fix for the failing tests", "propose a fix for the tests", "suggest a fix",
+     "suggest a fix for the failing tests", "propose a fix for the test failures", "propose a fix for the failures"}
+)
 _CHANGE_COMMANDS = {
     SHOW_CHANGE: frozenset({"show the change", "show me the change", "read the change", "what is the change"}),
     APPLY_CHANGE: frozenset({"apply the change", "apply the proposed change", "apply the code change"}),
@@ -346,7 +402,7 @@ _CHANGE_COMMANDS = {
 _THIS_PROJECT = frozenset({"this", "it", "this project", "this folder", "project", "the project", "its", "project's"})
 _TEST_RESULTS = frozenset(
     {"explain the test results", "explain the results", "which tests failed", "what failed", "read the test results",
-     "test results", "what were the test results", "explain the failures", "why did the tests fail"}
+     "test results", "what were the test results"}
 )
 # "open classroom os in vs code", "open the voice os project in visual studio code". A trailing
 # "project" stays in the name: "demo project" may be the root's own name (projects.resolve).
@@ -624,17 +680,54 @@ def control_command(norm: str) -> Control | None:
     click = _click(phrase)
     if click is not None:
         return click
+    found = _OPEN_FOLDER.match(phrase)
+    if found:
+        return Control(OPEN_FOLDER, {"folder": found.group("name")})
+    if phrase in _FOUND_FOLDER:
+        return Control(OPEN_FOLDER, {"folder": "found"})
+    if phrase in _RECENT_DOWNLOADS:
+        return Control(RECENT_DOWNLOADS, {})
+    found = _FIND_HOME_FILE.match(phrase)
+    if found:
+        return Control(FIND_HOME_FILE, {"file": found.group("file") or found.group("b")})
+    found = _OPEN_FILE.match(phrase)
+    if found and _JOINED.search(phrase) is None:
+        line = spoken_number(found.group("line")) if found.group("line") else 0
+        if line is not None:
+            return Control(OPEN_FILE, {"project": "this", "file": (found.group("a") or found.group("b")).strip(),
+                                       "line": str(line)})
     found = _OPEN_PROJECT.match(phrase)
     if found and _JOINED.search(phrase) is None:
         name = found.group("name").strip()
         return Control(OPEN_PROJECT, {"project": "this" if name in _THIS_PROJECT else name})
     if phrase in _TEST_RESULTS:
         return Control(TEST_RESULTS, {})
+    for capability, phrases in _READ_ONLY_HELP.items():
+        if phrase in phrases:
+            arguments = {"project": "this", "file": "this"} if capability == EXPLAIN_FILE else {}
+            return Control(capability, {"project": "this"} if capability == PROJECT_CHANGES else arguments)
+    found = _OPEN_MENU.match(phrase)
+    if found:
+        from voice_os.menus import MENU_NAMES
+
+        name = found.group("menu")
+        if name in MENU_NAMES:
+            return Control(MENU, {"action": "open", "menu": name})
+    for action, phrases in _MENU_MOVES.items():
+        if phrase in phrases:
+            return Control(MENU, {"action": action, "menu": "this"})
     if phrase in _LIST_CONTROLS:
         return Control(LIST_CONTROLS, {})
     for capability, phrases in _CHANGE_COMMANDS.items():
         if phrase in phrases:
             return Control(capability, {})
+    if phrase in _PROPOSE_FIX:
+        return Control(PROPOSE_FIX, {"project": "this"})
+    found = _PROPOSE_TESTS.match(phrase)
+    if found:
+        what = found.group("what").strip()
+        named = _NAMED_FILE.match(what)
+        return Control(PROPOSE_TESTS, {"project": "this", "file": named.group("file") if named else "this", "what": what})
     found = _PROPOSE_CHANGE.match(phrase)
     if found:
         return Control(PROPOSE_CHANGE, {"project": "this", "file": (found.group("file") or "this").strip(),
@@ -873,11 +966,39 @@ def goal_line(capability: str, arguments: dict[str, str]) -> str:
         return f"run the declared tests of {'this project' if project == 'this' else project}, which runs its code here"
     if capability == TEST_RESULTS:
         return "Say the last test results."
+    if capability == PROPOSE_FIX:
+        return "Propose a fix for the failing tests, across the files they point to."
     if capability == PROPOSE_CHANGE:
         where = "the file open in VS Code" if arguments.get("file", "this") == "this" else arguments.get("file", "")
         return f"Propose a code change to {where}: {arguments.get('instruction', '')}."
     if capability == SHOW_CHANGE:
         return "Show the proposed code change."
+    if capability == EXPLAIN_FILE:
+        return "Explain the file open in VS Code."
+    if capability == OPEN_FOLDER:
+        if arguments.get("folder") == "found":
+            return "Open the folder of the file just found in the file manager."
+        return f"Open your {arguments.get('folder', 'home')} folder in the file manager."
+    if capability == RECENT_DOWNLOADS:
+        return "Say your newest downloads."
+    if capability == FIND_HOME_FILE:
+        # The file's name stays out of the goal, which the audit log keeps.
+        return "Find a file by name in your home folders."
+    if capability == PROPOSE_TESTS:
+        return f"Propose a new test file for {arguments.get('what', 'the file open in VS Code')}."
+    if capability == OPEN_FILE:
+        line = arguments.get("line", "0")
+        return f"Open {arguments.get('file', 'the file')} in VS Code" + (f" at line {line}." if line != "0" else ".")
+    if capability == PROJECT_CHANGES:
+        return "Say what changed in the project since its last commit."
+    if capability == EXPLAIN_FAILURES:
+        return "Explain why the last test run failed."
+    if capability == SUMMARIZE_PAGE:
+        return "Summarize the page in front."
+    if capability == MENU:
+        action, menu = arguments.get("action", ""), arguments.get("menu", "")
+        return {"open": f"Open the {menu} menu.", "close": "Close the open menu.",
+                "next": "Move to the next menu.", "previous": "Move to the previous menu."}.get(action, "Use a menu.")
     if capability == LIST_CONTROLS:
         return "List what can be clicked by name."
     if capability == APPLY_CHANGE:
@@ -992,6 +1113,24 @@ _GRAMMAR = (
     "resume the task",
     "cancel the task",
     "what can i click",
+    "propose a fix for the failing tests",
+    "what changed in the project",
+    "open the file read me dot md",
+    "open my downloads folder",
+    "open my documents folder",
+    "what did i download",
+    "where is the file read me dot md",
+    "open that folder",
+    "why did the tests fail",
+    "summarize this page",
+    "explain this file",
+    "open the file menu",
+    "open the edit menu",
+    "open the view menu",
+    "open the help menu",
+    "next menu",
+    "previous menu",
+    "close the menu",
     "show the change",
     "apply the change",
     "undo the change",

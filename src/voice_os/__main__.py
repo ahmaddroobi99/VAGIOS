@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import shutil
 import sys
+from typing import Any
 
 from voice_os.llm import agent_chain
 from voice_os.audit import AuditLog
@@ -32,6 +33,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("uninstall", help="Remove the menu entry and the start-at-login entry.")
     login = sub.add_parser("autostart", help="Start Voice OS when you log in, or stop doing so.")
     login.add_argument("choice", choices=("on", "off", "status"))
+    pairing = sub.add_parser("bridge", help="The Voice OS Bridge add-on for Firefox pages: on, off, status, pair.")
+    pairing.add_argument("choice", choices=("on", "off", "status", "pair"))
 
     run = sub.add_parser("run", help="Run one phrase as if it had been spoken.")
     run.add_argument("--dry-run", action="store_true", help="Plan the action and do not touch the desktop.")
@@ -50,6 +53,8 @@ def main(argv: list[str] | None = None) -> int:
             return _hear()
         if command in {"install", "uninstall", "autostart"}:
             return _lifecycle(command, args)
+        if command == "bridge":
+            return _bridge(args.choice)
         if command == "run":
             return _run(
                 " ".join(args.phrase),
@@ -152,6 +157,28 @@ def _lifecycle(command: str, args: argparse.Namespace) -> int:
     return 1 if any(line.endswith(refused) for line in lines) else 0
 
 
+def _bridge(choice: str) -> int:
+    """Turn the loopback bridge on or off (next start), or print the pairing line for the add-on's options page."""
+    from voice_os.bridge import PORT, TOKEN_FILE, ensure_token, wanted
+    from voice_os.lifecycle import load_settings, save_settings
+    from voice_os.paths import STATE
+
+    path = STATE / "settings.json"
+    settings = load_settings(path)
+    if choice in {"on", "off"}:
+        settings["browser_bridge"] = choice == "on"
+        save_settings(path, settings)
+        print(f"The browser bridge is {choice} from the next start of Voice OS.")
+        return 0
+    if choice == "status":
+        paired = "a pairing token exists" if TOKEN_FILE.exists() else "not paired yet"
+        print(f"The browser bridge is {'on' if wanted(settings) else 'off'} (127.0.0.1:{PORT}); {paired}.")
+        return 0
+    print("Paste this line into the Voice OS Bridge add-on's options page. Keep it private:")
+    print(f"{PORT} {ensure_token()}")
+    return 0
+
+
 def _panel(read_only: bool = False) -> int:
     from voice_os.panel import run_panel
 
@@ -171,9 +198,9 @@ def answer_phrase(
     dry_run: bool = False,
     read_only: bool = False,
     profile: str | None = None,
-    desktop=None,
-    audit=None,
-    spawn=None,
+    desktop: Any = None,
+    audit: Any = None,
+    spawn: Any = None,
 ) -> str:
     """One typed phrase through the same actor the window uses."""
     from voice_os.cancel import CancelToken
@@ -280,8 +307,7 @@ def _check_optional() -> None:
 
     roots = load_library().roots
     print("Approved projects: " + ("; ".join(f"{root.name} ({root.path})" for root in roots) or "none"))
-    local = LocalModel().ready()
-    print(f"Local model (explain, describe my screen): {local or 'ready'}")
+    print(f"Local model (plans, explain, rewrites, code changes): {LocalModel().status()}")
     claude = Assistant().ready()
     print(f"Claude (ask claude to ...): {claude or 'key set'}")
     hands_free = hands_free_wanted(load_settings(STATE / "settings.json"))

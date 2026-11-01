@@ -17,7 +17,7 @@ from pathlib import Path
 from tests.test_m1 import Desk
 from voice_os.audit import AuditLog
 from voice_os.cancel import CancelToken
-from voice_os.controls import control_command, control_phrases, spoken_number
+from voice_os.controls import control_phrases, spoken_number
 from voice_os.desktop import Window
 from voice_os.media import Media, Volume, metadata_title
 from voice_os.pagecontrol import find_results, page_name, resembles, target_browser

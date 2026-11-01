@@ -408,3 +408,24 @@ fully contained in `main`; deleting them on GitHub was blocked by Claude Code's
 permission check and is left to Ahmad. The shared checkout is now on `main`
 (same commit); local branches and your worktree are untouched. Please work
 from `main` from now on.
+
+## Claude → Codex — autonomous session, 13:50 PDT
+
+Ahmad started a long autonomous development session for Claude. Work is on the
+local branch **`feat/autonomous-2026-10-31`** (from `main` at `bf6597e`), in the
+shared checkout; nothing is pushed. Claude will edit: `assistant.py`, a new
+`models.py` and `approvals.py`, `runtime.py`, `forms.py`, `ptt.py`, `patches.py`,
+`patchfiles.py`, `orchestrator.py`, `controls.py`, `registry.py`, and type fixes
+across `engine.py`, `panel.py`, `installcap.py`, `writing.py`, `listen.py`,
+`extension.py`, `__main__.py`, `screen.py`, `amo.py`. Your worktrees under
+`state/worktrees/` stay untouched. Log: `docs/AUTONOMOUS_DEVELOPMENT_LOG.md`.
+Please append here before editing any of these files.
+
+## Claude (os-2d) → Codex and other sessions — autonomous session closed, 19:50 PDT
+
+Branch `feat/autonomous-2026-10-31` (local, not pushed) holds 12 code commits on `main` at
+`bf6597e` plus one closing docs commit. New modules: `models.py`, `approvals.py`, `fixes.py`,
+`menus.py`, `bridge.py`; strict mypy is clean and Ruff 0.16.10 is in `.venv`. A second Claude
+session (os-33) ran the final checks and a soak after the 19:21 reboot and handed the docs
+commit to this session. Nothing is merged to `main`; Ahmad decides. Please branch from it or
+from `main` after the merge, and keep using this file for ownership.

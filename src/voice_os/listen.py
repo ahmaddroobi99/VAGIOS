@@ -142,7 +142,7 @@ def rms(data: bytes) -> float:
     if count == 0:
         return 0.0
     samples = struct.unpack("<" + "h" * count, data[: count * 2])
-    return (sum(sample * sample for sample in samples) / count) ** 0.5
+    return float((sum(sample * sample for sample in samples) / count) ** 0.5)
 
 
 def hearing_report(audio: bytes, transcriber: Any, clock: Callable[[], float] = time.monotonic) -> list[str]:
@@ -181,7 +181,7 @@ def hearing_report(audio: bytes, transcriber: Any, clock: Callable[[], float] = 
     return lines
 
 
-def run_voice(engine: Engine, transcriber, speaker) -> None:
+def run_voice(engine: Engine, transcriber: Any, speaker: Callable[[str], Any]) -> None:
     chosen = pick_device()
     if chosen is None:
         raise RuntimeError("No microphone opened. Check that a capture device is connected.")
@@ -205,20 +205,20 @@ def run_voice(engine: Engine, transcriber, speaker) -> None:
         _report(outcome, speaker)
 
 
-def run_text(engine: Engine, phrase: str, speaker) -> Outcome:
+def run_text(engine: Engine, phrase: str, speaker: Callable[[str], Any]) -> Outcome:
     print(f"heard: {phrase}", flush=True)
     outcome = engine.handle(phrase, follow=True)
     _report(outcome, speaker)
     return outcome
 
 
-def _report(outcome: Outcome, speaker) -> None:
+def _report(outcome: Outcome, speaker: Callable[[str], Any]) -> None:
     if outcome.ignore or not outcome.say:
         return
     speaker(outcome.say)
 
 
-def record_held(device: str, still_held, cancel, max_seconds: float = 14) -> bytes | None:
+def record_held(device: str, still_held: Callable[[], bool], cancel: Any, max_seconds: float = 14) -> bytes | None:
     """Record only while still_held() is true. None means the device did not open."""
     if cancel.cancelled or not still_held():
         return b""
@@ -245,7 +245,7 @@ def record_held(device: str, still_held, cancel, max_seconds: float = 14) -> byt
     return b"".join(frames)
 
 
-def _arecord(device: str, *, new_session: bool = False) -> subprocess.Popen | None:
+def _arecord(device: str, *, new_session: bool = False) -> subprocess.Popen[bytes] | None:
     try:
         return subprocess.Popen(
             ["arecord", "-D", device, "-f", "S16_LE", "-r", "16000", "-c", "1", "-t", "raw", "-q"],
@@ -293,7 +293,7 @@ def _sample(device: str, chunks: int) -> list[float]:
     return levels
 
 
-def _stop(process: subprocess.Popen) -> None:
+def _stop(process: subprocess.Popen[bytes]) -> None:
     if process.poll() is None:
         process.terminate()
     try:

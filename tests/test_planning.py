@@ -101,5 +101,39 @@ class ActorTests(unittest.TestCase):
         self.assertEqual(model.prompts, [])
 
 
+class MemoryShortTests(unittest.TestCase):
+    """A real LocalModel against a stand-in Ollama whose only model does not fit in free memory."""
+
+    def setUp(self):
+        from tests.test_assistant import StandInOllama
+        from voice_os.assistant import LocalModel
+
+        self.ollama = StandInOllama(models=(("qwen3:4b", 2_497_293_931),), reply='{"steps": ["open git hub"]}')
+        self.addCleanup(self.ollama.close)
+        self.free = 1000
+        self.model = LocalModel(settings=lambda: ("qwen3:0.6b", self.ollama.url), available_mib=lambda: self.free,
+                                metrics=None)
+        self.desk = BrowserDesk(["New Tab"])
+        self.actor = _actor(self.desk, screen=BrowserScreen(self.desk, {}), local_model=self.model,
+                            spawn=lambda argv: self.desk._show("GitHub"))
+
+    def test_fixed_commands_work_and_planning_says_why_it_is_unavailable(self):
+        said = self.actor.accept("please get me over to the github website and list what is open")
+        self.assertTrue(said.startswith("Complex task planning is unavailable: Memory is too low to load a local model: "
+                                        "1000 MiB free"), said)
+        self.assertTrue(said.endswith("Fixed commands still work."), said)
+        self.assertEqual(self.ollama.requests, [])
+        status = self.actor.accept("model status")
+        self.assertTrue(status.startswith("No local model can answer now. Memory is too low"), status)
+        self.assertIn("qwen3:0.6b is not installed. Installed: qwen3:4b (2.3 GB).", status)
+        self.assertEqual(self.actor.accept("open git hub"), "GitHub is open.")
+
+    def test_when_memory_frees_up_the_installed_model_plans(self):
+        self.free = 4000
+        said = self.actor.accept("please get me over to the github website now")
+        self.assertTrue(said.startswith("Plan with 1 step: 1, open git hub."), said)
+        self.assertEqual(self.ollama.requests[0]["model"], "qwen3:4b")
+
+
 if __name__ == "__main__":
     unittest.main()

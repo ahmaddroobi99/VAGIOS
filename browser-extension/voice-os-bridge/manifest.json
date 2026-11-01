@@ -1,0 +1,11 @@
+{
+  "manifest_version": 2,
+  "name": "Voice OS Bridge",
+  "version": "0.1.0",
+  "description": "Tells Voice OS on this computer which buttons, links and fields the active tab has, after you pair it. It reads only; it never clicks, types or sends page text.",
+  "permissions": ["tabs", "storage", "http://127.0.0.1/*"],
+  "content_scripts": [{"matches": ["<all_urls>"], "js": ["content.js"], "run_at": "document_idle"}],
+  "background": {"scripts": ["background.js"]},
+  "options_ui": {"page": "options.html"},
+  "browser_specific_settings": {"gecko": {"id": "voice-os-bridge@localhost", "strict_min_version": "115.0"}}
+}

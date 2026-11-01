@@ -103,7 +103,6 @@ class DraftVersionTests(unittest.TestCase):
 
 class PasteGuardTests(unittest.TestCase):
     def test_changed_focus_or_cancel_after_clipboard_write_prevents_paste(self):
-        import subprocess
         from voice_os.desktop import Desktop
         allowed = [True]
         answer = _xclip()

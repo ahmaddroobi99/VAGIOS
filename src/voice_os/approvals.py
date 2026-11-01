@@ -1,0 +1,240 @@
+"""One place that knows what waits for approval, and that each approval is spent once, on what was asked.
+
+Four parts of Voice OS ask before acting: a runtime step of tier 2 or 3, a
+form fill (tier 2) or submit (tier 3), the actor's own questions (run a
+model's plan, resume a task, forget task history) and a draft revision.
+Each asks through this broker. A request names who asks, the task and step,
+the capability, a digest of its arguments and the tier; the words that grant
+it follow from the tier alone: "approve" for 2, "approve submit" for 3, and
+nothing ever grants tier 4. One request waits at a time: a new one
+supersedes the old, which can then never be granted. A grant must come
+before the deadline, for the request that is waiting, with the capability,
+arguments and tier it was asked for, and is spent at once. Stop cancels
+whatever waits. Every change is kept in a trail of ids, capabilities, tiers
+and digests; arguments themselves are not written there, since they may
+hold dictated text.
+
+A lease is the one task-scoped approval: after an "approve" for a stated,
+bounded job ("fix the failing tests of voice-os"), the steps that job needs
+may run without asking again — only tier-2 capabilities from LEASABLE, only
+for the one project named, at most ``uses`` times, until the deadline, and
+never past Stop. Nothing of tier 3 or 4 is ever leased.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import time
+import uuid
+from collections import deque
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+# The words that grant each tier. Tier 4 has none, so nothing grants it.
+PHRASES: dict[int, frozenset[str]] = {2: frozenset({"approve", "approve step"}), 3: frozenset({"approve submit"})}
+# What a lease may cover: running a project's tests and applying or undoing a reviewed code change.
+LEASABLE = frozenset({"run_tests", "apply_change", "undo_change"})
+# Why a grant was refused: no such request waits, its time ran out, the wrong words, or the action changed.
+GONE, EXPIRED, PHRASE, CHANGED = "gone", "expired", "phrase", "changed"
+TRAIL_LIMIT = 256_000
+
+
+def digest(arguments: Mapping[str, Any]) -> str:
+    """A short fingerprint of the arguments, so a grant cannot be spent on different ones."""
+    return hashlib.sha256(json.dumps(dict(arguments), sort_keys=True, default=str).encode("utf-8")).hexdigest()[:16]
+
+
+@dataclass
+class Request:
+    request_id: str
+    owner: str
+    task_id: str
+    step_id: str
+    capability: str
+    digest: str
+    tier: int
+    summary: str
+    deadline: float
+    clock: Callable[[], float]
+    state: str = "waiting"
+    on_drop: Callable[[], None] | None = None
+
+    @property
+    def phrase(self) -> str:
+        """What to say to grant it."""
+        return "approve submit" if self.tier >= 3 else "approve"
+
+    def expired(self) -> bool:
+        return self.clock() > self.deadline
+
+
+@dataclass
+class Lease:
+    """Tier-2 steps of one approved job in one project, a bounded number of times, until a deadline."""
+
+    lease_id: str
+    task_id: str
+    project: str
+    capabilities: frozenset[str]
+    uses: int
+    deadline: float
+    clock: Callable[[], float]
+
+    def live(self) -> bool:
+        return self.uses > 0 and self.clock() <= self.deadline
+
+
+class Broker:
+    def __init__(self, trail: Path | None = None) -> None:
+        self.trail = trail
+        self.current: Request | None = None
+        self.lease: Lease | None = None
+        # The last events, newest last, for tests and "why approval".
+        self.history: deque[dict[str, Any]] = deque(maxlen=200)
+
+    def ask(
+        self,
+        owner: str,
+        *,
+        capability: str,
+        arguments: Mapping[str, Any],
+        tier: int,
+        summary: str,
+        seconds: float,
+        clock: Callable[[], float] = time.monotonic,
+        task_id: str = "",
+        step_id: str = "",
+        on_drop: Callable[[], None] | None = None,
+    ) -> Request:
+        """A new request; whatever waited before is superseded and can no longer be granted."""
+        if tier not in PHRASES:
+            raise ValueError(f"tier {tier} is not approved by voice")
+        self._drop("superseded")
+        request = Request(uuid.uuid4().hex[:12], owner, task_id, step_id, capability, digest(arguments), tier,
+                          summary, clock() + seconds, clock, on_drop=on_drop)
+        self.current = request
+        self._note(request, "requested")
+        return request
+
+    def waiting(self, owner: str | None = None) -> Request | None:
+        """The request that waits and has time left, if it is ``owner``'s (any owner when None)."""
+        request = self.current
+        if request is None or request.expired():
+            return None
+        if owner is not None and request.owner != owner:
+            return None
+        return request
+
+    def grant(self, request: Request | None, phrase: str, capability: str, arguments: Mapping[str, Any],
+              tier: int | None = None) -> str:
+        """"" when ``phrase`` grants ``request`` for exactly this action now (and spends it); else why not."""
+        if request is None or request is not self.current or request.state != "waiting":
+            return GONE
+        if request.expired():
+            self._end(request, "expired")
+            return EXPIRED
+        if phrase not in PHRASES[request.tier]:
+            # Still waiting: the person may say the right words.
+            return PHRASE
+        if capability != request.capability or digest(arguments) != request.digest or (
+            tier is not None and tier != request.tier
+        ):
+            self._end(request, "refused")
+            return CHANGED
+        self._end(request, "granted")
+        return ""
+
+    def reject(self, request: Request | None) -> bool:
+        """End ``request`` as rejected, when it is the one waiting; a request that is gone stays gone."""
+        if request is None or request is not self.current:
+            return False
+        self._end(request, "expired" if request.expired() else "rejected")
+        return True
+
+    def cancel(self, reason: str = "stopped") -> bool:
+        """Stop: whatever waits is dropped, and its owner forgets it; a lease ends too."""
+        self.end_lease(reason)
+        return self._drop(reason)
+
+    def open_lease(self, granted: Request, *, project: str, capabilities: frozenset[str], uses: int, seconds: float,
+                   clock: Callable[[], float] = time.monotonic) -> Lease:
+        """A lease, only from a request that was just granted for it; tier 2 capabilities only."""
+        if granted.state != "granted" or granted.capability != "lease" or granted.tier != 2:
+            raise ValueError("a lease needs its own granted tier-2 request")
+        if not capabilities or not capabilities <= LEASABLE or uses <= 0 or not project:
+            raise ValueError("a lease covers named tier-2 steps of one project, a bounded number of times")
+        self.end_lease("replaced")
+        self.lease = Lease(granted.request_id, granted.task_id, project, capabilities, uses, clock() + seconds, clock)
+        self._note_lease("lease_opened")
+        return self.lease
+
+    def use_lease(self, capability: str, project: str, tier: int) -> str:
+        """The lease id when the live lease covers this step (and one use is spent); "" otherwise."""
+        lease = self.lease
+        if lease is None or tier != 2 or capability not in lease.capabilities or project != lease.project:
+            return ""
+        if not lease.live():
+            self.end_lease("expired" if lease.uses > 0 else "used_up")
+            return ""
+        lease.uses -= 1
+        self._note_lease("lease_used", capability)
+        return lease.lease_id
+
+    def end_lease(self, reason: str = "ended") -> None:
+        if self.lease is not None:
+            self._note_lease(f"lease_{reason}")
+            self.lease = None
+
+    def _drop(self, reason: str) -> bool:
+        request = self.current
+        if request is None:
+            return False
+        self._end(request, reason)
+        if request.on_drop is not None:
+            request.on_drop()
+        return True
+
+    def _end(self, request: Request, state: str) -> None:
+        request.state = state
+        if self.current is request:
+            self.current = None
+        self._note(request, state)
+
+    def _note_lease(self, event: str, capability: str = "") -> None:
+        lease = self.lease
+        if lease is None:
+            return
+        self._write({"time": time.strftime("%Y-%m-%dT%H:%M:%S"), "event": event, "request": lease.lease_id,
+                     "owner": "lease", "task": lease.task_id, "step": "", "capability": capability,
+                     "tier": 2, "digest": "", "uses_left": lease.uses})
+
+    def _note(self, request: Request, event: str) -> None:
+        self._write({
+            "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "event": event,
+            "request": request.request_id,
+            "owner": request.owner,
+            "task": request.task_id,
+            "step": request.step_id,
+            "capability": request.capability,
+            "tier": request.tier,
+            "digest": request.digest,
+        })
+
+    def _write(self, line: dict[str, Any]) -> None:
+        self.history.append(line)
+        if self.trail is None:
+            return
+        try:
+            self.trail.parent.mkdir(parents=True, exist_ok=True)
+            if self.trail.exists() and self.trail.stat().st_size > TRAIL_LIMIT:
+                self.trail.replace(self.trail.with_suffix(".old.jsonl"))
+            fd = os.open(self.trail, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, "a", encoding="utf-8") as stream:
+                stream.write(json.dumps(line) + "\n")
+        except OSError:
+            pass

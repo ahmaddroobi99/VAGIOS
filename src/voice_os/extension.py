@@ -7,7 +7,9 @@ import os
 import signal
 import subprocess
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlparse
 
 from voice_os.amo import Addon, AddonLookupError, choose
@@ -37,13 +39,13 @@ class ActionError(RuntimeError):
 
 
 class ExtensionInstaller:
-    def __init__(self, desktop: Desktop, screen: Screen, speaker, profile: str | None = None):
+    def __init__(self, desktop: Desktop, screen: Screen, speaker: Callable[[str], Any], profile: str | None = None):
         self.desktop = desktop
         self.screen = screen
         self.speaker = speaker
         self.profile = profile
         self.cancel = None
-        self.proc: subprocess.Popen | None = None
+        self.proc: subprocess.Popen[bytes] | None = None
         self.wid: int | None = None
         self.addon: Addon | None = None
 
@@ -79,7 +81,7 @@ class ExtensionInstaller:
             raise
         return f"{addon.name} is installed."
 
-    def finish(self, pending: dict | None) -> str:
+    def finish(self, pending: dict[str, Any] | None) -> str:
         # Do not click a Firefox window that is already open. That window may be the daily one.
         if not pending:
             return "There is no extension waiting to finish."
@@ -227,7 +229,7 @@ class ExtensionInstaller:
         words = self._read()
         for label in ("okay", "ok"):
             for word in words:
-                if word.text.lower() == label and word.top < 500:
+                if word.text.lower() == label and word.top < 500 and self.wid is not None:
                     self.desktop.click_word(self.wid, word)
                     return
 
@@ -395,7 +397,7 @@ class ExtensionInstaller:
         return _extension_active(Path(self.profile), addon.guid)
 
 
-def pending_payload(addon: Addon) -> dict:
+def pending_payload(addon: Addon) -> dict[str, Any]:
     return {
         "name": addon.name,
         "slug": addon.slug,

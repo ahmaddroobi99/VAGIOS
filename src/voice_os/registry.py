@@ -11,13 +11,10 @@ from voice_os.commands import tier_of as command_tier
 from voice_os.report import (
     READ_REPORT,
     SAVE_REPORT,
-    SUMMARIZE_PAGE,
     run_read_report,
     run_save_report,
-    run_summarize_page,
     verify_read_report,
     verify_save_report,
-    verify_summarize_page,
 )
 from voice_os import controls
 from voice_os.apps import App, _candidates, focus_or_launch, resolve_app
@@ -37,10 +34,8 @@ from voice_os.media import (
 from voice_os.pagecontrol import (
     run_list_results,
     run_page_control,
-    run_pick_result,
     verify_list_results,
     verify_page_control,
-    verify_pick_result,
 )
 from voice_os.sysinfo import run_system_status, verify_system_status
 from voice_os.desktop import Window
@@ -62,6 +57,22 @@ from voice_os.projects import (
 )
 from voice_os.clicks import run_click, run_list_controls, tier_for_label, verify_click, verify_list_controls
 from voice_os.devtools import run_test_results, run_tests, verify_run_tests, verify_test_results
+from voice_os.codehelp import (
+    run_explain_failures,
+    run_explain_file,
+    verify_explain_file,
+    run_project_changes,
+    run_summarize_page,
+    verify_explain_failures,
+    verify_project_changes,
+    verify_summarize_page,
+)
+from voice_os.editor import run_open_file, verify_open_file
+from voice_os.folders import FOLDERS, run_open_folder, verify_open_folder
+from voice_os.homefiles import run_find_home_file, run_recent_downloads, verify_find_home_file, verify_recent_downloads
+from voice_os.testgen import run_propose_tests, verify_propose_tests
+from voice_os.fixes import run_propose_fix, verify_propose_fix
+from voice_os.menus import ACTIONS as MENU_ACTIONS, MENU_NAMES, run_menu_key, verify_menu_key
 from voice_os.patches import (
     run_apply_change,
     run_discard_change,
@@ -107,7 +118,6 @@ from voice_os.browse import (
 )
 from voice_os.sites import (
     ask_search_line,
-    blocked_search_line,
     github_target,
     library_target,
     maps_target,
@@ -215,7 +225,30 @@ def _control_arguments_ok(name: str, arguments: dict[str, object]) -> bool:
             and ".." not in file
             and 3 <= len(str(arguments.get("instruction", ""))) <= 200
         )
-    if name in {controls.EXPLAIN, controls.EXPLAIN_CLAUDE, controls.OPEN_PROJECT, controls.RUN_TESTS}:
+    if name == controls.EXPLAIN_FILE:
+        return arguments == {"project": "this", "file": "this"}
+    if name == controls.OPEN_FOLDER:
+        return set(arguments) == {"folder"} and (arguments.get("folder") in FOLDERS or arguments.get("folder") == "found")
+    if name == controls.RECENT_DOWNLOADS:
+        return arguments == {}
+    if name == controls.FIND_HOME_FILE:
+        file = str(arguments.get("file", ""))
+        return set(arguments) == {"file"} and 3 <= len(file) <= 90 and "/" not in file and ".." not in file
+    if name == controls.PROPOSE_TESTS:
+        named, what = str(arguments.get("file", "")), str(arguments.get("what", ""))
+        return (arguments.get("project") == "this" and ".." not in named
+                and (named == "this" or re.fullmatch(r"[a-z0-9][a-z0-9 _./-]{0,80}", named) is not None)
+                and 3 <= len(what) <= 150)
+    if name == controls.OPEN_FILE:
+        named, line, owner = (str(arguments.get(key, "")) for key in ("file", "line", "project"))
+        return (re.fullmatch(r"[a-z0-9_./ -]{1,80}", named) is not None and ".." not in named
+                and not named.startswith("/") and re.fullmatch(r"\d{1,6}", line) is not None
+                and re.fullmatch(r"[a-z0-9][a-z0-9 .'-]{0,40}", owner) is not None)
+    if name == controls.MENU:
+        action, menu = arguments.get("action"), arguments.get("menu")
+        return action in MENU_ACTIONS and (menu in MENU_NAMES if action == "open" else menu == "this")
+    if name in {controls.EXPLAIN, controls.EXPLAIN_CLAUDE, controls.OPEN_PROJECT, controls.RUN_TESTS, controls.PROPOSE_FIX,
+                controls.PROJECT_CHANGES}:
         project = arguments.get("project")
         return set(arguments) == {"project"} and isinstance(project, str) and re.fullmatch(r"[a-z0-9][a-z0-9 .'-]{0,40}", project) is not None
     if name == controls.WINDOW:
@@ -774,6 +807,35 @@ CAPABILITIES: dict[str, Capability] = {
     controls.TEST_RESULTS: _spec(controls.TEST_RESULTS, 0, frozenset(), run_test_results, verify_test_results, 5.0, 0),
     controls.PROPOSE_CHANGE: _spec(controls.PROPOSE_CHANGE, 1, frozenset({"project", "file", "instruction"}),
                                    run_propose_change, verify_propose_change, 170.0, 0, idempotent=False),
+    # Reads the project and asks the local model; writes only its own diff under state/patches/.
+    controls.PROPOSE_FIX: _spec(controls.PROPOSE_FIX, 1, frozenset({"project"}), run_propose_fix, verify_propose_fix,
+                                320.0, 0, idempotent=False),
+    # Asks the local model for a new test file and keeps it as a proposal; writes only its own diff.
+    controls.PROPOSE_TESTS: _spec(controls.PROPOSE_TESTS, 1, frozenset({"project", "file", "what"}), run_propose_tests,
+                                  verify_propose_tests, 320.0, 0, idempotent=False),
+    # Opens one of your home folders in Thunar; nothing in it is touched.
+    controls.OPEN_FOLDER: _spec(controls.OPEN_FOLDER, 1, frozenset({"folder"}), run_open_folder, verify_open_folder,
+                                15.0, 0, idempotent=False),
+    # Read only: names in Downloads, or where a file of that name is in your home folders; spoken, not logged.
+    controls.RECENT_DOWNLOADS: _spec(controls.RECENT_DOWNLOADS, 0, frozenset(), run_recent_downloads,
+                                     verify_recent_downloads, 10.0, 0),
+    controls.FIND_HOME_FILE: _spec(controls.FIND_HOME_FILE, 0, frozenset({"file"}), run_find_home_file,
+                                   verify_find_home_file, 15.0, 0),
+    # Opens an approved project's file in VS Code (code -g); no key is pressed in the editor.
+    controls.OPEN_FILE: _spec(controls.OPEN_FILE, 1, frozenset({"project", "file", "line"}), run_open_file,
+                              verify_open_file, 40.0, 0, idempotent=False),
+    # Read-only: git status of an approved project; why its tests failed; a page's summary. Spoken, not logged.
+    controls.PROJECT_CHANGES: _spec(controls.PROJECT_CHANGES, 0, frozenset({"project"}), run_project_changes,
+                                    verify_project_changes, 25.0, 0),
+    controls.EXPLAIN_FAILURES: _spec(controls.EXPLAIN_FAILURES, 0, frozenset(), run_explain_failures,
+                                     verify_explain_failures, 170.0, 0, idempotent=False),
+    controls.EXPLAIN_FILE: _spec(controls.EXPLAIN_FILE, 0, frozenset({"project", "file"}), run_explain_file,
+                                 verify_explain_file, 170.0, 0, idempotent=False),
+    controls.SUMMARIZE_PAGE: _spec(controls.SUMMARIZE_PAGE, 0, frozenset(), run_summarize_page, verify_summarize_page,
+                                   170.0, 0, idempotent=False),
+    # Opens, moves between or closes menus; never presses Enter, so it chooses nothing.
+    controls.MENU: _spec(controls.MENU, 1, frozenset({"action", "menu"}), run_menu_key, verify_menu_key, 6.0, 0,
+                         idempotent=False),
     controls.LIST_CONTROLS: _spec(controls.LIST_CONTROLS, 0, frozenset(), run_list_controls, verify_list_controls, 8.0, 0),
     controls.SHOW_CHANGE: _spec(controls.SHOW_CHANGE, 0, frozenset(), run_show_change, verify_show_change, 5.0, 0),
     controls.APPLY_CHANGE: _spec(controls.APPLY_CHANGE, 2, frozenset(), run_apply_change, verify_apply_change, 640.0, 0,
@@ -798,8 +860,6 @@ CAPABILITIES: dict[str, Capability] = {
     # An allowlisted argument list in the approved project; tier from the command's rule (0 read, 1 open, 2 build/run).
     RUN_COMMAND: _spec(RUN_COMMAND, 0, frozenset({"project", "line"}), run_command, verify_run_command, 920.0, 0,
                        idempotent=False),
-    # Page text goes to the agent model as data; to a cloud model only when config/agent.txt allows it.
-    SUMMARIZE_PAGE: _spec(SUMMARIZE_PAGE, 1, frozenset(), run_summarize_page, verify_summarize_page, 120.0, 0),
     READ_REPORT: _spec(READ_REPORT, 0, frozenset(), run_read_report, verify_read_report, 3.0, 0),
     SAVE_REPORT: _spec(SAVE_REPORT, 1, frozenset(), run_save_report, verify_save_report, 5.0, 0, idempotent=False),
     "send_message": _spec("send_message", 3, frozenset(), run_send_message, verify_send_message, 8.0, 0, idempotent=False),
