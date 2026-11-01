@@ -66,3 +66,18 @@ These are typed live runs, not voice acceptance. Your Firefox tab was left on th
 3. **"comma" in dictation:** now 10/12 synthetic. The rest are readings with no "comma" anywhere among the near alternatives.
 4. **A model for real summaries.** Key-sentence summaries of OCR text are weak. A model that fits (or a Claude key) is needed for good page summaries.
 5. **Live W3 and W5** need a text field you choose and a Mousepad window. Steps are in `docs/NEXT_DEVELOPMENT_STEPS.md`.
+
+
+## 2026-11-01 15:15 — Brief tests A–E, typed live on the real desktop
+
+`scripts/live_session.py`, one real actor, no microphone. Records: `state/acceptance/live-test-*.json`.
+
+| Test | Result | Steps | Time | Evidence / cause |
+|---|---|---|---|---|
+| A YouTube, second video, play | **FAIL** (not verified) | open, search verified; result picking not verified; 2 replans | 20 s | A video did play (screenshot). Picking saw no result list, and MPRIS is refused by AppArmor inside VS Code. |
+| B VS Code, tests, summary | **PASS** | 4 phrases, approve given | 68 s | 718 passed, explained |
+| C folder + text file | **PASS** | 2 | 0.1 s | ~/aios-test/notes.txt on disk |
+| D Mousepad explanation | **PASS** after a fix | 2 | 2.4 s | accessibility read-back matched; screenshot |
+| E research → summary → file | **FAIL** | search verified; no result opened | 21 s | web results cannot be picked yet; the outcome check reported all three parts not done |
+
+Microphone acceptance (MIC-06–12) is still pending.
