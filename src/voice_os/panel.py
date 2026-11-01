@@ -309,6 +309,12 @@ class Panel:
         self.actor.runtime.addon_stash = planner.stash
         self.actor.runtime.speaker = lambda text: print(text, flush=True) if text else None
         self.actor.runtime.on_plan = lambda text: self._idle_plan(text)
+        from voice_os.webresults import fetch_text
+
+        # Search results by rank from the searched site itself (voice_os.webresults); off with page_fetch no.
+        self.actor.runtime.fetch = fetch_text
+        # An unfinished autopilot plan survives a restart ("continue the plan").
+        self.actor.autopilot.store = STATE / "autopilot.json"
         # A reminder that is due is shown and spoken from its timer's thread.
         self.actor.notify = self._confirm
         self.transcriber: Any = None

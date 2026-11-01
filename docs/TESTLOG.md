@@ -1147,3 +1147,20 @@ long-lived real actor (the window's), no speech, no microphone; records in state
   pytest 721 passed; mypy clean; Ruff clean.
 - Live: the window started (pid 315105); screenshot shows "Listening · say “AIOS”, then just talk — click to stop"
   and the new intro text. Not yet spoken to: MANUAL-PENDING.
+
+## 2026-11-01 16:00–16:35 MST — Results by rank from the site's data; player blocked message; plans survive a restart
+
+- OCR probe of a live YouTube results page (39 lines): no count-and-age lines, so `find_results` found 0 videos;
+  titles were read badly ("Groulube*"). Then webresults.py reads the order from the searched site:
+  YouTube's ytInitialData videoRenderer list gave 10 videos in 2.0 s; DuckDuckGo's HTML page gave 10 results in
+  0.8 s. The next DuckDuckGo request got its robot check ("anomaly.js"). That is never answered: no results, and
+  the step says so.
+- Live, typed: "search you tube for robotics simulation tutorials", "play the third video" → new tab, title matched,
+  pick_result **verified** (8.9 s). The autopilot run (test-a2, before the window-watch fix) opened the second video,
+  verified after one retry. "play" then could not be checked: the MPRIS calls are refused inside VS Code, and the
+  step now says that ("I cannot read the browser's player from here …") instead of "Nothing is playing".
+  The test videos were paused with YouTube's k key; the test tabs are left open in Firefox.
+- Plans survive a restart: state/autopilot.json (mode 600; plan and progress only, no screen text, results or model
+  answers). "continue the plan" restores the plan, checks every step again, and goes on from the first step not
+  done. Stop removes the file.
+- **PASS** tests/test_webresults.py 8, RestartTests 2; pytest 731 passed; mypy clean (81 files); Ruff clean.

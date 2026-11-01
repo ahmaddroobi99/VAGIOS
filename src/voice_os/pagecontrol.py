@@ -335,7 +335,98 @@ def _count(number: int) -> str:
     return "1 video" if number == 1 else f"{number} videos"
 
 
+# How long a chosen result may take to open in its new tab.
+PICK_SECONDS = 15.0
+
+
+def _fetched(ctx: Any) -> list[Any] | None:
+    """The last search's results read from the site itself (voice_os.webresults), cached for this search;
+    None when there was no search, fetching is off, or the site gave nothing (then the screen is read)."""
+    from voice_os.webresults import fetch_allowed, web_results, youtube_results
+
+    search = ctx.notes.get("last_search")
+    if not isinstance(search, tuple) or not fetch_allowed():
+        return None
+    cached = ctx.notes.get("fetched")
+    if isinstance(cached, tuple) and cached[0] == search:
+        return list(cached[1]) or None
+    site, query = search
+    # Set only by the window and voice-os run on the real desktop (and by tests with a stand-in): never a
+    # network request from a fake desktop.
+    fetch = getattr(ctx, "fetch", None)
+    if fetch is None:
+        return None
+    reader = youtube_results if site == "youtube" else web_results
+    ctx.cancel.check()
+    found = reader(query, fetch)
+    ctx.notes["fetched"] = (search, tuple(found))
+    return found or None
+
+
+def _firefox_windows(desktop: Any) -> list[int]:
+    try:
+        return [int(wid) for wid in desktop.windows_by_class("firefox")]
+    except Exception:
+        return []
+
+
+def _pick_fetched(arguments: dict[str, str], ctx: Any, found: list[Any]) -> str:
+    """Open the chosen result in a new Firefox tab and check the page that opened by its title."""
+    from voice_os.sites import _spawn
+
+    raw = arguments["index"]
+    index = len(found) if raw == "last" else int(raw)
+    if index > len(found):
+        return f"The search has {len(found)} results. Say a number up to {len(found)}."
+    chosen = found[index - 1]
+    desktop = ctx.desktop
+    wid = target_browser(desktop)
+    if wid is None:
+        return "Firefox is not open."
+    before = _title(desktop, wid) or ""
+    ctx.notes["pick"] = chosen.title
+    ctx.notes["pick_url"] = chosen.url
+    ctx.cancel.check()
+    process = (ctx.spawn or _spawn)(("firefox", "--new-tab", chosen.url))
+    if process is not None:
+        ctx.cancel.track(process)
+    # Watch every Firefox window for the page: a new tab shows "New Tab" or the bare profile name while it loads,
+    # and the window that shows it need not be the one in front before (both seen live, 2026-11-01).
+    end = time.monotonic() + PICK_SECONDS
+    shown: tuple[int, str] | None = None
+    last = before
+    while time.monotonic() < end:
+        ctx.cancel.check()
+        for candidate in [wid, *_firefox_windows(desktop)]:
+            title = _title(desktop, candidate) or ""
+            if title and title != before:
+                last = title
+            if title and resembles(chosen.title, title):
+                shown = (candidate, title)
+                break
+        if shown is not None:
+            break
+        time.sleep(0.25)
+    if shown is None:
+        if last == before:
+            return f"{_short(chosen.title)} did not open."
+        return f"A different page opened: {_short(page_name(last))}."
+    # The new tab's window in front, so the check (and the next step) sees it.
+    _focus(desktop, shown[0])
+    title = shown[1]
+    if "youtube.com/watch" in chosen.url:
+        return f"Playing {_short(page_name(title))}."
+    return f"Opened {_short(page_name(title))}."
+
+
 def run_pick_result(arguments: dict[str, str], ctx: Any) -> str:
+    fetched = _fetched(ctx)
+    if fetched is not None:
+        return _pick_fetched(arguments, ctx, fetched)
+    search = ctx.notes.get("last_search")
+    if isinstance(search, tuple) and search[0] == "web":
+        return ("I could not read the web results: the search site gave none or asked to check for a robot. "
+                "Say click and words from the result's title.")
     wid, found, problem = _read_results(ctx)
     if problem or wid is None:
         return problem
@@ -362,14 +453,23 @@ def run_pick_result(arguments: dict[str, str], ctx: Any) -> str:
 
 def verify_pick_result(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     expected = ctx.notes.get("pick")
-    if not said.startswith("Playing ") or not isinstance(expected, str):
+    if not said.startswith(("Playing ", "Opened ")) or not isinstance(expected, str):
         return False, said
     active = ctx.desktop.active_window()
     title = "" if active is None else (active.title or "")
-    return "youtube" in title.casefold() and resembles(expected, title), title
+    if said.startswith("Playing "):
+        return "youtube" in title.casefold() and resembles(expected, title), title
+    return resembles(expected, title), title
 
 
 def run_list_results(_arguments: dict[str, str], ctx: Any) -> str:
+    fetched = _fetched(ctx)
+    if fetched is not None:
+        shown_titles = [result.title for result in fetched[:10]]
+        ctx.notes["results"] = shown_titles
+        listed = " ".join(f"{number}: {_short(title)}." for number, title in enumerate(shown_titles, start=1))
+        what = "videos" if "youtube.com/watch" in fetched[0].url else "results"
+        return f"I can see {len(fetched)} {what}. {listed} Say open the first one, or another number."
     _wid, found, problem = _read_results(ctx)
     if problem:
         return problem

@@ -37,8 +37,11 @@ per goal, MAX_REPLANS replans, MAX_DECIDES decisions.
 
 from __future__ import annotations
 
+import json
+import os
 import re
 import uuid
+from pathlib import Path
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -245,6 +248,8 @@ class Autopilot:
         self.last: Session | None = None
         # A plan the person paused between steps; "continue the plan" runs the rest.
         self.held: Session | None = None
+        # Where an unfinished plan is kept across restarts (the window's state/autopilot.json); None keeps none.
+        self.store: Path | None = None
 
     def ready(self) -> str:
         if self.model is None:
@@ -254,12 +259,75 @@ class Autopilot:
     def drop(self) -> None:
         self.paused = None
         self.held = None
+        if self.store is not None:
+            self.store.unlink(missing_ok=True)
         if self.last is not None and self.last.state not in {"completed", "failed"}:
             self.last.state = "cancelled"
 
+    def save(self, session: Session) -> None:
+        """Keep an unfinished plan on disk (mode 600), so "continue the plan" works after a restart; a finished
+        one removes it. Only the plan and its progress are kept: no screen text, results or model answers."""
+        path = self.store
+        if path is None or session.plan is None:
+            return
+        if session.state in {"completed", "cancelled"}:
+            path.unlink(missing_ok=True)
+            return
+        plan = session.plan
+        data = {"goal": session.goal, "task_id": session.task_id, "state": session.state, "position": session.position,
+                "parts": plan.parts, "cannot": {str(k): v for k, v in plan.cannot.items()},
+                "steps": [{"id": step.id, "kind": step.kind, "text": step.text, "parts": list(step.parts),
+                           "needs": list(step.needs), "expect": step.expect} for step in plan.steps],
+                "done": sorted(session.done), "failed": sorted(session.failed), "blocked": sorted(session.blocked),
+                "replans": session.replans}
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                json.dump(data, handle)
+        except OSError:
+            return
+
+    def restore(self) -> Session | None:
+        """The unfinished plan kept on disk, every step checked again now (a step that is no longer allowed or
+        known is refused, never run), or None."""
+        path = self.store
+        if path is None:
+            return None
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            session = Session(goal=str(data["goal"]), task_id=str(data["task_id"]))
+            steps, problems = read_steps([{step["kind"]: step["text"], "id": step["id"], "part": step["parts"],
+                                           "needs": step["needs"], "expect": step.get("expect", "")}
+                                          for step in data["steps"]], self._check, len(data["parts"]))
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+        if problems:
+            return None
+        session.plan = TaskPlan(session.task_id, session.goal, list(data["parts"]), steps,
+                                cannot={int(k): v for k, v in data.get("cannot", {}).items()})
+        session.position = int(data["position"])
+        session.done = {step_id: "done before the restart" for step_id in data["done"]}
+        session.failed = {step_id: "failed before the restart" for step_id in data["failed"]}
+        session.blocked = set(data["blocked"])
+        session.replans = int(data.get("replans", 0))
+        session.state = "paused"
+        return session
+
     def continue_plan(self) -> str:
-        """Run the rest of a plan that was paused between steps."""
+        """Run the rest of a plan that was paused between steps, or that a restart interrupted."""
         session, self.held = self.held, None
+        if session is None:
+            session = self.restore()
+            if session is not None:
+                self.last = session
+                # A step that failed is tried again when the plan goes on: from the first step not done.
+                session.failed.clear()
+                session.blocked.clear()
+                plan = session.plan
+                assert plan is not None
+                session.position = next((index for index, step in enumerate(plan.steps) if step.id not in session.done),
+                                        len(plan.steps))
         if session is None:
             return "There is no paused plan."
         if self.hooks.paused():
@@ -355,6 +423,7 @@ class Autopilot:
             if self.hooks.paused():
                 session.state = "paused"
                 self.held = session
+                self.save(session)
                 done = len(session.done)
                 return (f"Paused the plan after {done} of {len(plan.steps)} steps. Resume listening, then say "
                         "continue the plan, or stop.")
@@ -384,6 +453,7 @@ class Autopilot:
                 session.results.append(said)
                 session.state = "waiting"
                 session.note(segment[0].id, "waiting for approve")
+                self.save(session)
                 self.paused = session
                 return said
             _status, states = self.hooks.inspect(run_id)
@@ -578,6 +648,7 @@ class Autopilot:
             assert plan is not None
             every = all(_part_done(session, number) for number in range(1, len(plan.parts) + 1))
             session.state = "completed" if every else "failed"
+        self.save(session)
         return said
 
     def _finish_line(self, session: Session, tail: str = "") -> str:

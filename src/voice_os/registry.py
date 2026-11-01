@@ -406,6 +406,8 @@ def run_search_web(arguments: dict[str, str], ctx: Any) -> str:
         reuse=False,
     )
     if said == f"{label} is open.":
+        # The search "open the second result" means, for this session (voice_os.pagecontrol._fetched).
+        ctx.notes["last_search"] = ("web", arguments["query"])
         return f"Searching the web for {arguments['query']}."
     if said == f"{label} would be opened.":
         return f"I would search the web for {arguments['query']}."
@@ -486,6 +488,8 @@ def run_search_site(arguments: dict[str, str], ctx: Any) -> str:
         reuse=False,
     )
     if said == f"{label} is open.":
+        if site == "youtube" and kind in {"", "videos"}:
+            ctx.notes["last_search"] = ("youtube", query)
         return searching_line(site, kind, query)
     if said == f"{label} would be opened.":
         return would_search_line(site, kind, query)

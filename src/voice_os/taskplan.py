@@ -365,6 +365,7 @@ COMMANDS = (
     "open <app> (firefox, vs code, terminal, mousepad, files, task manager) | switch to <app> | "
     "open <site> (git hub, you tube, wikipedia, gmail, chat gpt, google docs, maps) | "
     "search the web for <words> | search you tube for <words> | search git hub for <words> | list the results | "
+    "open the <first..tenth> result (after a web search; a new tab) | "
     "play the <first..tenth> video | pause | play | next video | volume up | volume down | "
     "scroll down | scroll up | go back | new tab | close this tab | read this page | summarize this page | "
     "find <words> on the page | click <words on screen> | what can i click | what windows are open | "
@@ -405,8 +406,8 @@ PLAN_SYSTEM = (
     "what will be on the screen. Replace every <placeholder> with real words from the request or the screen; "
     "if the request does not say which, use decide. The person's own GitHub repositories ('my <name> "
     "repository') are reached with find my <name> repository, never with a web search. To summarize several "
-    "web results: search the web for <words>, then for each result a decide step ('open the next relevant "
-    "result'), summarize this page and go back; then save the summary to a text file.\n"
+    "web results: search the web for <words>, then for each result: open the first (second, third) result and "
+    "summarize this page; then save the summary to a text file.\n"
     "4b. If a part cannot be done with these commands, or needs facts the person did not give (form values, "
     "names, addresses), do not invent steps or facts: list it as "
     '"cannot": [{"part": <number>, "why": "<short reason>"}]. Never make up personal information. Building '

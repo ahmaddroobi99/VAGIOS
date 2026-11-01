@@ -244,6 +244,13 @@ def build_actor(
         agent_model=brain,
     )
     actor.runtime.addon_stash = planner.stash
+    if real:
+        from voice_os.webresults import fetch_text
+
+        # Search results by rank from the searched site itself (voice_os.webresults); off with page_fetch no.
+        actor.runtime.fetch = fetch_text
+        # An unfinished autopilot plan survives a restart ("continue the plan").
+        actor.autopilot.store = STATE / "autopilot.json"
     return actor
 
 

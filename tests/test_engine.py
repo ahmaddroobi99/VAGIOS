@@ -272,3 +272,42 @@ class PauseAndStateTests(unittest.TestCase):
         pilot.start(GOAL)
         self.assertEqual(pilot.last.state, "failed")
         self.assertIn(("s1", "failed (failed)"), pilot.last.history)
+
+
+class RestartTests(unittest.TestCase):
+    def test_an_unfinished_plan_survives_a_restart_and_goes_on_from_the_first_step_not_done(self):
+        import os
+        import stat
+        import tempfile
+        from pathlib import Path
+
+        store = Path(tempfile.mkdtemp()) / "autopilot.json"
+        runs = Runs({"play the second video": ["fail:There is no list of videos here."]})
+        first = Autopilot(Scripted(FULL, {"say": "no"}, {"say": "no"}, {"say": "no"}, {"say": "no"}), runs.hooks())
+        first.store = store
+        said = first.start(GOAL)
+        self.assertIn("Not done", said)
+        self.assertEqual(stat.S_IMODE(os.stat(store).st_mode), 0o600)
+        self.assertNotIn("no list of videos", store.read_text())
+        # A new Voice OS: nothing in memory, the plan on disk.
+        later = Runs()
+        second = Autopilot(Scripted(), later.hooks())
+        second.store = store
+        said = second.continue_plan()
+        self.assertEqual(later.calls, [["play the second video"]])
+        self.assertTrue(said.endswith("checked: 2 parts, 3 steps."), said)
+        self.assertFalse(store.exists())
+        self.assertEqual(second.continue_plan(), "There is no paused plan.")
+
+    def test_stop_forgets_the_kept_plan(self):
+        import tempfile
+        from pathlib import Path
+
+        store = Path(tempfile.mkdtemp()) / "autopilot.json"
+        runs = Runs({"open you tube": ["approve"]})
+        pilot = Autopilot(Scripted(FULL), runs.hooks())
+        pilot.store = store
+        pilot.start(GOAL)
+        self.assertTrue(store.exists())
+        pilot.drop()
+        self.assertFalse(store.exists())

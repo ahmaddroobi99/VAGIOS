@@ -26,6 +26,10 @@ _PLAYER = "org.mpris.MediaPlayer2.Player"
 _SINK = "@DEFAULT_AUDIO_SINK@"
 _TITLE = re.compile(r"'xesam:title':\s*<(?P<quote>['\"])(?P<text>(?:\\.|(?!(?P=quote)).)*)(?P=quote)>")
 NOT_PLAYING = "Nothing is playing in the browser."
+# Players are listed but none answers: snap Firefox's AppArmor profile refuses MPRIS calls from processes
+# labelled "vscode", i.e. a Voice OS started inside VS Code (found live 2026-11-01).
+BLOCKED = ("I cannot read the browser's player from here: a security rule blocks it when Voice OS was started "
+           "inside VS Code. Start Voice OS from the applications menu for playback control.")
 
 
 def run_tool(argv: list[str]) -> str | None:
@@ -112,6 +116,11 @@ class Media:
             argv += ["--", *args]
         return self._run(argv) is not None
 
+    def blocked(self) -> bool:
+        """True when players exist but none of them answers (the calls are refused, not merely idle)."""
+        names = self.players()
+        return bool(names) and all(not self._get(name, "PlaybackStatus") for name in names)
+
     def current(self) -> Player | None:
         """The player to control: a playing one first, then a paused one. Firefox wins ties."""
         found = []
@@ -197,7 +206,7 @@ def run_media_control(arguments: dict[str, str], ctx: Any) -> str:
         return "Media control is not connected."
     player = media.current()
     if player is None:
-        return NOT_PLAYING
+        return BLOCKED if media.blocked() else NOT_PLAYING
     action = arguments["action"]
     label = spoken_title(player.title)
     if action == "pause":
@@ -249,7 +258,7 @@ def run_media_seek(arguments: dict[str, str], ctx: Any) -> str:
         return "Media control is not connected."
     player = media.current()
     if player is None:
-        return NOT_PLAYING
+        return BLOCKED if media.blocked() else NOT_PLAYING
     seconds = int(arguments["seconds"])
     if not media.can(player.name, "CanSeek"):
         return "This player cannot skip from here."
@@ -289,7 +298,7 @@ def run_media_status(_arguments: dict[str, str], ctx: Any) -> str:
         return "Media control is not connected."
     player = media.current()
     if player is None:
-        return NOT_PLAYING
+        return BLOCKED if media.blocked() else NOT_PLAYING
     if player.status == "Playing":
         return f"Playing {spoken_title(player.title)}."
     return f"{player.status}: {spoken_title(player.title)}."

@@ -82,6 +82,8 @@ class Runtime:
         self.local_model: Any = None
         # The model for autopilot plans and summaries: free cloud providers, then the local model (voice_os.llm).
         self.agent_model: Any = None
+        # Reads a search's results from the searched site (voice_os.webresults.fetch_text); None on a fake desktop.
+        self.fetch: Any = None
         # Set by the window and the command line for add-on installs: the installer, a speaker for
         # progress lines, and what the browser planner resolved (the add-on install step reads all three).
         self.installer: Any = None

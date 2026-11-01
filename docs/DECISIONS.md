@@ -827,3 +827,13 @@ dependencies in the venv, and no installs/models/pushes/sudo. Work is on `feat/a
   mode, ambient speech still needs the name, or must be a whole command, inside 30 s of the person's last command.
 - **MIC-07 changes meaning:** "no name, no action" now holds outside a conversation. Inside one, a whole command acts
   without the name. Approvals and tiers are unchanged.
+
+## 2026-11-01 — Results by rank from the site's own data, not from OCR
+
+- **Decision:** "play the second video" and "open the third result" read the order from the site that was searched
+  (YouTube's ytInitialData; DuckDuckGo's HTML results), then open the chosen https page in a new tab and check its
+  title. *Reason:* OCR found 0 of the visible results on YouTube's 2026 layout. *Limits:* only the spoken query is
+  sent, to the searched site; downloads are never opened; `page_fetch no` turns fetching off. Robot checks are never
+  answered (AGENTS: no CAPTCHA solving), so web results can be unavailable.
+- **Opening a web result goes beyond the site allowlist** (tier 1, https only, from the search results only, never
+  from page text). Research tasks need it. Typing, clicking and submitting on those pages keep their own tiers.
