@@ -232,7 +232,8 @@ class Actor:
             Hooks(
                 run=self._run_one,
                 cancelled=lambda: self.cancel.cancelled,
-                waiting=lambda: self.runtime.pending is not None or self.forms.pending is not None,
+                waiting=lambda: (self.runtime.pending is not None or self.forms.pending is not None
+                                 or self.confirm_wait is not None),
                 drafting=lambda: bool(
                     self.field.drafting or self.field.awaiting_confirmation or self.writer.drafting or self.page.drafting
                 ),
@@ -388,7 +389,15 @@ class Actor:
         if text == "approve submit" and self.forms.submit_pid and not echo:
             return self._say(self.forms.confirm_submit())
         if self.confirm_wait is not None and not self.runtime.pending and (text in _APPROVE or text in _REJECT):
-            return self._say(self._answer_confirm(text in _APPROVE))
+            answer = self._answer_confirm(text in _APPROVE)
+            if self.orchestrator.waiting_task is None:
+                return self._say(answer)
+            # The question was a step of a task: the task goes on (or ends) with the answer.
+            task = self.orchestrator.waiting_task
+            granted = text in _APPROVE and not answer.startswith(("That question expired", "That approval is no longer"))
+            rest = self._orchestrated(lambda: self.orchestrator.after_question(granted), task.steps,
+                                      self.orchestrator.waiting_index + 1)
+            return self._say(f"{answer} {rest}".strip())
         if text in _APPROVE and self.runtime.pending:
             before = self.runtime.audit.mark()
             said = self._say(self.runtime.approve(text))

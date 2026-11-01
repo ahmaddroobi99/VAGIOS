@@ -172,6 +172,26 @@ class Orchestrator:
         left = task.steps[index + 1 :]
         return f"I did not run: {', '.join(left)}." if left else ""
 
+    def after_question(self, granted: bool) -> str:
+        """A step that asked a question of the actor's own (a job such as "fix the failing tests") was answered.
+
+        Approved, the job ran and the step counts as done; rejected, the task ends there. "" when no task waited.
+        """
+        task, index = self.waiting_task, self.waiting_index
+        if task is None:
+            return ""
+        self.waiting_task = None
+        left = task.steps[index + 1 :]
+        if not granted:
+            self.store.mark_step(task, index, "skipped")
+            self.store.move(task, "cancelled", self.hooks.screen())
+            return f"I did not run: {', '.join(left)}." if left else ""
+        self.store.mark_step(task, index, "verified")
+        if not left:
+            self.store.move(task, "completed", self.hooks.screen())
+            return ""
+        return self.run(task, index + 1)
+
     def stop_waiting(self) -> None:
         """Stop while a step waits for approval: the task ends cancelled and nothing more of it runs."""
         task = self.waiting_task
