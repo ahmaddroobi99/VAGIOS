@@ -47,9 +47,10 @@ def addressed(heard: str) -> tuple[str, bool]:
 
 
 def _is_command(text: str) -> bool:
-    from voice_os.agent import is_step
+    """One command, or a sentence of several ("open firefox and go to git hub") where every step is one."""
+    from voice_os.agent import is_step, split_steps
 
-    return is_step(text)
+    return is_step(text) or len(split_steps(text)) > 1
 
 
 class Gate:

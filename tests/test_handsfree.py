@@ -49,6 +49,15 @@ class AddressTests(unittest.TestCase):
         self.assertEqual(addressed("i think we should open firefox"), ("i think we should open firefox", False))
         self.assertEqual(addressed("open firefox"), ("open firefox", False))
 
+    def test_the_name_heard_as_sounds_wakes_a_sentence_of_several_commands(self):
+        # "hey i o s" before one command already woke; before several it did not (synthetic voice, 2026-11-01).
+        self.assertEqual(addressed("hey i o s open firefox and go to git hub"), ("open firefox and go to git hub", True))
+        self.assertEqual(addressed("a is open text editor and write a summary of my current project"),
+                         ("open text editor and write a summary of my current project", True))
+        # A single sound still never wakes, and words that are not all commands do not either.
+        self.assertEqual(addressed("is open firefox and go to git hub")[1], False)
+        self.assertEqual(addressed("a is open firefox and then we talk")[1], False)
+
 
 class GateTests(unittest.TestCase):
     def setUp(self):

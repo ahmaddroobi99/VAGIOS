@@ -457,6 +457,11 @@ def command_phrases() -> list[str]:
         "undo last action",
         "cancel everything",
         *SPOKEN,
+        # Said after the name, the name's sounds pull these off course in the grammar pass: "AIOS, start
+        # dictation" was heard as "a i o s start extension" in 4 of 4 synthetic runs (2026-11-01) and as
+        # "start dictation" in 6 of 6 once the whole phrase was in the grammar.
+        *(f"{wake} {phrase}" for wake in ("a i o s", "hey a i o s")
+          for phrase in ("start dictation", "stop dictation", "what can i say")),
         "hey i can you open mozilla firefox",
         "oh been mozilla firefox",
     )
