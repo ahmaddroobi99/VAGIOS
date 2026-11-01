@@ -24,7 +24,7 @@ from voice_os.runtime import Runtime, send_task, submit_task
 from voice_os.apps import resolve_app
 from voice_os.controls import control_command
 from voice_os.parse import AIOS_SOUNDS, parse, strip_aios
-from voice_os.sites import SITES, PageDraft, has_text_field, help_speech, site_followup
+from voice_os.sites import SITES, PageDraft, has_text_field, help_speech, help_topic, site_followup
 from voice_os.speech import use_voice
 from voice_os.text import normalize
 from voice_os.writing import WriteResult, Writer
@@ -61,6 +61,8 @@ _ABOUT = {"what are you about to do", "what are you going to do"}
 _WHY = {"why do you need approval", "why approval"}
 _FAILED = {"what failed", "what went wrong"}
 _HELP = {"help", "what can i say", "what can you do", "what can you say"}
+_HELP_ALL = {"list every command", "list all commands", "list all the commands", "tell me every command", "full help"}
+_HELP_ABOUT = re.compile(r"^(?:help (?:with|on|for)|what can i say (?:about|for|with)|what can you do with) (?P<topic>[a-z ]{2,30})$")
 _CANCEL_ALL = {"cancel everything"}
 _UNDO = {"undo last action", "undo the last action"}
 _READ = {"read that", "read back", "read it back"}
@@ -331,6 +333,11 @@ class Actor:
             return self._say(self.model_line())
         if text in _HELP:
             return self._say(help_speech())
+        if text in _HELP_ALL:
+            return self._say(help_speech("all"))
+        asked = _HELP_ABOUT.match(text)
+        if asked and help_topic(asked.group("topic")) is not None:
+            return self._say(help_speech(help_topic(asked.group("topic")) or ""))
         if text in _HEARD:
             return self._say(self.heard_line())
         if text in _ABOUT:

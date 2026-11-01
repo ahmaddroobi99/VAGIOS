@@ -291,6 +291,8 @@ SPOKEN = (
     "open drive",
     "what can i say",
     "help",
+    "list every command",
+    *(f"help with {topic}" for topic in ("sites", "video", "writing", "windows", "code", "files", "everyday")),
     "download the you block origin extension",
     "download the you block origin extension and open git",
     "download the app and open git",
@@ -384,9 +386,10 @@ def guide_markup() -> str:
     return "\n".join(f"<b>{phrase}</b>    {meaning}" for phrase, meaning in GUIDE)
 
 
-def help_speech() -> str:
-    return (
-        "You can say AIOS first, as in AIOS, open firefox. Say stop AIOS to stop. "
+# Help by topic: "what can i say" names the topics in a few seconds of speech; "help with <topic>" reads one;
+# "list every command" reads all of them (the whole list took about four minutes to hear).
+HELP_TOPICS: dict[str, tuple[tuple[str, ...], str]] = {
+    "sites": (("sites", "websites", "the web", "browsing", "the browser", "firefox", "pages", "searching"), (
         "Say open rock for Grok, open claude, open chat gee pee tee, "
         "open google docs, open co lab, open git hub, open you tube, open gmail, "
         "open wikipedia, or open maps. "
@@ -396,49 +399,81 @@ def help_speech() -> str:
         "Say search claude or search google maps to open that page. "
         "Then say a place, such as home, downtown, or beach. "
         "Or say search google maps for, then the place. "
+        "Say scroll down, scroll up, go back, new tab, or close this tab. "
+        "Say read this page, summarize this page, or find a word on the page. "
+        "After Wikipedia, Drive, Calendar, or Gmail is open, say what to search for. "
+        "After GitHub is open, say the words, or say code, issues, or users. "
+        "Say open my classroom os repository, then open its read me, or summarize its read me. "
+        "After a page is open, say a section such as history, inbox, or day. "
+        "Say left panel or footer to hear the names. "
+        "I will not click a menu. A link that leaves the site stays closed. "
+        "Say download the app and open git to install a Firefox add-on, then open GitHub. "
+        "Say the add-on name. I cannot install a desktop program. "
+        "It waits for approve and can take a minute or two. ")),
+    "video": (("video", "videos", "youtube", "you tube", "music", "sound", "volume", "media"), (
         "After YouTube is open, say the topic. "
         "Say channels or playlists for that topic. "
         "Say watch later, my subscriptions, or my playlists to open those lists. "
         "Say play the first video, up to the fifth, or read the results. "
         "Say pause, play, next video, skip ahead two minutes, or go back thirty seconds. "
         "Say volume to thirty percent, volume up, volume down, mute everything, or sound on. "
-        "Say scroll down, scroll up, go back, new tab, or close this tab. "
-        "Say what is using my memory, or how much disk space do I have. "
         "I cannot see Subscribe, Save, or your playlists, so I will not click them. "
-        "I will not download a video. "
-        "After Wikipedia, Drive, Calendar, or Gmail is open, say what to search for. "
+        "I will not download a video. ")),
+    "writing": (("writing", "dictation", "typing", "email", "mail", "text"), (
+        "Say start dictation to type into the field you were using. Say paste it to paste there. "
         "Say new email to open a message and dictate it. I click the message box. "
         "I will not send mail. "
         "Say start a brainstorm, then the ideas. Say gather requirements, then the requirements. "
         "Say apply the notes to paste them into chat, docs, colab, or the new email. "
-        "I will not press Enter. "
-        "After GitHub is open, say the words, or say code, issues, or users. "
-        "After a page is open, say a section such as history, inbox, or day. "
-        "Say left panel or footer to hear the names. "
-        "I will not click a menu. A link that leaves the site stays closed. "
         "After Grok, Claude, ChatGPT, Docs, or Colab is open, the next words are typed. "
         "I click the text field. I will not press Enter. "
-        "Say download the app and open git to install a Firefox add-on, then open GitHub. "
-        "Say the add-on name. I cannot install a desktop program. "
-        "It waits for approve and can take a minute or two. "
-        "Say sound cloud voice for Ryan. Say amy voice for Amy. "
-        "Say start dictation to type into the field you were using. Say paste it to paste there. "
+        "Say sound cloud voice for Ryan. Say amy voice for Amy. ")),
+    "windows": (("windows", "the screen", "screen", "the desktop", "desktop", "clicking", "apps", "programs", "menus"), (
         "Say copy that to copy the selection. Say click, then the words on a button. "
         "Buttons that send, pay or delete wait for approve submit. "
         "Say maximize it, minimize it, or close this window. "
-        "Say what is on my screen, or what windows are open. "
+        "Say what is on my screen, what windows are open, or what can i click. "
+        "Say open the file menu, next menu, or close the menu. Say open files, or open task manager. "
+        "Say what is using my memory, or how much disk space do I have. "
+        "Say what was i doing to hear the last actions. ")),
+    "code": (("code", "coding", "programming", "projects", "the project", "vs code", "tests"), (
         "Say open classroom os in vs code, then explain the project architecture. "
-        "Say what was i doing to hear the last actions. "
         "For code: run the tests, why did the tests fail, fix the failing tests, propose tests for a function, "
         "open the file app dot py at line ten, explain this file, and what changed in the project. "
         "Changes wait for approve and can be undone. "
-        "Say open the file menu, next menu, or close the menu. Say open my downloads folder, open files, or open task manager. "
-        "Say what did i download, or where is the file resume dot pdf, then open that folder. "
-        "Say write a summary of my current project to get it written into the text editor. "
+        "Say write a summary of my current project to get it written into the text editor. ")),
+    "files": (("files", "folders", "downloads"), (
+        "Say open my downloads folder, or my documents folder. "
+        "Say what did i download, or where is the file resume dot pdf, then open that folder. ")),
+    "everyday": (("everyday", "time", "timers", "reminders", "questions"), (
         "Say what time is it, set a timer for ten minutes, or remind me in an hour to call home. "
         "Ask a question, such as how does a kalman filter work, and the local model answers in words. "
-        "Say model status to hear which local model can answer. "
-        "The window lists every phrase."
+        "Say model status to hear which local model can answer. ")),
+}
+_HELP_OPENING = "You can say AIOS first, as in AIOS, open firefox. Say stop AIOS to stop. "
+
+
+def help_topic(words: str) -> str | None:
+    """The topic a spoken name means: "help with you tube" → "video"; None when it names none."""
+    wanted = words.strip()
+    for topic, (names, _text) in HELP_TOPICS.items():
+        if wanted == topic or wanted in names:
+            return topic
+    return None
+
+
+def help_speech(topic: str = "") -> str:
+    """Short by default: the topics. A topic's commands, or "all" for every command."""
+    if topic == "all":
+        return (_HELP_OPENING + "".join(text for _names, text in HELP_TOPICS.values()) + "The window lists every phrase.")
+    if topic in HELP_TOPICS:
+        return HELP_TOPICS[topic][1].strip()
+    return (
+        _HELP_OPENING
+        + "I can open sites and search, play video, write where you type, work with windows, help with code, "
+        "find your files, and tell the time or set timers. "
+        "Say help with, then a topic: sites, video, writing, windows, code, files, or everyday. "
+        "Say list every command to hear them all. The window lists every phrase."
     )
 
 

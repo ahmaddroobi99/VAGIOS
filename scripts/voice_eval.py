@@ -111,6 +111,9 @@ COMMANDS: list[tuple[str, str, dict[str, str]]] = [
     ("where is the file read me dot md", "find_home_file", {"file": "read me dot md"}),
     ("open that folder", "open_folder", {"folder": "found"}),
     ("write a summary of my current project", "project_summary", {"project": "this"}),
+    ("what can i say", "", {}),
+    ("help with code", "", {}),
+    ("list every command", "", {}),
 ]
 # Several commands in one breath: the commands their steps must become.
 SENTENCES: list[tuple[str, list[str]]] = [

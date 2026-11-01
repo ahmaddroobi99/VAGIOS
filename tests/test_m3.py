@@ -866,10 +866,17 @@ class SiteTests(unittest.TestCase):
     def test_help_and_pause_do_not_launch(self):
         spawned = []
         actor = Actor(Desk(), CancelToken(), spawn=lambda argv: spawned.append(tuple(argv)))
+        # Short by default (the whole list took minutes to hear); the topics and the full list are a phrase away.
         said = actor.accept("what can i say")
+        self.assertIn("Say help with, then a topic", said)
+        self.assertLess(len(said), 500)
+        said = actor.accept("list every command")
         self.assertIn("open rock", said)
         self.assertIn("search git hub", said)
         self.assertIn("I will not press Enter", said)
+        self.assertIn("open rock", actor.accept("help with sites"))
+        self.assertIn("fix the failing tests", actor.accept("help with code"))
+        self.assertIn("skip ahead", actor.accept("what can i say about you tube"))
         self.assertEqual(actor.accept("pause listening"), "Paused.")
         self.assertEqual(actor.accept("open git hub"), "Voice OS is paused. Say resume listening.")
         self.assertEqual(actor.next_step(), "Say resume listening.")
