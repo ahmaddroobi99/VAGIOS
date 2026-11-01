@@ -26,7 +26,7 @@ below is in `docs/AUTONOMOUS_DEVELOPMENT_LOG.md` and `docs/TESTLOG.md`.
 2. **A model that fits.** Options: (A) keep qwen3:4b and free ≈ 3.6 GB before model features (close tabs); (B) install a small model (`ollama pull qwen3:1.7b`, about 1.4 GB, needs ≈ 2.4 GB free) — an install, your call; (C) Claude with a key in `~/.config/voice-os/.env`. Voice OS now picks whatever is installed and fits, so (B) needs no config change.
 3. **ClassroomOS approval** — add `classroomos<TAB>/path/to/ClassroomOS` to `config/approved-roots.txt` for the live scenario.
 4. **Firefox bridge** — whether to load the add-on (temporary install via about:debugging is reversible; permanent install needs Mozilla signing). Steps in `browser-extension/voice-os-bridge/README.md`. Turning on the loopback listener: `./voice-os bridge on`.
-5. **Merge / push** — review the branch (`git log main..feat/autonomous-2026-10-31`), merge to `main`, push when satisfied.
+5. **Merge / push** — done 2026-10-31 at Ahmad's request (main 7ba427d on GitHub). Fully merged branches remain: remote aios/focus-safety-2026-10-31 and feat/end-to-end-readiness; local feat/autonomous-2026-10-31, feat/end-to-end-readiness, and the two Codex worktree branches.
 6. **Restart the running app** (PID 70040 from 10:02) so these features take effect; it was not restarted during the session to keep your acceptance session intact.
 
 ## Live checks prepared but not run (they take keyboard focus)

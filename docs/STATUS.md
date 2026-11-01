@@ -2,12 +2,14 @@
 
 **Current gate:** human voice acceptance (Phase 4.5); MIC-01–05 confirmed,
 MIC-06–12 pending. No milestone accepted without Ahmad. M6 not started.
-**Branch:** `feat/autonomous-2026-10-31` (local, not pushed): 25 commits on
-`main` at bf6597e — the 13:46–15:10 session, its close, the 19:50–20:20
-feature build Ahmad asked for, and the 22:41 "your own files" feature. Merging to `main` and pushing are Ahmad's.
+**Branch:** `main` = `origin/main` at 7ba427d (pushed 2026-10-31 23:02 at
+Ahmad's request): the autonomous branch fast-forwarded, Codex's
+fix/approved-patch-safety recorded (content already in 87d66c1), Dependabot
+PRs #2 (setuptools 84.1.0) and #3 (pytest 9.0.3) merged. Every branch, local
+and remote, is contained in main.
 **Running app:** none. The 10:02 app (PID 70040) stopped at 14:35 (“window
 closed”); after the 19:21 reboot the login start (PID 3104) ran the branch's
-code and stopped at 19:24 (“window closed”). Next start runs the branch.
+code and stopped at 19:24 (“window closed”). Next start runs main.
 
 ## Built in source
 
@@ -76,4 +78,4 @@ code and stopped at 19:24 (“window closed”). Next start runs the branch.
 1. MIC-06–12: `.venv/bin/python scripts/acceptance_guide.py MIC-06 MIC-07
    MIC-08 MIC-09 MIC-10 MIC-11 MIC-12`.
 2. Model: free ≈ 3.6 GB, install a smaller model, or add a Claude key.
-3. Review/merge the branch; Firefox add-on decision; ClassroomOS approval.
+3. Delete merged branches if wanted; Firefox add-on decision; ClassroomOS approval.

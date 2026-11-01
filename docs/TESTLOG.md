@@ -885,3 +885,16 @@ Ahmad: "continue" (after "Build other features. We can test them later."). Commi
   169 subtests, 1 warning, 57.85 s; mypy "Success: no issues found in 70 source files"; `ruff check .`
   "All checks passed!"; `git diff --check` clean.
 - **MANUAL-PENDING:** say the three phrases in the real window; Thunar opening the found folder live.
+
+## 2026-10-31 23:00 PDT — Merge to main and push (Ahmad: "push and merge all the open PRs and sub-branches to main")
+
+- `git merge --ff-only feat/autonomous-2026-10-31` on main (bf6597e → 09590bd); `git merge -s ours
+  fix/approved-patch-safety` → c128180 (its 9d7ec71 is 87d66c1; its 798e622 docs already in main, checked
+  by grep and diff); Dependabot #3 pytest 9.0.3 → 18ac022 (pyproject conflict resolved keeping the mypy and
+  Ruff pins); Dependabot #2 setuptools 84.1.0 → 7ba427d.
+- **PASS** `.venv/bin/python -m pytest -q -p no:cacheprovider` on 7ba427d → 604 passed, 169 subtests,
+  60.31 s (venv still has pytest 9.0.2 and setuptools 78.1.1; nothing was installed). pyproject parses.
+- **Unverified:** a build with setuptools 84.1.0 (needs a download).
+- `git push origin main` → bf6597e..7ba427d; `gh pr list --state all` → #2, #3 MERGED. Every local and
+  remote branch: `git rev-list --count main..<branch>` = 0. Deleting the merged branches was not done
+  (permission denied in this session).
