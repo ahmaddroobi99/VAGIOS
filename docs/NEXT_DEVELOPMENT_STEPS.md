@@ -1,9 +1,38 @@
-# Next development steps — after the 2026-10-31 autonomous session
+# Next development steps
 
-Branch `feat/autonomous-2026-10-31` (local, not pushed). Evidence for every line
-below is in `docs/AUTONOMOUS_DEVELOPMENT_LOG.md` and `docs/TESTLOG.md`.
+## After the 2026-11-01 roadmap session (branch `feat/aios-roadmap-2026-11-01`)
 
-## Where each area stands
+Evidence: docs/TESTLOG.md (2026-11-01), docs/ACCEPTANCE_REPORT.md, docs/PERFORMANCE_REPORT.md, docs/SECURITY_REVIEW.md.
+
+| Area | Status | Proven | Not proven |
+|---|---|---|---|
+| Dry runs from the command line | COMPLETE (bug fixed) | flag tests; a two-step dry run starts nothing | — |
+| Page summary without a model | COMPLETE (fallback) | tests; live W4 summary 16:05 UTC | quality on OCR text of long pages is weak |
+| W4 "… and summarize its read me" | COMPLETE in plan and typed live | 4 verified steps live; dry run | by voice 1/6 ("classroom" unheard) |
+| W5 project summary in Mousepad | COMPLETE on fakes with real git | tests | live Mousepad |
+| Short help with topics | COMPLETE | tests; synthetic 12/12 | MIC-01 with the microphone |
+| Memory headroom before Firefox / VS Code | COMPLETE | tests on fake /proc | a real near-OOM moment |
+| Wake word before a sentence; "AIOS, start dictation" | COMPLETE (synthetic) | tests; synthetic 6/6 | microphone |
+| Automated acceptance harness | COMPLETE | scripts/acceptance_auto.py records | not human acceptance |
+
+**Live checks to run (≈ 10 min, you at the desk):**
+1. W5: `./voice-os run "open a text editor and write a summary of my current project"`. Expect Mousepad in front with `voice-os-summary-….md`, and the file in `state/reports/`.
+2. W3: click into a scratch text box, then say "AIOS, start dictation", "hello world period", "stop dictation".
+3. W1: "AIOS, what can I say?" (short overview), then "help with code".
+4. W4 by voice: "AIOS, open GitHub, find my classroom os repository, and summarize its read me". Expect the name to be misheard (known; see priority 2).
+
+**Next five priorities**
+1. **Human acceptance**: MIC-06–12, guide steps 21–40, and the live checks above.
+2. **Spoken names in the grammar**: a `config/spoken-names.txt` (e.g. "classroom os") that adds "find my <name> repository" / "open <name> in vs code" phrases, measured with voice_eval before and after.
+3. **Better summaries without a model**: take the README or article lead from the page structure (bridge add-on or accessibility text) instead of OCR lines; or a model once memory allows.
+4. **earlyoom avoid list** (needs approval) and an hours-long soak (`scripts/soak.py 120`) with Firefox, VS Code and the panel listening.
+5. **Review PR #4** (autopilot, cloud planning, command allowlist) against AGENTS.md; reconcile it with this branch (both touch controls, registry, runtime, codehelp, ptt).
+
+---
+
+## Earlier: after the 2026-10-31 autonomous session
+
+### Where each area stands
 
 | Area | Status | What is proven | What is not |
 |---|---|---|---|

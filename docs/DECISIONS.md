@@ -704,3 +704,24 @@ dependencies in the venv, and no installs/models/pushes/sudo. Work is on `feat/a
   files); "open my latest download" (opening a downloaded file can run it — the requirements forbid automatic
   execution); `thunar <file>` to select the file (unverified whether this Thunar opens the file instead).
 - **Evidence:** tests/test_homefiles.py; full scan of this home 0.10 s warm.
+
+## 2026-11-01 — Roadmap session decisions (Claude os-92)
+
+- **Page summaries without a model use the page's own sentences (Luhn 1958 + Edmundson's position cue).**
+  *Alternatives:* refuse (old behaviour: useless here, where no model fits); first N lines (menus and
+  navigation come first in OCR text). *Reason:* nothing can be invented, and the reply says it is key
+  sentences. *Evidence:* tests/test_extract.py. *Limit:* OCR text of long pages gives fragments.
+- **"write a summary of my current project" writes a file, then opens it in Mousepad, instead of typing.**
+  *Alternatives:* type the summary into Mousepad with keystrokes (slow, and a focus change would type into
+  another window); save with Ctrl+S (a dialog to drive). *Reason:* the saved bytes can be verified exactly,
+  nothing is typed, and the file is new in Voice OS's own folder (tier 1, like saving a resume draft).
+- **Compound phrases expand into ordinary steps (agent.COMPOUNDS)** rather than a new capability that does
+  two things, so each part keeps its own permission check and verification.
+- **Help is short by default**, with topics and the full list on request; MIC-01 needs re-confirmation.
+- **Memory headroom refusal only when memory AND swap are both low** (15% / 25%), mirroring earlyoom's
+  both-conditions rule; low memory alone with free swap does not refuse. earlyoom's avoid list stays as it
+  is until Ahmad approves (system setting).
+- **Two or more name-like sounds followed by a sentence of commands wake**; one sound still never does
+  (MIC-07). AIOS-prefixed grammar phrases only for three commands, to limit grammar growth.
+- **Did not merge or rebase onto draft PR #4** (another session's autonomy branch): it adds cloud model
+  providers and a command allowlist that need Ahmad's decision and their own review.

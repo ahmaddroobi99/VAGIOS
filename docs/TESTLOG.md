@@ -898,3 +898,59 @@ Ahmad: "continue" (after "Build other features. We can test them later."). Commi
 - `git push origin main` → bf6597e..7ba427d; `gh pr list --state all` → #2, #3 MERGED. Every local and
   remote branch: `git rev-list --count main..<branch>` = 0. Deleting the merged branches was not done
   (permission denied in this session).
+
+## 2026-11-01 08:58–09:50 MST — Roadmap session (Claude os-92), branch feat/aios-roadmap-2026-11-01
+
+Ahmad's mission: inspect and verify the merged main, validate dependencies, packaging and security,
+run what acceptance can be automated, then build the highest-priority missing features.
+
+**Environment**
+- `.venv/bin/python --version` → 3.14.4; venv created with `--system-site-packages`.
+- `.venv/bin/python -m pip install "pytest==9.0.3" "setuptools==84.1.0"` → installed into the venv;
+  pip warned that the system's colcon-core 0.21.3 wants setuptools<80 (a system package, untouched).
+- **PASS baseline** on a249da6: `/usr/bin/time -v .venv/bin/python -m pytest -q -p no:cacheprovider` → 604
+  passed, 169 subtests, 59.55 s, max RSS 277,180 KiB; mypy "no issues found in 70 source files"; Ruff clean.
+- **PASS build**: `.venv/bin/python -m pip wheel . --no-deps -w <scratchpad>/dist` → voice_os-0.1.0-py3-none-any.whl
+  (269,883 bytes); WHEEL "Generator: setuptools (84.1.0)"; 70 modules (= src); entry point voice-os;
+  `import voice_os.registry` from the unpacked wheel → 64 capabilities. build/ and the egg-info it made were removed.
+
+**Security**
+- `gh api …/dependabot/alerts` → #1 pytest GHSA-6w46-j5rx-g56g, #2 setuptools GHSA-h35f-9h28-mq5c, #3 setuptools
+  GHSA-xmj3-9gf7-h52w: all **fixed** at 2026-11-01T10:46Z. `git grep` for key shapes: only the test fixture.
+- Branches: feat/autonomous-2026-10-31, feat/end-to-end-readiness and the two remote ones were already deleted.
+  `git branch -d` of merged branches → **denied by the permission mode**. state-click-review.diff copied to
+  state/backups/ (sha256 90a3847d…a4f7e, identical).
+
+**FAIL found, then fixed**: `./voice-os --dry-run run "open firefox and go to github"` and `… "open github, find my
+classroom os repository, and summarize its readme"` ran for real. Audit 16:02:27–16:05:10Z shows `dry_run: false`
+and verified launch_application, open_site, open_own_repository, open_readme, summarize_page; start_dictation was
+refused (no cursor). Cause: the run subcommand's own flag defaults. **PASS after the fix** (c53feb7):
+`tests/test_cli_flags.py` 2 tests; `./voice-os --dry-run run "open firefox and go to github"` → "Dry run, 2 steps;
+nothing ran.", audit `dry_run: true`. Note: `voice-os run` speaks its reply aloud through Piper.
+
+**Features, each with its tests passing before commit**
+- fd24193 `tests/test_extract.py` 7: Luhn key sentences (order kept, menus and noise never picked, length limit),
+  page summary without a model, compounds split ("summarize its readme" → open its read me + summarize this page).
+- 01cd3ba `tests/test_projectreport.py` 7: README opening and sections, files by kind (build/ excluded), git facts
+  on a real scratch repository, secrets withheld; O_EXCL / mode 600 / no symlinked folder; actor: saved, opened in a
+  stand-in Mousepad, verified; the two-step sentence; changed bytes and a Mousepad that never opens are unverified.
+  `scripts/voice_eval.py 2 "write a summary"` → 4/4, 4/4.
+- 2707d21 help: `tests/test_m3.py` (overview < 500 chars, topics, full list); voice_eval → 12/12, 12/12.
+- a97c538 + a680609 `tests/test_memwatch.py` +3: headroom thresholds, the actor refusing a new Firefox, a page
+  that would start Firefox refused, and a new tab in a running Firefox not checked.
+- fdc6f14 `tests/test_handsfree.py` +1: name sounds + a sentence of commands wake; one sound does not.
+  Spike: "AIOS, start dictation" heard "a i o s start extension" 4/4 as is, "a i o s start dictation" 6/6
+  with the phrase in the grammar. `scripts/voice_eval.py 3`, before → after: commands 435 → 435/444,
+  page 432 → 425/444 (page grammar unchanged; Piper's variation), searches 20 → 22/24, sentences 2 → 2/6, topics 60/60.
+
+**Automated acceptance**: `scripts/acceptance_auto.py 3` → W1 5/6, W2 6/6, W3 6/6, W4 1/6 ("classroom" unheard),
+W5 5/6; dry runs plan the expected capabilities with every record `dry_run` and 0 programs started; dictation
+"Hello world period" → "Hello world." 2/2, the "comma" sentence 0/2. Record state/acceptance/auto-20261101-093721.json.
+
+**Measurements**: Vosk small model load 0.44 s (+150 MiB); Piper first sentence 2.13 s, warm 0.08 s; plan + dry run
+0–3 ms; import of actor/registry/panel 0.13 s. Journal: earlyoom SIGTERM to the session dbus-daemon 2026-10-30 15:04;
+boot ending 2026-10-31 15:00 had no OOM lines.
+
+- **PASS final** (HEAD a680609): `.venv/bin/python -m pytest -q -p no:cacheprovider` → 624 passed, 169 subtests,
+  1 warning, 57.97 s; mypy "Success: no issues found in 72 source files"; `ruff check .` "All checks passed!".
+- **MANUAL-PENDING:** MIC-06–12; the short help with the microphone; W3 and W5 live; W4 by voice.
