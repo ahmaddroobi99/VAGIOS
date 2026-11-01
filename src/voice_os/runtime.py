@@ -11,6 +11,8 @@ from typing import Any
 from voice_os import controls
 from voice_os.apps import resolve_app
 from voice_os.audit import AuditLog
+from voice_os.commands import RUN_COMMAND, parse_line, spoken_line
+from voice_os.report import PHRASES as REPORT_PHRASES
 from voice_os.cancel import CancelToken, Cancelled
 from voice_os.files import CONFIG, FileIntent, FileLibrary, interpret, load_library
 from voice_os.parse import heard_slips, parse
@@ -75,6 +77,8 @@ class Runtime:
         self.assistant: Any = None
         # The local model on this computer, the default for explanations.
         self.local_model: Any = None
+        # The model for autopilot plans and summaries: free cloud providers, then the local model (voice_os.llm).
+        self.agent_model: Any = None
         self.desktop = desktop
         self.cancel = cancel
         self.audit = audit or AuditLog()
@@ -328,11 +332,17 @@ _SPOKEN_ONLY = frozenset(
 
 
 def plan(text: str, library: FileLibrary | None = None, here: Callable[[], str] | None = None) -> Task | str | None:
+    line = spoken_line(" ".join(text.split()).strip(" ?!"))
+    if line is not None:
+        return command_task(line)
     lib = library if library is not None else load_library()
     norm = heard_slips(normalize(text).strip(" ?.!"))
     intent = interpret(norm, lib, here)
     if intent is not None:
         return _intent_task(intent)
+    if norm in REPORT_PHRASES:
+        name = REPORT_PHRASES[norm]
+        return _task(f"{norm.capitalize()}.", CAPABILITIES[name].tier, name, {}, "The summary or report is spoken.")
     if norm in {"read the screen", "what is open", "what window is this"}:
         return _task("Read the active window.", 0, "inspect_active_window", {}, "The active window title is read.")
     command = parse(norm)
@@ -442,6 +452,20 @@ def plan(text: str, library: FileLibrary | None = None, here: Callable[[], str] 
         "launch_application",
         {"app": app.key},
         f"{app.label} is the active window.",
+    )
+
+
+def command_task(line: str, project: str = "this") -> Task | str:
+    """An allowlisted developer command in the approved project; a refusal says why."""
+    checked = parse_line(line)
+    if isinstance(checked, str):
+        return checked
+    return _task(
+        f"Run {checked.shown()}.",
+        checked.tier,
+        RUN_COMMAND,
+        {"project": project, "line": checked.shown()},
+        "The command ran in the approved project and its exit code is known.",
     )
 
 

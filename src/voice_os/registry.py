@@ -6,6 +6,19 @@ import re
 from dataclasses import dataclass, replace
 from typing import Any, Callable
 
+from voice_os.commands import RUN_COMMAND, parse_line, run_command, verify_run_command
+from voice_os.commands import tier_of as command_tier
+from voice_os.report import (
+    READ_REPORT,
+    SAVE_REPORT,
+    SUMMARIZE_PAGE,
+    run_read_report,
+    run_save_report,
+    run_summarize_page,
+    verify_read_report,
+    verify_save_report,
+    verify_summarize_page,
+)
 from voice_os import controls
 from voice_os.apps import App, _candidates, focus_or_launch, resolve_app
 from voice_os.files import explain_report, plan_report, read_report, search_report
@@ -110,6 +123,8 @@ from voice_os.sites import (
 )
 
 _PRIVILEGED = {"sudo", "root", "shell", "command", "argv"}
+# YouTube result numbers that can be picked: the first ten results, or the last one seen.
+PICK_INDEXES = frozenset({str(number) for number in range(1, 11)} | {"last"})
 
 
 @dataclass(frozen=True)
@@ -156,6 +171,10 @@ def validate(capability: Capability, arguments: dict[str, Any]) -> str | None:
         arguments.get("site", ""), arguments.get("section", "")
     ) is None:
         return "bad argument"
+    if capability.name == RUN_COMMAND and (
+        set(arguments) != {"project", "line"} or isinstance(parse_line(arguments.get("line", "")), str)
+    ):
+        return "bad argument"
     if capability.name in controls.CAPABILITIES and not _control_arguments_ok(capability.name, arguments):
         return "bad argument"
     return None
@@ -177,7 +196,7 @@ def _control_arguments_ok(name: str, arguments: dict[str, object]) -> bool:
             return True
         return change.isdigit() and int(change) <= controls.MAX_VOLUME
     if name == controls.PICK:
-        return arguments.get("index") in {"1", "2", "3", "4", "5", "last"}
+        return arguments.get("index") in PICK_INDEXES
     if name == controls.SYSTEM:
         return arguments.get("topic") in controls.SYSTEM_TOPICS
     if name == controls.CLICK:
@@ -225,6 +244,8 @@ def tier_for(name: str, arguments: dict[str, Any], capabilities: dict[str, Capab
             return 4
     if name == controls.CLICK:
         return max(capability.tier, tier_for_label(str(arguments.get("label", ""))))
+    if name == RUN_COMMAND:
+        return command_tier(str(arguments.get("line", "")))
     return capability.tier
 
 
@@ -774,6 +795,13 @@ CAPABILITIES: dict[str, Capability] = {
     controls.OWN_REPOS: _spec(controls.OWN_REPOS, 1, frozenset(), run_open_own_repositories, verify_own_repositories, 25.0, 0),
     # Enter in a dictated chat box sends it, so it is tier 3 and needs "approve submit".
     # Pressing Enter twice could send twice: these are never retried, whatever the retry limit says.
+    # An allowlisted argument list in the approved project; tier from the command's rule (0 read, 1 open, 2 build/run).
+    RUN_COMMAND: _spec(RUN_COMMAND, 0, frozenset({"project", "line"}), run_command, verify_run_command, 920.0, 0,
+                       idempotent=False),
+    # Page text goes to the agent model as data; to a cloud model only when config/agent.txt allows it.
+    SUMMARIZE_PAGE: _spec(SUMMARIZE_PAGE, 1, frozenset(), run_summarize_page, verify_summarize_page, 120.0, 0),
+    READ_REPORT: _spec(READ_REPORT, 0, frozenset(), run_read_report, verify_read_report, 3.0, 0),
+    SAVE_REPORT: _spec(SAVE_REPORT, 1, frozenset(), run_save_report, verify_save_report, 5.0, 0, idempotent=False),
     "send_message": _spec("send_message", 3, frozenset(), run_send_message, verify_send_message, 8.0, 0, idempotent=False),
     "submit_form": _spec("submit_form", 3, frozenset(), run_submit_form, verify_submit_form, 12.0, 0, idempotent=False),
 }
