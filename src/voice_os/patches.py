@@ -238,6 +238,7 @@ def _check_and_save(project: str, path: Path, relative: str, instruction: str, o
     ctx.cancel.check()
     proposal = Proposal(patch_id, project, path, relative, instruction, original, proposed, diff_file,
                         added, removed, snapshot)
+    _keep_applied(ctx)
     ctx.notes["patch"] = proposal
     ctx.notes["patch_new"] = True
     _history(proposal, "proposed")
@@ -327,6 +328,7 @@ def save_changeset(project: str, instruction: str, edits: list[Edit], ctx: Any) 
     ctx.cancel.check()
     entry: Proposal | ChangeSet = members[0] if len(members) == 1 else ChangeSet(
         patch_id, project, instruction, members, diff_file)
+    _keep_applied(ctx)
     ctx.notes["patch"] = entry
     ctx.notes["patch_new"] = True
     _history(entry, "proposed")
@@ -542,9 +544,10 @@ def run_undo_change(_arguments: dict[str, str], ctx: Any) -> str:
         names = ", ".join(member.relative for member in failed)
         return f"I put back {len(restored)} files but not {names}. The originals are in {PATCHES}."
     ctx.cancel.check()
+    earlier = _previous(ctx)
     if isinstance(entry, ChangeSet):
-        return f"Put {len(members)} files back as they were before the change."
-    return f"Put {entry.relative} back as it was before the change."
+        return f"Put {len(members)} files back as they were before the change.{earlier}"
+    return f"Put {entry.relative} back as it was before the change.{earlier}"
 
 
 def verify_undo_change(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
@@ -571,9 +574,28 @@ def run_discard_change(_arguments: dict[str, str], ctx: Any) -> str:
     if proposal.applied:
         return "The change is applied. Say undo the change first."
     ctx.notes.pop("patch", None)
+    ctx.notes["patch_discarded"] = proposal
     _history(proposal, "discarded")
-    return f"Discarded the proposed change to {proposal.relative}. Nothing was changed."
+    return f"Discarded the proposed change to {proposal.relative}. Nothing was changed.{_previous(ctx)}"
 
 
 def verify_discard_change(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
-    return "patch" not in ctx.notes and said.startswith("Discarded"), said
+    gone = ctx.notes.get("patch") is not ctx.notes.get("patch_discarded")
+    return gone and said.startswith("Discarded"), said
+
+
+def _keep_applied(ctx: Any) -> None:
+    """A change already applied stays undoable when a newer one is proposed: undo goes newest first."""
+    current = ctx.notes.get("patch")
+    if isinstance(current, (Proposal, ChangeSet)) and current.applied:
+        ctx.notes.setdefault("patch_stack", []).append(current)
+
+
+def _previous(ctx: Any) -> str:
+    """After an undo or a discard, the earlier applied change (if any) is the one "undo the change" means."""
+    stack = ctx.notes.get("patch_stack") or []
+    if not stack:
+        return ""
+    earlier = stack.pop()
+    ctx.notes["patch"] = earlier
+    return f" The earlier change to {earlier.relative} is still applied; say undo the change again to put it back."

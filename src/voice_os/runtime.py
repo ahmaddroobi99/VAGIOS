@@ -251,6 +251,11 @@ class Runtime:
             said = _blocked(task, step)
             self._log(task, step, approval="rejected", outcome=said, verified=False, evidence="read only" if self.read_only else "blocked")
             return said
+        if decision == "confirm":
+            # A job you approved as a whole (voice_os.autofix) may hold a lease for this tier-2 step in this project.
+            leased = self.approvals.use_lease(step.capability, self._step_project(step), tier)
+            if leased:
+                return self._run(task, step, f"lease {leased}")
         if decision in {"confirm", "confirm_echo"}:
             # Asked first: a request that waited before is superseded and its owner forgets it.
             ticket = self.approvals.ask(
@@ -341,6 +346,20 @@ class Runtime:
                 "read_only": self.read_only,
             }
         )
+
+    def _step_project(self, step: Step) -> str:
+        """The approved project a step acts on, by its root name; "" when it names none or none is approved."""
+        if step.capability in {controls.APPLY_CHANGE, controls.UNDO_CHANGE}:
+            return str(getattr(self.notes.get("patch"), "project", "") or "")
+        if "project" not in step.arguments:
+            return ""
+        from voice_os.projects import resolve
+
+        try:
+            root, _problem = resolve({"project": step.arguments["project"]}, self)
+        except Exception:
+            return ""
+        return root.name if root is not None else ""
 
     def _clear_pending(self) -> None:
         self.pending = None

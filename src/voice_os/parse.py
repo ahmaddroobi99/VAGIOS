@@ -441,6 +441,8 @@ def command_phrases() -> list[str]:
         "model status",
         "which model are you using",
         "go to git hub",
+        "fix the failing tests",
+        "make the tests pass",
         "what are you about to do",
         "why do you need approval",
         "what failed",

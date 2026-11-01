@@ -81,6 +81,8 @@ _TASK_HISTORY = {"task history", "show my tasks", "what tasks were interrupted",
 _TASK_RESUME = {"resume the task", "resume my task", "continue the task", "continue my task", "resume the last task"}
 _TASK_CANCEL = {"cancel the task", "cancel my task", "drop the task"}
 _TASK_FORGET = {"forget my tasks", "forget my task history", "delete my task history", "clear my task history"}
+# A bounded job you approve once (voice_os.autofix): test, fix, apply, test again.
+_FIX_LOOP = {"fix the failing tests", "fix the tests", "fix my tests", "make the tests pass"}
 # How long a question of the actor's own (resume, a model's plan, forget) waits for approve or reject.
 CONFIRM_SECONDS = 30.0
 _NEXT_FIELD = {"next field", "next box", "next text field"}
@@ -243,6 +245,8 @@ class Actor:
         self.confirm_wait: tuple[str, float, Any] | None = None
         # Its request in the broker, with the capability and arguments the grant must match.
         self.confirm_ticket: tuple[Request, str, dict[str, Any]] | None = None
+        # The request "approve" granted just now, for an action that opens a lease from it.
+        self.last_granted: Request | None = None
 
     def use_cancel(self, cancel: CancelToken) -> None:
         self.cancel = cancel
@@ -642,7 +646,11 @@ class Actor:
             return "That question expired. Ask again."
         if problem:
             return "That approval is no longer valid. Nothing ran."
-        return str(action())
+        self.last_granted = ticket
+        try:
+            return str(action())
+        finally:
+            self.last_granted = None
 
     def _task_command(self, text: str) -> str | None:
         """Task history, resume, cancel and forget; None when the words are none of these."""
@@ -656,6 +664,8 @@ class Actor:
                 return "There is no unfinished task to cancel."
             self.tasks.move(task, "cancelled")
             return f"Cancelled the task {task.goal}. Nothing more of it will run."
+        if text in _FIX_LOOP:
+            return self._offer_fix_loop()
         if text in _TASK_FORGET:
             count = self.tasks.count()
             if not count:
@@ -667,6 +677,31 @@ class Actor:
                 "forget_tasks", {"count": count},
             )
         return None
+
+    def _offer_fix_loop(self) -> str:
+        """Ask once for the whole bounded job; on approve it runs under a lease for this project only."""
+        from voice_os import autofix
+        from voice_os.projects import resolve
+
+        root, problem = resolve({"project": "this"}, self.runtime)
+        if root is None:
+            return problem
+        if self.dry_run or self.runtime.read_only:
+            return f"I would fix the failing tests of {root.name}. Dry run and read only mode change nothing."
+        name = root.name
+
+        def job() -> str:
+            granted = self.last_granted
+            if granted is None:
+                return "That approval is no longer valid. Nothing ran."
+            self.approvals.open_lease(granted, project=name, capabilities=autofix.LEASED, uses=autofix.LEASE_USES,
+                                      seconds=autofix.MAX_SECONDS)
+            try:
+                return autofix.FixLoop(self._run_one, self.runtime.notes, lambda: self.cancel.cancelled).go(name)
+            finally:
+                self.approvals.end_lease("done")
+
+        return self._ask_confirm(autofix.question(name), job, "lease", {"job": "fix the failing tests", "project": name})
 
     def _task_history(self) -> str:
         tasks = self.tasks.recent(3)

@@ -13,6 +13,12 @@ arguments and tier it was asked for, and is spent at once. Stop cancels
 whatever waits. Every change is kept in a trail of ids, capabilities, tiers
 and digests; arguments themselves are not written there, since they may
 hold dictated text.
+
+A lease is the one task-scoped approval: after an "approve" for a stated,
+bounded job ("fix the failing tests of voice-os"), the steps that job needs
+may run without asking again — only tier-2 capabilities from LEASABLE, only
+for the one project named, at most ``uses`` times, until the deadline, and
+never past Stop. Nothing of tier 3 or 4 is ever leased.
 """
 
 from __future__ import annotations
@@ -30,6 +36,8 @@ from typing import Any
 
 # The words that grant each tier. Tier 4 has none, so nothing grants it.
 PHRASES: dict[int, frozenset[str]] = {2: frozenset({"approve", "approve step"}), 3: frozenset({"approve submit"})}
+# What a lease may cover: running a project's tests and applying or undoing a reviewed code change.
+LEASABLE = frozenset({"run_tests", "apply_change", "undo_change"})
 # Why a grant was refused: no such request waits, its time ran out, the wrong words, or the action changed.
 GONE, EXPIRED, PHRASE, CHANGED = "gone", "expired", "phrase", "changed"
 TRAIL_LIMIT = 256_000
@@ -64,10 +72,27 @@ class Request:
         return self.clock() > self.deadline
 
 
+@dataclass
+class Lease:
+    """Tier-2 steps of one approved job in one project, a bounded number of times, until a deadline."""
+
+    lease_id: str
+    task_id: str
+    project: str
+    capabilities: frozenset[str]
+    uses: int
+    deadline: float
+    clock: Callable[[], float]
+
+    def live(self) -> bool:
+        return self.uses > 0 and self.clock() <= self.deadline
+
+
 class Broker:
     def __init__(self, trail: Path | None = None) -> None:
         self.trail = trail
         self.current: Request | None = None
+        self.lease: Lease | None = None
         # The last events, newest last, for tests and "why approval".
         self.history: deque[dict[str, Any]] = deque(maxlen=200)
 
@@ -131,8 +156,38 @@ class Broker:
         return True
 
     def cancel(self, reason: str = "stopped") -> bool:
-        """Stop: whatever waits is dropped, and its owner forgets it."""
+        """Stop: whatever waits is dropped, and its owner forgets it; a lease ends too."""
+        self.end_lease(reason)
         return self._drop(reason)
+
+    def open_lease(self, granted: Request, *, project: str, capabilities: frozenset[str], uses: int, seconds: float,
+                   clock: Callable[[], float] = time.monotonic) -> Lease:
+        """A lease, only from a request that was just granted for it; tier 2 capabilities only."""
+        if granted.state != "granted" or granted.capability != "lease" or granted.tier != 2:
+            raise ValueError("a lease needs its own granted tier-2 request")
+        if not capabilities or not capabilities <= LEASABLE or uses <= 0 or not project:
+            raise ValueError("a lease covers named tier-2 steps of one project, a bounded number of times")
+        self.end_lease("replaced")
+        self.lease = Lease(granted.request_id, granted.task_id, project, capabilities, uses, clock() + seconds, clock)
+        self._note_lease("lease_opened")
+        return self.lease
+
+    def use_lease(self, capability: str, project: str, tier: int) -> str:
+        """The lease id when the live lease covers this step (and one use is spent); "" otherwise."""
+        lease = self.lease
+        if lease is None or tier != 2 or capability not in lease.capabilities or project != lease.project:
+            return ""
+        if not lease.live():
+            self.end_lease("expired" if lease.uses > 0 else "used_up")
+            return ""
+        lease.uses -= 1
+        self._note_lease("lease_used", capability)
+        return lease.lease_id
+
+    def end_lease(self, reason: str = "ended") -> None:
+        if self.lease is not None:
+            self._note_lease(f"lease_{reason}")
+            self.lease = None
 
     def _drop(self, reason: str) -> bool:
         request = self.current
@@ -149,8 +204,16 @@ class Broker:
             self.current = None
         self._note(request, state)
 
+    def _note_lease(self, event: str, capability: str = "") -> None:
+        lease = self.lease
+        if lease is None:
+            return
+        self._write({"time": time.strftime("%Y-%m-%dT%H:%M:%S"), "event": event, "request": lease.lease_id,
+                     "owner": "lease", "task": lease.task_id, "step": "", "capability": capability,
+                     "tier": 2, "digest": "", "uses_left": lease.uses})
+
     def _note(self, request: Request, event: str) -> None:
-        line = {
+        self._write({
             "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "event": event,
             "request": request.request_id,
@@ -160,7 +223,9 @@ class Broker:
             "capability": request.capability,
             "tier": request.tier,
             "digest": request.digest,
-        }
+        })
+
+    def _write(self, line: dict[str, Any]) -> None:
         self.history.append(line)
         if self.trail is None:
             return
