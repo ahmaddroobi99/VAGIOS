@@ -7,6 +7,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import lru_cache
+from pathlib import Path
 from typing import Any
 
 from voice_os.apps import _ALIASES, resolve_app
@@ -392,6 +393,22 @@ def _download_command(norm: str) -> Command | None:
     return Command("action", name="download_extension", query=query, extra=extra)
 
 
+def spoken_names(path: Path | None = None) -> list[str]:
+    """Names from config/spoken-names.txt: plain lowercase words only, at most 40, each at most 4 words."""
+    from voice_os.paths import SPOKEN_NAMES
+
+    try:
+        lines = (path or SPOKEN_NAMES).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    names = []
+    for line in lines:
+        name = " ".join(line.strip().lower().split())
+        if name and not name.startswith("#") and re.fullmatch(r"[a-z]+( [a-z]+){0,3}", name) and name not in names:
+            names.append(name)
+    return names[:40]
+
+
 def command_phrases() -> list[str]:
     """Phrases the command recognizer is allowed to prefer.
 
@@ -477,6 +494,12 @@ def command_phrases() -> list[str]:
         add(phrase)
     for phrase in control_phrases():
         add(phrase)
+    # Names the small model cannot hear inside a long sentence unless a phrase holds them: synthetic voices lost
+    # "classroom" in 8 of 8 long sentences, and kept it in 12 of 12 phrases and sentences with these (2026-11-01).
+    for name in spoken_names():
+        add(f"find my {name} repository")
+        add(f"open my {name} repository")
+        add(f"open {name} in vs code")
     for alias in _ALIASES:
         add(f"open {alias}")
         add(f"open the {alias}")

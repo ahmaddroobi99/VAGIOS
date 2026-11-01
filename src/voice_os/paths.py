@@ -12,3 +12,4 @@ MODEL = _LARGE if (_LARGE / "conf").is_dir() else _SMALL
 # Commands have to finish in 1.5 s. On this machine the 205 MB model does not.
 COMMAND_MODEL = _SMALL
 DEBUG = STATE / "debug"
+SPOKEN_NAMES = ROOT / "config" / "spoken-names.txt"

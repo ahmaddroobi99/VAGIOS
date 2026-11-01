@@ -57,6 +57,10 @@ class AddressTests(unittest.TestCase):
         # A single sound still never wakes, and words that are not all commands do not either.
         self.assertEqual(addressed("is open firefox and go to git hub")[1], False)
         self.assertEqual(addressed("a is open firefox and then we talk")[1], False)
+        # "ios" alone is distinctive enough before a command; never before ordinary words.
+        self.assertEqual(addressed("ios open firefox and go to get hub"), ("open firefox and go to get hub", True))
+        self.assertEqual(addressed("ios scroll down"), ("scroll down", True))
+        self.assertEqual(addressed("ios is getting an update")[1], False)
 
 
 class GateTests(unittest.TestCase):

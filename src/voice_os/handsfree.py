@@ -23,6 +23,8 @@ FOLLOW_SECONDS = 8.0
 # Shorter than this is a cough or a click, not words.
 MIN_AUDIO_BYTES = 9600
 _STOP = frozenset({"stop", "cancel", "cancel everything", "stop listening", "stop dictation", "stop writing"})
+# Heard for "AIOS" and never the first word of an ordinary sentence, so one of them is enough.
+_DISTINCT = frozenset({"ios", "aios"})
 _ANSWERS = frozenset({"approve", "approve step", "approve submit", "reject", "reject step", "yes", "no", "yeah", "nope"})
 
 
@@ -31,7 +33,9 @@ def addressed(heard: str) -> tuple[str, bool]:
 
     A wake phrase counts at once. Sounds the model hears for "AIOS" count only
     as two or more in a row followed by a command, because single ones ("a",
-    "i", "and") start ordinary sentences.
+    "i", "and") start ordinary sentences. The one exception is a single
+    "ios" or "aios", which no ordinary sentence starts with, followed by a
+    command: synthetic Ryan's "AIOS" came out as "ios" in 2 of 6 runs.
     """
     text = " ".join(normalize(heard).replace("[unk]", " ").split())
     rest, woke = strip_wake(text)
@@ -43,6 +47,10 @@ def addressed(heard: str) -> tuple[str, bool]:
             tail = " ".join(words[count:])
             if is_command_phrase(tail) or _is_command(tail):
                 return tail, True
+    if len(words) > 1 and words[0] in _DISTINCT:
+        tail = " ".join(words[1:])
+        if is_command_phrase(tail) or _is_command(tail):
+            return tail, True
     return text, False
 
 

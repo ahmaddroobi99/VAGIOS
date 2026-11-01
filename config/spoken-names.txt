@@ -1,0 +1,7 @@
+# Project and repository names as you say them, one per line, in plain words.
+# Each adds "find my <name> repository", "open my <name> repository" and
+# "open <name> in vs code" to the command grammar, so the small speech model
+# can hear the name inside a longer sentence. Words the model does not know
+# are left out by Vosk. This file grants nothing: projects Voice OS may read
+# or change are only those in approved-roots.txt.
+classroom os

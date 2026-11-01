@@ -83,3 +83,22 @@ class VocabularyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SpokenNameTests(unittest.TestCase):
+    def test_names_enter_the_grammar_as_repository_and_project_phrases_and_odd_lines_do_not(self):
+        import tempfile
+        from pathlib import Path
+
+        from voice_os.parse import command_phrases, spoken_names
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "names.txt"
+            path.write_text("# comment\nClassroom  OS\nrm -rf /\nfive words are too many\nclassroom os\n\nlesson builder\n",
+                            encoding="utf-8")
+            self.assertEqual(spoken_names(path), ["classroom os", "lesson builder"])
+            self.assertEqual(spoken_names(Path(folder) / "missing.txt"), [])
+        phrases = command_phrases()
+        for phrase in ("find my classroom os repository", "open my classroom os repository", "open classroom os in vs code"):
+            self.assertIn(phrase, phrases)
+            self.assertNotEqual(parse(phrase).kind, "dictation", phrase)
