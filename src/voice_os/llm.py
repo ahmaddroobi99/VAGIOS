@@ -72,10 +72,11 @@ class Provider:
 PROVIDERS: tuple[Provider, ...] = (
     # Groq's chat models on 2026-11-01 (its /models list): gpt-oss-120b, qwen3.8-27b, gpt-oss-20b; the Llama models are gone.
     Provider("groq", "https://api.groq.com/openai/v1", "openai/gpt-oss-120b", "GROQ_API_KEY", "Groq"),
+    # gemini-2.5-flash is closed to new keys ("no longer available to new users", 2026-11-01); 3.5 flash answered.
     Provider(
         "gemini",
         "https://generativelanguage.googleapis.com/v1beta/openai",
-        "gemini-2.5-flash",
+        "gemini-3.5-flash",
         "GEMINI_API_KEY",
         "Google Gemini",
     ),
@@ -265,6 +266,9 @@ class CloudModel:
             # A feature that needs a long answer (a code change) asks for more; the default bounds the cost.
             "max_tokens": tokens,
         }
+        if self.provider.name == "gemini":
+            # Gemini thinks before answering; low effort keeps a plan quick (OpenAI-compatible reasoning_effort).
+            body["reasoning_effort"] = "low"
         if self.provider.name == "groq" and name.startswith("openai/gpt-oss"):
             # Groq's gpt-oss models reason before answering; low effort keeps a plan to about a second and leaves the
             # token budget (and the free tier's daily tokens) for the answer.
@@ -391,8 +395,9 @@ class CloudModel:
 NO_CREDIT_SECONDS = 600.0
 # Developers Digest takes prompts of 1 to 24,000 characters.
 PROMPT_LIMIT = 24000
-# A model with no credit (402), gone (404) or busy (429): the provider's next model may still answer.
-_FALL_THROUGH = frozenset({402, 404, 429})
+# A model with no credit (402), gone (404), busy (429) or overloaded (503, "high demand" at Gemini): the provider's
+# next model may still answer.
+_FALL_THROUGH = frozenset({402, 404, 429, 503})
 
 
 class ModelChain:

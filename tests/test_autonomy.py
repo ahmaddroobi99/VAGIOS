@@ -692,3 +692,27 @@ class DevDigestTests(unittest.TestCase):
         from voice_os.report import AgentSettings
 
         self.assertLess(AgentSettings().providers.index("groq"), AgentSettings().providers.index("devdigest"))
+
+
+class GeminiTests(unittest.TestCase):
+    def test_gemini_reasons_low_and_an_overloaded_model_hands_over_to_the_next(self):
+        from voice_os.llm import Provider
+        from voice_os.report import AgentSettings
+
+        gemini = next(p for p in PROVIDERS if p.name == "gemini")
+        self.assertEqual(gemini.model, "gemini-3.5-flash")
+        calls: list[str] = []
+
+        def opener(request, timeout):
+            body = json.loads(request.data)
+            calls.append(body["model"])
+            self.assertEqual(body["reasoning_effort"], "low")
+            if body["model"] == "busy-model":
+                raise urllib.error.HTTPError(request.full_url, 503, "high demand", {}, None)
+            return _Response(json.dumps({"choices": [{"message": {"content": "OK"}}]}).encode())
+
+        provider = Provider("gemini", gemini.base_url, "busy-model", "GEMINI_API_KEY", "Google Gemini", ("gemini-3.5-flash",))
+        answer = CloudModel(provider, environ={"GEMINI_API_KEY": "k"}, opener=opener).ask("x")
+        self.assertEqual((answer.text, calls), ("OK", ["busy-model", "gemini-3.5-flash"]))
+        order = AgentSettings().providers
+        self.assertLess(order.index("gemini"), order.index("devdigest"))

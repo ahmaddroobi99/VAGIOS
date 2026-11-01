@@ -1092,3 +1092,18 @@ engine with verification and recovery, test, document; commit to a dedicated bra
   balance logged without text and summed in `model status`, 429/402 messages, an over-long prompt not sent, order after
   Groq. Live through CloudModel: kimi-k2.6, 10.7 s, a correct one-sentence answer, balance 21.
 - **PASS** pytest 708 passed, 203 subtests; mypy clean; Ruff clean.
+
+## 2026-11-01 14:40–14:55 MST — Gemini key (Ahmad's)
+
+- GEMINI_API_KEY stored in ~/.config/voice-os/.env (mode 600). The key ("AQ." form) lists 46 models on
+  generativelanguage.googleapis.com. Native generateContent answered 404 for every model tried. gemini-2.5-flash:
+  "no longer available to new users". The Vertex express endpoint: 404.
+- OpenAI-compatible endpoint, one request each (reasoning_effort low): gemini-3.5-flash 200 "OK" 1.31 s;
+  gemini-flash-lite-latest 200 "OK" 1.10 s; gemini-3.8-flash, 3.7-flash, 3.1-flash-lite 503 "high demand". An
+  earlier try of gemini-flash-latest without the effort setting timed out at 20 s. A first probe script was killed
+  (exit 137) with 353 MiB free; later probes ran one model each.
+- Config: `gemini gemini-3.5-flash gemini-flash-lite-latest gemini-3.8-flash`; 503 now hands over to the next model;
+  order openrouter groq gemini devdigest cerebras openrouter-free. Live plan of the target sentence through Gemini alone:
+  3.7 s, 7 steps (open git hub; find my classroomos repository; run command git status; open classroomos in vs code;
+  run the tests; fix the failing tests; what changed in the project).
+- **PASS** GeminiTests; pytest 709 passed, 203 subtests; mypy clean; Ruff clean.
