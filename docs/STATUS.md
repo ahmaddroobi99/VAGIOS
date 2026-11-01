@@ -2,9 +2,9 @@
 
 **Current gate:** human voice acceptance (Phase 4.5); MIC-01–05 confirmed,
 MIC-06–12 pending. No milestone accepted without Ahmad. M6 not started.
-**Branch:** `feat/autonomous-2026-10-31` (local, not pushed): 20 commits on
-`main` at bf6597e — the 13:46–15:10 session, its close, and the 19:50–20:20
-feature build Ahmad asked for. Merging to `main` and pushing are Ahmad's.
+**Branch:** `feat/autonomous-2026-10-31` (local, not pushed): 22 commits on
+`main` at bf6597e — the 13:46–15:10 session, its close, the 19:50–20:20
+feature build Ahmad asked for, and the 22:41 "your own files" feature. Merging to `main` and pushing are Ahmad's.
 **Running app:** none. The 10:02 app (PID 70040) stopped at 14:35 (“window
 closed”); after the 19:21 reboot the login start (PID 3104) ran the branch's
 code and stopped at 19:24 (“window closed”). Next start runs the branch.
@@ -32,12 +32,14 @@ code and stopped at 19:24 (“window closed”). Next start runs the branch.
   after approve. Open a file at a line; explain this file; why the tests
   failed; what changed (read-only git); summarize this page; questions
   answered in words; time/date, timers and reminders (memory only); home
-  folders, file manager, task manager.
+  folders, file manager, task manager; "what did i download", "where is
+  the file …" then "open that folder" (read-only, bounded, names spoken
+  not logged).
 
-## Latest verification (2026-10-31 20:13, HEAD 6571f8f)
+## Latest verification (2026-10-31 22:48, HEAD 2d6da26)
 
-- pytest **590 passed / 163 subtests**, 1 existing GLib warning, 58.7 s.
-- Strict mypy: **no issues, 69 files**. Ruff (correctness set): clean.
+- pytest **604 passed / 169 subtests**, 1 existing GLib warning, 57.9 s.
+- Strict mypy: **no issues, 70 files**. Ruff (correctness set): clean.
 - New features are tested on fakes, stand-in models and disposable
   projects with real pytest and git runs; none was used live or with a
   real model (none fits in memory).
@@ -47,7 +49,7 @@ code and stopped at 19:24 (“window closed”). Next start runs the branch.
   out, not freed): +452 KiB over ≈ 1,340 rounds. Threads 1, fds 4–5, child
   processes 0 at every sample; stored tasks and approval history capped at 200.
 - Synthetic voice eval: commands 117/120, page 118/120 (afternoon); the
-  evening phrases 14/14 commands, 13/14 page.
+  evening phrases 14/14 commands, 13/14 page; file phrases 12/12, 12/12.
 
 ## Human acceptance
 

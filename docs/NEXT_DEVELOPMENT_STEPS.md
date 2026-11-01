@@ -44,7 +44,8 @@ Record PASS/FAIL per step in docs/TESTLOG.md.
 failing test, say "fix the failing tests" → approve → listen to the rounds → "undo the change" until
 back; "propose tests for <a function>" → "show the change" → approve or discard; "open the file
 <name> dot py at line ten"; "what changed in the project"; "set a timer for one minute" (it should
-speak after a minute); "open my downloads folder".
+speak after a minute); "open my downloads folder"; "what did i download"; "where is the file <a file you
+have> dot pdf" → "open that folder" (Thunar should open the folder it named).
 
 ## Next engineering, in order
 

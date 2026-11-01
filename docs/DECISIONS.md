@@ -692,3 +692,15 @@ dependencies in the venv, and no installs/models/pushes/sudo. Work is on `feat/a
   findings, 120 of them deliberate broad excepts around desktop probing; adopting it is a separate choice.
 - **No live GUI checks** this session: Ahmad's Firefox was active on workspace 3; keystroke tests
   would have taken focus. Procedures are in docs/NEXT_DEVELOPMENT_STEPS.md.
+
+## 2026-10-31 22:41 PDT — Questions about your own files are read-only and bounded
+
+- **Decision:** "what did i download" and "where is the file …" read only folder listings (no file contents),
+  only in the six named home folders, never hidden folders or symbolic links, breadth first within 200,000
+  entries / 16 levels / 4 s, saying when a search stopped early. "open that folder" opens only the folder of
+  a single match, re-checked to be a visible folder inside home. Found names and folders are spoken, not
+  logged; the name the user said stays in the step's arguments like a search's words.
+- **Alternatives:** `locate`/`plocate` (its database may be stale or absent, and it covers hidden and system
+  files); "open my latest download" (opening a downloaded file can run it — the requirements forbid automatic
+  execution); `thunar <file>` to select the file (unverified whether this Thunar opens the file instead).
+- **Evidence:** tests/test_homefiles.py; full scan of this home 0.10 s warm.

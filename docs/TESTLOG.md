@@ -864,3 +864,24 @@ was used live, with the microphone, or with a real model.
   163 subtests, 1 warning, 58.71 s; mypy "Success: no issues found in 69 source files"; Ruff clean.
 - **MANUAL-PENDING:** all of the above on the real desktop; a real model for fixes, tests, answers and
   summaries.
+
+## 2026-10-31 22:41–22:55 PDT — Your own files (Claude), branch feat/autonomous-2026-10-31
+
+Ahmad: "continue" (after "Build other features. We can test them later."). Commit 2d6da26.
+
+- **PASS** `tests/test_homefiles.py` 14 (+6 subtests): phrases parse ("find … on the page" still the page
+  search); newest downloads first, `.part` counted as arriving, hidden files, folders and symbolic links left
+  out, a secret-looking name said as "a private file"; any letter case; hidden, `node_modules` and
+  outside-the-folders files ignored; depth and entry limits reported as a short search; Stop raises
+  Cancelled; actor: downloads spoken and their names not in the audit log; one match → "open that folder"
+  opens it in a stand-in Thunar, verified, folder name not logged; several, none, a secret name refused;
+  "tax return dot pdf" finds tax_return.pdf; a folder that has gone is not opened.
+- **PASS** read-only timing on this home (counts only, no names printed): an absent name searched all six
+  folders in 0.10 s warm (0.25 s cold) with no limit reached once SCAN_DEPTH ≥ 14 and SCAN_LIMIT ≥ 100,000;
+  set to 16 and 200,000. Downloads listing 0.005 s.
+- **PASS** `scripts/voice_eval.py 2 "what did i download" "where is the file" "open that folder"` →
+  commands 12/12, page 12/12, decode median 0.172 s.
+- **PASS final** (22:48, HEAD 2d6da26): `.venv/bin/python -m pytest -q -p no:cacheprovider` → 604 passed,
+  169 subtests, 1 warning, 57.85 s; mypy "Success: no issues found in 70 source files"; `ruff check .`
+  "All checks passed!"; `git diff --check` clean.
+- **MANUAL-PENDING:** say the three phrases in the real window; Thunar opening the found folder live.

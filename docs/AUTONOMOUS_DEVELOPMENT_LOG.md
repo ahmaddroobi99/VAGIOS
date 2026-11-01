@@ -237,3 +237,15 @@ Safety notes: the lease is the only approval that covers more than one step; it 
 a granted request of its own kind, covers no tier-3 capability, one project, a fixed number of uses
 and a deadline, and Stop ends it (`tests/test_autofix.py::LeaseTests`). Model text is still never
 executed; questions, summaries and explanations are spoken and logged by length only.
+
+## Your own files (22:41–22:55 PDT) — Ahmad: "continue"
+
+COMPLETE in automated tests only (scratch home folders, stand-in Thunar); not run live.
+
+| Feature | Commit | What it does |
+|---|---|---|
+| What did I download | 2d6da26 | Three newest finished files in ~/Downloads with ages; counts `.part`/`.crdownload` as arriving; secret-looking names said as "a private file" |
+| Where is the file … | 2d6da26 | Name search (any case) in the six home folders, breadth first, no hidden folders or links, ≤ 200,000 entries / 16 levels / 4 s, says when cut short; secret names refused |
+| Open that folder | 2d6da26 | Opens the single match's folder in Thunar after re-checking it is a visible folder inside home; verified by the window title; folder name kept out of the log |
+
+Not built, on purpose: "open my latest download" (opening a downloaded file can run it).
