@@ -10,7 +10,7 @@ requires-python = ">=3.14"
 dependencies = ["vosk==0.3.45", "anthropic==1.15.0"]
 
 [project.optional-dependencies]
-dev = ["pytest==9.0.2", "mypy==1.19.1"]
+dev = ["pytest==9.0.3", "mypy==1.19.1"]
 
 [project.scripts]
 voice-os = "voice_os.__main__:main"
