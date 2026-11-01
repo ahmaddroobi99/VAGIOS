@@ -13,6 +13,7 @@ from voice_os.approvals import EXPIRED, Broker, Request
 from voice_os.audit import AuditLog
 from voice_os.cancel import CancelToken
 from voice_os.dictation import FieldDictation, Target, describe, window_in_use
+from voice_os.everyday import Reminders
 from voice_os.copying import paste_text
 from voice_os.forms import FormSession
 from voice_os.orchestrator import Hooks, Orchestrator
@@ -247,6 +248,9 @@ class Actor:
         self.confirm_ticket: tuple[Request, str, dict[str, Any]] | None = None
         # The request "approve" granted just now, for an action that opens a lease from it.
         self.last_granted: Request | None = None
+        # How Voice OS speaks when nobody asked just now (a reminder that is due); the window sets it.
+        self.notify: Any = lambda _text: None
+        self.reminders = Reminders(lambda text: self.notify(text))
 
     def use_cancel(self, cancel: CancelToken) -> None:
         self.cancel = cancel
@@ -493,6 +497,9 @@ class Actor:
             return self._say(said)
         if self.writer.drafting:
             return self._logged(self.writer.insert(text))
+        everyday = None if self.addon_wait else self.reminders.handle(text)
+        if everyday is not None:
+            return self._say(everyday)
         steps = [] if self.addon_wait else split_steps(text)
         if len(steps) > 1:
             return self._run_steps(steps)

@@ -47,6 +47,14 @@ from voice_os.projects import (
 )
 from voice_os.clicks import run_click, run_list_controls, tier_for_label, verify_click, verify_list_controls
 from voice_os.devtools import run_test_results, run_tests, verify_run_tests, verify_test_results
+from voice_os.codehelp import (
+    run_explain_failures,
+    run_project_changes,
+    run_summarize_page,
+    verify_explain_failures,
+    verify_project_changes,
+    verify_summarize_page,
+)
 from voice_os.fixes import run_propose_fix, verify_propose_fix
 from voice_os.menus import ACTIONS as MENU_ACTIONS, MENU_NAMES, run_menu_key, verify_menu_key
 from voice_os.patches import (
@@ -198,7 +206,8 @@ def _control_arguments_ok(name: str, arguments: dict[str, object]) -> bool:
     if name == controls.MENU:
         action, menu = arguments.get("action"), arguments.get("menu")
         return action in MENU_ACTIONS and (menu in MENU_NAMES if action == "open" else menu == "this")
-    if name in {controls.EXPLAIN, controls.EXPLAIN_CLAUDE, controls.OPEN_PROJECT, controls.RUN_TESTS, controls.PROPOSE_FIX}:
+    if name in {controls.EXPLAIN, controls.EXPLAIN_CLAUDE, controls.OPEN_PROJECT, controls.RUN_TESTS, controls.PROPOSE_FIX,
+                controls.PROJECT_CHANGES}:
         project = arguments.get("project")
         return set(arguments) == {"project"} and isinstance(project, str) and re.fullmatch(r"[a-z0-9][a-z0-9 .'-]{0,40}", project) is not None
     if name == controls.WINDOW:
@@ -758,6 +767,13 @@ CAPABILITIES: dict[str, Capability] = {
     # Reads the project and asks the local model; writes only its own diff under state/patches/.
     controls.PROPOSE_FIX: _spec(controls.PROPOSE_FIX, 1, frozenset({"project"}), run_propose_fix, verify_propose_fix,
                                 320.0, 0, idempotent=False),
+    # Read-only: git status of an approved project; why its tests failed; a page's summary. Spoken, not logged.
+    controls.PROJECT_CHANGES: _spec(controls.PROJECT_CHANGES, 0, frozenset({"project"}), run_project_changes,
+                                    verify_project_changes, 25.0, 0),
+    controls.EXPLAIN_FAILURES: _spec(controls.EXPLAIN_FAILURES, 0, frozenset(), run_explain_failures,
+                                     verify_explain_failures, 170.0, 0, idempotent=False),
+    controls.SUMMARIZE_PAGE: _spec(controls.SUMMARIZE_PAGE, 0, frozenset(), run_summarize_page, verify_summarize_page,
+                                   170.0, 0, idempotent=False),
     # Opens, moves between or closes menus; never presses Enter, so it chooses nothing.
     controls.MENU: _spec(controls.MENU, 1, frozenset({"action", "menu"}), run_menu_key, verify_menu_key, 6.0, 0,
                          idempotent=False),

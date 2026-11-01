@@ -1,0 +1,168 @@
+"""Read-only help: git status of an approved project, why its tests failed, a page's summary; and everyday reminders.
+
+git runs for real on a scratch repository; the model is a stand-in; reminders use a fake scheduler.
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import tempfile
+import unittest
+from datetime import datetime
+from pathlib import Path
+
+from tests import test_fixes
+from tests.test_assistant import FakeAssistant
+from tests.test_browse import NOTES, _browser
+from tests.test_controls import _actor
+from tests.test_dictation import Desk
+from voice_os.assistant import Answer
+from voice_os.cancel import CancelToken
+from voice_os.codehelp import changes_line
+from voice_os.everyday import Reminders, clock_line
+from voice_os.files import load_library
+
+
+class ChangesLineTests(unittest.TestCase):
+    def test_branch_files_states_and_counts(self):
+        status = "## main...origin/main [ahead 1]\n M app.py\nA  lib/new.py\n D old.py\nR  a.py -> b.py\n?? notes.md\n M .env\n"
+        numstat = "3\t1\tapp.py\n10\t0\tlib/new.py\n"
+        said, count = changes_line(status, numstat)
+        self.assertEqual(count, 6)
+        self.assertEqual(said, "On branch main: 6 files changed. app.py modified, 3 added and 1 removed; lib/new.py added, "
+                               "10 added and 0 removed; old.py deleted; b.py renamed; notes.md new; a private file modified.")
+
+    def test_a_clean_tree_and_a_long_list(self):
+        self.assertEqual(changes_line("## main\n", ""), ("On branch main: nothing has changed since the last commit.", 0))
+        many = "## dev\n" + "".join(f"?? f{index}.py\n" for index in range(11))
+        said, count = changes_line(many, "")
+        self.assertEqual(count, 11)
+        self.assertTrue(said.endswith("; and 3 more."), said)
+
+
+class ProjectChangesTests(unittest.TestCase):
+    def test_git_status_of_the_project_in_view_is_read_without_writing_anything(self):
+        base = Path(tempfile.mkdtemp())
+        root = base / "demo"
+        root.mkdir()
+        git = ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True)
+        (root / "app.py").write_text("x = 1\n", encoding="utf-8")
+        subprocess.run([*git, "add", "app.py"], check=True)
+        subprocess.run([*git, "commit", "-q", "-m", "first"], check=True)
+        (root / "app.py").write_text("x = 1\ny = 2\n", encoding="utf-8")
+        (root / "new.py").write_text("z = 3\n", encoding="utf-8")
+        roots = base / "roots.txt"
+        roots.write_text(f"demo\t{root}\n", encoding="utf-8")
+        desk = Desk()
+        desk.add("voice-os voice-os", "Voice OS")
+        wid = desk.add("code com.microsoft.vscode", "app.py - demo - Visual Studio Code")
+        desk.order = [wid, desk.order[0]]
+        actor = _actor(desk, files=load_library(roots))
+        index = root / ".git" / "index"
+        before = os.stat(index).st_mtime_ns
+        said = actor.accept("what changed in the project")
+        self.assertEqual(said, "In demo. On branch main: 2 files changed. app.py modified, 1 added and 0 removed; new.py new.")
+        self.assertEqual(os.stat(index).st_mtime_ns, before)
+        record = actor.runtime.audit.records[-1]
+        self.assertEqual((record["capability"], record["tier"], record["verified"]), ("project_changes", 0, True))
+        self.assertNotIn("new.py", record["outcome"])
+        (base / "plain").mkdir()
+        roots.write_text(f"demo\t{root}\nplain\t{base / 'plain'}\n", encoding="utf-8")
+        desk.windows[wid]["title"] = "notes.txt - plain - Visual Studio Code"
+        actor = _actor(desk, files=load_library(roots))
+        self.assertEqual(actor.accept("what changed in the project"), "plain is not a git repository, so I cannot say what changed.")
+
+
+class ExplainFailuresTests(unittest.TestCase):
+    def setUp(self):
+        test_fixes.FixTests.setUp(self)
+        self.model.answer = Answer(text="**The add function subtracts.** Look at the ops file.", model="stub",
+                                   stop_reason="end_turn")
+        self.actor.accept("run the tests")
+        self.actor.accept("approve")
+
+    def test_the_model_explains_from_the_failure_lines_and_files_as_data(self):
+        said = self.actor.accept("why did the tests fail")
+        self.assertEqual(said, "About the failing tests of calc. The add function subtracts. Look at the ops file.")
+        prompt = self.model.prompts[-1]
+        self.assertIn("E       assert -1 == 3", prompt)
+        self.assertIn('<file path="calc/ops.py">', prompt)
+        self.assertNotIn("not-real", prompt)
+        self.assertEqual(self.actor.runtime.audit.records[-1]["outcome"], f"Read {len(said)} characters aloud.")
+
+    def test_without_a_model_the_failure_lines_themselves_are_said(self):
+        self.model.key = ""
+        said = self.actor.accept("explain the failures")
+        self.assertTrue(said.startswith("2 tests failed in calc. The output says: assert -1 == 3"), said)
+        self.assertIn("For an explanation I need the local model", said)
+
+
+class SummaryTests(unittest.TestCase):
+    def test_a_page_is_summarized_by_the_local_model_from_its_words_as_data(self):
+        model = FakeAssistant(answer=Answer(text="It explains how to install the program.", model="stub", stop_reason="end_turn"))
+        _desk, _screen, actor = _browser(["Install notes"], {"Install notes": NOTES}, local_model=model)
+        said = actor.accept("summarize this page")
+        self.assertEqual(said, "Install notes. It explains how to install the program.")
+        self.assertIn("<page_text>\nInstallation", model.prompts[0])
+        model.key = ""
+        self.assertTrue(actor.accept("summarize this page").startswith("Summarizing needs the local model"))
+
+
+class Scheduler:
+    def __init__(self) -> None:
+        self.waiting: list[tuple[float, object]] = []
+
+    def __call__(self, seconds, callback):
+        handle = type("Handle", (), {"cancelled": False, "cancel": lambda self: setattr(self, "cancelled", True)})()
+        self.waiting.append((seconds, callback, handle))
+        return handle
+
+
+class EverydayTests(unittest.TestCase):
+    def test_time_and_date(self):
+        moment = datetime(2026, 10, 31, 19, 5)
+        self.assertEqual(clock_line("time", moment), "It is 7:05 PM.")
+        self.assertEqual(clock_line("date", moment), "Today is Saturday, October 31, 2026.")
+        actor = _actor()
+        self.assertTrue(actor.accept("what time is it").startswith("It is "))
+        self.assertTrue(actor.accept("what is the date").startswith("Today is "))
+
+    def test_reminders_are_spoken_when_due_kept_in_memory_only_and_cancelled_on_request(self):
+        heard: list[str] = []
+        scheduler = Scheduler()
+        actor = _actor()
+        actor.notify = heard.append
+        actor.reminders = Reminders(lambda text: actor.notify(text), schedule=scheduler)
+        said = actor.accept("remind me in ten minutes to stretch")
+        self.assertEqual(said, "I will remind you in 10 minutes to stretch. Reminders are lost if Voice OS closes.")
+        self.assertEqual(actor.accept("set a timer for 5 minutes"),
+                         "I will remind you in 5 minutes for your timer. Reminders are lost if Voice OS closes.")
+        self.assertEqual(actor.accept("remind me to call home in an hour"),
+                         "I will remind you in 1 hour to call home. Reminders are lost if Voice OS closes.")
+        self.assertEqual([seconds for seconds, _callback, _handle in scheduler.waiting], [600, 300, 3600])
+        self.assertTrue(actor.accept("what reminders are set").startswith("Set: a timer in 5 minutes; stretch in 10 minutes"))
+        scheduler.waiting[0][1]()
+        self.assertEqual(heard, ["Reminder: stretch."])
+        # Stop ends what runs now, not what you planned.
+        actor.accept("stop")
+        actor.use_cancel(CancelToken())
+        self.assertEqual(actor.accept("cancel the timers"), "Cancelled 2 timers and reminders.")
+        self.assertTrue(all(handle.cancelled for _seconds, _callback, handle in scheduler.waiting[1:]))
+        scheduler.waiting[1][1]()
+        self.assertEqual(heard, ["Reminder: stretch."])
+        # What you asked to be reminded of is not in the audit log.
+        self.assertNotIn("stretch", str(actor.runtime.audit.records))
+
+    def test_limits(self):
+        actor = _actor()
+        actor.reminders = Reminders(lambda text: None, schedule=Scheduler())
+        self.assertEqual(actor.accept("set a timer for 30 hours"), "I keep reminders for at most a day.")
+        for _ in range(10):
+            actor.accept("set a timer for 1 minute")
+        self.assertEqual(actor.accept("set a timer for 1 minute"), "I already keep 10 reminders. Say cancel the timers first.")
+
+
+if __name__ == "__main__":
+    unittest.main()

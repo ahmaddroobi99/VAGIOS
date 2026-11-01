@@ -53,12 +53,16 @@ UNDO_CHANGE = "undo_change"
 DISCARD_CHANGE = "discard_change"
 CLICK = "click_control"
 MENU = "menu_key"
+PROJECT_CHANGES = "project_changes"
+EXPLAIN_FAILURES = "explain_failures"
+SUMMARIZE_PAGE = "summarize_page"
 COPY = "copy_selection"
 RECALL = "recall_activity"
 CAPABILITIES = frozenset(
     {PAGE, MEDIA, SEEK, PLAYING, VOLUME, LOUDNESS, PICK, RESULTS, SYSTEM, WINDOW, CLOSE_WINDOW, EXPLAIN, EXPLAIN_CLAUDE,
      SCREEN, DESCRIBE_SCREEN, WINDOWS, OPEN_PROJECT, CLICK, COPY, RECALL, RUN_TESTS, TEST_RESULTS,
-     PROPOSE_CHANGE, PROPOSE_FIX, SHOW_CHANGE, APPLY_CHANGE, UNDO_CHANGE, DISCARD_CHANGE, LIST_CONTROLS, MENU}
+     PROPOSE_CHANGE, PROPOSE_FIX, SHOW_CHANGE, APPLY_CHANGE, UNDO_CHANGE, DISCARD_CHANGE, LIST_CONTROLS, MENU,
+     PROJECT_CHANGES, EXPLAIN_FAILURES, SUMMARIZE_PAGE}
 ) | BROWSING
 
 MAX_VOLUME = 150
@@ -339,6 +343,15 @@ _LIST_CONTROLS = frozenset(
     {"what can i click", "what can i click here", "list the buttons", "what buttons are there", "read the buttons",
      "what menus are there", "list the controls"}
 )
+# Read-only help with code and pages (voice_os.codehelp).
+_READ_ONLY_HELP = {
+    PROJECT_CHANGES: frozenset({"what changed in the project", "what changed in this project", "what did i change",
+                                "show the git status", "what files changed", "what files did i change", "git status"}),
+    EXPLAIN_FAILURES: frozenset({"why did the tests fail", "explain the test failures", "explain the failures",
+                                 "why are the tests failing", "explain why the tests failed"}),
+    SUMMARIZE_PAGE: frozenset({"summarize this page", "summarize the page", "give me a summary of this page",
+                               "what is this page about"}),
+}
 # Menus by keyboard (voice_os.menus): "open the file menu", "next menu", "close the menu".
 _OPEN_MENU = re.compile(r"^(?:open|show) (?:the |its )?(?P<menu>[a-z]+) menu$")
 _MENU_MOVES = {
@@ -360,7 +373,7 @@ _CHANGE_COMMANDS = {
 _THIS_PROJECT = frozenset({"this", "it", "this project", "this folder", "project", "the project", "its", "project's"})
 _TEST_RESULTS = frozenset(
     {"explain the test results", "explain the results", "which tests failed", "what failed", "read the test results",
-     "test results", "what were the test results", "explain the failures", "why did the tests fail"}
+     "test results", "what were the test results"}
 )
 # "open classroom os in vs code", "open the voice os project in visual studio code". A trailing
 # "project" stays in the name: "demo project" may be the root's own name (projects.resolve).
@@ -634,6 +647,9 @@ def control_command(norm: str) -> Control | None:
         return Control(OPEN_PROJECT, {"project": "this" if name in _THIS_PROJECT else name})
     if phrase in _TEST_RESULTS:
         return Control(TEST_RESULTS, {})
+    for capability, phrases in _READ_ONLY_HELP.items():
+        if phrase in phrases:
+            return Control(capability, {"project": "this"} if capability == PROJECT_CHANGES else {})
     found = _OPEN_MENU.match(phrase)
     if found:
         from voice_os.menus import MENU_NAMES
@@ -896,6 +912,12 @@ def goal_line(capability: str, arguments: dict[str, str]) -> str:
         return f"Propose a code change to {where}: {arguments.get('instruction', '')}."
     if capability == SHOW_CHANGE:
         return "Show the proposed code change."
+    if capability == PROJECT_CHANGES:
+        return "Say what changed in the project since its last commit."
+    if capability == EXPLAIN_FAILURES:
+        return "Explain why the last test run failed."
+    if capability == SUMMARIZE_PAGE:
+        return "Summarize the page in front."
     if capability == MENU:
         action, menu = arguments.get("action", ""), arguments.get("menu", "")
         return {"open": f"Open the {menu} menu.", "close": "Close the open menu.",
@@ -1015,6 +1037,9 @@ _GRAMMAR = (
     "cancel the task",
     "what can i click",
     "propose a fix for the failing tests",
+    "what changed in the project",
+    "why did the tests fail",
+    "summarize this page",
     "open the file menu",
     "open the edit menu",
     "open the view menu",

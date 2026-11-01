@@ -299,6 +299,8 @@ class Panel:
         self.actor.runtime.addon_stash = planner.stash
         self.actor.runtime.speaker = lambda text: print(text, flush=True) if text else None
         self.actor.runtime.on_plan = lambda text: self._idle_plan(text)
+        # A reminder that is due is shown and spoken from its timer's thread.
+        self.actor.notify = self._confirm
         self.transcriber: Any = None
         self.model_error = ""
         self.device: tuple[str, str] | None = None
