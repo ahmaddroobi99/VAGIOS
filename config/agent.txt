@@ -1,0 +1,16 @@
+# Voice OS agent settings: "<name> <value>" per line. See docs/AUTONOMY.md.
+# auto: steps of tier 0-1 (read, open, search, scroll, click ordinary labels) run without asking;
+#       tier 2 still waits for "approve", tier 3 for "approve submit", tier 4 never runs.
+# plan: ask "approve" before every model plan (the older behaviour).
+autonomy auto
+# Free cloud providers to try, in order; each needs its own key (see docs/AUTONOMY.md). The local model is last.
+providers groq gemini openrouter cerebras
+# What may be sent to a cloud model. With a local model nothing leaves this computer.
+cloud_page_text yes
+cloud_command_output yes
+cloud_screen_text no
+# Visible motion: the pointer glides to clicks and scrolls; typing is paced.
+animate yes
+glide_ms 320
+typing_delay_ms 28
+scroll_delay_ms 70

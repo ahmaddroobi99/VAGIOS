@@ -6,6 +6,7 @@ import argparse
 import shutil
 import sys
 
+from voice_os.llm import agent_chain
 from voice_os.audit import AuditLog
 from voice_os.engine import Engine
 from voice_os.listen import capture_devices, run_voice
@@ -208,6 +209,7 @@ def answer_phrase(
         system=SystemInfo() if real else None,
         assistant=Assistant() if real else None,
         local_model=LocalModel() if real else None,
+        agent_model=agent_chain() if real else None,
     )
     actor.runtime.addon_stash = planner.stash
     return actor.accept(phrase)

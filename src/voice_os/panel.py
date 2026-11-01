@@ -10,6 +10,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from voice_os.llm import agent_chain
 from voice_os.a11y import focused_in
 from voice_os.agent import is_step, split_steps
 from voice_os.assistant import Assistant, LocalModel
@@ -290,6 +291,7 @@ class Panel:
             code_focus=focused_in,
             assistant=Assistant(),
             local_model=LocalModel(),
+            agent_model=agent_chain(),
             # Only the window keeps tasks on disk: it is the one instance, so it alone may mark open tasks interrupted.
             tasks=STATE / "tasks.sqlite3",
         )
