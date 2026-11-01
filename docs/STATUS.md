@@ -2,11 +2,10 @@
 
 **Current gate:** human voice acceptance (Phase 4.5): MIC-01–05 confirmed,
 MIC-06–12 pending. No milestone accepted without Ahmad.
-**Branch:** `feat/agent-engine-2026-11-01` (local, **not pushed**, as asked):
-PR #5's line (`feat/aios-roadmap-2026-11-01`) + PR #4 merged locally +
-the agent engine. Neither PR is merged into main; main is untouched.
-**Running app:** none since the 22:39 reboot. The next start uses this branch
-only if Ahmad checks it out.
+**Branch:** `main` = `origin/main` after Ahmad approved the merge (2026-11-01):
+PR #5's line + PR #4 + the agent engine + the model alternatives, fast-forwarded.
+**ClassroomOS approved** as a root (`/home/ahmad/Projects/ClassroomOS`).
+**Running app:** none since the 22:39 reboot; the next start runs main.
 
 ## Built this session (2026-11-01 afternoon)
 
@@ -38,20 +37,19 @@ only if Ahmad checks it out.
 
 ## Blockers
 
-- **OpenRouter credit:** the account has no credit (total_credits 0); after
-  $0.11 GPT-4o returns 402. The free spare answers, slowly. Add credit at
-  https://openrouter.ai/settings/credits for GPT-4o.
-- ClassroomOS is not an approved root, so the target sentence stops at
-  "open it in VS Code" on this machine (correctly refused).
+- **OpenRouter credit:** none on the account; GPT-4o answers 402 and is skipped
+  for 10 minutes at a time. Free alternatives in config/agent.txt order:
+  GitHub Models (needs GITHUB_MODELS_TOKEN, models:read only), Groq, Gemini,
+  Cerebras (each needs its key), then OpenRouter's free models (work now,
+  30-55 s a plan). A local model needs about 3.6 GB free (1-2 GB is usual).
 - Not tried on the real desktop or with the microphone: MIC-06–12, guide
   steps 21–40, autopilot live.
-- earlyoom avoid list (SECURITY_REVIEW §4) needs approval; merged
-  Codex worktree branches remain (deletion refused by the permission mode).
+- earlyoom avoid list (SECURITY_REVIEW §4) needs approval; merged Codex
+  worktree branches remain (deletion refused by the permission mode).
 
 ## Next gate (Ahmad)
 
-1. Review this branch (`git log main..feat/agent-engine-2026-11-01`);
-   decide whether it replaces PR #4 and PR #5, and authorize push/merge.
-2. Add OpenRouter credit (or accept the slow free spare); approve
-   ClassroomOS in config/approved-roots.txt for the target workflow.
-3. Live checks in docs/NEXT_DEVELOPMENT_STEPS.md, then MIC-06–12.
+1. Pick a faster free brain: a GitHub fine-grained token (models:read) or a
+   Groq key into ~/.config/voice-os/.env, or credit for GPT-4o.
+2. Live checks in docs/NEXT_DEVELOPMENT_STEPS.md (ClassroomOS is approved),
+   then MIC-06–12.

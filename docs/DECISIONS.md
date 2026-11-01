@@ -776,3 +776,16 @@ dependencies in the venv, and no installs/models/pushes/sudo. Work is on `feat/a
   independent steps.
 - **Spares per provider** (`openrouter openai/gpt-4o openrouter/free`). *Reason:* the account has no credit, and GPT-4o
   returns 402 after $0.11. The free router keeps the agent working, slowly. Ahmad decides whether to add credit.
+
+## 2026-11-01 — Model alternatives without OpenRouter credit
+
+- **Decision:** the provider order is OpenRouter gpt-4o (paid) → GitHub Models → Groq → Gemini → Cerebras →
+  OpenRouter free models → local. A 402 skips a model for 10 minutes.
+- **Why this order:** the free providers that need only a key answer in seconds. OpenRouter's free models work with
+  the existing key, but took 34–54 s per plan (two of six answered empty, two were rate limited), so they are the
+  last cloud resort.
+- **GitHub Models uses its own fine-grained token (models:read), never the gh login token.** The gh token has repo,
+  workflow and user scopes. Using it for another API was refused by the session, and reusing it would widen what a
+  compromised Voice OS could do.
+- **Not done:** signing up for Groq, Gemini or Cerebras (only Ahmad can); downloading a smaller local model (an
+  install gate; `ollama pull qwen3:1.7b` would need about 2.4 GB free, and 1–2 GB is usual here).
