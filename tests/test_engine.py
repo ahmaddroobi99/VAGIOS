@@ -1,0 +1,232 @@
+"""The autopilot's execution engine: verify, retry, replan, dependencies, decisions, unknown outcomes and approvals.
+
+The model is scripted and the runs are a stand-in for the orchestrator that reports each step's state the way the
+task store does ("verified", "failed", "running" for an unknown outcome, "pending" for not reached).
+"""
+
+from __future__ import annotations
+
+import unittest
+
+from tests.test_autonomy import Scripted, _plan
+from voice_os.autopilot import Autopilot, Hooks
+from voice_os.files import FileLibrary
+from voice_os.runtime import plan
+
+
+class Runs:
+    """Plays each phrase's scripted outcomes in order: "ok", "fail:<what was said>", "unknown" or "approve"."""
+
+    def __init__(self, outcomes: dict[str, list[str]] | None = None) -> None:
+        self.outcomes = {phrase: list(results) for phrase, results in (outcomes or {}).items()}
+        self.calls: list[list[str]] = []
+        self.stored: dict[str, tuple[str, list[str]]] = {}
+        self.cancel = False
+
+    def run_round(self, goal, phrases, tiers, run_id):
+        self.calls.append(list(phrases))
+        states = ["pending"] * len(phrases)
+        said: list[str] = []
+        status = "completed"
+        for index, phrase in enumerate(phrases):
+            queue = self.outcomes.get(phrase)
+            result = queue.pop(0) if queue else "ok"
+            if result == "ok":
+                states[index] = "verified"
+                said.append(f"{phrase.capitalize()}: done.")
+                continue
+            if result.startswith("fail:"):
+                states[index] = "failed"
+                said.append(f"Step {index + 1}, {phrase}: {result[5:]}")
+                status = "failed"
+            elif result == "unknown":
+                states[index] = "running"
+                said.append(f"Step {index + 1}, {phrase}: That timed out. I could not confirm it, so I stopped and "
+                            "will not repeat it.")
+                status = "failed"
+            elif result == "approve":
+                said.append(f"Say approve to {phrase}.")
+                status = "awaiting_approval"
+            break
+        self.stored[run_id] = (status, states)
+        return " ".join(said), status
+
+    def hooks(self, observation: str = "Front window: Firefox, YouTube") -> Hooks:
+        return Hooks(plan=lambda text: plan(text, FileLibrary(())), run_round=self.run_round,
+                     observe=lambda: observation, cancelled=lambda: self.cancel,
+                     inspect=lambda run_id: self.stored.get(run_id, ("", [])))
+
+
+GOAL = "open youtube and play the second kalman filter tutorial"
+FULL = _plan(["open youtube", "play the second kalman filter tutorial"],
+             {"part": 1, "do": "open you tube"},
+             {"part": 2, "do": "search you tube for kalman filter tutorials", "needs": ["s1"]},
+             {"part": 2, "do": "play the second video", "needs": ["s2"]})
+
+
+class PlanTests(unittest.TestCase):
+    def test_a_plan_that_drops_part_of_the_request_is_sent_back_with_the_gap_named(self):
+        dropped = _plan(["open youtube", "play the second kalman filter tutorial"],
+                        {"part": 1, "do": "open you tube"},
+                        {"part": 1, "do": "search you tube for kalman filter tutorials", "needs": ["s1"]})
+        model = Scripted(dropped, FULL)
+        runs = Runs()
+        said = Autopilot(model, runs.hooks()).start(GOAL)
+        self.assertIn("no step carries out part 2: 'play the second kalman filter tutorial'", model.prompts[1])
+        self.assertEqual(runs.calls, [["open you tube", "search you tube for kalman filter tutorials", "play the second video"]])
+        self.assertTrue(said.endswith("Every part of the request was carried out and checked: 2 parts, 3 steps."), said)
+
+    def test_parts_that_lose_words_of_the_request_are_refused_and_the_person_hears_it(self):
+        short = _plan(["open youtube"], {"part": 1, "do": "open you tube"})
+        model = Scripted(short, short)
+        runs = Runs()
+        said = Autopilot(model, runs.hooks()).start(GOAL)
+        self.assertEqual(runs.calls, [])
+        self.assertTrue(said.startswith("I could not plan that: the parts leave out words of the request: play, second"), said)
+
+
+class RecoveryTests(unittest.TestCase):
+    def test_a_passing_failure_of_a_repeatable_step_is_tried_once_more(self):
+        runs = Runs({"open you tube": ["fail:YouTube did not open.", "ok"]})
+        said = Autopilot(Scripted(FULL), runs.hooks()).start(GOAL)
+        self.assertEqual(runs.calls, [["open you tube", "search you tube for kalman filter tutorials", "play the second video"],
+                                      ["open you tube", "search you tube for kalman filter tutorials", "play the second video"]])
+        self.assertTrue(said.endswith("checked: 2 parts, 3 steps."), said)
+
+    def test_a_failure_that_will_not_pass_by_itself_is_replanned_for_the_parts_not_done(self):
+        runs = Runs({"play the second video": ["fail:There are no results on this page to pick from."]})
+        replan = {"steps": [{"id": "s1", "part": 2, "do": "search you tube for kalman filter tutorial"},
+                            {"id": "s2", "part": 2, "do": "play the second video", "needs": ["s1"]}]}
+        model = Scripted(FULL, replan)
+        said = Autopilot(model, runs.hooks()).start(GOAL)
+        self.assertIn("2. play the second kalman filter tutorial (not done)", model.prompts[1])
+        self.assertIn("1. open youtube (done)", model.prompts[1])
+        self.assertIn("There are no results on this page", model.prompts[1])
+        self.assertEqual(runs.calls[1], ["search you tube for kalman filter tutorial", "play the second video"])
+        self.assertTrue(said.endswith("Every part of the request was carried out and checked: 2 parts, 4 steps."), said)
+
+    def test_without_a_replan_the_steps_that_need_the_failed_one_wait_and_independent_ones_still_run(self):
+        goal = "open youtube, play the second video, and tell me what windows are open"
+        model = Scripted(_plan(["open youtube", "play the second video", "tell me what windows are open"],
+                               {"part": 1, "do": "open you tube"},
+                               {"part": 2, "do": "play the second video", "needs": ["s1"]},
+                               {"part": 3, "do": "what windows are open"}),
+                         {"say": "no idea"}, {"say": "still no idea"}, {"say": "no"}, {"say": "no"})
+        runs = Runs({"open you tube": ["fail:Firefox is not installed."]})
+        said = Autopilot(model, runs.hooks()).start(goal)
+        self.assertEqual(runs.calls[-1], ["what windows are open"])
+        self.assertNotIn(["play the second video"], runs.calls)
+        self.assertIn("Not done: part 1, open youtube; part 2, play the second video.", said)
+        self.assertIn("Say resume the task to try again.", said)
+
+    def test_a_step_that_may_have_happened_is_never_repeated(self):
+        runs = Runs({"search you tube for kalman filter tutorials": ["unknown"]})
+        model = Scripted(FULL)
+        said = Autopilot(model, runs.hooks()).start(GOAL)
+        self.assertEqual(len(runs.calls), 1)
+        self.assertEqual(len(model.prompts), 1)
+        self.assertIn("I will not repeat a step that may have happened", said)
+        self.assertIn("Not done: part 2", said)
+
+    def test_a_replan_may_not_repeat_a_step_that_changed_something(self):
+        goal = "move my newest download to my documents folder and open my documents folder"
+        model = Scripted(_plan(["move my newest download to my documents folder", "open my documents folder"],
+                               {"part": 1, "do": "move my newest download to my documents folder"},
+                               {"part": 2, "do": "open my documents folder", "needs": ["s1"]}),
+                         {"steps": [{"id": "s1", "part": 1, "do": "move my newest download to my documents folder"},
+                                    {"id": "s2", "part": 2, "do": "open my documents folder"}]},
+                         {"steps": [{"id": "s1", "part": 2, "do": "open my documents folder"}]})
+        runs = Runs({"open my documents folder": ["fail:The window would not come up.", "ok"]})
+        said = Autopilot(model, runs.hooks()).start(goal)
+        self.assertIn("already ran and must not run twice", model.prompts[2])
+        self.assertEqual(runs.calls[-1], ["open my documents folder"])
+        self.assertTrue(said.endswith("checked: 2 parts, 2 steps."), said)
+
+
+class DecideAndApprovalTests(unittest.TestCase):
+    def test_a_decision_is_made_from_what_is_on_the_screen_when_the_run_gets_there(self):
+        goal = "find kalman filter talks on youtube and play the best one"
+        model = Scripted(_plan(["find kalman filter talks on youtube", "play the best one"],
+                               {"part": 1, "do": "search you tube for kalman filter talks"},
+                               {"part": 2, "decide": "play the most relevant talk", "needs": ["s1"]}),
+                         {"steps": [{"id": "d1", "do": "play the third video"}]})
+        runs = Runs()
+        said = Autopilot(model, runs.hooks(observation="Video results seen: 1. Cats | 2. Dogs | 3. Kalman filter talk")).start(goal)
+        self.assertIn("Decide now: play the most relevant talk", model.prompts[1])
+        self.assertIn("3. Kalman filter talk", model.prompts[1])
+        self.assertEqual(runs.calls, [["search you tube for kalman filter talks"], ["play the third video"]])
+        self.assertTrue(said.endswith("checked: 2 parts, 2 steps."), said)
+
+    def test_a_step_that_needs_approve_pauses_the_plan_and_resume_takes_in_what_ran(self):
+        goal = "close this window and tell me what windows are open"
+        model = Scripted(_plan(["close this window", "tell me what windows are open"],
+                               {"part": 1, "do": "close this window"},
+                               {"part": 2, "do": "what windows are open", "needs": ["s1"]}))
+        runs = Runs({"close this window": ["approve"]})
+        pilot = Autopilot(model, runs.hooks())
+        said = pilot.start(goal)
+        self.assertEqual(said, "Say approve to close this window.")
+        self.assertIsNotNone(pilot.paused)
+        run_id = next(iter(runs.stored))
+        runs.stored[run_id] = ("completed", ["verified", "verified"])
+        said = pilot.resume("Closed it. Firefox and Mousepad are open.")
+        self.assertEqual(said, "Closed it. Firefox and Mousepad are open. Every part of the request was carried out and "
+                               "checked: 2 parts, 2 steps.")
+
+    def test_stop_ends_the_run_between_steps(self):
+        runs = Runs()
+        runs.cancel = True
+        self.assertEqual(Autopilot(Scripted(FULL), runs.hooks()).start(GOAL), "Stopped. Autopilot ended.")
+        self.assertEqual(runs.calls, [])
+
+
+class CheckAndLimitsTests(unittest.TestCase):
+    def test_the_outcome_check_can_refute_a_part_and_one_replan_follows(self):
+        goal = "organize my downloads folder"
+        model = Scripted(_plan(["organize my downloads folder"], {"part": 1, "do": "open my downloads folder"}),
+                         {"parts": [{"part": 1, "done": False, "why": "the folder was only opened"}], "say": "Not yet."},
+                         {"steps": [{"id": "s1", "part": 1, "do": "move my newest download to my documents folder"}]},
+                         {"parts": [{"part": 1, "done": True, "why": "a file was moved"}], "say": "I moved the newest file."})
+        runs = Runs()
+        said = Autopilot(model, runs.hooks()).start(goal)
+        self.assertIn("the folder was only opened", model.prompts[2])
+        self.assertEqual(runs.calls, [["open my downloads folder"], ["move my newest download to my documents folder"]])
+        # Asked once only: the second check is not a reason to replan again.
+        self.assertEqual(len(model.prompts), 4)
+        self.assertTrue(said.startswith("I moved the newest file."), said)
+
+    def test_a_refuted_part_is_reported_with_the_reason_when_no_replan_is_left(self):
+        model = Scripted(_plan(["organize my downloads folder"], {"part": 1, "do": "open my downloads folder"}),
+                         {"parts": [{"part": 1, "done": False, "why": "the folder was only opened"}]},
+                         {"say": "no plan"}, {"say": "no plan"})
+        said = Autopilot(model, Runs().hooks()).start("organize my downloads folder")
+        self.assertIn("Not done: part 1, organize my downloads folder (the folder was only opened).", said)
+
+    def test_parts_no_command_can_do_are_said_and_never_faked(self):
+        model = Scripted({"parts": ["open firefox", "complete this form"],
+                          "steps": [{"id": "s1", "part": 1, "do": "open firefox"}],
+                          "cannot": [{"part": 2, "why": "I need the values from you"}]})
+        runs = Runs()
+        said = Autopilot(model, runs.hooks()).start("open firefox and complete this form")
+        self.assertEqual(runs.calls, [["open firefox"]])
+        self.assertIn("Not done: part 2, complete this form (I need the values from you).", said)
+        only = Scripted({"parts": ["build a website"], "steps": [],
+                         "cannot": [{"part": 1, "why": "no command writes or serves a website"}]})
+        self.assertEqual(Autopilot(only, Runs().hooks()).start("build a website"),
+                         "I cannot do that: I cannot do: build a website (no command writes or serves a website).")
+
+    def test_the_fix_job_is_a_step_a_copied_pattern_is_not_and_a_decision_that_is_a_command_runs_as_one(self):
+        from voice_os.autopilot import check_step
+
+        fixed = check_step({"do": "fix the failing tests"}, lambda text: plan(text, FileLibrary(())))
+        self.assertEqual((fixed.tier, fixed.capability), (2, "fix_loop"))
+        model = Scripted(_plan(["open my repository"], {"part": 1, "do": "find my name repository"}),
+                         _plan(["open my repository"], {"part": 1, "decide": "go to my repositories"}))
+        runs = Runs()
+        Autopilot(model, runs.hooks()).start("open my repository")
+        self.assertIn("copies a pattern", model.prompts[1])
+        self.assertEqual(runs.calls, [["go to my repositories"]])
+
+
+if __name__ == "__main__":
+    unittest.main()

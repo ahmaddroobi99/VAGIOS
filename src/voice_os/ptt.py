@@ -86,6 +86,9 @@ _CHANGE_FIELD = re.compile(r"^(?:change|set|replace) (?:this|the) (?:field|box) 
 _PASTE = {"paste", "paste it", "paste that", "paste the clipboard", "paste here"}
 _TASK_HISTORY = {"task history", "show my tasks", "what tasks were interrupted", "list my tasks", "my tasks"}
 _TASK_RESUME = {"resume the task", "resume my task", "continue the task", "continue my task", "resume the last task"}
+# "continue the task you were doing yesterday", "pick up my last task where you left off".
+_TASK_RESUME_ANY = re.compile(r"^(?:continue|resume|finish|carry on with|pick up) (?:the |my )?"
+                              r"(?:last |previous |unfinished |interrupted )?task\b")
 _TASK_CANCEL = {"cancel the task", "cancel my task", "drop the task"}
 _TASK_FORGET = {"forget my tasks", "forget my task history", "delete my task history", "clear my task history"}
 # Words that open a question no command covers; the local model answers it in words only.
@@ -264,6 +267,8 @@ class Actor:
                 observe=self._observe,
                 cancelled=lambda: self.cancel.cancelled,
                 announce=lambda line: self.runtime.on_plan(line) if self.runtime.on_plan is not None else None,
+                inspect=self._run_state,
+                confirm=self._plan_confirm,
             ),
         )
         # A yes-or-no question of the actor's own (resume a task, run a model's plan, forget tasks): what, until when, and the action.
@@ -425,7 +430,13 @@ class Actor:
             granted = text in _APPROVE and not answer.startswith(("That question expired", "That approval is no longer"))
             rest = self._orchestrated(lambda: self.orchestrator.after_question(granted), task.steps,
                                       self.orchestrator.waiting_index + 1)
-            return self._say(f"{answer} {rest}".strip())
+            said = f"{answer} {rest}".strip()
+            if not granted and self.autopilot.paused is not None:
+                # A refused question ends the plan it belonged to, as a refused approval does.
+                self.autopilot.drop()
+                return self._say(f"{said} Autopilot ended.")
+            # An autopilot plan that waited on this question goes on with its next steps.
+            return self._resume_autopilot(self._say(said))
         if text in _APPROVE and self.runtime.pending:
             before = self.runtime.audit.mark()
             said = self._say(self.runtime.approve(text))
@@ -594,6 +605,17 @@ class Actor:
         if stored is None:
             return said, "cancelled" if self.cancel.cancelled else "failed"
         return said, stored.status
+
+    def _run_state(self, task_id: str) -> tuple[str, list[str]]:
+        """A stored run's status and the state of each of its steps, for the autopilot's checks."""
+        stored = self.tasks.get(task_id)
+        return ("", []) if stored is None else (stored.status, list(stored.step_states))
+
+    def _plan_confirm(self, question: str, action: Any) -> str:
+        """config/agent.txt "autonomy plan": the whole plan waits for approve; "auto": it runs at once."""
+        if agent_settings().autonomy != "plan":
+            return str(action())
+        return self._ask_confirm(question, action, "run_plan", {"plan": question})
 
     def _observe(self) -> str:
         """What the autopilot may see now. Titles always; command output and screen text as config/agent.txt allows."""
@@ -800,7 +822,7 @@ class Actor:
         """Task history, resume, cancel and forget; None when the words are none of these."""
         if text in _TASK_HISTORY:
             return self._task_history()
-        if text in _TASK_RESUME:
+        if text in _TASK_RESUME or _TASK_RESUME_ANY.match(text):
             return self._offer_resume()
         if text in _TASK_CANCEL:
             task = self.tasks.resumable()

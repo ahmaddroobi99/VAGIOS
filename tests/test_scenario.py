@@ -64,7 +64,8 @@ class DeveloperScenarioTests(Scenario):
     def test_open_find_open_run_explain_propose_then_apply_after_approve_and_tests_pass(self):
         said = self.actor.accept(SENTENCE)
         # Four steps ran; running the project's code waits for approve, and the rest waits with it.
-        self.assertTrue(said.startswith("Say approve to run the declared tests of this project"), said)
+        self.assertTrue(said.startswith("GitHub is open. Opened ahmaddroobi99/ClassroomOS. classroomos is open in VS Code. "
+                                        "Say approve to run the declared tests of this project"), said)
         self.assertTrue(said.endswith("After that, I continue with: explain the results, propose a fix for the failing tests."), said)
         stored = self.actor.tasks.recent(1)[0]
         self.assertEqual(stored.tiers, [1, 1, 1, 2, 0, 1])
@@ -110,6 +111,9 @@ class DeveloperScenarioTests(Scenario):
         self.assertEqual((self.project / "classroom" / "lessons.py").read_text(encoding="utf-8"), LESSONS)
         self.assertEqual(self.actor.tasks.recent(1)[0].status, "cancelled")
         self.assertEqual(self.actor.accept("resume the task"), "There is no interrupted task to resume.")
+        # Said the long way, it is the same question, not a new plan for a model.
+        self.assertEqual(self.actor.accept("continue the task you were doing yesterday"),
+                         "There is no interrupted task to resume.")
 
 
 
@@ -122,7 +126,7 @@ class AutonomousScenarioTests(Scenario):
 
     def test_open_find_open_then_fix_the_tests_after_one_approve(self):
         said = self.actor.accept(self.SENTENCE)
-        self.assertTrue(said.startswith("I will work on classroomos by myself"), said)
+        self.assertIn("classroomos is open in VS Code. I will work on classroomos by myself", said)
         self.assertTrue(said.endswith("Say approve to let me, or reject."), said)
         verified = [record["capability"] for record in self.actor.runtime.audit.records if record.get("verified")]
         self.assertEqual(verified, ["open_site", "open_own_repository", "open_project"])
@@ -146,3 +150,48 @@ class AutonomousScenarioTests(Scenario):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AutopilotScenarioTests(Scenario):
+    """The target sentence of 2026-11-01 through the autopilot: a checked plan of 8 steps, two approvals, real tests."""
+
+    GOAL = ("open GitHub, find my ClassroomOS repository, inspect its current status, open it in VS Code, run the "
+            "tests, fix the failures, and tell me what changed")
+
+    def test_the_whole_workflow_from_one_sentence(self):
+        import subprocess
+
+        from tests.test_autonomy import Scripted, _plan
+
+        git = ["git", "-C", str(self.project), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+        subprocess.run(["git", "init", "-q", "-b", "main", str(self.project)], check=True)
+        (self.project / ".gitignore").write_text(".venv/\n__pycache__/\n.pytest_cache/\n", encoding="utf-8")
+        subprocess.run([*git, "add", "-A"], check=True)
+        subprocess.run([*git, "commit", "-q", "-m", "lessons"], check=True)
+        model = Scripted(
+            _plan(["open GitHub", "find my ClassroomOS repository", "inspect its current status", "open it in VS Code",
+                   "run the tests", "fix the failures", "tell me what changed"],
+                  {"part": 1, "do": "open git hub"},
+                  {"part": 2, "do": "find my classroom os repository", "needs": ["s1"]},
+                  {"part": 4, "do": "open classroom os in vs code", "needs": ["s2"]},
+                  {"part": 3, "do": "what changed in the project", "needs": ["s3"]},
+                  {"part": 5, "do": "run the tests", "needs": ["s3"]},
+                  {"part": 6, "do": "fix the failing tests", "needs": ["s5"]},
+                  {"part": 7, "do": "what changed in the project", "needs": ["s6"]}),
+            {"parts": [{"part": number, "done": True, "why": "seen in the results"} for number in range(1, 8)],
+             "say": "The tests pass now. lessons.py changed: count returns the number of lessons."})
+        self.actor.runtime.agent_model = model
+        self.actor.autopilot.model = model
+        said = self.actor.accept(f"autopilot {self.GOAL}")
+        self.assertIn("Say approve to run the declared tests", said)
+        self.assertIn("nothing has changed since the last commit", said)
+        said = self.actor.accept("approve")
+        self.assertIn("1 failed", said)
+        self.assertIn("Say approve to let me, or reject.", said)
+        said = self.actor.accept("approve")
+        self.assertEqual((self.project / "classroom" / "lessons.py").read_text(encoding="utf-8"),
+                         "def count(lessons):\n    return len(lessons)\n")
+        self.assertIn("The tests pass now. lessons.py changed", said)
+        self.assertTrue(said.endswith("Every part of the request was carried out and checked: 7 parts, 7 steps."), said)
+        self.assertIsNone(self.actor.autopilot.paused)
+        self.assertIn("classroom/lessons.py modified", model.prompts[1])
