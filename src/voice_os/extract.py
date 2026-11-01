@@ -49,6 +49,12 @@ def _candidate(sentence: str) -> bool:
     tokens = sentence.split()
     if not MIN_WORDS <= len(tokens) <= MAX_WORDS:
         return False
+    # A piece that starts in lower case is the tail of a sentence OCR broke across lines; a run of brackets is a
+    # list or a table flattened into a line (both came out of a GitHub README on 2026-11-01).
+    if not (sentence[0].isupper() or sentence[0].isdigit() or sentence[0] in "\"“("):
+        return False
+    if sum(sentence.count(mark) for mark in "([") > 2:
+        return False
     # Menus, link lists and OCR noise are mostly not words.
     return len(_words(sentence)) >= 0.7 * len(tokens)
 

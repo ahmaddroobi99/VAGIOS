@@ -37,6 +37,17 @@ class KeySentenceTests(unittest.TestCase):
         for picked in key_sentences(ARTICLE):
             self.assertIn(picked, ARTICLE)
 
+    def test_fragments_from_broken_lines_and_flattened_lists_are_not_picked(self):
+        # The shape of the OCR text of a GitHub README (2026-11-01).
+        text = ("narrated video, and a laboratory. Classroom (the board, written out) video (narrated, with chapters) "
+                "[Laboratory (Python in the browser) Practice (quiz and exercises) a publication.\n\n"
+                "ClassroomOS turns a lesson into a narrated video, a laboratory and a practice quiz. "
+                "Each lesson starts from the notes a teacher writes for the lesson.")
+        self.assertEqual(key_sentences(text), [
+            "ClassroomOS turns a lesson into a narrated video, a laboratory and a practice quiz.",
+            "Each lesson starts from the notes a teacher writes for the lesson.",
+        ])
+
     def test_the_length_limit(self):
         long = " ".join(f"Robots and sensors need careful filter design number {index}." for index in range(10))
         self.assertLessEqual(sum(len(item) for item in key_sentences(long, max_chars=120)), 120)
