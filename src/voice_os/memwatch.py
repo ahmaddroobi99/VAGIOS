@@ -51,6 +51,37 @@ def _meminfo(proc: Path) -> dict[str, int]:
     return values
 
 
+# Memory a program takes when it starts, in MiB: estimates from ps RSS of the running copies on
+# 2026-11-01 (Firefox's main process 475 MiB plus content processes of 300-600 MiB each; VS Code's
+# seven processes 1.5 GiB with projects open), rounded down for a fresh start. Small programs are not checked.
+START_MIB = {"firefox": 800, "vscode": 1000}
+# earlyoom here sends SIGTERM when available memory AND free swap are both at or below 10%
+# (/etc/default/earlyoom). A start that would leave memory under 15% while swap is under 25% free is
+# refused, so Voice OS is never what pushes the machine to the point where earlyoom picks a victim:
+# on 2026-10-30 that victim was the session's D-Bus daemon, and the desktop session ended.
+MEM_FLOOR = 0.15
+SWAP_FLOOR = 0.25
+
+
+def launch_headroom(app_key: str, proc: Path = Path("/proc")) -> str:
+    """Why starting this program now could end the session, or "" when it fits. Only reads /proc/meminfo."""
+    need = START_MIB.get(app_key, 0)
+    if not need:
+        return ""
+    info = _meminfo(proc)
+    total, available = info.get("MemTotal", 0), info.get("MemAvailable", 0)
+    swap_total, swap_free = info.get("SwapTotal", 0), info.get("SwapFree", 0)
+    if not total:
+        return ""
+    after = available - need * 1024
+    swap_low = swap_total == 0 or swap_free <= SWAP_FLOOR * swap_total
+    if after > MEM_FLOOR * total or not swap_low:
+        return ""
+    return (f"it needs about {need} MB and only {max(available, 0) // 1024} MB of memory is free with swap almost full. "
+            "Close a program or some browser tabs first; when memory runs out, the system ends programs, "
+            "and once it ended the whole desktop session")
+
+
 def _rss(proc: Path, pid: int) -> int:
     try:
         for line in (proc / str(pid) / "status").read_text(encoding="ascii").splitlines():

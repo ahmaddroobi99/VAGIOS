@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import Any, Callable
 
 from voice_os import controls
 from voice_os.apps import App, _candidates, focus_or_launch, resolve_app
+from voice_os.memwatch import launch_headroom
 from voice_os.files import explain_report, plan_report, read_report, search_report
 from voice_os.media import (
     run_media_control,
@@ -274,6 +276,11 @@ def run_launch(arguments: dict[str, str], ctx: Any) -> str:
     recent = _recent_project_window(app, ctx, may_open=True)
     if recent:
         return recent
+    if not _candidates(ctx.desktop, app):
+        # A new start of a large program, while memory and swap are both nearly used up, is refused.
+        tight = launch_headroom(app.key, getattr(ctx, "proc", None) or Path("/proc"))
+        if tight:
+            return f"I did not open {app.label}: {tight}."
     return focus_or_launch(app, ctx.desktop, ctx.cancel, spawn=ctx.spawn)
 
 

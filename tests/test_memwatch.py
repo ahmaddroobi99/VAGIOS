@@ -94,3 +94,44 @@ class HearingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _meminfo(folder: str, available_mib: int, swap_free_mib: int, swap_total_mib: int = 12000) -> Path:
+    root = Path(folder)
+    (root / "meminfo").write_text(
+        f"MemTotal:        7792284 kB\nMemAvailable:    {available_mib * 1024} kB\n"
+        f"SwapTotal:       {swap_total_mib * 1024} kB\nSwapFree:        {swap_free_mib * 1024} kB\n", encoding="ascii")
+    return root
+
+
+class HeadroomTests(unittest.TestCase):
+    def test_a_large_start_is_refused_only_when_memory_and_swap_are_both_nearly_used(self):
+        from voice_os.memwatch import launch_headroom
+
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(launch_headroom("firefox", _meminfo(folder, 1800, 9000)), "")
+            # Little memory, but plenty of swap: earlyoom waits for both, so the start goes ahead.
+            self.assertEqual(launch_headroom("firefox", _meminfo(folder, 900, 9000)), "")
+            said = launch_headroom("firefox", _meminfo(folder, 900, 1500))
+            self.assertTrue(said.startswith("it needs about 800 MB and only 900 MB of memory is free"), said)
+            self.assertIn("ended the whole desktop session", said)
+            self.assertTrue(launch_headroom("vscode", _meminfo(folder, 1500, 0, 0)))
+            # Small programs are never checked.
+            self.assertEqual(launch_headroom("mousepad", _meminfo(folder, 100, 0)), "")
+
+    def test_the_actor_refuses_a_new_firefox_but_still_brings_an_open_one_forward(self):
+        from tests.test_controls import _actor
+        from tests.test_dictation import Desk
+
+        with tempfile.TemporaryDirectory() as folder:
+            desk = Desk()
+            desk.add("voice-os voice-os", "Voice OS")
+            spawned: list[tuple[str, ...]] = []
+            actor = _actor(desk, spawn=lambda argv: spawned.append(tuple(argv)))
+            actor.runtime.proc = _meminfo(folder, 900, 1500)
+            said = actor.accept("open firefox")
+            self.assertTrue(said.startswith("I did not open Firefox: it needs about 800 MB"), said)
+            self.assertEqual(spawned, [])
+            self.assertFalse(actor.runtime.audit.records[-1]["verified"])
+            desk.order.insert(0, desk.add("Navigator firefox", "Home - Mozilla Firefox"))
+            self.assertEqual(actor.accept("open firefox"), "Firefox is open.")
