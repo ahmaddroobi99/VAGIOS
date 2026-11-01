@@ -725,3 +725,20 @@ dependencies in the venv, and no installs/models/pushes/sudo. Work is on `feat/a
   (MIC-07). AIOS-prefixed grammar phrases only for three commands, to limit grammar growth.
 - **Did not merge or rebase onto draft PR #4** (another session's autonomy branch): it adds cloud model
   providers and a command allowlist that need Ahmad's decision and their own review.
+
+## 2026-11-01 — A cloud model through OpenRouter as the brain, by Ahmad's request
+
+- **Decision:** `config/brain.txt` chooses the model for every model-backed feature. It is set to `openrouter
+  openai/gpt-4o`, with the local model as the fallback when OpenRouter fails and a local model fits. Ahmad supplied
+  the key in chat. It is stored only in `~/.config/voice-os/.env` (mode 600, folder 700) as `OPENROUTER_API_KEY`;
+  it is not in the repository, logs or prompts.
+- **Why:** no local model fits in this machine's free memory (1.5 GiB free, qwen3:4b needs 3.6 GiB), so plans,
+  answers, real summaries and code changes did not work at all.
+- **Cost of the choice:** whatever a feature gives the model leaves the computer: requests, window titles, page text,
+  source files (secret lines already withheld by each feature) and test output. `brain.CloudModel` withholds
+  secret-looking lines again before sending. Tiers, approvals and checks do not change, because model text stays data.
+- **Alternatives:** PR #4's `llm.py` (several free providers and an autopilot): not merged, a separate review. Claude
+  through the existing per-request approval: no Anthropic key. Keep local only: nothing works on this machine.
+- **Evidence:** the key check returned 200 (limit 100, free-tier account). `openai/gpt-4o` answered "OK" for
+  $0.00004. Through `make_brain()`: a spoken-style answer in 1.6 s, and two model plans checked by the fixed planner
+  in 0.7 s and 1.2 s. `tests/test_brain.py` covers 6 cases (no network).

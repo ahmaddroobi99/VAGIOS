@@ -208,7 +208,8 @@ def answer_phrase(
     """One typed phrase through the same actor the window uses."""
     from voice_os.cancel import CancelToken
     from voice_os.desktop import Desktop
-    from voice_os.assistant import Assistant, LocalModel
+    from voice_os.assistant import Assistant
+    from voice_os.brain import make_brain
     from voice_os.installcap import browser_capabilities, browser_planner
     from voice_os.media import Media, Volume
     from voice_os.paths import STATE
@@ -238,7 +239,7 @@ def answer_phrase(
         screen=Screen(screen_desktop) if real else None,
         system=SystemInfo() if real else None,
         assistant=Assistant() if real else None,
-        local_model=LocalModel() if real else None,
+        local_model=make_brain() if real else None,
     )
     actor.runtime.addon_stash = planner.stash
     return actor.accept(phrase)
@@ -302,14 +303,15 @@ def _check() -> int:
 
 def _check_optional() -> None:
     """What some commands need beyond the basics. None of these changes the exit code."""
-    from voice_os.assistant import Assistant, LocalModel
+    from voice_os.assistant import Assistant
+    from voice_os.brain import make_brain
     from voice_os.files import load_library
     from voice_os.lifecycle import autostart_enabled, hands_free_wanted, load_settings
     from voice_os.paths import STATE
 
     roots = load_library().roots
     print("Approved projects: " + ("; ".join(f"{root.name} ({root.path})" for root in roots) or "none"))
-    print(f"Local model (plans, explain, rewrites, code changes): {LocalModel().status()}")
+    print(f"Model (plans, explain, rewrites, code changes; config/brain.txt): {make_brain().status()}")
     claude = Assistant().ready()
     print(f"Claude (ask claude to ...): {claude or 'key set'}")
     hands_free = hands_free_wanted(load_settings(STATE / "settings.json"))
