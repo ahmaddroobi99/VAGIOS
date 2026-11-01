@@ -83,10 +83,7 @@ PROVIDERS: tuple[Provider, ...] = (
         "OpenRouter",
     ),
     Provider("cerebras", "https://api.cerebras.ai/v1", "llama-3.3-70b", "CEREBRAS_API_KEY", "Cerebras"),
-    # Free with a GitHub account: a fine-grained token with only the models:read permission (never the gh login
-    # token, which can write to every repository). Daily limits apply (about 50 GPT-4o requests).
-    Provider("github", "https://models.github.ai/inference", "openai/gpt-4o", "GITHUB_MODELS_TOKEN", "GitHub Models",
-             ("openai/gpt-4o-mini",)),
+    # GitHub Models is not here: GitHub retired it on 2026-07-30, and models.github.ai answers "OK" to everything.
     # OpenRouter's free models with the same key: no credit needed, but slow (9-115 s a plan, 2026-11-01) and
     # limited per day, so they come after the faster free providers.
     Provider("openrouter-free", "https://openrouter.ai/api/v1", "openrouter/free", "OPENROUTER_API_KEY",

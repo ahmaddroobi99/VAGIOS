@@ -39,9 +39,10 @@ PR #5's line + PR #4 + the agent engine + the model alternatives, fast-forwarded
 
 - **OpenRouter credit:** none on the account; GPT-4o answers 402 and is skipped
   for 10 minutes at a time. Free alternatives in config/agent.txt order:
-  GitHub Models (needs GITHUB_MODELS_TOKEN, models:read only), Groq, Gemini,
-  Cerebras (each needs its key), then OpenRouter's free models (work now,
-  30-55 s a plan). A local model needs about 3.6 GB free (1-2 GB is usual).
+  Groq, Gemini, Cerebras (each needs its key), then OpenRouter's free models
+  (work now, 30-55 s a plan). GitHub Models was retired by GitHub on
+  2026-07-30 (found when Ahmad's token met a stub that answers "OK"). A
+  local model needs about 3.6 GB free (1-2 GB is usual).
 - Not tried on the real desktop or with the microphone: MIC-06–12, guide
   steps 21–40, autopilot live.
 - earlyoom avoid list (SECURITY_REVIEW §4) needs approval; merged Codex
@@ -49,7 +50,8 @@ PR #5's line + PR #4 + the agent engine + the model alternatives, fast-forwarded
 
 ## Next gate (Ahmad)
 
-1. Pick a faster free brain: a GitHub fine-grained token (models:read) or a
-   Groq key into ~/.config/voice-os/.env, or credit for GPT-4o.
+1. Pick a faster free brain: a Groq key (console.groq.com/keys, no card)
+   into ~/.config/voice-os/.env as GROQ_API_KEY, or credit for GPT-4o.
+   Revoke the GitHub token made for GitHub Models: it is not stored or used.
 2. Live checks in docs/NEXT_DEVELOPMENT_STEPS.md (ClassroomOS is approved),
    then MIC-06–12.

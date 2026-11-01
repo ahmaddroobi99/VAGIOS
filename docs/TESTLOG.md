@@ -1043,3 +1043,17 @@ engine with verification and recovery, test, document; commit to a dedicated bra
   once ClassroomOS was approved: the tests had read Ahmad's file). Live: chain → gpt-4o 402 → OpenRouter free models →
   "OK" in 2.7 s, $0.
 - **PASS final** (HEAD 4c1ccc7 + docs): pytest 704 passed, 203 subtests; mypy clean (79 files); Ruff clean.
+
+## 2026-11-01 13:48–14:05 MST — App started for Ahmad's live test; GitHub Models found retired
+
+- `./voice-os` started in the background from main (c38d6ee): window "Voice OS" up at once (wmctrl 0x04400007),
+  pid 195404, panel.log "2026-11-01T13:48:20 Voice OS started"; settings hands_free true.
+- Ahmad supplied a fine-grained GitHub token for GitHub Models. Stored in ~/.config/voice-os/.env (mode 600), then
+  tested through CloudModel: "I could not reach GitHub Models". Raw requests: models.github.ai answers HTTP 200
+  text/plain "OK" to any path, prompt or no token; the old Azure endpoint no longer resolves. GitHub's changelog
+  (2026-07-01): GitHub Models fully retired on 2026-07-30. The token line was removed from the key file again;
+  the provider was removed from llm.py, agent.txt and cloud-models.txt (an old "github" entry is ignored).
+- Groq's free tier is still published (October 2026: llama-3.3-70b-versatile, gpt-oss-120b, llama-3.1-8b-instant
+  among others); configured as `groq llama-3.3-70b-versatile openai/gpt-oss-120b llama-3.1-8b-instant`, unverified
+  until a key exists.
+- **PASS** tests/test_autonomy.py 43 (+34 subtests); mypy clean; Ruff clean.

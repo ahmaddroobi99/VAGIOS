@@ -5,8 +5,9 @@ gemini gemini-2.5-flash
 # openai/gpt-4o is paid (about $0.00004 for a one-word answer, 2026-11-01); the old :free Llama slug is gone.
 # Models after the first are asked when it has no credit, is gone or is busy.
 openrouter openai/gpt-4o
-# Free with a fine-grained GitHub token (models:read only) in GITHUB_MODELS_TOKEN; mini when gpt-4o's daily limit is used.
-github openai/gpt-4o openai/gpt-4o-mini
+# Groq's free tier (a key from console.groq.com, no card): the 70B model, then the next when its daily cap is used.
+# Free models and limits as published in October 2026; not yet checked from this machine (no key).
+groq llama-3.3-70b-versatile openai/gpt-oss-120b llama-3.1-8b-instant
 # OpenRouter's free models (no credit; slow). The two named ones planned the target sentence in 34 and 54 s on
 # 2026-11-01; Gemma was rate limited, two others answered empty. openrouter/free routes to whichever is up.
 openrouter-free xingchen-agi/xing4.0-29b-a4b:free nvidia/nemotron-3-ultra-550b-a55b:free openrouter/free

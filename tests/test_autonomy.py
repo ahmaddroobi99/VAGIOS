@@ -615,15 +615,14 @@ class FallbackModelTests(unittest.TestCase):
 
 
 class ProviderOrderTests(unittest.TestCase):
-    def test_free_providers_come_before_openrouters_slow_free_models_and_github_needs_its_own_token(self):
+    def test_free_providers_come_before_openrouters_slow_free_models_and_retired_ones_are_gone(self):
         from voice_os.llm import default_chain
 
         chain = default_chain(environ={}, key_file=Path("/nonexistent"), order=["openrouter", "github", "groq", "openrouter-free"],
                               overrides={})
-        self.assertEqual([m.provider.name for m in chain.models], ["openrouter", "github", "groq", "openrouter-free"])
-        github = chain.models[1]
-        self.assertEqual((github.provider.key_env, github.provider.base_url), ("GITHUB_MODELS_TOKEN", "https://models.github.ai/inference"))
-        self.assertEqual(github.ready(), "GITHUB_MODELS_TOKEN is not set.")
+        # GitHub Models was retired on 2026-07-30: an old "github" entry in a settings file is ignored.
+        self.assertEqual([m.provider.name for m in chain.models], ["openrouter", "groq", "openrouter-free"])
+        self.assertEqual(chain.models[1].ready(), "GROQ_API_KEY is not set.")
 
     def test_only_free_openrouter_models_get_low_reasoning_effort(self):
         seen: list = []

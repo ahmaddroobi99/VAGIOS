@@ -789,3 +789,11 @@ dependencies in the venv, and no installs/models/pushes/sudo. Work is on `feat/a
   compromised Voice OS could do.
 - **Not done:** signing up for Groq, Gemini or Cerebras (only Ahmad can); downloading a smaller local model (an
   install gate; `ollama pull qwen3:1.7b` would need about 2.4 GB free, and 1–2 GB is usual here).
+
+## 2026-11-01 — GitHub Models removed (retired by GitHub on 2026-07-30)
+
+- **Correction:** the earlier entry today recommended GitHub Models. It was shut down on 2026-07-30 (GitHub
+  changelog, 2026-07-01). models.github.ai now answers "OK" to every request. The recommendation came from
+  knowledge older than the shutdown and was not checked before being suggested; Ahmad created a token for it.
+- **Done:** provider removed; the token removed from the key file; Ahmad asked to revoke it. Groq stays the
+  recommended free alternative, and its October 2026 free tier was checked as published.
