@@ -1,10 +1,10 @@
 # Voice OS (AIOS) architecture
 
-**As of:** 2026-11-01, branch `feat/aios-roadmap-2026-11-01`. Every box below names the module that does the work in `src/voice_os/`. Deeper notes on single topics are in [docs/architecture/](architecture/) (data flow, memory, reliability, security, task orchestration).
+**As of:** 2026-11-01, branch `feat/agent-engine-2026-11-01`: PR #5's work, PR #4 merged in, and the agent engine. Every box below names the module that does the work in `src/voice_os/`. Deeper notes on single topics are in [docs/architecture/](architecture/) (data flow, memory, reliability, security, task orchestration).
 
 Voice OS is a local assistant for one X11/XFCE laptop. It hears speech with Vosk, decides what was meant with fixed rules first, checks every step against a permission tier computed in code, acts through desktop tools (xdotool, wmctrl, xclip, the accessibility tree, Tesseract OCR), checks that the action really happened, writes an audit record, and answers aloud with Piper. A language model is optional: it may plan with known commands, explain, or rewrite, and its output is data checked against the capability registry, never a command.
 
-Counts at this commit: 73 modules, 67 registered capabilities (24 at tier 0, 34 at tier 1, 7 at tier 2, 2 at tier 3; tier 4 is refused by the parser and the policy).
+Counts at this commit: 79 modules, 70 registered capabilities (the developer-command and report capabilities of PR #4 included); tier 4 is refused by the parser and the policy).
 
 ## 1. The whole system
 
@@ -19,8 +19,9 @@ flowchart TD
     SPLIT --> ORCH["orchestrator.Orchestrator<br/>check every step first,<br/>task state machine, limits"]
     ORCH -->|"one step at a time,<br/>back through the actor"| ACTOR
     ACTOR -->|one command| RUNTIME["runtime.Runtime.command<br/>runtime.plan → Task"]
-    ACTOR -->|not a command, 4+ words| PLAN["planning.plan_request<br/>local model proposes<br/>known commands only"]
-    PLAN -->|every phrase re-planned by the fixed rules,<br/>then approve| ORCH
+    ACTOR -->|"'autopilot …', or not a command<br/>(autonomy auto)"| PILOT["autopilot.Autopilot<br/>plan → validate → execute →<br/>verify → recover → check"]
+    PILOT <-->|"plans, decisions, checks"| LLM["llm.ModelChain<br/>OpenRouter gpt-4o → openrouter/free<br/>→ other keys → local Ollama"]
+    PILOT -->|"checked plan<br/>(taskplan.build_plan)"| ORCH
     RUNTIME --> PARSE["parse.parse + controls.control_command<br/>+ files.interpret"]
     PARSE --> REG["registry.CAPABILITIES<br/>typed arguments, tier, timeout,<br/>run(), verify()"]
     REG --> POLICY["policy.gate + registry.tier_for<br/>allow / confirm / confirm_echo /<br/>preview / block"]
@@ -50,6 +51,63 @@ flowchart LR
 
 Inside a sentence, `parse.sentence_slips` mends a known mishearing ("which to vs code" → "switch to vs code") before the sentence is split. The grammar pass is what makes the small Vosk model usable for commands: a phrase that ranks first in the grammar pass wins. Phrases said after the name drift in the grammar pass unless the whole phrase is listed, so `a i o s start dictation`, `… stop dictation` and `… what can i say` are listed (synthetic voice: 0/4 → 6/6, 2026-11-01).
 
+## 2a. Voice to action, one goal
+
+```mermaid
+sequenceDiagram
+    actor You
+    participant Gate as handsfree.Gate
+    participant STT as panel.decode_hold (Vosk)
+    participant Actor as ptt.Actor
+    participant Pilot as autopilot
+    participant Model as llm.ModelChain
+    participant Orch as orchestrator
+    participant Run as Runtime + capability
+    You->>Gate: "AIOS, open GitHub, find my ClassroomOS repository, … tell me what changed"
+    Gate->>STT: addressed speech
+    STT->>Actor: words (grammar pass + spoken names)
+    Actor->>Actor: fixed commands? split_steps? (no: not every part is a command)
+    Actor->>Pilot: goal
+    Pilot->>Model: request + screen as data (PLAN_SYSTEM)
+    Model-->>Pilot: parts + steps (JSON)
+    Pilot->>Pilot: validate: completeness, steps, needs, tiers (code)
+    loop each run of steps
+        Pilot->>Orch: phrases + tiers
+        Orch->>Run: each step: re-check, gate, run, verify, audit
+        Run-->>Orch: said + records
+        Orch-->>Pilot: status + step states
+        Note over Orch,You: tier 2 → "Say approve to …" → you say approve → it goes on
+    end
+    Pilot->>Model: evidence (CHECK_SYSTEM)
+    Model-->>Pilot: parts judged + answer
+    Pilot-->>You: outcome (Piper), what was not done and why
+```
+
+## 2b. Autonomous execution and recovery
+
+```mermaid
+flowchart TD
+    G[goal] --> O[observe the screen] --> P[model plans parts + steps]
+    P --> V{"valid and complete?<br/>(taskplan, code)"}
+    V -->|no, first time| P2[sent back with the problems named] --> V
+    V -->|no again| SAY1[say what cannot be planned]
+    V -->|yes| R[run the next steps through the orchestrator]
+    R --> S{step states}
+    S -->|all verified| N{more steps?}
+    N -->|"decide step"| D[model turns it into steps from the screen] --> R
+    N -->|yes| R
+    N -->|no| C[model checks the outcome from the evidence]
+    S -->|waiting for approve| W[pause; resume after approve] --> R
+    S -->|"unknown (may have happened)"| U[never repeated; say what to check] --> F
+    S -->|failed| T{"repeatable and a passing failure,<br/>not retried yet?"}
+    T -->|yes| R
+    T -->|no| RP{"replans left (2)?"}
+    RP -->|yes| P3[model replans the parts not done;<br/>a step that changed something is never repeated] --> R
+    RP -->|no| B[skip the steps that need it; run the independent ones] --> N
+    C -->|a part refuted, first time| P3
+    C --> F[say the outcome: done parts, not done and why]
+```
+
 ## 3. Task orchestration
 
 ```mermaid
@@ -78,14 +136,15 @@ Each step goes back through `Actor.accept` (`Actor._run_one`) exactly like a sin
 flowchart TD
     CAP[capability run] --> WIN["windows.py / desktop.py<br/>wmctrl, xdotool:<br/>list, activate, title, class"]
     CAP --> APPS["apps.py<br/>allowlisted programs only;<br/>memwatch.launch_headroom<br/>before a new Firefox / VS Code"]
-    CAP --> PAGE["browse.py / pagecontrol.py / sites.py<br/>keys to the browser in front,<br/>URLs built from allowlisted sites"]
+    CAP --> PAGE["browse.py / pagecontrol.py / sites.py<br/>keys to the browser in front,<br/>URLs built from allowlisted sites;<br/>YouTube results 1-10 (PR #4)"]
+    CAP --> CMD["commands.py (PR #4)<br/>allowlisted argument lists in the approved<br/>project, no shell; 0 read · 1 open · 2 build/run"]
     CAP --> SEE["screen.py (Tesseract OCR)<br/>a11y.py (AT-SPI tree)<br/>bridge.py (optional Firefox add-on)"]
     CAP --> TYPE["dictation.py / writing.py / forms.py<br/>target proven first, inserted,<br/>read back; Enter never pressed"]
     CAP --> CLICK["clicks.py / menus.py<br/>accessible or OCR target,<br/>re-read before the click,<br/>consequential labels → tier 3"]
     CAP --> FILES["files.py / homefiles.py / folders.py / organize.py<br/>approved roots and home folders,<br/>secret files refused; a download moves<br/>only after approve, never over a file"]
     CAP --> CODE["devtools.py / patches.py / fixes.py / autofix.py<br/>tests, reviewed patches,<br/>all-or-none apply and undo"]
     CAP --> REPORT["projectreport.py / codehelp.py / extract.py<br/>facts from the project, git read-only,<br/>key sentences without a model"]
-    WIN & APPS & PAGE & SEE & TYPE & CLICK & FILES & CODE & REPORT --> V["verify(): observed state<br/>(active window title, read-back text,<br/>saved bytes, exit code, OCR count)"]
+    WIN & APPS & PAGE & CMD & SEE & TYPE & CLICK & FILES & CODE & REPORT --> V["verify(): observed state<br/>(active window title, read-back text,<br/>saved bytes, exit code, OCR count)"]
 ```
 
 ## 5. Permission and safety controls

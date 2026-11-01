@@ -988,3 +988,41 @@ boot ending 2026-10-31 15:00 had no OOM lines.
 - **mypy --strict (Python 3.13):** 87 errors in 14 files, all in files untouched by this slice except one pre-existing `ptt.py:127` (untyped `Actor.__init__`); none in llm/commands/autopilot/report/motion.
 - **ruff check** on the five new modules and the new test file: clean.
 - **MANUAL-PENDING:** live provider call, desktop pointer glide, YouTube 10-result OCR, page summary on a real page, microphone phrasing. Steps in docs/AUTONOMY.md. Nothing marked passed.
+
+## 2026-11-01 10:50–13:10 MST — Agent engine (Claude os-92), branch feat/agent-engine-2026-11-01 (local, not pushed)
+
+Ahmad's brief: consolidate the model integration, build a structured task planner and an autonomous execution
+engine with verification and recovery, test, document; commit to a dedicated branch; do not push or merge.
+
+- **PASS merge** db53164: PR #4 (origin/claude/ecstatic-euler-f36h9e) merged into PR #5's line locally; conflicts in
+  codehelp.run_summarize_page, __main__, panel, DECISIONS/TESTLOG/STATUS resolved; 3 tests updated to the merged
+  wording. pytest 677 passed / 203 subtests; mypy clean (79 files); Ruff clean. The user's staged
+  .vscode/settings.json was unstaged for the merge and staged again after it.
+- **PASS consolidation** cc9a06d: brain.py folded into llm.py. Tests +4 (usage log has no text, 402, max_tokens and
+  X-Title, options and status, providers local, cloud_files off). Live: GPT-4o via the chain answered in 1.0 s,
+  $0.00047, one usage line. pytest 675 passed.
+- **PASS** 3812aa3 orchestrator: test_orchestrator / test_scenario / test_windows expectations now include the steps
+  done before an approval question.
+- **PASS** 515c1ab planner + engine: tests/test_taskplan.py 10, tests/test_engine.py 14 (incomplete plan sent back with
+  the gap named; words left out refused; passing failure retried once; replan of the parts not done; dependents wait
+  while independent steps run; unknown outcome never repeated; a replan may not repeat a step that changed
+  something; decide from the screen; approval pause and resume; Stop; outcome check refutes a part and replans once;
+  refuted part reported when no replan is left; `cannot` parts said; fix job allowed; copied pattern refused; decide
+  that is a command runs as one). Autopilot tests in test_autonomy rewritten. tests/test_scenario.py
+  AutopilotScenarioTests: the target sentence on fakes with real git and pytest → 7 parts, 7 steps, lessons.py fixed.
+- **Live planner evaluation** (scratchpad plan_eval.py; `Autopilot.plan` only, nothing executed, observation fixed to a
+  GitHub window): round 1, GPT-4o: 6 planned, 3 refused ("copy summary", "open the file index html at line 1",
+  "fix the failing tests" was not yet an allowed step); defects found: a copied placeholder ("find my name
+  repository"), decide used for plain commands. Round 2 after fixes: 8 planned (target sentence: 8 steps with
+  dependencies), 1 refused. Round 3: every request returned **402, no credit** (`/credits`: total_credits 0,
+  total_usage 0.1115). Free router (`openrouter/free`) after the spare and reasoning fixes: 7 of 9 planned, `cannot`
+  used for the unnamed repository, the form and the website; 9–115 s per plan; 2 empty answers.
+- **PASS** 5baaa81 spares: FallbackModelTests (402 → next model, both attempts logged, a refused key does not fall
+  through, model_fallbacks parsing, status names the spare).
+- **PASS final** (HEAD 5baaa81): pytest 701 passed, 203 subtests, 1 warning, 60.97 s; mypy "no issues found in 79
+  source files"; `ruff check .` "All checks passed!".
+- **MANUAL-PENDING:** autopilot on the real desktop; microphone; GPT-4o plans again once the account has credit.
+- **FAIL then PASS soak:** `scripts/soak.py 3` first reported "open git hub and close this window" →
+  "GitHub is open. Say approve to …" against the old expectation "Say approve to": the intended 3812aa3 change, not a
+  defect. Expectation updated; rerun → 176 rounds, 3.02 min, 0 problems, growth +1,556 KiB after warm-up (within the
+  20 MiB limit), peak RSS 94,308 KiB.

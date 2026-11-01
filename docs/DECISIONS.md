@@ -754,3 +754,25 @@ dependencies in the venv, and no installs/models/pushes/sudo. Work is on `feat/a
 - **Motion:** minimum-jerk pointer glide (Flash & Hogan 1985) before clicks/scrolls, paced scroll and typing; best effort, the exact pointer move still follows.
 - **Bug found:** the secret-name environment filter removes `GIT_CONFIG_KEY_<n>` but keeps `GIT_CONFIG_COUNT`, which breaks git. Commands drop all `GIT_CONFIG_*` together. `devtools` keeps its filter (it runs no git).
 - **Evidence:** tests/test_autonomy.py (35 tests) and full suite in TESTLOG 2026-11-01.
+
+## 2026-11-01 — Agent engine: plan-and-execute with code-checked completeness, on a local consolidation branch
+
+- **Consolidation:** PR #4 merged into PR #5's line on `feat/agent-engine-2026-11-01`, locally only (Ahmad: do not push
+  or merge without authorization). PR #4's llm.py stays the single provider layer; PR #5's brain.py was folded
+  into it (config/brain.txt removed in favour of agent.txt `providers` and cloud-models.txt).
+- **Plan-and-execute instead of PR #4's round-by-round ReAct loop.** *Reason:* the brief asks for a complete plan with
+  ids, dependencies, expectations and verification, and for every part of the instruction to be represented. Only
+  a whole plan can be checked for completeness before anything runs. Observation-dependent choices stay possible
+  through `decide` steps and replanning. *Alternative:* keep ReAct and check coverage across rounds (a dropped part
+  shows only at the end, after actions already ran).
+- **Completeness is checked by code at two levels:** the model's parts must contain every content word of the
+  request (always verbs, numbers, ordinals and negations), and every part needs a step or a stated `cannot`.
+  *Reason:* the 2026-11-01 plan that omitted "play the second video" would have failed both.
+- **Success is the capability's verify, never the model.** The final model check can only refute (one replan) and word
+  the answer. *Reason:* "a successful click is not proof of the goal". Code verification is the evidence; the
+  model's view of the screen is weaker evidence, so it can lower a verdict but never raise one.
+- **Recovery policy:** retry once only for an idempotent tier 0–1 step whose failure looks passing; otherwise replan
+  (≤ 2), never repeating a step that changed something; never repeat an unknown outcome; skip dependents, keep
+  independent steps.
+- **Spares per provider** (`openrouter openai/gpt-4o openrouter/free`). *Reason:* the account has no credit, and GPT-4o
+  returns 402 after $0.11. The free router keeps the agent working, slowly. Ahmad decides whether to add credit.

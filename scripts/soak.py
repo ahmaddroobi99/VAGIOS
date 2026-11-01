@@ -98,9 +98,9 @@ def _round(actor: object, desk: BrowserDesk, number: int) -> list[str]:
     said = str(actor._run_steps(["open git hub", "what windows are open"], goal="look around"))  # type: ignore[attr-defined]
     if not said.startswith("Done, 2 steps."):
         wrong.append(f"two steps -> {said[:120]!r}")
-    expect("open git hub and close this window", "Say approve to")
+    expect("open git hub and close this window", "GitHub is open. Say approve to")
     expect("reject", "Rejected.")
-    expect("open git hub and close this window", "Say approve to")
+    expect("open git hub and close this window", "GitHub is open. Say approve to")
     expect("stop", "Stopped.")
     actor.use_cancel(CancelToken())  # type: ignore[attr-defined]
     expect("approve", "There is nothing to approve.")

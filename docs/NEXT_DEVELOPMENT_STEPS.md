@@ -1,6 +1,33 @@
 # Next development steps
 
-## After the 2026-11-01 roadmap session (branch `feat/aios-roadmap-2026-11-01`)
+## After the agent-engine session (2026-11-01 afternoon, branch `feat/agent-engine-2026-11-01`, local)
+
+| Phase (brief) | State | Evidence | Not done |
+|---|---|---|---|
+| 2 Model integration | COMPLETE | one llm.py chain, spares, cost/latency log, cloud_files; tests | GPT-4o needs account credit |
+| 3 Structured planner | COMPLETE | taskplan.py; completeness/steps/dependencies checked by code; live runs | plan quality varies with the model (3 weak GPT-4o plans) |
+| 4 Execution engine | COMPLETE on fakes | test_engine 14, target sentence end to end on fakes | real desktop |
+| 5 Browser intelligence | EXISTING + PR #4 (YouTube 1–10, reports) | earlier tests | DOM bridge not installed; form filling needs values from you |
+| 6 Desktop intelligence | EXISTING | earlier tests | dialogs beyond menus and forms |
+| 7 Verification/recovery | COMPLETE | capability verify + evidence check; retry/replan/skip | screenshots are not sent to the model (cloud_screen_text off) |
+| 8 Coding agent | EXISTING + fix job as a plan step | target scenario on fakes | ClassroomOS not approved here |
+| 9 Testing | 701 tests | TESTLOG 2026-11-01 | microphone, live desktop |
+
+**Live checks once the account has credit (≈ 15 min, you at the desk):**
+1. `./voice-os run "autopilot open youtube and play the second kalman filter tutorial"`: expect the plan said first, then the second result playing.
+2. Approve ClassroomOS in `config/approved-roots.txt`, open its folder, then: `./voice-os run "autopilot open GitHub, find my ClassroomOS repository, inspect its current status, open it in VS Code, run the tests, fix the failures, and tell me what changed"`. Approve twice. Expect the outcome check's answer and "Every part … checked".
+3. `./voice-os run "autopilot organize my downloads folder"`: expect "cannot" or "Not done …", never a false "done".
+
+**Next five priorities**
+1. Human acceptance: MIC-06–12, guide steps 21–40, and the live checks above.
+2. Persist the engine's session (plan, parts, position) so "continue the task" after a restart resumes the whole plan, not only the last run of steps.
+3. A per-purpose router: a cheap model for plans and checks, GPT-4o for code changes; measure plan quality on a fixed goal set (scratchpad `plan_eval.py` as a script in the repo).
+4. Browser: the DOM bridge (add-on install is your decision) for reliable clicks and form fields; screenshots to the model only with consent.
+5. Review the merge: PR #4's command allowlist and autopilot defaults against AGENTS.md before main.
+
+---
+
+## Earlier: after the 2026-11-01 roadmap session (branch `feat/aios-roadmap-2026-11-01`)
 
 Evidence: docs/TESTLOG.md (2026-11-01), docs/ACCEPTANCE_REPORT.md, docs/PERFORMANCE_REPORT.md, docs/SECURITY_REVIEW.md.
 
