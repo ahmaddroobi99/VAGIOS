@@ -56,6 +56,7 @@ from voice_os.codehelp import (
     verify_summarize_page,
 )
 from voice_os.editor import run_open_file, verify_open_file
+from voice_os.testgen import run_propose_tests, verify_propose_tests
 from voice_os.fixes import run_propose_fix, verify_propose_fix
 from voice_os.menus import ACTIONS as MENU_ACTIONS, MENU_NAMES, run_menu_key, verify_menu_key
 from voice_os.patches import (
@@ -204,6 +205,11 @@ def _control_arguments_ok(name: str, arguments: dict[str, object]) -> bool:
             and ".." not in file
             and 3 <= len(str(arguments.get("instruction", ""))) <= 200
         )
+    if name == controls.PROPOSE_TESTS:
+        named, what = str(arguments.get("file", "")), str(arguments.get("what", ""))
+        return (arguments.get("project") == "this" and ".." not in named
+                and (named == "this" or re.fullmatch(r"[a-z0-9][a-z0-9 _./-]{0,80}", named) is not None)
+                and 3 <= len(what) <= 150)
     if name == controls.OPEN_FILE:
         named, line, owner = (str(arguments.get(key, "")) for key in ("file", "line", "project"))
         return (re.fullmatch(r"[a-z0-9_./ -]{1,80}", named) is not None and ".." not in named
@@ -773,6 +779,9 @@ CAPABILITIES: dict[str, Capability] = {
     # Reads the project and asks the local model; writes only its own diff under state/patches/.
     controls.PROPOSE_FIX: _spec(controls.PROPOSE_FIX, 1, frozenset({"project"}), run_propose_fix, verify_propose_fix,
                                 320.0, 0, idempotent=False),
+    # Asks the local model for a new test file and keeps it as a proposal; writes only its own diff.
+    controls.PROPOSE_TESTS: _spec(controls.PROPOSE_TESTS, 1, frozenset({"project", "file", "what"}), run_propose_tests,
+                                  verify_propose_tests, 320.0, 0, idempotent=False),
     # Opens an approved project's file in VS Code (code -g); no key is pressed in the editor.
     controls.OPEN_FILE: _spec(controls.OPEN_FILE, 1, frozenset({"project", "file", "line"}), run_open_file,
                               verify_open_file, 40.0, 0, idempotent=False),

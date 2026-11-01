@@ -71,9 +71,33 @@ class Proposal:
     before: patchfiles.Snapshot
     applied: bool = False
     after: patchfiles.Snapshot | None = None
+    # A file the change creates (voice_os.testgen): applying creates it, undoing deletes it.
+    new_file: bool = False
 
     def summary(self) -> str:
+        if self.new_file:
+            return f"{self.relative}: a new file of {self.added} line{'s' if self.added != 1 else ''}"
         return f"{self.relative}: {self.added} line{'s' if self.added != 1 else ''} added, {self.removed} removed"
+
+
+def _is_before(member: Proposal) -> None:
+    """Raise unless the file is as it was when proposed (absent, for a new file)."""
+    if member.new_file:
+        patchfiles.absent(member.before)
+    else:
+        patchfiles.check(member.before)
+
+
+def _write(member: Proposal, cancel: CancelToken) -> patchfiles.Snapshot:
+    data = member.proposed.encode("utf-8")
+    return patchfiles.create(member.before, data, cancel) if member.new_file else patchfiles.replace(member.before, data, cancel)
+
+
+def _unwrite(member: Proposal, cancel: CancelToken) -> patchfiles.Snapshot:
+    assert member.after is not None
+    if member.new_file:
+        return patchfiles.remove(member.after, cancel)
+    return patchfiles.replace(member.after, member.before.contents, cancel)
 
 
 @dataclass
@@ -213,6 +237,43 @@ def run_propose_change(arguments: dict[str, str], ctx: Any) -> str:
     return _check_and_save(root.name, path, relative, arguments["instruction"], original, proposed, ctx, snapshot)
 
 
+def save_new_file(project: str, path: Path, relative: str, instruction: str, proposed: str, ctx: Any,
+                  snapshot: patchfiles.Snapshot) -> str:
+    """Check a file the change would create and keep the proposal; what to say. Nothing is written yet."""
+    ctx.cancel.check()
+    root = ctx.files.named(project)
+    if root is None:
+        return "That project is no longer approved."
+    try:
+        if root.path != snapshot.root:
+            raise patchfiles.FileChanged("another project")
+        patchfiles.absent(snapshot)
+    except (OSError, patchfiles.FileChanged):
+        return f"{relative} appeared while the proposal was being prepared. Propose it again."
+    if is_secret(path) or not _inside(root.path, path.parent):
+        return f"{relative} may not be created, so I did not keep the proposal."
+    prepared = _prepared(relative, "", proposed)
+    if isinstance(prepared, str):
+        return prepared.replace("the file's new text", "the new file's text")
+    proposed, diff, added, removed = prepared
+    ctx.cancel.check()
+    PATCHES.mkdir(parents=True, exist_ok=True)
+    patch_id = uuid.uuid4().hex[:8]
+    diff_file = PATCHES / f"{project}-{patch_id}.diff"
+    _save_private(diff_file, (f"# {instruction}\n" + "".join(diff)).encode("utf-8"), ctx)
+    ctx.cancel.check()
+    proposal = Proposal(patch_id, project, path, relative, instruction, "", proposed, diff_file, added, removed,
+                        snapshot, new_file=True)
+    _keep_applied(ctx)
+    ctx.notes["patch"] = proposal
+    ctx.notes["patch_new"] = True
+    _history(proposal, "proposed")
+    return (
+        f"Proposed {proposal.summary()}. Nothing is written yet; the diff is in {diff_file}. "
+        "Say show the change, apply the change, or discard the change."
+    )
+
+
 def _check_and_save(project: str, path: Path, relative: str, instruction: str, original: str, proposed: str,
                     ctx: Any, snapshot: patchfiles.Snapshot | None = None) -> str:
     ctx.cancel.check()
@@ -341,7 +402,7 @@ def save_changeset(project: str, instruction: str, edits: list[Edit], ctx: Any) 
 def verify_propose_change(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     proposal = ctx.notes.get("patch")
     made = bool(ctx.notes.get("patch_new")) and isinstance(proposal, (Proposal, ChangeSet))
-    return made and said.startswith("Proposed change"), str(proposal.diff_file) if made else said
+    return made and said.startswith("Proposed "), str(proposal.diff_file) if made else said
 
 
 def run_show_change(_arguments: dict[str, str], ctx: Any) -> str:
@@ -430,12 +491,13 @@ def run_apply_change(_arguments: dict[str, str], ctx: Any) -> str:
         _approved(members[0], ctx)
         # All or none: every file must still be exactly as proposed before the first one is written.
         for member in members:
-            patchfiles.check(member.before)
+            _is_before(member)
         ctx.cancel.check()
         for index, member in enumerate(members):
-            _save_private(_backup(entry, index), member.before.contents, ctx, exists_ok=True)
+            if not member.new_file:
+                _save_private(_backup(entry, index), member.before.contents, ctx, exists_ok=True)
         for member in members:
-            member.after = patchfiles.replace(member.before, member.proposed.encode("utf-8"), ctx.cancel)
+            member.after = _write(member, ctx.cancel)
             member.applied = True
             written.append(member)
     except (OSError, patchfiles.FileChanged, Cancelled) as failure:
@@ -477,7 +539,7 @@ def _put_back(written: list[Proposal]) -> list[Proposal]:
         try:
             if member.after is None:
                 raise patchfiles.FileChanged("no record of the write")
-            member.before = patchfiles.replace(member.after, member.before.contents, keep)
+            member.before = _unwrite(member, keep)
             member.applied = False
             member.after = None
         except (OSError, patchfiles.FileChanged):
@@ -531,8 +593,7 @@ def run_undo_change(_arguments: dict[str, str], ctx: Any) -> str:
         try:
             assert member.after is not None
             # Once the first file is back, the rest follow: Stop does not leave a change half undone.
-            member.before = patchfiles.replace(member.after, member.before.contents,
-                                               ctx.cancel if not restored else CancelToken())
+            member.before = _unwrite(member, ctx.cancel if not restored else CancelToken())
         except (OSError, patchfiles.FileChanged):
             failed.append(member)
             continue
@@ -558,7 +619,7 @@ def verify_undo_change(_arguments: dict[str, str], ctx: Any, said: str) -> tuple
     try:
         _approved(members[0], ctx)
         for member in members:
-            patchfiles.check(member.before)
+            _is_before(member)
         restored = True
     except (OSError, patchfiles.FileChanged):
         restored = False

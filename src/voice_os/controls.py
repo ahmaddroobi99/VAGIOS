@@ -55,6 +55,7 @@ CLICK = "click_control"
 MENU = "menu_key"
 PROJECT_CHANGES = "project_changes"
 OPEN_FILE = "open_file"
+PROPOSE_TESTS = "propose_tests"
 EXPLAIN_FAILURES = "explain_failures"
 SUMMARIZE_PAGE = "summarize_page"
 COPY = "copy_selection"
@@ -63,7 +64,7 @@ CAPABILITIES = frozenset(
     {PAGE, MEDIA, SEEK, PLAYING, VOLUME, LOUDNESS, PICK, RESULTS, SYSTEM, WINDOW, CLOSE_WINDOW, EXPLAIN, EXPLAIN_CLAUDE,
      SCREEN, DESCRIBE_SCREEN, WINDOWS, OPEN_PROJECT, CLICK, COPY, RECALL, RUN_TESTS, TEST_RESULTS,
      PROPOSE_CHANGE, PROPOSE_FIX, SHOW_CHANGE, APPLY_CHANGE, UNDO_CHANGE, DISCARD_CHANGE, LIST_CONTROLS, MENU,
-     PROJECT_CHANGES, EXPLAIN_FAILURES, SUMMARIZE_PAGE, OPEN_FILE}
+     PROJECT_CHANGES, EXPLAIN_FAILURES, SUMMARIZE_PAGE, OPEN_FILE, PROPOSE_TESTS}
 ) | BROWSING
 
 MAX_VOLUME = 150
@@ -350,6 +351,9 @@ _OPEN_FILE = re.compile(
     rf"^open (?:the file (?P<a>{_FILE_NAME})|(?P<b>{_FILE_NAME})(?= in | at line ))"
     r"(?: in (?:vs code|visual studio code|the editor))?(?: at line (?P<line>[a-z0-9 -]{1,20}))?$"
 )
+# A new test file (voice_os.testgen): "propose tests for the add function", "propose tests for ops dot py".
+_PROPOSE_TESTS = re.compile(r"^(?:propose|generate|suggest) (?:a |some )?tests? for (?P<what>[a-z0-9].{2,150})$")
+_NAMED_FILE = re.compile(rf"^(?:the file )?(?P<file>{_FILE_NAME})$")
 # Read-only help with code and pages (voice_os.codehelp).
 _READ_ONLY_HELP = {
     PROJECT_CHANGES: frozenset({"what changed in the project", "what changed in this project", "what did i change",
@@ -680,6 +684,11 @@ def control_command(norm: str) -> Control | None:
             return Control(capability, {})
     if phrase in _PROPOSE_FIX:
         return Control(PROPOSE_FIX, {"project": "this"})
+    found = _PROPOSE_TESTS.match(phrase)
+    if found:
+        what = found.group("what").strip()
+        named = _NAMED_FILE.match(what)
+        return Control(PROPOSE_TESTS, {"project": "this", "file": named.group("file") if named else "this", "what": what})
     found = _PROPOSE_CHANGE.match(phrase)
     if found:
         return Control(PROPOSE_CHANGE, {"project": "this", "file": (found.group("file") or "this").strip(),
@@ -925,6 +934,8 @@ def goal_line(capability: str, arguments: dict[str, str]) -> str:
         return f"Propose a code change to {where}: {arguments.get('instruction', '')}."
     if capability == SHOW_CHANGE:
         return "Show the proposed code change."
+    if capability == PROPOSE_TESTS:
+        return f"Propose a new test file for {arguments.get('what', 'the file open in VS Code')}."
     if capability == OPEN_FILE:
         line = arguments.get("line", "0")
         return f"Open {arguments.get('file', 'the file')} in VS Code" + (f" at line {line}." if line != "0" else ".")

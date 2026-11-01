@@ -139,3 +139,60 @@ def replace(snapshot: Snapshot, data: bytes, cancel: CancelToken) -> Snapshot:
                     # Preserve the original cancellation/failure if permissions
                     # also prevent removal of our uncommitted temporary file.
                     pass
+
+
+def capture_absent(root: Path, path: Path) -> Snapshot:
+    """A snapshot of a file that does not exist yet, for a proposal that creates it."""
+    try:
+        relative = path.relative_to(root)
+    except ValueError as exc:
+        raise FileChanged("The target is outside the approved project.") from exc
+    with _parent(root, relative) as (parent, directories):
+        try:
+            os.lstat(relative.name, dir_fd=parent)
+        except FileNotFoundError:
+            return Snapshot(root, relative, directories, (0, 0), b"", 0o644, 0)
+    raise FileChanged("The new file already exists.")
+
+
+def absent(snapshot: Snapshot) -> None:
+    """Raise unless the folder is the one captured and the file still does not exist."""
+    with _parent(snapshot.root, snapshot.relative) as (parent, directories):
+        if directories != snapshot.directories:
+            raise FileChanged("The project or target directory changed.")
+        try:
+            os.lstat(snapshot.relative.name, dir_fd=parent)
+        except FileNotFoundError:
+            return
+    raise FileChanged("The new file already exists.")
+
+
+def create(snapshot: Snapshot, data: bytes, cancel: CancelToken) -> Snapshot:
+    """Create the captured absent file with ``data``; never replaces anything (O_EXCL, no links followed)."""
+    if len(data) > MAX_BYTES:
+        raise FileChanged("The proposed file is too large for a safe patch.")
+    cancel.check()
+    with _parent(snapshot.root, snapshot.relative) as (parent, directories):
+        if directories != snapshot.directories:
+            raise FileChanged("The project or target directory changed.")
+        cancel.check()
+        fd = os.open(snapshot.relative.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+                     snapshot.mode, dir_fd=parent)
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            info = os.fstat(stream.fileno())
+        return Snapshot(snapshot.root, snapshot.relative, directories, _identity(info), data,
+                        stat.S_IMODE(info.st_mode), info.st_ctime_ns)
+
+
+def remove(snapshot: Snapshot, cancel: CancelToken) -> Snapshot:
+    """Delete a file this change created, only while it is exactly as created; its absent snapshot."""
+    cancel.check()
+    with _parent(snapshot.root, snapshot.relative) as (parent, directories):
+        if directories != snapshot.directories:
+            raise FileChanged("The project or target directory changed.")
+        _check_file(snapshot, parent)
+        cancel.check()
+        os.unlink(snapshot.relative.name, dir_fd=parent)
+    return Snapshot(snapshot.root, snapshot.relative, directories, (0, 0), b"", snapshot.mode, 0)

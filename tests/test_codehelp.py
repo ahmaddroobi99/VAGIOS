@@ -211,3 +211,51 @@ class AnswerTests(unittest.TestCase):
         actor = _actor()
         self.assertEqual(actor.accept("how does a kalman filter work"),
                          "No command does that, and answering questions needs the local model: no local model is set up.")
+
+
+NEW_TEST = "```python\nfrom calc.ops import add\n\n\ndef test_add_twice():\n    assert add(2, 2) == 0\n```\n"
+
+
+class ProposeTestsTests(unittest.TestCase):
+    def setUp(self):
+        test_fixes.FixTests.setUp(self)
+        self.model.answer = Answer(text=NEW_TEST, model="stub", stop_reason="end_turn")
+        self.target = self.root / "tests" / "test_ops.py"
+
+    def test_a_new_test_file_is_proposed_created_after_approve_and_removed_by_undo(self):
+        said = self.actor.accept("propose tests for the add function")
+        self.assertTrue(said.startswith("Proposed tests/test_ops.py: a new file of 5 lines. Nothing is written yet"), said)
+        self.assertFalse(self.target.exists())
+        self.assertIn("tests import it as `import calc.ops`", self.model.prompts[-1])
+        self.assertIn('<file path="calc/ops.py">', self.model.prompts[-1])
+        self.assertEqual(self.actor.accept("apply the change"),
+                         "Say approve to apply the proposed code change to its file and run the project's tests.")
+        said = self.actor.accept("approve")
+        self.assertTrue(said.startswith("Applied the change to tests/test_ops.py: a new file of 5 lines."), said)
+        self.assertIn("1 passed", said)
+        self.assertEqual(self.target.read_text(encoding="utf-8"), NEW_TEST.split("\n", 1)[1].rsplit("```", 1)[0])
+        self.actor.accept("undo the change")
+        self.assertEqual(self.actor.accept("approve"), "Put tests/test_ops.py back as it was before the change.")
+        self.assertFalse(self.target.exists())
+
+    def test_an_existing_test_file_is_never_replaced(self):
+        self.target.write_text("def test_mine():\n    assert True\n", encoding="utf-8")
+        said = self.actor.accept("propose tests for the add function")
+        self.assertTrue(said.startswith("tests/test_ops.py already exists."), said)
+        self.assertEqual(self.model.prompts, [])
+
+    def test_a_file_that_appears_before_apply_stops_it_and_an_edited_new_file_is_not_deleted(self):
+        self.actor.accept("propose tests for ops dot py")
+        self.target.write_text("# someone else's\n", encoding="utf-8")
+        self.actor.accept("apply the change")
+        self.assertEqual(self.actor.accept("approve"), "tests/test_ops.py changed since the proposal, so I did not apply it. "
+                                                       "Propose it again.")
+        self.assertEqual(self.target.read_text(encoding="utf-8"), "# someone else's\n")
+        self.target.unlink()
+        self.actor.accept("apply the change")
+        self.actor.accept("approve")
+        self.target.write_text("# edited after\n", encoding="utf-8")
+        self.actor.accept("undo the change")
+        said = self.actor.accept("approve")
+        self.assertIn("changed after the change was applied, so I did not undo it", said)
+        self.assertEqual(self.target.read_text(encoding="utf-8"), "# edited after\n")
