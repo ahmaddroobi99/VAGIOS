@@ -62,6 +62,8 @@ class Provider:
     model: str
     key_env: str
     label: str
+    # Models of the same provider tried in order when this one has no credit (402), is gone (404) or is busy (429).
+    fallbacks: tuple[str, ...] = ()
 
 
 PROVIDERS: tuple[Provider, ...] = (
@@ -135,6 +137,20 @@ def usage_summary(path: Path = USAGE_LOG, day: str | None = None) -> str:
             + (f", {failed} failed" if failed else "") + f", about ${cost:.4f}, median {seconds:.1f} s.")
 
 
+def model_fallbacks(path: Path = MODELS_FILE) -> dict[str, tuple[str, ...]]:
+    """Provider → the models after the first on its line: "openrouter openai/gpt-4o openrouter/free"."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return {}
+    found: dict[str, tuple[str, ...]] = {}
+    for line in lines:
+        parts = line.split("#", 1)[0].split()
+        if len(parts) >= 3:
+            found[parts[0].casefold()] = tuple(parts[2:6])
+    return found
+
+
 def model_overrides(path: Path = MODELS_FILE) -> dict[str, str]:
     """Provider → model from ``config/cloud-models.txt``; comments and blank lines are ignored."""
     try:
@@ -202,13 +218,34 @@ class CloudModel:
         messages = ([{"role": "system", "content": scrub(system)}] if system else []) + [
             {"role": "user", "content": scrub(prompt)}
         ]
+        tokens = max(self.max_tokens, int(options.get("answer_tokens", 0) or 0))
+        names = (self.provider.model, *self.provider.fallbacks)
+        answer = Answer(problem=f"{self.label} gave no answer.")
+        for number, name in enumerate(names):
+            answer, code = self._ask_model(name, key, messages, tokens)
+            if number and answer.problem.endswith("returned no answer."):
+                # A spare (OpenRouter's free router) picks another free model on the next request: one more try.
+                answer, code = self._ask_model(name, key, messages, tokens)
+            if code in _FALL_THROUGH and number + 1 < len(names):
+                # No credit, gone or busy: the same provider's next model is asked instead.
+                continue
+            return answer
+        return answer
+
+    def _ask_model(self, name: str, key: str, messages: list[dict[str, str]], tokens: int) -> tuple[Answer, int]:
+        """One request to one model: the answer, and the HTTP error code when there was one (else 0)."""
         body = {
-            "model": self.provider.model,
+            "model": name,
             "messages": messages,
             "temperature": 0.1,
             # A feature that needs a long answer (a code change) asks for more; the default bounds the cost.
-            "max_tokens": max(self.max_tokens, int(options.get("answer_tokens", 0) or 0)),
+            "max_tokens": tokens,
         }
+        if self.provider.name == "openrouter" and name != self.provider.model:
+            # The free spares are mostly reasoning models: thinking spent all 2,000 tokens and left no answer
+            # (2026-11-01). Low effort and room for both; they cost nothing.
+            body["reasoning"] = {"effort": "low"}
+            body["max_tokens"] = max(tokens, 4000)
         headers = {
             "Content-Type": "application/json",
             "Authorization": f"Bearer {key}",
@@ -226,49 +263,53 @@ class CloudModel:
             with self.opener(request, self.timeout) as response:
                 reply: dict[str, Any] = json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as error:
-            self._record(began, False, f"status {error.code}")
+            self._record(name, began, False, f"status {error.code}")
             if error.code in {401, 403}:
-                return Answer(problem=f"{self.label} refused the key in {self.provider.key_env}.")
+                return Answer(problem=f"{self.label} refused the key in {self.provider.key_env}."), error.code
             if error.code == 402:
-                return Answer(problem=f"The {self.provider.label} key has no credit left.")
+                return Answer(problem=f"The {self.provider.label} key has no credit left."), error.code
             if error.code == 429:
-                return Answer(problem=f"{self.label} is rate limited right now.")
-            return Answer(problem=f"{self.label} had an error, status {error.code}.")
+                return Answer(problem=f"{self.label} is rate limited right now."), error.code
+            return Answer(problem=f"{self.label} had an error, status {error.code}."), error.code
         except TimeoutError:
-            self._record(began, False, "timeout")
-            return Answer(problem=f"{self.label} did not answer in time.")
+            self._record(name, began, False, "timeout")
+            return Answer(problem=f"{self.label} did not answer in time."), 0
         except (OSError, ValueError):
-            self._record(began, False, "unreachable")
-            return Answer(problem=f"I could not reach {self.label}. Check the network.")
+            self._record(name, began, False, "unreachable")
+            return Answer(problem=f"I could not reach {self.label}. Check the network."), 0
         choices = reply.get("choices") or []
         first = choices[0] if choices and isinstance(choices[0], dict) else {}
         message = first.get("message") or {}
         raw = str(message.get("content") or "")
         usage = reply.get("usage") or {}
-        self._record(began, bool(raw.strip()), "", usage)
+        self._record(name, began, bool(raw.strip()), "", usage)
         meta = Answer(
-            model=f"{self.provider.name}:{reply.get('model') or self.provider.model}",
+            model=f"{self.provider.name}:{reply.get('model') or name}",
             stop_reason=str(first.get("finish_reason") or ""),
             input_tokens=int(usage.get("prompt_tokens") or 0),
             output_tokens=int(usage.get("completion_tokens") or 0),
         )
         if not raw.strip():
             return Answer(meta.text, meta.model, meta.stop_reason, meta.input_tokens, meta.output_tokens,
-                          f"{self.label} returned no answer.")
+                          f"{self.label} returned no answer."), 0
         # JSON plans keep their braces; speakable() would only strip markdown marks.
         text = re.sub(r"<think>.*?</think>", " ", raw, flags=re.DOTALL).strip()
-        return Answer(text, meta.model, meta.stop_reason, meta.input_tokens, meta.output_tokens)
+        return Answer(text, meta.model, meta.stop_reason, meta.input_tokens, meta.output_tokens), 0
 
-    def _record(self, began: float, ok: bool, problem: str, usage: Mapping[str, Any] | None = None) -> None:
+    def _record(self, name: str, began: float, ok: bool, problem: str, usage: Mapping[str, Any] | None = None) -> None:
         usage = usage or {}
         cost = usage.get("cost")
         record_usage(self.usage, {
-            "ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "provider": self.provider.name, "model": self.provider.model,
+            "ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "provider": self.provider.name, "model": name,
             "ok": ok, "seconds": round(self.clock() - began, 3), "problem": problem,
             "input_tokens": int(usage.get("prompt_tokens") or 0), "output_tokens": int(usage.get("completion_tokens") or 0),
             # The provider's own figure (OpenRouter reports it); free tiers report none.
             "cost_usd": float(cost) if isinstance(cost, (int, float)) else 0.0,
         })
+
+
+# A model with no credit (402), gone (404) or busy (429): the provider's next model may still answer.
+_FALL_THROUGH = frozenset({402, 404, 429})
 
 
 class ModelChain:
@@ -351,8 +392,11 @@ class ModelChain:
 
 
 def _named(model: Any) -> str:
-    """A model's label with the model name for a cloud provider: "OpenRouter openai/gpt-4o"."""
-    return f"{model.label} {model.provider.model}" if isinstance(model, CloudModel) else str(model.label)
+    """A model's label with the model name for a cloud provider: "OpenRouter openai/gpt-4o (then openrouter/free)"."""
+    if not isinstance(model, CloudModel):
+        return str(model.label)
+    later = f" (then {', '.join(model.provider.fallbacks)})" if model.provider.fallbacks else ""
+    return f"{model.label} {model.provider.model}{later}"
 
 
 def default_chain(
@@ -365,13 +409,15 @@ def default_chain(
 ) -> ModelChain:
     """Every free cloud provider with a key, in ``order`` (default: Groq, Gemini, OpenRouter, Cerebras), then local."""
     chosen = overrides if overrides is not None else model_overrides()
+    spares = model_fallbacks() if overrides is None else {}
     by_name = {provider.name: provider for provider in PROVIDERS}
     names = [name for name in (order or [p.name for p in PROVIDERS]) if name in by_name]
     models: list[ChatModel] = []
     for name in names:
         provider = by_name[name]
         if name in chosen:
-            provider = Provider(provider.name, provider.base_url, chosen[name], provider.key_env, provider.label)
+            provider = Provider(provider.name, provider.base_url, chosen[name], provider.key_env, provider.label,
+                                spares.get(name, ()))
         models.append(CloudModel(provider, environ=environ, key_file=key_file, usage=usage))
     if local is not None:
         models.append(local)
