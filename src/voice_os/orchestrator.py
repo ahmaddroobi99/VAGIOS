@@ -130,7 +130,11 @@ class Orchestrator:
             if result.outcome in {Outcome.FAILED, Outcome.BLOCKED}:
                 self.store.mark_step(task, index, "failed")
                 self.store.move(task, "failed", self.hooks.screen())
-                return f"Step {index + 1}, {step}: {said}{rest}"
+                # A step that failed (not one refused) can be tried again once the cause is fixed; the stored task
+                # resumes from it after the usual checks and a fresh approve ("resume the task", ptt._offer_resume).
+                retry = (f" Once that is fixed, say resume the task to try again from step {index + 1}."
+                         if left and result.outcome is Outcome.FAILED else "")
+                return f"Step {index + 1}, {step}: {said}{rest}{retry}"
             if left and self.hooks.drafting():
                 self.store.mark_step(task, index, "verified")
                 self.store.move(task, "completed", self.hooks.screen())

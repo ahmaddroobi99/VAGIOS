@@ -446,7 +446,8 @@ class StepTests(unittest.TestCase):
         self.assertEqual(
             said,
             "Step 3, find my classroom os repository: I did not find a repository named classroom os under ahmaddroobi99. "
-            "If it is private, sign in to GitHub in this Firefox. I did not run: open its read me.",
+            "If it is private, sign in to GitHub in this Firefox. I did not run: open its read me. "
+            "Once that is fixed, say resume the task to try again from step 3.",
         )
         self.assertEqual(desk.pasted, [OWN_URL, OWN_SEARCH])
         self.assertEqual(actor.heard, "open firefox navigate to git hub find my classroom os repository and open its read me")

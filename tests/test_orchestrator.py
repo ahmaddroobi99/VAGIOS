@@ -67,8 +67,15 @@ class OrchestratorTests(unittest.TestCase):
     def test_a_failed_check_stops_the_task_and_says_what_did_not_run(self):
         run, store = Run(fail="open git hub"), TaskStore(None)
         said = Orchestrator(run.hooks(), store).start("the demo", STEPS[:3])
-        self.assertEqual(said, "Step 2, open git hub: That did not work. I did not run: find my classroom os repository.")
+        self.assertEqual(said, "Step 2, open git hub: That did not work. I did not run: find my classroom os repository. "
+                               "Once that is fixed, say resume the task to try again from step 2.")
         self.assertEqual(store.recent(1)[0].step_states, ["verified", "failed", "pending"])
+        self.assertEqual(store.resumable().next_index(), 1)
+
+    def test_a_failed_last_step_offers_no_retry(self):
+        run, store = Run(fail="find my classroom os repository"), TaskStore(None)
+        said = Orchestrator(run.hooks(), store).start("the demo", STEPS[:3])
+        self.assertNotIn("resume the task", said)
 
     def test_limits_refuse_a_task_before_anything_runs(self):
         self.assertIn(f"at most {MAX_STEPS}", check_limits(["scroll down"] * (MAX_STEPS + 1)))
