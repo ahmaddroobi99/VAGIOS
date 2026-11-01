@@ -19,7 +19,12 @@ repository's test machine.
 A :class:`ModelChain` tries the providers in order and uses the first one that
 is ready, so a rate-limited or missing provider falls through to the next and,
 finally, to the local Ollama model. Text sent to a cloud provider leaves this
-computer; the agent decides what may be sent (voice_os.autopilot).
+computer; the agent decides what may be sent (voice_os.autopilot), and
+config/agent.txt says whether project files may be sent (``cloud_files``).
+OpenRouter also serves paid models with the same key (``openrouter openai/gpt-4o``
+in config/cloud-models.txt, set 2026-11-01). Each cloud request appends one
+line to state/logs/model-usage.jsonl: provider, model, seconds, tokens and the
+cost the provider reports; never the prompt or the answer.
 """
 
 from __future__ import annotations
@@ -27,6 +32,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import statistics
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
@@ -35,9 +42,10 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from voice_os.assistant import KEY_FILE, Answer, key_from_file, speakable
-from voice_os.paths import ROOT
+from voice_os.paths import ROOT, STATE
 
 MODELS_FILE = ROOT / "config" / "cloud-models.txt"
+USAGE_LOG = STATE / "logs" / "model-usage.jsonl"
 CLOUD_TIMEOUT = 40.0
 CLOUD_ANSWER_TOKENS = 2000
 # Lines that look like keys are cut from anything sent to a cloud model.
@@ -89,6 +97,44 @@ def scrub(text: str) -> str:
     return _KEY_SHAPE.sub("[withheld]", text)
 
 
+def record_usage(path: Path | None, entry: dict[str, Any]) -> None:
+    """One line per cloud request: numbers only, never the prompt or the answer. A failed write loses only the line."""
+    if path is None:
+        return
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with os.fdopen(fd, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(entry) + "\n")
+    except OSError:
+        return
+
+
+def usage_summary(path: Path = USAGE_LOG, day: str | None = None) -> str:
+    """Today's cloud requests, their reported cost and median time, for "model status"; "" when there were none."""
+    today = day or time.strftime("%Y-%m-%d")
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return ""
+    entries = []
+    for line in lines:
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(entry, dict) and str(entry.get("ts", "")).startswith(today):
+            entries.append(entry)
+    if not entries:
+        return ""
+    cost = sum(float(entry.get("cost_usd") or 0.0) for entry in entries)
+    failed = sum(1 for entry in entries if not entry.get("ok"))
+    seconds = statistics.median(float(entry.get("seconds") or 0.0) for entry in entries)
+    count = len(entries)
+    return (f"Today: {count} cloud request{'s' if count != 1 else ''}"
+            + (f", {failed} failed" if failed else "") + f", about ${cost:.4f}, median {seconds:.1f} s.")
+
+
 def model_overrides(path: Path = MODELS_FILE) -> dict[str, str]:
     """Provider → model from ``config/cloud-models.txt``; comments and blank lines are ignored."""
     try:
@@ -121,6 +167,8 @@ class CloudModel:
         opener: Opener = _open,
         timeout: float = CLOUD_TIMEOUT,
         max_tokens: int = CLOUD_ANSWER_TOKENS,
+        usage: Path | None = None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.provider = provider
         self.environ = environ
@@ -128,6 +176,8 @@ class CloudModel:
         self.opener = opener
         self.timeout = timeout
         self.max_tokens = max_tokens
+        self.usage = usage
+        self.clock = clock
         self.label = provider.label
 
     def _key(self) -> tuple[str, str]:
@@ -144,7 +194,7 @@ class CloudModel:
             return f"{self.provider.label} must be reached over https."
         return ""
 
-    def ask(self, prompt: str, system: str = "") -> Answer:
+    def ask(self, prompt: str, system: str = "", **options: int) -> Answer:
         problem = self.ready()
         if problem:
             return Answer(problem=problem)
@@ -156,35 +206,46 @@ class CloudModel:
             "model": self.provider.model,
             "messages": messages,
             "temperature": 0.1,
-            "max_tokens": self.max_tokens,
+            # A feature that needs a long answer (a code change) asks for more; the default bounds the cost.
+            "max_tokens": max(self.max_tokens, int(options.get("answer_tokens", 0) or 0)),
         }
+        headers = {
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {key}",
+            "User-Agent": "voice-os/0.1",
+        }
+        if self.provider.name == "openrouter":
+            headers["X-Title"] = "Voice OS"
         request = urllib.request.Request(
             self.provider.base_url.rstrip("/") + "/chat/completions",
             data=json.dumps(body).encode("utf-8"),
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {key}",
-                "User-Agent": "voice-os/0.1",
-            },
+            headers=headers,
         )
+        began = self.clock()
         try:
             with self.opener(request, self.timeout) as response:
                 reply: dict[str, Any] = json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as error:
+            self._record(began, False, f"status {error.code}")
             if error.code in {401, 403}:
                 return Answer(problem=f"{self.label} refused the key in {self.provider.key_env}.")
+            if error.code == 402:
+                return Answer(problem=f"The {self.provider.label} key has no credit left.")
             if error.code == 429:
                 return Answer(problem=f"{self.label} is rate limited right now.")
             return Answer(problem=f"{self.label} had an error, status {error.code}.")
         except TimeoutError:
+            self._record(began, False, "timeout")
             return Answer(problem=f"{self.label} did not answer in time.")
         except (OSError, ValueError):
+            self._record(began, False, "unreachable")
             return Answer(problem=f"I could not reach {self.label}. Check the network.")
         choices = reply.get("choices") or []
         first = choices[0] if choices and isinstance(choices[0], dict) else {}
         message = first.get("message") or {}
         raw = str(message.get("content") or "")
         usage = reply.get("usage") or {}
+        self._record(began, bool(raw.strip()), "", usage)
         meta = Answer(
             model=f"{self.provider.name}:{reply.get('model') or self.provider.model}",
             stop_reason=str(first.get("finish_reason") or ""),
@@ -197,6 +258,17 @@ class CloudModel:
         # JSON plans keep their braces; speakable() would only strip markdown marks.
         text = re.sub(r"<think>.*?</think>", " ", raw, flags=re.DOTALL).strip()
         return Answer(text, meta.model, meta.stop_reason, meta.input_tokens, meta.output_tokens)
+
+    def _record(self, began: float, ok: bool, problem: str, usage: Mapping[str, Any] | None = None) -> None:
+        usage = usage or {}
+        cost = usage.get("cost")
+        record_usage(self.usage, {
+            "ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "provider": self.provider.name, "model": self.provider.model,
+            "ok": ok, "seconds": round(self.clock() - began, 3), "problem": problem,
+            "input_tokens": int(usage.get("prompt_tokens") or 0), "output_tokens": int(usage.get("completion_tokens") or 0),
+            # The provider's own figure (OpenRouter reports it); free tiers report none.
+            "cost_usd": float(cost) if isinstance(cost, (int, float)) else 0.0,
+        })
 
 
 class ModelChain:
@@ -232,17 +304,55 @@ class ModelChain:
             return "No model is configured."
         return "No model is ready. " + " ".join(problems[:3])
 
-    def ask(self, prompt: str, system: str = "") -> Answer:
+    def ask(self, prompt: str, system: str = "", **options: int) -> Answer:
         problems: list[str] = []
         for model in self.models:
             if model.ready():
                 continue
-            answer = model.ask(prompt, system=system) if system else model.ask(prompt)
+            # Options such as answer_tokens reach models that take them (LocalModel, CloudModel).
+            asker: Any = model
+            answer: Answer = asker.ask(prompt, system=system, **options) if system else asker.ask(prompt, **options)
             if not answer.problem:
                 self.last_used = model.label
                 return answer
             problems.append(answer.problem)
         return Answer(problem=" ".join(problems) or self.ready() or "No model answered.")
+
+    def status(self) -> str:
+        """Which model answers now, what follows it, and today's cloud use: for "model status" and voice-os check."""
+        if not self.models:
+            return "No model is configured."
+        first = next((model for model in self.models if not model.ready()), None)
+        later = [_named(model) for model in self.models if model is not first and not model.ready()]
+        parts = [f"{_named(first)} answers." if first is not None else self.ready()]
+        if later:
+            parts.append("If it cannot: " + ", then ".join(later) + ".")
+        local = next((model for model in self.models if not isinstance(model, CloudModel)), None)
+        if local is not None and (first is not local) and hasattr(local, "status"):
+            parts.append(str(local.status()))
+        used = usage_summary(self.usage_path)
+        if used:
+            parts.append(used)
+        return " ".join(part for part in parts if part)
+
+    @property
+    def usage_path(self) -> Path:
+        cloud = next((model for model in self.models if isinstance(model, CloudModel) and model.usage), None)
+        return cloud.usage if cloud is not None and cloud.usage is not None else USAGE_LOG
+
+    def release(self) -> bool:
+        """Unload a local model that answered; cloud models hold no memory here."""
+        released = False
+        for model in self.models:
+            release = getattr(model, "release", None)
+            if callable(release) and not isinstance(model, CloudModel):
+                released = bool(release()) or released
+        return released
+
+
+def _named(model: Any) -> str:
+    """A model's label with the model name for a cloud provider: "OpenRouter openai/gpt-4o"."""
+    return f"{model.label} {model.provider.model}" if isinstance(model, CloudModel) else str(model.label)
 
 
 def default_chain(
@@ -251,6 +361,7 @@ def default_chain(
     local: ChatModel | None = None,
     order: Sequence[str] | None = None,
     overrides: Mapping[str, str] | None = None,
+    usage: Path | None = USAGE_LOG,
 ) -> ModelChain:
     """Every free cloud provider with a key, in ``order`` (default: Groq, Gemini, OpenRouter, Cerebras), then local."""
     chosen = overrides if overrides is not None else model_overrides()
@@ -261,18 +372,34 @@ def default_chain(
         provider = by_name[name]
         if name in chosen:
             provider = Provider(provider.name, provider.base_url, chosen[name], provider.key_env, provider.label)
-        models.append(CloudModel(provider, environ=environ, key_file=key_file))
+        models.append(CloudModel(provider, environ=environ, key_file=key_file, usage=usage))
     if local is not None:
         models.append(local)
     return ModelChain(models)
 
 
 def agent_chain() -> ModelChain:
-    """The agent model of the running app: the free providers named in config/agent.txt, then the local model."""
+    """The model of the running app: the providers named in config/agent.txt, in order, then the local model.
+
+    "providers local" keeps everything on this computer.
+    """
     from voice_os.assistant import LocalModel
     from voice_os.report import load_settings
 
-    return default_chain(local=LocalModel(), order=load_settings().providers)
+    providers = load_settings().providers
+    if tuple(providers) == ("local",):
+        return ModelChain([LocalModel()])
+    return default_chain(local=LocalModel(), order=providers)
 
 
-__all__ = ["PROVIDERS", "CloudModel", "ModelChain", "Provider", "agent_chain", "default_chain", "scrub", "speakable"]
+def files_model(chain: Any) -> Any:
+    """The model that may read project files (explanations, code changes): the chain, or the local model alone
+    when config/agent.txt says ``cloud_files no``."""
+    from voice_os.assistant import LocalModel
+    from voice_os.report import load_settings
+
+    return chain if load_settings().cloud_files else LocalModel()
+
+
+__all__ = ["PROVIDERS", "CloudModel", "ModelChain", "Provider", "agent_chain", "default_chain", "files_model", "record_usage",
+           "scrub", "speakable", "usage_summary"]

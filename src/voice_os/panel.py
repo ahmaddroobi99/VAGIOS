@@ -10,11 +10,10 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from voice_os.llm import agent_chain
+from voice_os.llm import agent_chain, files_model
 from voice_os.a11y import focused_in
 from voice_os.agent import is_step, split_steps
 from voice_os.assistant import Assistant
-from voice_os.brain import make_brain
 from voice_os.audit import AuditLog
 from voice_os.cancel import CancelToken
 from voice_os.desktop import Desktop
@@ -281,6 +280,7 @@ class Panel:
         # The lookup runs only after the actor below exists.
         planner = browser_planner(here=lambda: self.actor.runtime.project_here())
         desktop = Desktop()
+        brain = agent_chain()
         self.actor = Actor(
             desktop,
             self.cancel,
@@ -296,8 +296,9 @@ class Panel:
             system=SystemInfo(),
             code_focus=focused_in,
             assistant=Assistant(),
-            local_model=make_brain(),
-            agent_model=agent_chain(),
+            # One model chain (config/agent.txt); project files reach it only while cloud_files allows.
+            local_model=files_model(brain),
+            agent_model=brain,
             # Only the window keeps tasks on disk: it is the one instance, so it alone may mark open tasks interrupted.
             tasks=STATE / "tasks.sqlite3",
             approvals_log=STATE / "approvals.jsonl",

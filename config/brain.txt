@@ -1,8 +1,0 @@
-# Which model answers when Voice OS needs one (plans, questions, summaries, explanations, rewrites, code changes).
-#   local                       the local Ollama model only; nothing leaves this computer
-#   openrouter <model>          OpenRouter with OPENROUTER_API_KEY from ~/.config/voice-os/.env (mode 600);
-#                               the local model answers when OpenRouter cannot.
-# With openrouter, what the model is given (requests, window titles, page text, source files, test output)
-# goes to OpenRouter and the model's provider. Secret-looking lines are withheld first.
-# Set by Ahmad's request on 2026-11-01.
-openrouter openai/gpt-4o

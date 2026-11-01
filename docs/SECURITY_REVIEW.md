@@ -71,7 +71,7 @@ git branch -d fix/phase5-click-safety fix/approved-patch-safety
 
 ## 6. Cloud model (added 2026-11-01, at Ahmad's request)
 
-- `config/brain.txt` = `openrouter openai/gpt-4o`. The key is in `~/.config/voice-os/.env` (mode 600, folder 700) and is read at each request. A key file others can read is refused. `git grep sk-or-v1` finds nothing in the repository.
+- `config/agent.txt` `providers openrouter …` with `openrouter openai/gpt-4o` in `config/cloud-models.txt` (the separate `config/brain.txt` of 893ecb3 was folded into these on the consolidation branch). The key is in `~/.config/voice-os/.env` (mode 600, folder 700) and is read at each request. A key file others can read is refused. `git grep sk-or-v1` finds nothing in the repository.
 - **Data that now leaves the computer** whenever a model is asked: the request, window titles (plans), page text (summaries), source files (explain this file, code changes, fixes, propose tests), test output (why the tests failed), questions. Each feature withholds secret-looking lines, and `brain.CloudModel` withholds them again.
 - The key was pasted into a chat transcript. If that transcript may be shared, rotate the key at https://openrouter.ai/keys and replace the line in the key file.
 - Model output still cannot run anything: plans are re-checked by the fixed planner, code changes wait for approve, and tiers are computed in code.

@@ -7,7 +7,7 @@ import shutil
 import sys
 from typing import Any
 
-from voice_os.llm import agent_chain
+from voice_os.llm import agent_chain, files_model
 from voice_os.audit import AuditLog
 from voice_os.engine import Engine
 from voice_os.listen import capture_devices, run_voice
@@ -210,7 +210,6 @@ def answer_phrase(
     from voice_os.cancel import CancelToken
     from voice_os.desktop import Desktop
     from voice_os.assistant import Assistant
-    from voice_os.brain import make_brain
     from voice_os.installcap import browser_capabilities, browser_planner
     from voice_os.media import Media, Volume
     from voice_os.paths import STATE
@@ -221,6 +220,7 @@ def answer_phrase(
     # Called only after the actor below exists.
     planner = browser_planner(profile, here=lambda: actor.runtime.project_here())
     real = desktop is None
+    brain = agent_chain() if real else None
     screen_desktop = desktop if desktop is not None else Desktop()
     actor = Actor(
         screen_desktop,
@@ -240,8 +240,9 @@ def answer_phrase(
         screen=Screen(screen_desktop) if real else None,
         system=SystemInfo() if real else None,
         assistant=Assistant() if real else None,
-        local_model=make_brain() if real else None,
-        agent_model=agent_chain() if real else None,
+        # One model chain (config/agent.txt); project files reach it only while cloud_files allows.
+        local_model=files_model(brain) if brain is not None else None,
+        agent_model=brain,
     )
     actor.runtime.addon_stash = planner.stash
     return actor.accept(phrase)
@@ -306,14 +307,15 @@ def _check() -> int:
 def _check_optional() -> None:
     """What some commands need beyond the basics. None of these changes the exit code."""
     from voice_os.assistant import Assistant
-    from voice_os.brain import make_brain
     from voice_os.files import load_library
+    from voice_os.report import load_settings as agent_settings
     from voice_os.lifecycle import autostart_enabled, hands_free_wanted, load_settings
     from voice_os.paths import STATE
 
     roots = load_library().roots
     print("Approved projects: " + ("; ".join(f"{root.name} ({root.path})" for root in roots) or "none"))
-    print(f"Model (plans, explain, rewrites, code changes; config/brain.txt): {make_brain().status()}")
+    print(f"Model (config/agent.txt, config/cloud-models.txt): {agent_chain().status()}")
+    print(f"Project files may go to a cloud model (cloud_files): {'yes' if agent_settings().cloud_files else 'no'}")
     claude = Assistant().ready()
     print(f"Claude (ask claude to ...): {claude or 'key set'}")
     hands_free = hands_free_wanted(load_settings(STATE / "settings.json"))

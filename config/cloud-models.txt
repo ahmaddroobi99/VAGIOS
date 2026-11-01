@@ -2,5 +2,6 @@
 # These were current when written; check the provider's model list if one stops answering.
 groq llama-3.3-70b-versatile
 gemini gemini-2.5-flash
-openrouter meta-llama/llama-3.3-70b-instruct:free
+# openai/gpt-4o is paid (about $0.00004 for a one-word answer, 2026-11-01); the old :free Llama slug is gone.
+openrouter openai/gpt-4o
 cerebras llama-3.3-70b

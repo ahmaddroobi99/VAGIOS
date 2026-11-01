@@ -57,7 +57,7 @@ class Scripted:
     def ready(self) -> str:
         return self.problem
 
-    def ask(self, prompt: str, system: str = "") -> Answer:
+    def ask(self, prompt: str, system: str = "", **options: int) -> Answer:
         self.prompts.append(prompt)
         self.systems.append(system)
         if not self.answers:
@@ -502,3 +502,70 @@ class DeveloperFlowTests(unittest.TestCase):
             self.assertTrue(said.endswith("One TODO: tune the Kalman gain. The simulation ran 120 frames."), said)
             self.assertIn("simulation ok: 120 frames", model.prompts[2])
             self.assertIsNone(actor.autopilot.paused)
+
+
+class UsageTests(unittest.TestCase):
+    """Cost and latency tracking (2026-11-01): numbers only, never prompts or answers."""
+
+    def _openrouter(self, usage_path: Path, **kwargs):
+        provider = next(p for p in PROVIDERS if p.name == "openrouter")
+        return CloudModel(provider, environ={"OPENROUTER_API_KEY": "sk-or-test"}, usage=usage_path, **kwargs)
+
+    def test_each_request_logs_seconds_tokens_and_the_reported_cost_but_no_text(self):
+        from voice_os.llm import usage_summary
+
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / "usage.jsonl"
+            reply = {"model": "openai/gpt-4o", "choices": [{"message": {"content": "secret plan text"}, "finish_reason": "stop"}],
+                     "usage": {"prompt_tokens": 12, "completion_tokens": 3, "cost": 0.00004}}
+            times = iter([10.0, 11.5, 20.0, 20.5])
+            model = self._openrouter(log, opener=_opener(reply=reply), clock=lambda: next(times))
+            self.assertEqual(model.ask("my private request").text, "secret plan text")
+            limited = self._openrouter(log, opener=_opener(error=402), clock=lambda: next(times))
+            self.assertEqual(limited.ask("x").problem, "The OpenRouter key has no credit left.")
+            text = log.read_text(encoding="utf-8")
+            self.assertNotIn("private request", text)
+            self.assertNotIn("secret plan", text)
+            entries = [json.loads(line) for line in text.splitlines()]
+            self.assertEqual([(e["ok"], e["seconds"], e["cost_usd"]) for e in entries], [(True, 1.5, 0.00004), (False, 0.5, 0.0)])
+            self.assertEqual(oct(log.stat().st_mode & 0o777), "0o600")
+            day = entries[0]["ts"][:10]
+            self.assertEqual(usage_summary(log, day), "Today: 2 cloud requests, 1 failed, about $0.0000, median 1.0 s.")
+            self.assertEqual(usage_summary(log, "1999-01-01"), "")
+
+    def test_answer_tokens_raise_the_limit_and_openrouter_gets_a_title(self):
+        with tempfile.TemporaryDirectory() as folder:
+            seen: list = []
+            model = self._openrouter(Path(folder) / "u.jsonl", opener=_opener(seen=seen))
+            model.ask("x", answer_tokens=3000)
+            body = json.loads(seen[0].data)
+            self.assertEqual(body["max_tokens"], 3000)
+            self.assertEqual(seen[0].get_header("X-title"), "Voice OS")
+            model.ask("y")
+            self.assertEqual(json.loads(seen[1].data)["max_tokens"], 2000)
+
+    def test_the_chain_passes_options_reports_status_and_providers_local_means_local_only(self):
+        from unittest import mock
+
+        from voice_os.llm import agent_chain
+        from voice_os.report import AgentSettings
+
+        local = Scripted("local answer")
+        chain = ModelChain([CloudModel(GROQ, environ={}, key_file=Path("/nonexistent")), local])
+        self.assertEqual(chain.ask("q", answer_tokens=5).text, "local answer")
+        self.assertIn("scripted answers.", chain.status())
+        with mock.patch("voice_os.report.load_settings", return_value=AgentSettings(providers=("local",))):
+            only = agent_chain()
+        self.assertEqual([type(model).__name__ for model in only.models], ["LocalModel"])
+
+    def test_project_files_stay_local_when_cloud_files_is_off(self):
+        from unittest import mock
+
+        from voice_os.llm import files_model
+        from voice_os.report import AgentSettings
+
+        chain = ModelChain([Scripted()])
+        with mock.patch("voice_os.report.load_settings", return_value=AgentSettings(cloud_files=True)):
+            self.assertIs(files_model(chain), chain)
+        with mock.patch("voice_os.report.load_settings", return_value=AgentSettings(cloud_files=False)):
+            self.assertEqual(type(files_model(chain)).__name__, "LocalModel")

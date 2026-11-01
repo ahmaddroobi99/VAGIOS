@@ -3,12 +3,16 @@
 #       tier 2 still waits for "approve", tier 3 for "approve submit", tier 4 never runs.
 # plan: ask "approve" before every model plan (the older behaviour).
 autonomy auto
-# Free cloud providers to try, in order; each needs its own key (see docs/AUTONOMY.md). The local model is last.
-providers groq gemini openrouter cerebras
+# Cloud providers to try, in order; each needs its own key in ~/.config/voice-os/.env (see docs/AUTONOMY.md).
+# The local model is always last. "providers local" keeps everything on this computer.
+# OpenRouter first since 2026-11-01 (Ahmad's key, openai/gpt-4o in config/cloud-models.txt).
+providers openrouter groq gemini cerebras
 # What may be sent to a cloud model. With a local model nothing leaves this computer.
 cloud_page_text yes
 cloud_command_output yes
 cloud_screen_text no
+# Project files for explanations, code changes and new tests (secret-looking lines are always withheld).
+cloud_files yes
 # Visible motion: the pointer glides to clicks and scrolls; typing is paced.
 animate yes
 glide_ms 320
