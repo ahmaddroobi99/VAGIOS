@@ -954,3 +954,23 @@ boot ending 2026-10-31 15:00 had no OOM lines.
 - **PASS final** (HEAD a680609): `.venv/bin/python -m pytest -q -p no:cacheprovider` → 624 passed, 169 subtests,
   1 warning, 57.97 s; mypy "Success: no issues found in 72 source files"; `ruff check .` "All checks passed!".
 - **MANUAL-PENDING:** MIC-06–12; the short help with the microphone; W3 and W5 live; W4 by voice.
+
+### 2026-11-01 09:50–10:35 MST — continued (same session)
+
+- **PASS** c45450f spoken names: `tests/test_voice_regression.py::SpokenNameTests`; spike: "classroom" heard in 0/8 long
+  synthetic sentences without the phrases, 12/12 with them. `tests/test_handsfree.py`: a lone "ios" before a command
+  wakes, "ios is getting an update" does not.
+- **PASS** a6e4f03 sentence slip: `SentenceSlipTests`; `scripts/voice_eval.py 3` → commands 433/444, page 433/444,
+  searches 24/24, **sentences 6/6** (was 2/6), topics 60/60, decode median 0.160 s.
+- **PASS** e9eb393 retry hint: `tests/test_orchestrator.py` (failed step with steps left says "say resume the task to
+  try again from step N"; a failed last step does not), `tests/test_browse.py` updated string.
+- **PASS** 689d36e move a download: `tests/test_organize.py` 7 (approval names the bound file, same inode after the
+  move, a newer download is not moved, never over an existing file, reject moves nothing, inode-checked move back,
+  nothing to move). voice_eval 2 "move" → 8/8, 8/8.
+- **PASS** 588a2cd dictation n-best: `DictationReadingTests`; spike 8 sentences × 2 voices × 2: exact text after
+  apply_punctuation 19/32 (transcribe) → 24/32 (dictation).
+- **PASS** 4f555d2 key sentences skip OCR fragments: `tests/test_extract.py` +1.
+- **PASS** `scripts/acceptance_auto.py 3` (10:19) → W1 6/6, W2 5/6, W3 5/6, W4 6/6, W5 6/6, dictation 10/12; misses are
+  single common sounds ("s", "videos") that never wake by design, and two "comma" readings with no comma alternative.
+- **PASS final** (HEAD 4f555d2): pytest 636 passed, 169 subtests, 1 warning, 60.81 s; mypy "no issues found in 73
+  source files"; Ruff clean. `git merge-tree` with PR #4: one code conflict (codehelp.py summarize_page) plus docs.

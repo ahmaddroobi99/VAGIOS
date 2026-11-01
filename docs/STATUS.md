@@ -29,14 +29,18 @@ command allowlist) is open and is not part of this branch.
   start dictation" heard 6/6 (was 0/4).
 - scripts/acceptance_auto.py automates what can be automated of W1–W5;
   docs/ACCEPTANCE_REPORT.md. New docs/ARCHITECTURE.md (Mermaid, per module).
+- Later: spoken names (config/spoken-names.txt) in the grammar; "which to
+  vs code" slip; lone "ios" wakes; retry hint after a failed step; "move my
+  newest download to …" (approve, never over a file) and "move it back";
+  dictation prefers spoken punctuation (n-best); summaries skip OCR fragments.
 
-## Latest verification (2026-11-01, HEAD a680609 + docs)
+## Latest verification (2026-11-01 10:30, HEAD 4f555d2)
 
-- pytest **624 passed / 169 subtests**, 1 existing GLib warning, 58 s.
-- Strict mypy: **no issues, 72 files**. Ruff (correctness set): clean.
-- Synthetic W1–W5 (acceptance_auto 3): 5/6, 6/6, 6/6, 1/6, 5/6;
-  dictation punctuation 2/4 ("comma" misheard). voice_eval x3: commands
-  435/444, page 425/444, searches 22/24, sentences 2/6.
+- pytest **636 passed / 169 subtests**, 1 existing GLib warning, 61 s.
+- Strict mypy: **no issues, 73 files**. Ruff (correctness set): clean.
+- Synthetic W1–W5 (acceptance_auto 3): 6/6, 5/6, 5/6, 6/6, 6/6; dictation
+  10/12. voice_eval x3: commands 433/444, page 433/444, searches 24/24,
+  sentences 6/6.
 - Live (typed, by mistake): W2 and W4 verified on the real desktop 16:02
   and 16:05 UTC. Not voice acceptance.
 
@@ -49,8 +53,8 @@ command allowlist) is open and is not part of this branch.
 
 - 1.5 GiB available, 7.6 GiB swap free (09:40); qwen3:4b needs about 3.6 GiB,
   so no local model can answer; no Claude key.
-- The small Vosk model lacks "classroom": repository names in long sentences
-  are lost (W4 1/6). "comma" in dictation is misheard.
+- Names not in config/spoken-names.txt are still lost in long sentences;
+  2 of 12 synthetic "comma"s are still misread.
 - earlyoom does not avoid dbus-daemon: a system change, proposed with exact
   commands in SECURITY_REVIEW §4, not made.
 - Branch deletion was refused by the permission mode. Two Codex worktree
