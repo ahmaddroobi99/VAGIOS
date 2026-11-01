@@ -3,7 +3,7 @@
 **Current gate:** human voice acceptance (Phase 4.5); MIC-01–05 confirmed,
 MIC-06–12 pending. No milestone accepted without Ahmad. M6 not started.
 **Branch:** `feat/autonomous-2026-10-31` (local, not pushed): 20 commits on
-`main` at bf6597e — the 13:46–15:10 session, its close, and the 19:50–20:45
+`main` at bf6597e — the 13:46–15:10 session, its close, and the 19:50–20:20
 feature build Ahmad asked for. Merging to `main` and pushing are Ahmad's.
 **Running app:** none. The 10:02 app (PID 70040) stopped at 14:35 (“window
 closed”); after the 19:21 reboot the login start (PID 3104) ran the branch's
@@ -34,7 +34,7 @@ code and stopped at 19:24 (“window closed”). Next start runs the branch.
   answered in words; time/date, timers and reminders (memory only); home
   folders, file manager, task manager.
 
-## Latest verification (2026-10-31 20:40, HEAD 6571f8f)
+## Latest verification (2026-10-31 20:13, HEAD 6571f8f)
 
 - pytest **590 passed / 163 subtests**, 1 existing GLib warning, 58.7 s.
 - Strict mypy: **no issues, 69 files**. Ruff (correctness set): clean.

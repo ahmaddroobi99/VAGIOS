@@ -217,7 +217,7 @@ this close; not the 10 hours budgeted.
   `scripts/soak.py` now samples VmSwap too and judges growth on RSS + swap.
 - Not run: hours-long soak with Firefox, VS Code and a loaded model.
 
-## Evening build (19:50–20:45 PDT) — Ahmad: "Build other features. We can test them later."
+## Evening build (19:50–20:20 PDT) — Ahmad: "Build other features. We can test them later."
 
 All COMPLETE in automated tests only (fakes, stand-in model, disposable projects with real pytest
 and git); none was run live or with a real model.
