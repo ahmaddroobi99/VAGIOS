@@ -338,6 +338,7 @@ def run_open_site(arguments: dict[str, str], ctx: Any) -> str:
         ctx.cancel,
         dry_run=ctx.dry_run,
         spawn=ctx.spawn,
+        proc=getattr(ctx, "proc", None),
     )
 
 

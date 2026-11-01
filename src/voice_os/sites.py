@@ -12,6 +12,7 @@ import subprocess
 import time
 import urllib.parse
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from voice_os.apps import resolve_app
@@ -1887,6 +1888,7 @@ def open_https(
     dry_run: bool = False,
     spawn: Any = None,
     reuse: bool = True,
+    proc: Path | None = None,
 ) -> str:
     """Open one https address in Firefox. The address is not taken from speech."""
     host = urllib.parse.urlparse(url).hostname or ""
@@ -1897,6 +1899,13 @@ def open_https(
     cancel.check()
     if reuse and _focus_matching(desktop, title_token, cancel):
         return f"{label} is open."
+    if not _firefox_ids(desktop):
+        # Starting Firefox, not adding a tab: refused while memory and swap are both nearly used up.
+        from voice_os.memwatch import launch_headroom
+
+        tight = launch_headroom("firefox", proc or Path("/proc"))
+        if tight:
+            return f"I did not open {label}: Firefox would have to start, and {tight}."
     argv = ("firefox", "--new-tab", url)
     process = (spawn or _spawn)(argv)
     if process is not None:

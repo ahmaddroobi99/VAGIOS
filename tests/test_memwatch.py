@@ -135,3 +135,27 @@ class HeadroomTests(unittest.TestCase):
             self.assertFalse(actor.runtime.audit.records[-1]["verified"])
             desk.order.insert(0, desk.add("Navigator firefox", "Home - Mozilla Firefox"))
             self.assertEqual(actor.accept("open firefox"), "Firefox is open.")
+
+    def test_opening_a_site_with_firefox_closed_is_refused_too_but_a_new_tab_is_not(self):
+        from tests.test_controls import _actor
+        from tests.test_dictation import Desk
+
+        with tempfile.TemporaryDirectory() as folder:
+            desk = Desk()
+            desk.add("voice-os voice-os", "Voice OS")
+            spawned: list[tuple[str, ...]] = []
+
+            def spawn(argv):
+                spawned.append(tuple(argv))
+                desk.order.insert(0, desk.add("Navigator firefox", "GitHub - Mozilla Firefox"))
+
+            actor = _actor(desk, spawn=spawn)
+            actor.runtime.proc = _meminfo(folder, 900, 1500)
+            said = actor.accept("open git hub")
+            self.assertTrue(said.startswith("I did not open GitHub: Firefox would have to start, and it needs about 800 MB"),
+                            said)
+            self.assertEqual(spawned, [])
+            # With Firefox open it is a new tab, not a new Firefox, and memory is not the question.
+            desk.order.insert(0, desk.add("Navigator firefox", "Home - Mozilla Firefox"))
+            actor.accept("open git hub")
+            self.assertEqual(spawned[:1], [("firefox", "--new-tab", "https://github.com/")])
