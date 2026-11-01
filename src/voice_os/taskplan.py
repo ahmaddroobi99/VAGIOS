@@ -378,6 +378,7 @@ COMMANDS = (
     "where is the file <file name> | open that folder | move my newest download to my <folder> folder | "
     "create a folder called <name> in my <home|documents|desktop> folder | create a text file called <name> inside it "
     "saying <text> | write a short explanation of <topic> (into Mousepad, after open mousepad) | "
+    "save the summary to a text file called <name> (the page summaries made so far, as a new file) | "
     "read the report | save the report | move it back | start dictation | fix the failing tests | "
     "what time is it | set a timer for <duration>"
 )
@@ -403,7 +404,9 @@ PLAN_SYSTEM = (
     "4a. A step that is one command of the list is do, never decide. Use decide only when the choice depends on "
     "what will be on the screen. Replace every <placeholder> with real words from the request or the screen; "
     "if the request does not say which, use decide. The person's own GitHub repositories ('my <name> "
-    "repository') are reached with find my <name> repository, never with a web search.\n"
+    "repository') are reached with find my <name> repository, never with a web search. To summarize several "
+    "web results: search the web for <words>, then for each result a decide step ('open the next relevant "
+    "result'), summarize this page and go back; then save the summary to a text file.\n"
     "4b. If a part cannot be done with these commands, or needs facts the person did not give (form values, "
     "names, addresses), do not invent steps or facts: list it as "
     '"cannot": [{"part": <number>, "why": "<short reason>"}]. Never make up personal information. Building '

@@ -196,8 +196,7 @@ def _listen(profile: str | None) -> int:
     return 0
 
 
-def answer_phrase(
-    phrase: str,
+def build_actor(
     *,
     dry_run: bool = False,
     read_only: bool = False,
@@ -205,8 +204,8 @@ def answer_phrase(
     desktop: Any = None,
     audit: Any = None,
     spawn: Any = None,
-) -> str:
-    """One typed phrase through the same actor the window uses."""
+) -> Any:
+    """The actor the window uses, on the real desktop unless ``desktop`` is given, for typed phrases and scripts."""
     from voice_os.cancel import CancelToken
     from voice_os.desktop import Desktop
     from voice_os.assistant import Assistant
@@ -245,7 +244,22 @@ def answer_phrase(
         agent_model=brain,
     )
     actor.runtime.addon_stash = planner.stash
-    return actor.accept(phrase)
+    return actor
+
+
+def answer_phrase(
+    phrase: str,
+    *,
+    dry_run: bool = False,
+    read_only: bool = False,
+    profile: str | None = None,
+    desktop: Any = None,
+    audit: Any = None,
+    spawn: Any = None,
+) -> str:
+    """One typed phrase through the same actor the window uses."""
+    actor = build_actor(dry_run=dry_run, read_only=read_only, profile=profile, desktop=desktop, audit=audit, spawn=spawn)
+    return str(actor.accept(phrase))
 
 
 def _run(phrase: str, *, dry_run: bool, read_only: bool, profile: str | None) -> int:

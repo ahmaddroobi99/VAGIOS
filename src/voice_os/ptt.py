@@ -611,7 +611,18 @@ class Actor:
         text = "" if getattr(answer, "problem", "") else speakable(str(getattr(answer, "text", "")))
         if not text:
             return self._say(f"The model wrote nothing: {getattr(answer, 'problem', '') or 'empty answer'}")
-        return self._logged(self.writer.insert(text, literal=True))
+        # Typed like dictation, so the editor is chosen and proven first ("start writing"); live on 2026-11-01 an
+        # insert without it was not read back. Writing mode ends again afterwards unless it was already on.
+        started_here = not self.writer.drafting
+        if started_here:
+            begun = self.writer.start()
+            if not begun.verified:
+                return self._logged(begun)
+        try:
+            return self._logged(self.writer.insert(text, literal=True))
+        finally:
+            if started_here:
+                self.writer.abandon()
 
     def _fixed_plan(self, phrase: str) -> Any:
         from voice_os.runtime import plan as fixed_plan

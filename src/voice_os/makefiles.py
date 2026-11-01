@@ -120,3 +120,28 @@ def verify_made(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, 
     except OSError:
         same = False
     return same and said.startswith("Made the file"), f"file bytes {'match' if same else 'differ'}"
+
+
+def run_save_summary(arguments: dict[str, str], ctx: Any) -> str:
+    """The page summaries of this session ("summarize this page") saved as a new text file in a home folder."""
+    reports = ctx.notes.get("reports") or []
+    last = ctx.notes.get("summary")
+    if not reports and isinstance(last, str) and last:
+        reports = [("Summary", last)]
+    if not reports:
+        ctx.notes.pop("made", None)
+        return "There is no summary yet. Open a page and say summarize this page first."
+    text = "\n\n".join(f"{name}\n{summary}" for name, summary in reports)[:MAX_TEXT * 10]
+    made = run_create_file({"name": arguments["name"], "where": arguments["where"], "text": "-"}, ctx)
+    record = ctx.notes.get("made")
+    if not isinstance(record, tuple):
+        return made
+    path = Path(record[1])
+    data = (text + "\n").encode("utf-8")
+    # The file was just made empty by this step (O_EXCL); its content is written through the same descriptor rules.
+    fd = os.open(path, os.O_WRONLY | os.O_TRUNC | os.O_NOFOLLOW)
+    with os.fdopen(fd, "wb") as handle:
+        handle.write(data)
+    ctx.notes["made"] = ("file", str(path), data.decode("utf-8"))
+    count = len(reports)
+    return f"Made the file {path.name} in {path.parent.name} with {count} summar{'ies' if count != 1 else 'y'}."

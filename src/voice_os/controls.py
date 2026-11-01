@@ -63,6 +63,7 @@ PROJECT_SUMMARY = "project_summary"
 MOVE_DOWNLOAD = "move_download"
 CREATE_FOLDER = "create_folder"
 CREATE_FILE = "create_file"
+SAVE_SUMMARY = "save_summary_file"
 MOVE_BACK = "move_back"
 EXPLAIN_FILE = "explain_file"
 EXPLAIN_FAILURES = "explain_failures"
@@ -74,7 +75,8 @@ CAPABILITIES = frozenset(
      SCREEN, DESCRIBE_SCREEN, WINDOWS, OPEN_PROJECT, CLICK, COPY, RECALL, RUN_TESTS, TEST_RESULTS,
      PROPOSE_CHANGE, PROPOSE_FIX, SHOW_CHANGE, APPLY_CHANGE, UNDO_CHANGE, DISCARD_CHANGE, LIST_CONTROLS, MENU,
      PROJECT_CHANGES, EXPLAIN_FAILURES, SUMMARIZE_PAGE, OPEN_FILE, PROPOSE_TESTS, OPEN_FOLDER, EXPLAIN_FILE,
-     RECENT_DOWNLOADS, FIND_HOME_FILE, PROJECT_SUMMARY, MOVE_DOWNLOAD, MOVE_BACK, CREATE_FOLDER, CREATE_FILE}
+     RECENT_DOWNLOADS, FIND_HOME_FILE, PROJECT_SUMMARY, MOVE_DOWNLOAD, MOVE_BACK, CREATE_FOLDER, CREATE_FILE,
+     SAVE_SUMMARY}
 ) | BROWSING
 
 MAX_VOLUME = 150
@@ -383,6 +385,9 @@ _CREATE_FILE = re.compile(r"^(?:create|make) (?:me )?(?:a )?(?:new )?(?:empty )?
                           r"(?: (?:called|named) (?P<name>[a-z0-9][a-z0-9 ._-]{0,60}?))?"
                           r"(?: (?:in|inside) (?:(?P<it>it|there|that folder|the new folder)|" + _PLACE.replace("where", "where2") + r"))?"
                           r"(?: (?:saying|with the text|containing|that says) (?P<text>.{1,300}))?$")
+_SAVE_SUMMARY = re.compile(r"^save (?:the |that |this |my )?(?:summary|summaries|report|findings) (?:to|as|in|into) (?:a )?(?:new )?"
+                           r"(?:text )?file(?: (?:called|named) (?P<name>[a-z0-9][a-z0-9 ._-]{0,60}?))?"
+                           r"(?: (?:in|inside) " + _PLACE + r")?$")
 # The folder of the file "where is the file …" just found.
 _FOUND_FOLDER = frozenset({"open that folder", "open the folder", "show that folder", "open the folder it is in",
                            "show me where it is", "open its folder"})
@@ -709,6 +714,9 @@ def control_command(norm: str) -> Control | None:
         return Control(OPEN_FOLDER, {"folder": "found"})
     if phrase in _RECENT_DOWNLOADS:
         return Control(RECENT_DOWNLOADS, {})
+    found = _SAVE_SUMMARY.match(phrase)
+    if found:
+        return Control(SAVE_SUMMARY, {"name": found.group("name") or "summary", "where": found.group("where") or "documents"})
     found = _CREATE_FOLDER.match(phrase)
     if found:
         return Control(CREATE_FOLDER, {"name": found.group("name"), "where": found.group("where") or "home"})
@@ -1027,6 +1035,8 @@ def goal_line(capability: str, arguments: dict[str, str]) -> str:
         return f"move {what} to your {arguments.get('to', 'documents')} folder"
     if capability == MOVE_BACK:
         return "move the file just moved back to your downloads folder"
+    if capability == SAVE_SUMMARY:
+        return f"Save the page summaries as a text file called {arguments.get('name', 'summary')} in your {arguments.get('where', 'documents')} folder."
     if capability == CREATE_FOLDER:
         return f"Make a folder called {arguments.get('name', '')} in your {arguments.get('where', 'home')} folder."
     if capability == CREATE_FILE:

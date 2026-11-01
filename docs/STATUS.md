@@ -7,33 +7,23 @@ PR #5's line + PR #4 + the agent engine + the model alternatives, fast-forwarded
 **ClassroomOS approved** as a root (`/home/ahmad/Projects/ClassroomOS`).
 **Running app:** none. Started for Ahmad's live test 13:48–13:55 and 14:01–14:02 (closed by Ahmad; "open VS Code" ran and was verified). **Session closed 2026-11-01 14:10:** no open PRs, no stored unfinished tasks, no background jobs; main = origin/main.
 
-## Built this session (2026-11-01 afternoon)
+## Built 2026-11-01 (late afternoon, phase 2 brief)
 
-- One model layer (llm.py): config/agent.txt `providers openrouter …`,
-  config/cloud-models.txt `openrouter openai/gpt-4o openrouter/free`;
-  spares on 402/404/429; `cloud_files` switch; every request's seconds,
-  tokens and reported cost in state/logs/model-usage.jsonl (no text);
-  `model status` reports today's use. brain.py folded in.
-- Structured planner (taskplan.py): parts in the person's words, steps with
-  ids/parts/needs/expect, do/run/decide, `cannot` with reasons; code checks
-  completeness, steps, dependencies; tool/approval/verify/recovery from the
-  registry. Prompt fixes from the live runs (placeholders, decide misuse).
-- Execution engine (autopilot.py): Observe → Plan → Validate → Execute →
-  Verify → Update → Continue; retry once / replan ≤ 2 / skip dependents;
-  unknown outcomes never repeated; decide steps; final evidence check.
-- Orchestrator says the done steps before an approval question.
-- "continue the task you were doing yesterday" → the resume question.
+- New folders and text files in home folders (makefiles.py, tier 1, new only);
+  "save the summary to a text file" (the session's page summaries).
+- "write a short explanation of <topic>": a model writes it into Mousepad,
+  read back like dictation.
+- Autopilot: Pause holds a plan between steps, "continue the plan" runs the
+  rest; states created → … → completed/failed/cancelled with a history; the
+  window shows each step's state and the last model's speed, cost, credits.
+- scripts/live_session.py: typed live acceptance through one real actor.
 
-## Latest verification (2026-11-01 ~13:00, HEAD 5baaa81 + docs)
+## Latest verification (2026-11-01 15:15)
 
-- pytest **701 passed / 203 subtests**, 1 existing GLib warning, 61 s.
-- Strict mypy: **no issues, 79 files**. Ruff (correctness set): clean.
-- Target sentence end to end on fakes (real git and pytest): 7 parts,
-  7 steps, two approvals, test fixed, "what changed" answered.
-- Live planner (plan only, nothing run), 9 goals. GPT-4o round 2: 8
-  planned (the target sentence: 8 steps, full coverage; 3 weak plans), 1
-  refused. The prompt was tightened, then the credit ran out. Free router
-  after the fix: 7 of 9, sensible `cannot`s, 9–115 s each.
+- pytest **719 passed / 203 subtests**; mypy clean (80 files); Ruff clean.
+- Live, typed, real desktop: C PASS, D PASS (after a fix), B PASS (718 tests
+  ran after approve), A FAIL (a video played but was not verified), E FAIL
+  (web results cannot be opened yet). Records: state/acceptance/live-*.json.
 
 ## Blockers
 
@@ -50,6 +40,7 @@ PR #5's line + PR #4 + the agent engine + the model alternatives, fast-forwarded
 
 ## Next gate (Ahmad)
 
-1. Live test (the window is started): the commands in NEXT_DEVELOPMENT_STEPS,
-   autopilot goals, then MIC-06–12 with scripts/acceptance_guide.py.
-2. Revoke the GitHub token made for the retired GitHub Models.
+1. Microphone acceptance (MIC-06–12) with the window started from the menu.
+2. Next engineering: open web search results by rank (E), YouTube result
+   picking on the current layout and playback checks that work outside
+   VS Code (A); then MIC-06–12.

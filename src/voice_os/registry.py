@@ -71,7 +71,7 @@ from voice_os.codehelp import (
 )
 from voice_os.editor import run_open_file, verify_open_file
 from voice_os.folders import FOLDERS, run_open_folder, verify_open_folder
-from voice_os.makefiles import run_create_file, run_create_folder, verify_made
+from voice_os.makefiles import run_create_file, run_create_folder, run_save_summary, verify_made
 from voice_os.organize import DESTINATIONS, plain_name, run_move_back, run_move_download, verify_move, verify_move_back
 from voice_os.projectreport import run_project_summary, verify_project_summary
 from voice_os.homefiles import run_find_home_file, run_recent_downloads, verify_find_home_file, verify_recent_downloads
@@ -241,6 +241,9 @@ def _control_arguments_ok(name: str, arguments: dict[str, object]) -> bool:
                 and plain_name(str(arguments.get("file", ""))))
     if name == controls.MOVE_BACK:
         return arguments == {}
+    if name == controls.SAVE_SUMMARY:
+        return (set(arguments) == {"name", "where"} and arguments.get("where") in FOLDERS
+                and 1 <= len(str(arguments.get("name", ""))) <= 60)
     if name == controls.CREATE_FOLDER:
         return (set(arguments) == {"name", "where"} and arguments.get("where") in FOLDERS
                 and 1 <= len(str(arguments.get("name", ""))) <= 60)
@@ -847,6 +850,8 @@ CAPABILITIES: dict[str, Capability] = {
     controls.FIND_HOME_FILE: _spec(controls.FIND_HOME_FILE, 0, frozenset({"file"}), run_find_home_file,
                                    verify_find_home_file, 15.0, 0),
     # New folders and text files only, never over anything (voice_os.makefiles); checked on disk afterwards.
+    controls.SAVE_SUMMARY: _spec(controls.SAVE_SUMMARY, 1, frozenset({"name", "where"}), run_save_summary, verify_made,
+                                 5.0, 0, idempotent=False),
     controls.CREATE_FOLDER: _spec(controls.CREATE_FOLDER, 1, frozenset({"name", "where"}), run_create_folder, verify_made,
                                   5.0, 0, idempotent=False),
     controls.CREATE_FILE: _spec(controls.CREATE_FILE, 1, frozenset({"name", "where", "text"}), run_create_file, verify_made,

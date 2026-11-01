@@ -84,3 +84,21 @@ class ComposeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SaveSummaryTests(unittest.TestCase):
+    def test_the_sessions_summaries_become_a_new_text_file_and_nothing_is_overwritten(self):
+        home = Path(tempfile.mkdtemp())
+        (home / "Documents").mkdir()
+        actor = _actor(Desk())
+        actor.runtime.home = home
+        self.assertEqual(actor.accept("save the summary to a text file"),
+                         "There is no summary yet. Open a page and say summarize this page first.")
+        actor.runtime.notes["reports"] = [("Page one", "First finding."), ("Page two", "Second finding.")]
+        said = actor.accept("save the summary to a text file called robotics findings")
+        self.assertEqual(said, "Made the file robotics-findings.txt in Documents with 2 summaries.")
+        saved = home / "Documents" / "robotics-findings.txt"
+        self.assertEqual(saved.read_text(), "Page one\nFirst finding.\n\nPage two\nSecond finding.\n")
+        self.assertTrue(actor.runtime.audit.records[-1]["verified"])
+        self.assertIn("already a file", actor.accept("save the summary to a text file called robotics findings"))
+        self.assertEqual(saved.read_text(), "Page one\nFirst finding.\n\nPage two\nSecond finding.\n")

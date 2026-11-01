@@ -805,3 +805,16 @@ dependencies in the venv, and no installs/models/pushes/sudo. Work is on `feat/a
   `model status` shows what is left. TLS verification stays on (the vendor sample code disables it).
 - **Alternative:** put it first, as Ahmad's newest key. Rejected: 1 credit per request with 22 credits would last
   about 11 autopilot goals. It is one word in config/agent.txt to move.
+
+## 2026-11-01 — Phase 2: file creation tier 1, compose into Mousepad, pause between steps; acceptance driver
+
+- **Creating a new folder or file in a home folder is tier 1:** nothing that exists can change (mkdir without
+  exist_ok, O_EXCL|O_NOFOLLOW, mode 600). Moving or overwriting stays tier 2 or refused.
+- **Compose writes through the Mousepad writer**, which proves the window and reads the text back. A live run showed
+  that inserting without writing mode is not read back, so compose opens and closes writing mode itself.
+- **Pause is between steps, using the window's existing Pause:** a step that is running is never cut in half (Stop
+  does that, with cancellation). The plan is held in memory, and "continue the plan" runs the rest.
+- **Live acceptance is driven by typed phrases through the window's own actor** (scripts/live_session.py). It is
+  reported as typed live runs, never as voice acceptance.
+- **Found:** MPRIS calls from processes started inside VS Code carry the AppArmor label "vscode" and are refused by
+  snap Firefox. Playback checks only work for a Voice OS started outside VS Code.

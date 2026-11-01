@@ -1107,3 +1107,32 @@ engine with verification and recovery, test, document; commit to a dedicated bra
   3.7 s, 7 steps (open git hub; find my classroomos repository; run command git status; open classroomos in vs code;
   run the tests; fix the failing tests; what changed in the project).
 - **PASS** GeminiTests; pytest 709 passed, 203 subtests; mypy clean; Ruff clean.
+
+## 2026-11-01 14:58–15:15 MST — Phase 2 brief: live acceptance A–E (typed, real desktop) and fixes
+
+Branch feat/agent-phase2-2026-11-01. Baseline 709 passed. Driver: `scripts/live_session.py <name> <phrases…>` runs one
+long-lived real actor (the window's), no speech, no microphone; records in state/acceptance/live-*.json.
+
+- **C PASS** "create a folder called aios test in my home directory and create a text file inside it" → 0.1 s, 2 steps,
+  create_folder + create_file verified; ~/aios-test/notes.txt (empty, mode 600) exists.
+- **D FAIL then PASS** "open mousepad" + "write a short explanation of kalman filtering": first run "I could not read
+  Mousepad" (inserted without writing mode); fixed (compose starts and ends writing mode like "start writing");
+  rerun 2.1 s, insert_text verified by the accessibility read-back; a screenshot shows the text. It went into the
+  Mousepad window already open (state/field-check/mousepad-check.txt, unsaved).
+- **B PASS** "open voice os in vs code", "run the tests", "approve", "explain the test results": VS Code verified;
+  tests ran after approve, 68 s, 718 passed; results explained.
+- **A FAIL (verification)** "autopilot open youtube, search for robotics simulation tutorials, open the second video,
+  and play it": YouTube and the search verified. The plan's "click second video" and the replans' "play the second
+  video" were not verified ("I cannot see a list of videos here"). A video was nevertheless open and playing (a
+  screenshot shows 0:38 and the pause control). Its rank among the results was not confirmed. MPRIS queries from this
+  session are refused by AppArmor ("vscode (unconfined)" → snap.firefox), so "what is playing" said nothing played.
+  Voice OS started from the menu is not under that label. The video was paused afterwards with YouTube's k key.
+- **E FAIL** "autopilot search the web for recent robotics simulation research, summarize three relevant findings, and
+  save the summary to a text file": run 1 summarized the results page only, and its file step wrote the word
+  "summary" to ~/Documents/robotics-summary-txt.txt (that test file was deleted). Added "save the summary to a text
+  file", which saves the session's page summaries. Run 2: the search was verified, but no web result could be
+  opened ("list the results" is YouTube-only; "click the first search result" not seen by OCR; decide steps do not
+  get screen text while cloud_screen_text is off). The outcome check reported every part not done.
+- **PASS** unit tests: test_makefiles 7 (names, folder+file sentence, never overwrite, "inside it", compose into a
+  stand-in Mousepad, no model, save summaries); engine pause/continue/state/history; usage line and rotation.
+- **PASS final** (HEAD before docs): pytest 719 passed, 203 subtests; mypy clean (80 files); Ruff clean.
