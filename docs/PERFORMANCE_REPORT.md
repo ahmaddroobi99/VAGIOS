@@ -35,6 +35,7 @@ Conclusion: the session loss was memory pressure on a 7.4 GiB machine with 3.7 G
 | Project summary of this repository | under 1 s (193 files, three git reads) | `projectreport.compose` |
 | Memory now | 1.5 GiB available, 7.6 GiB swap free; Firefox ~2.4 GiB, VS Code ~1.5 GiB, this Claude session 267 MiB | `free -m`, `ps -eo rss,comm` |
 | Voice OS window, last session | 257–287 MiB RSS + 184–220 MiB helpers (Piper, OCR) | `state/logs/memory.log`, 2026-10-31 22:48–22:50 |
+| 20-minute soak (2026-11-01, with today's read-only commands) | 1,296 rounds, 0 problems, RSS + swap ≤ 94,768 KiB with no growth, threads 1, fds 4–5, no stray children | `scripts/soak.py 20` |
 | 20-minute soak (2026-10-31) | 1,374 rounds, 0 problems, +452 KiB RSS, threads 1, fds 4–5, no stray children | `scripts/soak.py 20` |
 
 ## 4. Remaining risks

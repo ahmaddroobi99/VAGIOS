@@ -41,6 +41,8 @@ command allowlist) is open and is not part of this branch.
 - Synthetic W1–W5 (acceptance_auto 3): 6/6, 5/6, 5/6, 6/6, 6/6; dictation
   10/12. voice_eval x3: commands 433/444, page 433/444, searches 24/24,
   sentences 6/6.
+- Soak `scripts/soak.py 20`: 1,296 rounds, 0 problems, no memory growth,
+  no leaked threads, fds or children.
 - Live (typed, by mistake): W2 and W4 verified on the real desktop 16:02
   and 16:05 UTC. Not voice acceptance.
 

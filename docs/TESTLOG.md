@@ -974,3 +974,7 @@ boot ending 2026-10-31 15:00 had no OOM lines.
   single common sounds ("s", "videos") that never wake by design, and two "comma" readings with no comma alternative.
 - **PASS final** (HEAD 4f555d2): pytest 636 passed, 169 subtests, 1 warning, 60.81 s; mypy "no issues found in 73
   source files"; Ruff clean. `git merge-tree` with PR #4: one code conflict (codehelp.py summarize_page) plus docs.
+- **PASS soak** (10:13–10:33, code at e9eb393 plus the read-only commands added to the soak mix: help topics, "what did i
+  download", "where is the file …"): `scripts/soak.py 20` → 1,296 rounds, 0 problems, exit 0; peak RSS 94,552 KiB, memory
+  growth after warm-up −5,512 KiB (pages went to swap: RSS + swap stayed ≤ 94,768 KiB); threads 1, fds 4–5, child
+  processes 0 at every sample; in-memory audit records stayed ≤ 2,000, and stored tasks and approval history were capped at 200.

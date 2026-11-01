@@ -106,6 +106,12 @@ def _round(actor: object, desk: BrowserDesk, number: int) -> list[str]:
     expect("approve", "There is nothing to approve.")
     expect("open git hub and run apt upgrade", "Step 2, run apt upgrade:")
     expect("model status", "Local model")
+    if number % 3 == 0:
+        # Read-only commands added 2026-10-31 and 2026-11-01: help topics, downloads, finding a file by name.
+        expect("what can i say", "You can say AIOS first")
+        expect("help with code", "Say open classroom os in vs code")
+        expect("what did i download", "Your newest download is notes.txt")
+        expect("where is the file notes dot txt", "notes.txt is in Downloads")
     if number % 2 == 0:
         expect("run the tests of calc", "Say approve to run the declared tests")
         expect("approve", "Tests of calc")
@@ -131,6 +137,9 @@ def main() -> int:
     with patch("voice_os.devtools.RUNS", base / "runs"), patch("voice_os.patches.PATCHES", base / "patches"):
         actor = _actor(desk, screen=BrowserScreen(desk, {}), files=load_library(roots), local_model=model,
                        spawn=lambda argv: desk._show("GitHub"), tasks=base / "tasks.sqlite3")
+        (base / "Downloads").mkdir()
+        (base / "Downloads" / "notes.txt").write_text("soak\n", encoding="utf-8")
+        actor.runtime.home = base
         samples: list[dict[str, float]] = []
         problems: list[str] = []
         began = time.monotonic()
