@@ -111,6 +111,8 @@ COMMANDS: list[tuple[str, str, dict[str, str]]] = [
     ("where is the file read me dot md", "find_home_file", {"file": "read me dot md"}),
     ("open that folder", "open_folder", {"folder": "found"}),
     ("write a summary of my current project", "project_summary", {"project": "this"}),
+    ("move my newest download to my documents folder", "move_download", {"file": "newest", "to": "documents"}),
+    ("move it back", "move_back", {}),
     ("what can i say", "", {}),
     ("help with code", "", {}),
     ("list every command", "", {}),

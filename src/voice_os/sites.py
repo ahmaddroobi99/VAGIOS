@@ -445,7 +445,8 @@ HELP_TOPICS: dict[str, tuple[tuple[str, ...], str]] = {
         "Say write a summary of my current project to get it written into the text editor. ")),
     "files": (("files", "folders", "downloads"), (
         "Say open my downloads folder, or my documents folder. "
-        "Say what did i download, or where is the file resume dot pdf, then open that folder. ")),
+        "Say what did i download, or where is the file resume dot pdf, then open that folder. "
+        "Say move my newest download to my documents folder; it waits for approve, and move it back undoes it. ")),
     "everyday": (("everyday", "time", "timers", "reminders", "questions"), (
         "Say what time is it, set a timer for ten minutes, or remind me in an hour to call home. "
         "Ask a question, such as how does a kalman filter work, and the local model answers in words. "

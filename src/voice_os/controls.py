@@ -60,6 +60,8 @@ OPEN_FOLDER = "open_folder"
 RECENT_DOWNLOADS = "recent_downloads"
 FIND_HOME_FILE = "find_home_file"
 PROJECT_SUMMARY = "project_summary"
+MOVE_DOWNLOAD = "move_download"
+MOVE_BACK = "move_back"
 EXPLAIN_FILE = "explain_file"
 EXPLAIN_FAILURES = "explain_failures"
 SUMMARIZE_PAGE = "summarize_page"
@@ -70,7 +72,7 @@ CAPABILITIES = frozenset(
      SCREEN, DESCRIBE_SCREEN, WINDOWS, OPEN_PROJECT, CLICK, COPY, RECALL, RUN_TESTS, TEST_RESULTS,
      PROPOSE_CHANGE, PROPOSE_FIX, SHOW_CHANGE, APPLY_CHANGE, UNDO_CHANGE, DISCARD_CHANGE, LIST_CONTROLS, MENU,
      PROJECT_CHANGES, EXPLAIN_FAILURES, SUMMARIZE_PAGE, OPEN_FILE, PROPOSE_TESTS, OPEN_FOLDER, EXPLAIN_FILE,
-     RECENT_DOWNLOADS, FIND_HOME_FILE, PROJECT_SUMMARY}
+     RECENT_DOWNLOADS, FIND_HOME_FILE, PROJECT_SUMMARY, MOVE_DOWNLOAD, MOVE_BACK}
 ) | BROWSING
 
 MAX_VOLUME = 150
@@ -367,6 +369,10 @@ _PROJECT_SUMMARY = re.compile(
     r"^(?:write|make|create) (?:me )?(?:a )?(?:summary of (?:my |the |this )?(?:current )?(?:(?P<name>[a-z0-9][a-z0-9 .'-]{0,40}?) )?project"
     r"|project summary)(?: in (?:a |the )?(?:text editor|mousepad|editor))?$"
 )
+# Organizing downloads (voice_os.organize): "move my newest download to my documents folder", "move it back".
+_MOVE_DOWNLOAD = re.compile(r"^(?:move|put) (?:my |the )?(?:newest|latest|last|new) download (?:to|into|in) (?:my |the )?"
+                            r"(?P<to>documents|desktop|pictures|music|videos)(?: folder)?$")
+_MOVE_BACK = frozenset({"move it back", "put it back in downloads", "move it back to downloads", "undo the move"})
 # The folder of the file "where is the file …" just found.
 _FOUND_FOLDER = frozenset({"open that folder", "open the folder", "show that folder", "open the folder it is in",
                            "show me where it is", "open its folder"})
@@ -683,6 +689,11 @@ def control_command(norm: str) -> Control | None:
         return Control(OPEN_FOLDER, {"folder": "found"})
     if phrase in _RECENT_DOWNLOADS:
         return Control(RECENT_DOWNLOADS, {})
+    found = _MOVE_DOWNLOAD.match(phrase)
+    if found:
+        return Control(MOVE_DOWNLOAD, {"file": "newest", "to": found.group("to")})
+    if phrase in _MOVE_BACK:
+        return Control(MOVE_BACK, {})
     found = _PROJECT_SUMMARY.match(phrase)
     if found:
         name = (found.group("name") or "").strip()
@@ -981,6 +992,13 @@ def goal_line(capability: str, arguments: dict[str, str]) -> str:
         return f"Open your {arguments.get('folder', 'home')} folder in the file manager."
     if capability == RECENT_DOWNLOADS:
         return "Say your newest downloads."
+    if capability == MOVE_DOWNLOAD:
+        # Read inside "Say approve to ...", so it stays lower case.
+        file = arguments.get("file", "newest")
+        what = "your newest download" if file == "newest" else f"{file} from Downloads"
+        return f"move {what} to your {arguments.get('to', 'documents')} folder"
+    if capability == MOVE_BACK:
+        return "move the file just moved back to your downloads folder"
     if capability == PROJECT_SUMMARY:
         where = "the project in view" if arguments.get("project", "this") == "this" else arguments.get("project", "")
         return f"Write a summary of {where} and open it in the text editor."
@@ -1125,6 +1143,8 @@ _GRAMMAR = (
     "where is the file read me dot md",
     "open that folder",
     "write a summary of my current project",
+    "move my newest download to my documents folder",
+    "move it back",
     "why did the tests fail",
     "summarize this page",
     "explain this file",

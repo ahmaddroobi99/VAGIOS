@@ -61,6 +61,7 @@ from voice_os.codehelp import (
 )
 from voice_os.editor import run_open_file, verify_open_file
 from voice_os.folders import FOLDERS, run_open_folder, verify_open_folder
+from voice_os.organize import DESTINATIONS, plain_name, run_move_back, run_move_download, verify_move, verify_move_back
 from voice_os.projectreport import run_project_summary, verify_project_summary
 from voice_os.homefiles import run_find_home_file, run_recent_downloads, verify_find_home_file, verify_recent_downloads
 from voice_os.testgen import run_propose_tests, verify_propose_tests
@@ -217,6 +218,11 @@ def _control_arguments_ok(name: str, arguments: dict[str, object]) -> bool:
     if name == controls.OPEN_FOLDER:
         return set(arguments) == {"folder"} and (arguments.get("folder") in FOLDERS or arguments.get("folder") == "found")
     if name == controls.RECENT_DOWNLOADS:
+        return arguments == {}
+    if name == controls.MOVE_DOWNLOAD:
+        return (set(arguments) == {"file", "to"} and arguments.get("to") in DESTINATIONS
+                and plain_name(str(arguments.get("file", ""))))
+    if name == controls.MOVE_BACK:
         return arguments == {}
     if name == controls.PROJECT_SUMMARY:
         return set(arguments) == {"project"} and 1 <= len(str(arguments["project"])) <= 60
@@ -814,6 +820,11 @@ CAPABILITIES: dict[str, Capability] = {
                                      verify_recent_downloads, 10.0, 0),
     controls.FIND_HOME_FILE: _spec(controls.FIND_HOME_FILE, 0, frozenset({"file"}), run_find_home_file,
                                    verify_find_home_file, 15.0, 0),
+    # Moves one finished download into a home folder, never over a file; waits for approve. "move it back" undoes it.
+    controls.MOVE_DOWNLOAD: _spec(controls.MOVE_DOWNLOAD, 2, frozenset({"file", "to"}), run_move_download, verify_move,
+                                  10.0, 0, idempotent=False),
+    controls.MOVE_BACK: _spec(controls.MOVE_BACK, 2, frozenset(), run_move_back, verify_move_back, 10.0, 0,
+                              idempotent=False),
     # A new summary file in Voice OS's own state/reports (O_EXCL, mode 600), opened in Mousepad; the project is only read.
     controls.PROJECT_SUMMARY: _spec(controls.PROJECT_SUMMARY, 1, frozenset({"project"}), run_project_summary,
                                     verify_project_summary, 40.0, 0, idempotent=False),

@@ -6,6 +6,7 @@ import threading
 import time
 import uuid
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from voice_os import controls
@@ -141,7 +142,24 @@ class Runtime:
             if opened.name == "open_app":
                 return "I cannot open that."
             return "I did not catch that."
+        unbound = self._bind(task)
+        if unbound:
+            return unbound
         return self.execute(task)
+
+    def _bind(self, task: Task) -> str:
+        """Names that a step only describes ("my newest download") become the exact file before anything is asked,
+        so an approval covers that file and nothing that appears later; "" when bound, else what to say."""
+        from voice_os.organize import newest_download
+
+        for step in task.steps:
+            if step.capability == controls.MOVE_DOWNLOAD and step.arguments.get("file") == "newest":
+                name = newest_download(Path(getattr(self, "home", None) or Path.home()))
+                if not name:
+                    return "There is no finished download to move."
+                step.arguments["file"] = name
+                task.goal = controls.goal_line(step.capability, step.arguments)
+        return ""
 
     def execute(self, task: Task) -> str:
         try:
