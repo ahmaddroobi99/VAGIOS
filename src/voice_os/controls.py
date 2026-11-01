@@ -394,6 +394,16 @@ _ORDINALS = {
     "4th": "4",
     "fifth": "5",
     "5th": "5",
+    "sixth": "6",
+    "6th": "6",
+    "seventh": "7",
+    "7th": "7",
+    "eighth": "8",
+    "8th": "8",
+    "ninth": "9",
+    "9th": "9",
+    "tenth": "10",
+    "10th": "10",
     "last": "last",
 }
 _PICK_VERB = r"(?:(?:play|open|watch|click|choose|pick|select|start|run)\s+(?:on\s+)?)?"
@@ -403,7 +413,7 @@ _PICK_ORDINAL = re.compile(
     r"(?:\s+(?:on the list|in the list|on the page|please))?$"
 )
 _PICK_NUMBER = re.compile(
-    rf"^{_PICK_VERB}(?:the\s+)?(?:video|result|option|link)?\s*number\s+(?P<n>one|two|three|four|five|[1-5])$"
+    rf"^{_PICK_VERB}(?:the\s+)?(?:video|result|option|link)?\s*number\s+(?P<n>one|two|three|four|five|six|seven|eight|nine|ten|10|[1-9])$"
 )
 # "run one of the videos" and "run you tube video" on 2026-10-29 asked for a video to play.
 _PICK_ANY = re.compile(
