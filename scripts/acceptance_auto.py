@@ -56,6 +56,10 @@ WORKFLOWS: list[tuple[str, str, list[str]]] = [
 DICTATION = [
     ("Hello world period", "Hello world."),
     ("this is a test comma with punctuation question mark", "This is a test, with punctuation?"),
+    ("first comma second comma third period", "First, second, third."),
+    ("see you tomorrow period", "See you tomorrow."),
+    ("are you coming question mark", "Are you coming?"),
+    ("thanks for your help exclamation mark", "Thanks for your help!"),
 ]
 SAMPLES = int(sys.argv[1]) if len(sys.argv) > 1 else 2
 

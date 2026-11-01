@@ -114,3 +114,20 @@ class SentenceSlipTests(unittest.TestCase):
         self.assertEqual(sentence_slips("search which to firefox"), "switch to firefox")
         self.assertEqual(sentence_slips("search for which to choose"), "search for which to choose")
         self.assertEqual(sentence_slips("tell me which to pick"), "tell me which to pick")
+
+
+class DictationReadingTests(unittest.TestCase):
+    def test_spoken_punctuation_wins_only_among_equally_likely_readings(self):
+        from voice_os.stt import mend_marks, pick_dictation
+
+        # Readings as the small model gave them for synthetic speech (2026-11-01).
+        self.assertEqual(pick_dictation([("i bought apples karma pairs and milk period", 321.0),
+                                         ("i bought apples comma pairs and milk period", 320.2)]),
+                         "i bought apples comma pairs and milk period")
+        self.assertEqual(pick_dictation([("first com a second com a third period", 291.6)]),
+                         "first comma second comma third period")
+        # A much less likely reading never wins, and plain words never decide.
+        self.assertEqual(pick_dictation([("good karma today", 300.0), ("good comma today", 290.0)]), "good karma today")
+        self.assertEqual(pick_dictation([("hello there", 100.0), ("hello their", 99.5)]), "hello there")
+        self.assertEqual(pick_dictation([]), "")
+        self.assertEqual(mend_marks("visit example dot com a lot"), "visit example dot com a lot")

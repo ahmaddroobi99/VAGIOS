@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -49,6 +50,38 @@ def _result_text(raw: str) -> str:
         return ""
     text = payload.get("text")
     return text.strip() if isinstance(text, str) else ""
+
+
+# Spoken punctuation that dictation turns into marks (text.apply_punctuation).
+SPOKEN_MARKS = ("comma", "period", "full stop", "question mark", "exclamation mark", "exclamation point",
+                "colon", "semicolon", "new line", "new paragraph")
+# Readings within this much of the best score count as just as likely.
+MARK_MARGIN = 2.0
+
+
+def _marks(text: str) -> int:
+    padded = f" {text} "
+    return sum(padded.count(f" {mark} ") for mark in SPOKEN_MARKS)
+
+
+def mend_marks(text: str) -> str:
+    """"com a" is how the small model spells a spoken "comma" (6 of 12 synthetic readings, 2026-11-01); nothing else
+    says "com a", except after "dot" in an address."""
+    return re.sub(r"(?<!\bdot )\bcom a\b", "comma", text)
+
+
+def pick_dictation(readings: list[tuple[str, float]]) -> str:
+    """Of the decoder's n-best readings, the one with the most spoken punctuation among those as likely as the best.
+
+    "comma" lost to "karma", "come up" or "common" by under two points of score in the 2026-11-01 synthetic runs,
+    while the same lattice held "comma" a little lower. Words that are not punctuation never decide.
+    """
+    if not readings:
+        return ""
+    best = max(score for _text, score in readings)
+    close = [(text, score) for text, score in readings if best - score <= MARK_MARGIN]
+    chosen = max(close, key=lambda item: (_marks(mend_marks(item[0])), item[1]))[0]
+    return mend_marks(chosen)
 
 
 def _alternatives(raw: str) -> list[tuple[str, float]]:
@@ -116,7 +149,12 @@ class Transcriber:
         parts.append(_result_text(recognizer.FinalResult()))
         return " ".join(part for part in parts if part).strip()
 
-    def choices(self, pcm: bytes, grammar: str, count: int = 5, rate: int = 16000) -> list[tuple[str, float]]:
+    def dictation(self, pcm: bytes, rate: int = 16000) -> str:
+        """Free speech for typing, with spoken punctuation preferred among equally likely readings (pick_dictation)."""
+        readings = self.choices(pcm, None, count=8, rate=rate)
+        return pick_dictation(readings) if readings else self.transcribe(pcm, rate)
+
+    def choices(self, pcm: bytes, grammar: str | None, count: int = 5, rate: int = 16000) -> list[tuple[str, float]]:
         """The decoder's best few readings under a grammar with their scores, best first.
 
         Kaldi n-best from the decoding lattice (Vosk ``SetMaxAlternatives``).
@@ -128,7 +166,8 @@ class Transcriber:
         if not pcm:
             return []
         recognizer = self._recognizer(self._model, rate)
-        recognizer.SetGrammar(grammar)
+        if grammar:
+            recognizer.SetGrammar(grammar)
         recognizer.SetMaxAlternatives(count)
         head: list[str] = []
         step = 8000

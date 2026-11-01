@@ -185,7 +185,8 @@ def decode_hold(transcriber: Any, audio: bytes, mode: str, log: Callable[[str], 
     command or a list of commands wins.
     ``page``: a page takes free speech, but a whole command phrase wins. The
     2026-10-30 synthetic baseline heard "pause" as "has" and "mute" as "this" without it.
-    ``free``: free speech only, for drafts, typing into a page, and add-on names.
+    ``free``: free speech only, for drafts, typing into a page, and add-on names; among equally likely
+    readings the one with spoken punctuation wins (stt.pick_dictation).
     """
     if not audio:
         return ""
@@ -213,7 +214,11 @@ def decode_hold(transcriber: Any, audio: bytes, mode: str, log: Callable[[str], 
             if log is not None:
                 log(f"heard command: {command}")
             return command
-    return str(transcriber.transcribe(audio))
+        return str(transcriber.transcribe(audio))
+    # Free speech is mostly dictation: prefer readings with spoken punctuation (stt.pick_dictation) when the
+    # transcriber offers n-best readings; test fakes may not.
+    dictation = getattr(transcriber, "dictation", None)
+    return str(dictation(audio) if callable(dictation) else transcriber.transcribe(audio))
 
 
 def run_panel(read_only: bool = False) -> int:
