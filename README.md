@@ -260,6 +260,18 @@ open its read me
 
 “My” means the GitHub account named in `config/github-owner.txt`, `ahmaddroobi99`. `open my classroom os repository` (or `find my …`) goes straight to `https://github.com/ahmaddroobi99/classroomos`. When that address is not a repository, it searches only that account (`classroom os user:ahmaddroobi99`) and clicks a result from that account. When neither finds it, it says so and adds that a private repository needs this Firefox to be signed in to GitHub. A private repository opens only through your signed-in Firefox; Voice OS never handles a password or token. `my repositories` opens the account's repository list. `find the classroom os repository`, without “my”, opens `https://github.com/search?q=classroom+os&type=repositories`, reads the results with OCR, clicks the repository whose name matches, and checks the new window title. It searches all of GitHub, so it says the owner it opened. On a GitHub results page, `open the second result` opens the second repository. On a repository page, `open its read me` opens that repository's README. Every address is built in code from names checked against GitHub's rules.
 
+## Autopilot: one goal, many steps
+
+Say `autopilot <goal>` (or `agent <goal>`). Voice OS looks at the screen, plans a few known commands,
+runs them, looks at what happened, and plans again: up to 30 steps. Reading, opening, searching,
+scrolling and ordinary clicks run without asking. Builds, tests and closing windows wait for
+`approve`, sending or submitting waits for `approve submit`, and `stop` ends it. It plans with a free
+cloud model you add a key for (Groq, Gemini, OpenRouter or Cerebras), or the local model. It can also
+run allowlisted developer commands (`run command git status`, `colcon build`, `pytest`) without a
+shell. Other additions: `play the seventh video` (up to 10 results), `summarize this page` /
+`read the report` / `save the report`, and a pointer that glides to where it clicks. Setup,
+privacy switches and manual checks: [docs/AUTONOMY.md](docs/AUTONOMY.md).
+
 ## Several steps at once
 
 ```text

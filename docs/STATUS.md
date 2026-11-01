@@ -1,73 +1,45 @@
 # Status
 
-**Current gate:** human voice acceptance (Phase 4.5); MIC-01–05 confirmed,
-MIC-06–12 pending. No milestone accepted without Ahmad.
-**Branch:** `main` on GitHub holds everything since 13:35 (readiness work,
-the remote focus-safety branch and Codex's click branch merged into it).
-The old remote branches `feat/end-to-end-readiness` and
-`aios/focus-safety-2026-10-31` are fully contained in main but still exist:
-deleting them was blocked by the permission check and is left to Ahmad.
-Existing Claude session collaborates through docs/COLLABORATION.md.
-**Integrated safety fixes:** clicks a3be1a5; approved-project patches 87d66c1.
-**Running app:** PID 70040, launched 10:02 PDT from 52d2493. Later patch-mode
-and control-listing features take effect on a future app restart.
+**2026-11-01 — Autonomy slice (cloud session, branch `claude/ecstatic-euler-f36h9e`).**
+Ahmad asked for an autonomous voice-to-action system: no keyboard or mouse, multi-step goals,
+free cloud planning, CLI jobs, YouTube top-10 choice, page reports, visible pointer and typing.
+Built and tested headless (no desktop, mic or model key here). Guide: `docs/AUTONOMY.md`.
 
-## Built in source
+- `autopilot.py`: observe → plan → act → observe loop. 8 rounds, 30 steps, steps checked by the
+  fixed planner or the command allowlist, tier 0–1 run alone, tier ≥2 pauses for approve and resumes.
+- `llm.py`: free OpenAI-compatible providers (Groq, Gemini, OpenRouter, Cerebras) with your keys,
+  falling through to local Ollama; prompts scrubbed of key-shaped text.
+- `commands.py`: `run command …` and plan steps; argv allowlist, no shell; read 0, open 1,
+  build/run 2, never sudo/rm/commit/push.
+- `report.py`: summarize this page / read / save the report; `config/agent.txt` sharing switches.
+- `motion.py`: minimum-jerk pointer glide before clicks and scrolls; paced typing.
+- YouTube: list and pick the first 10 results (was 5).
+- Verification: `pytest -q` → 509 passed, 9 failed (the same 9 fail before the change in this
+  container: no D-Bus, PIL, voices, or pytest in scratch venvs); `tests/test_autonomy.py` 35 pass.
+  mypy --strict: 87 errors in 14 files on Python 3.13 here, none in new modules.
+- MANUAL-PENDING: the six steps in docs/AUTONOMY.md (real key, desktop, mic). Not accepted.
+- Decision needed: which free provider key(s) to add; whether `cloud_screen_text` should be on.
 
-- Hands-free commands, MIC-01–12 guide, deterministic controls and Stop.
-- Window control, accessible/OCR clicks, menu priority, stale-target refusal,
-  consequential-label approval checks, copy/paste and outcome status lamps.
-- Validated model plans, orchestrator, persistent task history/resume/cancel.
-- Approved-project inspection/tests; local model rewrite previews.
-- Claude's patch mode: propose/show/apply after approval/tests/undo; local
-  model needed. Codex repair binds writes to approved file/directory identity
-  and exact bytes, honors Stop, and preserves recovery and private backups.
-- Accessible control listing: “what can I click”. No new capability was added
-  by the corrective patch-safety work.
+---
 
-## Latest verification
+## Carried over from 2026-10-31 (unchanged)
 
-- Shared 87d66c1: pytest **473 passed / 113 subtests**, 38.93 s; one existing
-  GLib deprecation warning. Isolated candidate: same count, 38.31 s.
-- Focused patch tests: 21 passed; eight baseline failures and three final
-  review failures reproduced before fixes. Independent review recorded.
-- Strict mypy: **84 errors in 13 files (58 checked)**; existing quality debt.
-  No patch-module errors. Ruff unavailable; not installed.
-- Claude reported integrated live menu/click checks 13/13; details in TESTLOG.
-  Synthetic click Stop response: 201 ms; not a microphone latency measure.
-- Source/tests/pyproject matched the tested isolated candidate at integration.
-  Shared full suite rerun; all other Claude work preserved.
-
-## Human acceptance
-
-- Ahmad explicitly confirmed MIC-01 (supported commands), MIC-02 (Firefox),
-  MIC-03 (GitHub), MIC-04 (scrolling), MIC-05 (dictation) in chat.
-- Original guide file results-20261031-100311.jsonl contains five PASS rows,
-  with no linked actions. Explicit user confirmations are appended in
-  state/acceptance/confirmation-20261031-codex.jsonl; none inferred by Codex.
-- Guide terminal closed. MIC-06 Stop result requested in chat, still pending.
-  MIC-07–12 and broader acceptance steps 21–40 remain open.
-
-## Machine and remaining limits
-
-- Existing app at 51 s after launch: RSS/peak 219 MiB, lifetime CPU 2.9%;
-  startup sample only. Later guide samples about 142 MiB; not a workload peak.
-- Configured qwen3:0.6b missing; installed qwen3:4b needs more available memory
-  than at last check. No Claude key. Model-backed end-to-end demos pending.
-- Approved project: voice-os only; ClassroomOS still needs explicit approval.
-- Patch comparison/replacement cannot exclude every concurrent external writer.
-  Failed cleanup may leave a staged temporary file; source is not replaced
-  when cancellation is observed before commit. Recovery records survive writes.
-- Keyboard menu navigation, structured browser DOM and one approval store
-  remain unbuilt; typing/lint debt and the earlyoom decision remain open.
-- No installs, downloads, new services, settings or approved-root changes.
+- Gate: human voice acceptance. MIC-01–05 confirmed by Ahmad; MIC-06–12 and steps 21–40 pending.
+  Resume: `.venv/bin/python scripts/acceptance_guide.py MIC-06 MIC-07 MIC-08 MIC-09 MIC-10 MIC-11 MIC-12`.
+- Built before this slice: hands-free commands, windows, accessible/OCR clicks, browser and GitHub,
+  dictation with proof, forms, tasks with resume, project tests, patch propose/apply/undo,
+  "what can i click". Details: docs/ARCHITECTURE-MEMO.md.
+- Last desktop verification (2026-10-31, Ahmad's machine): 473 passed / 113 subtests; live menu and
+  click checks 13/13; synthetic Stop 201 ms.
+- Model: configured qwen3:0.6b missing; qwen3:4b needs ~3.4 GB free. No Claude key. A free cloud
+  key (docs/AUTONOMY.md) now unblocks autopilot, plans and summaries.
+- Approved project: voice-os only; ClassroomOS still needs approval.
+- Unbuilt: keyboard menu navigation, structured browser DOM, one approval store, VS Code AI-chat
+  panel by voice, Wayland. Old remote branches still to be deleted by Ahmad.
+- No installs, downloads, services, settings or approved-root changes were made by this slice.
 
 ## Next gate
 
-Record actual MIC-06–12 observations; do not infer success from unit tests.
-To resume the guide: `.venv/bin/python scripts/acceptance_guide.py MIC-06
-MIC-07 MIC-08 MIC-09 MIC-10 MIC-11 MIC-12` (one terminal command).
-Model/allowlist decisions and a live approved patch demonstration require
-separate explicit choices. No milestone advancement claimed.
-
-The remote branch `aios/focus-safety-2026-10-31` (accessibility field and tab focus guards: password fields and ambiguous frames refused, no arbitrary action zero) was merged here at 13:30 and the remote now has one branch, `main`.
+1. Ahmad adds a free key and runs the six manual checks in docs/AUTONOMY.md; report what happened.
+2. Finish MIC-06–12 on the integrated build (restart the app to pick up this branch).
+3. Then choose: VS Code chat agent by voice, DOM browser access, or type-debt cleanup.

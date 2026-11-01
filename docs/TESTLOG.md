@@ -815,3 +815,13 @@ for app in pyatspi.Registry.getDesktop(0):
 - **Command:** `python3 -m compileall -q /mnt/data/voice-os-focus-slice/src /mnt/data/voice-os-focus-slice/tests`
 - **Observed result:** exit 0, no output.
 - **Not run:** original full suite (`.venv` unavailable in isolated environment), mypy, ruff, application startup/check, real GUI and microphone acceptance. **Verdict:** PARTIAL / MANUAL-PENDING for device gates.
+
+## 2026-11-01 — Autonomy slice (cloud container, headless)
+
+- **Environment:** Claude Code cloud container; Python 3.13.18 (project pins 3.14); scratch venv with pytest 9.0.2, mypy 1.19.1, anthropic 1.15.0, vosk 0.3.45, ruff. No X display, xdotool, microphone, Ollama or provider keys.
+- **Baseline before changes:** `python -m pytest -q` → **474 passed, 9 failed, 113 subtests**. The 9: MPRIS private bus (no dbus-daemon), two screen tests (PIL missing), two speech tests (no voices), devtools/patches/dictation/brief-example tests whose scratch projects lack pytest. Environment-caused; same 9 after.
+- **PASS new tests:** `python -m pytest -q tests/test_autonomy.py` → **35 passed, 34 subtests**. Covers provider request shape, scrubbing, 401/429, key-file mode, chain fall-through; allowlist matrix (13 allowed, 17 refused); real `wc`, `git status`, `grep`, `ls`, `python3 script.py` runs in temp approved folders; autopilot parse, refusal feedback, injected screen text, approval pause/resume through the real Actor, 30-step limit; YouTube picks 6–10; summaries/report; motion maths.
+- **After changes:** `python -m pytest -q` → **509 passed, 9 failed (same 9), 147 subtests** in ~35 s.
+- **mypy --strict (Python 3.13):** 87 errors in 14 files, all in files untouched by this slice except one pre-existing `ptt.py:127` (untyped `Actor.__init__`); none in llm/commands/autopilot/report/motion.
+- **ruff check** on the five new modules and the new test file: clean.
+- **MANUAL-PENDING:** live provider call, desktop pointer glide, YouTube 10-result OCR, page summary on a real page, microphone phrasing. Steps in docs/AUTONOMY.md. Nothing marked passed.
