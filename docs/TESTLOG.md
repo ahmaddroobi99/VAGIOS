@@ -815,3 +815,24 @@ for app in pyatspi.Registry.getDesktop(0):
 - **Command:** `python3 -m compileall -q /mnt/data/voice-os-focus-slice/src /mnt/data/voice-os-focus-slice/tests`
 - **Observed result:** exit 0, no output.
 - **Not run:** original full suite (`.venv` unavailable in isolated environment), mypy, ruff, application startup/check, real GUI and microphone acceptance. **Verdict:** PARTIAL / MANUAL-PENDING for device gates.
+
+## 2026-10-31 13:46–15:10 and 19:28–19:50 PDT — Autonomous session (Claude), branch feat/autonomous-2026-10-31
+
+All automated; fake desktop, stand-in model and disposable projects unless stated. No microphone,
+no live GUI keystrokes, no model loaded, no install other than Ruff in `.venv`.
+
+- **PASS baseline** (13:47, main bf6597e): `.venv/bin/python -m pytest -q -p no:cacheprovider` → 483 passed, 113 subtests, 1 warning, 37.96 s, peak RSS 171 MiB. `.venv/bin/python -m mypy` → **FAIL 84 errors in 13 files (58 checked)**. Ruff absent.
+- **PASS live read-only model discovery** (13:58): `LocalModel(metrics=None).manager.choose()` against the running Ollama → qwen3:4b only, need 3,613 MiB, 912 MiB free → refused; `/api/ps` empty after. **BLOCKED real-model acceptance** (no model fits).
+- **FAIL→PASS reproductions on 508143d (archived copy), then fixed:**
+  - Stop then approve ran a model plan: `after stop, approve -> Done, 1 steps. GitHub is open.` → fixed a9ab124 (`tests/test_approvals.py`).
+  - "open git hub and run apt upgrade" → `Done, 2 steps. GitHub is open. I will not run system commands…`, records `[('open_site', True)]`, tiers `[0, 0]` → fixed 45ec276, a1ee5d5.
+  - Same-size patch tested against a stale `.pyc` (`2 failed` after the fix was written) → `PYTHONDONTWRITEBYTECODE=1` in test runs, e54d3d9.
+  - Stop while a task step awaited approval, then approve → `There is nothing to approve. I did not run: …` → fixed df9a7da.
+- **PASS synthetic voice** (Piper ryan+amy → `decode_hold`): before the grammar change, page pass missed "approve submit" 4/4 and heard "go to git hub" as "go to get hub" 4/4; after: `scripts/voice_eval.py 2 "go to git hub" "approve"` → commands 11/12, page 11/12 (one "approve" miss, ryan). Full `scripts/voice_eval.py 1` → commands 117/120, page 118/120, searches 7/8, sentences 1/2, topics 19/20, decode median 0.173 s. Not a microphone result.
+- **PASS vocabulary**: all 273 command/page grammar words found by `vosk_model_find_word` in the small model (`tests/test_voice_regression.py`).
+- **PASS JS syntax**: `node --check` on the add-on's background.js, content.js, options.js. The add-on was **not** loaded in Firefox.
+- **PARTIAL soak #1** (started 14:48, `scripts/soak.py 20`; the session ended before it finished, no summary line): last samples round 635→755 at 534–635 s, RSS 93,992→94,056 KiB, threads 1, fds 4, children 0, stored tasks capped at 200.
+- **PASS final** (19:28, HEAD 4a26af7 + docs; run by the os-33 session): pytest 561 passed, 159 subtests, 1 warning, 53.70 s, max RSS 274,972 KiB; mypy "Success: no issues found in 63 source files"; `ruff check .` "All checks passed!"; `git diff --check` clean. Re-run 19:34 by this session: 561 passed / 159 subtests, 52.11 s, max RSS 275,320 KiB; mypy and Ruff clean.
+- **PASS `./voice-os check`** (19:28, os-33): local model "1982 MiB free, 3613 MiB needed for qwen3:4b; qwen3:0.6b is not installed"; no Claude key; start at login on.
+- **PASS soak #2** (os-33 session, 19:29–19:49): `.venv/bin/python scripts/soak.py 20 <scratchpad>/soak-20.json` → exit 0, `{"rounds": 1374, "minutes": 20.02, "peak_rss_kib": 94596, "problems": []}`. 274 samples: threads 1, fds 5 then 4, children 0 throughout; stored tasks and approval history stop at 200; audit records rotate (1,998 → 1,056 at round 1370). The summary's `rss_growth_kib_after_warmup: -28812` is **not** a memory decrease: RSS fell from 94,596 to 65,288 KiB in one step between rounds 1350 and 1355 with no workload change (swap-out on a 7.4 GiB machine under load). Fair figure: 94,144 KiB at warm-up (round 345) → 94,596 KiB before the drop, +452 KiB over ≈ 1,340 rounds. soak.py now also samples VmSwap and judges growth on RSS + swap.
+- **MANUAL-PENDING:** MIC-06–12; live keyboard-menu check; bridge add-on in Firefox; real-model plan/rewrite/change/fix; ClassroomOS approval.

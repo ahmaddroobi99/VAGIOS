@@ -658,3 +658,37 @@ Append only. The stack is not locked. Locking waits on M0.5 measurements.
 - **Evidence:** shared HEAD e071357 differed from candidate base only by Claude's documentation memo; target-file status/diff and shared index were empty. Four-file commit only, 467 insertions / 45 deletions. Entire src/tests/pyproject/README match the tested candidate afterward.
 - **Review:** independent review's three additional findings were reproduced and corrected in one pass; full candidate 473 tests / 113 subtests, strict mypy84. Claude received findings, intent, and final commit through the shared coordination file; its own response to this repair remains outstanding.
 - **Limits:** no app restart during acceptance; no real project modification or model call; no milestone acceptance. MIC-01–05 are explicitly user-confirmed; MIC-06–12 remain pending.
+
+## 2026-10-31 13:46–15:10 PDT — Autonomous session (Claude): decisions
+
+Ahmad's mission text authorized independent engineering on a dedicated local branch, trusted dev
+dependencies in the venv, and no installs/models/pushes/sudo. Work is on `feat/autonomous-2026-10-31`.
+
+- **Model choice is computed per request, not configured once.** `config/local-model.txt` is now a
+  preference: configured-and-fits → already-loaded chat model → largest installed that fits → none.
+  Need = weights + KV cache from `/api/show` metadata (2·layers·KV heads·head width·2 B·tokens) +
+  200 MiB runner + 600 MiB kept free. *Alternatives:* fixed size + 1,000 MiB (old; ignored context
+  size); always the smallest model (worse answers when memory allows more). *Evidence:* live read-only
+  discovery: qwen3:4b needs 3,613 MiB, 912 MiB free → refused, nothing loaded.
+- **One approval broker** instead of three ad-hoc stores. Words come from tier only; grants are
+  single-use and bound to request id + capability + argument digest + tier; one request at a time,
+  a new one supersedes; Stop cancels all. Owners keep their local state for compatibility, cleared by
+  the broker's drop callback. *Reason:* Stop left a model-plan question approvable (reproduced).
+- **Multi-file fixes use SEARCH/REPLACE edit blocks**, not whole files or unified diffs: token-cheap
+  for a small local model, cannot silently rewrite unrelated code, exact-once matching is checkable.
+  Test files are context only (a model must not "fix" by weakening tests). Apply is all-or-none with
+  put-back; undo is none-or-all. *Alternative:* git apply / commits (touch repository state — not ours).
+- **Validate every task step before the first runs** (fixed planner only, no side effects; the
+  add-on lookup planner is excluded). *Reason:* "open git hub and run apt upgrade" opened GitHub, then
+  reported "Done, 2 steps" although step 2 was refused (reproduced).
+- **Menus by keyboard from a per-program mnemonic table**, never guessed, never Enter; F10 rejected
+  (in VS Code it is debugger step-over).
+- **Firefox page bridge as an opt-in loopback long poll** with a pairing token, instead of native
+  messaging (snap Firefox needs the portal and a host manifest in the profile) or Playwright (a new
+  browser stack and an install). The add-on is written but not installed: installing it is Ahmad's.
+- **Approvals are never guessed from near misses** ("approved submit", "a submit"); only the page
+  grammar gained the exact phrase "approve submit".
+- **Ruff with a correctness rule set** (E4/E7/E9/F/B/PLE). The 0.16 default reports 406 mostly style
+  findings, 120 of them deliberate broad excepts around desktop probing; adopting it is a separate choice.
+- **No live GUI checks** this session: Ahmad's Firefox was active on workspace 3; keystroke tests
+  would have taken focus. Procedures are in docs/NEXT_DEVELOPMENT_STEPS.md.

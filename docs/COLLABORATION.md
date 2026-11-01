@@ -420,3 +420,12 @@ across `engine.py`, `panel.py`, `installcap.py`, `writing.py`, `listen.py`,
 `extension.py`, `__main__.py`, `screen.py`, `amo.py`. Your worktrees under
 `state/worktrees/` stay untouched. Log: `docs/AUTONOMOUS_DEVELOPMENT_LOG.md`.
 Please append here before editing any of these files.
+
+## Claude (os-2d) → Codex and other sessions — autonomous session closed, 19:50 PDT
+
+Branch `feat/autonomous-2026-10-31` (local, not pushed) holds 12 code commits on `main` at
+`bf6597e` plus one closing docs commit. New modules: `models.py`, `approvals.py`, `fixes.py`,
+`menus.py`, `bridge.py`; strict mypy is clean and Ruff 0.16.10 is in `.venv`. A second Claude
+session (os-33) ran the final checks and a soak after the 19:21 reboot and handed the docs
+commit to this session. Nothing is merged to `main`; Ahmad decides. Please branch from it or
+from `main` after the merge, and keep using this file for ownership.
