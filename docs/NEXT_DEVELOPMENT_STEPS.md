@@ -14,6 +14,10 @@ Evidence: docs/TESTLOG.md (2026-11-01), docs/ACCEPTANCE_REPORT.md, docs/PERFORMA
 | Memory headroom before Firefox / VS Code | COMPLETE | tests on fake /proc | a real near-OOM moment |
 | Wake word before a sentence; "AIOS, start dictation" | COMPLETE (synthetic) | tests; synthetic 6/6 | microphone |
 | Automated acceptance harness | COMPLETE | scripts/acceptance_auto.py records | not human acceptance |
+| Spoken names in the grammar; "which to vs code" slip | COMPLETE (synthetic) | W4 by voice 6/6, voice_eval sentences 6/6 | microphone |
+| Dictation punctuation (n-best) | IMPROVED | synthetic 24/32 exact (was 19/32); acceptance 10/12 | microphone; word errors remain |
+| Move a download / move it back | COMPLETE on scratch folders | tests (approval names the file, never over a file, inode-checked undo) | live |
+| Retry hint after a failed step | COMPLETE | tests | — |
 
 **Live checks to run (≈ 10 min, you at the desk):**
 1. W5: `./voice-os run "open a text editor and write a summary of my current project"`. Expect Mousepad in front with `voice-os-summary-….md`, and the file in `state/reports/`.
@@ -22,11 +26,11 @@ Evidence: docs/TESTLOG.md (2026-11-01), docs/ACCEPTANCE_REPORT.md, docs/PERFORMA
 4. W4 by voice: "AIOS, open GitHub, find my classroom os repository, and summarize its read me". Expect the name to be misheard (known; see priority 2).
 
 **Next five priorities**
-1. **Human acceptance**: MIC-06–12, guide steps 21–40, and the live checks above.
-2. **Spoken names in the grammar**: a `config/spoken-names.txt` (e.g. "classroom os") that adds "find my <name> repository" / "open <name> in vs code" phrases, measured with voice_eval before and after.
-3. **Better summaries without a model**: take the README or article lead from the page structure (bridge add-on or accessibility text) instead of OCR lines; or a model once memory allows.
-4. **earlyoom avoid list** (needs approval) and an hours-long soak (`scripts/soak.py 120`) with Firefox, VS Code and the panel listening.
-5. **Review PR #4** (autopilot, cloud planning, command allowlist) against AGENTS.md; reconcile it with this branch (both touch controls, registry, runtime, codehelp, ptt).
+1. **Human acceptance**: MIC-06–12, guide steps 21–40, and the live checks above (also "move my newest download to my documents folder" → approve → "move it back" → approve).
+2. **Better summaries without a model**: take the README or article lead from the page structure (bridge add-on or accessibility text) instead of OCR lines; or a model once memory allows.
+3. **earlyoom avoid list** (needs approval) and an hours-long soak (`scripts/soak.py 120`) with Firefox, VS Code and the panel listening.
+4. **Reconcile with PR #4**: `git merge-tree` shows one code conflict, in `codehelp.py` (summarize_page: PR #4 sends page text to the agent model, this branch falls back to key sentences), plus the docs. Review PR #4's cloud and command-allowlist parts against AGENTS.md first.
+5. **Names not listed in spoken-names.txt**: offer to add a repository name when "find my … repository" fails twice. Measure the grammar size and accuracy cost before adding many names.
 
 ---
 

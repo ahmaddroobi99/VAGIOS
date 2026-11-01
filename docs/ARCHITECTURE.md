@@ -4,7 +4,7 @@
 
 Voice OS is a local assistant for one X11/XFCE laptop. It hears speech with Vosk, decides what was meant with fixed rules first, checks every step against a permission tier computed in code, acts through desktop tools (xdotool, wmctrl, xclip, the accessibility tree, Tesseract OCR), checks that the action really happened, writes an audit record, and answers aloud with Piper. A language model is optional: it may plan with known commands, explain, or rewrite, and its output is data checked against the capability registry, never a command.
 
-Counts at this commit: 72 modules, 65 registered capabilities (24 at tier 0, 34 at tier 1, 5 at tier 2, 2 at tier 3; tier 4 is refused by the parser and the policy).
+Counts at this commit: 73 modules, 67 registered capabilities (24 at tier 0, 34 at tier 1, 7 at tier 2, 2 at tier 3; tier 4 is refused by the parser and the policy).
 
 ## 1. The whole system
 
@@ -39,16 +39,16 @@ flowchart TD
 flowchart LR
     A[Audio frames] --> B["listen.py<br/>energy segmentation"]
     B --> C{"handsfree.Gate.admit"}
-    C -->|"'AIOS …', 'hey AIOS …', 'computer …'<br/>or 2+ name-like sounds + a command<br/>or a sentence of commands"| D[addressed text]
+    C -->|"'AIOS …', 'hey AIOS …', 'computer …'<br/>or 2+ name-like sounds, or one 'ios',<br/>before a command or a sentence of commands"| D[addressed text]
     C -->|stop words, approval answers,<br/>dictation while on,<br/>8 s follow-up window| D
     C -->|anything else| X["ignored<br/>(shown, not acted on)"]
-    D --> E["panel.decode_hold<br/>commands: grammar pass<br/>(parse.command_grammar), free pass for queries<br/>page: page grammar + free speech<br/>free: dictation"]
+    D --> E["panel.decode_hold<br/>commands: grammar pass<br/>(parse.command_grammar + config/spoken-names.txt),<br/>free pass for queries<br/>page: page grammar + free speech<br/>free: n-best, spoken punctuation preferred<br/>(stt.pick_dictation)"]
     E --> F["ptt._words<br/>[unk] → ignored, except stop"]
     F --> G[ptt.Actor.accept]
     G --> H["speech.speak<br/>listening pauses while speaking"]
 ```
 
-The grammar pass is what makes the small Vosk model usable for commands: a phrase that ranks first in the grammar pass wins. Phrases said after the name drift in the grammar pass unless the whole phrase is listed, so `a i o s start dictation`, `… stop dictation` and `… what can i say` are listed (synthetic voice: 0/4 → 6/6, 2026-11-01).
+Inside a sentence, `parse.sentence_slips` mends a known mishearing ("which to vs code" → "switch to vs code") before the sentence is split. The grammar pass is what makes the small Vosk model usable for commands: a phrase that ranks first in the grammar pass wins. Phrases said after the name drift in the grammar pass unless the whole phrase is listed, so `a i o s start dictation`, `… stop dictation` and `… what can i say` are listed (synthetic voice: 0/4 → 6/6, 2026-11-01).
 
 ## 3. Task orchestration
 
@@ -82,7 +82,7 @@ flowchart TD
     CAP --> SEE["screen.py (Tesseract OCR)<br/>a11y.py (AT-SPI tree)<br/>bridge.py (optional Firefox add-on)"]
     CAP --> TYPE["dictation.py / writing.py / forms.py<br/>target proven first, inserted,<br/>read back; Enter never pressed"]
     CAP --> CLICK["clicks.py / menus.py<br/>accessible or OCR target,<br/>re-read before the click,<br/>consequential labels → tier 3"]
-    CAP --> FILES["files.py / homefiles.py / folders.py<br/>approved roots and home folders,<br/>secret files refused"]
+    CAP --> FILES["files.py / homefiles.py / folders.py / organize.py<br/>approved roots and home folders,<br/>secret files refused; a download moves<br/>only after approve, never over a file"]
     CAP --> CODE["devtools.py / patches.py / fixes.py / autofix.py<br/>tests, reviewed patches,<br/>all-or-none apply and undo"]
     CAP --> REPORT["projectreport.py / codehelp.py / extract.py<br/>facts from the project, git read-only,<br/>key sentences without a model"]
     WIN & APPS & PAGE & SEE & TYPE & CLICK & FILES & CODE & REPORT --> V["verify(): observed state<br/>(active window title, read-back text,<br/>saved bytes, exit code, OCR count)"]

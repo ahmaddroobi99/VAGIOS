@@ -32,6 +32,9 @@ Checked with `gh api repos/ahmaddroobi99/voice-os/dependabot/alerts`:
 - `extract.py` returns only sentences from the page itself. Nothing is generated, so a page cannot inject instructions into the summary path. The page text is never sent anywhere.
 - `homefiles.py` (2026-10-31) only lists folders: six home folders, no hidden folders or symlinks, bounded, with found names kept out of the log.
 - `memwatch.launch_headroom` only reads `/proc/meminfo`. It never frees memory or kills anything.
+- `organize.py` (move a download) is tier 2. `Runtime._bind` replaces "newest" with the exact file name before the approval is asked, so the grant's argument digest covers that file only. The move is `os.link` (fails if the target exists, does not follow symlinks), then `unlink`; if the unlink fails, the new link is removed again. It cannot replace a file, cross a disk, move a hidden or partial file, or take anything from outside `~/Downloads`. `move it back` checks device and inode before moving.
+- `config/spoken-names.txt` only adds grammar phrases. Lines must be plain lowercase words (at most 4 words, at most 40 names), and the file grants no access.
+- `stt.pick_dictation` chooses among the recognizer's own readings and changes only "com a" to "comma". No text is invented.
 - The compound phrases in `agent.COMPOUNDS` expand into ordinary steps. Each still passes the fixed planner, the registry, the tier check and verification, so the expansion cannot raise a tier.
 - The hands-free change (`handsfree._is_command`) wakes on two or more name-like sounds followed by a sentence whose every step is a command. A single sound still never wakes, so MIC-07's "no name, no action" holds. The unit tests cover both cases.
 

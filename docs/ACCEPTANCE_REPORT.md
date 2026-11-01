@@ -34,6 +34,21 @@ Automated run: `.venv/bin/python scripts/acceptance_auto.py 3`, 2026-11-01 09:37
 | **W4** "AIOS, open GitHub, find my classroom os repository, and summarize its read me." | 1/6. The steps split correctly in 6/6 (`open_site`, `open_own_repository`, `open_readme`, `summarize_page`), but "classroom" is not in the small model's grammar and was heard as "[unk]" or "make last resume" | 4 steps planned, all `dry_run` | **ran for real 16:05 UTC** (see §4): all four steps verified | MANUAL-PENDING (step 26) |
 | **W5** "AIOS, open a text editor and write a summary of my current project." | 5/6 → `open_app`, `project_summary`. Miss: one name-like sound ("s") | `launch_application`, `project_summary`, all `dry_run` | not run live; on a fake desktop with real git: file saved (mode 600), opened, verified by bytes and title (`tests/test_projectreport.py`) | MANUAL-PENDING |
 
+### Later the same day: after the voice fixes
+
+`.venv/bin/python scripts/acceptance_auto.py 3`, 10:19, record `state/acceptance/auto-20261101-101921.json`. These fixes were made in between: spoken names in the grammar (c45450f), a lone "ios" before a command wakes (c45450f), "which to vs code" → "switch to vs code" (a6e4f03), and spoken punctuation preferred in free speech (588a2cd).
+
+| Workflow | Voice → plan | Remaining misses |
+|---|---|---|
+| W1 | **6/6** | — |
+| W2 | **5/6** | "s open firefox …": one common sound, never a wake (by design) |
+| W3 command | **5/6** | "videos start dictation": same reason |
+| W3 dictation punctuation | **10/12** (6 sentences × 2 voices) | "comma" read as "camo" or "karma" with no "comma" among the near readings |
+| W4 | **6/6** (was 1/6) | — |
+| W5 | **6/6** | — |
+
+Full `scripts/voice_eval.py 3` after a6e4f03: commands 433/444, page 433/444, searches 24/24, sentences 6/6 (was 2/6), topics 60/60.
+
 ## 4. The live runs that happened by mistake
 
 At 16:02 and 16:05 UTC two commands that were meant as dry runs ran for real in your Firefox (the `--dry-run` flag bug, fixed in c53feb7). From `state/audit.jsonl`:
@@ -47,7 +62,7 @@ These are typed live runs, not voice acceptance. Your Firefox tab was left on th
 ## 5. What blocks full acceptance
 
 1. **Microphone steps MIC-06–12 and guide steps 21–40.** Only you can run them.
-2. **Repository names in long sentences.** The small Vosk model lacks "classroom". Proposed fix: a spoken-names list in config so that "find my <name> repository" phrases enter the grammar.
-3. **"comma" in dictation** is misheard by the small model with both synthetic voices. "period" and "question mark" work.
+2. **Repository names in long sentences.** Fixed for names listed in `config/spoken-names.txt` (W4 by voice 6/6). A name that is not listed is still lost.
+3. **"comma" in dictation:** now 10/12 synthetic. The rest are readings with no "comma" anywhere among the near alternatives.
 4. **A model for real summaries.** Key-sentence summaries of OCR text are weak. A model that fits (or a Claude key) is needed for good page summaries.
 5. **Live W3 and W5** need a text field you choose and a Mousepad window. Steps are in `docs/NEXT_DEVELOPMENT_STEPS.md`.
