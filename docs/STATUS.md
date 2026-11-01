@@ -5,7 +5,7 @@ MIC-06–12 pending. No milestone accepted without Ahmad.
 **Branch:** `main` = `origin/main` after Ahmad approved the merge (2026-11-01):
 PR #5's line + PR #4 + the agent engine + the model alternatives, fast-forwarded.
 **ClassroomOS approved** as a root (`/home/ahmad/Projects/ClassroomOS`).
-**Running app:** none since the 22:39 reboot; the next start runs main.
+**Running app:** none. Started for Ahmad's live test 13:48–13:55 and 14:01–14:02 (closed by Ahmad; "open VS Code" ran and was verified). **Session closed 2026-11-01 14:10:** no open PRs, no stored unfinished tasks, no background jobs; main = origin/main.
 
 ## Built this session (2026-11-01 afternoon)
 
