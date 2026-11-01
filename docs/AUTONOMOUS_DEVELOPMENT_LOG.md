@@ -216,3 +216,24 @@ this close; not the 10 hours budgeted.
   the last sample before a swap-out drop (94,596 → 65,288 KiB, not a release of memory).
   `scripts/soak.py` now samples VmSwap too and judges growth on RSS + swap.
 - Not run: hours-long soak with Firefox, VS Code and a loaded model.
+
+## Evening build (19:50–20:45 PDT) — Ahmad: "Build other features. We can test them later."
+
+All COMPLETE in automated tests only (fakes, stand-in model, disposable projects with real pytest
+and git); none was run live or with a real model.
+
+| Feature | Commit | What it does |
+|---|---|---|
+| Fix the failing tests (task-scoped lease) | 6ec11f7 | One approve for a stated bounded job; lease covers only tier-2 run/apply/undo in that project, ≤ 7 uses, 10 min, ended by Stop; rounds undo themselves when they do not help |
+| Applied changes stack | 6ec11f7 | "undo the change" goes newest first and names the earlier change |
+| What changed / why the tests failed / summarize this page | eb243a0 | Read-only git status (GIT_OPTIONAL_LOCKS=0); model explanation with a no-model fallback; page summary from OCR words as data |
+| Time, date, timers, reminders | eb243a0 | Memory only, never logged; ≤ 10, ≤ 1 day; Stop keeps them |
+| Sentence ending in the fix job | 475a999 | The orchestrator treats the actor's own questions as waiting steps |
+| Open a file at a line; questions answered in words | 2b7ef48 | `code -g file:line`; local-model answers that cannot act, not logged |
+| Propose tests (new files) | 71a71fa | patchfiles create/remove with O_EXCL and identity checks; new file only in tests/, never replacing one |
+| Folders, file/task managers, explain this file, help | 6571f8f | Home folders in Thunar; allowlist grows by two (calculator stays off); help names the new commands |
+
+Safety notes: the lease is the only approval that covers more than one step; it is created only from
+a granted request of its own kind, covers no tier-3 capability, one project, a fixed number of uses
+and a deadline, and Stop ends it (`tests/test_autofix.py::LeaseTests`). Model text is still never
+executed; questions, summaries and explanations are spoken and logged by length only.

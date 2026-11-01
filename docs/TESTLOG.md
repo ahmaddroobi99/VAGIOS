@@ -836,3 +836,31 @@ no live GUI keystrokes, no model loaded, no install other than Ruff in `.venv`.
 - **PASS `./voice-os check`** (19:28, os-33): local model "1982 MiB free, 3613 MiB needed for qwen3:4b; qwen3:0.6b is not installed"; no Claude key; start at login on.
 - **PASS soak #2** (os-33 session, 19:29–19:49): `.venv/bin/python scripts/soak.py 20 <scratchpad>/soak-20.json` → exit 0, `{"rounds": 1374, "minutes": 20.02, "peak_rss_kib": 94596, "problems": []}`. 274 samples: threads 1, fds 5 then 4, children 0 throughout; stored tasks and approval history stop at 200; audit records rotate (1,998 → 1,056 at round 1370). The summary's `rss_growth_kib_after_warmup: -28812` is **not** a memory decrease: RSS fell from 94,596 to 65,288 KiB in one step between rounds 1350 and 1355 with no workload change (swap-out on a 7.4 GiB machine under load). Fair figure: 94,144 KiB at warm-up (round 345) → 94,596 KiB before the drop, +452 KiB over ≈ 1,340 rounds. soak.py now also samples VmSwap and judges growth on RSS + swap.
 - **MANUAL-PENDING:** MIC-06–12; live keyboard-menu check; bridge add-on in Firefox; real-model plan/rewrite/change/fix; ClassroomOS approval.
+
+## 2026-10-31 19:50–20:45 PDT — Feature build (Claude os-2d), branch feat/autonomous-2026-10-31
+
+Ahmad: "Build other features. We can test them later… make it coding assistant." Every feature has
+automated tests on fakes, stand-in models and disposable projects (real pytest and git runs); none
+was used live, with the microphone, or with a real model.
+
+- **PASS** `tests/test_autofix.py` 8 (+4 subtests): one approve → lease → two rounds to green (2 → 1 → 0
+  failing, real pytest), steps logged `lease <id>`, lease gone after; a round that does not help is
+  undone; reject runs nothing; Stop mid-job ends it and the lease with nothing written; passing tests
+  need no job; lease refuses other projects, tier 3, unleasable capabilities, used-up and expired.
+- **PASS** `tests/test_scenario.py` 5: the sentence "open GitHub, find my ClassroomOS repository, open the
+  project in VS Code, and fix the failing tests" → three steps, one question, approve → green; reject →
+  task cancelled, nothing changed.
+- **PASS** `tests/test_codehelp.py` 19: git status/numstat parsing and a real scratch repository (index
+  mtime unchanged — nothing written), why the tests failed (model and no-model fallback), page summary,
+  time/date, reminders (fake scheduler; not in the audit log; Stop keeps them; limits), open a file at a
+  line (`code -g`, secret/unknown refused), questions answered and not logged, new test files proposed →
+  created after approve → deleted by undo; an existing test file never replaced; a file appearing before
+  apply stops it; an edited new file is not deleted; home folders; app allowlist; explain this file with
+  secret lines withheld.
+- **PASS** synthetic voice subset: `scripts/voice_eval.py 1 "fix the failing" "what time" "what changed"
+  "why did" "summarize" "explain this file" "downloads folder"` → commands 14/14, page 13/14 ("fix the
+  failing tests" heard as "thats the failing tests" in the page pass).
+- **PASS final** (20:40, HEAD 6571f8f): `.venv/bin/python -m pytest -q -p no:cacheprovider` → 590 passed,
+  163 subtests, 1 warning, 58.71 s; mypy "Success: no issues found in 69 source files"; Ruff clean.
+- **MANUAL-PENDING:** all of the above on the real desktop; a real model for fixes, tests, answers and
+  summaries.

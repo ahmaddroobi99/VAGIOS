@@ -2,9 +2,9 @@
 
 **Current gate:** human voice acceptance (Phase 4.5); MIC-01–05 confirmed,
 MIC-06–12 pending. No milestone accepted without Ahmad. M6 not started.
-**Branch:** `feat/autonomous-2026-10-31` (local, not pushed): 12 commits on
-`main` at bf6597e from the 13:46–15:10 autonomous session, plus its closing
-docs and `scripts/soak.py`. Merging to `main` and pushing are Ahmad's.
+**Branch:** `feat/autonomous-2026-10-31` (local, not pushed): 22 commits on
+`main` at bf6597e — the 13:46–15:10 session, its close, and the 19:50–20:45
+feature build Ahmad asked for. Merging to `main` and pushing are Ahmad's.
 **Running app:** none. The 10:02 app (PID 70040) stopped at 14:35 (“window
 closed”); after the 19:21 reboot the login start (PID 3104) ran the branch's
 code and stopped at 19:24 (“window closed”). Next start runs the branch.
@@ -26,18 +26,28 @@ code and stopped at 19:24 (“window closed”). Next start runs the branch.
   released on Stop). Accessible control listing: “what can I click”.
 - Optional Firefox page bridge (loopback, paired, read-only add-on): written
   and tested on fakes; add-on not installed.
+- "fix the failing tests": one approve opens a task-scoped lease (tier 2
+  run/apply/undo, one project, ≤ 7 uses, 10 min, Stop ends it); works as the
+  last step of a sentence. "propose tests for …" creates new test files
+  after approve. Open a file at a line; explain this file; why the tests
+  failed; what changed (read-only git); summarize this page; questions
+  answered in words; time/date, timers and reminders (memory only); home
+  folders, file manager, task manager.
 
-## Latest verification (2026-10-31 19:28, HEAD 4a26af7 + docs)
+## Latest verification (2026-10-31 20:40, HEAD 6571f8f)
 
-- pytest **561 passed / 159 subtests**, 1 existing GLib warning, 53.7 s,
-  peak RSS 269 MiB.
-- Strict mypy: **no issues, 63 files**. Ruff (correctness set): clean.
-- Soak (`scripts/soak.py 20`, 19:29–19:49, fakes, real pytest children):
+- pytest **590 passed / 163 subtests**, 1 existing GLib warning, 58.7 s.
+- Strict mypy: **no issues, 69 files**. Ruff (correctness set): clean.
+- New features are tested on fakes, stand-in models and disposable
+  projects with real pytest and git runs; none was used live or with a
+  real model (none fits in memory).
+- Soak (`scripts/soak.py 20`, 19:29–19:49, before the evening features):
   1,374 rounds, 0 problems, exit 0; RSS 94,144 KiB at warm-up and 94,596
   KiB just before a one-step drop to 65,288 KiB at round 1355 (pages swapped
   out, not freed): +452 KiB over ≈ 1,340 rounds. Threads 1, fds 4–5, child
   processes 0 at every sample; stored tasks and approval history capped at 200.
-- Synthetic voice eval (autonomous session): commands 117/120, page 118/120.
+- Synthetic voice eval: commands 117/120, page 118/120 (afternoon); the
+  evening phrases 14/14 commands, 13/14 page.
 
 ## Human acceptance
 

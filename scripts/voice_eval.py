@@ -99,6 +99,14 @@ COMMANDS: list[tuple[str, str, dict[str, str]]] = [
     ("model status", "", {}),
     ("propose a fix for the failing tests", "propose_fix", {"project": "this"}),
     ("AIOS, open the edit menu.", "menu_key", {"action": "open", "menu": "edit"}),
+    # Added 2026-10-31 evening: the coding and everyday commands.
+    ("fix the failing tests", "", {}),
+    ("what time is it", "", {}),
+    ("what changed in the project", "project_changes", {"project": "this"}),
+    ("why did the tests fail", "explain_failures", {}),
+    ("summarize this page", "summarize_page", {}),
+    ("explain this file", "explain_file", {"project": "this", "file": "this"}),
+    ("open my downloads folder", "open_folder", {"folder": "downloads"}),
 ]
 # Several commands in one breath: the commands their steps must become.
 SENTENCES: list[tuple[str, list[str]]] = [

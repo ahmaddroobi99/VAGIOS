@@ -299,6 +299,27 @@ A sentence of several commands is checked the same way before its first step run
 
 **A fix across several files.** After `run the tests` fails, `propose a fix for the failing tests` gathers the files the failures name: the failing test files (shown to the model, never changed) and the project's own source files from the tracebacks and the tests' imports (at most three). The local model answers with search-and-replace edits; each must match exactly once in a file that was offered, or the whole proposal is refused — an edit to a test, to any other path, or one that matches nothing. `show the change` reads it file by file. `apply the change` (approve) writes all the files or none: every file must still be as proposed before the first is written, and if one cannot be written, or you say stop part way, the files already written are put back. The tests run again. `undo the change` restores every file, or none when one was edited since. Each step is listed, by file name and line counts only, in `state/patches/history.jsonl`. Test runs no longer write `.pyc` files into the project (a same-size change made within a second of the last run could otherwise be tested against stale bytecode). Apply and undo also refuse changed file/directory identities and symlink targets. Backups retain exact bytes privately; undo restores original permissions and CRLF line endings; Stop discards late model replies and prevents a staged patch from replacing source. These checks do not lock out unrelated programs that write concurrently.
 
+## Coding assistant
+
+```text
+fix the failing tests                  one approve for a bounded job: test, fix, apply, test again
+propose tests for the add function     a new tests/test_<name>.py, written only after approve
+explain this file                      the file open in VS Code, by the local model
+why did the tests fail                 the last failing run explained (or its failure lines without a model)
+what changed in the project            git status of the approved project, read only
+open the file ops dot py at line twelve
+```
+
+**Fix the failing tests.** Voice OS names the approved project in view, the job and its bounds (at most 3 rounds or 10 minutes; a round that does not reduce the failing tests is undone; no commit, push, install or change outside the project) and waits for `approve`. That one grant opens a **lease**: for this job only, the project's tests may run and its own reviewed changes may be applied or undone without asking again — never anything of tier 3, never another project, at most 7 steps, ended by the job's end, its deadline or `stop`. Each step still goes through the normal checks and is logged with the lease's id. It works as the last step of a sentence too: “AIOS, open GitHub, find my ClassroomOS repository, open the project in VS Code, and fix the failing tests” runs the first steps, asks once, then works alone. Every change it kept stays undoable: `undo the change` goes newest first.
+
+**Tests for code.** `propose tests for the add function` (or `propose tests for ops dot py`) sends the source file to the local model as data and proposes `tests/test_<name>.py`; an existing test file is never replaced. `apply the change` (approve) creates the file without replacing anything and runs the tests; `undo the change` deletes it while it is exactly as created.
+
+**Questions.** A request that starts like a question and matches no command (“how does a kalman filter work”) is answered by the local model in words only; it cannot act and names a Voice OS command when you ask for an action. The audit log keeps the answer's length, never the question.
+
+## Everyday
+
+`what time is it`, `what is the date`, `set a timer for ten minutes`, `remind me in an hour to call home`, `what reminders are set`, `cancel the timers`. Reminders live only in the window's memory (not on disk, not in the audit log) and are lost if Voice OS closes; at most 10, at most a day ahead; `stop` does not drop them. `open my downloads folder` (home, documents, downloads, desktop, pictures, music, videos) opens it in the file manager; `open files` and `open task manager` start those programs. `summarize this page` has the local model summarize the words on the page in front.
+
 ## Explaining a project
 
 ```text

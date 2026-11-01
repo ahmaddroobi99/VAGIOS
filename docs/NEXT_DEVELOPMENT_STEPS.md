@@ -16,6 +16,7 @@ below is in `docs/AUTONOMOUS_DEVELOPMENT_LOG.md` and `docs/TESTLOG.md`.
 | Voice regressions | COMPLETE for synthetic voices | Piper→Vosk eval; vocabulary check | Real microphone MIC-06–12 |
 | Strict typing / lint | COMPLETE | mypy strict 0 errors; Ruff (correctness set) clean | Ruff style rules not adopted |
 | Developer scenario end to end | COMPLETE on fakes | GitHub → repo → VS Code → tests (approve) → explain → fix → apply → tests pass | Live desktop + real model |
+| Fix-the-tests job (lease), propose tests, open file at line, explain file, why tests failed, what changed, questions, page summary, timers/reminders, folders | COMPLETE in automated tests | Fakes, stand-in model, real pytest/git on disposable projects | Live desktop; a real model |
 | Resource stability | PARTIALLY COMPLETE | 20-minute soak on fakes (see log) | Hours-long soak with Firefox, VS Code and a loaded model |
 
 ## Needs Ahmad (cannot be done or decided by an agent)
@@ -38,6 +39,12 @@ below is in `docs/AUTONOMOUS_DEVELOPMENT_LOG.md` and `docs/TESTLOG.md`.
 Record PASS/FAIL per step in docs/TESTLOG.md.
 
 **Bridge (≈ 10 min, after decision 4):** load the add-on temporarily, pair, restart Voice OS, open a GitHub repository page, say "what can I click" (expect icon buttons such as Star by name), then "click star" only on a repository you are willing to star — or on a local test page (`tests/fixtures/fields.html`).
+
+**Evening features (≈ 15 min, after a model fits or with Claude):** in an approved project with a
+failing test, say "fix the failing tests" → approve → listen to the rounds → "undo the change" until
+back; "propose tests for <a function>" → "show the change" → approve or discard; "open the file
+<name> dot py at line ten"; "what changed in the project"; "set a timer for one minute" (it should
+speak after a minute); "open my downloads folder".
 
 ## Next engineering, in order
 
