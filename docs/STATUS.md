@@ -2,7 +2,7 @@
 
 **Current gate:** human voice acceptance (Phase 4.5); MIC-01–05 confirmed,
 MIC-06–12 pending. No milestone accepted without Ahmad. M6 not started.
-**Branch:** `feat/autonomous-2026-10-31` (local, not pushed): 22 commits on
+**Branch:** `feat/autonomous-2026-10-31` (local, not pushed): 25 commits on
 `main` at bf6597e — the 13:46–15:10 session, its close, the 19:50–20:20
 feature build Ahmad asked for, and the 22:41 "your own files" feature. Merging to `main` and pushing are Ahmad's.
 **Running app:** none. The 10:02 app (PID 70040) stopped at 14:35 (“window
