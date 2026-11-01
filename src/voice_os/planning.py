@@ -37,6 +37,7 @@ PLAN_SYSTEM = (
     "what changed in the project | why did the tests fail | summarize this page | "
     "open the file <file name> at line <number> | propose tests for <what to test> | explain this file | "
     "open my downloads folder | open files | open task manager | what did i download | where is the file <file name> | "
+    "write a summary of my current project | "
     "search the web for <words> | search you tube for <words> | search git hub for <words> | scroll down | scroll up | "
     "go back | new tab | close this tab | read this page | find <words> on the page | click <words on screen> | "
     "what windows are open | what is on my screen | maximize the window | minimize the window. "

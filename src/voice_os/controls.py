@@ -59,6 +59,7 @@ PROPOSE_TESTS = "propose_tests"
 OPEN_FOLDER = "open_folder"
 RECENT_DOWNLOADS = "recent_downloads"
 FIND_HOME_FILE = "find_home_file"
+PROJECT_SUMMARY = "project_summary"
 EXPLAIN_FILE = "explain_file"
 EXPLAIN_FAILURES = "explain_failures"
 SUMMARIZE_PAGE = "summarize_page"
@@ -69,7 +70,7 @@ CAPABILITIES = frozenset(
      SCREEN, DESCRIBE_SCREEN, WINDOWS, OPEN_PROJECT, CLICK, COPY, RECALL, RUN_TESTS, TEST_RESULTS,
      PROPOSE_CHANGE, PROPOSE_FIX, SHOW_CHANGE, APPLY_CHANGE, UNDO_CHANGE, DISCARD_CHANGE, LIST_CONTROLS, MENU,
      PROJECT_CHANGES, EXPLAIN_FAILURES, SUMMARIZE_PAGE, OPEN_FILE, PROPOSE_TESTS, OPEN_FOLDER, EXPLAIN_FILE,
-     RECENT_DOWNLOADS, FIND_HOME_FILE}
+     RECENT_DOWNLOADS, FIND_HOME_FILE, PROJECT_SUMMARY}
 ) | BROWSING
 
 MAX_VOLUME = 150
@@ -361,6 +362,11 @@ _PROPOSE_TESTS = re.compile(r"^(?:propose|generate|suggest) (?:a |some )?tests? 
 _NAMED_FILE = re.compile(rf"^(?:the file )?(?P<file>{_FILE_NAME})$")
 # One of your own folders in the file manager (voice_os.folders): "open my downloads folder".
 _OPEN_FOLDER = re.compile(r"^(?:open|show) (?:me )?(?:my |the )?(?P<name>home|documents|downloads|desktop|pictures|music|videos) folder$")
+# A written summary of a project, opened in the text editor (voice_os.projectreport).
+_PROJECT_SUMMARY = re.compile(
+    r"^(?:write|make|create) (?:me )?(?:a )?(?:summary of (?:my |the |this )?(?:current )?(?:(?P<name>[a-z0-9][a-z0-9 .'-]{0,40}?) )?project"
+    r"|project summary)(?: in (?:a |the )?(?:text editor|mousepad|editor))?$"
+)
 # The folder of the file "where is the file …" just found.
 _FOUND_FOLDER = frozenset({"open that folder", "open the folder", "show that folder", "open the folder it is in",
                            "show me where it is", "open its folder"})
@@ -677,6 +683,10 @@ def control_command(norm: str) -> Control | None:
         return Control(OPEN_FOLDER, {"folder": "found"})
     if phrase in _RECENT_DOWNLOADS:
         return Control(RECENT_DOWNLOADS, {})
+    found = _PROJECT_SUMMARY.match(phrase)
+    if found:
+        name = (found.group("name") or "").strip()
+        return Control(PROJECT_SUMMARY, {"project": name if name and name not in {"current", "this", "my"} else "this"})
     found = _FIND_HOME_FILE.match(phrase)
     if found:
         return Control(FIND_HOME_FILE, {"file": found.group("file") or found.group("b")})
@@ -971,6 +981,9 @@ def goal_line(capability: str, arguments: dict[str, str]) -> str:
         return f"Open your {arguments.get('folder', 'home')} folder in the file manager."
     if capability == RECENT_DOWNLOADS:
         return "Say your newest downloads."
+    if capability == PROJECT_SUMMARY:
+        where = "the project in view" if arguments.get("project", "this") == "this" else arguments.get("project", "")
+        return f"Write a summary of {where} and open it in the text editor."
     if capability == FIND_HOME_FILE:
         # The file's name stays out of the goal, which the audit log keeps.
         return "Find a file by name in your home folders."
@@ -1111,6 +1124,7 @@ _GRAMMAR = (
     "what did i download",
     "where is the file read me dot md",
     "open that folder",
+    "write a summary of my current project",
     "why did the tests fail",
     "summarize this page",
     "explain this file",

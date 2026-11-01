@@ -59,6 +59,7 @@ from voice_os.codehelp import (
 )
 from voice_os.editor import run_open_file, verify_open_file
 from voice_os.folders import FOLDERS, run_open_folder, verify_open_folder
+from voice_os.projectreport import run_project_summary, verify_project_summary
 from voice_os.homefiles import run_find_home_file, run_recent_downloads, verify_find_home_file, verify_recent_downloads
 from voice_os.testgen import run_propose_tests, verify_propose_tests
 from voice_os.fixes import run_propose_fix, verify_propose_fix
@@ -215,6 +216,8 @@ def _control_arguments_ok(name: str, arguments: dict[str, object]) -> bool:
         return set(arguments) == {"folder"} and (arguments.get("folder") in FOLDERS or arguments.get("folder") == "found")
     if name == controls.RECENT_DOWNLOADS:
         return arguments == {}
+    if name == controls.PROJECT_SUMMARY:
+        return set(arguments) == {"project"} and 1 <= len(str(arguments["project"])) <= 60
     if name == controls.FIND_HOME_FILE:
         file = str(arguments.get("file", ""))
         return set(arguments) == {"file"} and 3 <= len(file) <= 90 and "/" not in file and ".." not in file
@@ -803,6 +806,9 @@ CAPABILITIES: dict[str, Capability] = {
                                      verify_recent_downloads, 10.0, 0),
     controls.FIND_HOME_FILE: _spec(controls.FIND_HOME_FILE, 0, frozenset({"file"}), run_find_home_file,
                                    verify_find_home_file, 15.0, 0),
+    # A new summary file in Voice OS's own state/reports (O_EXCL, mode 600), opened in Mousepad; the project is only read.
+    controls.PROJECT_SUMMARY: _spec(controls.PROJECT_SUMMARY, 1, frozenset({"project"}), run_project_summary,
+                                    verify_project_summary, 40.0, 0, idempotent=False),
     # Opens an approved project's file in VS Code (code -g); no key is pressed in the editor.
     controls.OPEN_FILE: _spec(controls.OPEN_FILE, 1, frozenset({"project", "file", "line"}), run_open_file,
                               verify_open_file, 40.0, 0, idempotent=False),

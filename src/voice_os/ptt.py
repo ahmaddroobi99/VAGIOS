@@ -22,6 +22,7 @@ from voice_os.rewrite import GRAMMAR_ONLY, INSTRUCTIONS as REWRITES, rewriter
 from voice_os.taskstore import TaskStore
 from voice_os.runtime import Runtime, send_task, submit_task
 from voice_os.apps import resolve_app
+from voice_os.controls import control_command
 from voice_os.parse import AIOS_SOUNDS, parse, strip_aios
 from voice_os.sites import SITES, PageDraft, has_text_field, help_speech, site_followup
 from voice_os.speech import use_voice
@@ -473,6 +474,9 @@ class Actor:
             self._note_site(said, text)
             return said
         written = _WRITE.match(text)
+        if written and control_command(text) is not None:
+            # "write a summary of my current project" is a command, not words to type.
+            written = None
         if written and self.page.drafting:
             if written.group(1) in _PAGE_ENTER:
                 return self._say("I will not press Enter on this page.")
