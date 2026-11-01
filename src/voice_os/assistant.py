@@ -63,8 +63,8 @@ def _client(key: str) -> Any:
 KEY_FILE = Path.home() / ".config" / "voice-os" / ".env"
 
 
-def key_from_file(path: Path) -> tuple[str, str]:
-    """(key, problem) from ``ANTHROPIC_API_KEY=...`` in ``path``. A file others can read is not used."""
+def key_from_file(path: Path, name: str = "ANTHROPIC_API_KEY") -> tuple[str, str]:
+    """(key, problem) from ``<name>=...`` in ``path``. A file others can read is not used."""
     try:
         mode = path.stat().st_mode
     except OSError:
@@ -76,8 +76,8 @@ def key_from_file(path: Path) -> tuple[str, str]:
     except (OSError, UnicodeError):
         return "", f"I could not read {path}."
     for line in lines:
-        name, _sep, value = line.strip().removeprefix("export ").partition("=")
-        if name.strip() == "ANTHROPIC_API_KEY":
+        found, _sep, value = line.strip().removeprefix("export ").partition("=")
+        if found.strip() == name:
             return value.strip().strip("'\""), ""
     return "", ""
 

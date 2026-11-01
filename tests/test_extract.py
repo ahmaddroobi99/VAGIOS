@@ -65,7 +65,7 @@ class PageSummaryTests(unittest.TestCase):
         model.key = ""
         _desk, _screen, actor = _browser(["Kalman notes"], {"Kalman notes": page}, local_model=model)
         said = actor.accept("summarize this page")
-        self.assertTrue(said.startswith("Kalman notes. Without the local model, its key sentences are: Kalman filters"), said)
+        self.assertTrue(said.startswith("Kalman notes. Without a language model, its key sentences are: Kalman filters"), said)
         self.assertEqual(model.prompts, [])
         self.assertTrue(actor.runtime.audit.records[-1]["verified"])
 

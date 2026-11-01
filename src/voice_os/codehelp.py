@@ -186,8 +186,14 @@ def run_summarize_page(_arguments: dict[str, str], ctx: Any) -> str:
     ctx.notes.pop("summary", None)
     if ctx.screen is None:
         return "I cannot read the page."
-    model: Any = getattr(ctx, "local_model", None)
-    unready = str(model.ready() or "") if model is not None else "no local model is set up."
+    from voice_os.report import is_cloud, load_settings
+
+    agent: Any = getattr(ctx, "agent_model", None)
+    model: Any = agent if agent is not None else getattr(ctx, "local_model", None)
+    unready = str(model.ready() or "") if model is not None else "no language model is set up."
+    if not unready and is_cloud(model) and not load_settings().cloud_page_text:
+        # Page text may not leave this computer (config/agent.txt): key sentences instead, nothing sent.
+        unready = "sending page text to a cloud model is off in config/agent.txt (cloud_page_text)."
     wid, title, problem = _browser(ctx)
     if problem or wid is None:
         return problem
@@ -199,10 +205,10 @@ def run_summarize_page(_arguments: dict[str, str], ctx: Any) -> str:
         # No model fits: the page's own most representative sentences (voice_os.extract), said as such.
         picked = key_sentences(text)
         if not picked:
-            return f"Summarizing needs the local model: {unready} Say read this page instead."
+            return f"Summarizing needs a language model: {unready} Say read this page instead."
         summary = " ".join(picked)
         ctx.notes["summary"] = summary
-        return f"{page_name(title)}. Without the local model, its key sentences are: {summary}"
+        return f"{page_name(title)}. Without a language model, its key sentences are: {summary}"
     prompt = f"Page title: {page_name(title)}\n<page_text>\n{text[:MAX_CONTEXT_CHARS]}\n</page_text>"
     answer = model.ask(prompt, system=SUMMARY_SYSTEM)
     ctx.cancel.check()
@@ -212,6 +218,9 @@ def run_summarize_page(_arguments: dict[str, str], ctx: Any) -> str:
     if not summary:
         return "The model gave no summary."
     ctx.notes["summary"] = summary
+    from voice_os.report import add_to_report
+
+    add_to_report(ctx.notes, page_name(title) or "this page", summary)
     return f"{page_name(title)}. {summary}"
 
 

@@ -11,6 +11,9 @@ from typing import Any
 from voice_os.agent import split_steps
 from voice_os.approvals import EXPIRED, Broker, Request
 from voice_os.audit import AuditLog
+from voice_os.autopilot import Autopilot, Hooks as AutopilotHooks, explicit_goal
+from voice_os.awareness import open_windows
+from voice_os.report import is_cloud, load_settings as agent_settings
 from voice_os.cancel import CancelToken
 from voice_os.dictation import FieldDictation, Target, describe, window_in_use
 from voice_os.everyday import Reminders
@@ -155,6 +158,7 @@ class Actor:
         code_focus: Any = None,
         assistant: Any = None,
         local_model: Any = None,
+        agent_model: Any = None,
         tasks: Path | None = None,
         approvals_log: Path | None = None,
     ) -> None:
@@ -218,6 +222,9 @@ class Actor:
         self.runtime.dictation = self.field
         self.runtime.assistant = assistant
         self.runtime.local_model = local_model
+        # Autopilot plans and summaries: free cloud models then the local one (voice_os.llm). None: no autopilot,
+        # and summaries use the local model.
+        self.runtime.agent_model = agent_model
         self.forms = FormSession(
             self.runtime.audit,
             clock=clock or time.monotonic,
@@ -247,6 +254,17 @@ class Actor:
                 check=self._check_step,
             ),
             self.tasks,
+        )
+        # One spoken goal, observed and re-planned round by round (voice_os.autopilot).
+        self.autopilot = Autopilot(
+            self.runtime.agent_model,
+            AutopilotHooks(
+                plan=self._fixed_plan,
+                run_round=self._autopilot_round,
+                observe=self._observe,
+                cancelled=lambda: self.cancel.cancelled,
+                announce=lambda line: self.runtime.on_plan(line) if self.runtime.on_plan is not None else None,
+            ),
         )
         # A yes-or-no question of the actor's own (resume a task, run a model's plan, forget tasks): what, until when, and the action.
         self.confirm_wait: tuple[str, float, Any] | None = None
@@ -429,6 +447,9 @@ class Actor:
                 return self._say("Rejected.")
             said = self.runtime.reject()
             left = self.orchestrator.after_rejection()
+            if self.autopilot.paused is not None:
+                self.autopilot.drop()
+                left = f"{left} Autopilot ended.".strip()
             return self._say(f"{said} {left}".strip())
         task_reply = self._task_command(text)
         if task_reply is not None:
@@ -519,6 +540,9 @@ class Actor:
             return self._say(said)
         if self.writer.drafting:
             return self._logged(self.writer.insert(text))
+        goal = None if self.addon_wait else explicit_goal(text)
+        if goal is not None:
+            return self._say(self._autopilot(goal))
         everyday = None if self.addon_wait else self.reminders.handle(text)
         if everyday is not None:
             return self._say(everyday)
@@ -550,8 +574,70 @@ class Actor:
             return self._say(self._model_plan(text))
         return said
 
+    def _fixed_plan(self, phrase: str) -> Any:
+        from voice_os.runtime import plan as fixed_plan
+
+        return fixed_plan(phrase, self.runtime.files, here=self.runtime.project_here)
+
+    def _autopilot(self, goal: str) -> str:
+        """Autopilot: observe, plan a few checked steps, run them, observe again, until the goal is reached."""
+        if self.runtime.pending or self.forms.pending is not None or self.orchestrator.waiting_task is not None:
+            return "Say approve or reject the current action first."
+        return self.autopilot.start(goal)
+
+    def _autopilot_round(self, goal: str, phrases: list[str], tiers: list[int], task_id: str) -> tuple[str, str]:
+        """One round of autopilot steps through the orchestrator; its spoken summary and the task's final state."""
+        said = self._orchestrated(
+            lambda: self.orchestrator.start(goal, phrases, tiers, source="autopilot", task_id=task_id), phrases
+        )
+        stored = self.tasks.get(task_id)
+        if stored is None:
+            return said, "cancelled" if self.cancel.cancelled else "failed"
+        return said, stored.status
+
+    def _observe(self) -> str:
+        """What the autopilot may see now. Titles always; command output and screen text as config/agent.txt allows."""
+        settings = agent_settings()
+        cloud = is_cloud(self.runtime.agent_model)
+        lines: list[str] = []
+        front = self._screen_note()
+        lines.append(f"Front window: {front or 'unknown'}")
+        try:
+            listed = open_windows(self.desktop)
+        except Exception:
+            listed = []
+        if listed:
+            lines.append("Open windows: " + ", ".join(listed[:12]))
+        notes = self.runtime.notes
+        results = notes.get("results")
+        if isinstance(results, list) and results:
+            lines.append("Video results seen: " + " | ".join(f"{n}. {t}" for n, t in enumerate(results[:10], 1)))
+        summary = notes.get("summary")
+        if isinstance(summary, str) and summary:
+            lines.append(f"Last page summary: {summary}")
+        command = notes.get("command")
+        if command is not None and hasattr(command, "observed") and (not cloud or settings.cloud_command_output):
+            lines.append(f"Last command, {command.command}, exit code {command.exit_code}:\n{command.observed()}")
+        if (not cloud or settings.cloud_screen_text) and self.runtime.screen is not None:
+            lines.append(self._screen_text())
+        return "\n".join(line for line in lines if line)
+
+    def _screen_text(self) -> str:
+        from voice_os.browse import page_text
+
+        try:
+            target = window_in_use(self.desktop)
+            if target is None:
+                return ""
+            text = page_text(self.runtime.screen.words(target.wid))
+        except Exception:
+            return ""
+        return f"Text read on the front window: {text[:2500]}" if text else ""
+
     def _model_plan(self, goal: str) -> str:
-        """A request the fixed commands do not cover: the local model proposes known commands; you approve the plan."""
+        """A request the fixed commands do not cover: autopilot when it is ready and allowed, else the local model's plan."""
+        if agent_settings().autonomy == "auto" and not self.autopilot.ready():
+            return self._autopilot(goal)
         from voice_os.runtime import plan as fixed_plan
 
         if _QUESTION.match(goal):
@@ -603,6 +689,7 @@ class Actor:
         self.field.abandon()
         self.forms.clear()
         self.runtime.pending = None
+        self.autopilot.drop()
         # Whatever waited for approval can never be granted after Stop, the actor's own questions included.
         self.approvals.cancel("stopped")
         self.confirm_wait = None
@@ -655,14 +742,21 @@ class Actor:
         return self._say(said)
 
     def _continue_task(self, said: str, before: int) -> str:
-        """After an approval: a task that waited on that step goes on with its other steps."""
+        """After an approval: a task that waited on that step goes on with its other steps, then autopilot goes on."""
         if self.orchestrator.waiting_task is None:
-            return said
+            return self._resume_autopilot(said)
         task = self.orchestrator.waiting_task
         records = self.runtime.audit.since(before)
         rest = self._orchestrated(lambda: self.orchestrator.after_approval(records, said), task.steps,
                                   self.orchestrator.waiting_index + 1)
-        return self._say(f"{said} {rest}".strip()) if rest else said
+        said = self._say(f"{said} {rest}".strip()) if rest else said
+        return self._resume_autopilot(said)
+
+    def _resume_autopilot(self, said: str) -> str:
+        if self.autopilot.paused is None or self.orchestrator.waiting_task is not None or self.runtime.pending:
+            return said
+        more = self.autopilot.resume(said)
+        return self._say(f"{said} {more}".strip()) if more else said
 
     def _ask_confirm(self, question: str, action: Any, capability: str, arguments: dict[str, Any]) -> str:
         """A question of the actor's own, tier 2: "approve" runs ``action`` once, for exactly these arguments."""
@@ -816,7 +910,11 @@ class Actor:
         if step in self.agent_steps:
             self.agent_at = self.agent_steps.index(step)
         before = self.runtime.audit.mark()
-        said = self.accept(step)
+        if step.startswith("run command "):
+            # An allowlisted developer command keeps its exact words: flags and paths are not speech.
+            said = self._say(self.runtime.command(step))
+        else:
+            said = self.accept(step)
         return said, self.runtime.audit.since(before)
 
     def _screen_note(self) -> str:

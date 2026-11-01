@@ -373,7 +373,7 @@ def run_list_results(_arguments: dict[str, str], ctx: Any) -> str:
     _wid, found, problem = _read_results(ctx)
     if problem:
         return problem
-    shown = found[:5]
+    shown = found[:10]
     ctx.notes["results"] = [result.title for result in shown]
     listed = " ".join(f"{number}: {_short(result.title)}." for number, result in enumerate(shown, start=1))
     return f"I can see {_count(len(found))}. {listed} Say play the first video, or another number."

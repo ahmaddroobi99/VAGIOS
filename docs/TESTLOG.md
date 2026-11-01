@@ -978,3 +978,13 @@ boot ending 2026-10-31 15:00 had no OOM lines.
   download", "where is the file …"): `scripts/soak.py 20` → 1,296 rounds, 0 problems, exit 0; peak RSS 94,552 KiB, memory
   growth after warm-up −5,512 KiB (pages went to swap: RSS + swap stayed ≤ 94,768 KiB); threads 1, fds 4–5, child
   processes 0 at every sample; in-memory audit records stayed ≤ 2,000, and stored tasks and approval history were capped at 200.
+
+## 2026-11-01 — Autonomy slice (cloud container, headless)
+
+- **Environment:** Claude Code cloud container; Python 3.13.18 (project pins 3.14); scratch venv with pytest 9.0.2, mypy 1.19.1, anthropic 1.15.0, vosk 0.3.45, ruff. No X display, xdotool, microphone, Ollama or provider keys.
+- **Baseline before changes:** `python -m pytest -q` → **474 passed, 9 failed, 113 subtests**. The 9: MPRIS private bus (no dbus-daemon), two screen tests (PIL missing), two speech tests (no voices), devtools/patches/dictation/brief-example tests whose scratch projects lack pytest. Environment-caused; same 9 after.
+- **PASS new tests:** `python -m pytest -q tests/test_autonomy.py` → **35 passed, 34 subtests**. Covers provider request shape, scrubbing, 401/429, key-file mode, chain fall-through; allowlist matrix (13 allowed, 17 refused); real `wc`, `git status`, `grep`, `ls`, `python3 script.py` runs in temp approved folders; autopilot parse, refusal feedback, injected screen text, approval pause/resume through the real Actor, 30-step limit; YouTube picks 6–10; summaries/report; motion maths.
+- **After changes:** `python -m pytest -q` → **509 passed, 9 failed (same 9), 147 subtests** in ~35 s.
+- **mypy --strict (Python 3.13):** 87 errors in 14 files, all in files untouched by this slice except one pre-existing `ptt.py:127` (untyped `Actor.__init__`); none in llm/commands/autopilot/report/motion.
+- **ruff check** on the five new modules and the new test file: clean.
+- **MANUAL-PENDING:** live provider call, desktop pointer glide, YouTube 10-result OCR, page summary on a real page, microphone phrasing. Steps in docs/AUTONOMY.md. Nothing marked passed.

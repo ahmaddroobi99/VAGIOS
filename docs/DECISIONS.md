@@ -742,3 +742,15 @@ dependencies in the venv, and no installs/models/pushes/sudo. Work is on `feat/a
 - **Evidence:** the key check returned 200 (limit 100, free-tier account). `openai/gpt-4o` answered "OK" for
   $0.00004. Through `make_brain()`: a spoken-style answer in 1.6 s, and two model plans checked by the fixed planner
   in 0.7 s and 1.2 s. `tests/test_brain.py` covers 6 cases (no network).
+
+## 2026-11-01 — Autonomy: autopilot loop, free cloud planning, allowlisted commands
+
+- **Decision:** add an observe→plan→act loop (`autopilot.py`, ReAct-shaped) on top of the existing orchestrator. Steps are command phrases checked by the fixed planner, or developer command lines checked by an argv allowlist (`commands.py`). Steps of tier 0–1 run without a plan approval (`autonomy auto` in `config/agent.txt`); tier 2 pauses for "approve" and the loop resumes after it; tier 3 for "approve submit"; tier 4 never. 8 rounds / 30 steps / 10 per round.
+- **Why:** Ahmad asked for voice-to-action autonomy without holding at each step, CLI jobs of up to about 30 commands, and an agent that knows what is on screen. The existing rules forbid a model-driven shell and model-chosen tiers; the allowlist and registry tiers keep both rules while giving real developer reach.
+- **Alternatives:** (a) let the model emit shell lines: rejected, AGENTS.md §6; (b) keep "approve the plan" for every plan: kept as `autonomy plan`; (c) larger single-shot plans: rejected, later steps need earlier results (YouTube titles, test output).
+- **Free model:** OpenAI-compatible client for Groq, Gemini, OpenRouter, Cerebras with the user's own keys (env or `~/.config/voice-os/.env`, 600), falling through to local Ollama. No key is shipped or obtained on the user's behalf. Default model names unverified live.
+- **Privacy defaults:** titles and step results always go to the planning model; command output and page text for summaries yes; OCR screen text no (`cloud_screen_text`). Key-shaped text scrubbed from prompts; a step carrying key-shaped text is refused (exfiltration through search URLs).
+- **Autopilot only with an explicit agent model:** when no `agent_model` is passed (tests, older callers), the earlier approve-the-plan path with the local model is unchanged.
+- **Motion:** minimum-jerk pointer glide (Flash & Hogan 1985) before clicks/scrolls, paced scroll and typing; best effort, the exact pointer move still follows.
+- **Bug found:** the secret-name environment filter removes `GIT_CONFIG_KEY_<n>` but keeps `GIT_CONFIG_COUNT`, which breaks git. Commands drop all `GIT_CONFIG_*` together. `devtools` keeps its filter (it runs no git).
+- **Evidence:** tests/test_autonomy.py (35 tests) and full suite in TESTLOG 2026-11-01.

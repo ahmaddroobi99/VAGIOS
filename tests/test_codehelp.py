@@ -107,7 +107,7 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(said, "Install notes. It explains how to install the program.")
         self.assertIn("<page_text>\nInstallation", model.prompts[0])
         model.key = ""
-        self.assertTrue(actor.accept("summarize this page").startswith("Summarizing needs the local model"))
+        self.assertTrue(actor.accept("summarize this page").startswith("Summarizing needs a language model"))
 
 
 class Scheduler:

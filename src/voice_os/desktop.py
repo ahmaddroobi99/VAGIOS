@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from collections.abc import Callable
 from typing import Any
 
+from voice_os.motion import MotionSettings, glide_args, glide_path, load_motion
+
 
 # xclip -i stays in the background to serve the clipboard. Without these it would
 # keep the caller's stdout open, so `./voice-os run ... | tee` never finished.
@@ -34,8 +36,33 @@ class Window:
 
 
 class Desktop:
-    def __init__(self, display: str | None = None):
+    def __init__(self, display: str | None = None, motion: MotionSettings | None = None):
         self.display = display
+        # Visible pointer glides and paced typing (voice_os.motion); read once from config/agent.txt.
+        self.motion = motion if motion is not None else load_motion()
+
+    def pointer(self) -> tuple[int, int] | None:
+        here = self._run(["xdotool", "getmouselocation", "--shell"]).stdout.decode(errors="replace")
+        place = dict(line.split("=", 1) for line in here.splitlines() if "=" in line)
+        x, y = place.get("X", ""), place.get("Y", "")
+        return (int(x), int(y)) if x.isdigit() and y.isdigit() else None
+
+    def glide(self, x: int, y: int, window: int | None = None) -> None:
+        """Move the pointer visibly to (x, y) (inside ``window`` when given). Best effort: the exact move follows."""
+        if not self.motion.animate:
+            return
+        try:
+            start = self.pointer()
+            if start is None:
+                return
+            if window is not None:
+                left, top, _width, _height = self.geometry(window)
+                x, y = left + x, top + y
+            path = glide_path(start, (int(x), int(y)), self.motion.glide_ms)
+            if len(path) > 1:
+                self._run(["xdotool", *glide_args(path, self.motion.glide_ms)])
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return
 
     def active_window(self) -> Window | None:
         wid = self._id("getactivewindow")
@@ -85,11 +112,13 @@ class Desktop:
         # Coordinates are inside the window image when a window is given, else on the screen.
         # No --sync: when the pointer already sat on the spot, xdotool waited 15 s for a move
         # that never came (2026-10-31). The server handles the move before the press either way.
+        self.glide(x, y, window)
         self._run(["xdotool", *_move(x, y, window), "sleep", "0.05", "click", "1"])
         time.sleep(0.15)
 
     def point(self, x: int, y: int, window: int | None = None) -> None:
         """Move the pointer without clicking, so a hover colour shows before a click is judged."""
+        self.glide(x, y, window)
         self._run(["xdotool", *_move(x, y, window)])
         time.sleep(0.15)
 
@@ -194,6 +223,8 @@ class Desktop:
         here = self._run(["xdotool", "getmouselocation", "--shell"]).stdout.decode(errors="replace")
         place = dict(line.split("=", 1) for line in here.splitlines() if "=" in line)
         _x, _y, width, height = self.geometry(wid)
+        self.glide(width // 2, int(height * 0.6), wid)
+        delay = str(self.motion.scroll_delay_ms if self.motion.animate else 15)
         self._run(
             [
                 "xdotool",
@@ -207,7 +238,7 @@ class Desktop:
                 "--repeat",
                 str(clicks),
                 "--delay",
-                "15",
+                delay,
                 "5" if down else "4",
             ]
         )
@@ -254,8 +285,9 @@ class Desktop:
             return
         # Keystrokes keep the text inside the focused window. Paste is the
         # fallback for characters this keyboard layout cannot type.
+        delay = str(self.motion.typing_delay_ms if self.motion.animate else 8)
         if text.isascii() and "\n" not in text:
-            self._run(["xdotool", "type", "--delay", "8", "--clearmodifiers", text])
+            self._run(["xdotool", "type", "--delay", delay, "--clearmodifiers", text])
             return
         if self._paste(text):
             if "\n" in text:
@@ -263,7 +295,7 @@ class Desktop:
         lines = text.split("\n")
         for index, line in enumerate(lines):
             if line and line.isascii():
-                self._run(["xdotool", "type", "--delay", "8", "--clearmodifiers", line])
+                self._run(["xdotool", "type", "--delay", delay, "--clearmodifiers", line])
             elif line:
                 self._paste(line)
             if index < len(lines) - 1:
