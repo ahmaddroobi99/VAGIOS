@@ -528,7 +528,7 @@ class UsageTests(unittest.TestCase):
             log = Path(folder) / "usage.jsonl"
             reply = {"model": "openai/gpt-4o", "choices": [{"message": {"content": "secret plan text"}, "finish_reason": "stop"}],
                      "usage": {"prompt_tokens": 12, "completion_tokens": 3, "cost": 0.00004}}
-            times = iter([10.0, 11.5, 20.0, 20.5])
+            times = iter([10.0, 11.5, 20.0, 20.5, 21.0])
             model = self._openrouter(log, opener=_opener(reply=reply), clock=lambda: next(times))
             self.assertEqual(model.ask("my private request").text, "secret plan text")
             limited = self._openrouter(log, opener=_opener(error=402), clock=lambda: next(times))
@@ -612,3 +612,37 @@ class FallbackModelTests(unittest.TestCase):
             path.write_text("openrouter openai/gpt-4o openrouter/free  # spare\ngroq only-one\n", encoding="utf-8")
             self.assertEqual(model_fallbacks(path), {"openrouter": ("openrouter/free",)})
             self.assertIn("(then openrouter/free)", ModelChain([model]).status())
+
+
+class ProviderOrderTests(unittest.TestCase):
+    def test_free_providers_come_before_openrouters_slow_free_models_and_github_needs_its_own_token(self):
+        from voice_os.llm import default_chain
+
+        chain = default_chain(environ={}, key_file=Path("/nonexistent"), order=["openrouter", "github", "groq", "openrouter-free"],
+                              overrides={})
+        self.assertEqual([m.provider.name for m in chain.models], ["openrouter", "github", "groq", "openrouter-free"])
+        github = chain.models[1]
+        self.assertEqual((github.provider.key_env, github.provider.base_url), ("GITHUB_MODELS_TOKEN", "https://models.github.ai/inference"))
+        self.assertEqual(github.ready(), "GITHUB_MODELS_TOKEN is not set.")
+
+    def test_only_free_openrouter_models_get_low_reasoning_effort(self):
+        seen: list = []
+        paid = next(p for p in PROVIDERS if p.name == "openrouter")
+        free = next(p for p in PROVIDERS if p.name == "openrouter-free")
+        for provider in (paid, free):
+            CloudModel(provider, environ={"OPENROUTER_API_KEY": "k"}, opener=_opener(seen=seen)).ask("x")
+        bodies = [json.loads(request.data) for request in seen]
+        self.assertNotIn("reasoning", bodies[0])
+        self.assertEqual((bodies[1]["reasoning"], bodies[1]["max_tokens"]), ({"effort": "low"}, 4000))
+
+    def test_a_model_without_credit_is_skipped_for_a_while_so_the_chain_moves_on_at_once(self):
+        now = [100.0]
+        paid = next(p for p in PROVIDERS if p.name == "openrouter")
+        broke = CloudModel(paid, environ={"OPENROUTER_API_KEY": "k"}, opener=_opener(error=402), clock=lambda: now[0])
+        local = Scripted("local answer")
+        chain = ModelChain([broke, local])
+        self.assertEqual(chain.ask("q").text, "local answer")
+        self.assertIn("has no credit", broke.ready())
+        self.assertIn("scripted answers.", chain.status())
+        now[0] += 601
+        self.assertEqual(broke.ready(), "")

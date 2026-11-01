@@ -5,8 +5,10 @@
 autonomy auto
 # Cloud providers to try, in order; each needs its own key in ~/.config/voice-os/.env (see docs/AUTONOMY.md).
 # The local model is always last. "providers local" keeps everything on this computer.
-# OpenRouter first since 2026-11-01 (Ahmad's key, openai/gpt-4o in config/cloud-models.txt).
-providers openrouter groq gemini cerebras
+# OpenRouter first since 2026-11-01 (Ahmad's key, openai/gpt-4o in config/cloud-models.txt; it needs account
+# credit). Then the free providers that need only a key: GitHub Models, Groq, Gemini, Cerebras. Last before the
+# local model: OpenRouter's free models with the same key (no credit, slow).
+providers openrouter github groq gemini cerebras openrouter-free
 # What may be sent to a cloud model. With a local model nothing leaves this computer.
 cloud_page_text yes
 cloud_command_output yes

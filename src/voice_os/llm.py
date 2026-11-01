@@ -78,11 +78,19 @@ PROVIDERS: tuple[Provider, ...] = (
     Provider(
         "openrouter",
         "https://openrouter.ai/api/v1",
-        "meta-llama/llama-3.3-70b-instruct:free",
+        "openai/gpt-4o",
         "OPENROUTER_API_KEY",
         "OpenRouter",
     ),
     Provider("cerebras", "https://api.cerebras.ai/v1", "llama-3.3-70b", "CEREBRAS_API_KEY", "Cerebras"),
+    # Free with a GitHub account: a fine-grained token with only the models:read permission (never the gh login
+    # token, which can write to every repository). Daily limits apply (about 50 GPT-4o requests).
+    Provider("github", "https://models.github.ai/inference", "openai/gpt-4o", "GITHUB_MODELS_TOKEN", "GitHub Models",
+             ("openai/gpt-4o-mini",)),
+    # OpenRouter's free models with the same key: no credit needed, but slow (9-115 s a plan, 2026-11-01) and
+    # limited per day, so they come after the faster free providers.
+    Provider("openrouter-free", "https://openrouter.ai/api/v1", "openrouter/free", "OPENROUTER_API_KEY",
+             "OpenRouter free models"),
 )
 
 
@@ -195,12 +203,16 @@ class CloudModel:
         self.usage = usage
         self.clock = clock
         self.label = provider.label
+        # After a "no credit" answer the model is skipped for NO_CREDIT_SECONDS, so the chain moves on at once.
+        self.no_credit_until = 0.0
 
     def _key(self) -> tuple[str, str]:
         key = self.environ.get(self.provider.key_env, "").strip()
         return (key, "") if key else key_from_file(self.key_file, self.provider.key_env)
 
     def ready(self) -> str:
+        if self.no_credit_until and self.clock() < self.no_credit_until:
+            return f"The {self.provider.label} account has no credit for {self.provider.model}; I ask again in a few minutes."
         key, problem = self._key()
         if problem:
             return problem
@@ -223,8 +235,8 @@ class CloudModel:
         answer = Answer(problem=f"{self.label} gave no answer.")
         for number, name in enumerate(names):
             answer, code = self._ask_model(name, key, messages, tokens)
-            if number and answer.problem.endswith("returned no answer."):
-                # A spare (OpenRouter's free router) picks another free model on the next request: one more try.
+            if name == "openrouter/free" and answer.problem.endswith("returned no answer."):
+                # OpenRouter's free router picks another free model on the next request: one more try.
                 answer, code = self._ask_model(name, key, messages, tokens)
             if code in _FALL_THROUGH and number + 1 < len(names):
                 # No credit, gone or busy: the same provider's next model is asked instead.
@@ -241,8 +253,8 @@ class CloudModel:
             # A feature that needs a long answer (a code change) asks for more; the default bounds the cost.
             "max_tokens": tokens,
         }
-        if self.provider.name == "openrouter" and name != self.provider.model:
-            # The free spares are mostly reasoning models: thinking spent all 2,000 tokens and left no answer
+        if self.provider.base_url.startswith("https://openrouter.ai") and (name.endswith(":free") or name == "openrouter/free"):
+            # The free models are mostly reasoning models: thinking spent all 2,000 tokens and left no answer
             # (2026-11-01). Low effort and room for both; they cost nothing.
             body["reasoning"] = {"effort": "low"}
             body["max_tokens"] = max(tokens, 4000)
@@ -251,7 +263,7 @@ class CloudModel:
             "Authorization": f"Bearer {key}",
             "User-Agent": "voice-os/0.1",
         }
-        if self.provider.name == "openrouter":
+        if self.provider.base_url.startswith("https://openrouter.ai"):
             headers["X-Title"] = "Voice OS"
         request = urllib.request.Request(
             self.provider.base_url.rstrip("/") + "/chat/completions",
@@ -267,6 +279,8 @@ class CloudModel:
             if error.code in {401, 403}:
                 return Answer(problem=f"{self.label} refused the key in {self.provider.key_env}."), error.code
             if error.code == 402:
+                if name == self.provider.model and not self.provider.fallbacks:
+                    self.no_credit_until = self.clock() + NO_CREDIT_SECONDS
                 return Answer(problem=f"The {self.provider.label} key has no credit left."), error.code
             if error.code == 429:
                 return Answer(problem=f"{self.label} is rate limited right now."), error.code
@@ -308,6 +322,7 @@ class CloudModel:
         })
 
 
+NO_CREDIT_SECONDS = 600.0
 # A model with no credit (402), gone (404) or busy (429): the provider's next model may still answer.
 _FALL_THROUGH = frozenset({402, 404, 429})
 

@@ -58,7 +58,9 @@ class FileCommandTests(unittest.TestCase):
 
 class LibraryTests(unittest.TestCase):
     def test_default_root_is_this_repository(self):
-        library = load_library()
+        # Without an allowlist file the library is this repository alone (Ahmad's own file lists more since 2026-11-01).
+        with mock.patch("voice_os.files.CONFIG", ROOT / "config" / "no-such-allowlist.txt"):
+            library = load_library()
         self.assertEqual([root.name for root in library.roots], ["voice-os"])
         self.assertEqual(library.roots[0].path, ROOT.resolve())
 
@@ -258,6 +260,12 @@ class ReadOnlyProjectTests(unittest.TestCase):
 
 
 class ThisRepositoryTests(unittest.TestCase):
+    def setUp(self):
+        # These tests are about this repository alone; Ahmad's allowlist also names ClassroomOS since 2026-11-01.
+        patcher = mock.patch("voice_os.files.CONFIG", ROOT / "config" / "no-such-allowlist.txt")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_the_panel_planner_explains_without_the_network(self):
         from voice_os.installcap import browser_capabilities, browser_planner
 
