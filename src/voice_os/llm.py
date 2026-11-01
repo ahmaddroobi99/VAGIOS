@@ -46,6 +46,7 @@ from voice_os.paths import ROOT, STATE
 
 MODELS_FILE = ROOT / "config" / "cloud-models.txt"
 USAGE_LOG = STATE / "logs" / "model-usage.jsonl"
+USAGE_LIMIT = 512_000
 CLOUD_TIMEOUT = 40.0
 CLOUD_ANSWER_TOKENS = 2000
 # Lines that look like keys are cut from anything sent to a cloud model.
@@ -119,11 +120,35 @@ def record_usage(path: Path | None, entry: dict[str, Any]) -> None:
         return
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists() and path.stat().st_size > USAGE_LIMIT:
+            # One older file is kept, like state/logs/memory.log; the log never grows without bound.
+            path.replace(path.with_name(path.name + ".1"))
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         with os.fdopen(fd, "a", encoding="utf-8") as handle:
             handle.write(json.dumps(entry) + "\n")
     except OSError:
         return
+
+
+def last_use_line(path: Path = USAGE_LOG) -> str:
+    """The model that answered last, how fast and whether it worked, then today's use; "" before any request."""
+    try:
+        with path.open("rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            handle.seek(max(0, handle.tell() - 4096))
+            tail = handle.read().decode("utf-8", errors="replace").splitlines()
+    except OSError:
+        return ""
+    for line in reversed(tail):
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(entry, dict):
+            how = "answered" if entry.get("ok") else f"failed ({entry.get('problem') or 'no answer'})"
+            head = f"Model: {entry.get('provider')} {entry.get('model')}, {float(entry.get('seconds') or 0):.1f} s, {how}."
+            return f"{head} {usage_summary(path)}".strip()
+    return ""
 
 
 def usage_summary(path: Path = USAGE_LOG, day: str | None = None) -> str:

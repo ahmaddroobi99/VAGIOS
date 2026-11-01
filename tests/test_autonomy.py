@@ -716,3 +716,24 @@ class GeminiTests(unittest.TestCase):
         self.assertEqual((answer.text, calls), ("OK", ["busy-model", "gemini-3.5-flash"]))
         order = AgentSettings().providers
         self.assertLess(order.index("gemini"), order.index("devdigest"))
+
+
+class UsageLineTests(unittest.TestCase):
+    def test_the_window_line_names_the_last_model_and_the_log_rotates(self):
+        from voice_os import llm
+
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / "usage.jsonl"
+            self.assertEqual(llm.last_use_line(log), "")
+            today = __import__("time").strftime("%Y-%m-%dT%H:%M:%S")
+            llm.record_usage(log, {"ts": today, "provider": "groq", "model": "openai/gpt-oss-120b", "ok": True,
+                                   "seconds": 1.6, "problem": "", "cost_usd": 0.0})
+            line = llm.last_use_line(log)
+            self.assertTrue(line.startswith("Model: groq openai/gpt-oss-120b, 1.6 s, answered. Today: 1 cloud request"), line)
+            old = llm.USAGE_LIMIT
+            llm.USAGE_LIMIT = 10
+            self.addCleanup(setattr, llm, "USAGE_LIMIT", old)
+            llm.record_usage(log, {"ts": today, "provider": "gemini", "model": "m", "ok": False, "seconds": 0.2,
+                                   "problem": "status 503"})
+            self.assertTrue((Path(folder) / "usage.jsonl.1").exists())
+            self.assertIn("failed (status 503)", llm.last_use_line(log))

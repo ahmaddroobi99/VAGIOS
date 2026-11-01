@@ -10,7 +10,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from voice_os.llm import agent_chain, files_model
+from voice_os.llm import agent_chain, files_model, last_use_line
 from voice_os.a11y import focused_in
 from voice_os.agent import is_step, split_steps
 from voice_os.assistant import Assistant
@@ -401,6 +401,18 @@ class Panel:
         self.approval_line.set_line_wrap(True)
         self.approval_line.set_max_width_chars(48)
         self.approval_line.get_style_context().add_class("muted")
+        # The autopilot's plan, step by step, while it works; hidden otherwise.
+        self.task_line = Gtk.Label(label="")
+        self.task_line.set_xalign(0)
+        self.task_line.set_line_wrap(True)
+        self.task_line.set_max_width_chars(48)
+        self.task_line.set_no_show_all(True)
+        # Which model answered last, how fast, and today's use and credits (llm.last_use_line).
+        self.model_line = Gtk.Label(label="Model: none used yet.")
+        self.model_line.set_xalign(0)
+        self.model_line.set_line_wrap(True)
+        self.model_line.set_max_width_chars(48)
+        self.model_line.get_style_context().add_class("muted")
         self.last_line = Gtk.Label(label="Last: nothing yet.")
         self.last_line.set_xalign(0)
         self.last_line.set_line_wrap(True)
@@ -486,7 +498,7 @@ class Panel:
         self.draft_count.get_style_context().add_class("muted")
         self.draft_count.set_no_show_all(True)
         details = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        for label in (self.heard_line, self.last_line, self.plan_line):
+        for label in (self.heard_line, self.last_line, self.plan_line, self.model_line):
             details.pack_start(label, False, False, 0)
         inspector = Gtk.Expander(label="Activity details")
         inspector.add(details)
@@ -524,7 +536,7 @@ class Panel:
             (eyebrow, False), (header, False), (self.ask_box, False), (self.detail, False),
             (self.mode, False), (self.pages, True), (self.draft_count, False),
             (self.draft_actions, False), (self.screen_line, False), (self.next_line, False),
-            (self.approval_line, False), (self.talk, False), (row, False),
+            (self.task_line, False), (self.approval_line, False), (self.talk, False), (row, False),
             (inspector, False), (phrases, False), (settings, False),
         ):
             box.pack_start(child, expand, expand, 0)
@@ -1032,6 +1044,11 @@ class Panel:
         self.plan_line.set_text(_clip(shown))
         self.approval_line.set_text(f"Approval: {_clip(approval)}")
         self.last_line.set_text(f"Last: {_clip(last)}")
+        session = self.actor.autopilot.last
+        working = session is not None and session.state in {"running", "waiting", "paused", "recovering"}
+        self.task_line.set_text(_clip(self.actor.autopilot.progress(), 400) if working else "")
+        self.task_line.set_visible(working)
+        self.model_line.set_text(_clip(last_use_line(), 240) or "Model: none used yet.")
         hint = "Speak freely. Review your draft, then choose Insert into Mousepad." if self.collect_draft else self.actor.next_step()
         self.next_line.set_text(_clip(hint, 180))
         from voice_os.speech import voice_label

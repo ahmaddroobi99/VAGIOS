@@ -230,3 +230,45 @@ class CheckAndLimitsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PauseAndStateTests(unittest.TestCase):
+    def test_pause_holds_the_plan_between_steps_and_continue_runs_the_rest(self):
+        runs = Runs()
+        paused = [False]
+        hooks = runs.hooks()
+        original = hooks.run_round
+
+        def run_round(goal, phrases, tiers, run_id):
+            said = original(goal, phrases[:1], tiers[:1], run_id)
+            paused[0] = True  # the person pressed Pause while the first step ran
+            return said
+
+        hooks.run_round = run_round
+        hooks.paused = lambda: paused[0]
+        import voice_os.autopilot as autopilot
+
+        old = autopilot.SEGMENT
+        autopilot.SEGMENT = 1
+        self.addCleanup(setattr, autopilot, "SEGMENT", old)
+        pilot = Autopilot(Scripted(FULL), hooks)
+        said = pilot.start(GOAL)
+        self.assertEqual(said, "Paused the plan after 1 of 3 steps. Resume listening, then say continue the plan, or stop.")
+        self.assertEqual(pilot.last.state, "paused")
+        self.assertIn("open you tube (done); search you tube for kalman filter tutorials (paused)", pilot.progress())
+        self.assertIn("Resume listening first", pilot.continue_plan())
+        paused[0] = False
+        hooks.run_round = original
+        said = pilot.continue_plan()
+        self.assertTrue(said.endswith("checked: 2 parts, 3 steps."), said)
+        self.assertEqual(pilot.last.state, "completed")
+        self.assertEqual([event for _id, event in pilot.last.history], ["verified", "verified", "verified"])
+        self.assertEqual(pilot.continue_plan(), "There is no paused plan.")
+
+    def test_a_failed_plan_ends_failed_and_its_history_says_why(self):
+        runs = Runs({"open you tube": ["fail:Firefox is not installed."]})
+        model = Scripted(FULL, {"say": "no"}, {"say": "no"}, {"say": "no"}, {"say": "no"})
+        pilot = Autopilot(model, runs.hooks())
+        pilot.start(GOAL)
+        self.assertEqual(pilot.last.state, "failed")
+        self.assertIn(("s1", "failed (failed)"), pilot.last.history)
