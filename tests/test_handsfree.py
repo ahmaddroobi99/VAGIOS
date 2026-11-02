@@ -139,6 +139,16 @@ class GateTests(unittest.TestCase):
         self.assertIsNone(self.gate.admit("scroll down", self.actor))
         self.assertEqual(self.gate.conversing(), 0)
 
+    def test_a_sentence_about_going_somewhere_is_no_command_in_the_conversation(self):
+        for heard, admitted in (("and i go to paris tomorrow", None), ("a i go to mars", None),
+                                ("open lichess", "open lichess"), ("and i open you tube", "open you tube")):
+            with self.subTest(heard=heard):
+                gate = Gate(self.clock)
+                self.assertEqual(gate.admit("a i o s open you tube", self.actor), "open you tube")
+                gate.acted()
+                self.clock.now += FOLLOW_SECONDS + 1
+                self.assertEqual(gate.admit(heard, self.actor), admitted)
+
     def test_thats_all_ends_the_conversation(self):
         self.gate.admit("a i o s open you tube", self.actor)
         self.gate.acted()

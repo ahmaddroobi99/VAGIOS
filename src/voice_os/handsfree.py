@@ -96,6 +96,15 @@ def _opens_by_name(text: str) -> bool:
     return False
 
 
+def _sounds_then_a_name(text: str) -> bool:
+    """Words the parser drops as a heard "AIOS" ("and", "I", "a") before an open of any other name: "and I go to
+    Paris tomorrow" is a sentence, so in a conversation it does not count as a command; "open lichess" does."""
+    from voice_os.parse import strip_aios
+
+    rest = strip_aios(text)
+    return rest != text and _opens_by_name(rest)
+
+
 class Gate:
     """Decides, for each stretch of speech, what the actor hears. None means it is ignored.
 
@@ -151,7 +160,8 @@ class Gate:
                 self.talk_until = self.clock() + CONVERSATION_SECONDS
                 self.renew = True
             return text
-        if self.clock() < self.talk_until and (is_command_phrase(text) or _is_command(text) or _is_goal(text)):
+        if self.clock() < self.talk_until and (is_command_phrase(text) or _is_goal(text)
+                                               or (_is_command(text) and not _sounds_then_a_name(text))):
             # In the conversation, commands (or a sentence of them, or an autopilot goal) need no name.
             self.follow_until = self.clock() + FOLLOW_SECONDS
             self.talk_until = self.clock() + CONVERSATION_SECONDS
