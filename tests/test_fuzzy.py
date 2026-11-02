@@ -121,6 +121,22 @@ class SuggestTests(unittest.TestCase):
             with self.subTest(heard=heard):
                 self.assertIsNone(fuzzy.suggest(heard))
 
+    def test_one_word_stands_for_two_only_when_each_of_them_is_heard_in_it(self):
+        # The key drops vowels and merges a repeated sound, so "date" adds nothing to "the" (both T, and "the
+        # date" is T) and "ai" nothing to "meta": "that" is not "the date", "meet" is not "meta ai", and "the"
+        # is not "the edit".
+        for heard in ("what is that", "what is death", "what is tea", "open meet", "open the menu"):
+            with self.subTest(heard=heard):
+                self.assertIsNone(fuzzy.suggest(heard))
+        # Two words that each sound in the pair still join or split: "fire fogs" is "firefox".
+        for heard, meant in (("open fire fogs", "open firefox"), ("open mouse pad", "open mousepad"),
+                             ("volume to forty per cent", "volume to forty percent"),
+                             ("what is on my desk top", "what is on my desktop")):
+            with self.subTest(heard=heard):
+                found = fuzzy.suggest(heard)
+                assert found is not None
+                self.assertEqual((found.phrase, found.sure), (meant, True))
+
     def test_known_phrases_negations_and_never_offered_words_map_to_nothing(self):
         for heard in ("scroll down", "yes", "no", "stop", "approve", "approve submit", "",
                       "do not scroll town", "never scroll town", "approve submet", "a prove", "reject it",
@@ -316,6 +332,8 @@ class ActorTests(unittest.TestCase):
         self.assertEqual(self.actor.accept("make me a sandwich"), "I did not catch that.")
         self.assertEqual(self.actor.accept("open the door for me please"), "I cannot open that.")
         self.assertEqual(self.actor.accept("hello"), "I did not catch that.")
+        # A question as common as any: never "Did you mean what is the date?".
+        self.assertEqual(self.actor.accept("what is that"), "I did not catch that.")
         self.assertIsNone(self.actor.suggested)
         self.assertEqual(self.desk.keys, [])
         self.assertEqual(self.spawned, [])

@@ -25,7 +25,8 @@ How a heard phrase is compared with a known one:
 
 A phrase is offered only when all of these hold:
 - every word that differs sounds like the word it replaces: the keys are equal, or, when three words or more
-  were heard, one edit apart for keys of three letters or more;
+  were heard, one edit apart for keys of three letters or more; a word heard for two known words, or two for
+  one, has the key of the pair, and each of the two adds to it ("that" is not "the date": all three are T);
 - at least one word was heard exactly, when two or more were heard;
 - no other word was added or lost, except one small word;
 - the words hold no negation ("do not open firefox" is never "open firefox");
@@ -514,16 +515,29 @@ def _better(left: _Cell | None, right: _Cell | None) -> _Cell | None:
     return right if (right[0], right[1]) < (left[0], left[1]) else left
 
 
-def _replace(cell: _Cell | None, heard: str, known: str, join: float = 0.0) -> _Cell | None:
+@lru_cache(maxsize=65536)
+def _both_heard(left: str, right: str) -> bool:
+    """Each of two words adds to the sound key of the pair they make.
+
+    The key drops vowels and merges a repeated sound: "the date" is T, as "the" and "date" each are, and "meta
+    ai" is MT, as "meta" is. "fire fox" (FRFKS) holds both FR and FKS.
+    """
+    pair = sound(left + right)
+    return len(pair) > max(len(sound(left)), len(sound(right)))
+
+
+def _replace(cell: _Cell | None, heard: str, known: str, join: float = 0.0, both: bool = True) -> _Cell | None:
     """One heard word for one known word; with ``join``, two heard words run together, or one known word pair.
 
     A join keeps the sound exactly ("fire fox" is "firefox", "desk top" is "desktop"): a word boundary heard
     in the wrong place and a sound heard wrong are two mistakes, and "open calculator" is not "open google
-    calendar".
+    calendar". Each of the two words must add to that sound (``both``, from _both_heard): one that adds nothing
+    was not heard at all, so "what is that" is not "what is the date" though "that" and "the date" are both T.
+    Such a join stays the cheapest alignment it is, but is not alike, so the phrase is not offered.
     """
     cost = word_cost(heard, known)
     same = sound(heard) == sound(known)
-    like = (same and cost <= SUB_MAX) if join else alike(heard, known)
+    like = (same and both and cost <= SUB_MAX) if join else alike(heard, known)
     return _step(cell, join + cost, changed=int(cost > 0 or join > 0), alike_=like, same=same,
                  exact=int(cost == 0 and join == 0))
 
@@ -547,9 +561,11 @@ def _align(heard: list[str], known: tuple[str, ...]) -> _Cell | None:
             elif i and j:
                 best = _better(best, _replace(table[i - 1][j - 1], heard[i - 1], target))
                 if i >= 2:
-                    best = _better(best, _replace(table[i - 2][j - 1], heard[i - 2] + heard[i - 1], target, JOIN))
+                    best = _better(best, _replace(table[i - 2][j - 1], heard[i - 2] + heard[i - 1], target, JOIN,
+                                                  _both_heard(heard[i - 2], heard[i - 1])))
                 if j >= 2 and known[j - 2] not in _SLOTS:
-                    best = _better(best, _replace(table[i - 1][j - 2], heard[i - 1], known[j - 2] + target, JOIN))
+                    best = _better(best, _replace(table[i - 1][j - 2], heard[i - 1], known[j - 2] + target, JOIN,
+                                                  _both_heard(known[j - 2], target)))
             if i:
                 little = heard[i - 1] in _SMALL
                 best = _better(best, _step(table[i - 1][j], INDEL_SMALL if little else INDEL, changed=1,
