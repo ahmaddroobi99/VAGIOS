@@ -6,8 +6,9 @@ $XDG_DATA_DIRS, in that order of precedence, so a user's own entry hides a syste
 the order gtk-launch looks a desktop id up in (GLib's GDesktopAppInfo), so the entry checked here is the entry
 that starts. In this laptop's session the folders are the Xubuntu overrides (/usr/share/xubuntu), the Flatpak
 exports, /usr/local/share, /usr/share and the snaps (/var/lib/snapd/desktop), read from the session's
-environment on 2026-11-02. Entries that are hidden, NoDisplay, of another desktop (OnlyShowIn/NotShowIn), or
-whose TryExec or Exec program is missing are not offered, as in the menu.
+environment on 2026-11-02. Entries that are hidden, NoDisplay, of another desktop (OnlyShowIn/NotShowIn) or
+whose TryExec program is missing are not offered, as in the menu; nor are entries whose Exec program is not
+installed, which could only fail to start.
 
 A spoken name matches, best first: the entry's Name ("mate calculator"), then its GenericName ("calculator")
 or its Name without a vendor word ("libreoffice writer" without "libreoffice" is "writer"), then the program's
