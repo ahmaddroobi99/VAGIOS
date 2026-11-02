@@ -350,6 +350,28 @@ class ClickTests(unittest.TestCase):
         self.assertEqual(actor.accept("approve submit"), "The numbers changed, so I did not click. Say show numbers again.")
         self.assertEqual(desk.clicks, [])
 
+    def test_ok_in_a_window_that_deletes_waits_for_approve_submit(self):
+        words = [*_words("Delete this repository? It cannot be undone.", 10, 20), *_words("Cancel", 200, 120),
+                 *_words("OK", 300, 120)]
+        desk, wid, actor, _overlay = self._shown(words, cls="navigator firefox_firefox",
+                                                 title="Settings — Mozilla Firefox")
+        self.assertEqual(actor.accept("click three"), "Say approve submit to click number 3, ok … delete.")
+        self.assertEqual(actor.runtime.pending.steps[0].arguments["label"], "ok … delete")
+        self.assertEqual(desk.clicks, [])
+        self.assertEqual(actor.accept("reject"), "Rejected.")
+        # Cancel only cancels: tier 1, clicked at once.
+        desk.on_click = lambda x, y: desk.windows[wid].update(title="Repositories — Mozilla Firefox")
+        self.assertEqual(actor.accept("click two"), "Clicked number 2, cancel, in Firefox.")
+        self.assertEqual(actor.runtime.audit.records[-1]["tier"], 1)
+
+    def test_ok_in_a_window_that_asks_nothing_risky_is_an_ordinary_click(self):
+        words = [*_words("Your settings were saved.", 10, 20), *_words("OK", 300, 120)]
+        desk, wid, actor, _overlay = self._shown(words)
+        desk.on_click = lambda x, y: desk.windows[wid].update(title="Saved - Mousepad")
+        self.assertEqual(actor.accept("click two"), "Clicked number 2, ok, in Mousepad.")
+        record = actor.runtime.audit.records[-1]
+        self.assertEqual((record["tier"], record["arguments"]["label"]), (1, "ok"))
+
     def test_an_approval_covers_the_control_at_its_place_not_any_control_with_its_words(self):
         words = [*_words("Draft", 10, 5), *_words("Send", 400, 500)]
         desk, _wid, actor, _overlay = self._shown(words, cls="navigator firefox_firefox", title="Inbox — Mozilla Firefox")

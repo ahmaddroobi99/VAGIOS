@@ -21,7 +21,9 @@ sends, pays, deletes, installs or publishes waits for "approve submit". The numb
 that label was read and its window before the tier is computed and anything is asked (Runtime._bind and
 PackCapability.bind), so an approval covers that control and nothing that appears later, even when the numbers
 are shown again while the approval waits; a longer run keeps such words after its first four ("yes i understand
-permanently … delete"), so its tier sees them. Numbers expire when the window in use, its title (without the marks
+permanently … delete"), so its tier sees them, and a label that only agrees ("OK", "Yes") carries such words of the
+window it is in ("ok … delete"), so a confirmation pressed by number waits for "approve submit" as the button that
+says delete would. Numbers expire when the window in use, its title (without the marks
 that come and go, dictation.plain_title) or its size changes, and when the drawn numbers left the screen because
 another window came to the front or this one moved. Before the click the window is read again and the
 label must still be where it was, because scrolling moves labels without changing the title; otherwise nothing is
@@ -67,6 +69,10 @@ _NUMBER = re.compile(r"[0-9]{1,2}")
 # Cloudflare's "Verify you are human". Such a control gets no number.
 _ROBOT_WORDS = re.compile(r"\b(?:not a robot|i am human|i m human|you are human|are you a robot|are you human|"
                           r"(?:re|h)?captcha)\b")
+# Labels that only agree to what the window around them asks ("Delete this repository?  Cancel  OK").
+_AGREE = frozenset({"ok", "okay", "yes"})
+# How many of the window's consequential words such a label carries.
+_CONTEXT_WORDS = 3
 _ONES = {
     "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
     "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17,
@@ -108,6 +114,8 @@ class Shown:
     geometry: tuple[int, int, int, int]
     hints: list[Hint] = field(default_factory=list)
     drawn: bool = False
+    # Consequential words read anywhere in the window when it was numbered (clicks.CONSEQUENTIAL), for _binding.
+    risky: tuple[str, ...] = ()
 
     def hint(self, number: int) -> Hint | None:
         return self.hints[number - 1] if 1 <= number <= len(self.hints) else None
@@ -360,12 +368,14 @@ def run_show_hints(_arguments: dict[str, str], ctx: Any) -> str:
     left, top, width, height = ctx.desktop.geometry(target.wid)
     words = ctx.screen.control_words(target.wid)
     ctx.cancel.check()
-    if robot_check(target.title, page_text(words)):
+    text = page_text(words)
+    if robot_check(target.title, text):
         return "This page is a robot check, which I do not answer, so I did not number it."
     hints = number(labels(words))
     if not hints:
         return f"I could not read any words to number in {target.label}."
-    shown = Shown(target.wid, target.title, target.label, (left, top, width, height), hints)
+    risky = tuple(dict.fromkeys(token for token in _spoken(text) if token in CONSEQUENTIAL))[:_CONTEXT_WORDS]
+    shown = Shown(target.wid, target.title, target.label, (left, top, width, height), hints, risky=risky)
     ctx.notes[NOTE] = shown
     overlay = _overlay(ctx)
     if overlay is not None:
@@ -403,8 +413,16 @@ def verify_hide_hints(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[
 
 def _binding(hint: Hint, shown: Shown) -> dict[str, str]:
     """What a number stands for: its label's words, where that label was read (its top-left corner in the window's
-    pixels) and the window."""
-    return {"label": hint.label.text, "window": str(shown.wid), "place": f"{hint.label.left},{hint.label.top}"}
+    pixels) and the window.
+
+    A label that only agrees ("OK", "Yes") does what the window around it asks, so in a window whose words send,
+    delete or pay it carries those words ("ok … delete"), and its tier is theirs: a confirmation pressed by number
+    waits for "approve submit" as the button that says delete would.
+    """
+    label = hint.label.text
+    if shown.risky and set(label.split()) <= _AGREE:
+        label = f"{label} … {' '.join(shown.risky)}"
+    return {"label": label, "window": str(shown.wid), "place": f"{hint.label.left},{hint.label.top}"}
 
 
 def bind_click_hint(arguments: dict[str, str], ctx: Any) -> str:
