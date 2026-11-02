@@ -72,7 +72,7 @@ from voice_os.codehelp import (
 from voice_os.editor import run_open_file, verify_open_file
 from voice_os.folders import FOLDERS, run_open_folder, verify_open_folder
 from voice_os.agents import AGENTS, run_open_agent, verify_open_agent
-from voice_os.desktopitems import run_list_desktop, run_open_desktop_folder, verify_list_desktop
+from voice_os import packs
 from voice_os.research import run_search_research, verify_search_research
 from voice_os.research import search_target as research_target
 from voice_os.makefiles import run_create_file, run_create_folder, run_save_summary, verify_made
@@ -200,6 +200,9 @@ def validate(capability: Capability, arguments: dict[str, Any]) -> str | None:
 
 
 def _control_arguments_ok(name: str, arguments: dict[str, object]) -> bool:
+    packed = packs.capabilities().get(name)
+    if packed is not None:
+        return packed.valid({key: str(value) for key, value in arguments.items()})
     if name == controls.PAGE:
         return arguments.get("action") in controls.PAGE_ACTIONS
     if name == controls.MEDIA:
@@ -239,11 +242,6 @@ def _control_arguments_ok(name: str, arguments: dict[str, object]) -> bool:
     if name == controls.SEARCH_RESEARCH:
         return (set(arguments) == {"site", "query"}
                 and research_target(str(arguments.get("site", "")), str(arguments.get("query", ""))) is not None)
-    if name == controls.OPEN_DESKTOP_FOLDER:
-        folder = str(arguments.get("name", ""))
-        return set(arguments) == {"name"} and 1 <= len(folder) <= 60 and "/" not in folder and ".." not in folder
-    if name == controls.LIST_DESKTOP:
-        return arguments == {}
     if name == controls.OPEN_AGENT:
         return set(arguments) == {"agent"} and arguments.get("agent") in AGENTS
     if name == controls.OPEN_FOLDER:
@@ -315,6 +313,9 @@ def tier_for(name: str, arguments: dict[str, Any], capabilities: dict[str, Capab
         return max(capability.tier, tier_for_label(str(arguments.get("label", ""))))
     if name == RUN_COMMAND:
         return command_tier(str(arguments.get("line", "")))
+    packed = packs.capabilities().get(name)
+    if packed is not None and packed.tier_of is not None:
+        return max(capability.tier, packed.tier_of({key: str(value) for key, value in arguments.items()}))
     return capability.tier
 
 
@@ -870,11 +871,7 @@ CAPABILITIES: dict[str, Capability] = {
     # A DuckDuckGo search limited to one research site's domain, in Firefox (voice_os.research).
     controls.SEARCH_RESEARCH: _spec(controls.SEARCH_RESEARCH, 1, frozenset({"site", "query"}), run_search_research,
                                     verify_search_research, 22.0, 0),
-    # A folder directly on the desktop, by name, in Thunar; launchers and files there are never opened by name.
-    controls.OPEN_DESKTOP_FOLDER: _spec(controls.OPEN_DESKTOP_FOLDER, 1, frozenset({"name"}), run_open_desktop_folder,
-                                        verify_open_folder, 15.0, 0, idempotent=False),
-    controls.LIST_DESKTOP: _spec(controls.LIST_DESKTOP, 0, frozenset(), run_list_desktop, verify_list_desktop, 5.0, 0),
-    # A coding agent's panel in VS Code by its own fixed command; Enter in the palette only after OCR shows it there.
+    # A coding agent's panel in VS Code by its own entry point (a vscode:// address or its key); nothing is typed.
     controls.OPEN_AGENT: _spec(controls.OPEN_AGENT, 1, frozenset({"agent"}), run_open_agent, verify_open_agent,
                                20.0, 0, idempotent=False),
     # New folders and text files only, never over anything (voice_os.makefiles); checked on disk afterwards.
@@ -936,3 +933,9 @@ CAPABILITIES: dict[str, Capability] = {
     "send_message": _spec("send_message", 3, frozenset(), run_send_message, verify_send_message, 8.0, 0, idempotent=False),
     "submit_form": _spec("submit_form", 3, frozenset(), run_submit_form, verify_submit_form, 12.0, 0, idempotent=False),
 }
+# Capability packs (voice_os.packs): tier, argument check, run and verify are each pack module's own code.
+CAPABILITIES.update({
+    packed.name: _spec(packed.name, packed.tier, packed.arguments, packed.run, packed.verify, packed.timeout_s,
+                       packed.retry_limit, idempotent=packed.idempotent)
+    for packed in packs.capabilities().values()
+})

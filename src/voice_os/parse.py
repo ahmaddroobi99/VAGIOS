@@ -516,6 +516,11 @@ def command_phrases() -> list[str]:
         add(f"open the {alias}")
         add(f"focus {alias}")
         add(f"can you open {alias}")
+    # Capability packs (voice_os.packs) bring their own phrases.
+    from voice_os.packs import phrases as pack_phrases
+
+    for phrase in pack_phrases():
+        add(phrase)
     return phrases
 
 

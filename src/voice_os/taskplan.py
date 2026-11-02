@@ -37,6 +37,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from voice_os.packs import planner_commands
+
 MAX_PARTS = 12
 MAX_PLAN_STEPS = 15
 MAX_ID = 12
@@ -408,8 +410,16 @@ COMMANDS = (
     "save the summary to a text file called <name> (plain words such as robotics notes; the page summaries made "
     "so far, as a new file) | "
     "read the report | save the report | move it back | start dictation | fix the failing tests | "
-    "what time is it | set a timer for <duration>"
+    "what time is it | set a timer for <duration> | "
+    "open <research site> (nvidia blog, nvidia research, deep mind, google research, apple machine learning, "
+    "amazon science, meta ai, microsoft research, open ai, anthropic, hugging face, archive, m i t news, "
+    "stanford ai, berkeley ai research, carnegie mellon robotics) | search <research site> for <words> | "
+    "open claude code | open codex | open copilot chat"
 )
+# Capability packs (voice_os.packs) teach the planner their own commands.
+_PACKED = planner_commands()
+if _PACKED:
+    COMMANDS = f"{COMMANDS} | {_PACKED}"
 
 PLAN_SYSTEM = (
     "You plan for Voice OS, a voice-controlled Linux desktop used by an engineer who works without keyboard or "

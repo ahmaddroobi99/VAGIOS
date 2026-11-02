@@ -17,7 +17,8 @@ import time
 from pathlib import Path
 from typing import Any
 
-from voice_os.folders import OPEN_SECONDS, _shown, _spawn
+from voice_os.folders import OPEN_SECONDS, _shown, _spawn, verify_open_folder
+from voice_os.packs import Match, Pack, PackCapability
 
 MAX_SAID = 12
 
@@ -112,3 +113,41 @@ def verify_list_desktop(_arguments: dict[str, str], ctx: Any, said: str) -> tupl
     if not isinstance(listed, list):
         return False, said
     return said.startswith(("On your desktop", "There are no folders")), f"{len(listed)} folders listed"
+
+
+# "open the lab projects folder on my desktop"; "open my desktop folder" stays the desktop itself (voice_os.folders).
+_OPEN = re.compile(r"^(?:open|show) (?:me )?(?:the )?(?:(?:folder|directory) (?:called |named )?(?P<a>[a-z0-9][a-z0-9 ._-]{0,60}?)"
+                   r"|(?P<b>[a-z0-9][a-z0-9 ._-]{0,60}?) (?:folder|directory)) (?:on|from) (?:my |the )?desktop$")
+_LIST = frozenset({"what is on my desktop", "what's on my desktop", "what folders are on my desktop",
+                   "list my desktop", "list the folders on my desktop", "what is on the desktop"})
+
+
+def match(phrase: str) -> Match:
+    found = _OPEN.match(phrase)
+    if found:
+        return "open_desktop_folder", {"name": (found.group("a") or found.group("b") or "").strip()}
+    if phrase in _LIST:
+        return "list_desktop", {}
+    return None
+
+
+def _name_ok(arguments: dict[str, str]) -> bool:
+    name = arguments.get("name", "")
+    return set(arguments) == {"name"} and 1 <= len(name) <= 60 and "/" not in name and ".." not in name
+
+
+PACK = Pack(
+    name="desktop folders",
+    capabilities=(
+        PackCapability("open_desktop_folder", 1, frozenset({"name"}), run_open_desktop_folder, verify_open_folder,
+                       _name_ok, lambda arguments: f"Open the folder {arguments.get('name', '')} on your desktop in "
+                       "the file manager.", timeout_s=15.0, idempotent=False),
+        PackCapability("list_desktop", 0, frozenset(), run_list_desktop, verify_list_desktop,
+                       lambda arguments: arguments == {}, lambda _arguments: "Say the folders on your desktop.",
+                       timeout_s=5.0),
+    ),
+    match=match,
+    phrases=lambda: ("what is on my desktop", "what folders are on my desktop"),
+    commands="what is on my desktop | open the <name> folder on my desktop",
+)
+

@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from voice_os import packs
 from voice_os.agents import AGENTS, agent_named
 from voice_os.research import BY_KEY as RESEARCH_SOURCES
 from voice_os.research import search_match as research_search
@@ -74,8 +75,6 @@ SUMMARIZE_PAGE = "summarize_page"
 COPY = "copy_selection"
 RECALL = "recall_activity"
 SEARCH_RESEARCH = "search_research"
-OPEN_DESKTOP_FOLDER = "open_desktop_folder"
-LIST_DESKTOP = "list_desktop"
 OPEN_AGENT = "open_coding_agent"
 CAPABILITIES = frozenset(
     {PAGE, MEDIA, SEEK, PLAYING, VOLUME, LOUDNESS, PICK, RESULTS, SYSTEM, WINDOW, CLOSE_WINDOW, EXPLAIN, EXPLAIN_CLAUDE,
@@ -83,8 +82,8 @@ CAPABILITIES = frozenset(
      PROPOSE_CHANGE, PROPOSE_FIX, SHOW_CHANGE, APPLY_CHANGE, UNDO_CHANGE, DISCARD_CHANGE, LIST_CONTROLS, MENU,
      PROJECT_CHANGES, EXPLAIN_FAILURES, SUMMARIZE_PAGE, OPEN_FILE, PROPOSE_TESTS, OPEN_FOLDER, EXPLAIN_FILE,
      RECENT_DOWNLOADS, FIND_HOME_FILE, PROJECT_SUMMARY, MOVE_DOWNLOAD, MOVE_BACK, CREATE_FOLDER, CREATE_FILE,
-     SAVE_SUMMARY, SEARCH_RESEARCH, OPEN_DESKTOP_FOLDER, LIST_DESKTOP, OPEN_AGENT}
-) | BROWSING
+     SAVE_SUMMARY, SEARCH_RESEARCH, OPEN_AGENT}
+) | BROWSING | packs.names()
 
 MAX_VOLUME = 150
 MAX_SEEK_SECONDS = 3 * 60 * 60
@@ -395,11 +394,6 @@ _CREATE_FILE = re.compile(r"^(?:create|make) (?:me )?(?:a )?(?:new )?(?:empty )?
 _SAVE_SUMMARY = re.compile(r"^save (?:the |that |this |my )?(?:summary|summaries|report|findings) (?:to|as|in|into) (?:a )?(?:new )?"
                            r"(?:text )?file(?: (?:called|named) (?P<name>[a-z0-9][a-z0-9 ._-]{0,60}?))?"
                            r"(?: (?:in|inside) " + _PLACE + r")?$")
-# Folders on the desktop by name (voice_os.desktopitems); "open my desktop folder" stays the desktop itself.
-_DESKTOP_FOLDER = re.compile(r"^(?:open|show) (?:me )?(?:the )?(?:(?:folder|directory) (?:called |named )?(?P<a>[a-z0-9][a-z0-9 ._-]{0,60}?)"
-                             r"|(?P<b>[a-z0-9][a-z0-9 ._-]{0,60}?) (?:folder|directory)) (?:on|from) (?:my |the )?desktop$")
-_LIST_DESKTOP = frozenset({"what is on my desktop", "what's on my desktop", "what folders are on my desktop",
-                           "list my desktop", "list the folders on my desktop", "what is on the desktop"})
 # The folder of the file "where is the file …" just found.
 _FOUND_FOLDER = frozenset({"open that folder", "open the folder", "show that folder", "open the folder it is in",
                            "show me where it is", "open its folder"})
@@ -722,11 +716,6 @@ def control_command(norm: str) -> Control | None:
     found = _OPEN_FOLDER.match(phrase)
     if found:
         return Control(OPEN_FOLDER, {"folder": found.group("name")})
-    found = _DESKTOP_FOLDER.match(phrase)
-    if found:
-        return Control(OPEN_DESKTOP_FOLDER, {"name": (found.group("a") or found.group("b")).strip()})
-    if phrase in _LIST_DESKTOP:
-        return Control(LIST_DESKTOP, {})
     research = research_search(phrase)
     if research is not None:
         return Control(SEARCH_RESEARCH, {"site": research[0], "query": research[1]})
@@ -822,7 +811,20 @@ def control_command(norm: str) -> Control | None:
     volume = _volume(phrase)
     if volume is not None:
         return volume
-    return _pick(phrase)
+    picked = _pick(phrase)
+    if picked is not None:
+        return picked
+    return _pack(phrase)
+
+
+def _pack(phrase: str) -> Control | None:
+    """A phrase of a capability pack (voice_os.packs), tried after every older phrase so none changes meaning."""
+    found = packs.match(phrase)
+    if found is None:
+        return None
+    if isinstance(found, str):
+        return Control(refusal=found)
+    return Control(found[0], dict(found[1]))
 
 
 def _click(phrase: str) -> Control | None:
@@ -1048,10 +1050,6 @@ def goal_line(capability: str, arguments: dict[str, str]) -> str:
     if capability == SEARCH_RESEARCH:
         source = RESEARCH_SOURCES.get(arguments.get("site", ""))
         return f"Search {source.label if source else 'that site'} for {arguments.get('query', '')}."
-    if capability == OPEN_DESKTOP_FOLDER:
-        return f"Open the folder {arguments.get('name', '')} on your desktop in the file manager."
-    if capability == LIST_DESKTOP:
-        return "Say the folders on your desktop."
     if capability == OPEN_AGENT:
         agent = AGENTS.get(arguments.get("agent", ""))
         return f"Open {agent.label if agent else 'the coding agent'} in VS Code."
@@ -1155,6 +1153,9 @@ def goal_line(capability: str, arguments: dict[str, str]) -> str:
     if capability == OPEN_REPO:
         name = arguments.get("name", "")
         return "Open the first repository." if name == "1" else f"Open the {name} repository."
+    packed = packs.capabilities().get(capability)
+    if packed is not None:
+        return packed.goal(arguments)
     return browsing.get(capability, "Run a control.")
 
 
