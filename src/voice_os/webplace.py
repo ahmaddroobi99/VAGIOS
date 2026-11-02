@@ -65,6 +65,13 @@ zero two three four five six seven eight nine ten eleven twelve thirteen fourtee
 eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand
 """.split())
 _PLAIN = re.compile(r"[a-z0-9]+")
+# Words after "dot" that end a file's name, not a site's address: "open parse dot py" names a file (voice_os.parse
+# opens one with "open the file parse dot py"), never a web search for "parse py". Endings that are also used as web
+# addresses ("docs dot rs", "bun dot sh") are not among them.
+_FILE_ENDINGS = frozenset("""
+py pyc ipynb js jsx ts tsx json txt md html htm css scss csv tsv pdf doc docx odt xls xlsx ods ppt pptx odp yaml yml
+toml ini cfg conf log xml png jpg jpeg gif svg webp mp3 mp4 wav zip tar gz deb exe
+""".split())
 
 
 def _place_like(words: list[str]) -> bool:
@@ -93,6 +100,8 @@ def place_command(rest: str) -> Match:
         words, web = words[:-1], True
     elif words[-1:] in (["app"], ["application"], ["program"]):
         words, app = words[:-1], True
+    if any(word == "dot" and after in _FILE_ENDINGS for word, after in zip(words, words[1:], strict=False)):
+        return None
     # "lichess dot org": the address's words are the name's words.
     words = [word for word in words if word != "dot"]
     if not _place_like(words):

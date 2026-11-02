@@ -74,6 +74,18 @@ class PhraseTests(unittest.TestCase):
             with self.subTest(phrase=phrase):
                 self.assertEqual((parse(phrase).kind, parse(phrase).text), ("refuse", said))
 
+    def test_a_file_name_is_no_place(self):
+        # Spoken file names keep their older meaning: never a web search for "parse py" and a click on a result.
+        for phrase in ("open parse dot py", "go to parse dot py", "open package dot json", "open notes dot txt",
+                       "open index dot html", "navigate to report dot pdf"):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(parse(phrase).name, "open_app")
+        self.assertEqual(parse("open the file parse dot py").name, "open_file")
+        # Web addresses still are places, also those whose ending is a country's.
+        for phrase, name in (("open lichess dot org", "lichess org"), ("open docs dot rs", "docs rs")):
+            with self.subTest(phrase=phrase):
+                self.assertEqual((parse(phrase).name, parse(phrase).extra), ("open_web_place", {"name": name}))
+
     def test_place_command_alone(self):
         self.assertEqual(place_command(" lichess"), ("open_web_place", {"name": "lichess"}))
         self.assertEqual(place_command(" the gimp"), ("open_installed_app", {"name": "gimp"}))
