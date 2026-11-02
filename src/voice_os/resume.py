@@ -6,6 +6,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from voice_os.paths import private_dir
+
 
 @dataclass
 class ResumeDraft:
@@ -51,7 +53,7 @@ class ResumeDraft:
             raise ValueError('Prepare a resume draft first.')
         if self.directory.is_symlink():
             raise ValueError('Resume draft directory must not be a symbolic link.')
-        self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        private_dir(self.directory)
         # Exclusive creation preserves every previous version and avoids symlink overwrites.
         for version in range(1, 10001):
             path = self.directory / f'resume-{version:04d}.txt'

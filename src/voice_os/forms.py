@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from voice_os.approvals import EXPIRED, Broker, Request
+from voice_os.paths import append_private
 from voice_os.text import apply_punctuation, normalize
 
 _BLOCKED_PIDS = {301690, 275136}
@@ -471,9 +472,7 @@ class FormSession:
             "blank": blank,
             "submitted": False,
         }
-        self.drafts.parent.mkdir(parents=True, exist_ok=True)
-        with self.drafts.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps(record, ensure_ascii=True) + "\n")
+        append_private(self.drafts, json.dumps(record, ensure_ascii=True) + "\n")
 
     def _log(
         self,

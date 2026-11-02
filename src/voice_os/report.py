@@ -20,12 +20,13 @@ not apply.
 
 from __future__ import annotations
 
+import os
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from voice_os.paths import ROOT, STATE
+from voice_os.paths import ROOT, STATE, open_private, private_dir
 
 AGENT_FILE = ROOT / "config" / "agent.txt"
 REPORTS = STATE / "reports"
@@ -102,8 +103,10 @@ def run_save_report(_arguments: dict[str, str], ctx: Any) -> str:
     reports = ctx.notes.get("reports") or []
     if not reports:
         return "The report is empty, so nothing was saved."
-    REPORTS.mkdir(parents=True, exist_ok=True)
+    private_dir(REPORTS)
     path = REPORTS / f"report-{time.strftime('%Y%m%d-%H%M%S')}.md"
+    # Made 600 before any text is in it; write_text below keeps that mode.
+    os.close(open_private(path, os.O_WRONLY))
     lines = ["# Voice OS report", ""]
     for name, summary in reports:
         lines += [f"## {name}", "", summary, ""]

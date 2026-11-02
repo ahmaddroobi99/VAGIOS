@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from voice_os.files import ApprovedRoot
-from voice_os.paths import STATE
+from voice_os.paths import STATE, open_private, private_dir
 from voice_os.projects import resolve
 
 RUNS = STATE / "test-runs"
@@ -149,7 +149,7 @@ def run_tests(arguments: dict[str, str], ctx: Any) -> str:
 def execute_tests(root: ApprovedRoot, command: TestCommand, ctx: Any) -> TestRun | str:
     """Run ``command`` in ``root``: the run (also kept in ctx.notes["tests"]), or why it could not start."""
     ctx.cancel.check()
-    RUNS.mkdir(parents=True, exist_ok=True)
+    private_dir(RUNS)
     started = time.monotonic()
     try:
         process = subprocess.Popen(
@@ -171,8 +171,8 @@ def execute_tests(root: ApprovedRoot, command: TestCommand, ctx: Any) -> TestRun
         output_bytes, _ = process.communicate()
     output = output_bytes.decode("utf-8", errors="replace")
     log = RUNS / f"{root.name}-{time.strftime('%Y%m%d-%H%M%S')}.log"
-    log.write_text(f"$ {command.shown()}  (in {root.path})\n{output}", encoding="utf-8")
-    log.chmod(0o600)
+    with os.fdopen(open_private(log, os.O_WRONLY | os.O_TRUNC), "w", encoding="utf-8") as handle:
+        handle.write(f"$ {command.shown()}  (in {root.path})\n{output}")
     ctx.cancel.check()
     counts, failed = summarize(command.kind, output)
     run = TestRun(root.name, command.shown(), process.returncode, time.monotonic() - started, counts, failed,

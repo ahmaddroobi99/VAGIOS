@@ -8,6 +8,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from voice_os.paths import append_private
+
 # Records kept in memory; the file keeps them all. Past the limit the older half is dropped.
 KEEP = 2000
 _SECRET = re.compile(r"password|token|secret|api[_-]?key|authorization", re.IGNORECASE)
@@ -44,9 +46,8 @@ class AuditLog:
             # A long session must not grow without bound.
             del self.records[: len(self.records) - KEEP // 2]
         if self.path is not None:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            with self.path.open("a", encoding="utf-8") as handle:
-                handle.write(json.dumps(clean, ensure_ascii=True) + "\n")
+            # Mode 600 when the log is new: it holds what was asked and done.
+            append_private(self.path, json.dumps(clean, ensure_ascii=True) + "\n")
         return clean
 
     def last_failure(self) -> str:

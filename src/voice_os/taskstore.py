@@ -16,6 +16,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from voice_os.paths import open_private, private_dir
+
 # The task state machine. "interrupted" is set at start for tasks a crash or exit left open.
 STATUSES = (
     "created", "planned", "awaiting_approval", "running", "verifying",
@@ -54,6 +56,9 @@ class TaskStore:
     def __init__(self, path: Path | None) -> None:
         self.path = path
         self._memory: sqlite3.Connection | None = None
+        if path is not None:
+            # Made 600 before SQLite opens it (SQLite would make it 644); its journal takes the same mode.
+            os.close(open_private(path, os.O_WRONLY))
         with self._connect() as db:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, goal TEXT, source TEXT, status TEXT, "
@@ -70,7 +75,7 @@ class TaskStore:
             if self._memory is None:
                 self._memory = sqlite3.connect(":memory:", check_same_thread=False)
             return self._memory
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        private_dir(self.path.parent)
         return sqlite3.connect(self.path, timeout=5)
 
     def _save(self, task: StoredTask) -> None:

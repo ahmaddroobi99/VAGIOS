@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any
 
 from voice_os.a11y import Control
-from voice_os.paths import STATE
+from voice_os.paths import STATE, private_dir
 
 TOKEN_FILE = STATE / "browser-bridge.token"
 PORT = 47863
@@ -141,7 +141,7 @@ def ensure_token(path: Path = TOKEN_FILE) -> str:
                 return token
     except (OSError, UnicodeError):
         pass
-    path.parent.mkdir(parents=True, exist_ok=True)
+    private_dir(path.parent)
     token = secrets.token_hex(24)
     temporary = path.with_suffix(".new")
     temporary.unlink(missing_ok=True)

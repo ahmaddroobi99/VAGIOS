@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import Any
 
 from voice_os.devtools import _environment
-from voice_os.paths import STATE
+from voice_os.paths import STATE, private_dir
 from voice_os.projects import resolve
 
 RUN_COMMAND = "run_command"
@@ -314,7 +314,7 @@ def run_command(arguments: dict[str, str], ctx: Any) -> str:
     if root is None:
         return problem
     ctx.cancel.check()
-    LOGS.mkdir(parents=True, exist_ok=True)
+    private_dir(LOGS)
     started = time.monotonic()
     limit = READ_SECONDS if checked.tier == 0 else WORK_SECONDS
     try:

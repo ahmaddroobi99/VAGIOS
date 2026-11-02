@@ -7,7 +7,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from voice_os.paths import SESSION
+from voice_os.paths import SESSION, write_private
 
 
 @dataclass
@@ -65,14 +65,14 @@ class Session:
         return session
 
     def save(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
             "mode": self.mode,
             "current": self.current,
             "targets": [asdict(target) for target in self.targets],
             "pending_extension": self.pending_extension,
         }
-        self.path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        # It holds typed words: mode 600, and replaced whole so a crash never leaves half a file.
+        write_private(self.path, json.dumps(payload, indent=2))
 
     @property
     def target(self) -> Target | None:

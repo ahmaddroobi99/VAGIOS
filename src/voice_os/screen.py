@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from voice_os.desktop import Desktop
-from voice_os.paths import DEBUG
+from voice_os.paths import DEBUG, private_dir
 
 
 @dataclass
@@ -134,19 +134,21 @@ class Screen:
 
     def words(self, wid: int) -> list[Word]:
         path = DEBUG / "latest.png"
-        path.parent.mkdir(parents=True, exist_ok=True)
+        private_dir(path.parent)
         self.capture(wid, path)
         origin_x, origin_y = _frame_origin(wid)
         return read_tsv(ocr(path), origin_x, origin_y)
 
     def capture(self, wid: int, path: Path) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
+        private_dir(path.parent)
         try:
             subprocess.run(
                 ["import", "-silent", "-window", str(wid), str(path)],
                 check=False,
                 capture_output=True,
                 timeout=8,
+                # A screenshot shows whatever the window shows: the file import makes is 600.
+                umask=0o077,
             )
         except subprocess.TimeoutExpired:
             return

@@ -27,6 +27,7 @@ from typing import Any
 from voice_os.dictation import plain_title
 from voice_os.extract import key_sentences
 from voice_os.files import SKIP_DIRS, _withhold, is_secret
+from voice_os.paths import private_dir
 
 REPORTS = "reports"
 OPEN_SECONDS = 10.0
@@ -159,7 +160,7 @@ def save_new(directory: Path, stem: str, text: str) -> Path:
     """A new file of exactly this text: never over an existing one, never through a symbolic link."""
     if directory.is_symlink():
         raise OSError("The reports folder is a symbolic link.")
-    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    private_dir(directory)
     data = text.encode("utf-8")
     for version in range(1, 100):
         path = directory / (f"{stem}.md" if version == 1 else f"{stem}-{version}.md")
