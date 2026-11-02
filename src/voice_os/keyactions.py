@@ -1207,7 +1207,8 @@ def _moved(before: bytes, after: bytes) -> bool:
 
 def run_scroll_pointer(arguments: dict[str, str], ctx: Any) -> str:
     """Turn the wheel over the window in use: where the pointer is when it is over that window, else at its centre
-    (and the pointer goes back). A terminal scrolls by its own Shift+Page keys, which send nothing to the program."""
+    when nothing covers it there (and the pointer goes back). A terminal scrolls by its own Shift+Page keys, which
+    send nothing to the program."""
     direction, times = arguments["direction"], int(arguments["times"])
     desktop = ctx.desktop
     ctx.notes.pop("scroll", None)
@@ -1229,10 +1230,16 @@ def run_scroll_pointer(arguments: dict[str, str], ctx: Any) -> str:
             return f"The terminal lost the keyboard after {pressed} of {times} key presses, so I stopped."
     else:
         here = _pointer(desktop)
-        over = here is not None and _pointer_window(desktop) in {target.wid, *_popups(desktop, target.wid)}
+        mine = {target.wid, *_popups(desktop, target.wid)}
+        over = here is not None and _pointer_window(desktop) in mine
         if not over:
             left, top, width, height = desktop.geometry(target.wid)
             desktop.point(left + width // 2, top + height // 2)
+            if _pointer_window(desktop) not in mine:
+                # The wheel turns whatever window is under the pointer, and another one covers this one there.
+                if here is not None:
+                    desktop.point(here[0], here[1])
+                return f"Another window covers the middle of {label}, so I did not scroll."
         before = _thumbnail(desktop, target.wid)
         ctx.cancel.check()
         desktop.wheel(_WHEEL[direction], times * WHEEL_STEP)

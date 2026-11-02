@@ -78,6 +78,8 @@ class KeyDesk:
         self.on_key = None
         self.here = (500, 400)
         self.under: int | None = None
+        # The window under the pointer at a given place, else ``under``.
+        self.under_at: dict[tuple[int, int], int] = {}
         self.moves: list[tuple[int, int]] = []
         self.buttons: list[tuple[int, int, tuple[int, int]]] = []
         self.wheels: list[tuple[int, int, tuple[int, int]]] = []
@@ -138,7 +140,7 @@ class KeyDesk:
         self.moves.append((x, y))
 
     def pointer_window(self):
-        return self.under
+        return self.under_at.get(self.here, self.under)
 
     def screen_size(self):
         return 1920, 1080
@@ -1098,11 +1100,24 @@ class ScrollTests(Shortcuts):
 
     def test_elsewhere_the_wheel_turns_at_the_window_centre_and_the_pointer_comes_back(self):
         desk = KeyDesk()
-        desk.add(CODE, "parse.py - OS - Visual Studio Code", (100, 50, 1000, 500))
-        desk.under = desk.panel
+        wid = desk.add(CODE, "parse.py - OS - Visual Studio Code", (100, 50, 1000, 500))
+        desk.under, desk.under_at[(600, 300)] = desk.panel, wid
         self.assertEqual(_actor(desk).accept("scroll up twice"), "Scrolled up twice in VS Code.")
         self.assertEqual(desk.wheels, [(4, 10, (600, 300))])
         self.assertEqual(desk.moves, [(600, 300), (500, 400)])
+
+    def test_no_wheel_turns_where_another_window_covers_the_centre(self):
+        # The wheel turns the window under the pointer: at the centre of VS Code, the window in use, another window
+        # kept on top covers it.
+        desk = KeyDesk()
+        desk.add(CODE, "parse.py - OS - Visual Studio Code", (100, 50, 1000, 500))
+        other = desk.add(FIREFOX, "Docs — Mozilla Firefox", (500, 200, 300, 300))
+        desk.order = [other, *[wid for wid in desk.order if wid != other]]
+        desk.under, desk.under_at[(600, 300)] = desk.panel, other
+        self.assertEqual(_actor(desk).accept("scroll up twice"),
+                         "Another window covers the middle of VS Code, so I did not scroll.")
+        self.assertEqual(desk.wheels, [])
+        self.assertEqual(desk.here, (500, 400))
 
     def test_the_terminal_scrolls_by_its_own_keys(self):
         desk, wid = _desk(TERMINAL, "ahmad@acer: ~")
