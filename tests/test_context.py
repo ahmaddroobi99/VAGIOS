@@ -641,6 +641,32 @@ class CapabilityTests(unittest.TestCase):
         self.assertEqual(said, "2 tabs: cats - YouTube; Kalman filter - Wikipedia. In front: cats - YouTube.")
         self.assertTrue(context.verify_read_tabs({}, ctx, said)[0])
 
+    def test_without_a_status_bar_the_bottom_line_is_not_read_as_one(self):
+        # The status bar hidden (or Zen mode): the panel's terminal reaches the bottom of the window. Its prompt is
+        # not the status bar, and what a terminal shows is never said.
+        menu = _line("File Edit Selection View Go Run Terminal Help", 53, 15, line=1)
+        row = _line("Explorer", 74, 55, line=2) + _line("parse.py x", 440, 55, line=3)
+        panel = _line("PROBLEMS OUTPUT TERMINAL PORTS", 440, 700, line=4)
+        for text in ("ahmad@acer:~/Desktop/OS$ cat notes/meeting-with-landlord.txt",
+                     "ahmad@acer:~/Desktop/OS$ git checkout main"):
+            with self.subTest(prompt=text):
+                prompt = _line(text, 440, 1010, line=5)
+                ctx, _desk, _wid = self._code(Screen(menu + row + panel + prompt, {7: prompt}),
+                                              "parse.py - OS - Visual Studio Code")
+                said = context.run_read_status_bar({}, ctx)
+                self.assertEqual(said, "I could not read VS Code's status bar.")
+                self.assertEqual(context.verify_read_status_bar({}, ctx, said), (False, "no status bar was read"))
+                place = ctx.notes["context.place"]
+                self.assertIsNone(place.status)
+                self.assertNotIn(context.STATUS, [region.name for region in place.regions])
+                said = context.run_where_am_i({}, ctx)
+                self.assertNotIn("Status bar", said)
+                self.assertNotIn("main", said)
+        # A code line at the bottom of the editor, in Zen mode, is not the status bar either.
+        code = _line("print('Python and JSON') # Ln 3 notes", 1000, 1010, line=6)
+        ctx, _desk, _wid = self._code(Screen(menu + row + code, {7: code}), "parse.py - OS - Visual Studio Code")
+        self.assertNotIn("Status bar", context.run_where_am_i({}, ctx))
+
     def test_terminals_are_not_read(self):
         desk = Desk()
         desk.add("xfce4-terminal Xfce4-terminal", "ahmad@acer: ~")

@@ -746,6 +746,8 @@ def side_entries(words: Sequence[Word], box: tuple[int, int, int, int], workspac
 _PROBLEMS = re.compile(r"(?:^|\s)\S{0,2}\s?(?P<errors>[0-9Oo]{1,4})\s?[A⚠Δ△]\s?(?P<warnings>[0-9Oo]{1,4})(?=\s|$)")
 _POSITION = re.compile(r"\bLn\s?(?P<line>\d+),?\s?Col\s?(?P<column>\d+)")
 _EOL = re.compile(r"\b(?:CRLF|LF)\b")
+# The indentation and the encoding with its line ending: items of the status bar that a line of text rarely holds.
+_SETTINGS = re.compile(r"\bSpaces:\s?\d|\bTab Size:\s?\d|\bUTF-?(?:8|16)\b.*\b(?:CRLF|LF)\b")
 _LANGUAGES = (
     "Plain Text", "Python", "Markdown", "JSON with Comments", "JSON Lines", "JSON", "TypeScript JSX", "TypeScript",
     "JavaScript JSX", "JavaScript", "HTML", "CSS", "SCSS", "Less", "YAML", "TOML", "XML", "Shell Script",
@@ -760,7 +762,13 @@ _BRANCHES = ("main", "master", "develop", "dev", "trunk")
 
 def status_bar(words: Sequence[Word], width: int, head: str = "") -> StatusBar:
     """VS Code's status bar from its words: the branch, the error and warning counts, the cursor's line and column,
-    the language, and the other words there. ``head`` is the branch the workspace's repository has checked out."""
+    the language, and the other words there. ``head`` is the branch the workspace's repository has checked out.
+
+    The words count as the status bar only when they show one of its own items: the problems item (always there),
+    the cursor's position, the indentation, or the encoding and line ending. With the status bar hidden (or in Zen
+    mode) the bottom of the window is the editor or the panel's terminal, whose lines are never said: an empty
+    StatusBar comes back.
+    """
     ordered = sorted((word for word in words if word.text.strip()), key=lambda word: word.left)
     if not ordered:
         return StatusBar()
@@ -769,13 +777,15 @@ def status_bar(words: Sequence[Word], width: int, head: str = "") -> StatusBar:
     left_text = " ".join(word.text for word in left)
     right_text = " ".join(word.text for word in ordered if word.left >= width / 2)
     whole = " ".join(word.text for word in ordered)
-    branch, changed = _branch(left[:4], head)
     problems = _PROBLEMS.search(left_text)
+    position = _POSITION.search(whole)
+    if problems is None and position is None and _SETTINGS.search(whole) is None:
+        return StatusBar()
+    branch, changed = _branch(left[:4], head)
     errors = warnings = None
     if problems:
         errors = int(re.sub("[Oo]", "0", problems.group("errors")))
         warnings = int(re.sub("[Oo]", "0", problems.group("warnings")))
-    position = _POSITION.search(whole)
     language = _language(right_text)
     used = re.compile(r"\bLn\s?\d|\bCol\s?\d|Spaces|Tab Size|UTF|\bLF\b|CRLF")
     other = []
@@ -1005,6 +1015,10 @@ def read_context(desktop: Any, screen: Any = None, *, ocr: bool = True, files: A
         strip = words_in(screen, wid, found.box, scale=3, psm=7) if status else []
         shown = strip or [word for word in words if _center(word) >= found.box[1]]
         bar = status_bar(shown, width, head_branch(files, parts.workspace))
+        if bar.empty():
+            # No status bar item there: the words at the bottom are the editor's or the terminal's, not a part.
+            regions = tuple(region for region in regions if region.name != STATUS)
+            bar = None
     return Place(kind, label, wid, box, seen.title, parts, regions, bar, read=True)
 
 
