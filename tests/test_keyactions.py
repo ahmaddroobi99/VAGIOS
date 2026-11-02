@@ -6,6 +6,7 @@ list (xfconf) are all fakes.
 
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -823,6 +824,16 @@ class ClickTests(Shortcuts):
         actor = _actor(desk, screen=ControlScreen([_word("notes.txt", 100, 200, width=80)]))
         self.assertEqual(actor.accept("click here"), "Clicked notes txt in the file manager.")
         self.assertEqual(desk.buttons, [(1, 1, (130, 210))])
+
+    def test_screen_words_that_may_hold_a_secret_are_not_said_or_logged(self):
+        desk, wid, actor = self._click_desk([_word("sk-proj-abcdefgh12345678", 100, 200, width=200)])
+        desk.on_click = lambda button: desk.set_title(wid, "Changed — Mozilla Firefox")
+        self.assertEqual(actor.accept("click here"), "Clicked at the pointer in Firefox.")
+        desk, _wid, actor = self._click_desk([_word("Delete", 100, 200), _word("token=abcdefgh", 165, 200, width=90)])
+        self.assertEqual(actor.accept("click here"), "The pointer is on a control that sends, pays or deletes. Say "
+                                                     "click and its words; I will ask for approve submit.")
+        self.assertEqual(desk.buttons, [])
+        self.assertNotIn("abcdefgh", json.dumps(list(actor.runtime.audit.records)))
 
     def test_nothing_readable_needs_click_anyway_and_an_approval(self):
         desk, wid, actor = self._click_desk([_word("Elsewhere", 600, 600)])

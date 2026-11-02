@@ -965,11 +965,27 @@ _ROBOT_WORDS = re.compile(r"\b(?:not a robot|captcha|recaptcha|hcaptcha|verify y
 _RUNNABLE = re.compile(r"\.(?:desktop|sh|bash|zsh|run|bin|appimage|exe|py|pl|rb|jar)$", re.IGNORECASE)
 
 
+def _span(words: list[Word], match: Word) -> list[Word]:
+    """The words of the label the pointer is on, as voice_os.clicks.control_text joins them."""
+    label = control_text(words, match)
+    return [word for word in words if word.line == match.line and control_text(words, word) == label]
+
+
 def _runnable(words: list[Word], match: Word) -> bool:
     """True when the label the pointer is on names a launcher, script or program ("Install Handy.desktop")."""
+    return any(_RUNNABLE.search(word.text.strip(" \"'()[]")) for word in _span(words, match))
+
+
+def _shown(words: list[Word], match: Word) -> str:
+    """The label the pointer is on as it may be said, and so kept in the audit log: "" when it is long or may hold
+    a secret (a key's shape or "password:", as voice_os.files withholds them)."""
+    from voice_os.files import _withhold
+
     label = control_text(words, match)
-    return any(_RUNNABLE.search(word.text.strip(" \"'()[]")) for word in words
-               if word.line == match.line and control_text(words, word) == label)
+    tokens = label.split()
+    if len(tokens) > 6 or any(len(token) > 24 for token in tokens):
+        return ""
+    return "" if _withhold(" ".join(word.text for word in _span(words, match)))[1] else label
 
 
 def run_click_pointer(arguments: dict[str, str], ctx: Any) -> str:
@@ -997,7 +1013,7 @@ def run_click_pointer(arguments: dict[str, str], ctx: Any) -> str:
     under = _pointer_window(desktop)
     if under is None or (under != target.wid and under not in popups):
         return f"The pointer is not over {label}, so I did not click. Say move the mouse to the centre."
-    words = ""
+    words = shown = ""
     if button in {"left", "double", "middle"}:
         if ctx.screen is None:
             return "I cannot read the screen, so I did not click."
@@ -1005,13 +1021,17 @@ def run_click_pointer(arguments: dict[str, str], ctx: Any) -> str:
         ctx.cancel.check()
         word = word_under(seen, *here)
         words = control_text(seen, word) if word is not None else ""
+        shown = _shown(seen, word) if word is not None else ""
         if robot_check(target.title, " ".join(item.text for item in seen)) or _ROBOT_WORDS.search(words):
             return "That is a robot check, which I do not answer, so I did not click."
         if words and tier_for_label(words) >= 3:
-            return f"The pointer is on {words}. Say click {words}; I will ask for approve submit."
+            if not shown:
+                return ("The pointer is on a control that sends, pays or deletes. Say click and its words; I will "
+                        "ask for approve submit.")
+            return f"The pointer is on {shown}. Say click {shown}; I will ask for approve submit."
         if word is not None and context_of(target) == THUNAR and _runnable(seen, word):
-            return (f"In the file manager a click opens {words}, which looks like a launcher, script or program, so "
-                    "I did not click. Open it yourself if you mean to.")
+            return (f"In the file manager a click opens {shown or 'that file'}, which looks like a launcher, script "
+                    "or program, so I did not click. Open it yourself if you mean to.")
         if not words and button == "left" and mode == "word":
             return ("Nothing readable is under the pointer, so I did not click. Say click anyway, and I will ask "
                     "you to approve it.")
@@ -1034,7 +1054,7 @@ def run_click_pointer(arguments: dict[str, str], ctx: Any) -> str:
         time.sleep(0.2)
     ctx.notes["pointer_click"] = reason or "nothing changed after click"
     done = {"left": "Clicked", "double": "Double-clicked", "right": "Right-clicked", "middle": "Middle-clicked"}[button]
-    what = f" {words}" if words else (" at the pointer" if button in {"left", "double"} else "")
+    what = f" {shown}" if shown else (" at the pointer" if button in {"left", "double"} else "")
     if not reason:
         return f"I {done[:1].lower()}{done[1:]}{what} in {label}, but nothing visible changed. Check it before trying again."
     return f"{done}{what} in {label}."
