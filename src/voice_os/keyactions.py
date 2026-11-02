@@ -59,7 +59,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from voice_os.clicks import CHANGE_SECONDS, _look, changed, control_text, tier_for_label
+from voice_os.clicks import CHANGE_SECONDS, _accessible, _look, changed, control_text, tier_for_label
 from voice_os.dictation import Target, window_in_use
 from voice_os.packs import Match, Pack, PackCapability
 from voice_os.pagecontrol import robot_check
@@ -1068,24 +1068,44 @@ def _runnable(words: list[Word], match: Word) -> bool:
     return any(_RUNNABLE.search(word.text.strip(" \"'()[]")) for word in _span(words, match))
 
 
-def _shown(words: list[Word], match: Word) -> str:
-    """The label the pointer is on as it may be said, and so kept in the audit log: "" when it is long or may hold
-    a secret (a key's shape or "password:", as voice_os.files withholds them)."""
+def _sayable(label: str, raw: str) -> str:
+    """A label as it may be said, and so kept in the audit log: "" when it is long or may hold a secret (a key's
+    shape or "password:", as voice_os.files withholds them)."""
     from voice_os.files import _withhold
 
-    label = control_text(words, match)
     tokens = label.split()
     if len(tokens) > 6 or any(len(token) > 24 for token in tokens):
         return ""
-    return "" if _withhold(" ".join(word.text for word in _span(words, match)))[1] else label
+    return "" if _withhold(raw)[1] else label
+
+
+def _shown(words: list[Word], match: Word) -> str:
+    """The label the pointer is on as it may be said ("" when long or perhaps secret)."""
+    return _sayable(control_text(words, match), " ".join(word.text for word in _span(words, match)))
+
+
+def _named_under(screen: Any, wid: int, x: int, y: int) -> tuple[str, str]:
+    """The accessible name of the smallest named control whose box holds the point, as spoken words and as it may be
+    said; ("", "") when the accessibility tree names none there. An icon button's name ("Send", "Delete") shows in
+    no screenshot, as voice_os.clicks finds when it clicks a control by its words."""
+    found = [control for control in _accessible(screen, wid)
+             if re.search(r"[A-Za-z0-9]", control.name)
+             and control.x <= x <= control.x + control.width and control.y <= y <= control.y + control.height]
+    if not found:
+        return "", ""
+    name = min(found, key=lambda control: control.width * control.height).name
+    spoken = " ".join(re.findall(r"[a-z0-9]+", name.casefold()))
+    return spoken, _sayable(spoken, name)
 
 
 def run_click_pointer(arguments: dict[str, str], ctx: Any) -> str:
-    """Click where the pointer is. The words under it are read first and decide whether the click is allowed.
+    """Click where the pointer is. The words under it, and the accessible name of the control there, are read first
+    and decide whether the click is allowed.
 
     The step's tier is known before the click: "click here" is tier 1 and clicks only a plain readable word;
-    "click anyway" and double clicks are tier 2 and were approved. None of them clicks a word that sends,
-    pays or deletes (tier 3): that is "click send", which asks for approve submit. Nothing here raises a tier.
+    "click anyway" and double clicks are tier 2 and were approved. None of them clicks a control whose words or
+    accessible name send, pay or delete (tier 3): that is "click send", which asks for approve submit. Nothing
+    here raises a tier.
     A robot check is never answered. The file manager opens what is clicked (single-click is on here: xfconf
     thunar /misc-single-click, 2026-11-02), so a launcher, script or program is never clicked there.
     """
@@ -1114,13 +1134,18 @@ def run_click_pointer(arguments: dict[str, str], ctx: Any) -> str:
         word = word_under(seen, *here)
         words = control_text(seen, word) if word is not None else ""
         shown = _shown(seen, word) if word is not None else ""
-        if robot_check(target.title, " ".join(item.text for item in seen)) or _ROBOT_WORDS.search(words):
+        named, named_shown = _named_under(ctx.screen, target.wid, *here)
+        ctx.cancel.check()
+        if (robot_check(target.title, " ".join(item.text for item in seen)) or _ROBOT_WORDS.search(words)
+                or _ROBOT_WORDS.search(named)):
             return "That is a robot check, which I do not answer, so I did not click."
-        if words and tier_for_label(words) >= 3:
-            if not shown:
-                return ("The pointer is on a control that sends, pays or deletes. Say click and its words; I will "
-                        "ask for approve submit.")
-            return f"The pointer is on {shown}. Say click {shown}; I will ask for approve submit."
+        # The screen's words, then the accessible name: an icon-only Send button reads as nothing on the screen.
+        for found, said in ((words, shown), (named, named_shown)):
+            if found and tier_for_label(found) >= 3:
+                if not said:
+                    return ("The pointer is on a control that sends, pays or deletes. Say click and its words; I "
+                            "will ask for approve submit.")
+                return f"The pointer is on {said}. Say click {said}; I will ask for approve submit."
         if word is not None and context_of(target) == THUNAR and _runnable(seen, word):
             return (f"In the file manager a click opens {shown or 'that file'}, which looks like a launcher, script "
                     "or program, so I did not click. Open it yourself if you mean to.")

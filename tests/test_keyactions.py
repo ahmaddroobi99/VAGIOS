@@ -12,6 +12,7 @@ import unittest
 from pathlib import Path
 
 from voice_os import keyactions
+from voice_os.a11y import Control
 from voice_os.audit import AuditLog
 from voice_os.cancel import CancelToken
 from voice_os.controls import control_command
@@ -164,6 +165,17 @@ class ControlScreen:
     def control_words(self, wid):
         self.reads += 1
         return self.words
+
+
+class NamedScreen(ControlScreen):
+    """Screen words, and the window's accessible controls with their boxes in screen pixels."""
+
+    def __init__(self, words, controls):
+        super().__init__(words)
+        self.controls = controls
+
+    def accessible_controls(self, wid, wait=2.0):
+        return list(self.controls)
 
 
 def _word(text, left, top, width=60, height=20, line=(1, 1, 1)):
@@ -920,6 +932,39 @@ class ClickTests(Shortcuts):
         arguments = {"button": "middle", "mode": "word"}
         self.assertIsNotNone(validate(CAPABILITIES["click_pointer"], arguments))
         self.assertEqual(tier_for("click_pointer", arguments, CAPABILITIES), 4)
+
+    def test_an_icon_that_sends_or_deletes_is_not_clicked_by_its_accessible_name(self):
+        # No screen word is under the pointer, but the accessibility tree names the icon button there.
+        for name, phrase in (("Send", "click anyway"), ("Delete", "double click"), ("Send message", "click here")):
+            with self.subTest(name=name, phrase=phrase):
+                desk, wid = _desk(FIREFOX, "Chat — Mozilla Firefox")
+                desk.under, desk.here = wid, (130, 210)
+                screen = NamedScreen([], [Control("push button", name, 110, 195, 40, 30),
+                                          Control("panel", "Composer", 0, 0, 1000, 800)])
+                actor = _actor(desk, screen=screen)
+                said = actor.accept(phrase)
+                if said.startswith("Say approve"):
+                    said = actor.accept("approve")
+                spoken = name.lower()
+                self.assertEqual(said, f"The pointer is on {spoken}. Say click {spoken}; I will ask for approve submit.")
+                self.assertEqual(desk.buttons, [])
+
+    def test_an_icon_with_a_plain_accessible_name_is_clicked_as_before(self):
+        desk, wid = _desk(FIREFOX, "Chat — Mozilla Firefox")
+        desk.under, desk.here = wid, (130, 210)
+        desk.on_click = lambda button: desk.set_title(wid, "Search — Mozilla Firefox")
+        actor = _actor(desk, screen=NamedScreen([], [Control("push button", "Search", 110, 195, 40, 30)]))
+        self.assertTrue(actor.accept("click anyway").startswith("Say approve"))
+        self.assertEqual(actor.accept("approve"), "Clicked at the pointer in Firefox.")
+        self.assertEqual(desk.buttons, [(1, 1, (130, 210))])
+
+    def test_a_robot_check_named_only_by_accessibility_is_not_clicked(self):
+        desk, wid = _desk(FIREFOX, "Sign up — Mozilla Firefox")
+        desk.under, desk.here = wid, (130, 210)
+        actor = _actor(desk, screen=NamedScreen([], [Control("check box", "I'm not a robot", 110, 195, 40, 30)]))
+        actor.accept("click anyway")
+        self.assertEqual(actor.accept("approve"), "That is a robot check, which I do not answer, so I did not click.")
+        self.assertEqual(desk.buttons, [])
 
     def test_a_robot_check_is_never_clicked(self):
         words = [_word("I'm", 100, 200, width=20), _word("not", 125, 200, width=25), _word("a", 155, 200, width=8),
