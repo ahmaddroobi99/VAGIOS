@@ -33,9 +33,10 @@ clicked, nothing is typed, and Enter is never pressed.
 
 Nothing is numbered or clicked while the program has a menu or list open (desktop.popups): a menu is a window of
 its own over this one, which a picture of this window does not show, so a click at a number's place would land on
-the menu item there instead. A page that is a robot check (voice_os.pagecontrol.robot_check) is not numbered, and a
-control that asks you to prove you are human ("I'm not a robot") never gets a number: robot checks are not
-answered (AGENTS.md).
+the menu item there instead. A page that is a robot check (voice_os.pagecontrol.robot_check) or shows a robot check's
+picture puzzle ("Select all images with …", robot_page) is not numbered, a puzzle that opened after the numbers
+stops the click, and a control that asks you to prove you are human ("I'm not a robot") never gets a number: robot
+checks are not answered (AGENTS.md).
 """
 
 from __future__ import annotations
@@ -69,6 +70,11 @@ _NUMBER = re.compile(r"[0-9]{1,2}")
 # Cloudflare's "Verify you are human". Such a control gets no number.
 _ROBOT_WORDS = re.compile(r"\b(?:not a robot|i am human|i m human|you are human|are you a robot|are you human|"
                           r"(?:re|h)?captcha)\b")
+# The prompts of a robot check's picture puzzle (reCAPTCHA, hCaptcha). pagecontrol.robot_check knows the pages that
+# ask you to wait or to tick a box; a puzzle asks you to pick, and its Verify, Skip and choices would answer it.
+_PUZZLE = re.compile(r"\b(?:select all (?:the )?(?:images|squares|pictures)|click verify once there are none left|"
+                     r"if there are none click skip|click (?:on )?(?:each|every|all) (?:image|picture)s?|"
+                     r"verify you are a human)\b")
 # Labels that only agree to what the window around them asks ("Delete this repository?  Cancel  OK").
 _AGREE = frozenset({"ok", "okay", "yes"})
 # How many of the window's consequential words such a label carries.
@@ -201,6 +207,12 @@ def labels(words: list[Word]) -> list[Label]:
 def page_text(words: list[Word]) -> str:
     """The window's readable words in reading order, for the robot-check test (pagecontrol.robot_check)."""
     return " ".join(word.text for row in rows(words) for word in sorted(row, key=lambda item: item.left))
+
+
+def robot_page(title: str, words: list[Word]) -> bool:
+    """The window shows a robot check: a page pagecontrol.robot_check knows, or a picture puzzle open on it."""
+    text = page_text(words)
+    return robot_check(title, text) or _PUZZLE.search(" ".join(_spoken(text))) is not None
 
 
 def reading_order(items: list[Label]) -> list[Label]:
@@ -376,7 +388,7 @@ def run_show_hints(_arguments: dict[str, str], ctx: Any) -> str:
     words = ctx.screen.control_words(target.wid)
     ctx.cancel.check()
     text = page_text(words)
-    if robot_check(target.title, text):
+    if robot_page(target.title, words):
         return "This page is a robot check, which I do not answer, so I did not number it."
     hints = number(labels(words))
     if not hints:
@@ -511,8 +523,13 @@ def run_click_hint(arguments: dict[str, str], ctx: Any) -> str:
     if overlay is not None:
         # The window is read again without the badges over it.
         overlay.hide()
-    fresh = _still_there(hint.label, labels(ctx.screen.control_words(shown.wid)))
+    words = ctx.screen.control_words(shown.wid)
     ctx.cancel.check()
+    if robot_page(active.title, words):
+        # A puzzle can open over the page without changing its title.
+        forget(ctx)
+        return "The page now shows a robot check, which I do not answer, so I did not click."
+    fresh = _still_there(hint.label, labels(words))
     if fresh is None:
         forget(ctx)
         return f"Number {value}, {label}, is not where it was, so I did not click. Say show numbers again."

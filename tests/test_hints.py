@@ -293,6 +293,31 @@ class ShowTests(unittest.TestCase):
                 self.assertNotIn(NOTE, actor.runtime.notes)
                 self.assertEqual(actor.runtime.overlay.drawn, [])
 
+    def test_a_picture_puzzle_of_a_robot_check_is_never_numbered(self):
+        # pagecontrol.robot_check knows the pages that ask you to wait or tick a box; a puzzle asks you to pick, and
+        # its Verify, Skip and word choices would answer it by number.
+        cases = {
+            "recaptcha": [*_words("Sign in", 10, 5), *_words("Select all images with", 300, 200),
+                          *_words("traffic lights", 300, 230), *_words("Click verify once there are none left.", 300, 260),
+                          *_words("VERIFY", 560, 600)],
+            "recaptcha squares": [*_words("Select all squares with", 300, 200), *_words("motorcycles", 300, 230),
+                                  *_words("If there are none, click skip", 300, 260), *_words("SKIP", 560, 600)],
+            "hcaptcha": [*_words("Please click each image containing a bus", 300, 200), *_words("Skip", 300, 600),
+                         *_words("Verify", 560, 600)],
+        }
+        for case, words in cases.items():
+            with self.subTest(case=case):
+                _desk, _wid, actor = _setup(words, overlay=FakeOverlay(), cls="navigator firefox_firefox",
+                                            title="Sign in — Mozilla Firefox")
+                self.assertEqual(actor.accept("show numbers"),
+                                 "This page is a robot check, which I do not answer, so I did not number it.")
+                self.assertNotIn(NOTE, actor.runtime.notes)
+                self.assertEqual(actor.runtime.overlay.drawn, [])
+        # A program's own "Select All" is no puzzle.
+        _desk, _wid, actor = _setup([*_words("Select All", 10, 5), *_words("Invert Selection", 120, 5)])
+        self.assertEqual(actor.accept("show numbers"),
+                         "2 numbers on Mousepad: 1 select all, 2 invert selection. Say click and a number.")
+
     def test_numbers_work_in_read_only_mode_and_hide_numbers_takes_them_away(self):
         overlay = FakeOverlay()
         _desk, _wid, actor = _setup(TOOLBAR, overlay=overlay, read_only=True)
@@ -503,6 +528,17 @@ class ClickTests(unittest.TestCase):
         self.assertEqual(actor.accept("click two"),
                          "Number 2, save, is not where it was, so I did not click. Say show numbers again.")
         self.assertEqual((desk.points, desk.clicks), ([], []))
+
+    def test_a_robot_check_that_opened_after_the_numbers_stops_the_click(self):
+        words = [*_words("Sign in", 10, 5), *_words("Help", 200, 5)]
+        desk, _wid, actor, _overlay = self._shown(words, cls="navigator firefox_firefox", title="Sign in — Mozilla Firefox")
+        # The puzzle opened over the page; the title did not change and "sign in" is still where it was.
+        actor.runtime.screen.words = [*words, *_words("Select all images with", 300, 200),
+                                      *_words("crosswalks", 300, 230), *_words("VERIFY", 560, 600)]
+        self.assertEqual(actor.accept("click one"),
+                         "The page now shows a robot check, which I do not answer, so I did not click.")
+        self.assertEqual((desk.points, desk.clicks), ([], []))
+        self.assertNotIn(NOTE, actor.runtime.notes)
 
     def test_the_window_is_brought_forward_before_the_click(self):
         desk, wid, actor, _overlay = self._shown()
