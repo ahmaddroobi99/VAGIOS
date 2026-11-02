@@ -528,6 +528,7 @@
   "extra": {
    "label": "-",
    "number": "12",
+   "place": "-",
    "window": "-"
   },
   "kind": "action",

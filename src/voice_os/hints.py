@@ -17,9 +17,10 @@ the words' positions, not from Tesseract's line numbers, so a control is never s
 that may hold a secret ("password: …", a key's shape; voice_os.files._withhold) gets no number at all.
 
 Safety. The tier of "click twelve" comes from the label's own words (voice_os.clicks.tier_for_label): a label that
-sends, pays, deletes, installs or publishes waits for "approve submit". The number is bound to its label and window
-before the tier is computed and anything is asked (Runtime._bind and PackCapability.bind), so an approval covers
-that label and nothing that appears later; a longer run keeps such words after its first four ("yes i understand
+sends, pays, deletes, installs or publishes waits for "approve submit". The number is bound to its label, the place
+that label was read and its window before the tier is computed and anything is asked (Runtime._bind and
+PackCapability.bind), so an approval covers that control and nothing that appears later, even when the numbers
+are shown again while the approval waits; a longer run keeps such words after its first four ("yes i understand
 permanently … delete"), so its tier sees them. Numbers expire when the window in use, its title (without the marks
 that come and go, dictation.plain_title) or its size changes, and when the drawn numbers left the screen because
 another window came to the front or this one moved. Before the click the window is read again and the
@@ -27,6 +28,12 @@ label must still be where it was, because scrolling moves labels without changin
 clicked. A click counts only when something visible changed (voice_os.clicks.changed); one that changed nothing is
 reported as unconfirmed and never repeated. The numbers go away after a click. Terminals are never numbered or
 clicked, nothing is typed, and Enter is never pressed.
+
+Nothing is numbered or clicked while the program has a menu or list open (desktop.popups): a menu is a window of
+its own over this one, which a picture of this window does not show, so a click at a number's place would land on
+the menu item there instead. A page that is a robot check (voice_os.pagecontrol.robot_check) is not numbered, and a
+control that asks you to prove you are human ("I'm not a robot") never gets a number: robot checks are not
+answered (AGENTS.md).
 """
 
 from __future__ import annotations
@@ -40,6 +47,7 @@ from voice_os import clicks
 from voice_os.clicks import CONSEQUENTIAL, ClickTarget, _look, changed, tier_for_label
 from voice_os.dictation import plain_title, window_in_use
 from voice_os.packs import Match, Pack, PackCapability
+from voice_os.pagecontrol import robot_check
 from voice_os.screen import Word
 
 MAX_HINTS = 60
@@ -52,6 +60,13 @@ SURE = 85.0
 # Before the click a label may have moved this many pixels and still be the same label.
 MOVED = 6
 UNBOUND = "-"
+# What "click twelve" names before it is bound to what number twelve showed (bind_click_hint).
+BOUND = ("label", "window", "place")
+_NUMBER = re.compile(r"[0-9]{1,2}")
+# Words of a control that asks you to prove you are human: reCAPTCHA's "I'm not a robot", hCaptcha's "I am human",
+# Cloudflare's "Verify you are human". Such a control gets no number.
+_ROBOT_WORDS = re.compile(r"\b(?:not a robot|i am human|i m human|you are human|are you a robot|are you human|"
+                          r"(?:re|h)?captcha)\b")
 _ONES = {
     "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
     "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17,
@@ -139,8 +154,11 @@ def runs(words: list[Word]) -> list[list[Word]]:
 
 
 def label_of(run: list[Word]) -> Label | None:
-    """The label of one run: its first MAX_WORDS words, plus any consequential word of the rest; None for noise."""
+    """The label of one run: its first MAX_WORDS words, plus any consequential word of the rest; None for noise and
+    for a control that asks you to prove you are human."""
     parts = [(word, _spoken(word.text)) for word in run]
+    if _ROBOT_WORDS.search(" ".join(token for _word, tokens in parts for token in tokens)):
+        return None
     head = parts[:MAX_WORDS]
     text = " ".join(token for _word, tokens in head for token in tokens)
     if len(text.replace(" ", "")) < 2 and min(word.conf for word, _tokens in head) < SURE:
@@ -170,6 +188,11 @@ def labels(words: list[Word]) -> list[Label]:
     ]
     found = [label_of(run) for run in runs(kept)]
     return [label for label in found if label is not None]
+
+
+def page_text(words: list[Word]) -> str:
+    """The window's readable words in reading order, for the robot-check test (pagecontrol.robot_check)."""
+    return " ".join(word.text for row in rows(words) for word in sorted(row, key=lambda item: item.left))
 
 
 def reading_order(items: list[Label]) -> list[Label]:
@@ -237,6 +260,10 @@ def hint_number(phrase: str) -> int | None:
     return None if found is None else spoken_hint(found.group("n"))
 
 
+def _unbound(value: int) -> dict[str, str]:
+    return {"number": str(value), **dict.fromkeys(BOUND, UNBOUND)}
+
+
 def match(phrase: str) -> Match:
     if phrase in _SHOW:
         return "show_hints", {}
@@ -244,7 +271,7 @@ def match(phrase: str) -> Match:
         return "hide_hints", {}
     value = hint_number(phrase)
     if value is not None:
-        return "click_hint", {"number": str(value), "label": UNBOUND, "window": UNBOUND}
+        return "click_hint", _unbound(value)
     return None
 
 
@@ -275,7 +302,21 @@ def claim(phrase: str, ctx: Any) -> tuple[str, dict[str, str]] | None:
     target = window_in_use(ctx.desktop)
     if target is None or target.wid != shown.wid:
         return None
-    return "click_hint", {"number": str(value), "label": UNBOUND, "window": UNBOUND}
+    return "click_hint", _unbound(value)
+
+
+def _menu_problem(desktop: Any, wid: int, app: str, open_says: str) -> str:
+    """``open_says`` when the program of ``wid`` has a menu or list open (desktop.popups), a refusal when that cannot
+    be read, else "".
+
+    A menu is a window of its own over this one. A picture of this window does not show it, so a number drawn there
+    could sit under it, and a click at that number's place would land on the menu item instead.
+    """
+    try:
+        menus = desktop.popups(wid)
+    except Exception:
+        return f"I could not check {app} for an open menu, so I did nothing."
+    return open_says if menus else ""
 
 
 def forget(ctx: Any) -> None:
@@ -311,10 +352,17 @@ def run_show_hints(_arguments: dict[str, str], ctx: Any) -> str:
         return "I do not number or click things in the terminal."
     if ctx.screen is None:
         return "I cannot read the screen."
+    menu = _menu_problem(ctx.desktop, target.wid, target.label,
+                         f"{target.label} has a menu open. Close it first, or say click and the words on the menu.")
+    if menu:
+        return menu
     ctx.cancel.check()
     left, top, width, height = ctx.desktop.geometry(target.wid)
-    hints = number(labels(ctx.screen.control_words(target.wid)))
+    words = ctx.screen.control_words(target.wid)
     ctx.cancel.check()
+    if robot_check(target.title, page_text(words)):
+        return "This page is a robot check, which I do not answer, so I did not number it."
+    hints = number(labels(words))
     if not hints:
         return f"I could not read any words to number in {target.label}."
     shown = Shown(target.wid, target.title, target.label, (left, top, width, height), hints)
@@ -353,9 +401,17 @@ def verify_hide_hints(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[
     return gone, "no numbers kept or drawn" if gone else "numbers still drawn"
 
 
+def _binding(hint: Hint, shown: Shown) -> dict[str, str]:
+    """What a number stands for: its label's words, where that label was read (its top-left corner in the window's
+    pixels) and the window."""
+    return {"label": hint.label.text, "window": str(shown.wid), "place": f"{hint.label.left},{hint.label.top}"}
+
+
 def bind_click_hint(arguments: dict[str, str], ctx: Any) -> str:
-    """Before the tier and any approval: the number becomes its label and window; "" when bound, else what to say."""
-    if arguments.get("label") != UNBOUND:
+    """Before the tier and any approval: the number becomes what it stands for (_binding); "" when bound, else what
+    to say. Arguments that are not an unbound click by number are left as they are, for the argument check."""
+    raw = arguments.get("number", "")
+    if [arguments.get(key) for key in BOUND] != [UNBOUND] * len(BOUND) or not _NUMBER.fullmatch(raw):
         return ""
     shown = ctx.notes.get(NOTE)
     if not isinstance(shown, Shown):
@@ -367,11 +423,10 @@ def bind_click_hint(arguments: dict[str, str], ctx: Any) -> str:
     if stale:
         forget(ctx)
         return f"{stale} Say show numbers again."
-    hint = shown.hint(int(arguments["number"]))
+    hint = shown.hint(int(raw))
     if hint is None:
-        return f"There is no number {arguments['number']}. The numbers go from 1 to {len(shown.hints)}."
-    arguments["label"] = hint.label.text
-    arguments["window"] = str(shown.wid)
+        return f"There is no number {raw}. The numbers go from 1 to {len(shown.hints)}."
+    arguments.update(_binding(hint, shown))
     return ""
 
 
@@ -392,7 +447,8 @@ def run_click_hint(arguments: dict[str, str], ctx: Any) -> str:
     if not isinstance(shown, Shown):
         return "No numbers are showing. Say show numbers first."
     hint = shown.hint(value)
-    if hint is None or arguments.get("label") != hint.label.text or arguments.get("window") != str(shown.wid):
+    if hint is None or any(arguments.get(key) != bound for key, bound in _binding(hint, shown).items()):
+        # Shown again since this was asked or approved, and number ``value`` now stands for another control.
         return "The numbers changed, so I did not click. Say show numbers again."
     label = hint.label.text
     if _gone(ctx, shown):
@@ -410,6 +466,11 @@ def run_click_hint(arguments: dict[str, str], ctx: Any) -> str:
         active = desktop.active_window()
     if active is None or active.id != shown.wid:
         return f"{shown.app} did not take focus, so I did not click."
+    menu = _menu_problem(desktop, shown.wid, shown.app,
+                         f"{shown.app} has a menu open, which may cover number {value}, so I did not click. "
+                         f"Close it, then say click {value} again.")
+    if menu:
+        return menu
     ctx.cancel.check()
     overlay = _overlay(ctx)
     if overlay is not None:
@@ -430,7 +491,9 @@ def run_click_hint(arguments: dict[str, str], ctx: Any) -> str:
     ctx.cancel.check()
     before = _look(desktop, shown.wid)
     ctx.cancel.check()
-    problem = snapshot.problem(desktop)
+    # The pointer on the label can open a menu (a menu bar with another menu open does).
+    problem = snapshot.problem(desktop) or _menu_problem(desktop, shown.wid, shown.app,
+                                                         f"A menu opened in {shown.app}, so I did not click.")
     if problem:
         forget(ctx)
         return problem
@@ -457,14 +520,17 @@ def verify_click_hint(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[
 
 
 def _click_ok(arguments: dict[str, str]) -> bool:
-    if set(arguments) != {"number", "label", "window"}:
+    """A number from 1 to MAX_HINTS, either unbound (as parsed) or bound to a label, a window and a place."""
+    if set(arguments) != {"number", *BOUND} or not _NUMBER.fullmatch(arguments["number"]):
         return False
-    value, label, window = arguments["number"], arguments["label"], arguments["window"]
-    if not value.isdigit() or not 1 <= int(value) <= MAX_HINTS:
+    if not 1 <= int(arguments["number"]) <= MAX_HINTS:
         return False
-    if label == UNBOUND and window == UNBOUND:
+    label, window, place = (arguments[key] for key in BOUND)
+    if (label, window, place) == (UNBOUND, UNBOUND, UNBOUND):
         return True
-    return 0 < len(label) <= 200 and label.isprintable() and window.isdigit()
+    return (label != UNBOUND and 0 < len(label) <= 200 and label.isprintable()
+            and re.fullmatch(r"[0-9]{1,12}", window) is not None
+            and re.fullmatch(r"[0-9]{1,5},[0-9]{1,5}", place) is not None)
 
 
 def _click_tier(arguments: dict[str, str]) -> int:
@@ -491,7 +557,7 @@ PACK = Pack(
                        lambda _arguments: "Number what can be clicked in the window in use.", timeout_s=45.0),
         PackCapability("hide_hints", 0, frozenset(), run_hide_hints, verify_hide_hints, _no_arguments,
                        lambda _arguments: "Hide the numbers.", timeout_s=5.0),
-        PackCapability("click_hint", 1, frozenset({"number", "label", "window"}), run_click_hint, verify_click_hint,
+        PackCapability("click_hint", 1, frozenset({"number", *BOUND}), run_click_hint, verify_click_hint,
                        _click_ok, _click_goal, timeout_s=50.0, idempotent=False, tier_of=_click_tier,
                        bind=bind_click_hint),
     ),

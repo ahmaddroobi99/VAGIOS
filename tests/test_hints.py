@@ -133,6 +133,13 @@ class GroupingTests(unittest.TestCase):
         # The button that asks for a password is still a button.
         self.assertEqual([label.text for label in labels(_words("Change password", 10, 5))], ["change password"])
 
+    def test_a_control_that_asks_you_to_prove_you_are_human_gets_no_number(self):
+        robot = [*_words("I'm not a robot", 40, 200), *_words("reCAPTCHA", 300, 200), *_words("I am human", 40, 260),
+                 *_words("Verify you are human", 40, 320)]
+        self.assertEqual([label.text for label in labels([*TOOLBAR, *robot])], ["file", "save", "close"])
+        # A robot in other words is still a label.
+        self.assertEqual([label.text for label in labels(_words("Robot arm", 10, 5))], ["robot arm"])
+
 
 class NumberingTests(unittest.TestCase):
     def test_numbers_go_top_to_bottom_then_left_to_right(self):
@@ -175,7 +182,7 @@ class PhraseTests(unittest.TestCase):
 
     def test_what_the_phrases_parse_to(self):
         self.assertEqual((parse("click twelve").name, parse("click twelve").extra),
-                         ("click_hint", {"number": "12", "label": "-", "window": "-"}))
+                         ("click_hint", {"number": "12", "label": "-", "window": "-", "place": "-"}))
         self.assertEqual(parse("click number eleven").extra["number"], "11")
         for phrase in ("show numbers", "show the numbers", "show hints", "show me the numbers"):
             with self.subTest(phrase=phrase):
@@ -192,11 +199,39 @@ class PhraseTests(unittest.TestCase):
     def test_tiers(self):
         self.assertEqual(tier_for("show_hints", {}, CAPABILITIES), 0)
         self.assertEqual(tier_for("hide_hints", {}, CAPABILITIES), 0)
-        bound = {"number": "3", "window": "101"}
+        bound = {"number": "3", "window": "101", "place": "10,5"}
         self.assertEqual(tier_for("click_hint", {**bound, "label": "save"}, CAPABILITIES), 1)
         for label in ("send", "delete", "pay now", "yes i understand this … delete"):
             with self.subTest(label=label):
                 self.assertEqual(tier_for("click_hint", {**bound, "label": label}, CAPABILITIES), 3)
+
+
+class ArgumentTests(unittest.TestCase):
+    def test_a_click_by_number_is_either_unbound_or_bound_whole(self):
+        from voice_os.registry import validate
+
+        spec = CAPABILITIES["click_hint"]
+        good = [
+            {"number": "12", "label": "-", "window": "-", "place": "-"},
+            {"number": "2", "label": "send", "window": "41943047", "place": "400,500"},
+        ]
+        for arguments in good:
+            with self.subTest(arguments=arguments):
+                self.assertIsNone(validate(spec, arguments))
+        bad = [
+            {"number": "12", "label": "-", "window": "-"},
+            {"number": "0", "label": "-", "window": "-", "place": "-"},
+            {"number": "61", "label": "-", "window": "-", "place": "-"},
+            {"number": "²", "label": "-", "window": "-", "place": "-"},
+            {"number": "2", "label": "send", "window": "-", "place": "-"},
+            {"number": "2", "label": "-", "window": "41943047", "place": "400,500"},
+            {"number": "2", "label": "send", "window": "4194x", "place": "400,500"},
+            {"number": "2", "label": "send", "window": "41943047", "place": "400"},
+            {"number": "2", "label": "send", "window": "41943047", "place": "-400,500"},
+        ]
+        for arguments in bad:
+            with self.subTest(arguments=arguments):
+                self.assertIsNotNone(validate(spec, arguments))
 
 
 class ShowTests(unittest.TestCase):
@@ -235,6 +270,29 @@ class ShowTests(unittest.TestCase):
         self.assertEqual(actor.accept("show numbers"), "I could not read any words to number in Mousepad.")
         self.assertFalse(actor.runtime.audit.records[-1]["verified"])
 
+    def test_nothing_is_numbered_while_a_menu_is_open_over_the_window(self):
+        desk, _wid, actor = _setup(TOOLBAR, overlay=FakeOverlay())
+        desk.open_popups = [77]
+        self.assertEqual(actor.accept("show numbers"),
+                         "Mousepad has a menu open. Close it first, or say click and the words on the menu.")
+        self.assertEqual(actor.runtime.screen.reads, 0)
+        self.assertNotIn(NOTE, actor.runtime.notes)
+        self.assertFalse(actor.runtime.audit.records[-1]["verified"])
+
+    def test_a_robot_check_is_never_numbered(self):
+        cases = {
+            "title": (TOOLBAR, "Just a moment... — Mozilla Firefox"),
+            "page": ([*TOOLBAR, *_words("Verify you are human by completing the action below", 10, 100)],
+                     "example.com — Mozilla Firefox"),
+        }
+        for case, (words, title) in cases.items():
+            with self.subTest(case=case):
+                _desk, _wid, actor = _setup(words, overlay=FakeOverlay(), cls="navigator firefox_firefox", title=title)
+                self.assertEqual(actor.accept("show numbers"),
+                                 "This page is a robot check, which I do not answer, so I did not number it.")
+                self.assertNotIn(NOTE, actor.runtime.notes)
+                self.assertEqual(actor.runtime.overlay.drawn, [])
+
     def test_numbers_work_in_read_only_mode_and_hide_numbers_takes_them_away(self):
         overlay = FakeOverlay()
         _desk, _wid, actor = _setup(TOOLBAR, overlay=overlay, read_only=True)
@@ -262,7 +320,7 @@ class ClickTests(unittest.TestCase):
         record = actor.runtime.audit.records[-1]
         self.assertEqual((record["capability"], record["tier"], record["verified"], record["evidence"]),
                          ("click_hint", 1, True, "title changed"))
-        self.assertEqual(record["arguments"], {"number": "2", "label": "save", "window": str(wid)})
+        self.assertEqual(record["arguments"], {"number": "2", "label": "save", "window": str(wid), "place": "80,5"})
         self.assertEqual(record["goal"], "click number 2, save")
         self.assertNotIn(NOTE, actor.runtime.notes)
         self.assertFalse(overlay.visible)
@@ -290,6 +348,66 @@ class ClickTests(unittest.TestCase):
         shown = actor.runtime.notes[NOTE]
         shown.hints[1] = hints.Hint(2, Label("archive", 400, 500, 70, 20))
         self.assertEqual(actor.accept("approve submit"), "The numbers changed, so I did not click. Say show numbers again.")
+        self.assertEqual(desk.clicks, [])
+
+    def test_an_approval_covers_the_control_at_its_place_not_any_control_with_its_words(self):
+        words = [*_words("Draft", 10, 5), *_words("Send", 400, 500)]
+        desk, _wid, actor, _overlay = self._shown(words, cls="navigator firefox_firefox", title="Inbox — Mozilla Firefox")
+        self.assertEqual(actor.accept("click two"), "Say approve submit to click number 2, send.")
+        self.assertEqual(actor.runtime.pending.steps[0].arguments["place"], "400,500")
+        # While the approval waits, nothing else runs, so the numbers cannot be shown again by voice.
+        reads = actor.runtime.screen.reads
+        self.assertEqual(actor.accept("show numbers"), "Say approve submit.")
+        self.assertEqual(actor.runtime.screen.reads, reads)
+        # Numbered again some other way: number 2 still says send, but it is another Send button.
+        shown = actor.runtime.notes[NOTE]
+        shown.hints[1] = hints.Hint(2, Label("send", 400, 300, 40, 20))
+        self.assertEqual(actor.accept("approve submit"), "The numbers changed, so I did not click. Say show numbers again.")
+        self.assertEqual(desk.clicks, [])
+
+    def test_a_menu_open_over_the_window_stops_the_click_until_it_is_closed(self):
+        desk, wid, actor, overlay = self._shown()
+        desk.open_popups = [77]
+        self.assertEqual(actor.accept("click two"), "Mousepad has a menu open, which may cover number 2, so I did not "
+                                                    "click. Close it, then say click 2 again.")
+        self.assertEqual((desk.points, desk.clicks), ([], []))
+        # The numbers stay for when the menu is closed.
+        self.assertTrue(overlay.visible)
+        desk.open_popups = []
+        desk.on_click = lambda x, y: desk.windows[wid].update(title="Save As - Mousepad")
+        self.assertEqual(actor.accept("click two"), "Clicked number 2, save, in Mousepad.")
+
+    def test_a_menu_that_opens_under_the_pointer_stops_the_click(self):
+        desk, _wid, actor, _overlay = self._shown()
+        desk.on_point = lambda x, y: desk.open_popups.append(77)
+        self.assertEqual(actor.accept("click two"), "A menu opened in Mousepad, so I did not click.")
+        self.assertEqual(desk.clicks, [])
+        self.assertNotIn(NOTE, actor.runtime.notes)
+
+    def test_menus_that_cannot_be_checked_stop_numbers_and_clicks(self):
+        desk, _wid, actor, _overlay = self._shown()
+
+        def broken(_wid):
+            raise RuntimeError("xprop failed")
+
+        desk.popups = broken
+        self.assertEqual(actor.accept("click two"), "I could not check Mousepad for an open menu, so I did nothing.")
+        self.assertEqual(actor.accept("show numbers"), "I could not check Mousepad for an open menu, so I did nothing.")
+        self.assertEqual(desk.clicks, [])
+
+    def test_a_check_that_fails_before_the_click_does_nothing(self):
+        desk, _wid, actor, overlay = self._shown()
+
+        def broken():
+            raise RuntimeError("the overlay is gone")
+
+        overlay.showing = broken
+        self.assertEqual(actor.accept("click two"), "I could not check that, so I did nothing.")
+        self.assertIsNone(actor.runtime.pending)
+        self.assertEqual(desk.clicks, [])
+        # A claim that cannot check the screen takes nothing: the phrase keeps its older meaning.
+        actor.accept("click number two")
+        self.assertEqual(actor.runtime.audit.records[-1]["capability"], "pick_result")
         self.assertEqual(desk.clicks, [])
 
     def test_without_numbers_or_past_the_last_one_nothing_is_read_or_clicked(self):
@@ -374,7 +492,8 @@ class ClaimTests(unittest.TestCase):
         actor.accept("show numbers")
         for phrase in ("click number two", "click on the number two", "tap number two", "select number two"):
             with self.subTest(phrase=phrase):
-                self.assertEqual(claim(phrase, runtime), ("click_hint", {"number": "2", "label": "-", "window": "-"}))
+                self.assertEqual(claim(phrase, runtime),
+                                 ("click_hint", {"number": "2", "label": "-", "window": "-", "place": "-"}))
         # A video by its place, and phrases that are not clicks by number, keep their meaning.
         for phrase in ("click the second video", "play number two", "click two more", "click number seventy"):
             with self.subTest(phrase=phrase):
