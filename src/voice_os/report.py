@@ -13,6 +13,11 @@ in config/agent.txt, one "<name> <value>" per line:
     cloud_screen_text no       OCR text of the front window, for the autopilot (titles are always shared)
     cloud_files yes            project files for explanations, code changes and new tests
     providers openrouter groq gemini devdigest cerebras openrouter-free   ("providers local": the local model only)
+    route plan groq gemini     one kind of request (plan, check, summary, code) asks these providers in this order
+
+A route reorders or narrows the providers line and never adds a provider to it, so what may leave this
+computer is still decided by that line; "providers local" keeps every route local too. The local model is
+last on every route ("route code local": code on this computer only).
 
 With a local model everything stays on this computer and these switches do
 not apply.
@@ -29,6 +34,9 @@ from voice_os.paths import ROOT, STATE
 
 AGENT_FILE = ROOT / "config" / "agent.txt"
 REPORTS = STATE / "reports"
+# The kinds of model request a "route" line may name: autopilot plans and decisions, the check of what was done,
+# page summaries, and code (explanations, code changes, new tests). The usage log records one of these words.
+PURPOSES = ("plan", "check", "summary", "code")
 READ_REPORT = "read_report"
 SAVE_REPORT = "save_report"
 
@@ -42,6 +50,8 @@ class AgentSettings:
     # Project files (explanations, code changes, tests written): may they go to a cloud model?
     cloud_files: bool = True
     providers: tuple[str, ...] = ("openrouter", "groq", "gemini", "devdigest", "cerebras", "openrouter-free")
+    # (purpose, providers) from "route <purpose> <provider> ..." lines, in the order of PURPOSES.
+    routes: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
 
 def load_settings(path: Path = AGENT_FILE) -> AgentSettings:
@@ -51,10 +61,14 @@ def load_settings(path: Path = AGENT_FILE) -> AgentSettings:
     except OSError:
         return AgentSettings()
     values: dict[str, list[str]] = {}
+    routes: dict[str, tuple[str, ...]] = {}
     for line in lines:
-        parts = line.split("#", 1)[0].split()
-        if len(parts) >= 2:
-            values[parts[0].casefold()] = [part.casefold() for part in parts[1:]]
+        parts = [part.casefold() for part in line.split("#", 1)[0].split()]
+        if len(parts) >= 3 and parts[0] == "route" and parts[1] in PURPOSES:
+            # A later line for the same purpose replaces an earlier one, like every other setting.
+            routes[parts[1]] = tuple(parts[2:])
+        elif len(parts) >= 2 and parts[0] != "route":
+            values[parts[0]] = parts[1:]
     base = AgentSettings()
 
     def flag(name: str, default: bool) -> bool:
@@ -69,6 +83,7 @@ def load_settings(path: Path = AGENT_FILE) -> AgentSettings:
         cloud_screen_text=flag("cloud_screen_text", base.cloud_screen_text),
         cloud_files=flag("cloud_files", base.cloud_files),
         providers=tuple(values.get("providers", list(base.providers))),
+        routes=tuple((purpose, routes[purpose]) for purpose in PURPOSES if purpose in routes),
     )
 
 

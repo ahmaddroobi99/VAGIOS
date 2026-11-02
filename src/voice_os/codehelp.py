@@ -143,8 +143,10 @@ def run_explain_failures(_arguments: dict[str, str], ctx: Any) -> str:
         log_text = Path(run.log).read_text(encoding="utf-8", errors="replace")
     except OSError:
         return "I could not read the last test output. Run the tests again."
+    from voice_os.llm import for_purpose
+
     reasons = failure_lines(log_text)
-    model: Any = getattr(ctx, "local_model", None)
+    model: Any = for_purpose(getattr(ctx, "local_model", None), "code")
     problem = str(model.ready() or "") if model is not None else "no local model is set up."
     if problem:
         errors = [line.removeprefix("E").strip() for line in reasons if line.startswith("E")]
@@ -193,10 +195,12 @@ def run_summarize_page(_arguments: dict[str, str], ctx: Any) -> str:
     ctx.notes.pop("summary", None)
     if ctx.screen is None:
         return "I cannot read the page."
+    from voice_os.llm import for_purpose
     from voice_os.report import is_cloud, load_settings
 
     agent: Any = getattr(ctx, "agent_model", None)
-    model: Any = agent if agent is not None else getattr(ctx, "local_model", None)
+    # The "summary" route of config/agent.txt; whether it is a cloud model is asked of that route itself.
+    model: Any = for_purpose(agent if agent is not None else getattr(ctx, "local_model", None), "summary")
     unready = str(model.ready() or "") if model is not None else "no language model is set up."
     if not unready and is_cloud(model) and not load_settings().cloud_page_text:
         # Page text may not leave this computer (config/agent.txt): key sentences instead, nothing sent.
@@ -288,7 +292,9 @@ def run_explain_file(arguments: dict[str, str], ctx: Any) -> str:
     relative = str(path.relative_to(root.path))
     if is_secret(path):
         return f"{relative} looks like a secret file, so I will not read it."
-    model: Any = getattr(ctx, "local_model", None)
+    from voice_os.llm import for_purpose
+
+    model: Any = for_purpose(getattr(ctx, "local_model", None), "code")
     problem = str(model.ready() or "") if model is not None else "no local model is set up."
     if problem:
         return f"Explaining a file needs the local model: {problem}"

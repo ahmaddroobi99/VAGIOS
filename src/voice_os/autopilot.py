@@ -47,7 +47,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from voice_os.commands import RUN_COMMAND, parse_line
-from voice_os.llm import scrub
+from voice_os.llm import for_purpose, scrub
 from voice_os.registry import CAPABILITIES, tier_for, validate
 from voice_os.taskplan import (
     CHECK_SYSTEM,
@@ -292,7 +292,7 @@ class Autopilot:
     def ready(self) -> str:
         if self.model is None:
             return "no model is set up"
-        return str(self.model.ready() or "")
+        return str(for_purpose(self.model, "plan").ready() or "")
 
     def drop(self) -> None:
         self.paused = None
@@ -405,7 +405,7 @@ class Autopilot:
         task_id = task_id or uuid.uuid4().hex[:12]
         observation = self.hooks.observe()
         for _try in range(MAX_PLAN_TRIES):
-            answer = self.model.ask(plan_prompt(goal, observation, problems), system=PLAN_SYSTEM)
+            answer = for_purpose(self.model, "plan").ask(plan_prompt(goal, observation, problems), system=PLAN_SYSTEM)
             if getattr(answer, "problem", ""):
                 return f"the model could not answer: {answer.problem}"
             data = parse_json(str(getattr(answer, "text", "")))
@@ -579,7 +579,7 @@ class Autopilot:
         problems: list[str] = []
         for _try in range(MAX_PLAN_TRIES):
             prompt = "\n".join(lines + ([f"Your last answer was not accepted: {' | '.join(problems[:6])}"] if problems else []))
-            answer = self.model.ask(prompt, system=REPLAN_SYSTEM)
+            answer = for_purpose(self.model, "plan").ask(prompt, system=REPLAN_SYSTEM)
             if getattr(answer, "problem", ""):
                 return f"the model could not answer: {answer.problem}"
             data = parse_json(str(getattr(answer, "text", "")))
@@ -612,7 +612,7 @@ class Autopilot:
         lines = [f"Request (the person's own words): {session.goal}", *_progress(session),
                  "Now on the screen:\n" + _data(self.hooks.observe() or "unknown", MAX_OBSERVATION),
                  "Answer with the JSON object only."]
-        answer = self.model.ask("\n".join(lines), system=CHECK_SYSTEM)
+        answer = for_purpose(self.model, "check").ask("\n".join(lines), system=CHECK_SYSTEM)
         if getattr(answer, "problem", ""):
             return {}, ""
         data = parse_json(str(getattr(answer, "text", "")))
@@ -650,7 +650,7 @@ class Autopilot:
         problems: list[str] = []
         for _try in range(MAX_PLAN_TRIES):
             prompt = "\n".join(lines + ([f"Your last answer was not accepted: {' | '.join(problems[:6])}"] if problems else []))
-            answer = self.model.ask(prompt, system=DECIDE_SYSTEM)
+            answer = for_purpose(self.model, "plan").ask(prompt, system=DECIDE_SYSTEM)
             if getattr(answer, "problem", ""):
                 problems = [str(answer.problem)]
                 break
