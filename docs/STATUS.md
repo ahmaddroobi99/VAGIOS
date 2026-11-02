@@ -18,12 +18,15 @@ PR #5's line + PR #4 + the agent engine + the model alternatives, fast-forwarded
   window shows each step's state and the last model's speed, cost, credits.
 - scripts/live_session.py: typed live acceptance through one real actor.
 
-## Latest verification (2026-11-01 15:15)
+## Latest verification (2026-11-01 19:22)
 
-- pytest **719 passed / 203 subtests**; mypy clean (80 files); Ruff clean.
-- Live, typed, real desktop: C PASS, D PASS (after a fix), B PASS (718 tests
-  ran after approve), A FAIL (a video played but was not verified), E FAIL
-  (web results cannot be opened yet). Records: state/acceptance/live-*.json.
+- pytest **743 passed / 203 subtests**; mypy clean (81 files); Ruff clean.
+- Live, typed, real desktop:
+  - C PASS, D PASS (after a fix), B PASS (718 tests ran after approve).
+  - A: picking was verified at 16:10. Playback checks are refused by AppArmor inside VS Code.
+  - **E PASS at 19:21** (autopilot, three results summarized and saved, 38.7 s). Web results are now read from the
+    page Firefox shows; DuckDuckGo is never fetched directly.
+  - Records: state/acceptance/live-*.json.
 
 ## Blockers
 
@@ -41,6 +44,9 @@ PR #5's line + PR #4 + the agent engine + the model alternatives, fast-forwarded
 ## Next gate (Ahmad)
 
 1. Microphone acceptance (MIC-06–12) with the window started from the menu.
-2. Next engineering: open web search results by rank (E), YouTube result
-   picking on the current layout and playback checks that work outside
-   VS Code (A); then MIC-06–12.
+2. Next engineering:
+   - test A with Voice OS started from the menu, outside VS Code, so the playback check can read the player;
+   - process control (does an app respond; stop it with approve);
+   - per-task model routing;
+   - then MIC-06–12.
+3. Tidy-up for Ahmad: the test files in ~/Documents that TESTLOG 2026-11-01 16:40 lists.

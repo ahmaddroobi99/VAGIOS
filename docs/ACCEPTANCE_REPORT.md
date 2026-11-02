@@ -81,3 +81,14 @@ These are typed live runs, not voice acceptance. Your Firefox tab was left on th
 | E research → summary → file | **FAIL** | search verified; no result opened | 21 s | web results cannot be picked yet; the outcome check reported all three parts not done |
 
 Microphone acceptance (MIC-06–12) is still pending.
+
+## 2026-11-01 19:21 — Test E again, after web results moved to the page Firefox shows
+
+| Test | Result | Steps | Time | Evidence |
+|---|---|---|---|---|
+| E research → summary → file (autopilot sentence) | **PASS** | 9, all verified; autopilot completed | 38.7 s | Three different results opened and summarized from their page text; `~/Documents/robotics-simulation-summary.txt` holds the three summaries. Record: `state/acceptance/live-test-e13-20261101-192108.json` |
+
+This was a typed live run, not voice acceptance. Runs e3–e12 before it failed, and those failures led to the fixes
+listed in TESTLOG.md. Result order on DuckDuckGo changes between searches, and some results open robot checks,
+which are never answered. A run can therefore take a replan or end "not done", and when it does it says so.
+

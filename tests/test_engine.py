@@ -194,6 +194,76 @@ class CheckAndLimitsTests(unittest.TestCase):
         # Asked once only: the second check is not a reason to replan again.
         self.assertEqual(len(model.prompts), 4)
         self.assertTrue(said.startswith("I moved the newest file."), said)
+        # The part was redone by the new steps, so it counts as done (it stayed "not done" before 2026-11-01).
+        self.assertTrue(said.endswith("Every part of the request was carried out and checked: 1 part, 2 steps."), said)
+
+    def test_a_part_that_asks_for_three_summaries_is_not_done_with_one(self):
+        # Live, 2026-11-01: the second result failed, a replan wrote into Mousepad instead, and the run said all three
+        # parts were done with one page summarized.
+        goal = "search the web for robot simulation, summarize three relevant findings, and save the summary to a text file"
+        parts = ["search the web for robot simulation", "summarize three relevant findings",
+                 "save the summary to a text file"]
+        first = _plan(parts, {"part": 1, "do": "search the web for robot simulation"},
+                      {"part": 2, "do": "open the first result", "needs": ["s1"]},
+                      {"part": 2, "do": "summarize this page", "needs": ["s2"]},
+                      {"part": 3, "do": "save the summary to a text file called robot notes", "needs": ["s3"]})
+        mousepad = {"steps": [{"id": "s1", "part": 2, "do": "open mousepad"},
+                              {"id": "s2", "part": 2, "do": "write a short explanation of robot simulation", "needs": ["s1"]},
+                              {"id": "s3", "part": 3, "do": "save the summary to a text file called robot notes two"}]}
+        more = {"steps": [{"id": "s1", "part": 2, "do": "open the second result"},
+                          {"id": "s2", "part": 2, "do": "summarize this page", "needs": ["s1"]},
+                          {"id": "s3", "part": 2, "do": "open the third result", "needs": ["s2"]},
+                          {"id": "s4", "part": 2, "do": "summarize this page", "needs": ["s3"]},
+                          {"id": "s5", "part": 3, "do": "save the summary to a text file called robot notes two",
+                           "needs": ["s4"]}]}
+        model = Scripted(first, {"parts": [{"part": 2, "done": True}], "say": "All done."}, mousepad, more,
+                         {"parts": [], "say": "Three pages summarized and saved."})
+        runs = Runs()
+        said = Autopilot(model, runs.hooks()).start(goal)
+        self.assertIn("only 1 of 3 pages were summarized", model.prompts[2])
+        self.assertIn("writes new text with a model", model.prompts[3])
+        self.assertEqual(runs.calls[-1], ["open the second result", "summarize this page", "open the third result",
+                                          "summarize this page", "save the summary to a text file called robot notes two"])
+        self.assertTrue(said.endswith("checked: 3 parts, 9 steps."), said)
+
+    def test_a_decision_that_cannot_be_made_is_replanned(self):
+        # Live, 2026-11-01: "choose a filename for the summary file" failed and the save after it was only skipped.
+        goal = "summarize this page and save the summary to a text file"
+        model = Scripted(_plan(["summarize this page", "save the summary to a text file"],
+                               {"part": 1, "do": "summarize this page"},
+                               {"part": 2, "decide": "choose a filename for the summary file", "needs": ["s1"]},
+                               {"part": 2, "do": "open my documents folder", "needs": ["s2"]}),
+                         {"steps": [{"id": "d1", "do": "create a text file called notes"}]},
+                         {"steps": [{"id": "d1", "do": "create a text file called notes"}]},
+                         {"steps": [{"id": "s1", "part": 2, "do": "save the summary to a text file called page notes"}]})
+        runs = Runs()
+        said = Autopilot(model, runs.hooks()).start(goal)
+        self.assertIn("the summaries are saved with: save the summary to a text file called <name>", model.prompts[2])
+        self.assertIn("could not decide", model.prompts[3])
+        self.assertEqual(runs.calls, [["summarize this page"], ["save the summary to a text file called page notes"]])
+        self.assertTrue(said.endswith("checked: 2 parts, 2 steps."), said)
+
+    def test_the_final_check_sees_the_end_of_long_replies(self):
+        # Live, 2026-11-01: three long summaries pushed "Made the file …" out of the check's evidence, and the check
+        # judged the saved file not saved.
+        goal = "summarize this page and save the summary to a text file"
+        model = Scripted(_plan(["summarize this page", "save the summary to a text file"],
+                               {"part": 1, "do": "summarize this page"},
+                               {"part": 2, "do": "save the summary to a text file called notes", "needs": ["s1"]}))
+        runs = Runs()
+        long_reply = "A page summary. " * 200 + "Made the file notes.txt in Documents with 1 summary."
+        runs.run_round = lambda goal, phrases, tiers, run_id: (runs.stored.__setitem__(run_id, ("completed", ["verified"] * len(phrases)))
+                                                              or (long_reply, "completed"))
+        Autopilot(model, runs.hooks()).start(goal)
+        self.assertIn("Made the file notes.txt in Documents with 1 summary.", model.prompts[-1])
+
+    def test_fewer_summaries_than_asked_are_said_when_no_replan_is_left(self):
+        goal = "summarize three relevant findings"
+        model = Scripted(_plan([goal], {"part": 1, "do": "open the first result"},
+                               {"part": 1, "do": "summarize this page", "needs": ["s1"]}),
+                         {"parts": []}, {"say": "no plan"}, {"say": "no plan"})
+        said = Autopilot(model, Runs().hooks()).start(goal)
+        self.assertIn("Not done: part 1, summarize three relevant findings (only 1 of 3 pages were summarized).", said)
 
     def test_a_refuted_part_is_reported_with_the_reason_when_no_replan_is_left(self):
         model = Scripted(_plan(["organize my downloads folder"], {"part": 1, "do": "open my downloads folder"}),

@@ -1164,3 +1164,56 @@ long-lived real actor (the window's), no speech, no microphone; records in state
   answers). "continue the plan" restores the plan, checks every step again, and goes on from the first step not
   done. Stop removes the file.
 - **PASS** tests/test_webresults.py 8, RestartTests 2; pytest 731 passed; mypy clean (81 files); Ruff clean.
+
+## 2026-11-01 16:40–19:22 MST — Web results from the page Firefox shows; Test E passes live
+
+- The DuckDuckGo HTML fetch was removed after its robot check. Web results are now read from the DuckDuckGo page
+  in Firefox by OCR (`find_web_results`). On a live OCR dump it found the three visible titles in order.
+- Live runs, typed through `scripts/live_session.py` on the real desktop. Records are in
+  `state/acceptance/live-test-e*.json`.
+  - **e3, FAIL.** The pick read the results page while it was still reloading. The click met the moving page, and
+    the summary described a loading page.
+    - Fixed: two OCR reads must agree before the click.
+    - Fixed: the pick waits for the chosen page's title instead of the first title change.
+  - **e4.** The pick was verified. The summary contained guesses: "(No actual article text was provided)". The first
+    screen had 65 words of menus and a headline.
+    - Fixed: up to 3 screens are read while the text is thin.
+    - Fixed: the prompt forbids guessing.
+    - Found: each scroll took 16 s, because `xdotool mousemove --sync` waits about 15 s when the pointer is
+      already at the target. After removing `--sync`, a scroll takes 0.7 s.
+  - **e5, e6.** The summary reported only what the page said. e6, all four steps verified, 18.3 s: search, "open the
+    second result" (it opened the second visible result, checked by going Back and reading the list), summarize, and
+    save to `~/Documents/aios-e-test.txt`.
+  - **e7–e12.** The autopilot Test E sentence. Failures found and fixed, in order:
+    - the second result was below the first screen (scroll down, then merge results by rank);
+    - the next pick needs the results page (press Back, then scroll back up);
+    - "Robotics - arXiv.org" opened as a page titled "Robotics" (now counted as a match);
+    - a replan wrote model text into Mousepad, and the run said all 3 findings were summarized with only 1 page
+      read (code now counts summaries and refuses Mousepad steps);
+    - "saying combined summary" and "called chosen filename" plans (refused);
+    - a decide step that failed only skipped the save after it (now replanned);
+    - the final check could not see "Made the file …" because the reply was cut at its start (it now keeps the
+      end);
+    - a robot-check page ("Just a moment…", ScienceDirect) was summarized, with the IP address in the text (now
+      refused);
+    - a file saved before a part was redone (now saved again under a new number).
+  - **e13, PASS.** "autopilot search the web for recent robotics simulation research, summarize three relevant
+    findings, and save the summary to a text file":
+    - 9 steps, all verified, autopilot **completed**, 38.7 s;
+    - three different results opened (Springer Nature, Nature, arXiv) and summarized from their page text;
+    - `~/Documents/robotics-simulation-summary.txt` holds the three summaries;
+    - every model call went to Groq (free).
+- **PASS:**
+  - tests/test_webresults.py: 13 tests (settle read, loading title, scroll to a lower result, Back between picks,
+    site-less title, robot check, profile name);
+  - tests/test_engine.py: 22 tests (summary count, resave, Mousepad refused, decide failure replanned, end of long
+    replies, a refuted part redone counts);
+  - test_taskplan, test_autonomy (thin page read further down), test_makefiles (txt name, numbered resave),
+    test_readiness (scroll without --sync);
+  - pytest 743 passed and 203 subtests; mypy clean (81 files); Ruff clean.
+- Files that the live tests left in `~/Documents`, all made by Voice OS and mode 600: summary.txt (e3, describes a
+  loading page), robotics-research.txt (e4, contains guesses), aios-e-test.txt, robotics-summary-txt.txt,
+  robotics-simulation-findings.txt (e9, made after a Mousepad step), robotics-summary.txt,
+  robotics-summary-2.txt (e12, includes the robot-check summary), robotics-simulation-summary.txt (e13, good). Text
+  was also inserted into the repository's own state/field-check/mousepad-check.txt during e8 and e9.
+

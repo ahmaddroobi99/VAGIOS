@@ -472,6 +472,13 @@ class PageTests(unittest.TestCase):
 
 
 class ResultTests(unittest.TestCase):
+    def setUp(self):
+        from voice_os import pagecontrol
+
+        old = pagecontrol.SETTLE_SECONDS
+        pagecontrol.SETTLE_SECONDS = 0.2
+        self.addCleanup(setattr, pagecontrol, "SETTLE_SECONDS", old)
+
     def test_real_results_page_reads_three_videos_in_order(self):
         found = find_results(_fixture_words())
         self.assertEqual([result.title for result in found], [
@@ -526,7 +533,7 @@ class ResultTests(unittest.TestCase):
         desk = PageDesk()
         desk._set_title("Kalman filter - Wikipedia — Mozilla Firefox")
         screen = FakeScreen(_fixture_words())
-        self.assertEqual(_actor(desk, screen=screen).accept("play the first video"), "Open YouTube and search first.")
+        self.assertEqual(_actor(desk, screen=screen).accept("play the first video"), "Open YouTube or search the web first.")
         self.assertEqual(screen.reads, 0)
         desk = PageDesk()
         said = _actor(desk, screen=FakeScreen(_fixture_words()), read_only=True).accept("read the results")

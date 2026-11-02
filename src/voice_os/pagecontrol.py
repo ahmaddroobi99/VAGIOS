@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -116,8 +116,10 @@ def _wait_title(desktop: Any, wid: int, before: str, cancel: CancelToken, timeou
 
 
 def page_name(title: str) -> str:
-    """The page part of a Firefox window title, without the site and browser names."""
+    """The page part of a Firefox window title, without the site, profile and browser names."""
     name = re.sub(r"\s+[—-]\s+Mozilla Firefox$", "", title.strip())
+    # Firefox's profile manager adds the profile's name ("… — Original profile — Mozilla Firefox", seen live).
+    name = re.sub(r"\s+—\s+[^—]{1,40}\bprofile$", "", name, flags=re.IGNORECASE)
     name = re.sub(r"\s+-\s+YouTube$", "", name)
     return re.sub(r"^\(\d+\)\s+", "", name).strip()
 
@@ -291,6 +293,33 @@ def find_results(words: Sequence[Word]) -> list[Result]:
     return results
 
 
+_URL_LINE = re.compile(r"https?://\S+")
+
+
+def find_web_results(words: Sequence[Word]) -> list[Result]:
+    """Web results in order from OCR words of a DuckDuckGo results page in Firefox.
+
+    Each result there is an address line ("https://blogs.nvidia.com » blog › …") with its title line just
+    below it, aligned with the snippet (live layout, 2026-11-01). The title is what is clicked. Lines above the
+    first address (the search box, Search Assist) are never results.
+    """
+    lines = _lines(words)
+    results: list[Result] = []
+    for line in lines:
+        if not _URL_LINE.search(line.text):
+            continue
+        below = [other for other in lines
+                 if other is not line and 0 <= other.top - line.bottom <= 45 and abs(other.left - line.left) <= 70
+                 and not _URL_LINE.search(other.text) and len(other.text.split()) >= 2]
+        if not below:
+            continue
+        title_line = min(below, key=lambda other: other.top)
+        title = _clean_title(title_line.text.rstrip(".…"))
+        if title and all(title != result.title for result in results):
+            results.append(Result(title, title_line.words[len(title_line.words) // 2]))
+    return results
+
+
 def _tokens(text: str) -> set[str]:
     return {token for token in re.findall(r"[a-z0-9]+", text.casefold()) if len(token) >= 3}
 
@@ -301,6 +330,29 @@ def resembles(expected: str, title: str) -> bool:
     if not wanted:
         return False
     return len(wanted & _tokens(title)) / len(wanted) >= 0.5
+
+
+# Pages that ask the visitor to prove they are human. They are never answered (AGENTS.md: no CAPTCHA solving), and
+# never summarized: a live summary of one read out the person's IP address (2026-11-01).
+_ROBOT_TITLE = re.compile(r"^(?:just a moment|attention required|access denied|are you a robot|verify you are human|"
+                          r"security check|one more step|captcha|please verify|human verification)", re.IGNORECASE)
+_ROBOT_TEXT = re.compile(r"verify you are human|checking your browser|are you a robot|complete the captcha|"
+                         r"prove you are human|security check to access", re.IGNORECASE)
+
+
+def robot_check(title: str, text: str = "") -> bool:
+    """The page in front is a robot check (by its title, or its first words)."""
+    return bool(_ROBOT_TITLE.match(page_name(title))) or bool(_ROBOT_TEXT.search(text[:600]))
+
+
+def opened_result(expected: str, title: str) -> bool:
+    """The window shows the web result titled ``expected``: its title resembles the result's, or is all words of
+    the result's title without the site name ("Robotics - arXiv.org" opened as "Robotics", seen live)."""
+    if resembles(expected, title):
+        return True
+    shown = _tokens(page_name(title))
+    head = re.split(r"\s+[-|—·]\s+(?=[^-|—·]*$)", expected.strip(), maxsplit=1)[0]
+    return bool(shown) and shown <= _tokens(head)
 
 
 def _short(title: str, limit: int = 60) -> str:
@@ -319,20 +371,91 @@ def _read_results(ctx: Any) -> tuple[int | None, list[Result], str]:
     if wid is None:
         return None, [], "Firefox is not open."
     title = _title(desktop, wid) or ""
-    if "youtube" not in title.casefold():
-        return None, [], "Open YouTube and search first."
     if not _focus(desktop, wid):
         return None, [], "Firefox did not take focus."
-    ctx.cancel.check()
-    found = find_results(screen.words(wid))
-    ctx.cancel.check()
+    title = _back_to_results(ctx, wid, title)
+    web = "duckduckgo" in title.casefold()
+    if "youtube" not in title.casefold() and not web:
+        return None, [], "Open YouTube or search the web first."
+    found = _settled(screen, wid, find_web_results if web else find_results, ctx.cancel)
     if not found:
-        return wid, [], "I cannot see a list of videos here. Search YouTube, or say scroll down."
+        what = "results" if web else "a list of videos"
+        return wid, [], f"I cannot see {what} here. Search again, or say scroll down."
     return wid, found, ""
 
 
-def _count(number: int) -> str:
-    return "1 video" if number == 1 else f"{number} videos"
+def _back_to_results(ctx: Any, wid: int, title: str) -> str:
+    """Back to the web results when the page in front is still the result opened from them ("open the first
+    result", then "open the second result"), the way a person presses Back. Any other page is left alone."""
+    opened = ctx.notes.get("web_pick")
+    if not isinstance(opened, tuple) or opened[0] != wid or not opened_result(opened[1], title):
+        return title
+    ctx.cancel.check()
+    ctx.desktop.key("alt+Left")
+    end = time.monotonic() + PICK_SECONDS
+    while time.monotonic() < end:
+        ctx.cancel.check()
+        now = _title(ctx.desktop, wid) or ""
+        if "duckduckgo" in now.casefold():
+            ctx.notes.pop("web_pick", None)
+            if opened[2:] and opened[2]:
+                time.sleep(0.4)
+                ctx.desktop.scroll(wid, int(opened[2]), down=False)
+            return now
+        time.sleep(0.15)
+    return _title(ctx.desktop, wid) or ""
+
+
+# Reads of the results page before its layout counts as settled.
+SETTLE_READS = 4
+
+
+def _settled(
+    screen: Any, wid: int, find: Callable[[Sequence[Word]], list[Result]], cancel: CancelToken
+) -> list[Result]:
+    """Results from two reads in a row that agree on titles and places. A page still loading moves its results
+    (DuckDuckGo adds its answer box above them), and a click there lands on something else (seen live,
+    2026-11-01: the click on the second result met the reloading page)."""
+    found: list[Result] = []
+    for _ in range(SETTLE_READS):
+        cancel.check()
+        again = find(screen.words(wid))
+        if found and _places(again) == _places(found):
+            return again
+        found = again
+    cancel.check()
+    return found
+
+
+def _places(found: list[Result]) -> list[tuple[str, int, int]]:
+    return [(result.title, result.target.left // 8, result.target.top // 8) for result in found]
+
+
+def _count(number: int, web: bool = False) -> str:
+    noun = "result" if web else "video"
+    return f"1 {noun}" if number == 1 else f"{number} {noun}s"
+
+
+# Screens scrolled down for a result below the first screen: DuckDuckGo's answer box can fill most of it (live,
+# 2026-11-01: one result visible).
+MORE_SCREENS = 2
+
+
+def _more_results(ctx: Any, wid: int, found: list[Result], wanted: int, web: bool) -> tuple[list[Result], int]:
+    """The results in order, scrolling down a screen at a time until ``wanted`` are known; and the wheel clicks
+    scrolled. A result seen again keeps its rank and takes its new place on the screen."""
+    scrolled = 0
+    for _ in range(MORE_SCREENS):
+        if wanted <= len(found):
+            break
+        ctx.cancel.check()
+        ctx.desktop.scroll(wid, 10, down=True)
+        scrolled += 10
+        time.sleep(0.4)
+        latest = {result.title: result for result in _settled(ctx.screen, wid, find_web_results if web else find_results,
+                                                               ctx.cancel)}
+        found = [latest.pop(result.title, result) for result in found] + list(latest.values())
+    return found, scrolled
 
 
 # How long a chosen result may take to open in its new tab.
@@ -342,7 +465,7 @@ PICK_SECONDS = 15.0
 def _fetched(ctx: Any) -> list[Any] | None:
     """The last search's results read from the site itself (voice_os.webresults), cached for this search;
     None when there was no search, fetching is off, or the site gave nothing (then the screen is read)."""
-    from voice_os.webresults import fetch_allowed, web_results, youtube_results
+    from voice_os.webresults import fetch_allowed, youtube_results
 
     search = ctx.notes.get("last_search")
     if not isinstance(search, tuple) or not fetch_allowed():
@@ -356,11 +479,40 @@ def _fetched(ctx: Any) -> list[Any] | None:
     fetch = getattr(ctx, "fetch", None)
     if fetch is None:
         return None
-    reader = youtube_results if site == "youtube" else web_results
+    if site != "youtube":
+        # Web results come from the page Firefox shows (find_web_results), never from separate requests to the
+        # search site: those met DuckDuckGo's robot check on 2026-11-01.
+        return None
     ctx.cancel.check()
-    found = reader(query, fetch)
+    found = youtube_results(query, fetch)
     ctx.notes["fetched"] = (search, tuple(found))
     return found or None
+
+
+# After the title first changes, how long it may take to become the chosen page's: a page can pass through other
+# titles while it loads.
+SETTLE_SECONDS = 3.0
+
+
+def _wait_page(desktop: Any, wid: int, before: str, expected: str, cancel: CancelToken,
+               same: Callable[[str, str], bool] = resembles) -> str | None:
+    """The first title that is ``expected`` (by ``same``) within PICK_SECONDS; otherwise the last different title
+    seen, SETTLE_SECONDS after the first change; None when the title never changed."""
+    end = time.monotonic() + PICK_SECONDS
+    last: str | None = None
+    while time.monotonic() < end:
+        cancel.check()
+        title = _title(desktop, wid)
+        if title is None:
+            return last or ""
+        if title and title != before:
+            if same(expected, title):
+                return title
+            if last is None:
+                end = min(end, time.monotonic() + SETTLE_SECONDS)
+            last = title
+        time.sleep(0.15)
+    return last
 
 
 def _firefox_windows(desktop: Any) -> list[int]:
@@ -423,32 +575,40 @@ def run_pick_result(arguments: dict[str, str], ctx: Any) -> str:
     fetched = _fetched(ctx)
     if fetched is not None:
         return _pick_fetched(arguments, ctx, fetched)
-    search = ctx.notes.get("last_search")
-    if isinstance(search, tuple) and search[0] == "web":
-        return ("I could not read the web results: the search site gave none or asked to check for a robot. "
-                "Say click and words from the result's title.")
     wid, found, problem = _read_results(ctx)
     if problem or wid is None:
         return problem
-    raw = arguments["index"]
-    index = len(found) if raw == "last" else int(raw)
-    if index > len(found):
-        return f"I can see {_count(len(found))}. Say a number up to {len(found)}, or scroll down."
-    chosen = found[index - 1]
     desktop = ctx.desktop
     before = _title(desktop, wid) or ""
+    web = "duckduckgo" in before.casefold()
+    raw = arguments["index"]
+    index = len(found) if raw == "last" else int(raw)
+    found, scrolled = _more_results(ctx, wid, found, index, web)
+    if index > len(found):
+        if scrolled:
+            desktop.scroll(wid, scrolled, down=False)
+        return f"I can see {_count(len(found), web)}. Say a number up to {len(found)}, or scroll down."
+    chosen = found[index - 1]
     active = desktop.active_window()
     if active is None or active.id != wid:
         return "Firefox lost focus, so I did not click."
     ctx.cancel.check()
     ctx.notes["pick"] = chosen.title
     desktop.click_word(wid, chosen.target)
-    title = _wait_title(desktop, wid, before, ctx.cancel, timeout=10.0)
+    same = opened_result if web else resembles
+    title = _wait_page(desktop, wid, before, chosen.title, ctx.cancel, same)
     if not title:
         return f"{_short(chosen.title)} did not open."
-    if not resembles(chosen.title, title):
+    if web and robot_check(title):
+        # Back to the results from here too, so the next result can be tried.
+        ctx.notes["web_pick"] = (wid, page_name(title), scrolled)
+        return f"{_short(chosen.title)} asks for a robot check, which I do not answer. Try another result."
+    if not same(chosen.title, title):
         return f"A different page opened: {_short(page_name(title))}."
-    return f"Playing {_short(page_name(title))}."
+    if web:
+        # Back returns to the results where they were scrolled to; the next pick scrolls up that much first.
+        ctx.notes["web_pick"] = (wid, chosen.title, scrolled)
+    return f"{'Opened' if web else 'Playing'} {_short(page_name(title))}."
 
 
 def verify_pick_result(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
@@ -459,7 +619,7 @@ def verify_pick_result(_arguments: dict[str, str], ctx: Any, said: str) -> tuple
     title = "" if active is None else (active.title or "")
     if said.startswith("Playing "):
         return "youtube" in title.casefold() and resembles(expected, title), title
-    return resembles(expected, title), title
+    return opened_result(expected, title), title
 
 
 def run_list_results(_arguments: dict[str, str], ctx: Any) -> str:
@@ -470,12 +630,14 @@ def run_list_results(_arguments: dict[str, str], ctx: Any) -> str:
         listed = " ".join(f"{number}: {_short(title)}." for number, title in enumerate(shown_titles, start=1))
         what = "videos" if "youtube.com/watch" in fetched[0].url else "results"
         return f"I can see {len(fetched)} {what}. {listed} Say open the first one, or another number."
-    _wid, found, problem = _read_results(ctx)
-    if problem:
+    wid, found, problem = _read_results(ctx)
+    if problem or wid is None:
         return problem
     shown = found[:10]
     ctx.notes["results"] = [result.title for result in shown]
     listed = " ".join(f"{number}: {_short(result.title)}." for number, result in enumerate(shown, start=1))
+    if "duckduckgo" in (_title(ctx.desktop, wid) or "").casefold():
+        return f"I can see {_count(len(found), web=True)}. {listed} Say open the first result, or another number."
     return f"I can see {_count(len(found))}. {listed} Say play the first video, or another number."
 
 

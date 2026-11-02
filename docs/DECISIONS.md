@@ -837,3 +837,38 @@ dependencies in the venv, and no installs/models/pushes/sudo. Work is on `feat/a
   answered (AGENTS: no CAPTCHA solving), so web results can be unavailable.
 - **Opening a web result goes beyond the site allowlist** (tier 1, https only, from the search results only, never
   from page text). Research tasks need it. Typing, clicking and submitting on those pages keep their own tiers.
+
+## 2026-11-01 — Web results are read from the page Firefox shows; research runs checked by code
+
+- **Decision:** "open the second result" after a web search reads the DuckDuckGo results page that Firefox shows,
+  by OCR, and clicks the title there. Voice OS no longer sends its own requests to DuckDuckGo. *Reason:* the
+  separate request met DuckDuckGo's robot check. Robot checks are never worked around (AGENTS.md: no CAPTCHA
+  solving). A probe of other endpoints was refused as bot-check circumvention. YouTube still uses ytInitialData,
+  which is one request for the query spoken.
+- **How a pick works:** it reads the page until two reads agree (the answer box moves results while the page
+  loads), and scrolls down one screen at a time, at most twice, for a result below the first screen. It then
+  waits for the chosen page's title, not just the first title that changes. A result whose window title drops its
+  site name ("Robotics - arXiv.org" opened as "Robotics") still counts. The next pick presses Back and scrolls up
+  by the amount it scrolled down.
+- **Robot-check pages** ("Just a moment…", "Attention Required", "verify you are human") are never answered and
+  never summarized. A live summary of one read out the person's IP address to the model.
+- **summarize this page** reads up to 3 screens while the text is thin (under 200 words), then scrolls back. The
+  prompt forbids adding what the page "probably" says. In a live run the model had invented article content from
+  a 65-word first screen.
+- **The autopilot's code checks for research runs:**
+  - A part that asks for N summaries is not done with fewer verified summarize_page steps.
+  - A summary file saved before an earlier part was really done is saved again under a new numbered name.
+  - A model's own text ("write a short explanation … into Mousepad") is refused unless the request asks for
+    writing.
+  - A plain create_file for a part about summaries is refused; the plan must use "save the summary to a text
+    file".
+  - A decision that cannot be made is replanned like a failed step.
+  - Reading steps (tier 0) may repeat.
+  - The final check sees the end of long replies, so the line "Made the file …" stays in its evidence.
+  - Fixed: a part that the check refuted and a replan then redid used to stay "not done". It now counts as done
+    once its new steps are verified.
+- **save the summary to a text file**: if the name is taken, the next free number is used (notes-2.txt). Nothing
+  is overwritten.
+- **Scrolling:** `xdotool mousemove --sync` to the point where the glide had already put the pointer waited
+  about 15 s on every scroll. `--sync` is removed.
+

@@ -64,6 +64,21 @@ class ClipboardTests(unittest.TestCase):
         writes = [data for args, data in calls if '-i' in args]
         self.assertEqual(writes, [b'hello there', b''])
 
+    def test_scrolling_never_waits_for_a_pointer_that_is_already_there(self):
+        # 2026-11-01: "mousemove --sync" to where the glide had left the pointer waited 15 s on every scroll.
+        from types import SimpleNamespace
+
+        from voice_os.desktop import Desktop
+        calls = []
+        desk = Desktop()
+        run = lambda args, **kw: calls.append(args) or SimpleNamespace(stdout=b"X=5\nY=6\n", returncode=0)  # noqa: E731
+        with patch('voice_os.desktop.subprocess.run', side_effect=run), patch.object(desk, 'geometry', return_value=(0, 0, 800, 600)):
+            desk.scroll(42, 3, down=True)
+        wheel = [args for args in calls if 'click' in args]
+        self.assertEqual(len(wheel), 1)
+        self.assertNotIn('--sync', wheel[0])
+        self.assertEqual(calls[-1], ['xdotool', 'mousemove', '5', '6'])
+
     def test_a_copied_picture_is_put_back_as_a_picture(self):
         from voice_os.desktop import Desktop
         calls = []

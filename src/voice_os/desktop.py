@@ -218,7 +218,9 @@ class Desktop:
     def scroll(self, wid: int, clicks: int, *, down: bool) -> None:
         """Turn the wheel over the page, then put the pointer back where it was.
 
-        The wheel scrolls even when a text box on the page has the keyboard.
+        The wheel scrolls even when a text box on the page has the keyboard. No ``--sync`` on the move: the glide
+        has already put the pointer there, and xdotool then waits about 15 s for a move that never comes (timed
+        live, 2026-11-01: 16 s per scroll).
         """
         here = self._run(["xdotool", "getmouselocation", "--shell"]).stdout.decode(errors="replace")
         place = dict(line.split("=", 1) for line in here.splitlines() if "=" in line)
@@ -231,7 +233,6 @@ class Desktop:
                 "mousemove",
                 "--window",
                 str(wid),
-                "--sync",
                 str(width // 2),
                 str(int(height * 0.6)),
                 "click",

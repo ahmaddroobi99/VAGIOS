@@ -43,6 +43,24 @@ class CompletenessTests(unittest.TestCase):
         self.assertIsNone(built)
         self.assertEqual(problems, ["no step carries out part 2: 'play the second Kalman filter tutorial'"])
 
+    def test_a_file_that_would_only_name_the_summaries_is_sent_back(self):
+        # Live, 2026-11-01: "create a text file called robotics summary txt inside my documents folder saying
+        # combined summary" would have written those two words.
+        goal = "summarize this page and save the summary to a text file"
+        parts = ["summarize this page", "save the summary to a text file"]
+        wrong = _data(parts, {"part": 1, "do": "summarize this page"},
+                      {"part": 2, "do": "create a text file called robotics summary inside my documents folder saying "
+                                        "combined summary", "needs": ["s1"]})
+        built, problems = build_plan(wrong, goal, _check, "t1")
+        self.assertIsNone(built)
+        self.assertEqual(problems[0], "step s2: the summaries are saved with: save the summary to a text file called <name>")
+        right = _data(parts, {"part": 1, "do": "summarize this page"},
+                      {"part": 2, "do": "save the summary to a text file called robotics summary", "needs": ["s1"]})
+        built, problems = build_plan(right, goal, _check, "t1")
+        self.assertEqual(problems, [])
+        assert built is not None
+        self.assertEqual(built.steps[1].capability, "save_summary_file")
+
     def test_a_complete_plan_with_everything_each_step_needs(self):
         data = _data(["open YouTube", "play the second Kalman filter tutorial"],
                      {"part": 1, "do": "open you tube", "expect": "YouTube is in front"},

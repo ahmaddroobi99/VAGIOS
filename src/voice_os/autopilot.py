@@ -58,8 +58,10 @@ from voice_os.taskplan import (
     TaskPlan,
     build_plan,
     depends_on,
+    goal_problems,
     parse_json,
     read_steps,
+    summary_file_problems,
 )
 
 MAX_TOTAL_STEPS = 30
@@ -200,10 +202,11 @@ def actor_step(phrase: str) -> Checked | None:
     return None
 
 
-def _data(text: str, limit: int) -> str:
+def _data(text: str, limit: int, latest: bool = False) -> str:
+    """Observed text in a <data> block, cut to ``limit``: its start, or with ``latest`` its end."""
     text = scrub(text).replace("</data>", "< /data>")
     if len(text) > limit:
-        text = text[:limit] + " [cut]"
+        text = "[cut] " + text[-limit:] if latest else text[:limit] + " [cut]"
     return f"<data>\n{text}\n</data>"
 
 
@@ -225,17 +228,52 @@ def _progress(session: Session) -> list[str]:
     done = [step.phrase or step.text for step in plan.steps if step.id in session.done]
     lines.append("Steps done and checked: " + ("; ".join(done) if done else "none"))
     if session.results:
-        lines.append("What Voice OS said so far:\n" + _data(" ".join(session.results[-4:]), MAX_RESULT * 2))
+        # The latest replies count most: cutting their end hid "Made the file …" from the final check (live,
+        # 2026-11-01), which then judged a saved file not saved.
+        lines.append("What Voice OS said so far:\n" + _data(" ".join(session.results[-4:]), MAX_RESULT * 2, latest=True))
     return lines
 
 
-def _part_done(session: Session, number: int) -> bool:
+def _steps_done(session: Session, number: int) -> bool:
     plan = session.plan
     assert plan is not None
     if number in plan.cannot or number in session.undone:
         return False
     mine = [step for step in plan.steps if number in step.parts]
     return bool(mine) and all(step.id in session.done for step in mine)
+
+
+_NUMBERS = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10}
+
+
+def wanted_summaries(part: str) -> int:
+    """How many pages a part asks to have summarized ("summarize three relevant findings" → 3); 0 when it names
+    no number."""
+    found = re.findall(r"[a-z0-9]+", part.casefold())
+    if not any(word.startswith("summar") for word in found):
+        return 0
+    for word in found:
+        if word in _NUMBERS:
+            return _NUMBERS[word]
+        if word.isdigit() and 2 <= int(word) <= 10:
+            return int(word)
+    return 0
+
+
+def _short_of(session: Session, number: int) -> str:
+    """Why a part that asks for N summaries is not done although its steps are: fewer pages were summarized. A
+    replanned step that only writes new text (2026-11-01, live: Mousepad) is no summary of a page."""
+    plan = session.plan
+    assert plan is not None
+    wanted = wanted_summaries(plan.parts[number - 1])
+    made = sum(1 for step in plan.steps if step.id in session.done and step.capability == "summarize_page")
+    if made >= wanted:
+        return ""
+    return f"only {made} of {wanted} pages were summarized"
+
+
+def _part_done(session: Session, number: int) -> bool:
+    return _steps_done(session, number) and not _short_of(session, number)
 
 
 class Autopilot:
@@ -534,7 +572,7 @@ class Autopilot:
                         if not _part_done(session, number) and number not in plan.cannot]
         what = f"The step '{failed.phrase or failed.text}' failed. Voice OS said:" if failed is not None else "Problem:"
         lines = [f"Request (the person's own words): {session.goal}", *_progress(session),
-                 f"{what}\n" + _data(said, MAX_RESULT),
+                 f"{what}\n" + _data(said, MAX_RESULT, latest=True),
                  "Now on the screen:\n" + _data(self.hooks.observe() or "unknown", MAX_OBSERVATION),
                  "Plan only the parts not done: " + ", ".join(str(number) for number in required) + ".",
                  "Answer with the JSON object only."]
@@ -591,10 +629,12 @@ class Autopilot:
         return judged, say
 
     def _repeats(self, session: Session, step: PlanStep) -> bool:
-        """A step that would repeat one already done that may not be repeated (it changed something)."""
+        """A step that would repeat one already done that may not be repeated (it changed something). Reading steps
+        (tier 0) change nothing: "summarize this page" is repeated on each result a research replan opens."""
         plan = session.plan
         assert plan is not None
-        return any(old.id in session.done and old.phrase == step.phrase and not old.idempotent for old in plan.steps)
+        return any(old.id in session.done and old.phrase == step.phrase and not old.idempotent and old.tier > 0
+                   for old in plan.steps)
 
     def _decide(self, session: Session, step: PlanStep) -> str | None:
         """Turn a decide step into concrete steps from what is on the screen now."""
@@ -619,6 +659,7 @@ class Autopilot:
                 problems = [data]
                 continue
             steps, problems = read_steps(data.get("steps"), self._check, 0, allow_decide=False, default_part=step.parts)
+            problems += goal_problems(session.goal, steps) + summary_file_problems(plan.parts, steps, step.parts)
             for item in steps:
                 # What a decision becomes carries out the decision's own parts, whatever the answer said.
                 item.parts = step.parts
@@ -636,10 +677,9 @@ class Autopilot:
                 plan.steps[index : index + 1] = made
                 self.hooks.announce("Decided: " + "; ".join(item.phrase for item in made) + ".")
                 return None
-        session.failed[step.id] = "could not decide: " + ((problems or ["no usable steps"])[0])
-        session.blocked |= depends_on(plan.steps, step.id)
-        session.position += 1
-        return None
+        # A decision that cannot be made is a failed step: the rest is replanned (live, 2026-11-01: "choose a filename"
+        # failed and the save that needed it was only skipped).
+        return self._recover(session, step, "failed", "could not decide: " + ((problems or ["no usable steps"])[0]))
 
     def _finish(self, session: Session, tail: str = "") -> str:
         said = self._finish_line(session, tail)
@@ -656,22 +696,33 @@ class Autopilot:
         assert plan is not None
         last = session.results[-1] if session.results else ""
         judged, answer = ({}, "") if tail else self._check_outcome(session)
-        refuted = [number for number, (done, _why) in judged.items() if not done and _part_done(session, number)]
+        # Code's own count first: a part that asks for N summaries is not done with fewer, whatever the check says.
+        for number in range(1, len(plan.parts) + 1):
+            if _steps_done(session, number) and _short_of(session, number):
+                judged[number] = (False, _short_of(session, number))
+        # A summary file saved before an earlier part was really done holds the wrong summaries: it is saved again
+        # (a new file) after them (live, 2026-11-01).
+        for number in [number for number, (done, _why) in judged.items() if not done]:
+            for later in range(number + 1, len(plan.parts) + 1):
+                if any(step.capability == "save_summary_file" and later in step.parts and step.id in session.done
+                       for step in plan.steps):
+                    judged[later] = (False, f"the file was saved before part {number} was done")
+        refuted = [number for number, (done, _why) in judged.items() if not done and _steps_done(session, number)]
         if refuted and not session.rechecked and session.replans < MAX_REPLANS:
             # The steps ran and were verified, but what is on the screen does not show the part done: replan once.
+            # The new steps carry those parts, so a part is done again only when they are.
             session.rechecked = True
             session.replans += 1
             why = "; ".join(f"part {number}: {judged[number][1]}" for number in refuted)
             fresh = self._replan(session, None, f"The steps ran, but the check found these parts not done: {why}",
                                  required=refuted)
             if isinstance(fresh, list):
-                for number in refuted:
-                    session.undone.add(number)
                 plan.steps = plan.steps[: session.position] + fresh
                 self.hooks.announce("Not done yet, new steps: " + "; ".join(item.phrase or item.text for item in fresh) + ".")
                 return self._run(session)
         for number in refuted:
-            session.undone.add(number)
+            if not _short_of(session, number):
+                session.undone.add(number)
         missing = [(number, part) for number, part in enumerate(plan.parts, 1) if not _part_done(session, number)]
         if answer:
             last = answer
@@ -679,7 +730,8 @@ class Autopilot:
             closing = (f"Every part of the request was carried out and checked: {len(plan.parts)} "
                        f"part{'s' if len(plan.parts) != 1 else ''}, {len(session.done)} steps.")
         else:
-            reasons = {number: plan.cannot.get(number) or (judged.get(number, (True, ""))[1] if number in judged else "")
+            reasons = {number: plan.cannot.get(number) or _short_of(session, number)
+                       or (judged.get(number, (True, ""))[1] if number in judged else "")
                        for number, _part in missing}
             shown = "; ".join(f"part {number}, {part}" + (f" ({reasons[number]})" if reasons[number] else "")
                               for number, part in missing[:4])

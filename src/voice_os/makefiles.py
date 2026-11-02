@@ -80,6 +80,9 @@ def run_create_folder(arguments: dict[str, str], ctx: Any) -> str:
 def run_create_file(arguments: dict[str, str], ctx: Any) -> str:
     ctx.notes.pop("made", None)
     name = spoken_name(arguments["name"])
+    if name.endswith("-txt"):
+        # "robotics summary txt" (the live planner, 2026-11-01) is robotics-summary.txt.
+        name = name[:-4]
     if name and "." not in name:
         name += ".txt"
     if not name:
@@ -133,6 +136,11 @@ def run_save_summary(arguments: dict[str, str], ctx: Any) -> str:
         return "There is no summary yet. Open a page and say summarize this page first."
     text = "\n\n".join(f"{name}\n{summary}" for name, summary in reports)[:MAX_TEXT * 10]
     made = run_create_file({"name": arguments["name"], "where": arguments["where"], "text": "-"}, ctx)
+    # A name already taken (the same research saved again) gets the next free number: never overwritten.
+    for number in range(2, 10):
+        if ctx.notes.get("made") or not made.startswith("There is already"):
+            break
+        made = run_create_file({"name": f"{arguments['name']} {number}", "where": arguments["where"], "text": "-"}, ctx)
     record = ctx.notes.get("made")
     if not isinstance(record, tuple):
         return made

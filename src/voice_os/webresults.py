@@ -5,19 +5,17 @@ the visible videos found), so the ordered results come from the same search the 
 
 - YouTube: the results page's ``ytInitialData`` JSON, the ``videoRenderer`` entries in order (ads, Shorts,
   channels and playlists are other renderers and are skipped).
-- The web: DuckDuckGo's HTML results page (html.duckduckgo.com, made for browsers without JavaScript), the
-  ``result__a`` links in order, ads (``result--ad``) skipped, each link's target taken from its ``uddg``
-  parameter.
+Web results are not fetched: a separate request to DuckDuckGo met its robot check on 2026-11-01, and robot
+checks are never worked around. They are read from the results page Firefox shows
+(voice_os.pagecontrol.find_web_results) and the title is clicked there, like a person would.
 
-Only the query the person spoke is sent, and only to the site that was searched; nothing else from this
-computer goes with it. A result is then opened in Firefox and checked by the page title. Only https results
-are opened, never a file that would download (an installer, an archive, a document to save). Fetching can be
-turned off with ``page_fetch no`` in config/agent.txt; then picking falls back to reading the screen.
+Only the query the person spoke is sent, and only to YouTube; nothing else from this computer goes with it. A
+video is then opened in Firefox and checked by the page title. Fetching can be turned off with
+``page_fetch no`` in config/agent.txt; then picking falls back to reading the screen.
 """
 
 from __future__ import annotations
 
-import html
 import json
 import re
 import urllib.parse
@@ -28,10 +26,6 @@ from typing import Any, Callable
 FETCH_SECONDS = 10.0
 MAX_RESULTS = 10
 _UA = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"
-# Links that would download something rather than show a page.
-_DOWNLOAD = re.compile(r"\.(?:exe|msi|dmg|pkg|deb|rpm|apk|appimage|sh|run|bin|zip|tar|gz|tgz|xz|7z|rar|iso|jar)(?:$|[?#])",
-                       re.IGNORECASE)
-
 Fetch = Callable[[str], str]
 
 
@@ -87,52 +81,6 @@ def youtube_results(query: str, fetch: Fetch = fetch_text) -> list[Found]:
     found: list[Found] = []
     _videos(data, found)
     return found
-
-
-_RESULT = re.compile(r'<a[^>]*class="result__a"[^>]*href="(?P<href>[^"]+)"[^>]*>(?P<title>.*?)</a>', re.DOTALL)
-
-
-def web_results(query: str, fetch: Fetch = fetch_text) -> list[Found]:
-    """DuckDuckGo's results for ``query`` in order, ads left out; [] when the page cannot be read."""
-    url = "https://html.duckduckgo.com/html/?" + urllib.parse.urlencode({"q": query})
-    try:
-        page = fetch(url)
-    except (OSError, ValueError):
-        return []
-    if "anomaly-modal" in page or "anomaly.js" in page:
-        # DuckDuckGo asked to check for a robot (it did after repeated requests on 2026-11-01). Never answered:
-        # no challenge solving. The step says so and the screen can still be clicked by words.
-        return []
-    found: list[Found] = []
-    for block in page.split("<div")[1:]:
-        opening = block[: block.find(">") + 1]
-        classes = re.search(r'class="([^"]*)"', opening)
-        names = classes.group(1).split() if classes else []
-        if "result" not in names or "result--ad" in names:
-            continue
-        match = _RESULT.search(block)
-        if match is None:
-            continue
-        target = _target(html.unescape(match.group("href")))
-        title = " ".join(html.unescape(re.sub(r"<[^>]+>", "", match.group("title"))).split())
-        if target and title:
-            found.append(Found(title, target))
-        if len(found) >= MAX_RESULTS:
-            break
-    return found
-
-
-def _target(href: str) -> str:
-    """The page a DuckDuckGo result link leads to, when it is a plain https page; "" otherwise."""
-    if href.startswith("//"):
-        href = "https:" + href
-    parsed = urllib.parse.urlparse(href)
-    if parsed.netloc.endswith("duckduckgo.com") and parsed.path.startswith("/l/"):
-        href = urllib.parse.parse_qs(parsed.query).get("uddg", [""])[0]
-    final = urllib.parse.urlparse(href)
-    if final.scheme != "https" or not final.netloc or _DOWNLOAD.search(final.path):
-        return ""
-    return href
 
 
 def fetch_allowed() -> bool:

@@ -433,6 +433,23 @@ class ReportTests(unittest.TestCase):
         self.assertIn("Run the installer once.", model.prompts[0])
         self.assertTrue(run_read_report({}, ctx).startswith("Report of 1 page."))
 
+    def test_a_thin_first_screen_is_read_further_down_and_scrolled_back(self):
+        from tests.test_browse import sentence
+
+        desk = BrowserDesk(["Blog post - Mozilla Firefox"])
+        top = sentence("Company Blog Subscribe Sign In", 150, (1, 1, 1)) + sentence("Robots trained in simulation", 300, (2, 1, 1))
+        body = sentence("Eight papers show policies trained in simulation working on real arms.", 300, (3, 1, 1))
+        screen = BrowserScreen(desk, {})
+        screen.words = lambda wid: top if desk.offset == 0 else body
+        model = Scripted("Eight papers show robots trained in simulation.")
+        ctx = SimpleNamespace(agent_model=model, local_model=None, screen=screen, desktop=desk, notes={},
+                              cancel=CancelToken())
+        run_summarize_page({}, ctx)
+        self.assertIn("Robots trained in simulation", model.prompts[0])
+        self.assertIn("working on real arms", model.prompts[0])
+        self.assertEqual(desk.offset, 0)
+        self.assertEqual(desk.scrolls[-1][1], False)
+
     def test_page_text_stays_home_when_the_switch_is_off(self):
         from unittest import mock
 

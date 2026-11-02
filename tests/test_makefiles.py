@@ -54,6 +54,9 @@ class CreateTests(unittest.TestCase):
         self.assertEqual(self.actor.accept("create a text file called plan dot txt inside it saying other"),
                          "There is already a file called plan.txt there, so I changed nothing.")
         self.assertEqual((self.home / "Documents" / "reports" / "plan.txt").read_text(), "first draft\n")
+        # A trailing spoken "txt" is the extension, not part of the name.
+        self.assertEqual(self.actor.accept("create a text file called robotics summary txt inside it"),
+                         "Made the file robotics-summary.txt in reports, empty.")
 
     def test_inside_it_needs_a_folder_made_first(self):
         self.assertEqual(self.actor.accept("create a text file inside it"),
@@ -100,5 +103,9 @@ class SaveSummaryTests(unittest.TestCase):
         saved = home / "Documents" / "robotics-findings.txt"
         self.assertEqual(saved.read_text(), "Page one\nFirst finding.\n\nPage two\nSecond finding.\n")
         self.assertTrue(actor.runtime.audit.records[-1]["verified"])
-        self.assertIn("already a file", actor.accept("save the summary to a text file called robotics findings"))
+        # Saved again: a new file with the next free number; the first is left as it was.
+        actor.runtime.notes["reports"].append(("Page three", "Third finding."))
+        self.assertEqual(actor.accept("save the summary to a text file called robotics findings"),
+                         "Made the file robotics-findings-2.txt in Documents with 3 summaries.")
         self.assertEqual(saved.read_text(), "Page one\nFirst finding.\n\nPage two\nSecond finding.\n")
+        self.assertTrue((home / "Documents" / "robotics-findings-2.txt").read_text().endswith("Third finding.\n"))
