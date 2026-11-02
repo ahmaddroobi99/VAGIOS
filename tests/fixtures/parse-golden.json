@@ -1327,6 +1327,12 @@
   "name": "open_app",
   "target": "mozilla firefox"
  },
+ "open amazon": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "amazon",
+  "text": "open amazon"
+ },
  "open amazon science": {
   "kind": "action",
   "name": "open_site",
@@ -1443,11 +1449,23 @@
   "target": "colab",
   "text": "open college lab"
  },
+ "open coursera": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "coursera",
+  "text": "open coursera"
+ },
  "open deep mind": {
   "kind": "action",
   "name": "open_site",
   "target": "deepmind",
   "text": "open deep mind"
+ },
+ "open discord": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "discord",
+  "text": "open discord"
  },
  "open docs": {
   "kind": "action",
@@ -1460,6 +1478,18 @@
   "name": "open_site",
   "target": "drive",
   "text": "open drive"
+ },
+ "open dropbox": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "dropbox",
+  "text": "open dropbox"
+ },
+ "open facebook": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "facebook",
+  "text": "open facebook"
  },
  "open file manager": {
   "extra": {
@@ -1500,6 +1530,12 @@
   "kind": "control",
   "name": "open_app",
   "target": "firefox"
+ },
+ "open gemini": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "gemini",
+  "text": "open gemini"
  },
  "open gimp": {
   "extra": {
@@ -1563,17 +1599,41 @@
   "target": "maps",
   "text": "open google maps"
  },
+ "open google news": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "google_news",
+  "text": "open google news"
+ },
  "open google research": {
   "kind": "action",
   "name": "open_site",
   "target": "google_research",
   "text": "open google research"
  },
+ "open google scholar": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "google_scholar",
+  "text": "open google scholar"
+ },
+ "open google translate": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "google_translate",
+  "text": "open google translate"
+ },
  "open grow rock": {
   "kind": "action",
   "name": "open_site",
   "target": "grok",
   "text": "open grow rock"
+ },
+ "open hacker news": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "hacker_news",
+  "text": "open hacker news"
  },
  "open harvard engineering": {
   "kind": "action",
@@ -1587,10 +1647,22 @@
   "target": "huggingface",
   "text": "open hugging face"
  },
+ "open instagram": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "instagram",
+  "text": "open instagram"
+ },
  "open its read me": {
   "kind": "action",
   "name": "open_readme",
   "text": "open its read me"
+ },
+ "open khan academy": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "khan_academy",
+  "text": "open khan academy"
  },
  "open lichess": {
   "extra": {
@@ -1599,6 +1671,12 @@
   "kind": "control",
   "name": "open_app",
   "target": "lichess"
+ },
+ "open linkedin": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "linkedin",
+  "text": "open linkedin"
  },
  "open m i t computer science lab": {
   "kind": "action",
@@ -1703,6 +1781,18 @@
   "target": "nature_mi",
   "text": "open nature machine intelligence"
  },
+ "open netflix": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "netflix",
+  "text": "open netflix"
+ },
+ "open notion": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "notion",
+  "text": "open notion"
+ },
  "open nvidia blog": {
   "kind": "action",
   "name": "open_site",
@@ -1727,13 +1817,23 @@
   "target": "openai",
   "text": "open open ai"
  },
+ "open outlook": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "outlook",
+  "text": "open outlook"
+ },
+ "open perplexity": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "perplexity",
+  "text": "open perplexity"
+ },
  "open reddit": {
-  "extra": {
-   "mode": "launch"
-  },
-  "kind": "control",
-  "name": "open_app",
-  "target": "reddit"
+  "kind": "action",
+  "name": "open_site",
+  "target": "reddit",
+  "text": "open reddit"
  },
  "open rock": {
   "kind": "action",
@@ -1741,13 +1841,23 @@
   "target": "grok",
   "text": "open rock"
  },
+ "open slack": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "slack",
+  "text": "open slack"
+ },
+ "open spotify": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "spotify",
+  "text": "open spotify"
+ },
  "open stack overflow": {
-  "extra": {
-   "mode": "launch"
-  },
-  "kind": "control",
-  "name": "open_app",
-  "target": "stack overflow"
+  "kind": "action",
+  "name": "open_site",
+  "target": "stackoverflow",
+  "text": "open stack overflow"
  },
  "open stanford ai": {
   "kind": "action",
@@ -1992,6 +2102,12 @@
   "kind": "control",
   "name": "open_app",
   "target": "vscode"
+ },
+ "open twitter": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "x_twitter",
+  "text": "open twitter"
  },
  "open visual studio": {
   "extra": {
@@ -2460,6 +2576,10 @@
   "name": "page_control",
   "text": "scroll up"
  },
+ "search amazon for": {
+  "kind": "refuse",
+  "text": "Say what to search Amazon for: search amazon for, then the words."
+ },
  "search amazon science for": {
   "kind": "action",
   "name": "search_approved_files",
@@ -2699,6 +2819,10 @@
   "name": "search_approved_files",
   "text": "search google research for"
  },
+ "search google scholar for": {
+  "kind": "refuse",
+  "text": "Say what to search Google Scholar for: search google scholar for, then the words."
+ },
  "search harvard engineering for": {
   "kind": "action",
   "name": "search_approved_files",
@@ -2759,11 +2883,19 @@
   "name": "search_approved_files",
   "text": "search open ai for"
  },
+ "search reddit for": {
+  "kind": "refuse",
+  "text": "Say what to search Reddit for: search reddit for, then the words."
+ },
  "search rock": {
   "kind": "action",
   "name": "open_site",
   "target": "grok",
   "text": "search rock"
+ },
+ "search stack overflow for": {
+  "kind": "refuse",
+  "text": "Say what to search Stack Overflow for: search stack overflow for, then the words."
  },
  "search stanford ai for": {
   "kind": "action",

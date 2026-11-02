@@ -23,6 +23,9 @@ from voice_os.desktop import Window
 from voice_os.research import BY_KEY as RESEARCH_KEYS
 from voice_os.research import SOURCES
 from voice_os.text import apply_punctuation, normalize
+from voice_os.webcatalog import BY_KEY as WEB_KEYS
+from voice_os.webcatalog import CATALOG as WEB_SITES
+from voice_os.webcatalog import hosts as web_hosts
 from voice_os.writing import WriteResult
 
 _QUERY = re.compile(r"[A-Za-z0-9]+(?: [A-Za-z0-9]+)*")
@@ -191,9 +194,12 @@ SITES: dict[str, Site] = {
 # AI labs, university research groups and paper sites (voice_os.research): opened the same way, by a fixed address.
 SITES.update({source.key: Site(source.key, source.label, source.url, source.title_token, source.aliases)
               for source in SOURCES})
+# Popular sites by name (voice_os.webcatalog), after the older ones so a title still names those first.
+SITES.update({site.key: Site(site.key, site.label, site.url, site.title_token, site.aliases) for site in WEB_SITES})
 _BY_ALIAS = {alias: site.key for site in SITES.values() for alias in site.aliases}
 _HOSTS = frozenset(
     {urllib.parse.urlparse(source.url).hostname or "" for source in SOURCES}
+    | web_hosts()
     | {
         "grok.com",
         "chatgpt.com",
@@ -1617,7 +1623,9 @@ def site_followup(mode: str, norm: str, query: str = "", kind: str = "") -> str 
     if mode == "vscode":
         return "say:I will not type into Visual Studio Code."
     if mode == "firefox":
-        if resolve_site(norm) is not None or resolve_app(norm) is not None:
+        site = resolve_site(norm)
+        # A popular site's name alone is not an open (voice_os.parse): it gets the hint with the verb.
+        if (site is not None and site.key not in WEB_KEYS) or resolve_app(norm) is not None:
             return None
         return "say:Say which page to open, such as you tube, maps, or git hub."
     return None
