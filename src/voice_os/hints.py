@@ -262,9 +262,9 @@ def _gone(ctx: Any, shown: Shown) -> bool:
     return overlay is None or not overlay.showing()
 
 
-def claim(phrase: str, ctx: Any) -> Match:
+def claim(phrase: str, ctx: Any) -> tuple[str, dict[str, str]] | None:
     """"click number five" while numbers are showing on the window in use: number five on the screen, not the fifth
-    search result that the same words pick at other times (voice_os.packs.Pack.claim, asked by Runtime._bind)."""
+    search result that the same words pick at other times (voice_os.packs.Pack.claim, asked by Runtime._claimed)."""
     found = _CLAIM_NUMBER.match(phrase)
     if found is None:
         return None

@@ -54,7 +54,7 @@ def _no_phrases() -> Iterable[str]:
     return ()
 
 
-def _no_claim(_phrase: str, _ctx: Any) -> Match:
+def _no_claim(_phrase: str, _ctx: Any) -> tuple[str, dict[str, str]] | None:
     return None
 
 
@@ -69,8 +69,8 @@ class Pack:
     commands: str = ""
     # A phrase an older command also understands, taken while what this pack shows says it is meant for the pack:
     # "click number five" with numbers on the screen (voice_os.hints) is number five, not the fifth search result.
-    # Asked by Runtime._bind with the runtime, after the parse (which never changes) and before any tier is known.
-    claim: Callable[[str, Any], Match] = _no_claim
+    # Asked by Runtime._claimed with the runtime, after the parse (which never changes) and before any tier is known.
+    claim: Callable[[str, Any], tuple[str, dict[str, str]] | None] = _no_claim
 
 
 # Pack modules, in the order their matchers are tried.
@@ -104,10 +104,16 @@ def match(phrase: str) -> Match:
 
 
 def claim(phrase: str, ctx: Any) -> tuple[str, dict[str, str]] | None:
-    """The pack capability that takes this phrase now, over its older meaning (Pack.claim); None for none."""
+    """The pack capability that takes this phrase now, over its older meaning (Pack.claim); None for none.
+
+    A pack that cannot tell (its check of the screen failed) takes nothing, and the phrase keeps its older meaning.
+    """
     for pack in packs():
-        found = pack.claim(phrase, ctx)
-        if isinstance(found, tuple):
+        try:
+            found = pack.claim(phrase, ctx)
+        except Exception:
+            continue
+        if found is not None:
             return found
     return None
 

@@ -152,25 +152,33 @@ class Runtime:
             if opened.name == "open_app":
                 return "I cannot open that."
             return "I did not catch that."
-        unbound = self._bind(task, text)
+        task = self._claimed(task, text)
+        unbound = self._bind(task)
         if unbound:
             return unbound
         return self.execute(task)
 
-    def _bind(self, task: Task, text: str = "") -> str:
+    def _claimed(self, task: Task, text: str) -> Task:
+        """The task a capability pack takes this phrase for, over the meaning the parse gave it (Pack.claim), or the
+        task as planned. A pack claims a phrase only while its own state on the screen says the phrase is meant for
+        it: "click number five" with numbers showing is number five (voice_os.hints), not the fifth search result.
+        Asked before anything is bound, tiered or approved."""
+        if len(task.steps) != 1:
+            return task
+        found = packs.claim(heard_slips(normalize(text).strip(" ?.!")), self)
+        if found is None or found[0] not in self.capabilities or found[0] == task.steps[0].capability:
+            return task
+        name, arguments = found
+        return _task(controls.goal_line(name, arguments),
+                     tier_for(name, arguments, self.capabilities) or self.capabilities[name].tier,
+                     name, dict(arguments), "The observed state matches the request.")
+
+    def _bind(self, task: Task) -> str:
         """Names that a step only describes ("my newest download") become the exact file before anything is asked,
-        so an approval covers that file and nothing that appears later; "" when bound, else what to say."""
+        so an approval covers that file and nothing that appears later; "" when bound, else what to say. A pack
+        capability binds its own (PackCapability.bind): "click twelve" becomes the control number twelve showed."""
         from voice_os.organize import newest_download
 
-        phrase = heard_slips(normalize(text).strip(" ?.!")) if len(task.steps) == 1 else ""
-        claimed = packs.claim(phrase, self) if phrase else None
-        if claimed is not None and claimed[0] in self.capabilities and claimed[0] != task.steps[0].capability:
-            # A pack takes a phrase an older command also knows while its own state on the screen says the phrase
-            # is meant for it: "click number five" with numbers showing is number five, not the fifth result.
-            step, spec = task.steps[0], self.capabilities[claimed[0]]
-            step.id, step.capability, step.arguments = f"{claimed[0]}-1", claimed[0], dict(claimed[1])
-            step.timeout_s, step.retry_limit, step.idempotent = spec.timeout_s, spec.retry_limit, spec.idempotent
-            task.goal = controls.goal_line(step.capability, step.arguments)
         for step in task.steps:
             if step.capability == controls.MOVE_DOWNLOAD and step.arguments.get("file") == "newest":
                 name = newest_download(Path(getattr(self, "home", None) or Path.home()))
@@ -180,8 +188,11 @@ class Runtime:
                 task.goal = controls.goal_line(step.capability, step.arguments)
             packed = packs.capabilities().get(step.capability)
             if packed is not None and packed.bind is not None:
-                # A pack's own binding, such as "click twelve" to the label number twelve showed.
-                problem = packed.bind(step.arguments, self)
+                try:
+                    problem = packed.bind(step.arguments, self)
+                except Exception:
+                    # Nothing is asked or run on arguments that could not be made exact.
+                    return "I could not check that, so I did nothing."
                 if problem:
                     return problem
                 task.goal = controls.goal_line(step.capability, step.arguments)
