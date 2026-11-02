@@ -62,7 +62,10 @@ COMPOUNDS: dict[str, tuple[str, ...]] = {
     **{f"read {which} {name}": ("open its read me", "read this page")
        for which in ("its", "the") for name in ("read me", "readme")},
 }
-_SEARCHES = frozenset({"search_site", "search_web", "search_maps", "search_github", "search_approved_files"})
+# A search takes every word after "for", so a sentence that goes on is split before the next command. The popular
+# sites' searches (voice_os.webcatalog) too: "search reddit for cats and open the first result" is two steps.
+_SEARCHES = frozenset({"search_site", "search_web", "search_maps", "search_github", "search_approved_files",
+                       "search_web_site"})
 # A search that ends on one of these is still asking: "search for how to pause the video".
 _DANGLING = frozenset({"how", "to", "for", "about", "of", "the", "a", "an", "with", "in", "on", "what", "why", "is", "can", "i"})
 

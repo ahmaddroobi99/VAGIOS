@@ -144,6 +144,21 @@ class PhraseTests(unittest.TestCase):
                 command = parse(phrase)
                 self.assertEqual((command.name, command.extra), ("search_web_site", {"site": key, "query": query}))
 
+    def test_a_site_search_ends_where_the_next_command_begins(self):
+        from voice_os.agent import split_steps
+
+        cases = {
+            "search reddit for cats and open the first result": ["search reddit for cats", "open the first result"],
+            "search amazon for usb cable and scroll down": ["search amazon for usb cable", "scroll down"],
+            "search stack overflow for null pointer then open the second result":
+                ["search stack overflow for null pointer", "open the second result"],
+            # As with the web search, words that still ask are the query.
+            "search reddit for how to open a file": ["search reddit for how to open a file"],
+        }
+        for text, steps in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(split_steps(text), steps)
+
     def test_search_phrases_that_cannot_go_into_an_address_are_refused_or_left_alone(self):
         self.assertEqual(search_match("search reddit for"), "Say what to search Reddit for: search reddit for, then "
                                                              "the words.")
