@@ -43,6 +43,9 @@ class PackCapability:
     idempotent: bool = True
     # A tier that depends on the arguments ("press enter" is tier 3); never lower than ``tier``.
     tier_of: Callable[[dict[str, str]], int] | None = None
+    # The reply says what the screen shows (words read by OCR, titles): the audit log keeps its length, never its
+    # words, whether or not it was verified (voice_os.runtime).
+    private: bool = False
 
 
 def _no_phrases() -> Iterable[str]:
@@ -79,6 +82,12 @@ def capabilities() -> dict[str, PackCapability]:
 
 def names() -> frozenset[str]:
     return frozenset(capabilities())
+
+
+def private(name: str) -> bool:
+    """True for a pack capability whose reply must not be kept in the audit log."""
+    packed = capabilities().get(name)
+    return packed is not None and packed.private
 
 
 def match(phrase: str) -> Match:
