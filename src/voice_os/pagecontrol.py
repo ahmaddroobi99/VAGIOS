@@ -622,23 +622,44 @@ def verify_pick_result(_arguments: dict[str, str], ctx: Any, said: str) -> tuple
     return opened_result(expected, title), title
 
 
-def run_list_results(_arguments: dict[str, str], ctx: Any) -> str:
+# "read the results" lists at least this many when there are more: the answer box can leave one result on the first
+# screen (live, 2026-11-01), and "open the second result" finds the second one below it anyway. At most LIST_MOST.
+LIST_AT_LEAST = 3
+LIST_MOST = 10
+
+
+def run_list_results(arguments: dict[str, str], ctx: Any) -> str:
+    """The results in order, found the way a pick finds its result (_more_results), so the numbers said are the
+    numbers "open the third result" uses. ``count`` ("read the first five results", voice_os.resultlist) asks
+    for that many; the page is scrolled back to where the results start afterwards."""
+    count = int(arguments.get("count") or 0)
     fetched = _fetched(ctx)
     if fetched is not None:
-        shown_titles = [result.title for result in fetched[:10]]
+        shown_titles = [result.title for result in fetched[: count or LIST_MOST]]
         ctx.notes["results"] = shown_titles
         listed = " ".join(f"{number}: {_short(title)}." for number, title in enumerate(shown_titles, start=1))
         what = "videos" if "youtube.com/watch" in fetched[0].url else "results"
+        if count and len(fetched) >= count:
+            return f"The first {count} {what}. {listed} Say open the first one, or another number."
         return f"I can see {len(fetched)} {what}. {listed} Say open the first one, or another number."
     wid, found, problem = _read_results(ctx)
     if problem or wid is None:
         return problem
-    shown = found[:10]
+    web = "duckduckgo" in (_title(ctx.desktop, wid) or "").casefold()
+    found, scrolled = _more_results(ctx, wid, found, count or LIST_AT_LEAST, web)
+    if scrolled:
+        # Back where the results start: a pick counts from the first result on the screen.
+        ctx.cancel.check()
+        ctx.desktop.scroll(wid, scrolled, down=False)
+    shown = found[: count or LIST_MOST]
     ctx.notes["results"] = [result.title for result in shown]
     listed = " ".join(f"{number}: {_short(result.title)}." for number, result in enumerate(shown, start=1))
-    if "duckduckgo" in (_title(ctx.desktop, wid) or "").casefold():
-        return f"I can see {_count(len(found), web=True)}. {listed} Say open the first result, or another number."
-    return f"I can see {_count(len(found))}. {listed} Say play the first video, or another number."
+    noun = "results" if web else "videos"
+    head = (f"The first {count} {noun}." if count and len(found) >= count
+            else f"I can see {_count(len(found), web=web)}.")
+    if web:
+        return f"{head} {listed} Say open the first result, or another number."
+    return f"{head} {listed} Say play the first video, or another number."
 
 
 def verify_list_results(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:

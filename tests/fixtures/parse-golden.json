@@ -2272,6 +2272,22 @@
   "name": "read_document",
   "text": "read the file readme dot md"
  },
+ "read the first five results": {
+  "extra": {
+   "count": "5"
+  },
+  "kind": "action",
+  "name": "list_first_results",
+  "text": "read the first five results"
+ },
+ "read the first three results": {
+  "extra": {
+   "count": "3"
+  },
+  "kind": "action",
+  "name": "list_first_results",
+  "text": "read the first three results"
+ },
  "read the results": {
   "kind": "action",
   "name": "list_results",
