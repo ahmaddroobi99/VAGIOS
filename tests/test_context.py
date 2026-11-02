@@ -274,6 +274,36 @@ class CodePartsTests(unittest.TestCase):
         names = [region.name for region in context.code_regions(words, 1920, 1032)]
         self.assertNotIn(context.PANEL, names)
 
+    def test_a_line_of_the_editor_that_names_views_is_not_a_part(self):
+        # The real window without its secondary side bar, and a line near the top of the editor that names two of
+        # its views: the line is text, not the secondary side bar.
+        without = [word for word in PASSES["1"] if not (word.left > 1100 and word.top < 80)]
+        # A sentence that names two of them, and a heading that is one of them, below the tab row.
+        for line in (_line("Ask Codex or use the Chat view to plan", 900, 150, line=900), _line("Codex", 900, 150, line=900)):
+            with self.subTest(line=" ".join(word.text for word in line)):
+                regions = {region.name: region
+                           for region in context.code_regions(without + line, 1920, 1032, editor="Bash tool output")}
+                self.assertNotIn(context.SECONDARY, regions)
+                self.assertEqual(regions[context.EDITOR].box[0] + regions[context.EDITOR].box[2], 1920)
+        # With the side bar closed, a line that says "Python" is not the header of a Python view: a sentence never,
+        # a lone word when the active tab's row is known.
+        menu = _line("File Edit Selection View Go Run Terminal Help", 53, 15, line=1)
+        tab = _line("parse.py x", 60, 55, line=2)
+        cases = [('"""Python helpers for the voice runtime.', "parse.py"), ('"""Python helpers for the voice runtime.', ""),
+                 ("Python", "parse.py")]
+        for text, editor in cases:
+            with self.subTest(text=text, editor=editor):
+                closed = menu + tab + _line(text, 60, 100, line=3)
+                names = [region.name for region in context.code_regions(closed, 1920, 1032, editor=editor)]
+                self.assertNotIn(context.SIDE, names)
+
+    def test_a_header_with_its_view_s_own_words_beside_it_is_found(self):
+        menu = _line("File Edit Selection View Go Run Terminal Help", 53, 15, line=1)
+        row = _line("Run and Debug Python: Current File", 74, 55, line=2) + _line("parse.py x", 440, 55, line=3)
+        regions = {region.name: region for region in context.code_regions(menu + row, 1920, 1032, editor="parse.py")}
+        self.assertEqual(regions[context.SIDE].label, "Run and Debug")
+        self.assertEqual(regions[context.TABS].items, ("parse.py",))
+
     def test_no_words_no_parts(self):
         self.assertEqual(context.code_regions([], 1920, 1032), ())
         self.assertEqual(context.firefox_regions([], 1920, 1032), ((), ""))

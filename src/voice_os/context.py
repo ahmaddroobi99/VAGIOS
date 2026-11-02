@@ -8,7 +8,8 @@ activity bar, side bar and the view it shows, editor tabs, the panel and its tab
 right and the status bar; Firefox's tab strip, address bar and the page's first headings. "read the explorer",
 "read the status bar" and "read the tabs" read one part of VS Code aloud (the tabs of Firefox too). Nothing in
 front changes: no click, focus or key, and each screenshot is deleted as soon as it is read. context_line gives a
-short line from the title alone, for a small window that follows the one in use.
+short line from the title alone, for a small window that follows the one in use (desktop_line: for the window in
+front).
 
 Measured read only on this laptop (2026-11-01, VS Code 1.143 at 1920x1032, light theme; the words of three reads
 are in tests/fixtures/vscode-window.tsv): the side bar is headed "Explorer" in title case (older versions say
@@ -483,6 +484,19 @@ def _named(words: Sequence[Word], names: dict[str, str], size: int, longest: int
     return found
 
 
+def _titles(words: Sequence[Word], names: dict[str, str], size: int, longest: int = 3) -> list[tuple[str, Word, Word]]:
+    """Known names that stand as titles, left to right: in each run of close words they make up at least half of
+    the words, so a line that mentions them ("Ask Codex or use the Chat view") is not a part's title row."""
+    kept: list[tuple[str, Word, Word]] = []
+    for run in _runs(words, 2 * size):
+        found = _named(run, names, size, longest)
+        texty = [word for word in run if _texty(word, 0)]
+        named = [word for word in texty if any(first.left <= word.left <= last.left for _name, first, last in found)]
+        if found and 2 * len(named) >= len(texty):
+            kept.extend(found)
+    return kept
+
+
 def _gutters(words: Sequence[Word], width: int, least: int) -> list[tuple[int, int]]:
     """Columns of the window that no word covers, at least ``least`` pixels wide, left to right."""
     covered = bytearray(max(0, width))
@@ -604,13 +618,20 @@ def code_regions(words: Sequence[Word], width: int, height: int, editor: str = "
     rows = _rows(words)
     menu_lines = {row[0].line for row in rows if sum(word.text in _MENU for word in row) >= 3}
     top_rows = [row for row in rows if row[0].line not in menu_lines and min(word.top for word in row) < 0.22 * height]
-    # The topmost row that names a view: a folder called "search" further down the explorer is not the header.
-    header = next((found for row in top_rows
-                   for found in _named([word for word in row if word.left < 0.4 * width], _SIDE_VIEWS, size)), None)
-    secondary = next((found for found in (
-        _named([word for word in row if word.left > 0.45 * width], _SECONDARY_VIEWS, size) for row in top_rows)
-        if found), [])
     active = [word for row in top_rows for word in row if editor and _squash(word.text) == _squash(editor)]
+
+    def on_row(word: Word, anchor: Word | None) -> bool:
+        return anchor is None or abs(_center(word) - _center(anchor)) <= 1.2 * size
+
+    # The topmost row that names a view, on the active tab's row when that tab was read: a folder called "search"
+    # further down the explorer, or a line of the editor that says "Python", is not the header.
+    header = next((found for row in top_rows
+                   for found in _titles([word for word in row if word.left < 0.4 * width], _SIDE_VIEWS, size)
+                   if on_row(found[1], active[0] if active else None)), None)
+    level = header[1] if header else (active[0] if active else None)
+    secondary = next((found for found in (
+        [item for item in _titles([word for word in row if word.left > 0.45 * width], _SECONDARY_VIEWS, size)
+         if on_row(item[1], level)] for row in top_rows) if found), [])
     anchors = [found[1] for found in ([header] if header else [])] + active + [found[1] for found in secondary]
     status_top = height - round(2.6 * size)
     regions: list[Region] = []
@@ -633,6 +654,12 @@ def code_regions(words: Sequence[Word], width: int, height: int, editor: str = "
         else:
             later = [word for word in band if word.left > header[2].left + header[2].width + 3 * size]
             side_right = min(word.left for word in later) - size // 2 if later else round(0.3 * width)
+        # The side bar reaches at least past the words beside its header, such as Run and Debug's configuration:
+        # under a view of short lines the first empty column is left of its edge.
+        own = next((run for run in _runs([word for word in band if word.line == header[1].line], 2 * size)
+                    if header[1] in run), [])
+        if own:
+            side_right = max(side_right, own[-1].left + own[-1].width + size)
     elif len(activity) >= 3:
         side_right = max(word.left + word.width for word in activity) + size // 2
     secondary_left = min(found[1].left for found in secondary) - size if secondary else width
@@ -673,11 +700,7 @@ def _panel(words: Sequence[Word], size: int, left: int, right: int, top: int, bo
     lower = top + 0.3 * (bottom - top)
     inside = [word for word in words if left <= word.left < right and lower <= word.top < bottom]
     for row in _rows(inside):
-        found = _named(row, _PANEL_TABS, size, longest=2)
-        texty = [word for word in row if _texty(word, 0)]
-        named = [word for word in texty if any(first.left <= word.left <= last.left for _name, first, last in found)]
-        if 2 * len(named) < len(texty):
-            continue
+        found = _titles(row, _PANEL_TABS, size, longest=2)
         if len(found) >= 2 or (len(found) == 1 and found[0][1].text.isupper() and len(found[0][1].text) >= 5):
             panel_top = min(item[1].top for item in found) - size
             return Region(PANEL, (left, panel_top, right - left, bottom - panel_top), tuple(item[0] for item in found))
