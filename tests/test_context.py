@@ -637,8 +637,9 @@ class PhraseTests(unittest.TestCase):
                 self.assertEqual(tier_for(found.capability, found.arguments, CAPABILITIES), 0)
 
     def test_longer_or_older_phrases_are_not_taken(self):
+        # "list the files in the explorer" is the command line pack's "list the files in <project>".
         for phrase in ("where am i going", "what is this song", "read the file explorer", "read the tabs aloud slowly",
-                       "describe this window to me in french", "what can i do here"):
+                       "describe this window to me in french", "what can i do here", "list the files in the explorer"):
             with self.subTest(phrase=phrase):
                 self.assertIsNone(context.match(phrase))
 

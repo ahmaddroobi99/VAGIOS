@@ -1422,12 +1422,13 @@ _WHERE = frozenset({
     "what page am i on", "which page am i on", "what page is this", "what file am i in", "which file am i in",
     "what file is this",
 })
-# Not "read the file explorer": it already reads a file of an approved project (voice_os.files).
+# Not "read the file explorer": it already reads a file of an approved project (voice_os.files). Not "list the files
+# in the explorer": "list the files in <project>" lists a project's folder (voice_os.clispeak).
 _EXPLORER = frozenset({
     "read the explorer", "read me the explorer", "what is in the explorer",
     "what's in the explorer", "what files are in the explorer", "which files are in the explorer",
-    "list the files in the explorer", "read the side bar", "read the sidebar", "what is in the side bar",
-    "what's in the side bar", "what is in the sidebar",
+    "read the side bar", "read the sidebar", "what is in the side bar", "what's in the side bar",
+    "what is in the sidebar",
 })
 _STATUS_BAR = frozenset({
     "read the status bar", "read me the status bar", "what does the status bar say", "what is in the status bar",
