@@ -235,6 +235,21 @@ class QuitTests(unittest.TestCase):
                                                        "no launcher is set for this desktop.")
         self.assertFalse(self.actor.runtime.audit.records[-1]["verified"])
 
+    def test_quitting_files_says_that_its_windows_close_and_a_copy_in_progress_stops(self):
+        # Thunar's one process runs every file manager window and its copies and moves ("Thunar --daemon", seen
+        # 2026-11-02): the approve is asked with what ending it really ends.
+        sender = self._sender()
+        self.assertEqual(self.actor.accept("quit files"), "Say approve to quit Files; every file manager window closes "
+                                                          "and a copy or move in progress stops.")
+        self.assertEqual(sender.sent, [])
+        self.actor.accept("reject")
+        from voice_os.controls import goal_line
+
+        self.assertEqual(goal_line("force_stop_app", {"app": "files"}), "force Files to quit at once; every file manager "
+                                                                         "window closes and a copy or move in progress stops")
+        self.assertEqual(goal_line("restart_app", {"app": "files"}), "quit Files and open it again; every file manager "
+                                                                      "window closes and a copy or move in progress stops")
+
     def test_an_app_that_is_not_open_is_said_and_nothing_is_signalled(self):
         sender = self._sender()
         self.actor.accept("quit firefox")

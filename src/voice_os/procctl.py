@@ -498,7 +498,7 @@ def _stop(arguments: dict[str, str], ctx: Any, action: str) -> str:
     left = _wait_gone(system, sent, STOP_SECONDS, ctx)
     if left:
         return (f"{app.label} is still running {STOP_SECONDS:g} seconds after I asked it to quit ({_numbers(left)}). "
-                f"To end it at once, say force quit {word}, then approve; unsaved work in it will be lost.")
+                f"To end it at once, say force quit {word}, then approve; {_loss(arguments, 'will')}.")
     ended = f"{app.label} has quit: {_numbers(sent)} ended." if sent else f"{app.label} has quit."
     if action != "restart":
         return ended
@@ -649,6 +649,16 @@ def _label(arguments: dict[str, str]) -> str:
     return APPS[_key(arguments["app"])].label if _app_ok(arguments) else "the app"
 
 
+# What ending an app's processes ends besides its unsaved work, said before the approve. The file manager's one
+# process ("Thunar --daemon") runs every file manager window and every copy or move they started.
+_ENDS = {"files": "every file manager window closes and a copy or move in progress stops"}
+
+
+def _loss(arguments: dict[str, str], may: str) -> str:
+    """What the approve risks: the app's own line in _ENDS, else unsaved work that ``may`` ("may", "will") be lost."""
+    return (_ENDS.get(_key(arguments["app"]), "") if _app_ok(arguments) else "") or f"unsaved work in it {may} be lost"
+
+
 PACK = Pack(
     name="process control",
     capabilities=(
@@ -657,13 +667,13 @@ PACK = Pack(
                        timeout_s=PING_SECONDS + SAMPLE_SECONDS + 10.0),
         # Read inside "Say approve to ...", so these stay lower case.
         PackCapability("stop_app", 2, frozenset({"app"}), run_stop_app, verify_stop_app, _app_ok,
-                       lambda arguments: f"quit {_label(arguments)}; unsaved work in it may be lost",
+                       lambda arguments: f"quit {_label(arguments)}; {_loss(arguments, 'may')}",
                        timeout_s=STOP_SECONDS + 10.0, idempotent=False),
         PackCapability("force_stop_app", 2, frozenset({"app"}), run_force_stop_app, verify_force_stop_app, _app_ok,
-                       lambda arguments: f"force {_label(arguments)} to quit at once; unsaved work in it will be lost",
+                       lambda arguments: f"force {_label(arguments)} to quit at once; {_loss(arguments, 'will')}",
                        timeout_s=FORCE_SECONDS + 10.0, idempotent=False),
         PackCapability("restart_app", 2, frozenset({"app"}), run_restart_app, verify_restart_app, _app_ok,
-                       lambda arguments: f"quit {_label(arguments)} and open it again; unsaved work in it may be lost",
+                       lambda arguments: f"quit {_label(arguments)} and open it again; {_loss(arguments, 'may')}",
                        timeout_s=STOP_SECONDS + 45.0, idempotent=False),
     ),
     match=match,
