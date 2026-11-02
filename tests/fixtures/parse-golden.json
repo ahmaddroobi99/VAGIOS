@@ -1108,7 +1108,8 @@
   "target": "mozilla firefox"
  },
  "hide the details": {
-  "kind": "dictation",
+  "kind": "action",
+  "name": "hide_details",
   "text": "hide the details"
  },
  "how much disk space do i have": {
@@ -2891,7 +2892,8 @@
   "text": "show the current plan"
  },
  "show the details": {
-  "kind": "dictation",
+  "kind": "action",
+  "name": "show_details",
   "text": "show the details"
  },
  "show the log": {

@@ -13,6 +13,7 @@ import fcntl
 import json
 import os
 import subprocess
+import time
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -181,6 +182,41 @@ class SingleInstance:
         fcntl.flock(self._fd, fcntl.LOCK_UN)
         os.close(self._fd)
         self._fd = None
+
+
+def ask_running_window(path: Path, wait: float = 1.5, poll: float = 0.1) -> bool:
+    """Ask the Voice OS already running to show its details window; True when it took the request within ``wait``.
+
+    The orb and the details window share the title "Voice OS", and a hidden window cannot be brought forward
+    from outside, so a second launch leaves a request file instead. The running window looks for it every 0.7
+    seconds (voice_os.panel, take_request) and removes it as it shows the window. A Voice OS from before the orb
+    never removes it: after ``wait`` it is removed here, and the caller raises that window by its title.
+    """
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            os.write(fd, f"{os.getpid()}\n".encode("ascii"))
+        finally:
+            os.close(fd)
+    except OSError:
+        return False
+    end = time.monotonic() + wait
+    while time.monotonic() < end:
+        if not path.exists():
+            return True
+        time.sleep(poll)
+    path.unlink(missing_ok=True)
+    return False
+
+
+def take_request(path: Path) -> bool:
+    """True once for each request a second launch left (ask_running_window); the request is removed."""
+    try:
+        path.unlink()
+    except OSError:
+        return False
+    return True
 
 
 def raise_window(title: str = "Voice OS") -> bool:
