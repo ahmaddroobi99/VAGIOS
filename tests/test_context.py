@@ -190,6 +190,22 @@ class TitleTests(unittest.TestCase):
         parts = context.firefox_title("Claude Code tutorial - Medium — Mozilla Firefox")
         self.assertEqual((parts.site, parts.name), ("Medium", "Claude Code tutorial"))
 
+    def test_a_page_about_a_known_site_is_on_the_site_its_title_ends_with(self):
+        # Wikipedia's articles about YouTube, Gmail or GitHub are on Wikipedia: sites end their titles with their
+        # own name, and "GitHub - Wikipedia" names no repository.
+        for title, (site, name) in {
+            "YouTube - Wikipedia": ("Wikipedia", "YouTube"), "Gmail - Wikipedia": ("Wikipedia", "Gmail"),
+            "GitHub - Wikipedia": ("Wikipedia", "GitHub"), "ChatGPT - Wikipedia": ("Wikipedia", "ChatGPT"),
+            "Inbox (3) - Gmail": ("Gmail", "Inbox (3)"),
+            # A site that puts its name first is still found there.
+            "Hugging Face – The AI community": ("Hugging Face papers", "The AI community"),
+        }.items():
+            with self.subTest(title=title):
+                parts = context.firefox_title(title + " — Mozilla Firefox")
+                self.assertEqual((parts.site, parts.name), (site, name))
+        self.assertEqual(context.firefox_title("GitHub - ahmaddroobi99/voice-os: A voice-first layer — Mozilla Firefox").view,
+                         "repository")
+
     def test_other_app_titles(self):
         self.assertEqual(context.parse_title("files", "Lab Projects - Thunar"), context.Title("folder", "Lab Projects"))
         self.assertEqual(context.parse_title("files", "/home/ahmad/Desktop - Thunar").name, "Desktop")

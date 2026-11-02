@@ -250,7 +250,8 @@ def firefox_title(title: str, address: str = "", searched: str = "") -> Title:
         return Title(view="new tab")
     if text == "YouTube" or text.endswith(" - YouTube"):
         return _youtube(text, address.casefold(), searched)
-    if text == "GitHub" or text.endswith(" · GitHub") or text.startswith("GitHub - "):
+    home = _GITHUB_HOME.match(text)
+    if text == "GitHub" or text.endswith(" · GitHub") or (home is not None and _REPO.match(home.group("repo"))):
         return _github(text)
     if text == "DuckDuckGo" or text.endswith(" at DuckDuckGo"):
         return _duckduckgo(text)
@@ -278,12 +279,16 @@ def _youtube(text: str, address: str, searched: str) -> Title:
     return Title(view=view, name=name, site="YouTube", detail=name if view == "search" else "")
 
 
+# A repository's own page: "GitHub - owner/name: about". "GitHub - Wikipedia" is Wikipedia's article.
+_GITHUB_HOME = re.compile(r"^GitHub\s+-\s+(?P<repo>[^\s:]+)(?::\s.*)?$")
+
+
 def _github(text: str) -> Title:
     """GitHub's titles: "GitHub - owner/name: about", "Issues · owner/name · GitHub", "Fix · Issue #4 · owner/name
     · GitHub", "name/README.md at main · owner/name · GitHub", "Repository search results · GitHub"."""
     if text == "GitHub":
         return Title(view="home", site="GitHub")
-    found = re.match(r"^GitHub\s+-\s+(?P<repo>[^\s:]+)(?::\s.*)?$", text)
+    found = _GITHUB_HOME.match(text)
     if found:
         repo = re.sub(r"\s*·\s*GitHub$", "", found.group("repo"))
         if _REPO.match(repo):
@@ -345,18 +350,22 @@ def _site_page(text: str, address: str) -> Title:
     ("Kalman filter - Wikipedia", "MIT News | Massachusetts Institute of Technology"), else the site in the address
     bar, else the title's last part when it is short, as most sites end their titles with their own name.
 
-    A name inside a part is the page's own words: "Claude Code tutorial - Medium" is on Medium, not claude.ai.
+    A name inside a part is the page's own words: "Claude Code tutorial - Medium" is on Medium, not claude.ai. When
+    several parts name sites, the last one is the site: "YouTube - Wikipedia" is Wikipedia's article on YouTube.
     """
-    from voice_os.sites import SITES, site_from_title
+    from voice_os.sites import SITES, Site, site_from_title
 
     segments = _SEPARATOR.split(text)
     known = site_from_title(text)
+    by_name: dict[str, Site] = {}
     for site in ([known] if known is not None else []) + list(SITES.values()):
-        names = {site.title_token.casefold(), site.label.casefold()}
-        whole = next((segment for segment in segments if segment.casefold() in names), None)
-        if whole is not None:
-            return Title(view="research" if site.label in _RESEARCH else "page", site=site.label,
-                         name=_without_part(text, whole))
+        for name in (site.title_token.casefold(), site.label.casefold()):
+            by_name.setdefault(name, site)
+    for segment in reversed(segments):
+        found = by_name.get(segment.casefold())
+        if found is not None:
+            return Title(view="research" if found.label in _RESEARCH else "page", site=found.label,
+                         name=_without_part(text, segment))
     host = site_host(address)
     if host:
         return Title(view="page", site=host, name=text)
