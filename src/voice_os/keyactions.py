@@ -1107,7 +1107,8 @@ def run_click_pointer(arguments: dict[str, str], ctx: Any) -> str:
     accessible name send, pay or delete (tier 3): that is "click send", which asks for approve submit. Nothing
     here raises a tier.
     A robot check is never answered. The file manager opens what is clicked (single-click is on here: xfconf
-    thunar /misc-single-click, 2026-11-02), so a launcher, script or program is never clicked there.
+    thunar /misc-single-click, 2026-11-02), so a launcher, script or program is never clicked there, and neither
+    is anything without a readable name under the pointer (an icon, whose name is drawn beside it).
     """
     button, mode = arguments["button"], arguments["mode"]
     desktop = ctx.desktop
@@ -1149,6 +1150,10 @@ def run_click_pointer(arguments: dict[str, str], ctx: Any) -> str:
         if word is not None and context_of(target) == THUNAR and _runnable(seen, word):
             return (f"In the file manager a click opens {shown or 'that file'}, which looks like a launcher, script "
                     "or program, so I did not click. Open it yourself if you mean to.")
+        if word is None and context_of(target) == THUNAR:
+            # On an icon the name is drawn beside or under it, not under the pointer: it could be a launcher.
+            return ("In the file manager a click opens what it is on, and no name is under the pointer to show what "
+                    "that is, so I did not click. Point at its name, then say click here.")
         if not words and button == "left" and mode == "word":
             return ("Nothing readable is under the pointer, so I did not click. Say click anyway, and I will ask "
                     "you to approve it.")

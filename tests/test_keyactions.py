@@ -998,6 +998,19 @@ class ClickTests(Shortcuts):
                 said = _actor(desk, screen=ControlScreen(words)).accept("click here")
                 self.assertTrue(said.startswith("In the file manager a click opens"), said)
                 self.assertEqual(desk.buttons, [])
+        # The pointer on a launcher's icon, its name drawn under it: nothing readable says what would open.
+        for phrase in ("double click", "click anyway", "click here"):
+            with self.subTest(phrase=phrase):
+                desk, wid = _desk(FILES, "Desktop - File Manager")
+                desk.under, desk.here = wid, (130, 210)
+                actor = _actor(desk, screen=ControlScreen([_word("Handy.desktop", 100, 260, width=120)]))
+                said = actor.accept(phrase)
+                if said.startswith("Say approve"):
+                    said = actor.accept("approve")
+                self.assertEqual(said, "In the file manager a click opens what it is on, and no name is under the "
+                                       "pointer to show what that is, so I did not click. Point at its name, then "
+                                       "say click here.")
+                self.assertEqual(desk.buttons, [])
         desk, wid = _desk(FILES, "Desktop - File Manager")
         desk.under, desk.here = wid, (130, 210)
         desk.on_click = lambda button: desk.set_title(wid, "notes.txt - Mousepad")
