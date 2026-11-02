@@ -22,9 +22,8 @@ open), and nothing is pressed unless it is in front. A terminal takes only view 
 (Ctrl+Shift+C) and shortcuts the window manager itself takes, except closing the window; never Enter, Ctrl+C,
 Ctrl+D or any typing. VS Code may have its terminal panel holding the keyboard without Voice OS seeing it, so
 "press" never sends VS Code Ctrl+C, Ctrl+D or Ctrl+Backslash, nor the keys that run the project's code (F5,
-Ctrl+Shift+B).
-Run dialogs (xfrun4) are never opened by a key. A click always lands where the pointer already is, and only when
-the pointer is over that window or a menu it has open.
+Ctrl+Shift+B). Run dialogs (xfrun4) are never opened by a key. A click always lands where the pointer already is,
+and only when the pointer is over that window or a menu it has open; it never answers a robot check.
 
 The key combinations are the ones bound on this machine, read on 2026-11-01:
 
@@ -356,10 +355,6 @@ def canonical(combo: str) -> str:
     return " ".join(parts)
 
 
-def _main_key(combo: str) -> str:
-    return combo.split()[-1].split("+")[-1]
-
-
 def _mods(combo: str) -> set[str]:
     return set(combo.split()[-1].split("+")[:-1])
 
@@ -452,7 +447,7 @@ _CONSOLE = re.compile(r"F(?:[1-9]|1[0-2])")
 _POWER_KEYS = frozenset({"XF86PowerOff", "XF86Sleep", "XF86Suspend", "XF86Hibernate", "XF86LogOff", "XF86Display"})
 # A letter, digit or punctuation key without Ctrl, Alt or Super writes a character into whatever has the keyboard.
 _TYPED = frozenset({*"abcdefghijklmnopqrstuvwxyz", *"0123456789", "plus", "minus", "equal", "slash", "backslash",
-                    "comma", "period", "grave", "semicolon", "apostrophe"})
+                    "comma", "period", "grave", "semicolon", "apostrophe", "KP_0"})
 _COMMAND_MODS = frozenset({"ctrl", "alt", "super"})
 TYPES = "it would type a character into a field I have not checked. Say start dictation to write"
 # Keys that close, quit, save, cut, paste, undo or lock: tier 2.
@@ -798,6 +793,8 @@ def run_key_action(arguments: dict[str, str], ctx: Any) -> str:
         return f"{_capital(label_of(target))} has no {action.does}. Say what can I do here."
     if context == TERMINAL and not _xfce_terminal(ctx.desktop, target):
         return "I press keys only in Xfce Terminal, whose own keys never reach the program inside."
+    if context == TERMINAL and not all(chord in TERMINAL_KEYS for chord in combo.split()):
+        return "In the terminal I press only its own keys, which never reach the program in it. Nothing was pressed."
     return _press(ctx, target, combo, times, action.check, action.does, then=action.then)
 
 

@@ -379,7 +379,7 @@ class TierTests(unittest.TestCase):
 
     def test_never_keys_are_tier_four_and_fail_the_argument_check_even_if_planned(self):
         for combo in ("ctrl+alt+Delete", "ctrl+alt+Escape", "ctrl+alt+F1", "ctrl+alt+BackSpace", "super+p",
-                      "ctrl+alt+shift+F7", "a", "shift+a", "5", "slash"):
+                      "ctrl+alt+shift+F7", "a", "shift+a", "5", "slash", "KP_0"):
             with self.subTest(combo=combo):
                 self.assertEqual(press_tier(combo), 4)
                 self.assertEqual(tier_for("press_keys", {"keys": combo, "times": "1"}, CAPABILITIES), 4)
@@ -402,6 +402,15 @@ class TierTests(unittest.TestCase):
                     with self.subTest(action=action.name, place=place):
                         self.assertEqual(canonical(combo), combo)
                         self.assertLess(press_tier(combo), 4)
+                        # A terminal gets only Xfce Terminal's own keys, which never reach the program in it.
+                        if place == "terminal":
+                            self.assertTrue(set(combo.split()) <= keyactions.TERMINAL_KEYS)
+                        # Keys that change something wait for approve whatever the action is called. Desktop
+                        # shortcuts are the window manager's (Ctrl+F4 is workspace four, pressed only while xfconf
+                        # binds it so); closing an editor is tier 1 since VS Code and Mousepad ask before closing
+                        # unsaved work.
+                        if action.name != "close_editor" and not action.bound:
+                            self.assertGreaterEqual(action.tier, press_tier(combo))
         self.assertEqual(spoken_combo("ctrl+shift+e"), "Ctrl+Shift+E")
         self.assertEqual(spoken_combo("ctrl+k ctrl+h"), "Ctrl+K Ctrl+H")
         self.assertEqual(spoken_combo("Return"), "Enter")
