@@ -150,6 +150,28 @@ class MenuTests(unittest.TestCase):
         for desktop_id, name in cases.items():
             self.assertEqual(_id_name(desktop_id), name, desktop_id)
 
+    def test_a_key_given_twice_is_read_as_gtk_launch_reads_it(self):
+        # GLib's key files keep a key's last value, also from a second [Desktop Entry] group (checked with
+        # GLib.KeyFile and Gio.DesktopAppInfo on 2026-11-02): the program checked must be the one gtk-launch runs.
+        menu = Menu(self)
+        for name in ("notes", "xterm", "htop"):
+            menu.program(name)
+        (menu.system / "notes.desktop").write_text(
+            "[Desktop Entry]\nType=Application\nName=Notes\nExec=notes\nExec=xterm\n", encoding="utf-8")
+        (menu.system / "board.desktop").write_text(
+            "[Desktop Entry]\nType=Application\nName=Board\nExec=htop\nTerminal=false\nTerminal=true\n",
+            encoding="utf-8")
+        (menu.system / "pad.desktop").write_text(
+            "[Desktop Entry]\nType=Application\nName=Pad\nExec=notes\n\n[Desktop Action new]\nName=New\nExec=notes\n"
+            "\n[Desktop Entry]\nExec=xterm\n", encoding="utf-8")
+        offered = {entry.desktop_id: entry for entry in menu.entries()}
+        self.assertEqual((offered["notes"].program, offered["pad"].program), ("xterm", "xterm"))
+        self.assertTrue(offered["board"].terminal)
+        for desktop_id in ("notes", "pad", "board"):
+            with self.subTest(entry=desktop_id):
+                self.assertNotEqual(refusal(offered[desktop_id], menu.home), "")
+                self.assertIsNone(choose(offered[desktop_id].name, [offered[desktop_id]], menu.home).entry)
+
     def test_exec_field_codes_and_env_are_not_the_program(self):
         entry = Entry("x", "X", exec_line="env GDK_BACKEND=x11 /usr/bin/thing --new %U %%done")
         self.assertEqual(entry.program, "/usr/bin/thing")

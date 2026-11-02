@@ -142,9 +142,10 @@ def read_entry(path: Path, desktop_id: str) -> Entry | None:
             group = line[1:-1]
             continue
         key, sep, value = line.partition("=")
-        # Localized keys (Name[de]) are skipped: the spoken names are the untranslated ones.
+        # Localized keys (Name[de]) are skipped: the spoken names are the untranslated ones. A key given twice keeps
+        # its last value, as GLib's key files do (gtk-launch), so the Exec and Terminal checked are the ones that run.
         if group == "Desktop Entry" and sep and "[" not in key:
-            fields.setdefault(key.strip(), value.strip())
+            fields[key.strip()] = value.strip()
     if not fields.get("Name"):
         return None
     return Entry(
