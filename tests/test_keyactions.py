@@ -320,6 +320,9 @@ class ParseTests(unittest.TestCase):
                 command = parse(phrase)
                 self.assertEqual((command.name, command.extra), (name, arguments))
         self.assertEqual(parse("zoom in twenty one times").text, "I repeat a key at most 20 times.")
+        # Two numbers in a row are not a count ("five five" is not ten).
+        self.assertEqual(parse("zoom in two three times").kind, "dictation")
+        self.assertEqual(parse("move the mouse up five five").kind, "dictation")
         self.assertEqual(parse("save the file twice").kind, "refuse")
         self.assertEqual(parse("go to tab nine").kind, "refuse")
         self.assertEqual(parse("move the mouse up thirty").kind, "dictation")
@@ -537,7 +540,9 @@ class KeyRunTests(Shortcuts):
 
     def test_go_to_line_opens_the_box_and_types_nothing(self):
         desk, wid = _desk()
-        self.assertEqual(_actor(desk).accept("go to line forty two"), "Pressed Ctrl+G in VS Code: go to line.")
+        self.assertEqual(_actor(desk).accept("go to line forty two"),
+                         "Pressed Ctrl+G in VS Code: go to line. Type the line number yourself; I type nothing into "
+                         "that box.")
         self.assertEqual(desk.keys, [(wid, "ctrl+g")])
 
 

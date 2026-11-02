@@ -111,6 +111,8 @@ class KeyAction:
     listed: bool = True
     # Place → the phrase "what can I do here" lists there, when the first one would read oddly ("next terminal tab").
     named: Mapping[str, str] = field(default_factory=dict)
+    # Said after the keys when the rest is the person's ("go to line forty two": the number is never typed).
+    then: str = ""
 
 
 _V, _F, _T, _X, _M, _D, _A = VSCODE, FIREFOX, THUNAR, TERMINAL, MOUSEPAD, DESKTOP, ANY
@@ -166,7 +168,8 @@ CATALOG: tuple[KeyAction, ...] = (
     KeyAction("command_palette", "command palette", ("open the command palette", "show the command palette",
                                                      "command palette"), {_V: "ctrl+shift+p"}),
     KeyAction("quick_open", "quick open", ("quick open", "go to file", "open quick open"), {_V: "ctrl+p"}),
-    KeyAction("goto_line", "go to line", ("go to line",), {_V: "ctrl+g", _M: "ctrl+l"}),
+    KeyAction("goto_line", "go to line", ("go to line",), {_V: "ctrl+g", _M: "ctrl+l"},
+              then="Type the line number yourself; I type nothing into that box."),
     KeyAction("find_bar", "find bar", ("open the find bar", "show the find bar"),
               {_V: "ctrl+f", _M: "ctrl+f", _F: "ctrl+f", _T: "ctrl+f"}),
     # Not "find next": "find <name>" already searches your approved files.
@@ -413,11 +416,14 @@ def parse_keys(words: str) -> tuple[str, bool] | None:
 
 
 def _count(words: str | None) -> int | None:
-    """A small spoken count: "five", "12", "twenty one"; None when the words are not one."""
-    values = [number_word(token) for token in (words or "").split()]
-    if not values or any(value is None for value in values):
-        return None
-    return sum(value or 0 for value in values)
+    """A small spoken count: "five", "12", "twenty one"; None when the words are not one ("five five")."""
+    tokens = (words or "").split()
+    values = [number_word(token) for token in tokens]
+    if len(values) == 1:
+        return values[0]
+    if len(tokens) == 2 and tokens[0] == "twenty" and values[1] is not None and 1 <= values[1] <= 9:
+        return 20 + values[1]
+    return None
 
 
 def _times(phrase: str) -> tuple[str, int]:
@@ -711,7 +717,7 @@ _STILL = {TITLE: "the title did not change", WINDOW: "the same window is still i
 
 
 def _press(ctx: Any, target: Target | None, combo: str, times: int, check: str, does: str, *,
-           desktop_keys: bool = False) -> str:
+           desktop_keys: bool = False, then: str = "") -> str:
     """Bring the window to the front, press the keys, and wait for what the check can see.
 
     Every path that presses keys comes here, so the never list is checked once more on the keys themselves (a
@@ -744,7 +750,8 @@ def _press(ctx: Any, target: Target | None, combo: str, times: int, check: str, 
     said = f"Pressed {spoken_combo(combo)}{_times_said(times)} {'on' if target is None else 'in'} {label}"
     if check != FRONT and not outcome:
         return f"{said}, but {_STILL[check]}."
-    return f"{said}: {does}." if does else f"{said}."
+    done = f"{said}: {does}." if does else f"{said}."
+    return f"{done} {then}" if then else done
 
 
 def verify_keys(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
@@ -791,7 +798,7 @@ def run_key_action(arguments: dict[str, str], ctx: Any) -> str:
         return f"{_capital(label_of(target))} has no {action.does}. Say what can I do here."
     if context == TERMINAL and not _xfce_terminal(ctx.desktop, target):
         return "I press keys only in Xfce Terminal, whose own keys never reach the program inside."
-    return _press(ctx, target, combo, times, action.check, action.does)
+    return _press(ctx, target, combo, times, action.check, action.does, then=action.then)
 
 
 def _xfce_terminal(desktop: Any, target: Target) -> bool:
