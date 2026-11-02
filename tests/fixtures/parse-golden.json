@@ -1,0 +1,3410 @@
+{
+ "A I O S, open Firefox.": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "firefox"
+ },
+ "AIOS, click save.": {
+  "extra": {
+   "index": "only",
+   "label": "save"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "click save"
+ },
+ "AIOS, open Firefox.": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "firefox"
+ },
+ "AIOS, open the edit menu.": {
+  "extra": {
+   "action": "open",
+   "menu": "edit"
+  },
+  "kind": "action",
+  "name": "menu_key",
+  "text": "open the edit menu"
+ },
+ "AIOS, scroll down.": {
+  "extra": {
+   "action": "down"
+  },
+  "kind": "action",
+  "name": "page_control",
+  "text": "scroll down"
+ },
+ "AIOS, stop.": {
+  "kind": "control",
+  "name": "stop"
+ },
+ "Hey AIOS, open Firefox.": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "firefox"
+ },
+ "Stop AIOS.": {
+  "kind": "dictation",
+  "text": "stop aios"
+ },
+ "a i o s": {
+  "kind": "dictation",
+  "text": "a i o s"
+ },
+ "a i o s start dictation": {
+  "kind": "dictation",
+  "text": "a i o s start dictation"
+ },
+ "a i o s stop dictation": {
+  "kind": "control",
+  "name": "stop"
+ },
+ "a i o s what can i say": {
+  "kind": "dictation",
+  "text": "what can i say"
+ },
+ "amy voice": {
+  "kind": "dictation",
+  "text": "amy voice"
+ },
+ "apply the change": {
+  "kind": "action",
+  "name": "apply_change",
+  "text": "apply the change"
+ },
+ "apply the notes": {
+  "kind": "dictation",
+  "text": "apply the notes"
+ },
+ "approve": {
+  "kind": "dictation",
+  "text": "approve"
+ },
+ "approve submit": {
+  "kind": "dictation",
+  "text": "approve submit"
+ },
+ "calendar week": {
+  "extra": {
+   "section": "week"
+  },
+  "kind": "action",
+  "name": "open_section",
+  "target": "calendar",
+  "text": "calendar week"
+ },
+ "can you open browser": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "browser"
+ },
+ "can you open file manager": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "file manager"
+ },
+ "can you open files": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "files"
+ },
+ "can you open fire folks": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "fire folks"
+ },
+ "can you open fire fox": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "fire fox"
+ },
+ "can you open firefox": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "firefox"
+ },
+ "can you open mousepad": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "mousepad"
+ },
+ "can you open mozilla": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "mozilla"
+ },
+ "can you open mozilla browser": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "mozilla browser"
+ },
+ "can you open mozilla firefox": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "mozilla firefox"
+ },
+ "can you open task manager": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "task manager"
+ },
+ "can you open terminal": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "terminal"
+ },
+ "can you open text editor": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "text editor"
+ },
+ "can you open visual studio": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "visual studio"
+ },
+ "can you open visual studio code": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "visual studio code"
+ },
+ "can you open vs code": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "vs code"
+ },
+ "can you open vscode": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "vscode"
+ },
+ "cancel": {
+  "kind": "dictation",
+  "text": "cancel"
+ },
+ "cancel everything": {
+  "kind": "dictation",
+  "text": "cancel everything"
+ },
+ "cancel the task": {
+  "kind": "dictation",
+  "text": "cancel the task"
+ },
+ "cancel the timers": {
+  "kind": "dictation",
+  "text": "cancel the timers"
+ },
+ "click accept": {
+  "extra": {
+   "index": "only",
+   "label": "accept"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "click accept"
+ },
+ "click back": {
+  "extra": {
+   "index": "only",
+   "label": "back"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "click back"
+ },
+ "click cancel": {
+  "extra": {
+   "index": "only",
+   "label": "cancel"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "click cancel"
+ },
+ "click close": {
+  "extra": {
+   "index": "only",
+   "label": "close"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "click close"
+ },
+ "click continue": {
+  "extra": {
+   "index": "only",
+   "label": "continue"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "click continue"
+ },
+ "click delete": {
+  "extra": {
+   "index": "only",
+   "label": "delete"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "click delete"
+ },
+ "click done": {
+  "extra": {
+   "index": "only",
+   "label": "done"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "click done"
+ },
+ "click download": {
+  "extra": {
+   "index": "only",
+   "label": "download"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "click download"
+ },
+ "click edit": {
+  "extra": {
+   "index": "only",
+   "label": "edit"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "click edit"
+ },
+ "click file": {
+  "extra": {
+   "index": "only",
+   "label": "file"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "click file"
+ },
+ "click help": {
+  "extra": {
+   "index": "only",
+   "label": "help"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "click help"
+ },
+ "click log in": {
+  "extra": {
+   "index": "only",
+   "label": "log in"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "click log in"
+ },
+ "click more": {
+  "extra": {
+   "index": "only",
+   "label": "more"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "click more"
+ },
+ "click new": {
+  "extra": {
+   "index": "only",
+   "label": "new"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "click new"
+ },
+ "click next": {
+  "extra": {
+   "index": "only",
+   "label": "next"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "click next"
+ },
+ "click no": {
+  "extra": {
+   "index": "only",
+   "label": "no"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "click no"
+ },
+ "click ok": {
+  "extra": {
+   "index": "only",
+   "label": "ok"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "click ok"
+ },
+ "click open": {
+  "extra": {
+   "index": "only",
+   "label": "open"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "click open"
+ },
+ "click random article": {
+  "extra": {
+   "index": "only",
+   "label": "random article"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "click random article"
+ },
+ "click reply": {
+  "extra": {
+   "index": "only",
+   "label": "reply"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "click reply"
+ },
+ "click save": {
+  "extra": {
+   "index": "only",
+   "label": "save"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "click save"
+ },
+ "click save as": {
+  "extra": {
+   "index": "only",
+   "label": "save as"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "click save as"
+ },
+ "click search": {
+  "extra": {
+   "index": "only",
+   "label": "search"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "click search"
+ },
+ "click send": {
+  "extra": {
+   "index": "only",
+   "label": "send"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "click send"
+ },
+ "click settings": {
+  "extra": {
+   "index": "only",
+   "label": "settings"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "click settings"
+ },
+ "click sign in": {
+  "extra": {
+   "index": "only",
+   "label": "sign in"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "click sign in"
+ },
+ "click submit": {
+  "extra": {
+   "index": "only",
+   "label": "submit"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "click submit"
+ },
+ "click subscribe": {
+  "extra": {
+   "index": "only",
+   "label": "subscribe"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "click subscribe"
+ },
+ "click the first video": {
+  "extra": {
+   "index": "1"
+  },
+  "kind": "action",
+  "name": "pick_result",
+  "text": "click the first video"
+ },
+ "click the second next": {
+  "extra": {
+   "index": "2",
+   "label": "next"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "click the second next"
+ },
+ "click twelve": {
+  "extra": {
+   "index": "only",
+   "label": "twelve"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "click twelve"
+ },
+ "click view": {
+  "extra": {
+   "index": "only",
+   "label": "view"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "click view"
+ },
+ "click yes": {
+  "extra": {
+   "index": "only",
+   "label": "yes"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "click yes"
+ },
+ "close the menu": {
+  "extra": {
+   "action": "close",
+   "menu": "this"
+  },
+  "kind": "action",
+  "name": "menu_key",
+  "text": "close the menu"
+ },
+ "close the tab": {
+  "extra": {
+   "action": "close_tab"
+  },
+  "kind": "action",
+  "name": "page_control",
+  "text": "close the tab"
+ },
+ "close this tab": {
+  "extra": {
+   "action": "close_tab"
+  },
+  "kind": "action",
+  "name": "page_control",
+  "text": "close this tab"
+ },
+ "close this window": {
+  "extra": {
+   "window": "this"
+  },
+  "kind": "action",
+  "name": "close_window",
+  "text": "close this window"
+ },
+ "copy that": {
+  "kind": "action",
+  "name": "copy_selection",
+  "text": "copy that"
+ },
+ "create a folder called notes in my home folder": {
+  "extra": {
+   "name": "notes",
+   "where": "home"
+  },
+  "kind": "action",
+  "name": "create_folder",
+  "text": "create a folder called notes in my home folder"
+ },
+ "create a text file inside it": {
+  "extra": {
+   "name": "notes",
+   "text": "-",
+   "where": "it"
+  },
+  "kind": "action",
+  "name": "create_file",
+  "text": "create a text file inside it"
+ },
+ "delete everything in downloads": {
+  "kind": "refuse",
+  "text": "I will not delete files by voice. Nothing was deleted."
+ },
+ "describe my screen": {
+  "kind": "action",
+  "name": "describe_screen",
+  "text": "describe my screen"
+ },
+ "discard the change": {
+  "kind": "action",
+  "name": "discard_change",
+  "text": "discard the change"
+ },
+ "disk space": {
+  "extra": {
+   "topic": "disk"
+  },
+  "kind": "action",
+  "name": "system_status",
+  "text": "disk space"
+ },
+ "download the app and open git": {
+  "extra": {
+   "open_git": "github"
+  },
+  "kind": "action",
+  "name": "download_extension"
+ },
+ "download the app and open git hub": {
+  "extra": {
+   "open_git": "github"
+  },
+  "kind": "action",
+  "name": "download_extension"
+ },
+ "download the you block origin extension": {
+  "kind": "action",
+  "name": "download_extension",
+  "query": "you block origin"
+ },
+ "download the you block origin extension and open git": {
+  "extra": {
+   "open_git": "github"
+  },
+  "kind": "action",
+  "name": "download_extension",
+  "query": "you block origin"
+ },
+ "draft resume": {
+  "kind": "dictation",
+  "text": "draft resume"
+ },
+ "drive trash": {
+  "extra": {
+   "section": "trash"
+  },
+  "kind": "action",
+  "name": "open_section",
+  "target": "drive",
+  "text": "drive trash"
+ },
+ "edit the file readme": {
+  "kind": "action",
+  "name": "refuse_edit",
+  "text": "edit the file readme"
+ },
+ "examine its architecture": {
+  "extra": {
+   "project": "this"
+  },
+  "kind": "action",
+  "name": "explain_architecture",
+  "text": "examine its architecture"
+ },
+ "explain the architecture": {
+  "extra": {
+   "project": "this"
+  },
+  "kind": "action",
+  "name": "explain_architecture",
+  "text": "explain the architecture"
+ },
+ "explain the project architecture": {
+  "extra": {
+   "project": "this"
+  },
+  "kind": "action",
+  "name": "explain_architecture",
+  "text": "explain the project architecture"
+ },
+ "explain the test results": {
+  "kind": "action",
+  "name": "test_results",
+  "text": "explain the test results"
+ },
+ "explain this file": {
+  "extra": {
+   "file": "this",
+   "project": "this"
+  },
+  "kind": "action",
+  "name": "explain_file",
+  "text": "explain this file"
+ },
+ "explain this project": {
+  "kind": "action",
+  "name": "explain_project",
+  "text": "explain this project"
+ },
+ "fast forward": {
+  "extra": {
+   "seconds": "10"
+  },
+  "kind": "action",
+  "name": "media_seek",
+  "text": "fast forward"
+ },
+ "find cancel token": {
+  "kind": "action",
+  "name": "search_approved_files",
+  "text": "find cancel token"
+ },
+ "find installation on the page": {
+  "extra": {
+   "text": "installation"
+  },
+  "kind": "action",
+  "name": "find_on_page",
+  "text": "find installation on the page"
+ },
+ "find my classroom os repository": {
+  "extra": {
+   "name": "classroom os"
+  },
+  "kind": "action",
+  "name": "open_own_repository",
+  "text": "find my classroom os repository"
+ },
+ "fix the failing tests": {
+  "kind": "dictation",
+  "text": "fix the failing tests"
+ },
+ "fix the grammar": {
+  "kind": "dictation",
+  "text": "fix the grammar"
+ },
+ "focus browser": {
+  "extra": {
+   "mode": "focus"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "browser"
+ },
+ "focus explorer": {
+  "extra": {
+   "mode": "focus"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "explorer"
+ },
+ "focus file manager": {
+  "extra": {
+   "mode": "focus"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "file manager"
+ },
+ "focus files": {
+  "extra": {
+   "mode": "focus"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "files"
+ },
+ "focus fire folks": {
+  "extra": {
+   "mode": "focus"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "fire folks"
+ },
+ "focus fire fox": {
+  "extra": {
+   "mode": "focus"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "fire fox"
+ },
+ "focus firefox": {
+  "extra": {
+   "mode": "focus"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "firefox"
+ },
+ "focus mousepad": {
+  "extra": {
+   "mode": "focus"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "mousepad"
+ },
+ "focus mozilla": {
+  "extra": {
+   "mode": "focus"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "mozilla"
+ },
+ "focus mozilla browser": {
+  "extra": {
+   "mode": "focus"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "mozilla browser"
+ },
+ "focus mozilla firefox": {
+  "extra": {
+   "mode": "focus"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "mozilla firefox"
+ },
+ "focus task manager": {
+  "extra": {
+   "mode": "focus"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "task manager"
+ },
+ "focus terminal": {
+  "extra": {
+   "mode": "focus"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "terminal"
+ },
+ "focus text editor": {
+  "extra": {
+   "mode": "focus"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "text editor"
+ },
+ "focus visual studio": {
+  "extra": {
+   "mode": "focus"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "visual studio"
+ },
+ "focus visual studio code": {
+  "extra": {
+   "mode": "focus"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "visual studio code"
+ },
+ "focus vs code": {
+  "extra": {
+   "mode": "focus"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "vs code"
+ },
+ "focus vscode": {
+  "extra": {
+   "mode": "focus"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "vscode"
+ },
+ "gather requirements": {
+  "kind": "dictation",
+  "text": "gather requirements"
+ },
+ "git hub notifications": {
+  "extra": {
+   "section": "notifications"
+  },
+  "kind": "action",
+  "name": "open_section",
+  "target": "github",
+  "text": "git hub notifications"
+ },
+ "gmail compose": {
+  "extra": {
+   "section": "compose"
+  },
+  "kind": "action",
+  "name": "open_section",
+  "target": "gmail",
+  "text": "gmail compose"
+ },
+ "gmail inbox": {
+  "extra": {
+   "section": "inbox"
+  },
+  "kind": "action",
+  "name": "open_section",
+  "target": "gmail",
+  "text": "gmail inbox"
+ },
+ "gmail trash": {
+  "extra": {
+   "section": "trash"
+  },
+  "kind": "action",
+  "name": "open_section",
+  "target": "gmail",
+  "text": "gmail trash"
+ },
+ "go back": {
+  "extra": {
+   "action": "back"
+  },
+  "kind": "action",
+  "name": "page_control",
+  "text": "go back"
+ },
+ "go back a minute": {
+  "extra": {
+   "seconds": "-60"
+  },
+  "kind": "action",
+  "name": "media_seek",
+  "text": "go back a minute"
+ },
+ "go back ten seconds": {
+  "extra": {
+   "seconds": "-10"
+  },
+  "kind": "action",
+  "name": "media_seek",
+  "text": "go back ten seconds"
+ },
+ "go back thirty seconds": {
+  "extra": {
+   "seconds": "-30"
+  },
+  "kind": "action",
+  "name": "media_seek",
+  "text": "go back thirty seconds"
+ },
+ "go back to you tube": {
+  "extra": {
+   "name": "you tube"
+  },
+  "kind": "action",
+  "name": "switch_tab",
+  "text": "go back to you tube"
+ },
+ "go back two minutes": {
+  "extra": {
+   "seconds": "-120"
+  },
+  "kind": "action",
+  "name": "media_seek",
+  "text": "go back two minutes"
+ },
+ "go forward": {
+  "extra": {
+   "action": "forward"
+  },
+  "kind": "action",
+  "name": "page_control",
+  "text": "go forward"
+ },
+ "go to chat": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "chatgpt",
+  "text": "go to chat"
+ },
+ "go to claude": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "claude",
+  "text": "go to claude"
+ },
+ "go to co lab": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "colab",
+  "text": "go to co lab"
+ },
+ "go to docs": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "docs",
+  "text": "go to docs"
+ },
+ "go to git hub": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "github",
+  "text": "go to git hub"
+ },
+ "go to line forty two": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "line forty two"
+ },
+ "go to rock": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "grok",
+  "text": "go to rock"
+ },
+ "go to tab three": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "tab three"
+ },
+ "hello world this is a test": {
+  "kind": "dictation",
+  "text": "hello world this is a test"
+ },
+ "help": {
+  "kind": "dictation",
+  "text": "help"
+ },
+ "help with code": {
+  "kind": "dictation",
+  "text": "help with code"
+ },
+ "help with everyday": {
+  "kind": "dictation",
+  "text": "help with everyday"
+ },
+ "help with files": {
+  "kind": "dictation",
+  "text": "help with files"
+ },
+ "help with sites": {
+  "kind": "dictation",
+  "text": "help with sites"
+ },
+ "help with video": {
+  "kind": "dictation",
+  "text": "help with video"
+ },
+ "help with windows": {
+  "kind": "dictation",
+  "text": "help with windows"
+ },
+ "help with writing": {
+  "kind": "dictation",
+  "text": "help with writing"
+ },
+ "hey a i o s": {
+  "kind": "dictation",
+  "text": "a i o s"
+ },
+ "hey a i o s start dictation": {
+  "kind": "dictation",
+  "text": "a i o s start dictation"
+ },
+ "hey a i o s stop dictation": {
+  "kind": "control",
+  "name": "stop"
+ },
+ "hey a i o s what can i say": {
+  "kind": "dictation",
+  "text": "what can i say"
+ },
+ "hey i can you open mozilla firefox": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "mozilla firefox"
+ },
+ "hide the details": {
+  "kind": "dictation",
+  "text": "hide the details"
+ },
+ "how much disk space do i have": {
+  "extra": {
+   "topic": "disk"
+  },
+  "kind": "action",
+  "name": "system_status",
+  "text": "how much disk space do i have"
+ },
+ "list every command": {
+  "kind": "dictation",
+  "text": "list every command"
+ },
+ "list the processes": {
+  "kind": "dictation",
+  "text": "list the processes"
+ },
+ "louder": {
+  "extra": {
+   "change": "up"
+  },
+  "kind": "action",
+  "name": "set_volume",
+  "text": "louder"
+ },
+ "make it friendlier": {
+  "kind": "dictation",
+  "text": "make it friendlier"
+ },
+ "make it more formal": {
+  "kind": "dictation",
+  "text": "make it more formal"
+ },
+ "make it shorter": {
+  "kind": "dictation",
+  "text": "make it shorter"
+ },
+ "make the tests pass": {
+  "kind": "dictation",
+  "text": "make the tests pass"
+ },
+ "maximize it": {
+  "extra": {
+   "action": "maximize",
+   "window": "this"
+  },
+  "kind": "action",
+  "name": "window_control",
+  "text": "maximize it"
+ },
+ "maximize the window": {
+  "extra": {
+   "action": "maximize",
+   "window": "this"
+  },
+  "kind": "action",
+  "name": "window_control",
+  "text": "maximize the window"
+ },
+ "memory usage": {
+  "extra": {
+   "topic": "memory"
+  },
+  "kind": "action",
+  "name": "system_status",
+  "text": "memory usage"
+ },
+ "minimize it": {
+  "extra": {
+   "action": "minimize",
+   "window": "this"
+  },
+  "kind": "action",
+  "name": "window_control",
+  "text": "minimize it"
+ },
+ "minimize the window": {
+  "extra": {
+   "action": "minimize",
+   "window": "this"
+  },
+  "kind": "action",
+  "name": "window_control",
+  "text": "minimize the window"
+ },
+ "model status": {
+  "kind": "dictation",
+  "text": "model status"
+ },
+ "move it back": {
+  "kind": "action",
+  "name": "move_back",
+  "text": "move it back"
+ },
+ "move my newest download to my documents folder": {
+  "extra": {
+   "file": "newest",
+   "to": "documents"
+  },
+  "kind": "action",
+  "name": "move_download",
+  "text": "move my newest download to my documents folder"
+ },
+ "mute": {
+  "extra": {
+   "change": "mute"
+  },
+  "kind": "action",
+  "name": "set_volume",
+  "text": "mute"
+ },
+ "mute everything": {
+  "extra": {
+   "change": "mute"
+  },
+  "kind": "action",
+  "name": "set_volume",
+  "text": "mute everything"
+ },
+ "mute the sound": {
+  "extra": {
+   "change": "mute"
+  },
+  "kind": "action",
+  "name": "set_volume",
+  "text": "mute the sound"
+ },
+ "my drive": {
+  "extra": {
+   "section": "my_drive"
+  },
+  "kind": "action",
+  "name": "open_section",
+  "target": "drive",
+  "text": "my drive"
+ },
+ "my playlist": {
+  "kind": "action",
+  "name": "open_library",
+  "target": "playlists",
+  "text": "my playlist"
+ },
+ "my playlists": {
+  "kind": "action",
+  "name": "open_library",
+  "target": "playlists",
+  "text": "my playlists"
+ },
+ "my repositories": {
+  "kind": "action",
+  "name": "open_own_repositories",
+  "text": "my repositories"
+ },
+ "my subscriptions": {
+  "kind": "action",
+  "name": "open_library",
+  "target": "subscriptions",
+  "text": "my subscriptions"
+ },
+ "new email": {
+  "extra": {
+   "section": "compose"
+  },
+  "kind": "action",
+  "name": "open_section",
+  "target": "gmail",
+  "text": "new email"
+ },
+ "new tab": {
+  "extra": {
+   "action": "new_tab"
+  },
+  "kind": "action",
+  "name": "page_control",
+  "text": "new tab"
+ },
+ "next menu": {
+  "extra": {
+   "action": "next",
+   "menu": "this"
+  },
+  "kind": "action",
+  "name": "menu_key",
+  "text": "next menu"
+ },
+ "next tab": {
+  "extra": {
+   "action": "next_tab"
+  },
+  "kind": "action",
+  "name": "page_control",
+  "text": "next tab"
+ },
+ "next video": {
+  "extra": {
+   "action": "next"
+  },
+  "kind": "action",
+  "name": "media_control",
+  "text": "next video"
+ },
+ "next workspace": {
+  "kind": "dictation",
+  "text": "next workspace"
+ },
+ "no": {
+  "kind": "dictation",
+  "text": "no"
+ },
+ "oh been mozilla firefox": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "mozilla firefox"
+ },
+ "open amazon science": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "amazon_science",
+  "text": "open amazon science"
+ },
+ "open anthropic": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "anthropic",
+  "text": "open anthropic"
+ },
+ "open apple machine learning": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "apple_ml",
+  "text": "open apple machine learning"
+ },
+ "open archive": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "arxiv",
+  "text": "open archive"
+ },
+ "open berkeley ai research": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "berkeley_ai",
+  "text": "open berkeley ai research"
+ },
+ "open browser": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "browser"
+ },
+ "open calculator": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "calculator"
+ },
+ "open calendar": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "calendar",
+  "text": "open calendar"
+ },
+ "open carnegie mellon robotics": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "cmu_robotics",
+  "text": "open carnegie mellon robotics"
+ },
+ "open chat": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "chatgpt",
+  "text": "open chat"
+ },
+ "open chat gee pee tee": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "chatgpt",
+  "text": "open chat gee pee tee"
+ },
+ "open classroom os in vs code": {
+  "extra": {
+   "project": "classroom os"
+  },
+  "kind": "action",
+  "name": "open_project",
+  "text": "open classroom os in vs code"
+ },
+ "open claude": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "claude",
+  "text": "open claude"
+ },
+ "open claude ai": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "claude",
+  "text": "open claude ai"
+ },
+ "open claude code": {
+  "extra": {
+   "agent": "claude"
+  },
+  "kind": "action",
+  "name": "open_coding_agent",
+  "text": "open claude code"
+ },
+ "open co lab": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "colab",
+  "text": "open co lab"
+ },
+ "open coal lab": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "colab",
+  "text": "open coal lab"
+ },
+ "open college lab": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "colab",
+  "text": "open college lab"
+ },
+ "open deep mind": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "deepmind",
+  "text": "open deep mind"
+ },
+ "open docs": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "docs",
+  "text": "open docs"
+ },
+ "open drive": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "drive",
+  "text": "open drive"
+ },
+ "open file manager": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "file manager"
+ },
+ "open files": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "files"
+ },
+ "open fire folks": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "fire folks"
+ },
+ "open fire fox": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "fire fox"
+ },
+ "open firefox": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "firefox"
+ },
+ "open gimp": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "gimp"
+ },
+ "open git": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "github",
+  "text": "open git"
+ },
+ "open git hub": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "github",
+  "text": "open git hub"
+ },
+ "open github": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "github",
+  "text": "open github"
+ },
+ "open gmail": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "gmail",
+  "text": "open gmail"
+ },
+ "open google calendar": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "calendar",
+  "text": "open google calendar"
+ },
+ "open google doc": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "docs",
+  "text": "open google doc"
+ },
+ "open google docs": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "docs",
+  "text": "open google docs"
+ },
+ "open google drive": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "drive",
+  "text": "open google drive"
+ },
+ "open google maps": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "maps",
+  "text": "open google maps"
+ },
+ "open google research": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "google_research",
+  "text": "open google research"
+ },
+ "open grow rock": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "grok",
+  "text": "open grow rock"
+ },
+ "open harvard engineering": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "harvard_seas",
+  "text": "open harvard engineering"
+ },
+ "open hugging face": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "huggingface",
+  "text": "open hugging face"
+ },
+ "open its read me": {
+  "kind": "action",
+  "name": "open_readme",
+  "text": "open its read me"
+ },
+ "open lichess": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "lichess"
+ },
+ "open m i t computer science lab": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "mit_csail",
+  "text": "open m i t computer science lab"
+ },
+ "open m i t news": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "mit_news",
+  "text": "open m i t news"
+ },
+ "open mail": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "gmail",
+  "text": "open mail"
+ },
+ "open maps": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "maps",
+  "text": "open maps"
+ },
+ "open meta ai": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "meta_ai",
+  "text": "open meta ai"
+ },
+ "open microsoft research": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "microsoft_research",
+  "text": "open microsoft research"
+ },
+ "open mousepad": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "mousepad"
+ },
+ "open mozilla": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "mozilla"
+ },
+ "open mozilla browser": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "mozilla browser"
+ },
+ "open mozilla firefox": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "mozilla firefox"
+ },
+ "open my classroom os repository": {
+  "extra": {
+   "name": "classroom os"
+  },
+  "kind": "action",
+  "name": "open_own_repository",
+  "text": "open my classroom os repository"
+ },
+ "open my documents folder": {
+  "extra": {
+   "folder": "documents"
+  },
+  "kind": "action",
+  "name": "open_folder",
+  "text": "open my documents folder"
+ },
+ "open my downloads folder": {
+  "extra": {
+   "folder": "downloads"
+  },
+  "kind": "action",
+  "name": "open_folder",
+  "text": "open my downloads folder"
+ },
+ "open my repositories": {
+  "kind": "action",
+  "name": "open_own_repositories",
+  "text": "open my repositories"
+ },
+ "open nature machine intelligence": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "nature_mi",
+  "text": "open nature machine intelligence"
+ },
+ "open nvidia blog": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "nvidia_blog",
+  "text": "open nvidia blog"
+ },
+ "open nvidia developer blog": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "nvidia_developer",
+  "text": "open nvidia developer blog"
+ },
+ "open nvidia research": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "nvidia_research",
+  "text": "open nvidia research"
+ },
+ "open open ai": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "openai",
+  "text": "open open ai"
+ },
+ "open reddit": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "reddit"
+ },
+ "open rock": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "grok",
+  "text": "open rock"
+ },
+ "open stack overflow": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "stack overflow"
+ },
+ "open stanford ai": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "stanford_hai",
+  "text": "open stanford ai"
+ },
+ "open task manager": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "task manager"
+ },
+ "open terminal": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "terminal"
+ },
+ "open text editor": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "text editor"
+ },
+ "open that folder": {
+  "extra": {
+   "folder": "found"
+  },
+  "kind": "action",
+  "name": "open_folder",
+  "text": "open that folder"
+ },
+ "open the browser": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "browser"
+ },
+ "open the door for me please": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "door for me please"
+ },
+ "open the edit menu": {
+  "extra": {
+   "action": "open",
+   "menu": "edit"
+  },
+  "kind": "action",
+  "name": "menu_key",
+  "text": "open the edit menu"
+ },
+ "open the file manager": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "file manager"
+ },
+ "open the file menu": {
+  "extra": {
+   "action": "open",
+   "menu": "file"
+  },
+  "kind": "action",
+  "name": "menu_key",
+  "text": "open the file menu"
+ },
+ "open the file read me dot md": {
+  "extra": {
+   "file": "read me dot md",
+   "line": "0",
+   "project": "this"
+  },
+  "kind": "action",
+  "name": "open_file",
+  "text": "open the file read me dot md"
+ },
+ "open the files": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "files"
+ },
+ "open the fire folks": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "fire folks"
+ },
+ "open the fire fox": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "fire fox"
+ },
+ "open the firefox": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "firefox"
+ },
+ "open the help menu": {
+  "extra": {
+   "action": "open",
+   "menu": "help"
+  },
+  "kind": "action",
+  "name": "menu_key",
+  "text": "open the help menu"
+ },
+ "open the lab projects folder on my desktop": {
+  "extra": {
+   "name": "lab projects"
+  },
+  "kind": "action",
+  "name": "open_desktop_folder",
+  "text": "open the lab projects folder on my desktop"
+ },
+ "open the mousepad": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "mousepad"
+ },
+ "open the mozilla": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "mozilla"
+ },
+ "open the mozilla browser": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "mozilla browser"
+ },
+ "open the mozilla firefox": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "mozilla firefox"
+ },
+ "open the repository": {
+  "extra": {
+   "name": "1"
+  },
+  "kind": "action",
+  "name": "open_repository",
+  "text": "open the repository"
+ },
+ "open the task manager": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "task manager"
+ },
+ "open the terminal": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "terminal"
+ },
+ "open the text editor": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "text editor"
+ },
+ "open the view menu": {
+  "extra": {
+   "action": "open",
+   "menu": "view"
+  },
+  "kind": "action",
+  "name": "menu_key",
+  "text": "open the view menu"
+ },
+ "open the visual studio": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "visual studio"
+ },
+ "open the visual studio code": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "visual studio code"
+ },
+ "open the vs code": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "vs code"
+ },
+ "open the vscode": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "vscode"
+ },
+ "open visual studio": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "visual studio"
+ },
+ "open visual studio code": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "visual studio code"
+ },
+ "open vs code": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "vs code"
+ },
+ "open vscode": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "vscode"
+ },
+ "open wiki": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "wikipedia",
+  "text": "open wiki"
+ },
+ "open wikipedia": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "wikipedia",
+  "text": "open wikipedia"
+ },
+ "open you tube": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "youtube",
+  "text": "open you tube"
+ },
+ "open your mind to new ideas": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "your mind to new ideas"
+ },
+ "open youtube": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "youtube",
+  "text": "open youtube"
+ },
+ "page down": {
+  "extra": {
+   "action": "down"
+  },
+  "kind": "action",
+  "name": "page_control",
+  "text": "page down"
+ },
+ "page up": {
+  "extra": {
+   "action": "up"
+  },
+  "kind": "action",
+  "name": "page_control",
+  "text": "page up"
+ },
+ "paste it": {
+  "kind": "dictation",
+  "text": "paste it"
+ },
+ "pause": {
+  "kind": "dictation",
+  "text": "pause"
+ },
+ "pause listening": {
+  "kind": "dictation",
+  "text": "pause listening"
+ },
+ "pause the video": {
+  "extra": {
+   "action": "pause"
+  },
+  "kind": "action",
+  "name": "media_control",
+  "text": "pause the video"
+ },
+ "pause writing": {
+  "kind": "dictation",
+  "text": "pause writing"
+ },
+ "plan a change": {
+  "kind": "action",
+  "name": "plan_change",
+  "text": "plan a change"
+ },
+ "play": {
+  "extra": {
+   "action": "play"
+  },
+  "kind": "action",
+  "name": "media_control",
+  "text": "play"
+ },
+ "play one of the videos": {
+  "extra": {
+   "index": "1"
+  },
+  "kind": "action",
+  "name": "pick_result",
+  "text": "play one of the videos"
+ },
+ "play the fifth video": {
+  "extra": {
+   "index": "5"
+  },
+  "kind": "action",
+  "name": "pick_result",
+  "text": "play the fifth video"
+ },
+ "play the first one": {
+  "extra": {
+   "index": "1"
+  },
+  "kind": "action",
+  "name": "pick_result",
+  "text": "play the first one"
+ },
+ "play the first video": {
+  "extra": {
+   "index": "1"
+  },
+  "kind": "action",
+  "name": "pick_result",
+  "text": "play the first video"
+ },
+ "play the fourth video": {
+  "extra": {
+   "index": "4"
+  },
+  "kind": "action",
+  "name": "pick_result",
+  "text": "play the fourth video"
+ },
+ "play the last video": {
+  "extra": {
+   "index": "last"
+  },
+  "kind": "action",
+  "name": "pick_result",
+  "text": "play the last video"
+ },
+ "play the second video": {
+  "extra": {
+   "index": "2"
+  },
+  "kind": "action",
+  "name": "pick_result",
+  "text": "play the second video"
+ },
+ "play the third video": {
+  "extra": {
+   "index": "3"
+  },
+  "kind": "action",
+  "name": "pick_result",
+  "text": "play the third video"
+ },
+ "play the video": {
+  "extra": {
+   "action": "play"
+  },
+  "kind": "action",
+  "name": "media_control",
+  "text": "play the video"
+ },
+ "press control shift p": {
+  "extra": {
+   "index": "only",
+   "label": "control shift p"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "press control shift p"
+ },
+ "press enter": {
+  "kind": "refuse",
+  "text": "I do not press keys by voice. I never press Enter."
+ },
+ "press the sign in button": {
+  "extra": {
+   "index": "only",
+   "label": "sign in"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "press the sign in button"
+ },
+ "previous menu": {
+  "extra": {
+   "action": "previous",
+   "menu": "this"
+  },
+  "kind": "action",
+  "name": "menu_key",
+  "text": "previous menu"
+ },
+ "previous tab": {
+  "extra": {
+   "action": "previous_tab"
+  },
+  "kind": "action",
+  "name": "page_control",
+  "text": "previous tab"
+ },
+ "previous video": {
+  "extra": {
+   "action": "previous"
+  },
+  "kind": "action",
+  "name": "media_control",
+  "text": "previous video"
+ },
+ "proofread that": {
+  "kind": "dictation",
+  "text": "proofread that"
+ },
+ "propose a fix for the failing tests": {
+  "extra": {
+   "project": "this"
+  },
+  "kind": "action",
+  "name": "propose_fix",
+  "text": "propose a fix for the failing tests"
+ },
+ "pull requests": {
+  "extra": {
+   "section": "pulls"
+  },
+  "kind": "action",
+  "name": "open_section",
+  "target": "github",
+  "text": "pull requests"
+ },
+ "quieter": {
+  "extra": {
+   "change": "down"
+  },
+  "kind": "action",
+  "name": "set_volume",
+  "text": "quieter"
+ },
+ "read resume draft": {
+  "kind": "dictation",
+  "text": "read resume draft"
+ },
+ "read the file readme": {
+  "kind": "action",
+  "name": "read_document",
+  "text": "read the file readme"
+ },
+ "read the file readme dot md": {
+  "kind": "action",
+  "name": "read_document",
+  "text": "read the file readme dot md"
+ },
+ "read the results": {
+  "kind": "action",
+  "name": "list_results",
+  "text": "read the results"
+ },
+ "read the screen": {
+  "kind": "dictation",
+  "text": "read the screen"
+ },
+ "read the selection": {
+  "kind": "action",
+  "name": "read_selection",
+  "text": "read the selection"
+ },
+ "read this page": {
+  "kind": "action",
+  "name": "read_page",
+  "text": "read this page"
+ },
+ "refresh the page": {
+  "extra": {
+   "action": "reload"
+  },
+  "kind": "action",
+  "name": "page_control",
+  "text": "refresh the page"
+ },
+ "reject": {
+  "kind": "dictation",
+  "text": "reject"
+ },
+ "reload the page": {
+  "extra": {
+   "action": "reload"
+  },
+  "kind": "action",
+  "name": "page_control",
+  "text": "reload the page"
+ },
+ "reopen the closed tab": {
+  "kind": "dictation",
+  "text": "reopen the closed tab"
+ },
+ "reopen the tab": {
+  "extra": {
+   "action": "reopen_tab"
+  },
+  "kind": "action",
+  "name": "page_control",
+  "text": "reopen the tab"
+ },
+ "repeat that": {
+  "kind": "dictation",
+  "text": "repeat that"
+ },
+ "repeat the last result": {
+  "kind": "dictation",
+  "text": "repeat the last result"
+ },
+ "restore the window": {
+  "extra": {
+   "action": "restore",
+   "window": "this"
+  },
+  "kind": "action",
+  "name": "window_control",
+  "text": "restore the window"
+ },
+ "resume": {
+  "kind": "control",
+  "name": "resume"
+ },
+ "resume listening": {
+  "kind": "dictation",
+  "text": "resume listening"
+ },
+ "resume the task": {
+  "kind": "dictation",
+  "text": "resume the task"
+ },
+ "resume the video": {
+  "extra": {
+   "action": "play"
+  },
+  "kind": "action",
+  "name": "media_control",
+  "text": "resume the video"
+ },
+ "resume writing": {
+  "kind": "control",
+  "name": "resume"
+ },
+ "return to git hub": {
+  "extra": {
+   "name": "git hub"
+  },
+  "kind": "action",
+  "name": "switch_tab",
+  "text": "return to git hub"
+ },
+ "review the form": {
+  "kind": "dictation",
+  "text": "review the form"
+ },
+ "rewind": {
+  "extra": {
+   "seconds": "-10"
+  },
+  "kind": "action",
+  "name": "media_seek",
+  "text": "rewind"
+ },
+ "rewrite professionally": {
+  "kind": "dictation",
+  "text": "rewrite professionally"
+ },
+ "run apt upgrade": {
+  "kind": "refuse",
+  "text": "I will not run system commands. Voice OS has no shell."
+ },
+ "run its tests": {
+  "extra": {
+   "project": "this"
+  },
+  "kind": "action",
+  "name": "run_tests",
+  "text": "run its tests"
+ },
+ "run the tests": {
+  "extra": {
+   "project": "this"
+  },
+  "kind": "action",
+  "name": "run_tests",
+  "text": "run the tests"
+ },
+ "save resume draft": {
+  "kind": "dictation",
+  "text": "save resume draft"
+ },
+ "save the file": {
+  "kind": "dictation",
+  "text": "save the file"
+ },
+ "scratch that": {
+  "kind": "control",
+  "name": "scratch"
+ },
+ "scroll down": {
+  "extra": {
+   "action": "down"
+  },
+  "kind": "action",
+  "name": "page_control",
+  "text": "scroll down"
+ },
+ "scroll down five times": {
+  "kind": "dictation",
+  "text": "scroll down five times"
+ },
+ "scroll to the bottom": {
+  "extra": {
+   "action": "bottom"
+  },
+  "kind": "action",
+  "name": "page_control",
+  "text": "scroll to the bottom"
+ },
+ "scroll to the top": {
+  "extra": {
+   "action": "top"
+  },
+  "kind": "action",
+  "name": "page_control",
+  "text": "scroll to the top"
+ },
+ "scroll town": {
+  "kind": "dictation",
+  "text": "scroll town"
+ },
+ "scroll up": {
+  "extra": {
+   "action": "up"
+  },
+  "kind": "action",
+  "name": "page_control",
+  "text": "scroll up"
+ },
+ "search amazon science for": {
+  "kind": "action",
+  "name": "search_approved_files",
+  "text": "search amazon science for"
+ },
+ "search anthropic for": {
+  "kind": "action",
+  "name": "search_approved_files",
+  "text": "search anthropic for"
+ },
+ "search apple machine learning for": {
+  "kind": "action",
+  "name": "search_approved_files",
+  "text": "search apple machine learning for"
+ },
+ "search archive for": {
+  "kind": "action",
+  "name": "search_approved_files",
+  "text": "search archive for"
+ },
+ "search berkeley ai research for": {
+  "kind": "action",
+  "name": "search_approved_files",
+  "text": "search berkeley ai research for"
+ },
+ "search calendar": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "calendar",
+  "text": "search calendar"
+ },
+ "search calendar for": {
+  "extra": {
+   "kind": "search"
+  },
+  "kind": "action",
+  "name": "search_site",
+  "target": "calendar",
+  "text": "search calendar for"
+ },
+ "search carnegie mellon robotics for": {
+  "kind": "action",
+  "name": "search_approved_files",
+  "text": "search carnegie mellon robotics for"
+ },
+ "search chat": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "chatgpt",
+  "text": "search chat"
+ },
+ "search claude": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "claude",
+  "text": "search claude"
+ },
+ "search co lab": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "colab",
+  "text": "search co lab"
+ },
+ "search deep mind for": {
+  "kind": "action",
+  "name": "search_approved_files",
+  "text": "search deep mind for"
+ },
+ "search deep mind for robot learning": {
+  "extra": {
+   "query": "robot learning",
+   "site": "deepmind"
+  },
+  "kind": "action",
+  "name": "search_research",
+  "text": "search deep mind for robot learning"
+ },
+ "search drive for": {
+  "extra": {
+   "kind": "search"
+  },
+  "kind": "action",
+  "name": "search_site",
+  "target": "drive",
+  "text": "search drive for"
+ },
+ "search for cats": {
+  "kind": "action",
+  "name": "search_approved_files",
+  "text": "search for cats"
+ },
+ "search git hub": {
+  "extra": {
+   "kind": "repositories"
+  },
+  "kind": "action",
+  "name": "search_github",
+  "text": "search git hub"
+ },
+ "search git hub code": {
+  "extra": {
+   "kind": "code"
+  },
+  "kind": "action",
+  "name": "search_github",
+  "text": "search git hub code"
+ },
+ "search git hub code for": {
+  "extra": {
+   "kind": "code"
+  },
+  "kind": "action",
+  "name": "search_github",
+  "text": "search git hub code for"
+ },
+ "search git hub for": {
+  "extra": {
+   "kind": "repositories"
+  },
+  "kind": "action",
+  "name": "search_github",
+  "text": "search git hub for"
+ },
+ "search git hub issues": {
+  "extra": {
+   "kind": "issues"
+  },
+  "kind": "action",
+  "name": "search_github",
+  "text": "search git hub issues"
+ },
+ "search git hub issues for": {
+  "extra": {
+   "kind": "issues"
+  },
+  "kind": "action",
+  "name": "search_github",
+  "text": "search git hub issues for"
+ },
+ "search git hub people": {
+  "extra": {
+   "kind": "users"
+  },
+  "kind": "action",
+  "name": "search_github",
+  "text": "search git hub people"
+ },
+ "search git hub people for": {
+  "extra": {
+   "kind": "users"
+  },
+  "kind": "action",
+  "name": "search_github",
+  "text": "search git hub people for"
+ },
+ "search git hub users": {
+  "extra": {
+   "kind": "users"
+  },
+  "kind": "action",
+  "name": "search_github",
+  "text": "search git hub users"
+ },
+ "search git hub users for": {
+  "extra": {
+   "kind": "users"
+  },
+  "kind": "action",
+  "name": "search_github",
+  "text": "search git hub users for"
+ },
+ "search github": {
+  "extra": {
+   "kind": "repositories"
+  },
+  "kind": "action",
+  "name": "search_github",
+  "text": "search github"
+ },
+ "search github for": {
+  "extra": {
+   "kind": "repositories"
+  },
+  "kind": "action",
+  "name": "search_github",
+  "text": "search github for"
+ },
+ "search gmail": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "gmail",
+  "text": "search gmail"
+ },
+ "search gmail for": {
+  "extra": {
+   "kind": "search"
+  },
+  "kind": "action",
+  "name": "search_site",
+  "target": "gmail",
+  "text": "search gmail for"
+ },
+ "search google docs": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "docs",
+  "text": "search google docs"
+ },
+ "search google drive": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "drive",
+  "text": "search google drive"
+ },
+ "search google drive for": {
+  "extra": {
+   "kind": "search"
+  },
+  "kind": "action",
+  "name": "search_site",
+  "target": "drive",
+  "text": "search google drive for"
+ },
+ "search google maps": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "maps",
+  "text": "search google maps"
+ },
+ "search google maps for": {
+  "kind": "action",
+  "name": "search_maps",
+  "text": "search google maps for"
+ },
+ "search google research for": {
+  "kind": "action",
+  "name": "search_approved_files",
+  "text": "search google research for"
+ },
+ "search harvard engineering for": {
+  "kind": "action",
+  "name": "search_approved_files",
+  "text": "search harvard engineering for"
+ },
+ "search hugging face for": {
+  "kind": "action",
+  "name": "search_approved_files",
+  "text": "search hugging face for"
+ },
+ "search m i t computer science lab for": {
+  "kind": "action",
+  "name": "search_approved_files",
+  "text": "search m i t computer science lab for"
+ },
+ "search m i t news for": {
+  "kind": "action",
+  "name": "search_approved_files",
+  "text": "search m i t news for"
+ },
+ "search maps for": {
+  "kind": "action",
+  "name": "search_maps",
+  "text": "search maps for"
+ },
+ "search meta ai for": {
+  "kind": "action",
+  "name": "search_approved_files",
+  "text": "search meta ai for"
+ },
+ "search microsoft research for": {
+  "kind": "action",
+  "name": "search_approved_files",
+  "text": "search microsoft research for"
+ },
+ "search nature machine intelligence for": {
+  "kind": "action",
+  "name": "search_approved_files",
+  "text": "search nature machine intelligence for"
+ },
+ "search nvidia blog for": {
+  "kind": "action",
+  "name": "search_approved_files",
+  "text": "search nvidia blog for"
+ },
+ "search nvidia developer blog for": {
+  "kind": "action",
+  "name": "search_approved_files",
+  "text": "search nvidia developer blog for"
+ },
+ "search nvidia research for": {
+  "kind": "action",
+  "name": "search_approved_files",
+  "text": "search nvidia research for"
+ },
+ "search open ai for": {
+  "kind": "action",
+  "name": "search_approved_files",
+  "text": "search open ai for"
+ },
+ "search rock": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "grok",
+  "text": "search rock"
+ },
+ "search stanford ai for": {
+  "kind": "action",
+  "name": "search_approved_files",
+  "text": "search stanford ai for"
+ },
+ "search the web": {
+  "kind": "action",
+  "name": "search_web",
+  "text": "search the web"
+ },
+ "search the web for": {
+  "kind": "dictation",
+  "text": "search the web for"
+ },
+ "search the web for robots": {
+  "kind": "action",
+  "name": "search_web",
+  "query": "robots",
+  "text": "search the web for robots"
+ },
+ "search wiki for": {
+  "extra": {
+   "kind": "search"
+  },
+  "kind": "action",
+  "name": "search_site",
+  "target": "wikipedia",
+  "text": "search wiki for"
+ },
+ "search wikipedia": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "wikipedia",
+  "text": "search wikipedia"
+ },
+ "search wikipedia for": {
+  "extra": {
+   "kind": "search"
+  },
+  "kind": "action",
+  "name": "search_site",
+  "target": "wikipedia",
+  "text": "search wikipedia for"
+ },
+ "search you tube": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "youtube",
+  "text": "search you tube"
+ },
+ "search you tube channels for": {
+  "extra": {
+   "kind": "channels"
+  },
+  "kind": "action",
+  "name": "search_site",
+  "target": "youtube",
+  "text": "search you tube channels for"
+ },
+ "search you tube for": {
+  "extra": {
+   "kind": "videos"
+  },
+  "kind": "action",
+  "name": "search_site",
+  "target": "youtube",
+  "text": "search you tube for"
+ },
+ "search you tube for kalman filter tutorials": {
+  "extra": {
+   "kind": "videos"
+  },
+  "kind": "action",
+  "name": "search_site",
+  "query": "kalman filter tutorials",
+  "target": "youtube",
+  "text": "search you tube for kalman filter tutorials"
+ },
+ "search you tube playlists for": {
+  "extra": {
+   "kind": "playlists"
+  },
+  "kind": "action",
+  "name": "search_site",
+  "target": "youtube",
+  "text": "search you tube playlists for"
+ },
+ "search you tube videos for": {
+  "extra": {
+   "kind": "videos"
+  },
+  "kind": "action",
+  "name": "search_site",
+  "target": "youtube",
+  "text": "search you tube videos for"
+ },
+ "select all": {
+  "kind": "dictation",
+  "text": "select all"
+ },
+ "show desktop": {
+  "kind": "dictation",
+  "text": "show desktop"
+ },
+ "show disk usage": {
+  "kind": "dictation",
+  "text": "show disk usage"
+ },
+ "show me the fields that still need information": {
+  "kind": "dictation",
+  "text": "show me the fields that still need information"
+ },
+ "show numbers": {
+  "kind": "dictation",
+  "text": "show numbers"
+ },
+ "show the change": {
+  "kind": "action",
+  "name": "show_change",
+  "text": "show the change"
+ },
+ "show the current plan": {
+  "kind": "dictation",
+  "text": "show the current plan"
+ },
+ "show the details": {
+  "kind": "dictation",
+  "text": "show the details"
+ },
+ "show the log": {
+  "kind": "dictation",
+  "text": "show the log"
+ },
+ "show the plan": {
+  "kind": "dictation",
+  "text": "show the plan"
+ },
+ "shut down the computer": {
+  "kind": "refuse",
+  "text": "I will not shut down, restart, or log out this computer."
+ },
+ "skip ahead": {
+  "extra": {
+   "seconds": "10"
+  },
+  "kind": "action",
+  "name": "media_seek",
+  "text": "skip ahead"
+ },
+ "skip ahead a minute": {
+  "extra": {
+   "seconds": "60"
+  },
+  "kind": "action",
+  "name": "media_seek",
+  "text": "skip ahead a minute"
+ },
+ "skip ahead five minutes": {
+  "extra": {
+   "seconds": "300"
+  },
+  "kind": "action",
+  "name": "media_seek",
+  "text": "skip ahead five minutes"
+ },
+ "skip ahead ten minutes": {
+  "extra": {
+   "seconds": "600"
+  },
+  "kind": "action",
+  "name": "media_seek",
+  "text": "skip ahead ten minutes"
+ },
+ "skip ahead ten seconds": {
+  "extra": {
+   "seconds": "10"
+  },
+  "kind": "action",
+  "name": "media_seek",
+  "text": "skip ahead ten seconds"
+ },
+ "skip ahead thirty seconds": {
+  "extra": {
+   "seconds": "30"
+  },
+  "kind": "action",
+  "name": "media_seek",
+  "text": "skip ahead thirty seconds"
+ },
+ "skip ahead two minutes": {
+  "extra": {
+   "seconds": "120"
+  },
+  "kind": "action",
+  "name": "media_seek",
+  "text": "skip ahead two minutes"
+ },
+ "sound cloud voice": {
+  "kind": "dictation",
+  "text": "sound cloud voice"
+ },
+ "sound on": {
+  "extra": {
+   "change": "unmute"
+  },
+  "kind": "action",
+  "name": "set_volume",
+  "text": "sound on"
+ },
+ "start a brainstorm": {
+  "kind": "dictation",
+  "text": "start a brainstorm"
+ },
+ "start writing": {
+  "kind": "start_writing"
+ },
+ "stop": {
+  "kind": "control",
+  "name": "stop"
+ },
+ "stop a i o s": {
+  "kind": "control",
+  "name": "stop"
+ },
+ "stop the video": {
+  "extra": {
+   "action": "pause"
+  },
+  "kind": "action",
+  "name": "media_control",
+  "text": "stop the video"
+ },
+ "stop writing": {
+  "kind": "control",
+  "name": "stop"
+ },
+ "submit the form": {
+  "kind": "dictation",
+  "text": "submit the form"
+ },
+ "summarize this page": {
+  "kind": "action",
+  "name": "summarize_page",
+  "text": "summarize this page"
+ },
+ "switch window": {
+  "kind": "dictation",
+  "text": "switch window"
+ },
+ "take a screenshot": {
+  "kind": "dictation",
+  "text": "take a screenshot"
+ },
+ "task history": {
+  "kind": "dictation",
+  "text": "task history"
+ },
+ "the first one": {
+  "extra": {
+   "index": "1"
+  },
+  "kind": "action",
+  "name": "pick_result",
+  "text": "the first one"
+ },
+ "the meeting is at three pm tomorrow": {
+  "kind": "dictation",
+  "text": "the meeting is at three pm tomorrow"
+ },
+ "the second one": {
+  "extra": {
+   "index": "2"
+  },
+  "kind": "action",
+  "name": "pick_result",
+  "text": "the second one"
+ },
+ "the third one": {
+  "extra": {
+   "index": "3"
+  },
+  "kind": "action",
+  "name": "pick_result",
+  "text": "the third one"
+ },
+ "toggle the sidebar": {
+  "kind": "dictation",
+  "text": "toggle the sidebar"
+ },
+ "turn it down": {
+  "extra": {
+   "change": "down"
+  },
+  "kind": "action",
+  "name": "set_volume",
+  "text": "turn it down"
+ },
+ "turn it up": {
+  "extra": {
+   "change": "up"
+  },
+  "kind": "action",
+  "name": "set_volume",
+  "text": "turn it up"
+ },
+ "turn the sound on": {
+  "extra": {
+   "change": "unmute"
+  },
+  "kind": "action",
+  "name": "set_volume",
+  "text": "turn the sound on"
+ },
+ "un mute": {
+  "extra": {
+   "change": "unmute"
+  },
+  "kind": "action",
+  "name": "set_volume",
+  "text": "un mute"
+ },
+ "undo": {
+  "kind": "dictation",
+  "text": "undo"
+ },
+ "undo last action": {
+  "kind": "dictation",
+  "text": "undo last action"
+ },
+ "undo the change": {
+  "kind": "action",
+  "name": "undo_change",
+  "text": "undo the change"
+ },
+ "volume down": {
+  "extra": {
+   "change": "down"
+  },
+  "kind": "action",
+  "name": "set_volume",
+  "text": "volume down"
+ },
+ "volume to eighty percent": {
+  "extra": {
+   "change": "80"
+  },
+  "kind": "action",
+  "name": "set_volume",
+  "text": "volume to eighty percent"
+ },
+ "volume to fifty percent": {
+  "extra": {
+   "change": "50"
+  },
+  "kind": "action",
+  "name": "set_volume",
+  "text": "volume to fifty percent"
+ },
+ "volume to forty percent": {
+  "extra": {
+   "change": "40"
+  },
+  "kind": "action",
+  "name": "set_volume",
+  "text": "volume to forty percent"
+ },
+ "volume to ninety percent": {
+  "extra": {
+   "change": "90"
+  },
+  "kind": "action",
+  "name": "set_volume",
+  "text": "volume to ninety percent"
+ },
+ "volume to one hundred percent": {
+  "extra": {
+   "change": "100"
+  },
+  "kind": "action",
+  "name": "set_volume",
+  "text": "volume to one hundred percent"
+ },
+ "volume to seventy percent": {
+  "extra": {
+   "change": "70"
+  },
+  "kind": "action",
+  "name": "set_volume",
+  "text": "volume to seventy percent"
+ },
+ "volume to sixty percent": {
+  "extra": {
+   "change": "60"
+  },
+  "kind": "action",
+  "name": "set_volume",
+  "text": "volume to sixty percent"
+ },
+ "volume to ten percent": {
+  "extra": {
+   "change": "10"
+  },
+  "kind": "action",
+  "name": "set_volume",
+  "text": "volume to ten percent"
+ },
+ "volume to thirty percent": {
+  "extra": {
+   "change": "30"
+  },
+  "kind": "action",
+  "name": "set_volume",
+  "text": "volume to thirty percent"
+ },
+ "volume to twenty percent": {
+  "extra": {
+   "change": "20"
+  },
+  "kind": "action",
+  "name": "set_volume",
+  "text": "volume to twenty percent"
+ },
+ "volume up": {
+  "extra": {
+   "change": "up"
+  },
+  "kind": "action",
+  "name": "set_volume",
+  "text": "volume up"
+ },
+ "watch later": {
+  "kind": "action",
+  "name": "open_library",
+  "target": "watch_later",
+  "text": "watch later"
+ },
+ "what are the results": {
+  "kind": "action",
+  "name": "list_results",
+  "text": "what are the results"
+ },
+ "what are you about to do": {
+  "kind": "dictation",
+  "text": "what are you about to do"
+ },
+ "what are you doing": {
+  "kind": "dictation",
+  "text": "what are you doing"
+ },
+ "what can i click": {
+  "kind": "action",
+  "name": "list_controls",
+  "text": "what can i click"
+ },
+ "what can i do here": {
+  "kind": "dictation",
+  "text": "what can i do here"
+ },
+ "what can i say": {
+  "kind": "dictation",
+  "text": "what can i say"
+ },
+ "what changed in the project": {
+  "extra": {
+   "project": "this"
+  },
+  "kind": "action",
+  "name": "project_changes",
+  "text": "what changed in the project"
+ },
+ "what did i download": {
+  "kind": "action",
+  "name": "recent_downloads",
+  "text": "what did i download"
+ },
+ "what did you hear": {
+  "kind": "dictation",
+  "text": "what did you hear"
+ },
+ "what failed": {
+  "kind": "action",
+  "name": "test_results",
+  "text": "what failed"
+ },
+ "what folders are on my desktop": {
+  "kind": "action",
+  "name": "list_desktop",
+  "text": "what folders are on my desktop"
+ },
+ "what is my ip address": {
+  "kind": "dictation",
+  "text": "what is my ip address"
+ },
+ "what is on my desktop": {
+  "kind": "action",
+  "name": "list_desktop",
+  "text": "what is on my desktop"
+ },
+ "what is on my screen": {
+  "kind": "action",
+  "name": "screen_report",
+  "text": "what is on my screen"
+ },
+ "what is playing": {
+  "kind": "action",
+  "name": "media_status",
+  "text": "what is playing"
+ },
+ "what is the date": {
+  "kind": "dictation",
+  "text": "what is the date"
+ },
+ "what is the volume": {
+  "kind": "action",
+  "name": "volume_status",
+  "text": "what is the volume"
+ },
+ "what is using my memory": {
+  "extra": {
+   "topic": "memory"
+  },
+  "kind": "action",
+  "name": "system_status",
+  "text": "what is using my memory"
+ },
+ "what time is it": {
+  "kind": "dictation",
+  "text": "what time is it"
+ },
+ "what timers are set": {
+  "kind": "dictation",
+  "text": "what timers are set"
+ },
+ "what was i doing": {
+  "kind": "action",
+  "name": "recall_activity",
+  "text": "what was i doing"
+ },
+ "what windows are open": {
+  "kind": "action",
+  "name": "list_windows",
+  "text": "what windows are open"
+ },
+ "where am i": {
+  "kind": "dictation",
+  "text": "where am i"
+ },
+ "where is the file read me dot md": {
+  "extra": {
+   "file": "read me dot md"
+  },
+  "kind": "action",
+  "name": "find_home_file",
+  "text": "where is the file read me dot md"
+ },
+ "which model are you using": {
+  "kind": "dictation",
+  "text": "which model are you using"
+ },
+ "which tests failed": {
+  "kind": "action",
+  "name": "test_results",
+  "text": "which tests failed"
+ },
+ "why did the tests fail": {
+  "kind": "action",
+  "name": "explain_failures",
+  "text": "why did the tests fail"
+ },
+ "why do you need approval": {
+  "kind": "dictation",
+  "text": "why do you need approval"
+ },
+ "wikipedia contents": {
+  "extra": {
+   "section": "contents"
+  },
+  "kind": "action",
+  "name": "open_section",
+  "target": "wikipedia",
+  "text": "wikipedia contents"
+ },
+ "write a summary of my current project": {
+  "extra": {
+   "project": "this"
+  },
+  "kind": "action",
+  "name": "project_summary",
+  "text": "write a summary of my current project"
+ },
+ "write an email": {
+  "extra": {
+   "section": "compose"
+  },
+  "kind": "action",
+  "name": "open_section",
+  "target": "gmail",
+  "text": "write an email"
+ },
+ "yes": {
+  "kind": "dictation",
+  "text": "yes"
+ },
+ "yes in the editor": {
+  "kind": "dictation",
+  "text": "yes in the editor"
+ },
+ "you tube history": {
+  "extra": {
+   "section": "history"
+  },
+  "kind": "action",
+  "name": "open_section",
+  "target": "youtube",
+  "text": "you tube history"
+ },
+ "you tube home": {
+  "extra": {
+   "section": "home"
+  },
+  "kind": "action",
+  "name": "open_section",
+  "target": "youtube",
+  "text": "you tube home"
+ },
+ "you tube shorts": {
+  "extra": {
+   "section": "shorts"
+  },
+  "kind": "action",
+  "name": "open_section",
+  "target": "youtube",
+  "text": "you tube shorts"
+ },
+ "zoom in": {
+  "kind": "dictation",
+  "text": "zoom in"
+ },
+ "zoom out": {
+  "kind": "dictation",
+  "text": "zoom out"
+ }
+}
