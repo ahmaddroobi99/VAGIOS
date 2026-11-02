@@ -276,6 +276,17 @@ class SearchRunTests(unittest.TestCase):
         self.assertEqual(opened, [("firefox", "--new-tab", "https://stackoverflow.com/")])
         self.assertTrue(actor.runtime.audit.records[-1]["verified"])
 
+    def test_a_tab_of_a_catalog_site_is_found_by_the_name_said(self):
+        # The catalog's title word for pandas is its front page's, "Python Data Analysis"; its docs pages say "pandas".
+        desk = BrowserDesk(["Inbox - Gmail", "pandas.DataFrame — pandas 2.2.3 documentation"])
+        actor = _actor(desk)
+        self.assertEqual(actor.accept("switch to the pandas tab"),
+                         "Switched to pandas.DataFrame — pandas 2.2.3 documentation.")
+        self.assertTrue(actor.runtime.audit.records[-1]["verified"])
+        # An older page keeps its own title word.
+        desk = BrowserDesk(["Inbox - Gmail", "Kalman filter - Wikipedia"])
+        self.assertEqual(_actor(desk).accept("switch to the wikipedia tab"), "Switched to Kalman filter - Wikipedia.")
+
     def test_a_question_after_a_catalog_site_opens_is_taken_as_anywhere_else(self):
         # A popular site has no follow-ups, so it does not hold the next words: a question still goes to the
         # local model's answer (none is set up here), not "I did not catch that."
