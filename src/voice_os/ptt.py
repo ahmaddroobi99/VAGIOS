@@ -582,7 +582,8 @@ class Actor:
         if self.addon_wait:
             goal = self.addon_wait
             command = parse(text)
-            if command.name in {"open_app", "open_site", "open_section", "download_extension"} or command.kind == "control":
+            if command.name in {"open_app", "open_site", "open_section", "download_extension", "open_web_place",
+                                "open_installed_app"} or command.kind == "control":
                 self.addon_wait = ""
             else:
                 self.addon_wait = ""

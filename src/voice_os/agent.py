@@ -98,10 +98,19 @@ def is_step(phrase: str) -> bool:
     return command.kind in {"action", "control", "refuse", "start_writing"}
 
 
+def _unknown_open(phrase: str) -> bool:
+    """An open of a name Voice OS does not know (an installed app or a site found on the web, voice_os.webcatalog).
+    Said alone it is a command; inside a longer sentence those words may be anything ("search for cats and open the
+    door"), so a sentence is never split at one."""
+    from voice_os.parse import parse, strip_aios
+
+    return parse(strip_aios(phrase)).name in {"open_web_place", "open_installed_app"}
+
+
 def starts_command(phrase: str) -> bool:
     """True when the words begin with a command verb and are a command on their own ("open firefox")."""
     tokens = phrase.split()
-    return bool(tokens) and _verb_at(tokens, 0) and is_step(phrase)
+    return bool(tokens) and _verb_at(tokens, 0) and is_step(phrase) and not _unknown_open(phrase)
 
 
 def _is_search(phrase: str) -> bool:
@@ -141,7 +150,7 @@ def _split(text: str) -> list[str]:
         left = _trim(tokens[begin:cut])
         following = starts[position + 1] if position + 1 < len(starts) else len(tokens)
         right = _trim(tokens[cut:following])
-        if not left or not is_step(left):
+        if not left or not is_step(left) or _unknown_open(left):
             continue
         joined = tokens[cut - 1] in _JOINERS
         if _is_search(left) and not joined and (not _is_fixed(right) or tokens[cut - 1] in _DANGLING):
@@ -149,6 +158,6 @@ def _split(text: str) -> list[str]:
         steps.append(left)
         begin = cut
     steps.append(_trim(tokens[begin:]))
-    if len(steps) < 2 or not all(is_step(step) for step in steps):
+    if len(steps) < 2 or not all(is_step(step) and not _unknown_open(step) for step in steps):
         return [text]
     return steps

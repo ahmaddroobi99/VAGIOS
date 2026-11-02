@@ -1373,11 +1373,11 @@
  },
  "open calculator": {
   "extra": {
-   "mode": "launch"
+   "name": "calculator"
   },
-  "kind": "control",
-  "name": "open_app",
-  "target": "calculator"
+  "kind": "action",
+  "name": "open_web_place",
+  "text": "open calculator"
  },
  "open calendar": {
   "kind": "action",
@@ -1539,11 +1539,11 @@
  },
  "open gimp": {
   "extra": {
-   "mode": "launch"
+   "name": "gimp"
   },
-  "kind": "control",
-  "name": "open_app",
-  "target": "gimp"
+  "kind": "action",
+  "name": "open_web_place",
+  "text": "open gimp"
  },
  "open git": {
   "kind": "action",
@@ -1666,11 +1666,11 @@
  },
  "open lichess": {
   "extra": {
-   "mode": "launch"
+   "name": "lichess"
   },
-  "kind": "control",
-  "name": "open_app",
-  "target": "lichess"
+  "kind": "action",
+  "name": "open_web_place",
+  "text": "open lichess"
  },
  "open linkedin": {
   "kind": "action",
@@ -1904,6 +1904,14 @@
   "kind": "control",
   "name": "open_app",
   "target": "browser"
+ },
+ "open the calculator": {
+  "extra": {
+   "name": "calculator"
+  },
+  "kind": "action",
+  "name": "open_installed_app",
+  "text": "open the calculator"
  },
  "open the door for me please": {
   "extra": {

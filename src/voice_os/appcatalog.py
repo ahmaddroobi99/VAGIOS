@@ -540,7 +540,7 @@ def name_ok(arguments: dict[str, str]) -> bool:
 
 def match(_phrase: str) -> Match:
     # Reached from "open the <name>" and "open <name> app" (voice_os.parse._open_command, through
-    # voice_os.webcatalog.place_command), never by a phrase of its own: older "open" phrases keep their meaning.
+    # voice_os.webplace.place_command), never by a phrase of its own: older "open" phrases keep their meaning.
     return None
 
 

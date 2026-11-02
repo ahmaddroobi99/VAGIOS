@@ -30,6 +30,7 @@ from voice_os.sites import (
 )
 from voice_os.text import normalize, number_word
 from voice_os.webcatalog import BY_KEY as WEB_SITES
+from voice_os.webplace import place_command
 
 WAKES = (
     "hey desktop",
@@ -359,6 +360,14 @@ def _open_command(norm: str) -> Command | None:
             return Command("action", name="open_site", target=site.key, text=norm)
         if target == "git" and app is None and site is None:
             return Command("action", name="open_site", target="github", text=norm)
+        if app is None and verb in {"open", "go to", "navigate to"}:
+            # Any other name of one to four plain words: an installed app, else a site found on the web
+            # (voice_os.webplace.place_command); a sentence keeps the older meaning below.
+            place = place_command(norm[match.end(1) :])
+            if isinstance(place, str):
+                return Command("refuse", text=place)
+            if place is not None:
+                return Command("action", name=place[0], extra=dict(place[1]), text=norm)
         mode = "focus" if verb == "focus" else "launch"
         return Command("control", name="open_app", target=target, extra={"mode": mode})
     words = norm.split()
