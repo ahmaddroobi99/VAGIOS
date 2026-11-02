@@ -106,7 +106,9 @@ class MatchTests(unittest.TestCase):
         # The speech model hears "sign in" as "sign and"; no label ends in "and".
         self.assertEqual(parse("press the sign and button").extra, {"label": "sign in", "index": "only"})
         self.assertEqual(parse("press the sign in button").extra, {"label": "sign in", "index": "only"})
-        self.assertEqual(parse("press enter").kind, "refuse")
+        # A key is pressed, never clicked: "press enter" is a key press that waits for approve submit (voice_os.keyactions).
+        self.assertEqual(parse("press enter").name, "press_keys")
+        self.assertEqual(parse("click enter").kind, "refuse")
         self.assertEqual(parse("click it").kind, "refuse")
 
     def test_missing_window_observations_do_not_prove_a_click_succeeded(self):

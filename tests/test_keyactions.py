@@ -1,0 +1,813 @@
+"""Keys, the pointer and the wheel by voice (voice_os.keyactions), on a fake desktop that records every key and click.
+
+Nothing here reaches the real screen, keyboard or mouse: the desktop, the screen reader and the desktop's shortcut
+list (xfconf) are all fakes.
+"""
+
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+from voice_os import keyactions
+from voice_os.audit import AuditLog
+from voice_os.cancel import CancelToken
+from voice_os.controls import control_command
+from voice_os.desktop import Desktop, Window
+from voice_os.keyactions import (
+    BY_NAME, CATALOG, accel_combo, can_do, canonical, clamp, combo_for, match, parse_keys, parse_shortcuts,
+    place_point, press_tier, spoken_combo, takes, word_under,
+)
+from voice_os.parse import command_phrases, parse
+from voice_os.ptt import Actor
+from voice_os.registry import CAPABILITIES, tier_for, validate
+from voice_os.screen import Word
+
+# A part of this machine's `xfconf-query -c xfce4-keyboard-shortcuts -l -v` (2026-11-01), as xfconf prints it.
+SHORTCUTS = """\
+/commands/custom/<Alt>F1                   xfce4-popup-whiskermenu
+/commands/custom/<Alt>F2                   xfrun4
+/commands/custom/<Alt>F2/startup-notify    true
+/commands/custom/<Alt>Print                xfce4-screenshooter -w
+/commands/custom/override                  true
+/commands/custom/<Primary><Alt>Delete      xfce4-session-logout
+/commands/custom/<Primary><Alt>Escape      xkill
+/commands/custom/<Primary><Alt>l           xflock4
+/commands/custom/<Primary>Escape           xfce4-popup-whiskermenu
+/commands/custom/Print                     xfce4-screenshooter -f
+/commands/custom/<Shift>Print              xfce4-screenshooter -r
+/commands/custom/<Super>p                  xfce4-display-settings --minimal
+/xfwm4/custom/<Alt>F4                      close_window_key
+/xfwm4/custom/<Alt><Shift>Tab              cycle_reverse_windows_key
+/xfwm4/custom/<Alt>Tab                     cycle_windows_key
+/xfwm4/custom/Escape                       cancel_key
+/xfwm4/custom/<Primary><Alt>Left           left_workspace_key
+/xfwm4/custom/<Primary><Alt>Right          right_workspace_key
+/xfwm4/custom/<Primary>F1                  workspace_1_key
+/xfwm4/custom/<Primary>F2                  workspace_2_key
+/xfwm4/custom/<Primary>F3                  workspace_3_key
+/xfwm4/custom/<Super>d                     show_desktop_key
+/xfwm4/custom/<Super>Down
+/xfwm4/default/<Alt>F3                     move_window_key
+"""
+
+VOICE, CODE, FIREFOX, FILES, TERMINAL, MOUSEPAD, XTERM = (
+    "voice-os", "code code", "navigator firefox", "thunar thunar", "xfce4-terminal xfce4-terminal",
+    "org.xfce.mousepad mousepad", "xterm xterm")
+
+
+class KeyDesk:
+    """Windows stacked bottom to top, the Voice OS panel on top. Records keys by the window in front."""
+
+    def __init__(self) -> None:
+        self.windows: dict[int, dict] = {}
+        self.order: list[int] = []
+        self.active: int | None = None
+        self.focusable = True
+        self.keys: list[tuple[int | None, str]] = []
+        self.activated: list[int] = []
+        self.on_key = None
+        self.here = (500, 400)
+        self.under: int | None = None
+        self.moves: list[tuple[int, int]] = []
+        self.buttons: list[tuple[int, int, tuple[int, int]]] = []
+        self.wheels: list[tuple[int, int, tuple[int, int]]] = []
+        self.on_click = None
+        self.picture = 0
+        self.desktop_number = 0
+        self.menus: list[int] = []
+        self._next = 100
+        self.panel = self.add(VOICE, "Voice OS")
+
+    def add(self, cls: str, title: str, rect=(0, 0, 1000, 800)) -> int:
+        self._next += 1
+        self.windows[self._next] = {"cls": cls, "title": title, "rect": rect}
+        self.order.insert(max(0, len(self.order) - 1) if self.order else 0, self._next)
+        return self._next
+
+    def stacking(self):
+        return list(self.order)
+
+    def title(self, wid):
+        return self.windows[wid]["title"]
+
+    def set_title(self, wid, title):
+        self.windows[wid]["title"] = title
+
+    def wm_class(self, wid):
+        return self.windows[wid]["cls"]
+
+    def window_kind(self, wid):
+        return "normal"
+
+    def viewable(self, wid):
+        return True
+
+    def geometry(self, wid):
+        return self.windows[wid]["rect"]
+
+    def activate(self, wid):
+        self.activated.append(wid)
+        if self.focusable or wid == self.panel:
+            self.active = wid
+
+    def active_window(self):
+        if self.active is None:
+            return None
+        return Window(self.active, self.title(self.active), self.wm_class(self.active))
+
+    def key(self, combo):
+        self.keys.append((self.active, combo))
+        if self.on_key is not None:
+            self.on_key(combo)
+
+    def pointer(self):
+        return self.here
+
+    def point(self, x, y, window=None):
+        self.here = (x, y)
+        self.moves.append((x, y))
+
+    def pointer_window(self):
+        return self.under
+
+    def screen_size(self):
+        return 1920, 1080
+
+    def popups(self, wid):
+        return list(self.menus)
+
+    def press_button(self, button, count=1):
+        self.buttons.append((button, count, self.here))
+        if self.on_click is not None:
+            self.on_click(button)
+
+    def wheel(self, button, clicks):
+        self.wheels.append((button, clicks, self.here))
+        self.picture += 1
+
+    def thumbnail(self, wid):
+        return bytes([self.picture % 256]) * 16
+
+    def workspace(self):
+        return self.desktop_number
+
+
+class ControlScreen:
+    def __init__(self, words):
+        self.words = words
+        self.reads = 0
+
+    def control_words(self, wid):
+        self.reads += 1
+        return self.words
+
+
+def _word(text, left, top, width=60, height=20, line=(1, 1, 1)):
+    return Word(text=text, left=left, top=top, width=width, height=height, conf=95.0, line=line)
+
+
+def _actor(desk, **kwargs):
+    folder = tempfile.mkdtemp()
+    return Actor(desk, CancelToken(), audit=AuditLog(Path(folder) / "audit.jsonl"), **kwargs)
+
+
+def _last(actor):
+    return list(actor.runtime.audit.records)[-1]
+
+
+def _desk(cls=CODE, title="parse.py - OS - Visual Studio Code"):
+    desk = KeyDesk()
+    wid = desk.add(cls, title)
+    desk.active = desk.panel
+    return desk, wid
+
+
+class Shortcuts(unittest.TestCase):
+    """Every test reads the fixture listing above, never the real xfconf."""
+
+    listing = SHORTCUTS
+
+    def setUp(self):
+        self._read = keyactions._read_shortcuts
+        keyactions._read_shortcuts = lambda: self.listing
+        keyactions._shortcut_cache.clear()
+        self._waits = keyactions.KEY_WAIT, keyactions.CLICK_WAIT, keyactions.SCROLL_SETTLE
+        keyactions.KEY_WAIT, keyactions.CLICK_WAIT, keyactions.SCROLL_SETTLE = 0.2, 0.2, 0.0
+
+    def tearDown(self):
+        keyactions._read_shortcuts = self._read
+        keyactions._shortcut_cache.clear()
+        keyactions.KEY_WAIT, keyactions.CLICK_WAIT, keyactions.SCROLL_SETTLE = self._waits
+
+
+class ParseTests(unittest.TestCase):
+    def test_spoken_keys_become_one_combination(self):
+        cases = {
+            "control shift p": ("ctrl+shift+p", False), "shift control p": ("ctrl+shift+p", False),
+            "alt tab": ("alt+Tab", False), "escape": ("Escape", True), "f five": ("F5", True), "f5": ("F5", True),
+            "page down": ("Next", True), "up arrow": ("Up", True), "up": ("Up", False), "shift tab": ("shift+Tab", False),
+            "space": ("space", True), "enter": ("Return", True), "back space": ("BackSpace", True),
+            "delete": ("Delete", False), "control plus": ("ctrl+plus", False), "control plus c": ("ctrl+c", False),
+            "control and c": ("ctrl+c", False), "control see": ("ctrl+c", False), "alt f four": ("alt+F4", False),
+            "control grave": ("ctrl+grave", False), "a": ("a", False), "control seven": ("ctrl+7", False),
+        }
+        for words, expected in cases.items():
+            with self.subTest(words=words):
+                self.assertEqual(parse_keys(words), expected)
+        for words in ("control", "control shift", "save", "sign in", "control control p", "p q", "escape now"):
+            with self.subTest(words=words):
+                self.assertIsNone(parse_keys(words))
+
+    def test_press_phrases_parse_to_press_keys_with_a_bounded_count(self):
+        cases = {
+            "press control shift p": {"keys": "ctrl+shift+p", "times": "1"},
+            "press enter": {"keys": "Return", "times": "1"},
+            "hit escape": {"keys": "Escape", "times": "1"},
+            "press the delete key": {"keys": "Delete", "times": "1"},
+            "press the home key": {"keys": "Home", "times": "1"},
+            "press tab three times": {"keys": "Tab", "times": "3"},
+            "press down arrow twice": {"keys": "Down", "times": "2"},
+            "press f twelve": {"keys": "F12", "times": "1"},
+            "can you press alt tab please": {"keys": "alt+Tab", "times": "1"},
+        }
+        for phrase, arguments in cases.items():
+            with self.subTest(phrase=phrase):
+                command = parse(phrase)
+                self.assertEqual((command.name, command.extra), ("press_keys", arguments))
+        self.assertEqual(parse("press tab twenty five times").kind, "refuse")
+        self.assertEqual(parse("press enter twice").text,
+                         "I press Enter only once at a time, and only after you say approve submit.")
+
+    def test_words_on_a_control_stay_clicks_and_keys_are_not_clicked(self):
+        # A key name that is also a label on pages is a click unless a modifier or "key" makes it a key.
+        for phrase, label in (("press the sign in button", "sign in"), ("press save", "save"), ("press home", "home"),
+                              ("press delete", "delete"), ("click save", "save"), ("press a", "a")):
+            with self.subTest(phrase=phrase):
+                command = parse(phrase)
+                self.assertEqual((command.name, command.extra.get("label")), ("click_control", label))
+        self.assertEqual(parse("click enter").text,
+                         "Keys are pressed, not clicked: say press and the key, such as press escape.")
+        self.assertEqual(parse("click it").kind, "refuse")
+
+    def test_numbers_after_click_are_left_to_the_numbered_hints(self):
+        for phrase in ("click twelve", "click number five", "click 7", "click three"):
+            with self.subTest(phrase=phrase):
+                self.assertFalse(takes(phrase))
+                self.assertIsNone(match(phrase))
+
+    def test_never_keys_are_refused_with_a_reason(self):
+        self.assertEqual(parse("press control alt delete").text, "I never press Ctrl+Alt+Delete: it logs you out.")
+        self.assertIn("xkill", parse("press control alt escape").text)
+        self.assertIn("text console", parse("press control alt f two").text)
+        self.assertIn("display settings", parse("press super p").text)
+
+    def test_named_actions_and_their_counts(self):
+        cases = {
+            "focus explorer": ("key_action", {"action": "explorer", "times": "1"}),
+            "toggle the sidebar": ("key_action", {"action": "sidebar", "times": "1"}),
+            "zoom in three times": ("key_action", {"action": "zoom_in", "times": "3"}),
+            "zoom out twice": ("key_action", {"action": "zoom_out", "times": "2"}),
+            "go to tab three": ("key_action", {"action": "tab_3", "times": "1"}),
+            "go to workspace two": ("key_action", {"action": "workspace_2", "times": "1"}),
+            "go to line forty two": ("key_action", {"action": "goto_line", "times": "1"}),
+            "go to line 120": ("key_action", {"action": "goto_line", "times": "1"}),
+            "next workspace": ("key_action", {"action": "next_workspace", "times": "1"}),
+            "show hidden files": ("key_action", {"action": "hidden_files", "times": "1"}),
+            "save the file": ("key_action", {"action": "save", "times": "1"}),
+            "what can i do here": ("list_key_actions", {"page": "first"}),
+            "what else can i do here": ("list_key_actions", {"page": "next"}),
+            "move the mouse to the top left": ("move_pointer", {"place": "top left", "of": "window"}),
+            "move the pointer to the centre of the screen": ("move_pointer", {"place": "centre", "of": "screen"}),
+            "move the mouse to the lower right corner": ("move_pointer", {"place": "bottom right", "of": "window"}),
+            "move the mouse up three": ("nudge_pointer", {"direction": "up", "steps": "3"}),
+            "move the mouse left a bit": ("nudge_pointer", {"direction": "left", "steps": "1"}),
+            "move the mouse down five steps": ("nudge_pointer", {"direction": "down", "steps": "5"}),
+            "click here": ("click_pointer", {"button": "left", "mode": "word"}),
+            "click": ("click_pointer", {"button": "left", "mode": "word"}),
+            "click anyway": ("click_pointer", {"button": "left", "mode": "anyway"}),
+            "double click": ("click_pointer", {"button": "double", "mode": "word"}),
+            "right click here": ("click_pointer", {"button": "right", "mode": "word"}),
+            "scroll down five times": ("scroll_pointer", {"direction": "down", "times": "5"}),
+            "scroll left": ("scroll_pointer", {"direction": "left", "times": "1"}),
+            "scroll up twice": ("scroll_pointer", {"direction": "up", "times": "2"}),
+        }
+        for phrase, (name, arguments) in cases.items():
+            with self.subTest(phrase=phrase):
+                command = parse(phrase)
+                self.assertEqual((command.name, command.extra), (name, arguments))
+        self.assertEqual(parse("zoom in twenty one times").text, "I repeat a key at most 20 times.")
+        self.assertEqual(parse("save the file twice").kind, "refuse")
+        self.assertEqual(parse("go to tab nine").kind, "refuse")
+        self.assertEqual(parse("move the mouse up thirty").kind, "dictation")
+
+    def test_older_phrases_keep_their_meaning(self):
+        for phrase, name in (("scroll down", "page_control"), ("next tab", "page_control"),
+                             ("close the tab", "page_control"), ("reopen the closed tab", "page_control"),
+                             ("go back", "page_control"), ("copy that", "copy_selection"),
+                             ("close this window", "close_window"), ("find next", "search_approved_files"),
+                             ("open the file menu", "menu_key"), ("show the terminal", "open_app")):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(parse(phrase).name, name)
+
+    def test_every_catalog_phrase_reaches_its_action_and_none_is_shadowed(self):
+        for action in CATALOG:
+            for phrase in action.phrases:
+                with self.subTest(phrase=phrase):
+                    found = control_command(phrase)
+                    self.assertIsNotNone(found)
+                    self.assertEqual((found.capability, found.arguments["action"]), ("key_action", action.name))
+        phrases = [phrase for action in CATALOG for phrase in action.phrases]
+        self.assertEqual(len(phrases), len(set(phrases)))
+
+    def test_grammar_phrases_are_heard_and_parse_to_this_pack(self):
+        grammar = set(command_phrases())
+        for phrase in keyactions.PACK.phrases():
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, grammar)
+                self.assertIn(parse(phrase).name, {capability.name for capability in keyactions.PACK.capabilities})
+        self.assertLessEqual(len(tuple(keyactions.PACK.phrases())), 70)
+
+
+class TierTests(unittest.TestCase):
+    def tier(self, phrase):
+        command = parse(phrase)
+        return tier_for(command.name, command.extra, CAPABILITIES)
+
+    def test_tiers_are_computed_from_the_keys(self):
+        cases = {
+            "press enter": 3, "press control enter": 3, "press shift enter": 3, "press the delete key": 2,
+            "press back space": 2, "press control w": 2, "press control q": 2, "press alt f four": 2,
+            "press control s": 2, "press control x": 2, "press control v": 2, "press control z": 2,
+            "press control y": 2, "press control shift p": 1, "press escape": 1, "press f five": 1,
+            "save the file": 2, "undo": 2, "redo": 2, "delete the line": 2, "format the document": 2,
+            "comment the line": 2, "lock the screen": 2, "focus explorer": 1, "zoom in": 1, "go to tab three": 1,
+            "click here": 1, "right click": 1, "click anyway": 2, "double click": 2, "middle click": 2,
+            "move the mouse to the centre": 1, "scroll left": 1, "what can i do here": 0,
+        }
+        for phrase, tier in cases.items():
+            with self.subTest(phrase=phrase):
+                self.assertEqual(self.tier(phrase), tier)
+
+    def test_never_keys_are_tier_four_and_fail_the_argument_check_even_if_planned(self):
+        for combo in ("ctrl+alt+Delete", "ctrl+alt+Escape", "ctrl+alt+F1", "ctrl+alt+BackSpace", "super+p"):
+            with self.subTest(combo=combo):
+                self.assertEqual(press_tier(combo), 4)
+                self.assertEqual(tier_for("press_keys", {"keys": combo, "times": "1"}, CAPABILITIES), 4)
+                self.assertIsNotNone(validate(CAPABILITIES["press_keys"], {"keys": combo, "times": "1"}))
+        # Enter is never repeated; unknown keys and shell characters never pass.
+        for arguments in ({"keys": "Return", "times": "2"}, {"keys": "ctrl+shift+p", "times": "21"},
+                          {"keys": "XF86PowerOff", "times": "1"}, {"keys": "ctrl+c;ls", "times": "1"},
+                          {"keys": "Tab", "times": "0"}):
+            with self.subTest(arguments=arguments):
+                self.assertIsNotNone(validate(CAPABILITIES["press_keys"], arguments))
+        self.assertIsNone(validate(CAPABILITIES["press_keys"], {"keys": "ctrl+shift+p", "times": "1"}))
+        self.assertIsNotNone(validate(CAPABILITIES["key_action"], {"action": "save", "times": "2"}))
+        self.assertIsNotNone(validate(CAPABILITIES["key_action"], {"action": "no_such", "times": "1"}))
+
+    def test_catalog_keys_are_valid_and_spoken_plainly(self):
+        for action in CATALOG:
+            for place, combo in action.keys.items():
+                if combo:
+                    with self.subTest(action=action.name, place=place):
+                        self.assertEqual(canonical(combo), combo)
+                        self.assertLess(press_tier(combo), 4)
+        self.assertEqual(spoken_combo("ctrl+shift+e"), "Ctrl+Shift+E")
+        self.assertEqual(spoken_combo("ctrl+k ctrl+h"), "Ctrl+K Ctrl+H")
+        self.assertEqual(spoken_combo("Return"), "Enter")
+
+    def test_each_place_has_its_own_keys(self):
+        cases = {
+            ("explorer", "vscode"): "ctrl+shift+e", ("explorer", "firefox"): "",
+            ("zoom_in", "vscode"): "ctrl+equal", ("zoom_in", "firefox"): "ctrl+plus", ("zoom_in", "terminal"): "ctrl+plus",
+            ("zoom_reset", "vscode"): "ctrl+KP_0", ("zoom_reset", "firefox"): "ctrl+0",
+            ("output", "vscode"): "ctrl+k ctrl+h", ("navigate_back", "vscode"): "ctrl+alt+minus",
+            ("navigate_forward", "vscode"): "ctrl+shift+minus", ("format_document", "vscode"): "ctrl+shift+i",
+            ("sidebar", "thunar"): "F9", ("hidden_files", "thunar"): "ctrl+h", ("parent_folder", "thunar"): "alt+Up",
+            ("list_view", "thunar"): "ctrl+2", ("history_sidebar", "firefox"): "ctrl+h",
+            ("private_window", "firefox"): "ctrl+shift+p", ("tab_3", "firefox"): "alt+3", ("tab_3", "vscode"): "alt+3",
+            ("tab_3", "terminal"): "", ("new_document", "mousepad"): "ctrl+n", ("goto_line", "mousepad"): "ctrl+l",
+            ("redo", "mousepad"): "ctrl+y", ("save", "any"): "ctrl+s", ("save", "firefox"): "",
+            ("select_all", "terminal"): "", ("select_all", "any"): "ctrl+a", ("new_tab_here", "terminal"): "ctrl+shift+t",
+            ("terminal_down", "terminal"): "shift+Next", ("undo", "terminal"): "",
+        }
+        for (name, place), combo in cases.items():
+            with self.subTest(action=name, place=place):
+                self.assertEqual(combo_for(BY_NAME[name], place), combo)
+
+
+class ShortcutListTests(unittest.TestCase):
+    def test_xfconf_accelerators_become_xdotool_keys(self):
+        self.assertEqual(accel_combo("<Primary><Alt>Right"), "ctrl+alt+Right")
+        self.assertEqual(accel_combo("<Super>d"), "super+d")
+        self.assertEqual(accel_combo("<Alt><Shift>Tab"), "alt+shift+Tab")
+        self.assertEqual(accel_combo("<Hyper>x"), "")
+        bound = parse_shortcuts(SHORTCUTS)
+        self.assertEqual(bound["alt+Tab"], "cycle_windows_key")
+        self.assertEqual(bound["ctrl+alt+l"], "xflock4")
+        self.assertEqual(bound["Print"], "xfce4-screenshooter -f")
+        # Defaults, "override", startup-notify switches and empty bindings are not shortcuts.
+        self.assertNotIn("alt+F3", bound)
+        self.assertNotIn("override", bound)
+        self.assertNotIn("super+Down", bound)
+        self.assertEqual(bound["alt+F2"], "xfrun4")
+
+
+class KeyRunTests(Shortcuts):
+    def test_keys_go_to_the_window_in_use_after_it_is_in_front(self):
+        desk, wid = _desk()
+        actor = _actor(desk)
+        said = actor.accept("focus explorer")
+        self.assertEqual(said, "Pressed Ctrl+Shift+E in VS Code: explorer.")
+        self.assertEqual(desk.keys, [(wid, "ctrl+shift+e")])
+        self.assertEqual(desk.activated, [wid])
+        entry = _last(actor)
+        self.assertTrue(entry["verified"])
+        self.assertIn("still in front", entry["evidence"])
+
+    def test_nothing_is_pressed_when_the_window_will_not_come_to_the_front(self):
+        desk, _wid = _desk()
+        desk.focusable = False
+        actor = _actor(desk)
+        self.assertEqual(actor.accept("toggle the sidebar"), "VS Code did not take focus, so I pressed nothing.")
+        self.assertEqual(desk.keys, [])
+        self.assertFalse(_last(actor)["verified"])
+
+    def test_an_action_with_no_keys_in_that_app_says_so(self):
+        desk, _wid = _desk(FIREFOX, "GitHub — Mozilla Firefox")
+        actor = _actor(desk)
+        self.assertEqual(actor.accept("focus explorer"), "Firefox has no explorer. Say what can I do here.")
+        self.assertEqual(desk.keys, [])
+
+    def test_repeats_are_pressed_one_by_one_and_bounded(self):
+        desk, wid = _desk(FIREFOX, "Docs — Mozilla Firefox")
+        actor = _actor(desk)
+        self.assertEqual(actor.accept("zoom in three times"), "Pressed Ctrl+Plus 3 times in Firefox: zoom in.")
+        self.assertEqual(desk.keys, [(wid, "ctrl+plus")] * 3)
+        self.assertEqual(actor.accept("zoom in twenty five times"), "I repeat a key at most 20 times.")
+        self.assertEqual(len(desk.keys), 3)
+
+    def test_a_chord_is_pressed_as_its_keys_in_order(self):
+        desk, wid = _desk()
+        self.assertEqual(_actor(desk).accept("show the output"), "Pressed Ctrl+K Ctrl+H in VS Code: output.")
+        self.assertEqual(desk.keys, [(wid, "ctrl+k"), (wid, "ctrl+h")])
+
+    def test_editing_keys_wait_for_approve(self):
+        desk, wid = _desk()
+        actor = _actor(desk)
+        self.assertEqual(actor.accept("save the file"),
+                         "Say approve to press the keys for save in the window you are using.")
+        self.assertEqual(desk.keys, [])
+        self.assertEqual(actor.accept("approve"), "Pressed Ctrl+S in VS Code: save.")
+        self.assertEqual(desk.keys, [(wid, "ctrl+s")])
+
+    def test_enter_waits_for_approve_submit_and_is_pressed_once(self):
+        desk, wid = _desk(FIREFOX, "ChatGPT — Mozilla Firefox")
+        actor = _actor(desk)
+        self.assertEqual(actor.accept("press enter"), "Say approve submit to press Enter in the window you are using.")
+        self.assertEqual(actor.accept("approve"), "Say approve submit.")
+        self.assertEqual(desk.keys, [])
+        self.assertEqual(actor.accept("approve submit"), "Pressed Enter in Firefox.")
+        self.assertEqual(desk.keys, [(wid, "Return")])
+
+    def test_a_tab_switch_counts_only_when_the_title_changes(self):
+        desk, wid = _desk(FIREFOX, "One — Mozilla Firefox")
+        actor = _actor(desk)
+        desk.on_key = lambda combo: desk.set_title(wid, "Three — Mozilla Firefox") if combo == "alt+3" else None
+        self.assertEqual(actor.accept("go to tab three"), "Pressed Alt+3 in Firefox: tab 3.")
+        self.assertEqual(_last(actor)["evidence"], "title changed")
+        desk.on_key = None
+        self.assertEqual(actor.accept("go to tab three"), "Pressed Alt+3 in Firefox, but the title did not change.")
+        entry = _last(actor)
+        self.assertEqual((entry["verified"], entry["evidence"]), (False, "title unchanged"))
+
+    def test_go_to_line_opens_the_box_and_types_nothing(self):
+        desk, wid = _desk()
+        self.assertEqual(_actor(desk).accept("go to line forty two"), "Pressed Ctrl+G in VS Code: go to line.")
+        self.assertEqual(desk.keys, [(wid, "ctrl+g")])
+
+
+class TerminalTests(Shortcuts):
+    def test_the_terminal_gets_only_view_keys(self):
+        desk, wid = _desk(TERMINAL, "ahmad@acer: ~")
+        actor = _actor(desk)
+        self.assertEqual(actor.accept("zoom in"), "Pressed Ctrl+Plus in the terminal: zoom in.")
+        self.assertEqual(actor.accept("press control shift c"), "Pressed Ctrl+Shift+C in the terminal.")
+        self.assertEqual(desk.keys, [(wid, "ctrl+plus"), (wid, "ctrl+shift+c")])
+        for phrase in ("press control c", "press control d", "press the up arrow", "press tab"):
+            with self.subTest(phrase=phrase):
+                self.assertTrue(actor.accept(phrase).startswith("In the terminal I press only keys"))
+        self.assertEqual(actor.accept("select all"), "The terminal has no select all. Say what can I do here.")
+        self.assertEqual(len(desk.keys), 2)
+
+    def test_enter_in_a_terminal_is_refused_even_after_approve_submit(self):
+        desk, _wid = _desk(TERMINAL, "ahmad@acer: ~")
+        actor = _actor(desk)
+        actor.accept("press enter")
+        self.assertTrue(actor.accept("approve submit").startswith("In the terminal I press only keys"))
+        self.assertEqual(desk.keys, [])
+
+    def test_a_desktop_shortcut_still_works_over_the_terminal(self):
+        desk, wid = _desk(TERMINAL, "ahmad@acer: ~")
+        self.assertEqual(_actor(desk).accept("press super d"), "Pressed Super+D in the terminal.")
+        self.assertEqual(desk.keys, [(wid, "super+d")])
+
+    def test_another_terminal_gets_no_keys(self):
+        desk, _wid = _desk(XTERM, "xterm")
+        actor = _actor(desk)
+        self.assertEqual(actor.accept("zoom in"),
+                         "I press keys only in Xfce Terminal, whose own keys never reach the program inside.")
+        self.assertTrue(actor.accept("press control shift c").startswith("In the terminal I press only keys"))
+        self.assertEqual(desk.keys, [])
+
+
+class FileManagerTests(Shortcuts):
+    def test_delete_undo_and_redo_are_never_pressed_in_the_file_manager(self):
+        desk, _wid = _desk(FILES, "Downloads - File Manager")
+        actor = _actor(desk)
+        actor.accept("press the delete key")
+        self.assertEqual(actor.accept("approve"), keyactions._THUNAR_NEVER)
+        actor.accept("press shift delete")
+        self.assertEqual(actor.accept("approve"), keyactions._THUNAR_NEVER)
+        actor.accept("undo")
+        self.assertEqual(actor.accept("approve"), keyactions._UNDO_IN_FILES)
+        actor.accept("press control z")
+        self.assertEqual(actor.accept("approve"), keyactions._UNDO_IN_FILES)
+        self.assertEqual(desk.keys, [])
+
+    def test_file_manager_actions(self):
+        desk, wid = _desk(FILES, "Downloads - File Manager")
+        actor = _actor(desk)
+        self.assertEqual(actor.accept("show hidden files"), "Pressed Ctrl+H in the file manager: hidden files.")
+        desk.on_key = lambda combo: desk.set_title(wid, "ahmad - File Manager")
+        self.assertEqual(actor.accept("go up a folder"), "Pressed Alt+Up in the file manager: parent folder.")
+        self.assertEqual([combo for _wid, combo in desk.keys], ["ctrl+h", "alt+Up"])
+
+
+class DesktopActionTests(Shortcuts):
+    def test_switch_window_uses_the_bound_key_and_sees_another_window_in_front(self):
+        desk, wid = _desk()
+        other = desk.add(FIREFOX, "Docs — Mozilla Firefox")
+        # The window in use is the one just under Voice OS: Firefox. Alt+Tab brings VS Code back.
+        desk.on_key = lambda combo: setattr(desk, "active", wid) if combo == "alt+Tab" else None
+        actor = _actor(desk)
+        self.assertEqual(actor.accept("switch window"), "Pressed Alt+Tab in Firefox: switch window.")
+        self.assertEqual(_last(actor)["evidence"], "another window came to the front")
+        self.assertEqual(desk.keys, [(other, "alt+Tab")])
+        self.assertNotEqual(wid, other)
+
+    def test_workspace_changes_are_checked(self):
+        desk, _wid = _desk()
+        desk.on_key = lambda combo: setattr(desk, "desktop_number", desk.desktop_number + 1)
+        actor = _actor(desk)
+        self.assertEqual(actor.accept("next workspace"), "Pressed Ctrl+Alt+Right in VS Code: next workspace.")
+        self.assertEqual(_last(actor)["evidence"], "workspace 2 is in front")
+        desk.on_key = None
+        self.assertEqual(actor.accept("go to workspace three"),
+                         "Pressed Ctrl+F3 in VS Code, but the workspace did not change.")
+        self.assertFalse(_last(actor)["verified"])
+
+    def test_a_desktop_action_is_pressed_only_while_it_is_bound_here(self):
+        desk, _wid = _desk()
+        actor = _actor(desk)
+        # Ctrl+F7 is not bound in the listing above.
+        self.assertEqual(actor.accept("go to workspace seven"),
+                         "No key is bound to workspace 7 on this desktop, so I pressed nothing.")
+        self.assertEqual(desk.keys, [])
+
+    def test_the_lock_key_waits_for_approve(self):
+        desk, wid = _desk()
+        actor = _actor(desk)
+        self.assertTrue(actor.accept("lock the screen").startswith("Say approve to"))
+        self.assertEqual(actor.accept("approve"), "Pressed Ctrl+Alt+L in VS Code: lock screen.")
+        self.assertEqual(desk.keys, [(wid, "ctrl+alt+l")])
+
+
+class UnreadShortcutTests(Shortcuts):
+    listing = ""
+
+    def test_without_the_shortcut_list_no_desktop_key_is_pressed(self):
+        desk, _wid = _desk()
+        actor = _actor(desk)
+        self.assertEqual(actor.accept("show desktop"),
+                         "I cannot read the desktop's keyboard shortcuts, so I pressed nothing.")
+        self.assertEqual(desk.keys, [])
+
+
+class DangerousBindingTests(Shortcuts):
+    listing = SHORTCUTS + "/commands/custom/<Super>q                  xfce4-session-logout\n"
+
+    def test_a_key_bound_here_to_logging_out_is_never_pressed(self):
+        desk, _wid = _desk()
+        actor = _actor(desk)
+        self.assertEqual(actor.accept("press super q"), "I never press Super+Q here: it is bound to xfce4-session-logout.")
+        self.assertEqual(desk.keys, [])
+
+
+class PointerTests(Shortcuts):
+    def test_places_are_a_tenth_in_from_the_edges_and_kept_on_the_screen(self):
+        rect = (100, 50, 1000, 500)
+        self.assertEqual(place_point(rect, "centre"), (600, 300))
+        self.assertEqual(place_point(rect, "top left"), (200, 100))
+        self.assertEqual(place_point(rect, "bottom right"), (1000, 500))
+        self.assertEqual(place_point(rect, "right"), (1000, 300))
+        self.assertEqual(clamp((-40, 2000), (1920, 1080)), (0, 1079))
+        self.assertEqual(clamp((2500, 10), (1920, 1080)), (1919, 10))
+
+    def test_move_the_mouse_to_a_place_of_the_window_or_the_screen(self):
+        desk = KeyDesk()
+        desk.add(CODE, "parse.py - OS - Visual Studio Code", (100, 50, 1000, 500))
+        actor = _actor(desk)
+        self.assertEqual(actor.accept("move the mouse to the top left"), "The pointer is at the top left of VS Code.")
+        self.assertEqual(desk.here, (200, 100))
+        self.assertTrue(_last(actor)["verified"])
+        self.assertEqual(actor.accept("move the mouse to the bottom right of the screen"),
+                         "The pointer is at the bottom right of the screen.")
+        self.assertEqual(desk.here, (1728, 972))
+
+    def test_steps_of_fifty_pixels_stop_at_the_screen_edge(self):
+        desk, _wid = _desk()
+        desk.here = (500, 100)
+        actor = _actor(desk)
+        self.assertEqual(actor.accept("move the mouse up three"), "Moved the pointer up 100 pixels.")
+        self.assertEqual(desk.here, (500, 0))
+        self.assertEqual(actor.accept("move the mouse up"), "The pointer is already at the top edge of the screen.")
+        self.assertFalse(_last(actor)["verified"])
+        self.assertEqual(actor.accept("move the mouse right four steps"), "Moved the pointer right 200 pixels.")
+        self.assertEqual(desk.here, (700, 0))
+
+
+class ClickTests(Shortcuts):
+    def _click_desk(self, words):
+        desk, wid = _desk(FIREFOX, "Results — Mozilla Firefox")
+        desk.under = wid
+        desk.here = (130, 210)
+        return desk, wid, _actor(desk, screen=ControlScreen(words))
+
+    def test_a_plain_word_under_the_pointer_is_clicked_at_tier_one(self):
+        desk, wid, actor = self._click_desk([_word("Open", 100, 200)])
+        desk.on_click = lambda button: desk.set_title(wid, "Opened — Mozilla Firefox")
+        self.assertEqual(actor.accept("click here"), "Clicked open in Firefox.")
+        self.assertEqual(desk.buttons, [(1, 1, (130, 210))])
+        self.assertTrue(_last(actor)["verified"])
+
+    def test_a_word_that_sends_is_not_clicked_from_the_pointer(self):
+        for phrase in ("click here", "click anyway", "double click"):
+            with self.subTest(phrase=phrase):
+                desk, _wid, actor = self._click_desk([_word("Send", 100, 200)])
+                said = actor.accept(phrase)
+                if said.startswith("Say approve"):
+                    said = actor.accept("approve")
+                self.assertEqual(said, "The pointer is on send. Say click send; I will ask for approve submit.")
+                self.assertEqual(desk.buttons, [])
+
+    def test_nothing_readable_needs_click_anyway_and_an_approval(self):
+        desk, wid, actor = self._click_desk([_word("Elsewhere", 600, 600)])
+        self.assertEqual(actor.accept("click here"), "Nothing readable is under the pointer, so I did not click. "
+                                                     "Say click anyway, and I will ask you to approve it.")
+        self.assertEqual(desk.buttons, [])
+        self.assertEqual(actor.accept("click anyway"),
+                         "Say approve to click where the pointer is, though nothing readable is there.")
+        desk.on_click = lambda button: desk.set_title(wid, "Changed — Mozilla Firefox")
+        self.assertEqual(actor.accept("approve"), "Clicked at the pointer in Firefox.")
+        self.assertEqual(desk.buttons, [(1, 1, (130, 210))])
+
+    def test_no_click_when_the_pointer_is_over_another_window_or_a_terminal(self):
+        desk, _wid, actor = self._click_desk([_word("Open", 100, 200)])
+        desk.under = desk.panel
+        self.assertEqual(actor.accept("click here"),
+                         "The pointer is not over Firefox, so I did not click. Say move the mouse to the centre.")
+        terminal_desk, terminal = _desk(TERMINAL, "ahmad@acer: ~")
+        terminal_desk.under = terminal
+        self.assertEqual(_actor(terminal_desk).accept("right click"), "I will not click in the terminal.")
+        self.assertEqual(desk.buttons + terminal_desk.buttons, [])
+
+    def test_a_right_click_that_opens_a_menu_is_seen(self):
+        desk, _wid, actor = self._click_desk([])
+        desk.on_click = lambda button: desk.menus.append(900)
+        self.assertEqual(actor.accept("right click"), "Right-clicked in Firefox.")
+        self.assertEqual(desk.buttons, [(3, 1, (130, 210))])
+        self.assertEqual(_last(actor)["evidence"], "a menu opened or closed")
+
+    def test_an_item_in_an_open_menu_is_clicked_without_closing_the_menu(self):
+        desk, wid, actor = self._click_desk([_word("Copy", 100, 200)])
+        desk.active = wid
+        desk.menus = [900]
+        desk.under = 900
+        desk.on_click = lambda button: desk.menus.clear()
+        self.assertEqual(actor.accept("click here"), "Clicked copy in Firefox.")
+        self.assertEqual(desk.activated, [])
+
+    def test_a_click_that_changes_nothing_is_reported_and_unconfirmed(self):
+        desk, _wid, actor = self._click_desk([_word("Open", 100, 200)])
+        self.assertEqual(actor.accept("click here"),
+                         "I clicked open in Firefox, but nothing visible changed. Check it before trying again.")
+        entry = _last(actor)
+        self.assertEqual((entry["verified"], entry["evidence"]), (False, "nothing changed after click"))
+
+    def test_the_word_under_the_pointer_is_found_in_screen_coordinates(self):
+        words = [Word("Big", 0, 0, 400, 400, 95.0, (1, 1, 1), 10, 20), Word("Small", 90, 90, 40, 20, 95.0, (1, 1, 2), 10, 20)]
+        self.assertEqual(word_under(words, 120, 115).text, "Small")
+        self.assertEqual(word_under(words, 300, 300).text, "Big")
+        self.assertIsNone(word_under(words, 5, 5))
+
+
+class ScrollTests(Shortcuts):
+    def test_the_wheel_turns_where_the_pointer_is_over_the_window(self):
+        desk, wid = _desk()
+        desk.under = wid
+        actor = _actor(desk)
+        self.assertEqual(actor.accept("scroll down five times"), "Scrolled down 5 times in VS Code.")
+        self.assertEqual(desk.wheels, [(5, 25, (500, 400))])
+        self.assertEqual(desk.moves, [])
+        self.assertEqual(actor.accept("scroll left"), "Scrolled left in VS Code.")
+        self.assertEqual(desk.wheels[-1][:2], (6, 5))
+
+    def test_elsewhere_the_wheel_turns_at_the_window_centre_and_the_pointer_comes_back(self):
+        desk = KeyDesk()
+        desk.add(CODE, "parse.py - OS - Visual Studio Code", (100, 50, 1000, 500))
+        desk.under = desk.panel
+        self.assertEqual(_actor(desk).accept("scroll up twice"), "Scrolled up twice in VS Code.")
+        self.assertEqual(desk.wheels, [(4, 10, (600, 300))])
+        self.assertEqual(desk.moves, [(600, 300), (500, 400)])
+
+    def test_the_terminal_scrolls_by_its_own_keys(self):
+        desk, wid = _desk(TERMINAL, "ahmad@acer: ~")
+        desk.on_key = lambda combo: setattr(desk, "picture", desk.picture + 1)
+        actor = _actor(desk)
+        self.assertEqual(actor.accept("scroll up three times"), "Scrolled up 3 times in the terminal.")
+        self.assertEqual(desk.keys, [(wid, "shift+Prior")] * 3)
+        self.assertEqual(desk.wheels, [])
+        self.assertEqual(actor.accept("scroll left"), "I scroll the terminal only up or down.")
+
+    def test_a_scroll_that_moves_nothing_says_so(self):
+        desk, wid = _desk()
+        desk.under = wid
+        desk.wheel = lambda button, clicks: None
+        actor = _actor(desk)
+        self.assertEqual(actor.accept("scroll down twice"), "I scrolled down in VS Code, but nothing moved. "
+                                                           "It may be at the end.")
+        self.assertFalse(_last(actor)["verified"])
+
+
+class WhatCanIDoTests(Shortcuts):
+    def test_the_window_in_front_lists_its_own_phrases_first(self):
+        desk, _wid = _desk()
+        actor = _actor(desk)
+        said = actor.accept("what can i do here")
+        self.assertTrue(said.startswith("In VS Code you can say: focus explorer, show the search view,"))
+        self.assertIn("more: say what else can I do here.", said)
+        self.assertEqual(said.split(": ", 1)[1].count(", ") + 1, 12)
+        more = actor.accept("what else can i do here")
+        self.assertTrue(more.startswith("Also in VS Code you can say:"))
+        self.assertTrue(_last(actor)["verified"])
+        self.assertEqual(desk.keys, [])
+
+    def test_each_place_lists_only_what_it_has(self):
+        firefox, terminal = can_do("firefox"), can_do("terminal")
+        self.assertNotIn("focus explorer", firefox)
+        self.assertIn("show the history", firefox)
+        self.assertIn("go to tab three", firefox)
+        self.assertIn("next terminal tab", terminal)
+        self.assertNotIn("select all", terminal)
+        self.assertNotIn("go to tab three", terminal)
+        self.assertNotIn("undo", can_do("thunar"))
+        self.assertIn("switch window", can_do("desktop"))
+
+
+class DesktopMethodTests(unittest.TestCase):
+    def test_pointer_window_screen_size_and_workspace_are_read_from_xdotool_and_xprop(self):
+        import subprocess
+
+        outputs = {
+            "getmouselocation": b"X=1081\nY=600\nSCREEN=0\nWINDOW=65011735\n",
+            "getdisplaygeometry": b"1920 1080\n",
+            "_NET_CURRENT_DESKTOP": b"_NET_CURRENT_DESKTOP(CARDINAL) = 2\n",
+        }
+        calls = []
+
+        class Fake(Desktop):
+            def _run(self, args):
+                calls.append(args)
+                out = next((value for key, value in outputs.items() if key in args), b"")
+                return subprocess.CompletedProcess(args, 0, out, b"")
+
+        desk = Fake(motion=keyactions_motion())
+        self.assertEqual(desk.pointer_window(), 65011735)
+        self.assertEqual(desk.screen_size(), (1920, 1080))
+        self.assertEqual(desk.workspace(), 2)
+        desk.press_button(3)
+        desk.wheel(7, 5)
+        self.assertIn(["xdotool", "click", "--repeat", "1", "--delay", "80", "3"], calls)
+        self.assertEqual(calls[-1][:4], ["xdotool", "click", "--repeat", "5"])
+
+
+def keyactions_motion():
+    from voice_os.motion import MotionSettings
+
+    return MotionSettings(animate=False)
+
+
+if __name__ == "__main__":
+    unittest.main()

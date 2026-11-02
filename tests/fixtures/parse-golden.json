@@ -354,6 +354,15 @@
   "name": "click_control",
   "text": "click help"
  },
+ "click here": {
+  "extra": {
+   "button": "left",
+   "mode": "word"
+  },
+  "kind": "action",
+  "name": "click_pointer",
+  "text": "click here"
+ },
  "click log in": {
   "extra": {
    "index": "only",
@@ -551,6 +560,15 @@
   "name": "click_control",
   "text": "click yes"
  },
+ "close the editor": {
+  "extra": {
+   "action": "close_editor",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "close the editor"
+ },
  "close the menu": {
   "extra": {
    "action": "close",
@@ -584,6 +602,15 @@
   "name": "close_window",
   "text": "close this window"
  },
+ "comment the line": {
+  "extra": {
+   "action": "comment_line",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "comment the line"
+ },
  "copy that": {
   "kind": "action",
   "name": "copy_selection",
@@ -612,6 +639,15 @@
   "kind": "refuse",
   "text": "I will not delete files by voice. Nothing was deleted."
  },
+ "delete the line": {
+  "extra": {
+   "action": "delete_line",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "delete the line"
+ },
  "describe my screen": {
   "kind": "action",
   "name": "describe_screen",
@@ -629,6 +665,15 @@
   "kind": "action",
   "name": "system_status",
   "text": "disk space"
+ },
+ "double click": {
+  "extra": {
+   "button": "double",
+   "mode": "word"
+  },
+  "kind": "action",
+  "name": "click_pointer",
+  "text": "double click"
  },
  "download the app and open git": {
   "extra": {
@@ -765,11 +810,12 @@
  },
  "focus explorer": {
   "extra": {
-   "mode": "focus"
+   "action": "explorer",
+   "times": "1"
   },
-  "kind": "control",
-  "name": "open_app",
-  "target": "explorer"
+  "kind": "action",
+  "name": "key_action",
+  "text": "focus explorer"
  },
  "focus file manager": {
   "extra": {
@@ -867,6 +913,15 @@
   "name": "open_app",
   "target": "text editor"
  },
+ "focus the address bar": {
+  "extra": {
+   "action": "address_bar",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "focus the address bar"
+ },
  "focus visual studio": {
   "extra": {
    "mode": "focus"
@@ -898,6 +953,24 @@
   "kind": "control",
   "name": "open_app",
   "target": "vscode"
+ },
+ "format the document": {
+  "extra": {
+   "action": "format_document",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "format the document"
+ },
+ "full screen": {
+  "extra": {
+   "action": "full_screen",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "full screen"
  },
  "gather requirements": {
   "kind": "dictation",
@@ -946,6 +1019,15 @@
   "kind": "action",
   "name": "page_control",
   "text": "go back"
+ },
+ "go back a folder": {
+  "extra": {
+   "action": "folder_back",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "go back a folder"
  },
  "go back a minute": {
   "extra": {
@@ -1013,6 +1095,15 @@
   "target": "colab",
   "text": "go to co lab"
  },
+ "go to definition": {
+  "extra": {
+   "action": "definition",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "go to definition"
+ },
  "go to docs": {
   "kind": "action",
   "name": "open_site",
@@ -1025,13 +1116,23 @@
   "target": "github",
   "text": "go to git hub"
  },
+ "go to line": {
+  "extra": {
+   "action": "goto_line",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "go to line"
+ },
  "go to line forty two": {
   "extra": {
-   "mode": "launch"
+   "action": "goto_line",
+   "times": "1"
   },
-  "kind": "control",
-  "name": "open_app",
-  "target": "line forty two"
+  "kind": "action",
+  "name": "key_action",
+  "text": "go to line forty two"
  },
  "go to rock": {
   "kind": "action",
@@ -1041,11 +1142,39 @@
  },
  "go to tab three": {
   "extra": {
-   "mode": "launch"
+   "action": "tab_3",
+   "times": "1"
   },
-  "kind": "control",
-  "name": "open_app",
-  "target": "tab three"
+  "kind": "action",
+  "name": "key_action",
+  "text": "go to tab three"
+ },
+ "go to tab two": {
+  "extra": {
+   "action": "tab_2",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "go to tab two"
+ },
+ "go to workspace two": {
+  "extra": {
+   "action": "workspace_2",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "go to workspace two"
+ },
+ "go up a folder": {
+  "extra": {
+   "action": "parent_folder",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "go up a folder"
  },
  "hello world this is a test": {
   "kind": "dictation",
@@ -1119,6 +1248,15 @@
   "name": "system_status",
   "text": "how much disk space do i have"
  },
+ "icon view": {
+  "extra": {
+   "action": "icon_view",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "icon view"
+ },
  "list every command": {
   "kind": "dictation",
   "text": "list every command"
@@ -1126,6 +1264,24 @@
  "list the processes": {
   "kind": "dictation",
   "text": "list the processes"
+ },
+ "list view": {
+  "extra": {
+   "action": "list_view",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "list view"
+ },
+ "lock the screen": {
+  "extra": {
+   "action": "lock_screen",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "lock the screen"
  },
  "louder": {
   "extra": {
@@ -1213,6 +1369,15 @@
   "name": "move_download",
   "text": "move my newest download to my documents folder"
  },
+ "move the mouse to the center": {
+  "extra": {
+   "of": "window",
+   "place": "centre"
+  },
+  "kind": "action",
+  "name": "move_pointer",
+  "text": "move the mouse to the center"
+ },
  "mute": {
   "extra": {
    "change": "mute"
@@ -1269,6 +1434,33 @@
   "target": "subscriptions",
   "text": "my subscriptions"
  },
+ "navigate back": {
+  "extra": {
+   "action": "navigate_back",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "navigate back"
+ },
+ "navigate forward": {
+  "extra": {
+   "action": "navigate_forward",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "navigate forward"
+ },
+ "new document": {
+  "extra": {
+   "action": "new_document",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "new document"
+ },
  "new email": {
   "extra": {
    "section": "compose"
@@ -1285,6 +1477,33 @@
   "kind": "action",
   "name": "page_control",
   "text": "new tab"
+ },
+ "new terminal": {
+  "extra": {
+   "action": "new_terminal",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "new terminal"
+ },
+ "next editor": {
+  "extra": {
+   "action": "next_editor",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "next editor"
+ },
+ "next match": {
+  "extra": {
+   "action": "find_next",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "next match"
  },
  "next menu": {
   "extra": {
@@ -1312,7 +1531,12 @@
   "text": "next video"
  },
  "next workspace": {
-  "kind": "dictation",
+  "extra": {
+   "action": "next_workspace",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
   "text": "next workspace"
  },
  "no": {
@@ -1326,6 +1550,15 @@
   "kind": "control",
   "name": "open_app",
   "target": "mozilla firefox"
+ },
+ "open a private window": {
+  "extra": {
+   "action": "private_window",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "open a private window"
  },
  "open amazon science": {
   "kind": "action",
@@ -1787,6 +2020,15 @@
   "name": "open_folder",
   "text": "open that folder"
  },
+ "open the application menu": {
+  "extra": {
+   "action": "app_menu",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "open the application menu"
+ },
  "open the browser": {
   "extra": {
    "mode": "launch"
@@ -1794,6 +2036,15 @@
   "kind": "control",
   "name": "open_app",
   "target": "browser"
+ },
+ "open the command palette": {
+  "extra": {
+   "action": "command_palette",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "open the command palette"
  },
  "open the door for me please": {
   "extra": {
@@ -1846,6 +2097,15 @@
   "kind": "control",
   "name": "open_app",
   "target": "files"
+ },
+ "open the find bar": {
+  "extra": {
+   "action": "find_bar",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "open the find bar"
  },
  "open the fire folks": {
   "extra": {
@@ -2184,16 +2444,39 @@
  },
  "press control shift p": {
   "extra": {
-   "index": "only",
-   "label": "control shift p"
+   "keys": "ctrl+shift+p",
+   "times": "1"
   },
   "kind": "action",
-  "name": "click_control",
+  "name": "press_keys",
   "text": "press control shift p"
  },
  "press enter": {
-  "kind": "refuse",
-  "text": "I do not press keys by voice. I never press Enter."
+  "extra": {
+   "keys": "Return",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "press_keys",
+  "text": "press enter"
+ },
+ "press escape": {
+  "extra": {
+   "keys": "Escape",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "press_keys",
+  "text": "press escape"
+ },
+ "press tab": {
+  "extra": {
+   "keys": "Tab",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "press_keys",
+  "text": "press tab"
  },
  "press the sign in button": {
   "extra": {
@@ -2203,6 +2486,24 @@
   "kind": "action",
   "name": "click_control",
   "text": "press the sign in button"
+ },
+ "previous editor": {
+  "extra": {
+   "action": "previous_editor",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "previous editor"
+ },
+ "previous match": {
+  "extra": {
+   "action": "find_previous",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "previous match"
  },
  "previous menu": {
   "extra": {
@@ -2229,6 +2530,15 @@
   "name": "media_control",
   "text": "previous video"
  },
+ "previous workspace": {
+  "extra": {
+   "action": "previous_workspace",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "previous workspace"
+ },
  "proofread that": {
   "kind": "dictation",
   "text": "proofread that"
@@ -2249,6 +2559,15 @@
   "name": "open_section",
   "target": "github",
   "text": "pull requests"
+ },
+ "quick open": {
+  "extra": {
+   "action": "quick_open",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "quick open"
  },
  "quieter": {
   "extra": {
@@ -2291,6 +2610,15 @@
   "name": "read_page",
   "text": "read this page"
  },
+ "redo": {
+  "extra": {
+   "action": "redo",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "redo"
+ },
  "refresh the page": {
   "extra": {
    "action": "reload"
@@ -2312,7 +2640,11 @@
   "text": "reload the page"
  },
  "reopen the closed tab": {
-  "kind": "dictation",
+  "extra": {
+   "action": "reopen_tab"
+  },
+  "kind": "action",
+  "name": "page_control",
   "text": "reopen the closed tab"
  },
  "reopen the tab": {
@@ -2330,6 +2662,15 @@
  "repeat the last result": {
   "kind": "dictation",
   "text": "repeat the last result"
+ },
+ "reset the zoom": {
+  "extra": {
+   "action": "zoom_reset",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "reset the zoom"
  },
  "restore the window": {
   "extra": {
@@ -2388,6 +2729,15 @@
   "kind": "dictation",
   "text": "rewrite professionally"
  },
+ "right click": {
+  "extra": {
+   "button": "right",
+   "mode": "word"
+  },
+  "kind": "action",
+  "name": "click_pointer",
+  "text": "right click"
+ },
  "run apt upgrade": {
   "kind": "refuse",
   "text": "I will not run system commands. Voice OS has no shell."
@@ -2413,7 +2763,12 @@
   "text": "save resume draft"
  },
  "save the file": {
-  "kind": "dictation",
+  "extra": {
+   "action": "save",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
   "text": "save the file"
  },
  "scratch that": {
@@ -2429,7 +2784,12 @@
   "text": "scroll down"
  },
  "scroll down five times": {
-  "kind": "dictation",
+  "extra": {
+   "direction": "down",
+   "times": "5"
+  },
+  "kind": "action",
+  "name": "scroll_pointer",
   "text": "scroll down five times"
  },
  "scroll to the bottom": {
@@ -2862,16 +3222,35 @@
   "text": "search you tube videos for"
  },
  "select all": {
-  "kind": "dictation",
+  "extra": {
+   "action": "select_all",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
   "text": "select all"
  },
  "show desktop": {
-  "kind": "dictation",
+  "extra": {
+   "action": "show_desktop",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
   "text": "show desktop"
  },
  "show disk usage": {
   "kind": "dictation",
   "text": "show disk usage"
+ },
+ "show hidden files": {
+  "extra": {
+   "action": "hidden_files",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "show hidden files"
  },
  "show me the fields that still need information": {
   "kind": "dictation",
@@ -2880,6 +3259,24 @@
  "show numbers": {
   "kind": "dictation",
   "text": "show numbers"
+ },
+ "show source control": {
+  "extra": {
+   "action": "source_control",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "show source control"
+ },
+ "show the bookmarks": {
+  "extra": {
+   "action": "bookmarks_sidebar",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "show the bookmarks"
  },
  "show the change": {
   "kind": "action",
@@ -2894,13 +3291,58 @@
   "kind": "dictation",
   "text": "show the details"
  },
+ "show the extensions": {
+  "extra": {
+   "action": "extensions_view",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "show the extensions"
+ },
+ "show the history": {
+  "extra": {
+   "action": "history_sidebar",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "show the history"
+ },
  "show the log": {
   "kind": "dictation",
   "text": "show the log"
  },
+ "show the output": {
+  "extra": {
+   "action": "output",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "show the output"
+ },
  "show the plan": {
   "kind": "dictation",
   "text": "show the plan"
+ },
+ "show the problems": {
+  "extra": {
+   "action": "problems",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "show the problems"
+ },
+ "show the search view": {
+  "extra": {
+   "action": "search_view",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "show the search view"
  },
  "shut down the computer": {
   "kind": "refuse",
@@ -2974,6 +3416,15 @@
   "name": "set_volume",
   "text": "sound on"
  },
+ "split the editor": {
+  "extra": {
+   "action": "split_editor",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "split the editor"
+ },
  "start a brainstorm": {
   "kind": "dictation",
   "text": "start a brainstorm"
@@ -3011,11 +3462,21 @@
   "text": "summarize this page"
  },
  "switch window": {
-  "kind": "dictation",
+  "extra": {
+   "action": "switch_window",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
   "text": "switch window"
  },
  "take a screenshot": {
-  "kind": "dictation",
+  "extra": {
+   "action": "screenshot",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
   "text": "take a screenshot"
  },
  "task history": {
@@ -3050,9 +3511,32 @@
   "name": "pick_result",
   "text": "the third one"
  },
+ "toggle the panel": {
+  "extra": {
+   "action": "panel",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "toggle the panel"
+ },
  "toggle the sidebar": {
-  "kind": "dictation",
+  "extra": {
+   "action": "sidebar",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
   "text": "toggle the sidebar"
+ },
+ "toggle the terminal": {
+  "extra": {
+   "action": "terminal_panel",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "toggle the terminal"
  },
  "turn it down": {
   "extra": {
@@ -3087,7 +3571,12 @@
   "text": "un mute"
  },
  "undo": {
-  "kind": "dictation",
+  "extra": {
+   "action": "undo",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
   "text": "undo"
  },
  "undo last action": {
@@ -3220,7 +3709,11 @@
   "text": "what can i click"
  },
  "what can i do here": {
-  "kind": "dictation",
+  "extra": {
+   "page": "first"
+  },
+  "kind": "action",
+  "name": "list_key_actions",
   "text": "what can i do here"
  },
  "what can i say": {
@@ -3400,11 +3893,21 @@
   "text": "you tube shorts"
  },
  "zoom in": {
-  "kind": "dictation",
+  "extra": {
+   "action": "zoom_in",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
   "text": "zoom in"
  },
  "zoom out": {
-  "kind": "dictation",
+  "extra": {
+   "action": "zoom_out",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
   "text": "zoom out"
  }
 }
