@@ -189,6 +189,21 @@ class WebTests(unittest.TestCase):
         self.assertEqual(desk.keys, [])
         self.assertFalse(actor.runtime.audit.records[-1]["verified"])
 
+    def test_no_click_when_another_window_took_focus_while_the_results_were_read(self):
+        page = _results(("https://lichess.org", "lichess.org Free Online Chess"))
+        desk, _opened, actor = self._browser("lichess", page, {"Online": "lichess.org • Free Online Chess"})
+
+        class Interrupted(BrowserScreen):
+            def words(self, wid):
+                # Someone clicks another window while the page is read: a click now would land there.
+                desk.activate(desk.panel)
+                return super().words(wid)
+
+        actor.runtime.screen = Interrupted(desk, {"lichess at DuckDuckGo": page})
+        self.assertEqual(actor.accept("open lichess"), "Firefox lost focus, so I did not click.")
+        self.assertEqual(desk.clicks, [])
+        self.assertFalse(actor.runtime.audit.records[-1]["verified"])
+
     def test_a_page_whose_title_does_not_name_the_place_is_not_verified(self):
         page = _results(("https://lichess.org", "lichess.org Free Online Chess"))
         _desk, _opened, actor = self._browser("lichess", page, {"Online": "Sign in to continue"})
