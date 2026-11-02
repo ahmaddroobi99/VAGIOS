@@ -32,9 +32,9 @@ with ReAct-style re-planning from observations when something goes wrong
   replaced whole): before each round its steps are marked as started, after
   it their outcome. After a crash, "continue the plan" looks each started step
   up in the task store: done, failed, not run, or started with no outcome,
-  which may have happened and runs again only when it changes nothing or may
-  be repeated (otherwise the person checks it and says approve). A plan that
-  ended is never continued, and a new plan replaces the old one.
+  which may have happened and runs again by itself only when it changes
+  nothing (tier 0; otherwise the person checks it and says approve). A plan
+  that ended is never continued, and a new plan replaces the old one.
 
 What the model may do is unchanged and enforced in code: tiers come from the
 registry, observed text cannot add capabilities or raise permissions, and a
@@ -468,10 +468,12 @@ class Autopilot:
         return self._go_on(session, session.position)
 
     def _settle_unknown(self, session: Session) -> str:
-        """A restored plan whose last round a restart cut off. A step that may have happened runs again only when it
-        changes nothing (tier 0) or may be repeated (idempotent, tier 1, as a passing failure is retried); otherwise
-        the person checks it first and says approve, as "resume the task" asks (voice_os.ptt.Actor._offer_resume).
-        A step that needs approve always asks this way, so its own question never hides that it may have happened."""
+        """A restored plan whose last round a restart cut off. A step that may have happened runs again by itself
+        only when it changes nothing (tier 0); any other step waits until the person has checked it and says
+        approve, as "resume the task" asks (voice_os.ptt.Actor._offer_resume). The registry's idempotent flag is not
+        enough here: it is on unless a capability turns it off, and "close this tab", "go back", "next video" or "turn
+        it up" change something more each time they run. A step that needs approve also asks this way first, so its
+        own question never hides that it may have happened."""
         plan = session.plan
         assert plan is not None
         maybe = [step for step in plan.steps if step.id in session.unknown]
@@ -482,7 +484,7 @@ class Autopilot:
         named = "; ".join(f"step {plan.steps.index(step) + 1}, {step.phrase or step.text}" for step in maybe[:3])
         if len(maybe) > 3:
             named += f"; and {len(maybe) - 3} more"
-        if all(step.tier == 0 or (step.idempotent and step.tier <= 1) for step in maybe):
+        if all(step.tier == 0 for step in maybe):
             self.hooks.announce(f"{named[0].upper()}{named[1:]} may have happened before the restart. "
                                 f"{'It is' if len(maybe) == 1 else 'They are'} safe to repeat, so I run "
                                 f"{'it' if len(maybe) == 1 else 'them'} again.")

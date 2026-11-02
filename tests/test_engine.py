@@ -567,6 +567,29 @@ class RestartTests(unittest.TestCase):
                       "run it again.", announced)
         self.assertTrue(said.endswith("checked: 3 parts, 3 steps."), said)
 
+    def test_a_step_that_changes_something_is_never_repeated_by_itself_though_the_registry_calls_it_idempotent(self):
+        # The registry marks these idempotent (its default), yet each run changes something more: another tab
+        # closed, one page further back, the next video, ten more seconds, another window minimized, louder.
+        for phrase in ("close this tab", "go back", "next video", "skip ahead", "minimize this window", "turn it up"):
+            with self.subTest(phrase=phrase):
+                goal = f"{phrase} and tell me what windows are open"
+                plan = _plan([phrase, "tell me what windows are open"],
+                             {"part": 1, "do": phrase},
+                             {"part": 2, "do": "what windows are open"})
+                runs, store = Runs({phrase: ["crash"]}), self._store()
+                first = Autopilot(Scripted(plan), runs.hooks())
+                first.store = store
+                with self.assertRaises(Crash):
+                    first.start(goal)
+                pilot, later, asked, announced = self._restart(runs, store)
+                said = pilot.continue_plan()
+                self.assertEqual(later.calls, [])
+                self.assertEqual(said, f"Plan: {goal}. 0 of 2 steps are done. Step 1, {phrase}, was running when it "
+                                       "stopped and may have happened; check it first. Say approve to continue from "
+                                       "step 1, or reject.")
+                self.assertEqual(len(asked), 1)
+                self.assertFalse(any("safe to repeat" in line for line in announced), announced)
+
     def test_with_no_record_of_the_round_every_step_of_it_may_have_happened(self):
         runs, store = self._crashed({"open my documents folder": ["crash"]})
         runs.stored.clear()  # the task store lost the run ("forget tasks", or a store kept in memory)
