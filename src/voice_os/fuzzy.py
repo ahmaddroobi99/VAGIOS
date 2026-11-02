@@ -112,7 +112,9 @@ _NEGATIONS = frozenset({"not", "never", "dont", "don't", "no", "nothing", "witho
 # Never offered: only the person approves, answers or stops, and installing, sending or submitting is never
 # guessed. The name itself is not a command.
 _NEVER_FIRST = frozenset({"approve", "reject", "yes", "no", "download", "install", "submit", "send"})
-_NEVER = frozenset({"stop", "cancel", "cancel everything"})
+# Every stop word of the actor (voice_os.ptt _STOP and _STOP_WRITING; tests/test_fuzzy.py keeps them in step).
+_NEVER = frozenset({"stop", "cancel", "cancel everything", "stop listening", "stop writing", "stop dictation",
+                    "stop dictating", "done writing"})
 _NEVER_NAMES = frozenset({"download_extension", "finish_install"})
 # What a sure suggestion may run without asking (see the module docstring): each capability, with the only
 # values one of its arguments may take when not all may. "back", "forward", "reload" and "close_tab" leave

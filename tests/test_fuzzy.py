@@ -15,7 +15,7 @@ import voice_os.pagecontrol as pagecontrol
 import voice_os.parse as parsing
 from tests.test_controls import PageDesk, _actor
 from tests.test_dictation import _actor as _dictation_actor, _firefox
-from voice_os import controls, fuzzy, packs
+from voice_os import controls, fuzzy, packs, ptt
 from voice_os.files import FileLibrary
 from voice_os.parse import Command
 from voice_os.registry import CAPABILITIES
@@ -141,6 +141,13 @@ class SuggestTests(unittest.TestCase):
         for heard in ("scroll down", "yes", "no", "stop", "approve", "approve submit", "",
                       "do not scroll town", "never scroll town", "approve submet", "a prove", "reject it",
                       "sent it", "submit the farm", "stop a i o s", "download the you block origin extensions"):
+            with self.subTest(heard=heard):
+                self.assertIsNone(fuzzy.suggest(heard))
+
+    def test_every_stop_word_of_the_actor_is_never_offered(self):
+        # Only the person stops: "stop riding" is not asked as "stop writing", which halts everything on a yes.
+        self.assertLessEqual(ptt._STOP | ptt._STOP_WRITING, fuzzy._NEVER)
+        for heard in ("stop riding", "stop righting", "stop rating", "stop dictating please"):
             with self.subTest(heard=heard):
                 self.assertIsNone(fuzzy.suggest(heard))
 
