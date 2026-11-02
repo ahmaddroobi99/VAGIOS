@@ -239,6 +239,56 @@ class Screen:
     def see(self, wid: int, phrase: str) -> Word | None:
         return find_phrase(self.words(wid), phrase)
 
+    def region_words(self, wid: int, box: tuple[int, int, int, int], *, scale: int = 2, psm: int = 4) -> list[Word]:
+        """Words in one part of the window, read from that part alone at ``scale`` times its size.
+
+        ``box`` is (left, top, width, height) in the window picture, as Word coordinates are, and the words come
+        back in those coordinates. Read with the rest of VS Code at its own size, the side bar lost dim and coloured
+        names (".venv" as "venv", ".mypy_cache" as "amypy_cache"); the side bar alone, grey and doubled, read as one
+        column of lines (--psm 4), gave all 26 names but ".ruff_cache", which lost its dot (2026-11-01,
+        tests/fixtures/vscode-window.tsv). A dark part is inverted first, as in bottom_text. The screenshot is
+        deleted as soon as it is read.
+        """
+        left, top, width, height = (int(value) for value in box)
+        if width <= 0 or height <= 0 or scale < 1:
+            return []
+        handle, name = tempfile.mkstemp(prefix="voice-os-region-", suffix=".png")
+        os.close(handle)
+        path = Path(name)
+        try:
+            self.capture(wid, path)
+            subprocess.run(
+                ["convert", str(path), "-crop", f"{width}x{height}+{left}+{top}", "+repage", "-colorspace", "Gray",
+                 str(path)],
+                capture_output=True, timeout=10, check=False,
+            )
+            look = ["-negate"] if _dark(path) else []
+            subprocess.run(["convert", str(path), *look, "-resize", f"{scale * 100}%", str(path)],
+                           capture_output=True, timeout=10, check=False)
+            result = subprocess.run(
+                ["tesseract", str(path), "stdout", "--psm", str(psm), "tsv"], capture_output=True, text=True, timeout=40,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            return []
+        finally:
+            path.unlink(missing_ok=True)
+        origin_x, origin_y = _frame_origin(wid)
+        return [
+            Word(
+                text=word.text,
+                left=left + word.left // scale,
+                top=top + word.top // scale,
+                width=max(1, word.width // scale),
+                height=max(1, word.height // scale),
+                conf=word.conf,
+                line=word.line,
+                origin_x=origin_x,
+                origin_y=origin_y,
+            )
+            for word in read_tsv(result.stdout or "")
+        ]
+
 
 def _dark(path: Path) -> bool:
     """True when a grey picture is mostly dark, as a dark theme's bar is."""
