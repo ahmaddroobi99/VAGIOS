@@ -5,7 +5,9 @@ twice the size, page 3 its status bar at three times; editor text and chat left 
 
 from __future__ import annotations
 
+import os
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -174,6 +176,10 @@ class TitleTests(unittest.TestCase):
              ("research", "NVIDIA Technical Blog", "Isaac Sim gets faster", "")),
             ("Kalman filter - Wikipedia" + ff, "", "", ("page", "Wikipedia", "Kalman filter", "")),
             ("Some page with no site name" + ff, "lichess.org/analysis", "", ("page", "lichess.org", "Some page with no site name", "")),
+            # A private window's title ends with "Mozilla Firefox Private Browsing".
+            ("Kalman filter - Wikipedia — Mozilla Firefox Private Browsing", "", "", ("page", "Wikipedia", "Kalman filter", "")),
+            ("New Private Tab — Mozilla Firefox Private Browsing", "", "", ("new tab", "", "", "")),
+            ("Mozilla Firefox Private Browsing", "", "", ("new tab", "", "", "")),
         ]
         for title, address, searched, (view, site, name, detail) in cases:
             with self.subTest(title=title, address=address):
@@ -223,6 +229,16 @@ class CodePartsTests(unittest.TestCase):
             "Explorer", ".gitignore", "AGENTS.md", "AIOS — Voice-First AI Operating Laye...", "CLAUDE.md", "PROMPTS.md",
             "pyproject.toml", "README.md", "requirements.txt", "voice-os"])
         self.assertEqual(sections, ["OS", "Outline", "Timeline", "NPM Scripts"])
+
+    def test_the_lines_of_open_sections_are_not_files(self):
+        rows = ["Explorer", "v Open Editors", "parse.py", "v OS", "> src", "README.md", "v Outline", "run_where_am_i",
+                "match", "v Timeline", "feat: where am i", "> NPM Scripts"]
+        words = [word for at, text in enumerate(rows) for word in _line(text, 80, 60 + 26 * at, line=at)]
+        entries = context.side_entries(words, (62, 48, 359, 953), "OS")
+        self.assertEqual([(entry.name, entry.folder, entry.section) for entry in entries], [
+            ("Explorer", False, False), ("Open Editors", False, True), ("OS", False, True), ("src", True, False),
+            ("README.md", False, False), ("Outline", False, True), ("Timeline", False, True),
+            ("NPM Scripts", False, True)])
 
     def test_the_real_status_bar_read_alone(self):
         bar = context.status_bar(PASSES["3"], 1920, head="main")
@@ -280,6 +296,19 @@ class CodePartsTests(unittest.TestCase):
             # A detached HEAD names no branch.
             (main / "HEAD").write_text("0123456789abcdef0123456789abcdef01234567\n", encoding="utf-8")
             self.assertEqual(context.head_branch(both, "side"), "")
+
+    def test_a_head_that_is_not_a_file_is_never_opened(self):
+        # Opening a pipe with no writer would block; a thread keeps a regression from hanging the tests.
+        with tempfile.TemporaryDirectory() as folder:
+            library = _library(Path(folder))
+            head = Path(folder) / "OS" / ".git" / "HEAD"
+            head.unlink()
+            os.mkfifo(head)
+            found: dict[str, str] = {}
+            worker = threading.Thread(target=lambda: found.update(branch=context.head_branch(library, "OS")), daemon=True)
+            worker.start()
+            worker.join(5)
+            self.assertEqual(found, {"branch": ""})
 
 
 class RegionWordsTests(unittest.TestCase):
@@ -392,7 +421,8 @@ class ReadContextTests(unittest.TestCase):
             ("mousepad Mousepad", "*notes.txt - Mousepad", "normal", "You are in Mousepad, editing notes.txt, not saved."),
             ("libreoffice-writer libreoffice-writer", "Untitled 1 - LibreOffice Writer", "normal",
              "You are in LibreOffice Writer: Untitled 1."),
-            ("code Code", "Save changes?", "dialog", "You are in a VS Code dialog: Save changes?."),
+            ("code Code", "Save changes?", "dialog", "You are in a VS Code dialog: Save changes?"),
+            ("xfce4-terminal Xfce4-terminal", "Close window?", "dialog", "You are in a Terminal dialog: Close window?"),
         ]
         for cls, title, kind, said in cases:
             with self.subTest(title=title):
@@ -448,6 +478,22 @@ class ContextLineTests(unittest.TestCase):
         line = self._line("navigator firefox_firefox", "A" * 90 + " — Mozilla Firefox")
         self.assertEqual(line, "Firefox · " + "A" * 39 + "…")
 
+    def test_a_dialog_names_its_app(self):
+        desk = Desk()
+        desk.add("xfce4-terminal Xfce4-terminal", "Close window?", kind="dialog")
+        self.assertEqual(context.context_line(context.read_context(desk, ocr=False)), "Terminal · dialog · Close window?")
+
+
+class SentenceTests(unittest.TestCase):
+    def test_a_name_that_ends_with_its_own_stop_gets_no_second_one(self):
+        desk = Desk()
+        desk.add("navigator firefox_firefox", "What is a Kalman filter? - Medium — Mozilla Firefox")
+        self.assertEqual(context.describe_place(context.read_context(desk, ocr=False)),
+                         "You are in Firefox on Medium: What is a Kalman filter? I read only its title.")
+        entries = [context.Entry("src", folder=True), context.Entry("AIOS — Voice-First AI Operating Laye...")]
+        self.assertEqual(context.explorer_said(entries, "OS"),
+                         "The explorer shows OS: 1 folder: src; 1 file: AIOS — Voice-First AI Operating Laye...")
+
 
 class PrivacyTests(unittest.TestCase):
     def test_a_title_that_looks_like_a_secret_is_left_out(self):
@@ -461,6 +507,8 @@ class PrivacyTests(unittest.TestCase):
     def test_an_explorer_name_that_looks_like_a_secret_is_left_out(self):
         entries = [context.Entry("src", folder=True), context.Entry("password=hunter2"), context.Entry("README.md")]
         self.assertEqual(context.explorer_said(entries, "OS"), "The explorer shows OS: 1 folder: src; 1 file: README.md.")
+        self.assertEqual(context.explorer_said(entries, "token=abc123"),
+                         "The explorer shows the folder: 1 folder: src; 1 file: README.md.")
 
     def test_the_audit_log_keeps_the_length_of_what_was_said_never_the_words(self):
         from voice_os.runtime import Runtime
@@ -540,7 +588,8 @@ class CapabilityTests(unittest.TestCase):
         self.assertEqual(context.verify_read_status_bar({}, ctx, said), (True, "VS Code status bar read: 6 items"))
         desk = Desk()
         desk.add("thunar Thunar", "Lab Projects - Thunar")
-        self.assertEqual(context.run_read_status_bar({}, Ctx(desk, Screen())), "I read VS Code's status bar; Files is in front.")
+        self.assertEqual(context.run_read_status_bar({}, Ctx(desk, Screen())),
+                         "I read only VS Code's status bar, and Files is in front.")
 
     def test_read_the_tabs(self):
         ctx, _desk, _wid = self._code()

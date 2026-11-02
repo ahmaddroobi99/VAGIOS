@@ -216,7 +216,9 @@ def _code_view(editor: str) -> tuple[str, str]:
     return "file", editor
 
 
-_BROWSER = re.compile(r"\s+[—-]\s+Mozilla Firefox$")
+# A private window ends its title with "Mozilla Firefox Private Browsing" (Firefox's own strings; not seen here).
+_BROWSER = re.compile(r"\s+[—-]\s+Mozilla Firefox(?:\s+\(?Private Browsing\)?)?$")
+_NEW_TABS = frozenset({"", "Mozilla Firefox", "Mozilla Firefox Private Browsing", "New Tab", "New Private Tab"})
 _PROFILE = re.compile(r"\s+—\s+[^—]{1,40}\bprofile$", re.IGNORECASE)
 _SEPARATOR = re.compile(r"\s+[-—–|·]\s+")
 _REPO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}$")
@@ -224,7 +226,8 @@ _HOST = re.compile(r"^(?:https?://)?(?:www\.)?(?P<host>(?:[a-z0-9-]+\.)+[a-z]{2,
 
 
 def _tab_title(title: str) -> str:
-    """The page's own title: pagecontrol.page_name without its YouTube rule, which hides that a page is YouTube."""
+    """The page's own title, as pagecontrol.page_name gives it but keeping " - YouTube", which tells a YouTube page,
+    and taking off a private window's ending too."""
     text = _PROFILE.sub("", _BROWSER.sub("", " ".join(title.split())))
     return re.sub(r"^\(\d+\)\s+", "", text).strip()
 
@@ -242,7 +245,7 @@ def firefox_title(title: str, address: str = "", searched: str = "") -> Title:
     ("/results" or "/watch"), else the words searched last by voice.
     """
     text = _tab_title(title)
-    if text in {"", "Mozilla Firefox", "New Tab", "New Private Tab"}:
+    if text in _NEW_TABS:
         return Title(view="new tab")
     if text == "YouTube" or text.endswith(" - YouTube"):
         return _youtube(text, address.casefold(), searched)
@@ -581,6 +584,10 @@ _SECTIONS = frozenset(_squash(name) for name in (
     "Open Editors", "Outline", "Timeline", "NPM Scripts", "Folders", "Java Projects", "Maven", "Gradle",
     "No Folder Opened",
 ))
+# Sections whose own lines are not the folder's files: open editors, a file's symbols, its commits, scripts.
+_NOT_FILES = frozenset(_squash(name) for name in (
+    "Open Editors", "Outline", "Timeline", "NPM Scripts", "Java Projects", "Maven", "Gradle",
+))
 _CHEVRONS = frozenset({">", "v", "V", "›", "⌄", "∨", "»"})
 
 
@@ -682,13 +689,15 @@ def side_entries(words: Sequence[Word], box: tuple[int, int, int, int], workspac
 
     Read on 2026-11-01, an explorer line is an arrow (folders only), an icon read as one to three marks ("&", "BR",
     "Wi"), then the name; git and problem marks sit at the right edge. Sections such as Outline and Timeline, and
-    the workspace's own folder, are headers, not entries.
+    the workspace's own folder, are headers, not entries, and the lines of an open Outline (a file's symbols),
+    Timeline (its commits) or Open Editors are left out: they are not the folder's files.
     """
     left, top, width, height = box
     inside = [word for word in words
               if left <= word.left < left + width and top <= word.top < top + height and word.text.strip()]
     size = _text_height(inside)
     entries: list[Entry] = []
+    other = False
     for row in _rows(inside):
         runs = _runs(row, 2 * size)
         line = runs[0]
@@ -701,6 +710,10 @@ def side_entries(words: Sequence[Word], box: tuple[int, int, int, int], workspac
         if not name or not re.search(r"[A-Za-z0-9]", name):
             continue
         section = _squash(name) in _SECTIONS or bool(workspace and _squash(name) == _squash(workspace))
+        if section:
+            other = _squash(name) in _NOT_FILES
+        elif other:
+            continue
         entries.append(Entry(name, folder=folder and not section, section=section))
     return entries
 
@@ -793,10 +806,20 @@ def _language(text: str) -> str:
     return ""
 
 
-def head_branch(files: Any, workspace: str) -> str:
-    """The branch checked out in the approved project VS Code has open, from its .git/HEAD; "" when unknown.
+def _first_bytes(path: Path, limit: int = 512) -> str:
+    """The start of a regular file (never a pipe or a device, which could block)."""
+    if not path.is_file():
+        raise OSError(f"not a file: {path.name}")
+    with path.open(encoding="utf-8", errors="replace") as handle:
+        return handle.read(limit).strip()
 
-    Only a folder in config/approved-roots.txt is read (voice_os.files), and only that one small file.
+
+def head_branch(files: Any, workspace: str) -> str:
+    """The branch checked out in the approved project VS Code has open; "" when unknown.
+
+    Only a folder in config/approved-roots.txt counts (voice_os.files), and only its git HEAD is read, a few hundred
+    bytes: .git/HEAD, or for a git worktree, whose .git is a file naming its folder in the main repository, the HEAD
+    there.
     """
     if files is None or not workspace:
         return ""
@@ -809,13 +832,12 @@ def head_branch(files: Any, workspace: str) -> str:
     git = Path(root.path) / ".git"
     try:
         if git.is_file():
-            # A worktree's .git is a file: "gitdir: <the worktree's folder in the main repository>".
-            pointer = git.read_text(encoding="utf-8").strip()
+            pointer = _first_bytes(git)
             if not pointer.startswith("gitdir:"):
                 return ""
             folder = Path(pointer[len("gitdir:"):].strip())
             git = folder if folder.is_absolute() else Path(root.path) / folder
-        head = (git / "HEAD").read_text(encoding="utf-8").strip()
+        head = _first_bytes(git / "HEAD")
     except OSError:
         return ""
     found = re.match(r"^ref: refs/heads/(\S+)$", head)
@@ -990,6 +1012,17 @@ def _count(number: int, noun: str) -> str:
     return f"{number} {noun}{'' if number == 1 else 's'}"
 
 
+def _tidy(text: str) -> str:
+    """No second stop after a name that ends with its own: "Save changes?." is "Save changes?", "Laye...." is
+    "Laye..."."""
+    return re.sub(r"([?!…]|\.\.\.)\.(?=\s|$)", r"\1", text)
+
+
+def _app_name(place: Place) -> str:
+    """The app's name as a line starts with it: the terminal is "Terminal"."""
+    return "Terminal" if place.kind == "terminal" else place.label
+
+
 _CODE_SAID = {
     "welcome": "on the Welcome page",
     "settings": "in Settings",
@@ -1095,7 +1128,9 @@ def _firefox_sentence(parts: Title) -> str:
 def _first_sentence(place: Place) -> str:
     parts = place.parts
     if place.dialog:
-        return f"You are in a {place.label} dialog: {' '.join(place.title.split())}."
+        app = _app_name(place)
+        article = "an" if app[:1].casefold() in {"a", "e", "i", "o", "u"} else "a"
+        return f"You are in {article} {app} dialog: {' '.join(place.title.split())}."
     if place.kind == "code":
         return _code_sentence(parts)
     if place.kind == "browser":
@@ -1131,7 +1166,7 @@ def describe_place(place: Place) -> str:
             said.append("First headings: " + "; ".join(shown) + ".")
     if place.kind in {"code", "browser"} and place.window_id is not None and not place.read and not place.dialog:
         said.append("I read only its title.")
-    return " ".join(said)
+    return _tidy(" ".join(said))
 
 
 def _short(text: str, limit: int = 40) -> str:
@@ -1146,7 +1181,7 @@ def context_line(place: Place) -> str:
         return "Nothing in front"
     parts = place.parts
     if place.dialog:
-        pieces = [place.label, "dialog", place.title]
+        pieces = [_app_name(place), "dialog", place.title]
     elif place.kind == "code":
         editor = (parts.name or parts.view.capitalize()) + (" ●" if parts.unsaved else "")
         pieces = ["VS Code", parts.workspace, editor.strip()]
@@ -1256,9 +1291,10 @@ def explorer_said(entries: Sequence[Entry], workspace: str = "") -> str:
         said.append(f"{_count(len(folders), 'folder')}: {_listed(folders)}")
     if files:
         said.append(f"{_count(len(files), 'file')}: {_listed(files)}")
-    text = f"The explorer shows {workspace or 'the folder'}: " + "; ".join(said) + "."
+    shown = workspace if workspace and _safe(workspace) else "the folder"
+    text = f"The explorer shows {shown}: " + "; ".join(said) + "."
     sections = [entry.name for entry in named if entry.section and _squash(entry.name) != _squash(workspace)]
-    return text + (f" Below them: {_and(sections)}." if sections else "")
+    return _tidy(text + (f" Below them: {_and(sections)}." if sections else ""))
 
 
 def run_read_explorer(_arguments: dict[str, str], ctx: Any) -> str:
@@ -1305,7 +1341,7 @@ def run_read_status_bar(_arguments: dict[str, str], ctx: Any) -> str:
     if place.window_id is None:
         return "I cannot see a window in front."
     if place.kind != "code":
-        return f"I read VS Code's status bar; {place.label} is in front."
+        return f"I read only VS Code's status bar, and {place.label} is in front."
     bar = place.status
     if bar is None or bar.empty():
         return "I could not read VS Code's status bar." if place.read else "I could not read VS Code's window."
@@ -1315,7 +1351,7 @@ def run_read_status_bar(_arguments: dict[str, str], ctx: Any) -> str:
         return "I left out VS Code's status bar: it may hold a secret."
     found = (bar.branch, bar.errors is not None, bar.line is not None, bar.language)
     ctx.notes["context.status"] = sum(1 for item in found if item) + len(other)
-    return "Status bar: " + "; ".join(part for part in (said, ", ".join(other)) if part) + "."
+    return _tidy("Status bar: " + "; ".join(part for part in (said, ", ".join(other)) if part) + ".")
 
 
 def verify_read_status_bar(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
@@ -1338,15 +1374,15 @@ def tabs_said(place: Place) -> str:
         secondary = place.region(SECONDARY)
         if secondary is not None:
             said += f" On the right: {_and(secondary.items)}."
-        return said.strip()
+        return _tidy(said.strip())
     tabs = place.region(TAB_STRIP)
     names = [text for text in (_safe(item) for item in (tabs.items if tabs else ())) if text]
     if not names:
         return ""
     front = _safe(_tab_title(place.title))
-    return f"{_count(len(names), 'tab')}: " + "; ".join(names[:MAX_NAMES]) + (
+    return _tidy(f"{_count(len(names), 'tab')}: " + "; ".join(names[:MAX_NAMES]) + (
         f"; and {len(names) - MAX_NAMES} more" if len(names) > MAX_NAMES else "") + "." + (
-        f" In front: {front}." if front else "")
+        f" In front: {front}." if front else ""))
 
 
 def run_read_tabs(_arguments: dict[str, str], ctx: Any) -> str:
@@ -1357,7 +1393,7 @@ def run_read_tabs(_arguments: dict[str, str], ctx: Any) -> str:
     if place.kind == "terminal":
         return "I do not read terminal windows."
     if place.kind not in {"code", "browser"}:
-        return f"I read the tabs of VS Code and Firefox; {place.label} is in front."
+        return f"I read only the tabs of VS Code and Firefox, and {place.label} is in front."
     said = tabs_said(place)
     if not said:
         return f"I could not read the tabs of {place.label}."
