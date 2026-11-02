@@ -449,7 +449,10 @@ class EngineTests(unittest.TestCase):
             )
             engine.handle("computer start writing")
             engine.handle("open mousepad")
-        self.assertEqual(notes.typed, ["Open mousepad"])
+            # Any other name, and a program that is never started, stay words of the text too.
+            engine.handle("open lichess")
+            engine.handle("go to settings")
+        self.assertEqual(notes.typed, ["Open mousepad", " Open lichess", " Go to settings"])
 
 
 class MicrophoneChoice(unittest.TestCase):
