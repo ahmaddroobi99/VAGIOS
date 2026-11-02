@@ -141,6 +141,15 @@ class MenuTests(unittest.TestCase):
         menu.entry("editor", menu.user, Name="My Editor", Exec="editor", NoDisplay="true")
         self.assertEqual(menu.entries(), [])
 
+    def test_the_apps_own_name_in_its_id(self):
+        from voice_os.appcatalog import _id_name
+
+        cases = {"org.xfce.ristretto": "ristretto", "org.gnome.Rhythmbox3": "Rhythmbox", "kdenlive_kdenlive": "kdenlive",
+                 "firmware-updater_firmware-updater-app": "firmware-updater-app", "display-im7.q16": "display-im7.q16",
+                 "mate-calc": "mate-calc"}
+        for desktop_id, name in cases.items():
+            self.assertEqual(_id_name(desktop_id), name, desktop_id)
+
     def test_exec_field_codes_and_env_are_not_the_program(self):
         entry = Entry("x", "X", exec_line="env GDK_BACKEND=x11 /usr/bin/thing --new %U %%done")
         self.assertEqual(entry.program, "/usr/bin/thing")

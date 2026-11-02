@@ -231,10 +231,15 @@ def _base(program: str) -> str:
 
 
 def _id_name(desktop_id: str) -> str:
-    """The app part of an id: "org.xfce.ristretto" → "ristretto", the snap "kdenlive_kdenlive" → "kdenlive"."""
-    last = desktop_id.rsplit(".", 1)[-1] if "." in desktop_id else desktop_id
-    head, _, tail = last.partition("_")
-    return re.sub(r"\d+$", "", tail if tail and tail != head else head)
+    """The app part of an id: the reverse-DNS "org.xfce.ristretto" → "ristretto" ("org.gnome.Rhythmbox3" →
+    "Rhythmbox"), the snap "kdenlive_kdenlive" → "kdenlive"; any other id ("display-im7.q16") is itself."""
+    parts = desktop_id.split(".")
+    if len(parts) >= 3:
+        return re.sub(r"\d+$", "", parts[-1]) or parts[-1]
+    head, _, tail = desktop_id.partition("_")
+    if not tail:
+        return desktop_id
+    return head if tail == head else tail
 
 
 # A first word of a Name that names the maker, not the app: "MATE Calculator" is also "calculator".
