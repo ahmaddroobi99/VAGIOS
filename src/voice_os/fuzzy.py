@@ -69,8 +69,9 @@ from voice_os.text import normalize
 SUGGEST_SECONDS = 20.0
 RUN = "run"
 ASK = "ask"
-# A phrase is offered at this score and this lead over the next phrase that means something else. It runs
-# unasked (tier 0 or 1 only) at the higher pair. A single heard word needs SINGLE_SCORE and is always asked.
+# A phrase is offered at this score and this lead over the next phrase that means something else. It may run
+# unasked at the higher pair (tier 0 or 1, and on _UNASKED). A single heard word needs SINGLE_SCORE and is
+# always asked.
 # scripts/voice_eval.py 2 --fuzzy on 2026-11-01: 1 of 11 command misses fixed ("pass" asked as "pause"), none
 # wrong; of 144 readings of 36 ordinary sentences, one was asked about ("next mind" as "next menu"), which the
 # two-word rule in _eligible now leaves alone. On 2026-11-02, with that rule and _UNASKED: 353 of 364 command
