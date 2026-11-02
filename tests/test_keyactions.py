@@ -764,6 +764,18 @@ class CodeTests(Shortcuts):
         self.assertTrue(actor.accept("press control shift b").startswith("In VS Code Ctrl+Shift+B runs"))
         self.assertEqual((desk.keys, desk.activated), ([], []))
 
+    def test_ctrl_o_is_not_pressed_in_vs_code_since_its_terminal_panel_runs_the_typed_line(self):
+        # VS Code passes Ctrl+O to its terminal panel (not in its commands-to-skip-shell list), and zsh's emacs keys
+        # bind ^O to accept-line-and-down-history: the half-typed command would run as if Enter were pressed.
+        desk, _wid = _desk()
+        self.assertEqual(_actor(desk).accept("press control o"),
+                         "In VS Code Ctrl+O would run the line typed in its terminal panel, as Enter does, and I "
+                         "cannot see which part has the keyboard, so I do not press it.")
+        self.assertEqual((desk.keys, desk.activated), ([], []))
+        firefox, page = _desk(FIREFOX, "Docs — Mozilla Firefox")
+        self.assertEqual(_actor(firefox).accept("press control o"), "Pressed Ctrl+O in Firefox.")
+        self.assertEqual(firefox.keys, [(page, "ctrl+o")])
+
     def test_vs_code_keys_read_as_xdotool_keys(self):
         cases = {"ctrl+shift+e": "ctrl+shift+e", "ctrl+k ctrl+h": "ctrl+k ctrl+h", "ctrl+`": "ctrl+grave",
                  "ctrl+numpad0": "ctrl+KP_0", "shift+f3": "shift+F3", "ctrl+\\": "ctrl+backslash",

@@ -21,8 +21,8 @@ the front first, only when it is not already there (activating a window that is 
 open), and nothing is pressed unless it is in front. A terminal takes only view keys: zoom, tabs, scrolling, copy
 (Ctrl+Shift+C) and shortcuts the window manager itself takes, except closing the window; never Enter, Ctrl+C,
 Ctrl+D or any typing. VS Code may have its terminal panel holding the keyboard without Voice OS seeing it, so
-"press" never sends VS Code Ctrl+C, Ctrl+D or Ctrl+Backslash, nor the keys that run the project's code (F5,
-Ctrl+Shift+B). Run dialogs (xfrun4) are never opened by a key. A click always lands where the pointer already is,
+"press" never sends VS Code Ctrl+C, Ctrl+D or Ctrl+Backslash, nor Ctrl+O (Enter to the shell there), nor the keys
+that run the project's code (F5, Ctrl+Shift+B). Run dialogs (xfrun4) are never opened by a key. A click always lands where the pointer already is,
 and only when the pointer is over that window or a menu it has open; it never answers a robot check.
 
 The key combinations are the ones bound on this machine, read on 2026-11-01:
@@ -515,6 +515,10 @@ _THUNAR_NEVER = "In the file manager Delete moves files to the trash or deletes 
 # and it is not, 2026-11-02): Ctrl+C interrupts the program, Ctrl+D ends the shell, Ctrl+\ quits the program.
 # "copy that" copies with Ctrl+Insert, which never reaches a program.
 _CODE_SIGNALS = frozenset({"ctrl+c", "ctrl+d", "ctrl+backslash"})
+# Ctrl+O is not among the commands VS Code keeps from its terminal (its default commands-to-skip-shell list, read
+# from the 1.143.1 workbench bundle on 2026-11-02), so it reaches the shell there as ^O, which zsh (the terminal
+# profile here, emacs keys) binds to accept-line-and-down-history: the line typed at the prompt runs, as with Enter.
+_CODE_ENTERS = frozenset({"ctrl+o"})
 # And these run the project's code (debug, run, restart, the build task): code runs only after approve, as for
 # "run the tests".
 _CODE_RUNS = frozenset({"F5", "ctrl+F5", "ctrl+shift+F5", "ctrl+shift+b"})
@@ -530,6 +534,9 @@ def _never_here(combo: str, context: str) -> str:
         if context == VSCODE and chord in _CODE_SIGNALS:
             return (f"In VS Code {spoken_combo(chord)} would stop a program running in its terminal panel, and I "
                     "cannot see which part has the keyboard, so I do not press it. To copy, say copy that.")
+        if context == VSCODE and chord in _CODE_ENTERS:
+            return (f"In VS Code {spoken_combo(chord)} would run the line typed in its terminal panel, as Enter does, "
+                    "and I cannot see which part has the keyboard, so I do not press it.")
         if context == VSCODE and chord in _CODE_RUNS:
             return (f"In VS Code {spoken_combo(chord)} runs the project's code, which I do only after you approve "
                     "it: say run the tests.")
