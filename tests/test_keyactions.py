@@ -262,6 +262,28 @@ class ParseTests(unittest.TestCase):
         self.assertIn("xkill", parse("press control alt escape").text)
         self.assertIn("text console", parse("press control alt f two").text)
         self.assertIn("display settings", parse("press super p").text)
+        # Another modifier held with Ctrl+Alt does not make those keys safe.
+        self.assertIn("text console", parse("press control alt shift f one").text)
+        self.assertEqual(parse("press control alt shift delete").text,
+                         "I never press Ctrl+Alt+Shift+Delete: it logs you out.")
+
+    def test_a_key_that_would_type_a_character_is_never_pressed(self):
+        # A letter, digit or punctuation key types into a field nobody checked; writing is dictation's.
+        for phrase, keys in (("press the a key", "A"), ("press shift a", "Shift+A"), ("press the five key", "5"),
+                             ("press the slash key", "Slash"), ("hit the x key", "X")):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(parse(phrase).text, f"I never press {keys}: {keyactions.TYPES}.")
+        # With Ctrl, Alt or Super the same keys are shortcuts.
+        for phrase, keys in (("press control a", "ctrl+a"), ("press alt three", "alt+3"),
+                             ("press control shift p", "ctrl+shift+p"), ("press super d", "super+d")):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(parse(phrase).extra["keys"], keys)
+
+    def test_space_is_pressed_once_like_enter(self):
+        self.assertEqual(parse("press space").extra, {"keys": "space", "times": "1"})
+        self.assertEqual(parse("press space twice").text,
+                         "I press Space only once at a time, and only after you say approve submit.")
+        self.assertEqual(parse("press control space").extra, {"keys": "ctrl+space", "times": "1"})
 
     def test_named_actions_and_their_counts(self):
         cases = {
@@ -341,6 +363,7 @@ class TierTests(unittest.TestCase):
             "press back space": 2, "press control w": 2, "press control q": 2, "press alt f four": 2,
             "press control s": 2, "press control x": 2, "press control v": 2, "press control z": 2,
             "press control y": 2, "press control shift p": 1, "press escape": 1, "press f five": 1,
+            "press space": 3, "press shift space": 3, "press control space": 1, "press tab": 1,
             "save the file": 2, "undo": 2, "redo": 2, "delete the line": 2, "format the document": 2,
             "comment the line": 2, "lock the screen": 2, "focus explorer": 1, "zoom in": 1, "go to tab three": 1,
             "click here": 1, "right click": 1, "click anyway": 2, "double click": 2, "middle click": 2,
@@ -351,13 +374,15 @@ class TierTests(unittest.TestCase):
                 self.assertEqual(self.tier(phrase), tier)
 
     def test_never_keys_are_tier_four_and_fail_the_argument_check_even_if_planned(self):
-        for combo in ("ctrl+alt+Delete", "ctrl+alt+Escape", "ctrl+alt+F1", "ctrl+alt+BackSpace", "super+p"):
+        for combo in ("ctrl+alt+Delete", "ctrl+alt+Escape", "ctrl+alt+F1", "ctrl+alt+BackSpace", "super+p",
+                      "ctrl+alt+shift+F7", "a", "shift+a", "5", "slash"):
             with self.subTest(combo=combo):
                 self.assertEqual(press_tier(combo), 4)
                 self.assertEqual(tier_for("press_keys", {"keys": combo, "times": "1"}, CAPABILITIES), 4)
                 self.assertIsNotNone(validate(CAPABILITIES["press_keys"], {"keys": combo, "times": "1"}))
         # Enter is never repeated; unknown keys and shell characters never pass.
-        for arguments in ({"keys": "Return", "times": "2"}, {"keys": "ctrl+shift+p", "times": "21"},
+        for arguments in ({"keys": "Return", "times": "2"}, {"keys": "space", "times": "2"},
+                          {"keys": "ctrl+shift+p", "times": "21"},
                           {"keys": "XF86PowerOff", "times": "1"}, {"keys": "ctrl+c;ls", "times": "1"},
                           {"keys": "Tab", "times": "0"}):
             with self.subTest(arguments=arguments):
@@ -470,6 +495,21 @@ class KeyRunTests(Shortcuts):
         self.assertEqual(desk.keys, [])
         self.assertEqual(actor.accept("approve submit"), "Pressed Enter in Firefox.")
         self.assertEqual(desk.keys, [(wid, "Return")])
+
+    def test_space_presses_a_focused_button_so_it_waits_for_approve_submit(self):
+        desk, wid = _desk(FIREFOX, "Messages — Mozilla Firefox")
+        actor = _actor(desk)
+        self.assertEqual(actor.accept("press space"), "Say approve submit to press Space in the window you are using.")
+        self.assertEqual(actor.accept("approve"), "Say approve submit.")
+        self.assertEqual(desk.keys, [])
+        self.assertEqual(actor.accept("approve submit"), "Pressed Space in Firefox.")
+        self.assertEqual(desk.keys, [(wid, "space")])
+
+    def test_a_typed_character_is_refused_before_any_window_is_touched(self):
+        desk, _wid = _desk()
+        actor = _actor(desk)
+        self.assertTrue(actor.accept("press the q key").startswith("I never press Q: it would type a character"))
+        self.assertEqual((desk.keys, desk.activated), ([], []))
 
     def test_a_tab_switch_counts_only_when_the_title_changes(self):
         desk, wid = _desk(FIREFOX, "One — Mozilla Firefox")

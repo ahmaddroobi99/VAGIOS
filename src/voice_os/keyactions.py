@@ -7,8 +7,11 @@ Three kinds of command:
   manager, Xfce Terminal, Mousepad, any other window, and the desktop itself), a tier, whether it may repeat (1 to
   20 times), and what its check can honestly see afterwards.
 - "press <keys>": spoken key names to one xdotool combination ("press control shift p", "press f five", "press
-  escape", "hit enter"). Enter is tier 3 and never repeated; Delete, Backspace, close, quit, save, cut, paste, undo
-  and redo are tier 2; logging out, xkill, text consoles and the display settings are never pressed.
+  escape", "hit enter"). Enter, and Space without Ctrl, Alt or Super (both press the button that has the keyboard),
+  are tier 3 and never repeated; Delete, Backspace, close, quit, save, cut, paste, undo and redo are tier 2; logging
+  out, xkill, text consoles and the display settings are never pressed, and neither is a letter, digit or
+  punctuation key without Ctrl, Alt or Super: that would type into a field nobody checked, and writing is
+  dictation's, which proves the field first (voice_os.dictation).
 - The pointer: "move the mouse to the top left", "move the mouse down three", "click here", "double click", "right
   click", "scroll left", "scroll down five times", and "what can I do here", which lists what the window in front
   understands.
@@ -433,9 +436,14 @@ _NEVER = {
     "ctrl+alt+Escape": "it starts xkill, which kills the next window you click",
     "ctrl+alt+BackSpace": "it can end the whole desktop session",
     "super+p": "it opens the display settings",
-    **{f"ctrl+alt+F{index}": "it switches to a text console" for index in range(1, 13)},
 }
+_CONSOLE = re.compile(r"F(?:[1-9]|1[0-2])")
 _POWER_KEYS = frozenset({"XF86PowerOff", "XF86Sleep", "XF86Suspend", "XF86Hibernate", "XF86LogOff", "XF86Display"})
+# A letter, digit or punctuation key without Ctrl, Alt or Super writes a character into whatever has the keyboard.
+_TYPED = frozenset({*"abcdefghijklmnopqrstuvwxyz", *"0123456789", "plus", "minus", "equal", "slash", "backslash",
+                    "comma", "period", "grave", "semicolon", "apostrophe"})
+_COMMAND_MODS = frozenset({"ctrl", "alt", "super"})
+TYPES = "it would type a character into a field I have not checked. Say start dictation to write"
 # Keys that close, quit, save, cut, paste, undo or lock: tier 2.
 _CHANGES = frozenset({"ctrl+w", "ctrl+shift+w", "ctrl+q", "ctrl+shift+q", "alt+F4", "ctrl+F4", "ctrl+s",
                       "ctrl+shift+s", "ctrl+x", "ctrl+v", "ctrl+shift+v", "shift+Insert", "ctrl+z", "ctrl+shift+z",
@@ -444,14 +452,35 @@ _ENTER = frozenset({"Return", "KP_Enter", "ISO_Enter"})
 _ERASE = frozenset({"Delete", "KP_Delete", "BackSpace"})
 
 
+def never_reason(combo: str) -> str:
+    """Why these keys are never pressed by voice; "" when they may be."""
+    for chord in canonical(combo).split():
+        *mods, key = chord.split("+")
+        held = set(mods)
+        if chord in _NEVER:
+            return _NEVER[chord]
+        if key in _POWER_KEYS:
+            return "it powers off or changes settings"
+        if {"ctrl", "alt"} <= held:
+            # With Ctrl and Alt held these keys belong to the X server or the session, whatever else is held.
+            if _CONSOLE.fullmatch(key):
+                return "it switches to a text console"
+            if key in {"Delete", "KP_Delete", "Escape", "BackSpace"}:
+                return _NEVER[f"ctrl+alt+{key.removeprefix('KP_')}"]
+        if key in _TYPED and not held & _COMMAND_MODS:
+            return TYPES
+    return ""
+
+
 def press_tier(combo: str) -> int:
-    """4 never, 3 for Enter with any modifiers, 2 for keys that erase, close, quit, save, cut, paste or undo, else 1."""
+    """4 never; 3 for Enter, and Space without Ctrl, Alt or Super, since both press the button that has the keyboard
+    (a focused Send is sent by either); 2 for keys that erase, close, quit, save, cut, paste, undo or lock; else 1."""
+    if never_reason(combo):
+        return 4
     tier = 1
     for chord in canonical(combo).split():
-        key = chord.split("+")[-1]
-        if chord in _NEVER or key in _POWER_KEYS:
-            return 4
-        if key in _ENTER:
+        *mods, key = chord.split("+")
+        if key in _ENTER or (key == "space" and not set(mods) & _COMMAND_MODS):
             tier = max(tier, 3)
         elif key in _ERASE or chord in _CHANGES:
             tier = max(tier, 2)
@@ -494,11 +523,11 @@ def pressed_keys(phrase: str) -> Match:
         return None
     tier = press_tier(combo)
     if tier >= 4:
-        return f"I never press {spoken_combo(combo)}: {_NEVER.get(combo, 'it powers off or changes settings')}."
+        return f"I never press {spoken_combo(combo)}: {never_reason(combo)}."
     if not 1 <= times <= MAX_TIMES:
         return f"I press a key at most {MAX_TIMES} times."
     if tier >= 3 and times > 1:
-        return "I press Enter only once at a time, and only after you say approve submit."
+        return f"I press {spoken_combo(combo)} only once at a time, and only after you say approve submit."
     return "press_keys", {"keys": combo, "times": str(times)}
 
 
