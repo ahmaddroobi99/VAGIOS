@@ -776,6 +776,24 @@ class CodeTests(Shortcuts):
         self.assertEqual(_actor(firefox).accept("press control o"), "Pressed Ctrl+O in Firefox.")
         self.assertEqual(firefox.keys, [(page, "ctrl+o")])
 
+    def test_no_named_action_presses_a_key_that_press_refuses_in_vs_code(self):
+        # A named action must not reach a program in the terminal panel by a key "press" refuses there. After a
+        # first chord of Ctrl+K VS Code waits for the second, so the second never reaches the terminal. Desktop
+        # shortcuts (Ctrl+F5 is workspace five here) are taken by the window manager before VS Code sees them.
+        for action in CATALOG:
+            chords = combo_for(action, "vscode").split()
+            if chords and not action.bound:
+                with self.subTest(action=action.name):
+                    self.assertEqual(keyactions._never_here(chords[0], "vscode"), "")
+                    self.assertTrue(len(chords) == 1 or chords[0] == "ctrl+k")
+
+    def test_split_the_editor_never_sends_ctrl_backslash_alone(self):
+        # Ctrl+Backslash alone quits a program running in VS Code's terminal panel; the Ctrl+K chord stays VS Code's.
+        desk, wid = _desk()
+        self.assertEqual(_actor(desk).accept("split the editor"),
+                         "Pressed Ctrl+K Ctrl+Backslash in VS Code: split editor down.")
+        self.assertEqual(desk.keys, [(wid, "ctrl+k"), (wid, "ctrl+backslash")])
+
     def test_vs_code_keys_read_as_xdotool_keys(self):
         cases = {"ctrl+shift+e": "ctrl+shift+e", "ctrl+k ctrl+h": "ctrl+k ctrl+h", "ctrl+`": "ctrl+grave",
                  "ctrl+numpad0": "ctrl+KP_0", "shift+f3": "shift+F3", "ctrl+\\": "ctrl+backslash",

@@ -162,7 +162,12 @@ CATALOG: tuple[KeyAction, ...] = (
               named={_M: "close the document"}),
     KeyAction("reopen_editor", "reopen the closed editor", ("reopen the closed editor", "reopen the editor",
                                                             "reopen closed editor"), {_V: "ctrl+shift+t"}, check=TITLE),
-    KeyAction("split_editor", "split editor", ("split the editor", "split editor"), {_V: "ctrl+backslash"}),
+    # Not Ctrl+Backslash (Split Editor): VS Code passes it to its terminal panel when that panel has the keyboard,
+    # where it quits the program running (xterm.js sends it as ^\). A chord starting with Ctrl+K is always VS
+    # Code's own, terminal or not, so this is Split Editor Orthogonal, Ctrl+K Ctrl+Backslash: one editor above the
+    # other, since side by side is to the right here.
+    KeyAction("split_editor", "split editor down", ("split the editor", "split editor"),
+              {_V: "ctrl+k ctrl+backslash"}),
     KeyAction("definition", "go to definition", ("go to definition", "go to the definition"), {_V: "F12"}),
     KeyAction("navigate_back", "navigate back", ("navigate back",), {_V: "ctrl+alt+minus"}, repeats=True),
     KeyAction("navigate_forward", "navigate forward", ("navigate forward",), {_V: "ctrl+shift+minus"}, repeats=True),
