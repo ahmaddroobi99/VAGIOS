@@ -281,6 +281,8 @@ class Actor:
                 inspect=self._run_state,
                 confirm=self._plan_confirm,
                 paused=lambda: self.paused,
+                # After a restart, a step that may have happened runs again only after this approve.
+                ask=lambda question, action: self._ask_confirm(question, action, "resume_plan", {"plan": question}),
             ),
         )
         # A yes-or-no question of the actor's own (resume a task, run a model's plan, forget tasks): what, until when, and the action.

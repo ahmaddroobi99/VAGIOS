@@ -6,7 +6,12 @@ task store does ("verified", "failed", "running" for an unknown outcome, "pendin
 
 from __future__ import annotations
 
+import json
+import os
+import stat
+import tempfile
 import unittest
+from pathlib import Path
 
 from tests.test_autonomy import Scripted, _plan
 from voice_os.autopilot import Autopilot, Hooks
@@ -14,8 +19,16 @@ from voice_os.files import FileLibrary
 from voice_os.runtime import plan
 
 
+class Crash(BaseException):
+    """Voice OS dying in the middle of a step: nothing after it runs, only what was on disk is left."""
+
+
 class Runs:
-    """Plays each phrase's scripted outcomes in order: "ok", "fail:<what was said>", "unknown" or "approve"."""
+    """Plays each phrase's scripted outcomes in order: "ok", "fail:<what was said>", "unknown", "approve" or "crash".
+
+    ``stored`` stands for the task store on disk: each step's state as the orchestrator records it. A "crash" leaves
+    that step "running" there, as the orchestrator marks a step before it runs, and stops everything.
+    """
 
     def __init__(self, outcomes: dict[str, list[str]] | None = None) -> None:
         self.outcomes = {phrase: list(results) for phrase, results in (outcomes or {}).items()}
@@ -47,6 +60,10 @@ class Runs:
             elif result == "approve":
                 said.append(f"Say approve to {phrase}.")
                 status = "awaiting_approval"
+            elif result == "crash":
+                states[index] = "running"
+                self.stored[run_id] = ("running", states)
+                raise Crash(phrase)
             break
         self.stored[run_id] = (status, states)
         return " ".join(said), status
@@ -345,35 +362,336 @@ class PauseAndStateTests(unittest.TestCase):
 
 
 class RestartTests(unittest.TestCase):
-    def test_an_unfinished_plan_survives_a_restart_and_goes_on_from_the_first_step_not_done(self):
-        import os
-        import stat
-        import tempfile
-        from pathlib import Path
+    """MEM-007, PLN-006, NFR-011: the plan file is whole after a crash, and a restart never repeats blind."""
 
-        store = Path(tempfile.mkdtemp()) / "autopilot.json"
-        runs = Runs({"play the second video": ["fail:There is no list of videos here."]})
-        first = Autopilot(Scripted(FULL, {"say": "no"}, {"say": "no"}, {"say": "no"}, {"say": "no"}), runs.hooks())
+    GOAL = "open youtube, open my documents folder and tell me what windows are open"
+    PLAN = _plan(["open youtube", "open my documents folder", "tell me what windows are open"],
+                 {"part": 1, "do": "open you tube"},
+                 {"part": 2, "do": "open my documents folder"},
+                 {"part": 3, "do": "what windows are open"})
+
+    def _store(self) -> Path:
+        return Path(tempfile.mkdtemp()) / "state" / "autopilot.json"
+
+    def _crashed(self, outcomes: dict[str, list[str]]) -> tuple[Runs, Path]:
+        """A plan that was running when Voice OS died at the step scripted "crash"."""
+        runs, store = Runs(outcomes), self._store()
+        first = Autopilot(Scripted(self.PLAN), runs.hooks())
         first.store = store
-        said = first.start(GOAL)
-        self.assertIn("Not done", said)
-        self.assertEqual(stat.S_IMODE(os.stat(store).st_mode), 0o600)
-        self.assertNotIn("no list of videos", store.read_text())
-        # A new Voice OS: nothing in memory, the plan on disk.
-        later = Runs()
-        second = Autopilot(Scripted(), later.hooks())
-        second.store = store
-        said = second.continue_plan()
-        self.assertEqual(later.calls, [["play the second video"]])
-        self.assertTrue(said.endswith("checked: 2 parts, 3 steps."), said)
+        with self.assertRaises(Crash):
+            first.start(self.GOAL)
+        return runs, store
+
+    def _restart(self, runs: Runs, store: Path, outcomes: dict[str, list[str]] | None = None):
+        """A new Voice OS: nothing in memory; the plan file and the task store are what is left on disk."""
+        later = Runs(outcomes)
+        later.stored = runs.stored
+        asked: list[tuple[str, object]] = []
+        hooks = later.hooks()
+        hooks.ask = lambda question, action: asked.append((question, action)) or question
+        announced: list[str] = []
+        hooks.announce = announced.append
+        pilot = Autopilot(Scripted(), hooks)
+        pilot.store = store
+        return pilot, later, asked, announced
+
+    def test_the_round_is_on_disk_before_its_first_step_runs_and_the_file_is_600(self):
+        runs, store = self._crashed({"open my documents folder": ["crash"]})
+        data = json.loads(store.read_text(encoding="utf-8"))
+        self.assertEqual((data["state"], data["position"], data["done"]), ("running", 0, []))
+        self.assertEqual(data["inflight"]["steps"], ["s1", "s2", "s3"])
+        self.assertEqual(stat.S_IMODE(store.stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(store.parent.stat().st_mode), 0o700)
+
+    def test_after_every_step_the_file_holds_its_outcome(self):
+        import voice_os.autopilot as autopilot
+
+        old = autopilot.SEGMENT
+        autopilot.SEGMENT = 1
+        self.addCleanup(setattr, autopilot, "SEGMENT", old)
+        store = self._store()
+        runs = Runs()
+        seen: list[tuple[list[str], list[str]]] = []
+        hooks = runs.hooks()
+        original = hooks.run_round
+
+        def run_round(goal, phrases, tiers, run_id):
+            data = json.loads(store.read_text(encoding="utf-8"))
+            seen.append((data["done"], data["inflight"]["steps"]))
+            return original(goal, phrases, tiers, run_id)
+
+        hooks.run_round = run_round
+        pilot = Autopilot(Scripted(self.PLAN), hooks)
+        pilot.store = store
+        said = pilot.start(self.GOAL)
+        self.assertEqual(seen, [([], ["s1"]), (["s1"], ["s2"]), (["s1", "s2"], ["s3"])])
+        self.assertTrue(said.endswith("Every part of the request was carried out and checked: 3 parts, 3 steps."), said)
+        # A plan that is done keeps no file.
         self.assertFalse(store.exists())
-        self.assertEqual(second.continue_plan(), "There is no paused plan.")
+
+    def test_a_crash_between_running_and_the_outcome_stops_and_asks_before_repeating(self):
+        runs, store = self._crashed({"open my documents folder": ["crash"]})
+        pilot, later, asked, _announced = self._restart(runs, store)
+        said = pilot.continue_plan()
+        self.assertEqual(said, f"Plan: {self.GOAL}. 1 of 3 steps are done. Step 2, open my documents folder, was "
+                               "running when it stopped and may have happened; check it first. Say approve to continue "
+                               "from step 2, or reject.")
+        self.assertEqual(later.calls, [])
+        # Rejected (the action is never run): nothing runs, and the same question comes back later.
+        self.assertTrue(store.exists())
+        self.assertEqual(pilot.continue_plan(), said)
+        self.assertEqual(later.calls, [])
+        # Approved after checking: on from step 2; step 1, verified before the crash, does not run again.
+        _question, action = asked[-1]
+        said = action()
+        self.assertEqual(later.calls, [["open my documents folder", "what windows are open"]])
+        self.assertTrue(said.endswith("Every part of the request was carried out and checked: 3 parts, 3 steps."), said)
+        self.assertFalse(store.exists())
+        self.assertEqual(pilot.continue_plan(), "There is no paused plan.")
+
+    def test_a_step_that_only_reads_runs_again_after_a_restart_and_the_person_hears_why(self):
+        runs, store = self._crashed({"what windows are open": ["crash"]})
+        pilot, later, asked, announced = self._restart(runs, store)
+        said = pilot.continue_plan()
+        self.assertEqual(asked, [])
+        self.assertEqual(later.calls, [["what windows are open"]])
+        self.assertIn("Step 3, what windows are open may have happened before the restart. It is safe to repeat, so I "
+                      "run it again.", announced)
+        self.assertTrue(said.endswith("checked: 3 parts, 3 steps."), said)
+
+    def test_with_no_record_of_the_round_every_step_of_it_may_have_happened(self):
+        runs, store = self._crashed({"open my documents folder": ["crash"]})
+        runs.stored.clear()  # the task store lost the run ("forget tasks", or a store kept in memory)
+        pilot, later, asked, _announced = self._restart(runs, store)
+        said = pilot.continue_plan()
+        self.assertEqual(said, f"Plan: {self.GOAL}. 0 of 3 steps are done. These were running when it stopped and "
+                               "may have happened: step 1, open you tube; step 2, open my documents folder; step 3, "
+                               "what windows are open. Check them first. Say approve to continue from step 1, or "
+                               "reject.")
+        self.assertEqual(later.calls, [])
+
+    def test_a_failed_step_in_the_cut_off_round_is_not_run_again_and_what_needs_it_is_skipped(self):
+        plan = _plan(["open youtube", "play the second video"],
+                     {"part": 1, "do": "open you tube"},
+                     {"part": 2, "do": "play the second video", "needs": ["s1"]})
+        runs, store = Runs(), self._store()
+        first = Autopilot(Scripted(plan), runs.hooks())
+        first.store = store
+
+        def run_round(goal, phrases, tiers, run_id):
+            # The first step failed and was recorded; Voice OS died while it asked the model for a new plan.
+            runs.stored[run_id] = ("failed", ["failed", "pending"])
+            raise Crash("replanning")
+
+        first.hooks.run_round = run_round
+        with self.assertRaises(Crash):
+            first.start("open youtube and play the second video")
+        pilot, later, _asked, _announced = self._restart(runs, store)
+        said = pilot.continue_plan()
+        self.assertEqual(later.calls, [])
+        self.assertIn("Not done: part 1, open youtube; part 2, play the second video.", said)
+
+    def test_a_plan_waiting_for_approve_goes_on_after_a_restart_without_repeating_what_ran(self):
+        goal = "open youtube, close this window and tell me what windows are open"
+        plan = _plan(["open youtube", "close this window", "tell me what windows are open"],
+                     {"part": 1, "do": "open you tube"},
+                     {"part": 2, "do": "close this window"},
+                     {"part": 3, "do": "what windows are open"})
+        runs, store = Runs({"close this window": ["approve"]}), self._store()
+        first = Autopilot(Scripted(plan), runs.hooks())
+        first.store = store
+        self.assertEqual(first.start(goal), "Open you tube: done. Say approve to close this window.")
+        self.assertEqual(json.loads(store.read_text(encoding="utf-8"))["state"], "waiting")
+        # Voice OS restarts before the approve: the approval is gone, the steps before it ran.
+        pilot, later, _asked, _announced = self._restart(runs, store, {"close this window": ["approve"]})
+        self.assertEqual(pilot.continue_plan(), "Say approve to close this window.")
+        self.assertEqual(later.calls, [["close this window", "what windows are open"]])
+        # While that approve waits, the plan is not started a second time.
+        self.assertEqual(pilot.continue_plan(), "Say approve or reject the current action first.")
+        self.assertEqual(len(later.calls), 1)
+
+    def test_a_plan_that_ended_is_never_offered_for_resume(self):
+        # Failed: before 2026-11-02 the file was kept and "continue the plan" ran it again after a restart.
+        runs, store = Runs({"play the second video": ["fail:There is no list of videos here."]}), self._store()
+        failed = Autopilot(Scripted(FULL, {"say": "no"}, {"say": "no"}, {"say": "no"}, {"say": "no"}), runs.hooks())
+        failed.store = store
+        self.assertIn("Not done", failed.start(GOAL))
+        self.assertEqual(failed.last.state, "failed")
+        self.assertFalse(store.exists())
+        self.assertEqual(failed.continue_plan(), "There is no paused plan.")
+        pilot, later, _asked, _announced = self._restart(runs, store)
+        self.assertEqual(pilot.continue_plan(), "There is no paused plan.")
+        # Completed and stopped plans keep no file either.
+        done = Autopilot(Scripted(FULL), Runs().hooks())
+        done.store = store
+        self.assertTrue(done.start(GOAL).endswith("checked: 2 parts, 3 steps."))
+        self.assertFalse(store.exists())
+        stopped_runs = Runs()
+        stopped = Autopilot(Scripted(FULL), stopped_runs.hooks())
+        stopped.store = store
+        stopped_runs.cancel = True
+        self.assertEqual(stopped.start(GOAL), "Stopped. Autopilot ended.")
+        self.assertFalse(store.exists())
+        self.assertEqual(later.calls, [])
+
+    def test_a_stale_file_of_an_ended_or_older_plan_is_removed_not_continued(self):
+        runs, store = self._crashed({"open my documents folder": ["crash"]})
+        data = json.loads(store.read_text(encoding="utf-8"))
+        for stale in ({**data, "state": "failed"}, {**data, "state": "completed"}, {**data, "state": "planned"},
+                      {key: value for key, value in data.items() if key != "format"}):
+            with self.subTest(state=stale.get("state"), format=stale.get("format")):
+                store.write_text(json.dumps(stale), encoding="utf-8")
+                pilot, later, asked, _announced = self._restart(runs, store)
+                self.assertEqual(pilot.continue_plan(), "There is no paused plan.")
+                self.assertFalse(store.exists())
+                self.assertEqual((later.calls, asked), ([], []))
+
+    def test_a_new_plan_replaces_the_old_file(self):
+        runs, store = self._crashed({"open my documents folder": ["crash"]})
+        goal = "close this window and tell me what windows are open"
+        plan = _plan(["close this window", "tell me what windows are open"],
+                     {"part": 1, "do": "close this window"},
+                     {"part": 2, "do": "what windows are open", "needs": ["s1"]})
+        later = Runs({"close this window": ["approve"]})
+        pilot = Autopilot(Scripted(plan), later.hooks())
+        pilot.store = store
+        self.assertEqual(pilot.start(goal), "Say approve to close this window.")
+        self.assertEqual(json.loads(store.read_text(encoding="utf-8"))["goal"], goal)
+
+    def test_a_goal_that_cannot_be_planned_leaves_the_kept_plan_as_it_was(self):
+        runs, store = self._crashed({"open my documents folder": ["crash"]})
+        before = store.read_text(encoding="utf-8")
+        pilot, later, _asked, _announced = self._restart(runs, store)
+        short = _plan(["open youtube"], {"part": 1, "do": "open you tube"})
+        pilot.model = Scripted(short, short)
+        self.assertTrue(pilot.start(GOAL).startswith("I could not plan that"))
+        self.assertEqual(store.read_text(encoding="utf-8"), before)
+        self.assertIn("may have happened", pilot.continue_plan())
+        self.assertEqual(later.calls, [])
+
+    def test_approving_the_question_after_a_new_plan_replaced_that_plan_runs_nothing_of_it(self):
+        runs, store = self._crashed({"open my documents folder": ["crash"]})
+        pilot, later, asked, _announced = self._restart(runs, store)
+        self.assertIn("may have happened", pilot.continue_plan())
+        pilot.model = Scripted(FULL)
+        self.assertTrue(pilot.start(GOAL).endswith("checked: 2 parts, 3 steps."))
+        ran = list(later.calls)
+        _question, action = asked[-1]
+        self.assertEqual(action(), "That plan was replaced, so I did not continue it.")
+        self.assertEqual(later.calls, ran)
+        self.assertEqual(pilot.continue_plan(), "There is no paused plan.")
+
+    def test_a_new_plan_replaces_a_plan_paused_in_memory(self):
+        runs = Runs()
+        paused = [False]
+        hooks = runs.hooks()
+        original = hooks.run_round
+
+        def run_round(goal, phrases, tiers, run_id):
+            said = original(goal, phrases, tiers, run_id)
+            paused[0] = True
+            return said
+
+        hooks.run_round = run_round
+        hooks.paused = lambda: paused[0]
+        import voice_os.autopilot as autopilot
+
+        old = autopilot.SEGMENT
+        autopilot.SEGMENT = 1
+        self.addCleanup(setattr, autopilot, "SEGMENT", old)
+        store = self._store()
+        pilot = Autopilot(Scripted(FULL, _plan(["tell me what windows are open"],
+                                               {"part": 1, "do": "what windows are open"})), hooks)
+        pilot.store = store
+        self.assertTrue(pilot.start(GOAL).startswith("Paused the plan after 1 of 3 steps."))
+        self.assertIsNotNone(pilot.held)
+        paused[0] = False
+        hooks.run_round = original
+        self.assertTrue(pilot.start("tell me what windows are open").endswith("checked: 1 part, 1 steps."))
+        self.assertIsNone(pilot.held)
+        self.assertFalse(store.exists())
+        self.assertEqual(pilot.continue_plan(), "There is no paused plan.")
+
+    def test_a_failed_save_keeps_the_last_whole_file_and_the_plan_goes_on(self):
+        from unittest import mock
+
+        import voice_os.paths
+
+        replace = os.replace
+        calls: list[str] = []
+
+        def failing(source, target):
+            calls.append(str(target))
+            if len(calls) > 1:
+                raise OSError(28, "No space left on device")
+            return replace(source, target)
+
+        runs, store = Runs({"close this window": ["approve"]}), self._store()
+        pilot = Autopilot(Scripted(_plan(["open youtube", "close this window"],
+                                         {"part": 1, "do": "open you tube"},
+                                         {"part": 2, "do": "close this window", "needs": ["s1"]})), runs.hooks())
+        pilot.store = store
+        with mock.patch.object(voice_os.paths.os, "replace", side_effect=failing):
+            self.assertEqual(pilot.start("open youtube and close this window"),
+                             "Open you tube: done. Say approve to close this window.")
+        self.assertGreater(len(calls), 1)
+        # The first save stands whole; the later ones failed and left no temporary file.
+        data = json.loads(store.read_text(encoding="utf-8"))
+        self.assertEqual((data["state"], data["inflight"]["steps"]), ("running", ["s1", "s2"]))
+        self.assertEqual([item.name for item in store.parent.iterdir()], ["autopilot.json"])
+
+    def test_through_the_actor_a_restart_asks_first_and_the_step_still_asks_its_own_approve(self):
+        import voice_os.windows as windows
+        from tests.test_browse import BrowserScreen
+        from tests.test_controls import _actor
+        from tests.test_windows import WindowDesk
+
+        self.addCleanup(setattr, windows, "CLOSE_SECONDS", windows.CLOSE_SECONDS)
+        windows.CLOSE_SECONDS = 0.2
+        folder = Path(tempfile.mkdtemp())
+        tasks, store = folder / "tasks.sqlite3", folder / "autopilot.json"
+        goal = "tell me what windows are open and close this window"
+        desk = WindowDesk()
+        first = _actor(desk, screen=BrowserScreen(desk, {}), tasks=tasks)
+        first.autopilot.model = Scripted(_plan(["tell me what windows are open", "close this window"],
+                                               {"part": 1, "do": "what windows are open"},
+                                               {"part": 2, "do": "close this window"}))
+        first.autopilot.store = store
+        run = first.orchestrator.hooks.run
+
+        def dies_at_the_close(step):
+            if step == "close this window":
+                raise Crash(step)
+            return run(step)
+
+        first.orchestrator.hooks.run = dies_at_the_close
+        with self.assertRaises(Crash):
+            first.accept(f"autopilot {goal}")
+        # A new Voice OS on the same files: the task store marks the run interrupted; the plan file is kept.
+        desk = WindowDesk()
+        second = _actor(desk, screen=BrowserScreen(desk, {}), tasks=tasks)
+        second.autopilot.store = store
+        said = second.accept("continue the plan")
+        self.assertEqual(said, f"Plan: {goal}. 1 of 2 steps are done. Step 2, close this window, was running when it "
+                               "stopped and may have happened; check it first. Say approve to continue from step 2, "
+                               "or reject.")
+        self.assertEqual(second.runtime.audit.records, [])
+        open_windows = desk.stacking()
+        # This approve continues the plan; it is not the close's own approve.
+        said = second.accept("approve")
+        self.assertIn("Say approve to close", said)
+        self.assertEqual(desk.stacking(), open_windows)
+        self.assertIsNotNone(second.autopilot.paused)
+        waiting = second.tasks.recent(1)[0]
+        self.assertEqual((waiting.steps, waiting.status, waiting.step_states),
+                         (["close this window"], "awaiting_approval", ["pending"]))
+        said = second.accept("approve")
+        self.assertEqual(len(desk.stacking()), len(open_windows) - 1)
+        self.assertTrue(said.endswith("Every part of the request was carried out and checked: 2 parts, 2 steps."), said)
+        self.assertFalse(store.exists())
 
     def test_stop_forgets_the_kept_plan(self):
-        import tempfile
-        from pathlib import Path
-
-        store = Path(tempfile.mkdtemp()) / "autopilot.json"
+        store = self._store()
         runs = Runs({"open you tube": ["approve"]})
         pilot = Autopilot(Scripted(FULL), runs.hooks())
         pilot.store = store
