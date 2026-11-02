@@ -182,6 +182,40 @@ class TextTests(unittest.TestCase):
         self.assertEqual(model.view().body, ("Microphone: USB. Hold the button or Space…",))
 
 
+class MicrophoneTests(unittest.TestCase):
+    """AGENTS.md: the listening indicator is always visible. The lamp is red only while listening, but hands-free
+    keeps recording while an approval waits and for a few seconds after an answer (panel._resting and
+    panel._hands_free_act end those lines with "The microphone is on."), under a purple, green or orange lamp."""
+
+    ON = (
+        ("Hands-free", "Listening for “AIOS” or “computer”, then a command. The microphone is on."),
+        ("Listening", "Recording. Release to send. The microphone is on."),
+        ("Approval", "Waiting for you: I am about to click number 2, send. Say approve or reject. The microphone is on."),
+        ("Done", "Clicked number 2, save, in Mousepad. Listening for “AIOS” or “computer”, then a command. "
+                 "The microphone is on."),
+        ("Unconfirmed", "I clicked number 2, save, in Mousepad, but nothing visible changed. The microphone is on."),
+        ("Stopped", "Stopped. Still listening for “AIOS”. The microphone is on."),
+    )
+    OFF = (
+        ("Idle", "Stopped. The microphone is off."),
+        ("Paused", "Paused. The microphone is off."),
+        # Hands-free records nothing while it acts and while Voice OS speaks (panel._hands_free_ready).
+        ("Working", "Heard: open firefox"),
+        ("Speaking", "Firefox is open."),
+    )
+
+    def test_the_orb_knows_the_microphone_is_on_whatever_colour_its_lamp_has(self):
+        model, _clock = _model()
+        for state, detail in self.ON:
+            with self.subTest(state=state):
+                model.show(state, detail)
+                self.assertTrue(model.view().microphone)
+        for state, detail in self.OFF:
+            with self.subTest(state=state):
+                model.show(state, detail)
+                self.assertFalse(model.view().microphone)
+
+
 class PlacementTests(unittest.TestCase):
     def test_bottom_centre_of_the_window_sixteen_pixels_above_its_edge(self):
         x, y, width, height = orb_rect(WORK_AREA, FIREFOX, COMPACT)
@@ -709,6 +743,29 @@ class PaintTests(unittest.TestCase):
         moving = model.view()
         self.assertNotEqual(bytes(self._render(moving, 0.0).get_data()),
                             bytes(self._render(moving, math.pi / 2).get_data()))
+
+    def test_a_red_dot_on_a_lamp_of_another_colour_says_the_microphone_is_on(self):
+        from dataclasses import replace
+
+        model, _clock = _model()
+        model.show("Approval", "Waiting for you: I am about to click number 2, send. Say approve or reject. "
+                               "The microphone is on.")
+        model.approval("I am about to click number 2, send. Say approve or reject.")
+        waiting = model.view()
+        red, green, blue, alpha = self._pixel(self._render(waiting), orb.MIC_X, orb.MIC_Y)
+        self.assertEqual(alpha, 255)
+        for got, want in zip((red, green, blue), (0xD9, 0x30, 0x25), strict=True):
+            self.assertLessEqual(abs(got - want), 2)
+        # With the microphone off the same place shows the purple lamp's glow, not red.
+        red, green, blue, _alpha = self._pixel(self._render(replace(waiting, microphone=False)), orb.MIC_X, orb.MIC_Y)
+        self.assertGreater(abs(red - 0xD9) + abs(green - 0x30) + abs(blue - 0x25), 60)
+        # A red lamp already says it: nothing is added.
+        model.approval("none")
+        model.show("Hands-free", "Listening for “AIOS” or “computer”, then a command. The microphone is on.")
+        listening = model.view()
+        self.assertTrue(listening.microphone)
+        self.assertEqual(bytes(self._render(listening).get_data()),
+                         bytes(self._render(replace(listening, microphone=False)).get_data()))
 
     def test_badges_are_drawn_and_the_rest_stays_transparent(self):
         surface = self.cairo.ImageSurface(self.cairo.FORMAT_ARGB32, 200, 100)

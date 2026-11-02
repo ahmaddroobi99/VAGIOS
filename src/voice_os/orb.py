@@ -4,8 +4,10 @@ Ahmad asked on 2026-11-01 for "simple, like Siri": no window taking half the scr
 with him through pages and replies directly. The orb is a dark pill about 380x84 pixels at the bottom centre of
 the window in front, 16 pixels above that window's bottom edge, kept inside the screen's work area (the area the
 panels leave free). While a reply, a question or an approval is showing it grows upward to about 380x190. Its
-circle has the colour of the big window's lamp (red while the microphone is on) and pulses only while Voice OS
-listens, speaks or works; otherwise it is still and nothing is redrawn.
+circle has the colour of the big window's lamp (red while Voice OS listens) and pulses only while Voice OS
+listens, speaks or works; otherwise it is still and nothing is redrawn. Hands-free keeps the microphone on under
+lamps of other colours too (an approval waiting, an answer shown for a few seconds), so then a red dot on the
+circle says the microphone is on: the listening indicator is always visible (AGENTS.md).
 
 The orb never takes the keyboard: it is a notification-type window that refuses focus, so the window in use keeps
 it, which dictation and every "window in use" check rely on. Its title is exactly "Voice OS"
@@ -89,13 +91,20 @@ QUESTION_SECONDS = 60.0
 LINE_CHARS = 44
 TITLE_CHARS = 40
 BODY_LINES = 6
-# Sentences the details window adds to every state line; the orb's colour already says whether the microphone is on.
+# Sentences the details window adds to every state line. The orb leaves them out of its text: its red lamp, or the
+# red dot on a lamp of another colour (OrbView.microphone), says the microphone is on.
 _MICROPHONE = (" The microphone is on.", " The microphone is off.")
+# The lamp states in which the microphone is on whatever the line says.
+_LISTENING = frozenset({"Listening", "Hands-free"})
 
 # Where things are drawn inside the pill, in pixels.
 CIRCLE_X = 42
 CIRCLE_Y = 42
 CIRCLE_RADIUS = 15
+# The red dot that says the microphone is on while the lamp has another colour: on the circle's upper right.
+MIC_X = CIRCLE_X + 12
+MIC_Y = CIRCLE_Y - 12
+MIC_RADIUS = 5
 TEXT_X = 80
 TEXT_RIGHT = 18
 BACKGROUND = (0.063, 0.067, 0.078)
@@ -162,6 +171,8 @@ class OrbView:
     expanded: bool
     animated: bool
     size: tuple[int, int]
+    # The microphone is on (a red lamp, or a red dot on a lamp of another colour).
+    microphone: bool = False
 
 
 @dataclass
@@ -178,11 +189,15 @@ class OrbModel:
     progress_text: str = ""
     approval_text: str = ""
     context_text: str = ""
+    microphone: bool = False
 
     def show(self, state: str, detail: str) -> None:
         """The lamp state and its line, as the details window shows them."""
         self.state = state
         self.detail = " ".join(detail.split())
+        # The details window's line ends by saying whether the microphone is on (panel._resting); hands-free keeps it
+        # on while an approval waits and after an answer, when the lamp is purple, green or orange.
+        self.microphone = state in _LISTENING or self.detail.endswith(_MICROPHONE[0].strip())
         if state != "Working":
             # "Step 2 of 5" belongs to the work in progress only.
             self.progress_text = ""
@@ -247,6 +262,7 @@ class OrbModel:
             expanded=expanded,
             animated=self.animated(),
             size=EXPANDED if expanded else COMPACT,
+            microphone=self.microphone,
         )
 
 
@@ -388,6 +404,14 @@ def paint_orb(cr: Any, view: OrbView, phase: float = 0.0) -> None:
     cr.set_source_rgb(red, green, blue)
     cr.arc(CIRCLE_X, CIRCLE_Y, CIRCLE_RADIUS + 1.5 * pulse, 0, 2 * math.pi)
     cr.fill()
+    if view.microphone and view.color != COLORS["Listening"]:
+        # The microphone is on under a lamp of another colour: a red dot, ringed in the pill's colour, says so.
+        cr.set_source_rgb(*BACKGROUND)
+        cr.arc(MIC_X, MIC_Y, MIC_RADIUS + 2, 0, 2 * math.pi)
+        cr.fill()
+        cr.set_source_rgb(*_rgb(COLORS["Listening"]))
+        cr.arc(MIC_X, MIC_Y, MIC_RADIUS, 0, 2 * math.pi)
+        cr.fill()
     text_width = width - TEXT_X - TEXT_RIGHT
     _write(cr, view.title, "Sans Bold 11", TEXT_X, 18, text_width, (0.96, 0.95, 0.94))
     for number, line in enumerate(view.body):
