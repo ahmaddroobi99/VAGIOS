@@ -694,9 +694,9 @@ def code_regions(words: Sequence[Word], width: int, height: int, editor: str = "
 
 def _panel(words: Sequence[Word], size: int, left: int, right: int, top: int, bottom: int) -> Region | None:
     """The panel under the editor, found by the row of its tab names: two or more of them, or one in capitals
-    (Problems, Output, Debug Console, Terminal, Ports), making up at least half the row's words, so a line of the
-    editor that mentions them ("the output and the problems") is not the panel. Its contents, a terminal's
-    included, are never read."""
+    (Problems, Output, Debug Console, Terminal, Ports), standing as titles (_titles), so a line of the editor that
+    mentions them ("the output and the problems") is not the panel. Its contents, a terminal's included, are never
+    read."""
     lower = top + 0.3 * (bottom - top)
     inside = [word for word in words if left <= word.left < right and lower <= word.top < bottom]
     for row in _rows(inside):
