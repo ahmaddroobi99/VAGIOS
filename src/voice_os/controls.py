@@ -840,6 +840,11 @@ def _click(phrase: str) -> Control | None:
     if _pick(phrase) is not None:
         # "click the first video", "click on the second link": a result by its place, as before clicks by words.
         return None
+    from voice_os.hints import hint_number
+
+    if hint_number(phrase) is not None:
+        # "click twelve": a number that "show numbers" put on the screen (voice_os.hints), not words on a control.
+        return None
     label = found.group("label").strip()
     # No control's words end in "and": the speech model hears "sign in" as "sign and".
     label = re.sub(r" and$", " in", label)
