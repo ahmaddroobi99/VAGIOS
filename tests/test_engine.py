@@ -319,6 +319,85 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class OutcomeTests(unittest.TestCase):
+    """FLOW-006: the final reply keeps apart what was done and checked, failed, not confirmed, blocked, skipped and
+    not run, from the steps' own states."""
+
+    def test_a_mixed_outcome_is_said_group_by_group(self):
+        goal = ("open my documents folder, open youtube and play the second video, complete this form, search youtube "
+                "for kalman filter tutorials and tell me what windows are open")
+        plan = {"parts": ["open my documents folder", "open youtube and play the second video", "complete this form",
+                          "search youtube for kalman filter tutorials", "tell me what windows are open"],
+                "steps": [{"id": "s1", "part": 1, "do": "open my documents folder"},
+                          {"id": "s2", "part": 2, "do": "open you tube"},
+                          {"id": "s3", "part": 2, "do": "play the second video", "needs": ["s2"]},
+                          {"id": "s4", "part": 4, "do": "search you tube for kalman filter tutorials"},
+                          {"id": "s5", "part": 5, "do": "what windows are open"}],
+                "cannot": [{"part": 3, "why": "I need the values from you"}]}
+        runs = Runs({"open you tube": ["fail:Firefox is not installed."],
+                     "search you tube for kalman filter tutorials": ["unknown"]})
+        said = Autopilot(Scripted(plan, {"say": "no"}, {"say": "no"}), runs.hooks()).start(goal)
+        self.assertEqual(runs.calls, [["open my documents folder", "open you tube", "play the second video",
+                                       "search you tube for kalman filter tutorials", "what windows are open"],
+                                      ["search you tube for kalman filter tutorials", "what windows are open"]])
+        self.assertIn("I will not repeat a step that may have happened", said)
+        closing = said[said.index("Not done:"):]
+        self.assertEqual(closing,
+                         "Not done: part 2, open youtube and play the second video; part 3, complete this form (I need "
+                         "the values from you); part 4, search youtube for kalman filter tutorials; part 5, tell me "
+                         "what windows are open. "
+                         "Done and checked: 1 of 5 steps. "
+                         "Failed: open you tube. "
+                         "Not confirmed, so it may have happened: search you tube for kalman filter tutorials. "
+                         "Blocked, no command can do part 3. "
+                         "Skipped, because it needs a step that failed: play the second video. "
+                         "Not run: what windows are open. "
+                         "Say resume the task to try again.")
+
+    def test_a_plan_that_is_all_done_says_only_that(self):
+        said = Autopilot(Scripted(FULL), Runs().hooks()).start(GOAL)
+        self.assertTrue(said.endswith("Open you tube: done. Search you tube for kalman filter tutorials: done. Play the "
+                                      "second video: done. Every part of the request was carried out and checked: 2 "
+                                      "parts, 3 steps."), said)
+        for word in ("Failed", "Skipped", "Blocked", "Not run", "Not confirmed"):
+            self.assertNotIn(word, said)
+
+    def test_a_refused_approve_ends_the_plan_with_its_account(self):
+        goal = "open youtube, close this window and tell me what windows are open"
+        plan = _plan(["open youtube", "close this window", "tell me what windows are open"],
+                     {"part": 1, "do": "open you tube"},
+                     {"part": 2, "do": "close this window"},
+                     {"part": 3, "do": "what windows are open", "needs": ["s2"]})
+        runs = Runs({"close this window": ["approve"]})
+        pilot = Autopilot(Scripted(plan), runs.hooks())
+        pilot.store = Path(tempfile.mkdtemp()) / "autopilot.json"
+        pilot.start(goal)
+        # "reject": the orchestrator marks the waiting step skipped and the task cancelled.
+        run_id = next(iter(runs.stored))
+        runs.stored[run_id] = ("cancelled", ["verified", "skipped", "pending"])
+        self.assertEqual(pilot.refused(), "Done and checked: 1 of 3 steps. Blocked, not approved: close this window. "
+                                          "Not run: what windows are open.")
+        self.assertEqual((pilot.paused, pilot.last.state), (None, "cancelled"))
+        self.assertFalse(pilot.store.exists())
+        self.assertEqual(pilot.continue_plan(), "There is no paused plan.")
+
+    def test_through_the_actor_reject_ends_the_plan_with_what_was_done_and_not(self):
+        from tests.test_browse import BrowserScreen
+        from tests.test_controls import _actor
+        from tests.test_windows import WindowDesk
+
+        desk = WindowDesk()
+        actor = _actor(desk, screen=BrowserScreen(desk, {}))
+        actor.autopilot.model = Scripted(_plan(["tell me what windows are open", "close this window"],
+                                               {"part": 1, "do": "what windows are open"},
+                                               {"part": 2, "do": "close this window"}))
+        self.assertIn("Say approve to close", actor.accept("autopilot tell me what windows are open and close this window"))
+        said = actor.accept("reject")
+        self.assertTrue(said.endswith("Autopilot ended. Done and checked: 1 of 2 steps. Blocked, not approved: close "
+                                      "this window."), said)
+        self.assertIsNone(actor.autopilot.paused)
+
+
 class PauseAndStateTests(unittest.TestCase):
     def test_pause_holds_the_plan_between_steps_and_continue_runs_the_rest(self):
         runs = Runs()
@@ -607,7 +686,7 @@ class RestartTests(unittest.TestCase):
         self.assertIsNotNone(pilot.held)
         paused[0] = False
         hooks.run_round = original
-        self.assertTrue(pilot.start("tell me what windows are open").endswith("checked: 1 part, 1 steps."))
+        self.assertTrue(pilot.start("tell me what windows are open").endswith("checked: 1 part, 1 step."))
         self.assertIsNone(pilot.held)
         self.assertFalse(store.exists())
         self.assertEqual(pilot.continue_plan(), "There is no paused plan.")

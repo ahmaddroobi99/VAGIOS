@@ -450,9 +450,9 @@ class Actor:
                                       self.orchestrator.waiting_index + 1)
             said = f"{answer} {rest}".strip()
             if not granted and self.autopilot.paused is not None:
-                # A refused question ends the plan it belonged to, as a refused approval does.
-                self.autopilot.drop()
-                return self._say(f"{said} Autopilot ended.")
+                # A refused question ends the plan it belonged to, as a refused approval does; the plan's own account
+                # says what was done, refused and not run.
+                return self._say(f"{answer} Autopilot ended. {self.autopilot.refused()}".strip())
             # An autopilot plan that waited on this question goes on with its next steps.
             return self._resume_autopilot(self._say(said))
         if text in _APPROVE and self.runtime.pending:
@@ -477,8 +477,8 @@ class Actor:
             said = self.runtime.reject()
             left = self.orchestrator.after_rejection()
             if self.autopilot.paused is not None:
-                self.autopilot.drop()
-                left = f"{left} Autopilot ended.".strip()
+                # The plan ends here; its own account says what was done, refused and not run.
+                left = f"Autopilot ended. {self.autopilot.refused()}".strip()
             return self._say(f"{said} {left}".strip())
         task_reply = self._task_command(text)
         if task_reply is not None:

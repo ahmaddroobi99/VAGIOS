@@ -150,6 +150,8 @@ class Session:
     # Steps whose outcome is unknown, so they may have happened: a check that could not confirm, or a round a
     # restart cut off.
     unknown: list[str] = field(default_factory=list)
+    # The step whose approve (or question) the person refused, which ended the plan.
+    refused: list[str] = field(default_factory=list)
 
     def note(self, step_id: str, event: str) -> None:
         self.history.append((step_id, event))
@@ -895,18 +897,89 @@ class Autopilot:
         if answer:
             last = answer
         if not missing:
+            # Every part done means every step was verified by code: there is nothing else to tell apart.
             closing = (f"Every part of the request was carried out and checked: {len(plan.parts)} "
-                       f"part{'s' if len(plan.parts) != 1 else ''}, {len(session.done)} steps.")
+                       f"part{'s' if len(plan.parts) != 1 else ''}, {_count(len(session.done), 'step')}.")
         else:
             reasons = {number: plan.cannot.get(number) or _short_of(session, number)
                        or (judged.get(number, (True, ""))[1] if number in judged else "")
                        for number, _part in missing}
             shown = "; ".join(f"part {number}, {part}" + (f" ({reasons[number]})" if reasons[number] else "")
                               for number, part in missing[:4])
-            closing = f"Not done: {shown}." + (" Say resume the task to try again." if session.failed else "")
+            closing = " ".join([f"Not done: {shown}.", *outcome_lines(session)]
+                               + (["Say resume the task to try again."] if session.failed else []))
         # A tail that already begins with the last reply replaces it; otherwise both are said.
         head = tail if tail and last and tail.startswith(last) else " ".join(text for text in (last, tail) if text)
         return f"{head} {closing}".strip()
+
+    def refused(self) -> str:
+        """The approve or question a plan step waited for was refused, so the plan ends there: the account of it.
+
+        The round that waited is read from the task store (the orchestrator marked the refused step skipped): steps
+        verified before it are done, the refused one is blocked, and the rest did not run.
+        """
+        session, self.paused = self.paused, None
+        self.held = None
+        self._forget()
+        if session is None or session.plan is None:
+            return ""
+        session.state = "cancelled"
+        if session.waiting is not None:
+            run_id, first, count = session.waiting
+            session.waiting = None
+            try:
+                _status, states = self.hooks.inspect(run_id)
+            except Exception:
+                states = []
+            for offset, step in enumerate(session.plan.steps[first : first + count]):
+                state = states[offset] if offset < len(states) else ""
+                if state != "verified":
+                    session.refused.append(step.id)
+                    break
+                session.done[step.id] = "done"
+        return " ".join(outcome_lines(session))
+
+
+def _count(number: int, noun: str) -> str:
+    return f"{number} {noun}{'' if number == 1 else 's'}"
+
+
+def _listed(steps: list[PlanStep]) -> str:
+    shown = "; ".join(step.phrase or step.text for step in steps[:3])
+    return shown + (f"; and {len(steps) - 3} more" if len(steps) > 3 else "")
+
+
+def outcome_lines(session: Session) -> list[str]:
+    """What became of each step, from its state, in short sentences that keep apart the work done and checked,
+    failed, not confirmed (it may have happened), blocked (an approve refused, or a part no command can do), skipped
+    (it needs a step that failed) and not run (FLOW-006). Only what happened is said; an empty group is left out."""
+    plan = session.plan
+    assert plan is not None
+    steps = plan.steps
+    done = [step for step in steps if step.id in session.done]
+    failed = [step for step in steps if step.id in session.failed]
+    unknown = [step for step in steps if step.id in session.unknown and step.id not in session.done]
+    refused = [step for step in steps if step.id in session.refused]
+    skipped = [step for step in steps if step.id in session.blocked and step.id not in session.failed]
+    seen = {step.id for step in done + failed + unknown + refused + skipped}
+    not_run = [step for step in steps if step.id not in seen]
+    lines = [f"Done and checked: {len(done)} of {_count(len(steps), 'step')}."]
+    if failed:
+        lines.append(f"Failed: {_listed(failed)}.")
+    if unknown:
+        lines.append(f"Not confirmed, so {'it' if len(unknown) == 1 else 'they'} may have happened: {_listed(unknown)}.")
+    if refused:
+        lines.append(f"Blocked, not approved: {_listed(refused)}.")
+    cannot = sorted(plan.cannot)
+    if cannot:
+        numbers = " and ".join(str(number) for number in cannot)
+        lines.append(f"Blocked, no command can do part{'s' if len(cannot) > 1 else ''} {numbers}.")
+    if skipped:
+        lines.append(f"Skipped, because {'it needs' if len(skipped) == 1 else 'they need'} a step that failed: "
+                     f"{_listed(skipped)}.")
+    if not_run:
+        lines.append(f"Not run: {_listed(not_run)}.")
+    return lines
 
 
 def _worst(problems: list[str]) -> str:
