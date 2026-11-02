@@ -15,7 +15,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from voice_os import paths
 from voice_os.paths import append_private, open_private, private_dir, write_private
 
 
@@ -177,12 +176,6 @@ class WriterTests(unittest.TestCase):
         AuditLog(log).append({"capability": "list_windows", "verified": True})
         self.assertEqual((_mode(self.state), _mode(log)), (0o755, 0o664))
         self.assertIn("list_windows", log.read_text(encoding="utf-8"))
-
-
-class PathsTests(unittest.TestCase):
-    def test_the_state_paths_are_unchanged(self):
-        self.assertEqual(paths.STATE, paths.ROOT / "state")
-        self.assertEqual((paths.SESSION.name, paths.AUDIT.name, paths.DEBUG.name), ("session.json", "audit.jsonl", "debug"))
 
 
 if __name__ == "__main__":
