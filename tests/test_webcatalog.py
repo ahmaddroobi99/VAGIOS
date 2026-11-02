@@ -160,6 +160,8 @@ class PhraseTests(unittest.TestCase):
         self.assertEqual((parse("search reddit").name, parse("search reddit").target), ("open_site", "reddit"))
         self.assertEqual(parse("search deep mind for robot learning").name, "search_research")
         self.assertEqual(parse("search the web for robots").name, "search_web")
+        # An approved project is still searched by its name.
+        self.assertEqual(parse("search voice os for cancel token").name, "search_approved_files")
 
     def test_search_addresses_encode_the_words_and_refuse_anything_else(self):
         self.assertEqual(search_target("reddit", "how to cook rice")[0],
@@ -171,6 +173,9 @@ class PhraseTests(unittest.TestCase):
                                                 "site:news.ycombinator.com rust at DuckDuckGo",
                                                 ("web", "site:news.ycombinator.com rust")))
         self.assertEqual(search_target("duckduckgo", "cats")[2:], ("cats at DuckDuckGo", ("web", "cats")))
+        # Where the results page's title is known to show the words, the check needs them, not only the site.
+        self.assertEqual(search_target("google", "kalman filter")[2], "kalman filter - Google Search")
+        self.assertEqual(search_target("amazon", "usb cable")[2], "Amazon.com : usb cable")
         for key, query in (("reddit", ""), ("reddit", "cats & dogs"), ("reddit", "a/b"), ("reddit", "site:evil.com x"),
                            ("reddit", "https://evil.example"), ("reddit", "Cats"), ("reddit", " ".join(["w"] * 11)),
                            ("facebook", "cats"), ("no_such_site", "cats")):
@@ -225,6 +230,13 @@ class SearchRunTests(unittest.TestCase):
         self.assertEqual(said, "Searching Reddit for cats.")
         actor.desktop.activate(actor.desktop.panel)
         self.assertFalse(verify_search_web_site({"site": "reddit", "query": "cats"}, actor.runtime, said)[0])
+
+    def test_a_robot_check_in_place_of_the_results_is_said_and_never_answered(self):
+        url = "https://www.reddit.com/search/?q=cats"
+        desk, _opened, actor = self._browser({url: "Verify you are human - Reddit"})
+        self.assertEqual(actor.accept("search reddit for cats"), "Reddit shows a robot check, which I do not answer.")
+        self.assertFalse(actor.runtime.audit.records[-1]["verified"])
+        self.assertEqual((desk.clicks, desk.keys, desk.typed), ([], [], []))
 
     def test_opening_a_catalog_site_by_name(self):
         _desk, opened, actor = self._browser({"https://stackoverflow.com/": "Newest Questions - Stack Overflow"})

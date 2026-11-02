@@ -99,7 +99,7 @@ def is_step(phrase: str) -> bool:
 
 
 def _unknown_open(phrase: str) -> bool:
-    """An open of a name Voice OS does not know (an installed app or a site found on the web, voice_os.webcatalog).
+    """An open of a name Voice OS does not know (an installed app or a site found on the web, voice_os.webplace).
     Said alone it is a command; inside a longer sentence those words may be anything ("search for cats and open the
     door"), so a sentence is never split at one."""
     from voice_os.parse import parse, strip_aios

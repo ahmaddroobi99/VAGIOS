@@ -294,7 +294,7 @@ def verify_open_web_place(arguments: dict[str, str], ctx: Any, said: str) -> tup
         site = SITES[noted[1]]
         if said != f"{site.label} is open.":
             return False, said
-        return site.title_token.casefold() in title.casefold(), title
+        return site.title_token.casefold() in title.casefold() and not _robot(title), title
     active = ctx.desktop.active_window()
     firefox = active is not None and active.id in list(ctx.desktop.windows_by_class("firefox"))
     if not said.startswith("Opened ") or not firefox:

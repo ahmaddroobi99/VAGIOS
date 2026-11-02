@@ -41,7 +41,8 @@ class WebSite:
     kind: str
     # The site's own search address with {q} for the words, SITE, or "" for no search.
     search: str = ""
-    # A word the search page's title shows, when it is not the title token.
+    # What the search page's title shows, {q} for the words, when it is known (Google's "<words> - Google Search");
+    # otherwise the title token, which shows the site is in front but not that its results are.
     search_token: str = ""
 
 
@@ -182,7 +183,7 @@ CATALOG: tuple[WebSite, ...] = (
     _S("deepl", "DeepL Translate", "https://www.deepl.com/translator", "DeepL", ("deepl", "deep l"), "learning"),
     # Scholarly research (arXiv, Hugging Face papers and the AI labs are voice_os.research's).
     _S("google_scholar", "Google Scholar", "https://scholar.google.com/", "Google Scholar", ("google scholar",),
-       "research", "https://scholar.google.com/scholar?q={q}"),
+       "research", "https://scholar.google.com/scholar?q={q}", "{q} - Google Scholar"),
     _S("semantic_scholar", "Semantic Scholar", "https://www.semanticscholar.org/", "Semantic Scholar",
        ("semantic scholar",), "research", "https://www.semanticscholar.org/search?q={q}"),
     _S("researchgate", "ResearchGate", "https://www.researchgate.net/", "ResearchGate", ("research gate",),
@@ -256,7 +257,7 @@ CATALOG: tuple[WebSite, ...] = (
        ("rotten tomatoes",), "video", SITE),
     # Shopping: a search is fine; buying is never done (AGENTS.md: purchases need "approve submit").
     _S("amazon", "Amazon", "https://www.amazon.com/", "Amazon", ("amazon", "amazon dot com"), "shopping",
-       "https://www.amazon.com/s?k={q}"),
+       "https://www.amazon.com/s?k={q}", "Amazon.com : {q}"),
     _S("ebay", "eBay", "https://www.ebay.com/", "eBay", ("ebay", "e bay"), "shopping",
        "https://www.ebay.com/sch/i.html?_nkw={q}"),
     _S("etsy", "Etsy", "https://www.etsy.com/", "Etsy", ("etsy",), "shopping", "https://www.etsy.com/search?q={q}"),
@@ -333,7 +334,7 @@ CATALOG: tuple[WebSite, ...] = (
        ("tripadvisor", "trip advisor"), "maps"),
     # Last: the plain "Google" token is in every Google product's title.
     _S("google", "Google", "https://www.google.com/", "Google", ("google", "google search", "google dot com"),
-       "search", "https://www.google.com/search?q={q}", "Google Search"),
+       "search", "https://www.google.com/search?q={q}", "{q} - Google Search"),
 )
 BY_KEY = {site.key: site for site in CATALOG}
 _BY_ALIAS = {alias: site for site in CATALOG for alias in site.aliases}
@@ -423,6 +424,8 @@ def run_search_web_site(arguments: dict[str, str], ctx: Any) -> str:
     said = open_https(url, label, token, ctx.desktop, ctx.cancel, dry_run=ctx.dry_run, spawn=ctx.spawn, reuse=False,
                       proc=getattr(ctx, "proc", None))
     query = arguments["query"]
+    if said == f"{label} is open." and _robot(_active_title(ctx)):
+        return f"{site.label} shows a robot check, which I do not answer."
     if said == f"{label} is open.":
         if last is not None:
             # "open the second result" then reads this search from the page Firefox shows (voice_os.pagecontrol).
@@ -440,7 +443,7 @@ def verify_search_web_site(arguments: dict[str, str], ctx: Any, said: str) -> tu
     if target is None or not said.startswith("Searching "):
         return False, said
     title = _active_title(ctx)
-    return target[2].casefold() in title.casefold(), title
+    return target[2].casefold() in title.casefold() and not _robot(title), title
 
 
 def _query_ok(arguments: dict[str, str]) -> bool:
