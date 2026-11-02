@@ -628,10 +628,11 @@ class Actor:
     def _suggest(self, text: str, said: str, *, guess: bool = False) -> str:
         """Words that named no command may be a misheard one (voice_os.fuzzy): run it, ask about it, or keep ``said``.
 
-        Only a sure suggestion whose plan is tier 0 or 1 (voice_os.registry.tier_for) runs unasked, and the reply
-        says what was understood. A ``guess`` (words a command would only guess at) is asked, never run. Never
-        during a task's steps, dictation, a brainstorm, a pending question or approval, on a page where plain
-        words are a search topic or text to type, or for what a suggested phrase itself says.
+        Only a sure suggestion whose plan is tier 0 or 1 (voice_os.registry.tier_for) and on voice_os.fuzzy's short
+        list of harmless steps runs unasked, and the reply says what was understood. A ``guess`` (words a command
+        would only guess at) is asked, never run. Never during a task's steps, dictation, a brainstorm, a pending
+        question or approval, on a page where plain words are a search topic or text to type, or for what a
+        suggested phrase itself says.
         """
         waiting = (self.runtime.pending is not None or self.forms.pending is not None or bool(self.forms.submit_pid)
                    or self.confirm_wait is not None or self.approvals.waiting() is not None

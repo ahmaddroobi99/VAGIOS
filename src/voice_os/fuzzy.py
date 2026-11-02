@@ -72,8 +72,10 @@ ASK = "ask"
 # A phrase is offered at this score and this lead over the next phrase that means something else. It runs
 # unasked (tier 0 or 1 only) at the higher pair. A single heard word needs SINGLE_SCORE and is always asked.
 # scripts/voice_eval.py 2 --fuzzy on 2026-11-01: 1 of 11 command misses fixed ("pass" asked as "pause"), none
-# wrong; of 144 readings of 36 ordinary sentences, one was asked about ("next mind"), which the two-word rule in
-# _eligible now leaves alone.
+# wrong; of 144 readings of 36 ordinary sentences, one was asked about ("next mind" as "next menu"), which the
+# two-word rule in _eligible now leaves alone. On 2026-11-02, with that rule and _UNASKED: 353 of 364 command
+# readings right, 355 with a yes ("pass" asked as "pause" twice), none run unasked, no wrong suggestion, and
+# none of the 144 readings of the ordinary sentences corrected.
 ASK_SCORE = 0.7
 ASK_MARGIN = 0.1
 SURE_SCORE = 0.75
