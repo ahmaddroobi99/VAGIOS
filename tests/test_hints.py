@@ -533,6 +533,20 @@ class ClaimTests(unittest.TestCase):
         record = actor.runtime.audit.records[-1]
         self.assertEqual((record["capability"], record["step_id"], record["tier"]), ("click_hint", "click_hint-1", 1))
 
+    def test_polite_words_around_click_number_two_do_not_change_what_it_means(self):
+        # The parse drops these words (voice_os.controls) and still reads "click number two", the second search
+        # result; with numbers on the window in use the claim must read the phrase the same way, or the second
+        # result would be clicked while number two shows.
+        for phrase in ("click number two please", "please click number two", "can you click number two",
+                       "click on number two now", "computer select number two"):
+            with self.subTest(phrase=phrase):
+                desk, wid, actor = _setup(TOOLBAR, overlay=FakeOverlay())
+                actor.accept("show numbers")
+                desk.on_click = lambda x, y, desk=desk, wid=wid: desk.windows[wid].update(title="Save As - Mousepad")
+                self.assertEqual(actor.accept(phrase), "Clicked number 2, save, in Mousepad.")
+                self.assertEqual(actor.runtime.audit.records[-1]["capability"], "click_hint")
+                self.assertEqual(desk.clicks, [(100, 15)])
+
     def test_without_numbers_click_number_two_is_still_the_second_result(self):
         desk, _wid, actor = _setup(TOOLBAR, overlay=FakeOverlay())
         actor.accept("click number two")

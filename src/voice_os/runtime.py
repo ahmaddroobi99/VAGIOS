@@ -162,10 +162,12 @@ class Runtime:
         """The task a capability pack takes this phrase for, over the meaning the parse gave it (Pack.claim), or the
         task as planned. A pack claims a phrase only while its own state on the screen says the phrase is meant for
         it: "click number five" with numbers showing is number five (voice_os.hints), not the fifth search result.
-        Asked before anything is bound, tiered or approved."""
+        Asked before anything is bound, tiered or approved. The pack reads the phrase as the parse and the pack
+        matchers do, without the polite and wake words around it (controls._strip): "please click number five" is
+        "click number five" to both, or the parse would pick the fifth result while number five shows."""
         if len(task.steps) != 1:
             return task
-        found = packs.claim(heard_slips(normalize(text).strip(" ?.!")), self)
+        found = packs.claim(controls._strip(heard_slips(normalize(text))), self)
         if found is None or found[0] not in self.capabilities or found[0] == task.steps[0].capability:
             return task
         name, arguments = found
