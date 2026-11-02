@@ -473,6 +473,19 @@ class KeyRunTests(Shortcuts):
         self.assertEqual(actor.accept("zoom in twenty five times"), "I repeat a key at most 20 times.")
         self.assertEqual(len(desk.keys), 3)
 
+    def test_keys_stop_when_the_window_loses_the_keyboard(self):
+        desk = KeyDesk()
+        other = desk.add(CODE, "parse.py - OS - Visual Studio Code")
+        wid = desk.add(FIREFOX, "Docs — Mozilla Firefox")
+        desk.active = desk.panel
+        # Another program's window takes the keyboard after the first key: the rest must not follow it there.
+        desk.on_key = lambda combo: setattr(desk, "active", other)
+        actor = _actor(desk)
+        self.assertEqual(actor.accept("zoom in three times"),
+                         "Firefox lost the keyboard after 1 of 3 key presses, so I stopped.")
+        self.assertEqual(desk.keys, [(wid, "ctrl+plus")])
+        self.assertFalse(_last(actor)["verified"])
+
     def test_a_chord_is_pressed_as_its_keys_in_order(self):
         desk, wid = _desk()
         self.assertEqual(_actor(desk).accept("show the output"), "Pressed Ctrl+K Ctrl+H in VS Code: output.")
@@ -608,6 +621,23 @@ class DesktopActionTests(Shortcuts):
                          "Pressed Ctrl+F3 in VS Code, but the workspace did not change.")
         self.assertFalse(_last(actor)["verified"])
 
+    def test_workspace_keys_repeat_although_the_window_in_front_changes(self):
+        desk = KeyDesk()
+        other = desk.add(FIREFOX, "Docs — Mozilla Firefox")
+        desk.add(CODE, "parse.py - OS - Visual Studio Code")
+        desk.active = desk.panel
+
+        def switch(_combo):
+            # The window manager takes the keys; the next workspace shows another window in front.
+            desk.desktop_number += 1
+            desk.active = other
+
+        desk.on_key = switch
+        actor = _actor(desk)
+        self.assertEqual(actor.accept("next workspace three times"),
+                         "Pressed Ctrl+Alt+Right 3 times in VS Code: next workspace.")
+        self.assertEqual([combo for _wid, combo in desk.keys], ["ctrl+alt+Right"] * 3)
+
     def test_a_desktop_action_is_pressed_only_while_it_is_bound_here(self):
         desk, _wid = _desk()
         actor = _actor(desk)
@@ -643,6 +673,18 @@ class DangerousBindingTests(Shortcuts):
         actor = _actor(desk)
         self.assertEqual(actor.accept("press super q"), "I never press Super+Q here: it is bound to xfce4-session-logout.")
         self.assertEqual(desk.keys, [])
+
+
+class NeverBoundTests(Shortcuts):
+    # The workspace-one action bound to a text-console switch: the binding is read, the keys are still never pressed.
+    listing = SHORTCUTS.replace("/xfwm4/custom/<Primary>F1 ", "/xfwm4/custom/<Primary><Alt>F1 ")
+
+    def test_a_desktop_action_bound_to_a_never_key_is_not_pressed(self):
+        self.assertEqual(parse_shortcuts(self.listing)["ctrl+alt+F1"], "workspace_1_key")
+        desk, _wid = _desk()
+        self.assertEqual(_actor(desk).accept("go to workspace one"),
+                         "I never press Ctrl+Alt+F1: it switches to a text console.")
+        self.assertEqual((desk.keys, desk.activated), ([], []))
 
 
 class PointerTests(Shortcuts):
@@ -780,6 +822,16 @@ class ScrollTests(Shortcuts):
         self.assertEqual(desk.keys, [(wid, "shift+Prior")] * 3)
         self.assertEqual(desk.wheels, [])
         self.assertEqual(actor.accept("scroll left"), "I scroll the terminal only up or down.")
+
+    def test_the_terminal_scroll_stops_when_the_terminal_loses_the_keyboard(self):
+        desk = KeyDesk()
+        other = desk.add(CODE, "parse.py - OS - Visual Studio Code")
+        wid = desk.add(TERMINAL, "ahmad@acer: ~")
+        desk.active = desk.panel
+        desk.on_key = lambda combo: setattr(desk, "active", other)
+        self.assertEqual(_actor(desk).accept("scroll up three times"),
+                         "The terminal lost the keyboard after 1 of 3 key presses, so I stopped.")
+        self.assertEqual(desk.keys, [(wid, "shift+Prior")])
 
     def test_a_scroll_that_moves_nothing_says_so(self):
         desk, wid = _desk()

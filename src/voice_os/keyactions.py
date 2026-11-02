@@ -655,6 +655,21 @@ def _times_said(times: int) -> str:
     return "" if times == 1 else " twice" if times == 2 else f" {times} times"
 
 
+def _capital(label: str) -> str:
+    return f"{label[:1].upper()}{label[1:]}"
+
+
+def _send(ctx: Any, target: Target | None, chords: list[str], *, follow: bool) -> int:
+    """Press the chords one by one and say how many were pressed. With ``follow`` the window must still be in front
+    before each one after the first (the first is checked by the caller): keys never go on into another window."""
+    for done, chord in enumerate(chords):
+        ctx.cancel.check()
+        if follow and done and target is not None and _active_id(ctx.desktop) != target.wid:
+            return done
+        ctx.desktop.key(chord)
+    return len(chords)
+
+
 def _outcome(desktop: Any, before: Pressed) -> str:
     """What changed that the check can see; "" while nothing has."""
     if before.check == TITLE:
@@ -673,19 +688,28 @@ _STILL = {TITLE: "the title did not change", WINDOW: "the same window is still i
           WORKSPACE: "the workspace did not change"}
 
 
-def _press(ctx: Any, target: Target | None, combo: str, times: int, check: str, does: str) -> str:
-    """Bring the window to the front, press the keys, and wait for what the check can see."""
+def _press(ctx: Any, target: Target | None, combo: str, times: int, check: str, does: str, *,
+           desktop_keys: bool = False) -> str:
+    """Bring the window to the front, press the keys, and wait for what the check can see.
+
+    Every path that presses keys comes here, so the never list is checked once more on the keys themselves (a
+    desktop shortcut read from xfconf included). Keys for the window are pressed only while it stays in front;
+    ``desktop_keys`` are the window manager's, which takes them whatever is in front, so a workspace switch repeats.
+    """
     desktop = ctx.desktop
     label = label_of(target)
+    never = never_reason(combo)
+    if never:
+        return f"I never press {spoken_combo(combo)}: {never}."
     if target is not None and not _bring_to_front(desktop, target):
-        return f"{label[:1].upper()}{label[1:]} did not take focus, so I pressed nothing."
+        return f"{_capital(label)} did not take focus, so I pressed nothing."
     ctx.cancel.check()
     wid = target.wid if target is not None else None
     before = Pressed(wid, label, _title(desktop, wid), _active_id(desktop), _workspace(desktop), check, combo)
-    for _ in range(times):
-        for chord in combo.split():
-            ctx.cancel.check()
-            desktop.key(chord)
+    chords = combo.split() * times
+    pressed = _send(ctx, target, chords, follow=not desktop_keys)
+    if pressed < len(chords):
+        return f"{_capital(label)} lost the keyboard after {pressed} of {len(chords)} key presses, so I stopped."
     outcome = ""
     if check != FRONT:
         end = time.monotonic() + KEY_WAIT
@@ -734,7 +758,7 @@ def run_key_action(arguments: dict[str, str], ctx: Any) -> str:
             return f"No key is bound to {action.does} on this desktop, so I pressed nothing."
         if _DANGEROUS.search(bound.get(combo, "")):
             return f"I never press {spoken_combo(combo)} here: it is bound to {bound[combo]}."
-        return _press(ctx, target, combo, times, action.check, action.does)
+        return _press(ctx, target, combo, times, action.check, action.does, desktop_keys=True)
     if target is None:
         return "I cannot see a window to press keys in."
     why = action.refuse.get(context)
@@ -742,7 +766,7 @@ def run_key_action(arguments: dict[str, str], ctx: Any) -> str:
         return why
     combo = combo_for(action, context)
     if not combo:
-        return f"{label_of(target)[:1].upper()}{label_of(target)[1:]} has no {action.does}. Say what can I do here."
+        return f"{_capital(label_of(target))} has no {action.does}. Say what can I do here."
     if context == TERMINAL and not _xfce_terminal(ctx.desktop, target):
         return "I press keys only in Xfce Terminal, whose own keys never reach the program inside."
     return _press(ctx, target, combo, times, action.check, action.does)
@@ -770,12 +794,13 @@ def run_press_keys(arguments: dict[str, str], ctx: Any) -> str:
     for chord in combo.split():
         if _DANGEROUS.search(bound.get(chord, "")):
             return f"I never press {spoken_combo(chord)} here: it is bound to {bound[chord]}."
+    desktop_keys = all(_taken_by_desktop(chord, bound) for chord in combo.split())
     if context == TERMINAL:
         terminal_keys = _xfce_terminal(ctx.desktop, target) and all(chord in TERMINAL_KEYS for chord in combo.split())
-        if not terminal_keys and not all(_taken_by_desktop(chord, bound) for chord in combo.split()):
+        if not terminal_keys and not desktop_keys:
             return ("In the terminal I press only keys that zoom, switch tabs, scroll or copy; nothing else reaches "
                     "the program in it. Nothing was pressed.")
-    return _press(ctx, target, combo, times, FRONT, "")
+    return _press(ctx, target, combo, times, FRONT, "", desktop_keys=desktop_keys)
 
 
 # The pointer.
@@ -939,7 +964,7 @@ def run_click_pointer(arguments: dict[str, str], ctx: Any) -> str:
         if _pointer(desktop) != here:
             return "The pointer moved, so I did not click."
     if under == target.wid and not _bring_to_front(desktop, target):
-        return f"{label[:1].upper()}{label[1:]} did not take focus, so I did not click."
+        return f"{_capital(label)} did not take focus, so I did not click."
     ctx.cancel.check()
     before, menus = _look(desktop, target.wid), set(popups)
     desktop.press_button(_BUTTONS[button], 2 if button == "double" else 1)
@@ -992,9 +1017,9 @@ def run_scroll_pointer(arguments: dict[str, str], ctx: Any) -> str:
             return "I scroll only Xfce Terminal, by its own keys, so nothing reaches the program inside."
         if not _bring_to_front(desktop, target):
             return "The terminal did not take focus, so I did not scroll."
-        for _ in range(times):
-            ctx.cancel.check()
-            desktop.key("shift+Prior" if direction == "up" else "shift+Next")
+        pressed = _send(ctx, target, ["shift+Prior" if direction == "up" else "shift+Next"] * times, follow=True)
+        if pressed < times:
+            return f"The terminal lost the keyboard after {pressed} of {times} key presses, so I stopped."
     else:
         here = _pointer(desktop)
         over = here is not None and _pointer_window(desktop) in {target.wid, *_popups(desktop, target.wid)}
