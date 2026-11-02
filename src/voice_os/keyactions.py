@@ -27,7 +27,8 @@ and only when the pointer is over that window or a menu it has open; it never an
 
 The key combinations are the ones bound on this machine, read on 2026-11-01:
 
-- VS Code 1.143.1 has no keybindings.json, so its Linux defaults apply. They were decoded from its workbench bundle
+- VS Code 1.143.1 has no keybindings.json, so its Linux defaults apply (a key such a file later binds or unbinds is
+  not pressed for a named action, see code_rebound). They were decoded from its workbench bundle
   (/usr/share/code/resources/app/out/vs/workbench/workbench.desktop.main.js, KeyMod CtrlCmd 2048, Shift 1024,
   Alt 512, KeyA 31): Show Output is Ctrl+K Ctrl+H on Linux (Ctrl+Shift+U elsewhere), Go Back is Ctrl+Alt+Minus,
   Go Forward Ctrl+Shift+Minus, Reset Zoom Ctrl+Numpad0 (Ctrl+0 focuses the side bar), Format Document
@@ -48,11 +49,13 @@ in front as the only evidence.
 
 from __future__ import annotations
 
+import json
 import re
 import subprocess
 import time
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from voice_os.clicks import CHANGE_SECONDS, _look, changed, control_text, tier_for_label
@@ -623,6 +626,55 @@ def _taken_by_desktop(combo: str, bound: Mapping[str, str]) -> bool:
     return bool(value) and value not in _CYCLE_ONLY and not _DANGEROUS.search(value)
 
 
+# VS Code's named actions use its Linux defaults. A key its keybindings.json binds or unbinds may mean something
+# else there, so a named action never presses it (the file does not exist here, 2026-11-02).
+CODE_KEYBINDINGS = Path.home() / ".config" / "Code" / "User" / "keybindings.json"
+_CODE_MODS = {"ctrl": "ctrl", "shift": "shift", "alt": "alt", "meta": "super", "win": "super", "cmd": "super"}
+_CODE_NAMES = {"`": "grave", "\\": "backslash", "=": "equal", "-": "minus", "/": "slash", ",": "comma", ".": "period",
+               ";": "semicolon", "'": "apostrophe", "numpad0": "KP_0", "pagedown": "Next", "pageup": "Prior",
+               "escape": "Escape", "enter": "Return", "tab": "Tab", "space": "space", "backspace": "BackSpace",
+               "delete": "Delete", "insert": "Insert", "home": "Home", "end": "End", "up": "Up", "down": "Down",
+               "left": "Left", "right": "Right"}
+_code_cache: dict[str, Any] = {}
+
+
+def code_key(key: str) -> str:
+    """A VS Code key ("ctrl+shift+e", "ctrl+k ctrl+h", "ctrl+`") as an xdotool combination; "" when it is not one."""
+    chords = []
+    for chord in key.casefold().split():
+        *mods, main = chord.split("+")
+        names = [_CODE_MODS.get(mod) for mod in mods]
+        if not main or any(name is None for name in names):
+            return ""
+        main = _CODE_NAMES.get(main, main.upper() if re.fullmatch(r"f\d{1,2}", main) else main)
+        chords.append("+".join([*(name for name in names if name), main]))
+    return canonical(" ".join(chords))
+
+
+def code_rebound() -> frozenset[str] | None:
+    """The combinations VS Code's keybindings.json binds or unbinds, read again when the file changes; none without
+    the file, and None when it is there but cannot be read. Its comments are not parsed: a key in one counts too."""
+    try:
+        stamp = CODE_KEYBINDINGS.stat().st_mtime
+    except OSError:
+        return frozenset()
+    if _code_cache.get("file") != (CODE_KEYBINDINGS, stamp):
+        try:
+            text = CODE_KEYBINDINGS.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return None
+        keys: set[str] = set()
+        for raw in re.findall(r'"key"\s*:\s*"((?:[^"\\]|\\.)*)"', text):
+            try:
+                keys.add(code_key(str(json.loads(f'"{raw}"'))))
+            except ValueError:
+                continue
+        keys.discard("")
+        _code_cache.update(file=(CODE_KEYBINDINGS, stamp), keys=frozenset(keys))
+    found = _code_cache.get("keys")
+    return found if isinstance(found, frozenset) else None
+
+
 @dataclass(frozen=True)
 class Pressed:
     """What the keys were pressed in, and how it looked before, for the run's check and verify()."""
@@ -798,6 +850,13 @@ def run_key_action(arguments: dict[str, str], ctx: Any) -> str:
         return "I press keys only in Xfce Terminal, whose own keys never reach the program inside."
     if context == TERMINAL and not all(chord in TERMINAL_KEYS for chord in combo.split()):
         return "In the terminal I press only its own keys, which never reach the program in it. Nothing was pressed."
+    if context == VSCODE:
+        rebound = code_rebound()
+        if rebound is None:
+            return "I cannot read VS Code's keybindings.json, so I do not know what its keys do there. Nothing was pressed."
+        if combo in rebound or any(chord in rebound for chord in combo.split()):
+            return (f"Your VS Code keybindings.json changes {spoken_combo(combo)}, so I do not press it for "
+                    f"{action.does}. Say press and the keys you want.")
     return _press(ctx, target, combo, times, action.check, action.does, then=action.then)
 
 

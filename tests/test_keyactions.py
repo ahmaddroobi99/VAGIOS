@@ -186,7 +186,7 @@ def _desk(cls=CODE, title="parse.py - OS - Visual Studio Code"):
 
 
 class Shortcuts(unittest.TestCase):
-    """Every test reads the fixture listing above, never the real xfconf."""
+    """Every test reads the fixture listing above, never the real xfconf, and no real VS Code keybindings.json."""
 
     listing = SHORTCUTS
 
@@ -194,12 +194,17 @@ class Shortcuts(unittest.TestCase):
         self._read = keyactions._read_shortcuts
         keyactions._read_shortcuts = lambda: self.listing
         keyactions._shortcut_cache.clear()
+        self._bindings = keyactions.CODE_KEYBINDINGS
+        keyactions.CODE_KEYBINDINGS = Path(tempfile.mkdtemp()) / "keybindings.json"
+        keyactions._code_cache.clear()
         self._waits = keyactions.KEY_WAIT, keyactions.CLICK_WAIT, keyactions.SCROLL_SETTLE
         keyactions.KEY_WAIT, keyactions.CLICK_WAIT, keyactions.SCROLL_SETTLE = 0.2, 0.2, 0.0
 
     def tearDown(self):
         keyactions._read_shortcuts = self._read
         keyactions._shortcut_cache.clear()
+        keyactions.CODE_KEYBINDINGS = self._bindings
+        keyactions._code_cache.clear()
         keyactions.KEY_WAIT, keyactions.CLICK_WAIT, keyactions.SCROLL_SETTLE = self._waits
 
 
@@ -737,6 +742,30 @@ class CodeTests(Shortcuts):
         self.assertTrue(actor.accept("press f five").startswith("In VS Code F5 runs the project's code"))
         self.assertTrue(actor.accept("press control shift b").startswith("In VS Code Ctrl+Shift+B runs"))
         self.assertEqual((desk.keys, desk.activated), ([], []))
+
+    def test_vs_code_keys_read_as_xdotool_keys(self):
+        cases = {"ctrl+shift+e": "ctrl+shift+e", "ctrl+k ctrl+h": "ctrl+k ctrl+h", "ctrl+`": "ctrl+grave",
+                 "ctrl+numpad0": "ctrl+KP_0", "shift+f3": "shift+F3", "ctrl+\\": "ctrl+backslash",
+                 "ctrl+pagedown": "ctrl+Next", "shift+alt+f": "alt+shift+f", "hyper+x": ""}
+        for key, combo in cases.items():
+            with self.subTest(key=key):
+                self.assertEqual(keyactions.code_key(key), combo)
+
+    def test_a_key_the_keybindings_file_changes_is_not_pressed_for_a_named_action(self):
+        keyactions.CODE_KEYBINDINGS.write_text(
+            '// Place your key bindings in this file to override the defaults\n[\n'
+            '  { "key": "ctrl+shift+e", "command": "-workbench.view.explorer" },\n'
+            '  { "key": "ctrl+`", "command": "workbench.action.terminal.focus" }\n]\n', encoding="utf-8")
+        desk, wid = _desk()
+        actor = _actor(desk)
+        self.assertEqual(actor.accept("focus explorer"), "Your VS Code keybindings.json changes Ctrl+Shift+E, so I do "
+                                                         "not press it for explorer. Say press and the keys you want.")
+        self.assertTrue(actor.accept("toggle the terminal").startswith(
+            "Your VS Code keybindings.json changes Ctrl+Backtick"))
+        self.assertEqual(actor.accept("show the problems"), "Pressed Ctrl+Shift+M in VS Code: problems.")
+        # Keys said by name are the person's own choice.
+        self.assertEqual(actor.accept("press control shift e"), "Pressed Ctrl+Shift+E in VS Code.")
+        self.assertEqual(desk.keys, [(wid, "ctrl+shift+m"), (wid, "ctrl+shift+e")])
 
     def test_the_same_keys_are_pressed_elsewhere(self):
         desk, wid = _desk(FIREFOX, "Docs — Mozilla Firefox")
