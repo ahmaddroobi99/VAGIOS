@@ -9,11 +9,15 @@ controls that steal ordinary words.
 
 Phrases after the sample count limit the run to commands containing them
 (searches, sentences and topics are then skipped).
+
+Commands marked "=golden" are scored against tests/fixtures/parse-golden.json
+as it is when this runs.
 """
 
 from __future__ import annotations
 
 import io
+import json
 import sys
 import tempfile
 import time
@@ -23,9 +27,12 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from parse_golden import GOLDEN as GOLDEN_FILE, record  # noqa: E402
 from voice_os import speech  # noqa: E402
 from voice_os.agent import split_steps  # noqa: E402
+from voice_os.desktopitems import match_folder  # noqa: E402
 from voice_os.files import FileLibrary, load_library  # noqa: E402
 from voice_os.projects import find_root, sounds_like_root  # noqa: E402
 from voice_os.panel import decode_hold  # noqa: E402
@@ -116,6 +123,24 @@ COMMANDS: list[tuple[str, str, dict[str, str]]] = [
     ("what can i say", "", {}),
     ("help with code", "", {}),
     ("list every command", "", {}),
+    # Added 2026-11-01: research sites, desktop folders and coding agents; "target" is the page opened.
+    ("open nvidia blog", "open_site", {"target": "nvidia_blog"}),
+    ("search deep mind for robot learning", "search_research", {"site": "deepmind", "query": "robot learning"}),
+    ("open the lab projects folder on my desktop", "open_desktop_folder", {"name": "lab projects"}),
+    ("what is on my desktop", "list_desktop", {}),
+    ("open claude code", "open_coding_agent", {"agent": "claude"}),
+    ("open copilot chat", "open_coding_agent", {"agent": "copilot"}),
+    # The probe phrases of tests/fixtures/parse-golden.json that run a command today, scored against what the
+    # file records when this runs ("=golden"), so a recorded meaning changed on purpose is followed here.
+    ("next tab", "=golden", {}),
+    ("previous tab", "=golden", {}),
+    ("close the tab", "=golden", {}),
+    ("close this window", "=golden", {}),
+    ("minimize the window", "=golden", {}),
+    ("open fire folks", "=golden", {}),
+    ("click twelve", "=golden", {}),
+    ("press control shift p", "=golden", {}),
+    ("search for cats", "=golden", {}),
 ]
 # Several commands in one breath: the commands their steps must become.
 SENTENCES: list[tuple[str, list[str]]] = [
@@ -128,12 +153,18 @@ SENTENCES: list[tuple[str, list[str]]] = [
 # Project and repository names are checked the way the steps resolve them, against these approved roots.
 PROJECTS = {"voice-os": "OS", "classroomos": "ClassroomOS"}
 SPOKEN_PROJECT = "classroomos"
+# Desktop folders are checked the way "open the <name> folder on my desktop" resolves a name against these
+# (voice_os.desktopitems.match_folder: "lab project" is the start of one name only, so it opens Lab Projects).
+DESKTOP = ("AIOS-main (2)", "Lab Projects", "Nafi_Job_GI", "OS")
 # Searches spoken from the idle window: the topic must survive the command grammar.
 SEARCHES: list[tuple[str, str, str]] = [
     ("search you tube for cats", "search_site", "cats"),
     ("search you tube for john nash movie", "search_site", "john nash movie"),
     ("search google maps for beach", "search_maps", "beach"),
     ("search the web for kalman filter", "search_web", "kalman filter"),
+    # Probe phrases of tests/fixtures/parse-golden.json.
+    ("search the web for robots", "search_web", "robots"),
+    ("search you tube for kalman filter tutorials", "search_site", "kalman filter tutorials"),
 ]
 # Piper's synthesis is stochastic, so each phrase is spoken afresh this many times (first argument).
 SAMPLES = int(sys.argv[1]) if len(sys.argv) > 1 else 3
@@ -179,6 +210,8 @@ def _library() -> FileLibrary:
 
 
 LIBRARY = _library()
+# What tests/fixtures/parse-golden.json records for the "=golden" phrases.
+RECORDED: dict[str, object] = json.loads(GOLDEN_FILE.read_text(encoding="utf-8"))
 
 
 def project_of(name: str) -> str:
@@ -192,12 +225,21 @@ def matches(heard: str, phrase: str, name: str, extra: dict[str, str]) -> bool:
     if name == "":
         # A phrase the window's actor answers itself ("pause", "paste it").
         return text == phrase
+    if name == "=golden":
+        return record(heard) == RECORDED.get(phrase)
     command = parse(text)
     if command.name != name:
         return False
     if name == "open_project":
         return project_of(command.extra.get("project", "")) == SPOKEN_PROJECT
-    return not extra or command.extra == extra
+    if name == "open_desktop_folder":
+        folders = [Path(folder) for folder in DESKTOP]
+        meant = match_folder(extra["name"], folders)[0]
+        return meant is not None and match_folder(command.extra.get("name", ""), folders)[0] == meant
+    wanted = dict(extra)
+    if "target" in wanted and command.target != wanted.pop("target"):
+        return False
+    return not wanted or command.extra == wanted
 
 
 def sentence_matches(heard: str, names: list[str]) -> bool:
