@@ -144,6 +144,8 @@ class WebTests(unittest.TestCase):
                         ("https://www.chess.com › play", "Play Chess Online for Free with Friends"),
                         ("https://lichess.org", "lichess.org Free Online Chess"))
         desk, opened, actor = self._browser("lichess", page, {"Online": "lichess.org • Free Online Chess"})
+        # YouTube was the page before: once lichess.org is in front, the next words are no YouTube search.
+        actor.site_mode, actor.site_query = "youtube", "chess openings"
         said = actor.accept("open lichess")
         self.assertEqual(said, "Opened lichess.org • Free Online Chess.")
         self.assertEqual(opened, [("firefox", "--new-tab", DDG + "lichess")])
@@ -153,6 +155,7 @@ class WebTests(unittest.TestCase):
         self.assertEqual((record["capability"], record["tier"], record["verified"]), ("open_web_place", 1, True))
         # "open the second result" afterwards reads this search.
         self.assertEqual(actor.runtime.notes["last_search"], ("web", "lichess"))
+        self.assertEqual((actor.site_mode, actor.site_query), ("", ""))
 
     def test_with_no_address_naming_it_the_first_title_naming_it_is_clicked(self):
         page = _results(("https://en.wikipedia.org › wiki › Fire_engine", "Fire engine - Wikipedia"),
@@ -263,6 +266,40 @@ class InstalledFirstTests(unittest.TestCase):
         self.actor.addon_wait = "install"
         self.assertEqual(self.actor.accept("open calculator"), "MATE Calculator is open.")
         self.assertEqual(self.actor.addon_wait, "")
+
+
+class FollowUpTests(unittest.TestCase):
+    def test_words_after_another_app_opens_are_not_typed_into_the_editor_from_before(self):
+        from tests.test_m4 import Pad
+
+        class ClassPad(Pad):
+            def wm_class(self, wid):
+                return self._get(wid)["cls"]
+
+        menu = Menu(self)
+        _usual(menu)
+        desk = ClassPad()
+        editor = desk.add("mousepad", "Untitled 1 - Mousepad")
+
+        def spawn(argv):
+            self.assertEqual(tuple(argv), ("gtk-launch", "mate-calc"))
+            desk.add("mate-calc", "Calculator")
+
+        actor = _actor(desk, spawn=spawn)
+        actor.runtime.application_dirs = menu.dirs()
+        actor.runtime.home = menu.home
+        actor.runtime.proc = menu.root / "proc"
+        actor.runtime.proc.mkdir()
+        (actor.runtime.proc / "meminfo").write_text("MemTotal: 7792284 kB\nMemAvailable: 4000000 kB\n"
+                                                    "SwapTotal: 11534332 kB\nSwapFree: 9000000 kB\n", encoding="ascii")
+        self.assertEqual(actor.accept("open mousepad"), "Mousepad is open.")
+        self.assertEqual(actor.site_mode, "mousepad")
+        self.assertEqual(actor.accept("open calculator"), "MATE Calculator is open.")
+        self.assertEqual(actor.site_mode, "")
+        # The calculator is in front: these words are not pasted into Mousepad behind it.
+        self.assertNotEqual(actor.accept("hello period"), "Wrote that.")
+        self.assertEqual((desk.pastes, desk.body[editor]), ([], ""))
+        self.assertEqual(desk.active_window().title, "Calculator")
 
 
 if __name__ == "__main__":

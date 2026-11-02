@@ -223,7 +223,10 @@ class SearchRunTests(unittest.TestCase):
     def test_a_site_search_opens_its_search_page_in_a_new_tab_and_checks_the_title(self):
         url = "https://www.reddit.com/search/?q=how+to+cook+rice"
         desk, opened, actor = self._browser({url: "reddit.com: search results - how to cook rice"})
+        # The YouTube search from before is not in front any more: the next words are not searched there.
+        actor.site_mode, actor.site_query = "youtube", "rice"
         self.assertEqual(actor.accept("search reddit for how to cook rice"), "Searching Reddit for how to cook rice.")
+        self.assertEqual((actor.site_mode, actor.site_query), ("", ""))
         self.assertEqual(opened, [("firefox", "--new-tab", url)])
         record = actor.runtime.audit.records[-1]
         self.assertEqual((record["capability"], record["tier"], record["verified"]), ("search_web_site", 1, True))
@@ -258,6 +261,17 @@ class SearchRunTests(unittest.TestCase):
         self.assertEqual(actor.accept("open stack overflow"), "Stack Overflow is open.")
         self.assertEqual(opened, [("firefox", "--new-tab", "https://stackoverflow.com/")])
         self.assertTrue(actor.runtime.audit.records[-1]["verified"])
+
+    def test_a_question_after_a_catalog_site_opens_is_taken_as_anywhere_else(self):
+        # A popular site has no follow-ups, so it does not hold the next words: a question still goes to the
+        # local model's answer (none is set up here), not "I did not catch that."
+        question = "what is a kalman filter"
+        elsewhere = self._browser({})[2].accept(question)
+        self.assertTrue(elsewhere.startswith("No command does that"), elsewhere)
+        _desk, _opened, actor = self._browser({"https://stackoverflow.com/": "Newest Questions - Stack Overflow"})
+        self.assertEqual(actor.accept("open stack overflow"), "Stack Overflow is open.")
+        self.assertEqual(actor.site_mode, "")
+        self.assertEqual(actor.accept(question), elsewhere)
 
     def test_a_dry_run_opens_nothing(self):
         desk = BrowserDesk(["New Tab"])
