@@ -694,16 +694,19 @@ def _send(ctx: Any, target: Target | None, chords: list[str], *, follow: bool) -
 
 
 def _outcome(desktop: Any, before: Pressed) -> str:
-    """What changed that the check can see; "" while nothing has."""
+    """What changed that the check can see; "" while nothing has. A reading that failed, before or after, is no
+    evidence of a change (as voice_os.clicks.changed)."""
     if before.check == TITLE:
         title = _title(desktop, before.wid)
-        return "title changed" if title and title != before.title else ""
+        return "title changed" if before.title and title and title != before.title else ""
     if before.check == WINDOW:
         active = _active_id(desktop)
-        return "another window came to the front" if active is not None and active != before.active else ""
+        seen = active is not None and before.active is not None
+        return "another window came to the front" if seen and active != before.active else ""
     if before.check == WORKSPACE:
         now = _workspace(desktop)
-        return f"workspace {now + 1} is in front" if now is not None and now != before.workspace else ""
+        seen = now is not None and before.workspace is not None
+        return f"workspace {now + 1} is in front" if seen and now is not None and now != before.workspace else ""
     return ""
 
 
@@ -715,7 +718,7 @@ def _press(ctx: Any, target: Target | None, combo: str, times: int, check: str, 
            desktop_keys: bool = False, then: str = "") -> str:
     """Bring the window to the front, press the keys, and wait for what the check can see.
 
-    Every path that presses keys comes here, so the never list is checked once more on the keys themselves (a
+    Named actions and "press" both come here, so the never list is checked once more on the keys themselves (a
     desktop shortcut read from xfconf included). Keys for the window are pressed only while it stays in front;
     ``desktop_keys`` are the window manager's, which takes them whatever is in front, so a workspace switch repeats.
     """

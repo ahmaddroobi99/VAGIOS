@@ -646,6 +646,26 @@ class DesktopActionTests(Shortcuts):
                          "Pressed Ctrl+F3 in VS Code, but the workspace did not change.")
         self.assertFalse(_last(actor)["verified"])
 
+    def test_a_reading_that_failed_before_the_keys_is_no_evidence_of_a_change(self):
+        # The workspace and the title cannot be read until the keys are pressed, then they can: that is no change seen.
+        desk, _wid = _desk()
+        pressed: list[str] = []
+        desk.workspace = lambda: 3 if pressed else None
+        desk.on_key = pressed.append
+        actor = _actor(desk)
+        self.assertEqual(actor.accept("next workspace"),
+                         "Pressed Ctrl+Alt+Right in VS Code, but the workspace did not change.")
+        self.assertFalse(_last(actor)["verified"])
+        firefox, page = _desk(FIREFOX, "One — Mozilla Firefox")
+        shown = firefox.title
+        firefox.title = lambda window: shown(window) if window != page or pressed else ""
+        firefox.on_key = lambda combo: (pressed.append(combo), firefox.set_title(page, "Two — Mozilla Firefox"))
+        pressed.clear()
+        actor = _actor(firefox)
+        self.assertEqual(actor.accept("go to tab two"), "Pressed Alt+2 in Firefox, but the title did not change.")
+        self.assertEqual(firefox.keys, [(page, "alt+2")])
+        self.assertFalse(_last(actor)["verified"])
+
     def test_workspace_keys_repeat_although_the_window_in_front_changes(self):
         desk = KeyDesk()
         other = desk.add(FIREFOX, "Docs — Mozilla Firefox")
