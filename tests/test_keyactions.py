@@ -966,6 +966,15 @@ class ClickTests(Shortcuts):
         self.assertEqual(actor.accept("approve"), "Clicked at the pointer in Firefox.")
         self.assertEqual(desk.buttons, [(1, 1, (130, 210))])
 
+    def test_a_menu_item_is_judged_by_its_own_words_not_the_control_beneath_the_menu(self):
+        # The window's accessibility tree still lists the Delete button the open menu covers.
+        desk, wid = _desk(FIREFOX, "Mail — Mozilla Firefox")
+        desk.active, desk.menus, desk.under, desk.here = wid, [900], 900, (130, 210)
+        desk.on_click = lambda button: desk.menus.clear()
+        screen = NamedScreen([_word("Copy", 100, 200)], [Control("push button", "Delete", 110, 195, 40, 30)])
+        self.assertEqual(_actor(desk, screen=screen).accept("click here"), "Clicked copy in Firefox.")
+        self.assertEqual(desk.buttons, [(1, 1, (130, 210))])
+
     def test_a_robot_check_named_only_by_accessibility_is_not_clicked(self):
         desk, wid = _desk(FIREFOX, "Sign up — Mozilla Firefox")
         desk.under, desk.here = wid, (130, 210)

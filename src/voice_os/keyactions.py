@@ -1137,7 +1137,8 @@ def run_click_pointer(arguments: dict[str, str], ctx: Any) -> str:
         word = word_under(seen, *here)
         words = control_text(seen, word) if word is not None else ""
         shown = _shown(seen, word) if word is not None else ""
-        named, named_shown = _named_under(ctx.screen, target.wid, *here)
+        # The tree is the window's own: over an open menu it would name the control beneath the menu.
+        named, named_shown = _named_under(ctx.screen, target.wid, *here) if under == target.wid else ("", "")
         ctx.cancel.check()
         if (robot_check(target.title, " ".join(item.text for item in seen)) or _ROBOT_WORDS.search(words)
                 or _ROBOT_WORDS.search(named)):
