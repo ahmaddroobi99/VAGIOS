@@ -406,17 +406,28 @@ class WindowTests(unittest.TestCase):
     def test_the_orb_never_takes_focus_and_every_window_search_skips_it(self):
         from voice_os.dictation import PANEL_TITLE
 
-        window, _model_, _pressed = self._orb()
+        window, model, _pressed = self._orb()
         fake = window.window
         self.assertEqual(fake.created, {"type": "toplevel", "title": PANEL_TITLE})
+        # Shown, moved, grown, made click-through and back: it never asks for the keyboard.
+        window.show()
+        window.follow(Front(7, FIREFOX, WORK_AREA, False), WORK_AREA)
+        with patch("gi.repository.GLib.timeout_add", return_value=1):
+            model.show("Working", "Heard: click two")
+            window.refresh()
+        model.reply("Clicked number 2, save, in Mousepad.")
+        model.show("Done", "Clicked number 2, save, in Mousepad.")
+        window.refresh()
         for name, args in (("set_accept_focus", (False,)), ("set_focus_on_map", (False,)),
                            ("set_type_hint", ("notification",)), ("set_keep_above", (True,)), ("stick", ()),
                            ("set_skip_taskbar_hint", (True,)), ("set_skip_pager_hint", (True,)),
                            ("set_decorated", (False,)), ("set_visual", ("rgba",))):
             with self.subTest(call=name):
-                self.assertIn(args, fake.called(name))
+                self.assertEqual(fake.called(name), [args])
+        called = {name for name, _args in fake.calls}
+        self.assertEqual(called & {"present", "grab_focus", "activate_focus", "set_modal"}, set())
         # Its size is its size request: a window that cannot be resized ignores a default size.
-        self.assertEqual(fake.called("set_size_request")[-1], COMPACT)
+        self.assertEqual(fake.called("set_size_request")[-1], EXPANDED)
         self.assertEqual(fake.called("set_resizable"), [(False,)])
 
     def test_clicks_pass_through_while_voice_os_works_and_a_reply_grows_the_orb_upward(self):
@@ -457,9 +468,8 @@ class WindowTests(unittest.TestCase):
 
         overlay = orb.HintOverlay(FAKE_GTK, FAKE_GDK)
         fake = overlay.window
+        # A popup: no window manager places, focuses or lists it.
         self.assertEqual(fake.created, {"type": "popup", "title": PANEL_TITLE})
-        self.assertIn((False,), fake.called("set_accept_focus"))
-        self.assertIn((False,), fake.called("set_focus_on_map"))
         with patch("voice_os.orb.client_origin", return_value=(0, 48)) as corner:
             self.assertTrue(overlay.show((0, 48, 1920, 1032), [(1, 10, 5), (2, 80, 5)], window=7))
         corner.assert_called_once_with(FAKE_GDK, 7)
@@ -472,6 +482,9 @@ class WindowTests(unittest.TestCase):
         overlay.follow(Front(8, FIREFOX, WORK_AREA, False))
         self.assertFalse(overlay.showing())
         self.assertFalse(overlay.show((0, 48, 1920, 1032), []))
+        self.assertEqual(fake.called("set_accept_focus"), [(False,)])
+        self.assertEqual(fake.called("set_focus_on_map"), [(False,)])
+        self.assertEqual({name for name, _args in fake.calls} & {"present", "grab_focus", "set_modal"}, set())
 
 
 class SettingTests(unittest.TestCase):
@@ -509,6 +522,35 @@ class SettingTests(unittest.TestCase):
     def test_work_for_the_gtk_thread_runs_at_once_on_it(self):
         # The tests run on the main thread, which is the GTK thread in the window.
         self.assertEqual(orb.on_main(lambda: 5), 5)
+
+    def test_work_from_a_worker_thread_goes_to_the_gtk_thread_or_comes_back_empty(self):
+        ran_on: list[str] = []
+        results: dict[str, object] = {}
+
+        def work() -> int:
+            ran_on.append(threading.current_thread().name)
+            return 7
+
+        def main_loop(function):
+            # Stands in for GLib's main loop: what is queued runs on another thread, "gtk".
+            threading.Thread(target=function, name="gtk").start()
+            return 1
+
+        def ask(key: str, wait: float) -> None:
+            results[key] = orb.on_main(work, wait=wait)
+
+        with patch("gi.repository.GLib.idle_add", side_effect=main_loop) as queued:
+            worker = threading.Thread(target=ask, args=("done", 2.0), name="worker")
+            worker.start()
+            worker.join(5)
+        self.assertEqual((results["done"], ran_on, queued.call_count), (7, ["gtk"], 1))
+        # A GTK thread that does not get to it in time: None, so no caller takes it as done.
+        with patch("gi.repository.GLib.idle_add", return_value=1):
+            worker = threading.Thread(target=ask, args=("late", 0.05), name="worker")
+            worker.start()
+            worker.join(5)
+        self.assertIsNone(results["late"])
+        self.assertEqual(ran_on, ["gtk"])
 
 
 class FakeUi:
