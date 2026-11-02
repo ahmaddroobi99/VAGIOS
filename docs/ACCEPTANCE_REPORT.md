@@ -65,7 +65,7 @@ These are typed live runs, not voice acceptance. Your Firefox tab was left on th
 2. **Repository names in long sentences.** Fixed for names listed in `config/spoken-names.txt` (W4 by voice 6/6). A name that is not listed is still lost.
 3. **"comma" in dictation:** now 10/12 synthetic. The rest are readings with no "comma" anywhere among the near alternatives.
 4. **A model for real summaries.** Key-sentence summaries of OCR text are weak. A model that fits (or a Claude key) is needed for good page summaries.
-5. **Live W3 and W5** need a text field you choose and a Mousepad window. Steps are in `docs/NEXT_DEVELOPMENT_STEPS.md`.
+5. **Live W3 and W5** need a text field you choose and a Mousepad window. Steps are in `docs/history/NEXT_DEVELOPMENT_STEPS.md`.
 
 
 ## 2026-11-01 15:15 — Brief tests A–E, typed live on the real desktop

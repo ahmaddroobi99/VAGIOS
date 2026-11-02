@@ -1,5 +1,7 @@
 # Voice OS / AIOS — architecture memo and what is left
 
+> **History.** Superseded by [docs/SYSTEM_DESIGN_HANDOFF.md](../SYSTEM_DESIGN_HANDOFF.md) and [docs/STATUS.md](../STATUS.md). Kept unchanged below as a record.
+
 **For:** Ahmad, to decide the completion instructions (also readable by Codex and later sessions).
 **As of:** 2026-10-31 13:00 PDT, branch `feat/end-to-end-readiness` at `c401f27` (83 commits ahead of GitHub, not pushed).
 **Evidence:** 460 automated tests + 113 subtests pass; strict type check 84 errors (was 210 on 2026-10-30); live desktop checks in throwaway windows pass; **microphone acceptance not done yet.**

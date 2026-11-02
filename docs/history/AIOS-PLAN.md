@@ -1,5 +1,7 @@
 # AIOS on Voice OS — environment report and plan
 
+> **History.** Superseded by [docs/SYSTEM_DESIGN_HANDOFF.md](../SYSTEM_DESIGN_HANDOFF.md) and [docs/STATUS.md](../STATUS.md). Kept unchanged below as a record.
+
 Brief: "AIOS — Autonomous General Intelligence Operating System, Master
 Engineering Prompt", pasted 2026-10-30. It says to inspect first and to adapt
 an existing repository. This repository already runs the brief's first

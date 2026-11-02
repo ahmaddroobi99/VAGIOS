@@ -1,5 +1,7 @@
 # AIOS — Full System Design and Engineering Blueprint
 
+> **History.** Superseded by [docs/SYSTEM_DESIGN_HANDOFF.md](../SYSTEM_DESIGN_HANDOFF.md) and [docs/STATUS.md](../STATUS.md). Kept unchanged below as a record.
+
 > **Version:** 1.0 | **Date:** 2026-10-30 | **Status:** Target architecture and implementation plan, not a claim of deployed functionality
 > **Platform:** Linux desktop (initially Ubuntu/Xubuntu, XFCE/X11), with portability considerations for Wayland
 > **Purpose:** One practical, readable specification for engineers, coding agents, and students.

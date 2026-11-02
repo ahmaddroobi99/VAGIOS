@@ -1,5 +1,7 @@
 # Next development steps
 
+> **History.** Superseded by [docs/SYSTEM_DESIGN_HANDOFF.md](../SYSTEM_DESIGN_HANDOFF.md) and [docs/STATUS.md](../STATUS.md). Kept unchanged below as a record.
+
 ## After the agent-engine session (2026-11-01 afternoon, branch `feat/agent-engine-2026-11-01`, local)
 
 | Phase (brief) | State | Evidence | Not done |
