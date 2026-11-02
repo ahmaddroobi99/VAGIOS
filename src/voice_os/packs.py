@@ -43,10 +43,19 @@ class PackCapability:
     idempotent: bool = True
     # A tier that depends on the arguments ("press enter" is tier 3); never lower than ``tier``.
     tier_of: Callable[[dict[str, str]], int] | None = None
+    # Makes the step's arguments exact before its tier is computed and anything is asked (Runtime._bind), as "my
+    # newest download" becomes one file name: "click twelve" becomes the label that number twelve showed. It
+    # changes the arguments in place and returns "" when bound, else what to say instead of running the step.
+    # valid() and tier_of see the bound arguments, so an approval covers exactly what will be done.
+    bind: Callable[[dict[str, str], Any], str] | None = None
 
 
 def _no_phrases() -> Iterable[str]:
     return ()
+
+
+def _no_claim(_phrase: str, _ctx: Any) -> Match:
+    return None
 
 
 @dataclass(frozen=True)
@@ -58,6 +67,10 @@ class Pack:
     phrases: Callable[[], Iterable[str]] = _no_phrases
     # The planner's command list entry for this pack, "" for none.
     commands: str = ""
+    # A phrase an older command also understands, taken while what this pack shows says it is meant for the pack:
+    # "click number five" with numbers on the screen (voice_os.hints) is number five, not the fifth search result.
+    # Asked by Runtime._bind with the runtime, after the parse (which never changes) and before any tier is known.
+    claim: Callable[[str, Any], Match] = _no_claim
 
 
 # Pack modules, in the order their matchers are tried.
@@ -86,6 +99,15 @@ def match(phrase: str) -> Match:
     for pack in packs():
         found = pack.match(phrase)
         if found is not None:
+            return found
+    return None
+
+
+def claim(phrase: str, ctx: Any) -> tuple[str, dict[str, str]] | None:
+    """The pack capability that takes this phrase now, over its older meaning (Pack.claim); None for none."""
+    for pack in packs():
+        found = pack.claim(phrase, ctx)
+        if isinstance(found, tuple):
             return found
     return None
 
