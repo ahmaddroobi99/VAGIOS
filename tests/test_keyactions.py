@@ -798,9 +798,15 @@ class CodeTests(Shortcuts):
         # VS Code passes Ctrl+O to its terminal panel (not in its commands-to-skip-shell list), and zsh's emacs keys
         # bind ^O to accept-line-and-down-history: the half-typed command would run as if Enter were pressed.
         desk, _wid = _desk()
-        self.assertEqual(_actor(desk).accept("press control o"),
+        actor = _actor(desk)
+        self.assertEqual(actor.accept("press control o"),
                          "In VS Code Ctrl+O would run the line typed in its terminal panel, as Enter does, and I "
                          "cannot see which part has the keyboard, so I do not press it.")
+        # Alt keys reach that shell as well, and zsh binds Alt+A (and Alt+Shift+A) to accept-and-hold.
+        for phrase, keys in (("press alt a", "Alt+A"), ("press alt shift a", "Alt+Shift+A")):
+            with self.subTest(phrase=phrase):
+                actor.accept(phrase)
+                self.assertTrue(actor.accept("approve").startswith(f"In VS Code {keys} would run the line typed"))
         self.assertEqual((desk.keys, desk.activated), ([], []))
         firefox, page = _desk(FIREFOX, "Docs — Mozilla Firefox")
         self.assertEqual(_actor(firefox).accept("press control o"), "Pressed Ctrl+O in Firefox.")
