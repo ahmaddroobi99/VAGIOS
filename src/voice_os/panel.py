@@ -281,7 +281,9 @@ def _life(event: str) -> None:
 
 
 class Panel:
-    def __init__(self, read_only: bool = False) -> None:
+    def __init__(self, read_only: bool = False, context_line: Callable[[Any], str] = screen_line) -> None:
+        """``context_line`` reads where you are from the desktop, for the Screen line and the orb's second line
+        (every SCREEN_SECONDS, off the GTK thread): voice_os.awareness.screen_line, or a richer reader."""
         import gi
 
         gi.require_version("Gdk", "3.0")
@@ -369,8 +371,8 @@ class Panel:
         self.window.connect("delete-event", self._close_details)
         # "orb" (the default) opens only the orb at start; "window" opens this window too (settings.json "ui").
         self.start_ui = ui_mode(load_settings(STATE / "settings.json"))
-        # The orb's context line: what is in front, from the desktop. A richer reader can take this function's place.
-        self.context_line: Callable[[Any], str] = screen_line
+        # The Screen line and the orb's context line: what is in front, read from the desktop.
+        self.context_line = context_line
         # The orb and the numbers of "show numbers" (voice_os.orb): built here, shown from run().
         self.orb_model = OrbModel()
         self.orb = OrbWindow(Gtk, Gdk, self.orb_model, on_left=self._flip_listening, on_right=self.toggle_details)
@@ -766,8 +768,9 @@ class Panel:
             self.window.show()
         # A request left before this start is stale: this start shows what the setting says.
         take_request(DETAILS_REQUEST)
-        self.orb.show()
+        # Placed under the window in front before it is shown, so it never appears anywhere else first.
         self._follow()
+        self.orb.show()
         GLib.timeout_add(FOLLOW_MS, self._follow)
         GLib.timeout_add_seconds(MEMORY_SECONDS, self._watch_memory)
         for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
@@ -982,8 +985,13 @@ class Panel:
         return said
 
     def _speak(self, text: str, token: CancelToken) -> None:
+        from gi.repository import GLib
+
         self.actor.phase = "speaking"
         self._idle_show("Speaking", text)
+        # What is said is the orb's reply, also when it is the same words as the last one ("I did not catch that."),
+        # which the conversation pane does not add again.
+        GLib.idle_add(self._orb_reply, text)
         print(text, flush=True)
         if token.cancelled or not text:
             return
