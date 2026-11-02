@@ -543,7 +543,7 @@ class CodeTests(unittest.TestCase):
         desk, wid, _panel, source = self._code()
         actor = _actor(desk)
         self.assertEqual(
-            actor.accept("start dictation in vs code"), "Is your cursor inside the file editor in VS Code? Say yes or no."
+            actor.accept("start dictation in vs code"), "Is your cursor inside the file editor, or a coding agent's message box, in VS Code? Say yes or no."
         )
         self.assertEqual(desk.pastes, [])
         self.assertEqual(desk.keys, [])

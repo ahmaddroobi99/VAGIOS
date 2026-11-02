@@ -10,6 +10,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from voice_os.agents import AGENTS, agent_named
+from voice_os.research import BY_KEY as RESEARCH_SOURCES
+from voice_os.research import search_match as research_search
 from voice_os.text import normalize
 
 PAGE = "page_control"
@@ -70,13 +73,17 @@ EXPLAIN_FAILURES = "explain_failures"
 SUMMARIZE_PAGE = "summarize_page"
 COPY = "copy_selection"
 RECALL = "recall_activity"
+SEARCH_RESEARCH = "search_research"
+OPEN_DESKTOP_FOLDER = "open_desktop_folder"
+LIST_DESKTOP = "list_desktop"
+OPEN_AGENT = "open_coding_agent"
 CAPABILITIES = frozenset(
     {PAGE, MEDIA, SEEK, PLAYING, VOLUME, LOUDNESS, PICK, RESULTS, SYSTEM, WINDOW, CLOSE_WINDOW, EXPLAIN, EXPLAIN_CLAUDE,
      SCREEN, DESCRIBE_SCREEN, WINDOWS, OPEN_PROJECT, CLICK, COPY, RECALL, RUN_TESTS, TEST_RESULTS,
      PROPOSE_CHANGE, PROPOSE_FIX, SHOW_CHANGE, APPLY_CHANGE, UNDO_CHANGE, DISCARD_CHANGE, LIST_CONTROLS, MENU,
      PROJECT_CHANGES, EXPLAIN_FAILURES, SUMMARIZE_PAGE, OPEN_FILE, PROPOSE_TESTS, OPEN_FOLDER, EXPLAIN_FILE,
      RECENT_DOWNLOADS, FIND_HOME_FILE, PROJECT_SUMMARY, MOVE_DOWNLOAD, MOVE_BACK, CREATE_FOLDER, CREATE_FILE,
-     SAVE_SUMMARY}
+     SAVE_SUMMARY, SEARCH_RESEARCH, OPEN_DESKTOP_FOLDER, LIST_DESKTOP, OPEN_AGENT}
 ) | BROWSING
 
 MAX_VOLUME = 150
@@ -388,6 +395,11 @@ _CREATE_FILE = re.compile(r"^(?:create|make) (?:me )?(?:a )?(?:new )?(?:empty )?
 _SAVE_SUMMARY = re.compile(r"^save (?:the |that |this |my )?(?:summary|summaries|report|findings) (?:to|as|in|into) (?:a )?(?:new )?"
                            r"(?:text )?file(?: (?:called|named) (?P<name>[a-z0-9][a-z0-9 ._-]{0,60}?))?"
                            r"(?: (?:in|inside) " + _PLACE + r")?$")
+# Folders on the desktop by name (voice_os.desktopitems); "open my desktop folder" stays the desktop itself.
+_DESKTOP_FOLDER = re.compile(r"^(?:open|show) (?:me )?(?:the )?(?:(?:folder|directory) (?:called |named )?(?P<a>[a-z0-9][a-z0-9 ._-]{0,60}?)"
+                             r"|(?P<b>[a-z0-9][a-z0-9 ._-]{0,60}?) (?:folder|directory)) (?:on|from) (?:my |the )?desktop$")
+_LIST_DESKTOP = frozenset({"what is on my desktop", "what's on my desktop", "what folders are on my desktop",
+                           "list my desktop", "list the folders on my desktop", "what is on the desktop"})
 # The folder of the file "where is the file …" just found.
 _FOUND_FOLDER = frozenset({"open that folder", "open the folder", "show that folder", "open the folder it is in",
                            "show me where it is", "open its folder"})
@@ -710,6 +722,17 @@ def control_command(norm: str) -> Control | None:
     found = _OPEN_FOLDER.match(phrase)
     if found:
         return Control(OPEN_FOLDER, {"folder": found.group("name")})
+    found = _DESKTOP_FOLDER.match(phrase)
+    if found:
+        return Control(OPEN_DESKTOP_FOLDER, {"name": (found.group("a") or found.group("b")).strip()})
+    if phrase in _LIST_DESKTOP:
+        return Control(LIST_DESKTOP, {})
+    research = research_search(phrase)
+    if research is not None:
+        return Control(SEARCH_RESEARCH, {"site": research[0], "query": research[1]})
+    agent = agent_named(phrase)
+    if agent is not None:
+        return Control(OPEN_AGENT, {"agent": agent.key})
     if phrase in _FOUND_FOLDER:
         return Control(OPEN_FOLDER, {"folder": "found"})
     if phrase in _RECENT_DOWNLOADS:
@@ -1022,6 +1045,16 @@ def goal_line(capability: str, arguments: dict[str, str]) -> str:
         return "Show the proposed code change."
     if capability == EXPLAIN_FILE:
         return "Explain the file open in VS Code."
+    if capability == SEARCH_RESEARCH:
+        source = RESEARCH_SOURCES.get(arguments.get("site", ""))
+        return f"Search {source.label if source else 'that site'} for {arguments.get('query', '')}."
+    if capability == OPEN_DESKTOP_FOLDER:
+        return f"Open the folder {arguments.get('name', '')} on your desktop in the file manager."
+    if capability == LIST_DESKTOP:
+        return "Say the folders on your desktop."
+    if capability == OPEN_AGENT:
+        agent = AGENTS.get(arguments.get("agent", ""))
+        return f"Open {agent.label if agent else 'the coding agent'} in VS Code."
     if capability == OPEN_FOLDER:
         if arguments.get("folder") == "found":
             return "Open the folder of the file just found in the file manager."

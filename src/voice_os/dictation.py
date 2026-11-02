@@ -197,6 +197,9 @@ class FieldDictation:
         self.lead = ""
         self.waiting: Target | None = None
         self.waiting_until = 0.0
+        # A coding agent's message box in VS Code (voice_os.agents) rather than a file: its name, or "".
+        self.agent = ""
+        self.waiting_agent = ""
 
     @property
     def written(self) -> str:
@@ -214,6 +217,45 @@ class FieldDictation:
         self.replaced_selection = False
         self.lead = ""
         self.waiting = None
+        self.agent = ""
+        self.waiting_agent = ""
+
+    def start_agent(self, target: Target | None, agent: str, *, vouched: bool) -> WriteResult:
+        """Dictation into a coding agent's message box in VS Code, just opened by the agent's own entry point.
+
+        ``vouched``: the window title shows the agent's tab, so its box has the cursor. Otherwise (a side panel)
+        the person is asked first, as for the editor. Either way the marker read-back proves a text field
+        before anything is typed.
+        """
+        self.abandon()
+        if target is None or target.kind != "code":
+            return self._result(f"VS Code is not in front, so I cannot write to {agent}.", False, "not VS Code",
+                                "start_dictation")
+        if self.read_only:
+            return self._result("Read only mode will not type.", False, "read only", "start_dictation")
+        if self.dry_run:
+            return self._result(f"I would write to {agent}.", False, "dry run", "start_dictation")
+        if not vouched:
+            self.waiting = target
+            self.waiting_until = self.clock() + CONFIRM_SECONDS
+            self.waiting_agent = agent
+            return WriteResult(
+                f"Is the cursor in {agent}'s message box? Say yes or no.", False,
+                f"waiting for yes: {agent}", "start_dictation", goal=f"Start dictation in {agent}.",
+                outcome=f"Asked to confirm {agent}'s message box.",
+            )
+        return self._open_agent(target, agent)
+
+    def _open_agent(self, target: Target, agent: str) -> WriteResult:
+        opened = self._open(target)
+        if opened.verified:
+            self.agent = agent
+            return WriteResult(
+                f"Dictating to {agent}. Say your request. I will not press Enter; say send it when it is ready.",
+                True, opened.evidence, "start_dictation", goal=f"Start dictation in {agent}.",
+                outcome=f"Message box of {agent} proved by read-back.",
+            )
+        return opened
 
     def stop(self) -> WriteResult:
         label = self.target.label if self.target else "the field"
@@ -281,7 +323,7 @@ class FieldDictation:
             self.waiting = target
             self.waiting_until = self.clock() + CONFIRM_SECONDS
             return WriteResult(
-                "Is your cursor inside the file editor in VS Code? Say yes or no.",
+                "Is your cursor inside the file editor, or a coding agent's message box, in VS Code? Say yes or no.",
                 False,
                 f"waiting for yes: {plain_title(target.title)}",
                 "start_dictation",
@@ -293,13 +335,19 @@ class FieldDictation:
     def confirm(self, yes: bool) -> WriteResult:
         target = self.waiting
         live = self.awaiting_confirmation
+        agent, self.waiting_agent = self.waiting_agent, ""
         self.waiting = None
         if target is None or not live:
             return self._result("That question expired. Say start dictation again.", False, "expired", "start_dictation")
         if not yes:
+            if agent:
+                return self._result(f"Click in {agent}'s message box, then say start dictation.", False,
+                                    "not confirmed", "start_dictation")
             return self._result(
                 "Click inside the file in VS Code, then say start dictation.", False, "not confirmed", "start_dictation"
             )
+        if agent:
+            return self._open_agent(target, agent)
         return self._open(target)
 
     def _open(self, target: Target) -> WriteResult:
@@ -567,8 +615,10 @@ class FieldDictation:
         if not self.drafting or target is None:
             return "Dictation is not on."
         folded = target.title.casefold()
-        if target.kind != "browser" or not any(page in folded for page in _SEND_PAGES):
-            return "I only send in ChatGPT, Claude or Grok, where Enter sends. Use the page's own button."
+        agent_box = target.kind == "code" and bool(self.agent)
+        if not agent_box and (target.kind != "browser" or not any(page in folded for page in _SEND_PAGES)):
+            return ("I only send in ChatGPT, Claude or Grok, or to a coding agent in VS Code, where Enter sends. "
+                    "Use the page's own button.")
         if not self.written.strip():
             return "There is nothing of mine to send."
         return ""
@@ -656,7 +706,8 @@ class FieldDictation:
             return self._result(f"{target.label} did not take focus.", False, "focus refused", "insert_text")
         if target.kind == "code":
             place, name = self._code_place(target)
-            if place in {"terminal", "other"}:
+            # An agent's message box is a panel, not the file: only the terminal stops that dictation.
+            if place == "terminal" or (place == "other" and not self.agent):
                 where = "terminal" if place == "terminal" else name or "another panel"
                 self.abandon()
                 self.last_target = target

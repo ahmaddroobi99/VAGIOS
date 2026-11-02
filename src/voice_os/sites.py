@@ -20,6 +20,8 @@ from voice_os.cancel import CancelToken
 from voice_os.controls import CAPABILITIES as CONTROL_CAPABILITIES
 from voice_os.controls import control_command
 from voice_os.desktop import Window
+from voice_os.research import BY_KEY as RESEARCH_KEYS
+from voice_os.research import SOURCES
 from voice_os.text import apply_punctuation, normalize
 from voice_os.writing import WriteResult
 
@@ -186,9 +188,13 @@ SITES: dict[str, Site] = {
     ),
 }
 
+# AI labs, university research groups and paper sites (voice_os.research): opened the same way, by a fixed address.
+SITES.update({source.key: Site(source.key, source.label, source.url, source.title_token, source.aliases)
+              for source in SOURCES})
 _BY_ALIAS = {alias: site.key for site in SITES.values() for alias in site.aliases}
 _HOSTS = frozenset(
-    {
+    {urllib.parse.urlparse(source.url).hostname or "" for source in SOURCES}
+    | {
         "grok.com",
         "chatgpt.com",
         "claude.ai",
@@ -307,6 +313,10 @@ SPOKEN = (
     "apply the notes",
     "sound cloud voice",
     "amy voice",
+    # Research sites by their first spoken name only: every extra grammar phrase pulls short commands toward its
+    # words, so the other names are heard by the free pass.
+    *(f"open {source.aliases[0]}" for source in SOURCES),
+    *(f"search {source.aliases[0]} for" for source in SOURCES),
 )
 
 # Shown in the window. The spoken help uses the same list.
@@ -1579,6 +1589,10 @@ def site_followup(mode: str, norm: str, query: str = "", kind: str = "") -> str 
         return "write:" + norm
     if mode == "maps":
         return maps_followup(norm)
+    if mode in RESEARCH_KEYS:
+        # After "open deep mind", "robot learning" searches that site.
+        cleaned = _bare_words(norm)
+        return None if cleaned is None else f"search {SITES[mode].aliases[0]} for {cleaned}"
     phrases = {
         "youtube": "search you tube for",
         "github": "search git hub for",
@@ -1622,7 +1636,9 @@ def named_page_search(norm: str) -> Site | None:
 
 
 def resolve_site(phrase: str) -> Site | None:
-    key = _BY_ALIAS.get(normalize(phrase).strip(" ?.!"))
+    spoken = normalize(phrase).strip(" ?.!")
+    # A site's own key also names it: plans and commands carry the key ("nvidia_blog").
+    key = _BY_ALIAS.get(spoken) or (spoken if spoken in SITES else None)
     if key is None:
         return None
     return SITES[key]

@@ -872,3 +872,28 @@ dependencies in the venv, and no installs/models/pushes/sudo. Work is on `feat/a
 - **Scrolling:** `xdotool mousemove --sync` to the point where the glide had already put the pointer waited
   about 15 s on every scroll. `--sync` is removed.
 
+## 2026-11-01 — Research sites, desktop folders, coding agents in VS Code
+
+- **Research sites are fixed pages**, like every site (research.py): 20 AI labs, university groups and paper sites.
+  - "search <site> for <words>" is a DuckDuckGo search with `site:<domain>`, opened in Firefox. So results,
+    summaries and saved files work on it as on any web search.
+  - Only the spoken words go to DuckDuckGo, from the browser.
+  - A site whose title is too generic to check (the AWS ML blog, "Artificial Intelligence") is left out rather
+    than opened unchecked.
+- **Desktop folders open by name; launchers never do.** A `.desktop` launcher runs any command it holds (here,
+  "Install Handy" installs software), so it is not a voice target. Files are not opened by name either. The app
+  allowlist is unchanged; the calculator stays off it, because tests use it as the example of a refused program.
+- **Coding agents are opened by their own entry points, never by typing into VS Code:**
+  - Claude Code: `vscode://anthropic.claude-code/open`, a handler in the extension;
+  - Codex: `vscode://openai.chatgpt/`;
+  - Copilot Chat: Ctrl+Alt+I, VS Code's default.
+
+  A first version typed the command name into the command palette. In a test where the palette did not open, the
+  name went into the file, so that version was dropped before any live use.
+- **Evidence of the agent's box:**
+  - Claude Code's tab puts "Claude Code" in the window title.
+  - Side panels change nothing visible, so the person is asked first.
+  - The marker read-back then proves a text field.
+- **Sending to an agent is tier 3** ("send it" → "approve submit"), as in ChatGPT, because Enter hands the request to
+  an agent that can change code.
+

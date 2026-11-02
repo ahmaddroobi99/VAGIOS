@@ -1,102 +1,78 @@
-# Start here (morning of 2026-10-31)
+# Start here (morning of 2026-11-02)
 
-What changed overnight, what to do first, and five minutes of things to say.
-Details are in the README; the evidence is in TESTLOG and DECISIONS.
+This is the whole setup in one place: how to start it, and what to say for your desktop, VS Code and its coding
+agents, and the web. "Live" means it was run on this laptop's real desktop, with typed phrases rather than speech,
+and checked by Voice OS. Microphone acceptance (MIC-06–12) is still yours to do.
 
 ## 1. Start it
 
-Voice OS is **not running**: you closed it at 22:12 and it was left closed,
-so no microphone stayed open overnight. Start it from the applications menu
-(**Voice OS**) or with `./voice-os`. It also starts at your next login.
-Hands-free listening is still on: begin each command with “AIOS”.
+- Start **Voice OS** from the applications menu or with `./voice-os`. Don't start it from inside VS Code: AppArmor
+  there blocks the browser's player controls, so "pause" and "play" can't be checked.
+- Click the big button once to start listening. Say **"AIOS"** before your first command. For the next 30 s,
+  whole commands need no name. "That's all" ends it.
+- "stop" stops anything. "what can I say" lists commands.
 
-`./voice-os check` now also shows the approved projects, the local model, the
-Claude key, hands-free and start at login.
+## 2. Your desktop
 
-## 2. Two minutes of setup (your decisions)
+| Say | What happens | Live? |
+|---|---|---|
+| what is on my desktop | names the 16 folders. Your 9 files and launchers are counted, never opened | ✅ |
+| open the lab projects folder on my desktop | Thunar opens *Lab Projects* and is checked by its title | ✅ |
+| open the o s folder on my desktop | *OS* (letters count) | tests |
+| open my documents / downloads / desktop folder | your home folders | tests |
+| open firefox / vs code / terminal / mousepad / files / task manager | the apps on the allowlist | ✅ (VS Code, Firefox, Mousepad) |
+| create a folder called aios test in my home directory, then create a text file inside it | new only, never overwrites | ✅ (Test C) |
 
-1. **Let it read ClassroomOS** (needed for the final scenario). The overnight
-   session was not allowed to widen what Voice OS may read, so add this line
-   yourself (a tab between the name and the path):
+Launchers on the desktop ("Install Handy", "Start Lab") are never run by voice, because a launcher runs any command
+it holds. Other programs are not started either; the allowlist is in `src/voice_os/apps.py`.
 
-   ```bash
-   printf 'classroomos\t/home/ahmad/Projects/ClassroomOS\n' >> config/approved-roots.txt
-   ```
+## 3. VS Code and coding agents
 
-   Its `.env` and other secret-looking files are never listed or read.
-2. **Explanations need a model.** The local model's Ollama server is not
-   running now (it belongs to the AIOS-main project). Either start it there
-   (`runtime/launch_ollama.sh`), or use Claude: put
-   `ANTHROPIC_API_KEY=...` in `~/.config/voice-os/.env` and run
-   `chmod 600 ~/.config/voice-os/.env`; a window started from the menu reads it.
+| Say | What happens | Live? |
+|---|---|---|
+| open OS in vs code | the approved project opens | tests |
+| open the file app dot py at line twelve | that file, at that line | tests |
+| **open claude code** | Claude Code opens through its extension's own address. **Dictation starts in its message box**: speak your request | tests (see §6) |
+| open codex / open copilot chat | its panel opens. Voice OS asks "Is the cursor in its message box?"; say yes | Codex panel opened live; the answer was no, so nothing was typed |
+| *(dictating)* fix the failing test in the parser | typed into the box and read back | tests |
+| send it → **approve submit** | Enter once; verified when the box is empty | tests |
+| start dictation | dictation into the file you are editing (asks first) | tests |
+| run the tests / why did the tests fail / fix the failing tests | tests and fixes, each change after "approve" | ✅ (Test B) |
 
-## 3. Five minutes of things to say
+## 4. The web: GitHub, YouTube, research
 
-| Say | Expect |
-|---|---|
-| AIOS, open chat gee pee tee · AIOS, start writing · *a sentence* · AIOS, stop writing | The sentence in the ChatGPT box, not sent. This failed last night (“That did not land in ChatGPT”) because nothing was on the clipboard; fixed. |
-| AIOS, what was i doing | Your last three finished actions, with times. |
-| *(select text on a page)* AIOS, copy that | “Copied N characters from Firefox.” |
-| *(click a text box)* AIOS, start dictation · AIOS, paste it | The copied text appears and is read back. |
-| AIOS, click *words on a link or button* | It clicks them and checks that something changed. Twice on the page: it asks “the first or the second”. Send, buy, delete: waits for “approve submit”; “reject” cancels. |
-| AIOS, click file · AIOS, click save as | Menus too (hands-free: holding the button moves focus and closes the menu). |
-| AIOS, find installation on the page | Works again with the dark theme. |
-| AIOS, open classroom os in vs code · AIOS, explain the project architecture | “About classroomos. …” (after step 2). |
-| AIOS, open firefox go to my repositories find my classroom os repository open its read me switch to vs code and explain the project architecture | The final scenario: six checked steps. Needs your signed-in Firefox (ClassroomOS is private) and step 2. If ClassroomOS is not open in VS Code, “switch to vs code” opens it; before step 2 it stops there and says the line to add (it used to explain Voice OS instead). |
+| Say | What happens | Live? |
+|---|---|---|
+| open git hub, find my classroom os repository, open its read me | your repository | ✅ (typed, 2026-11-01) |
+| search you tube for robotics simulation tutorials, then play the second video | picked by YouTube's own order | ✅ (pick) |
+| open nvidia blog / deep mind / google research / apple machine learning / amazon science / meta ai / microsoft research / open ai / anthropic / hugging face / archive / m i t news / stanford ai / berkeley ai research / carnegie mellon robotics / harvard engineering / nature machine intelligence … | 20 fixed research sites, each checked by its page title | ✅ all 20 |
+| search deep mind for robot learning | a DuckDuckGo search limited to deepmind.google | ✅ |
+| open the first result → summarize this page | it opened DeepMind's RoboCat page and summarized it from the page's own text | ✅ |
+| save the summary to a text file called <name> | a new file in Documents, never overwriting | ✅ (Test E) |
+| autopilot search the web for recent robotics simulation research, summarize three relevant findings, and save the summary to a text file | the whole errand from one sentence: 9 checked steps | ✅ (Test E, 38.7 s) |
 
-Then record what happened, with your microphone:
+Pages that ask "are you human" are never answered or summarized. Nothing is submitted, sent or bought without
+"approve submit".
 
-```bash
-.venv/bin/python scripts/acceptance_guide.py 37 38 39 40
-```
+## 5. Your decisions waiting
 
-## 4. What changed overnight
+1. **Copilot's branch.** While you were away, another agent created `feat/copilot-handoff-completion` in this
+   working copy and pushed one docs commit (`1f68652`). It also left more doc edits uncommitted.
+   - The commit claims the A–F backlog is "present in the repository and validated". **That is not true.**
+     - Process control (F1) does not exist.
+     - Per-task model routing (F2) does not exist.
+     - Neither do F3–F5.
+   - It was **not** merged into `main`. Review it, correct it or drop it. `main` holds tonight's work.
+   - Your working copy is still on Copilot's branch. Switch back with `git switch main` once Copilot has stopped.
+2. Delete merged branches (`docs/SYSTEM_DESIGN_HANDOFF.md` §11 H1). The agent's permission mode refused this.
+3. Rotate the API keys you pasted in chat.
+4. Microphone tests MIC-06–12.
 
-- **Fixed:** dictation and typing failed whenever the clipboard was empty;
-  Kaldi wrote 2.2 MB of log lines in seven hours; “reject” could not cancel
-  an “approve submit” wait; hands-free follow-ups expired while Voice OS was
-  still answering, and nearby talk kept them open (“said something or new to”
-  became a YouTube search); a hidden window (Handy's “Recording”) could be
-  taken for the window you were using; “switch to vs code” picked the largest
-  window, not the last used; audit records called every page “mousepad”.
-  Found by the live checks at midnight: bordered buttons were not read; open
-  menus were invisible; every click waited 15 s in xdotool; the dark find bar
-  was unreadable, so “find … on the page” always failed; and an address-bar
-  paste right after a page load could come out empty.
-- **New:** click by visible words; copy that / paste it; the project in view
-  (VS Code title, GitHub title, last used) for explain, find and read;
-  open an approved project in VS Code; what was I doing; the Claude key file;
-  a richer `./voice-os check`; a prompt-injection test suite; live checks
-  `scripts/field_check.py clicks|copy|empty|project|menu`.
-- **Checked live at 00:05–00:10** (throwaway windows only): clicks 7/7, menu
-  3/3, copy 5/5, empty 3/3, windows 6/6, browse 7/7, GitHub 6/6, form 10/10,
-  Firefox dictation 10/10, project 3/3. At 07:32: Mousepad 3/3, focus change
-  3/3, VS Code dictation 5/6 (in a separate VS Code; the failed step was the
-  check looking for the closed window too early).
-- **Fixed in the morning review (07:20–07:45):** the final sentence explained
-  Voice OS whenever ClassroomOS was not already open in VS Code; “click the
-  first video” and ten similar phrases had stopped picking search results;
-  a menu item and a toolbar button with the same words asked “first or
-  second” although a click outside a menu only closes it.
-- **Second pass (08:10–08:40):** “click save” could have pressed a “Save and
-  Send” button without asking; now Voice OS names the whole label and you
-  say it, which waits for approve submit. Labels with “and” work (“click save
-  and close”). A synthetic-voice test of the new phrases found the speech
-  model bending them (“click sam”, “click save us”, “classroom or was”,
-  “search to vs code”); common click words are now listed phrases, project
-  names also match by sound, and those slips are corrected.
-- **Not changed:** no package, model, service, sudo or system setting. The
-  speech model stays the small one (the larger one on disk was five times
-  slower for little gain on clean speech; real-voice results decide).
+## 6. Two checks to do yourself (2 minutes)
 
-## 5. Known limits
-
-- Microphone steps 1–40 are still yours to run; nothing was marked passed
-  without your microphone.
-- Clicking needs readable words: an icon without text cannot be clicked by
-  name, and a click that changes nothing visible is reported as unconfirmed.
-  Menus open only in hands-free mode stay open for the next click.
-- Mousepad, focus-change and VS Code dictation were checked live at 07:32
-  with separate windows; your unsaved “Untitled 1 - Mousepad” was not touched.
-- Explanations need a model (step 2). Private GitHub repositories need your
-  signed-in Firefox.
+1. Start Voice OS from the menu. Click in VS Code, then say "AIOS, open claude code" and "list the files in this
+   folder", but **don't** say "send it".
+   - Look at Claude Code's box: your words should be there.
+   - Say "stop dictation", then delete them by hand.
+   - Not tested live, because the agent doing tonight's work was itself running in that Claude Code panel.
+2. Say "AIOS, open copilot chat", then "yes". Check that a test sentence lands in Copilot's box.

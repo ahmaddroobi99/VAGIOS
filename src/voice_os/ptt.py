@@ -25,6 +25,7 @@ from voice_os.rewrite import GRAMMAR_ONLY, INSTRUCTIONS as REWRITES, rewriter
 from voice_os.taskstore import TaskStore
 from voice_os.runtime import Runtime, send_task, submit_task
 from voice_os.apps import resolve_app
+from voice_os.agents import agent_named
 from voice_os.controls import control_command
 from voice_os.parse import AIOS_SOUNDS, parse, strip_aios
 from voice_os.sites import SITES, PageDraft, has_text_field, help_speech, help_topic, site_followup
@@ -519,6 +520,10 @@ class Actor:
         start = _START_IN.match(text)
         if text in _START or start:
             return self._start_dictation(start.group("app") if start else "")
+        agent = agent_named(text)
+        if agent is not None and not self.dry_run and not self.field.read_only:
+            # Dry runs and read-only mode go the ordinary way: the step is previewed or refused, nothing typed.
+            return self._open_agent(text, agent.label)
         if text in {"new email", "write an email", "gmail compose"}:
             said = self._say(self.runtime.command(text))
             self._note_site(said, text)
@@ -598,6 +603,22 @@ class Actor:
         if said == "I did not catch that." and follow is None and not self.site_mode and looks_like_task(text):
             return self._say(self._model_plan(text))
         return said
+
+    def _open_agent(self, text: str, label: str) -> str:
+        """Open a coding agent in VS Code (voice_os.agents), then dictate into its message box, proved by read-back."""
+        said = self.runtime.command(text)
+        if not said.endswith(" is open in VS Code."):
+            return self._say(said)
+        active = self.desktop.active_window()
+        if active is None:
+            return self._say(f"{said} VS Code is not in front, so dictation did not start.")
+        self.writer.abandon()
+        self.page.abandon()
+        self.site_mode = ""
+        noted = self.runtime.notes.get("agent")
+        vouched = isinstance(noted, tuple) and len(noted) > 2 and bool(noted[2])
+        started = self.field.start_agent(describe(self.desktop, active.id), label, vouched=vouched)
+        return f"{said} {self._logged(started)}"
 
     def _compose(self, what: str) -> str:
         """A model writes a short text on ``what``; it is typed into Mousepad and read back like dictation."""
@@ -1027,7 +1048,7 @@ class Actor:
         start = _START_IN.match(text)
         if text in _START or start:
             return self._start_dictation(start.group("app") if start else "")
-        label = self.field.target.label if self.field.target else "the page"
+        label = self.field.agent or (self.field.target.label if self.field.target else "the page")
         if text in _SEND or text in _SUBMIT_FORM:
             # A chat page sends with Enter; any other page field submits its form. Both wait for approve submit.
             refusal = self.field.can_send()
@@ -1081,7 +1102,11 @@ class Actor:
             step = self.agent_steps[self.agent_at]
             return f"Agent mode, step {self.agent_at + 1} of {len(self.agent_steps)}: {step}."
         if self.field.awaiting_confirmation:
+            if self.field.waiting_agent:
+                return f"Waiting for yes or no about {self.field.waiting_agent}'s message box."
             return "Waiting for yes or no about the VS Code editor."
+        if self.field.drafting and self.field.agent:
+            return f"Dictation mode in {self.field.agent}. Your words are typed; send it waits for approve submit."
         if self.field.drafting and self.field.target is not None:
             return f"Dictation mode in {self.field.target.label}. Your words are typed."
         if self.writer.drafting:

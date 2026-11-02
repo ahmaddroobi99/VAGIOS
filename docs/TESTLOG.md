@@ -1217,3 +1217,44 @@ long-lived real actor (the window's), no speech, no microphone; records in state
   robotics-summary-2.txt (e12, includes the robot-check summary), robotics-simulation-summary.txt (e13, good). Text
   was also inserted into the repository's own state/field-check/mousepad-check.txt during e8 and e9.
 
+## 2026-11-01 20:10–20:50 MST — Research sites, desktop folders, coding agents in VS Code
+
+- Live, typed, through `scripts/live_session.py`, on the real desktop. Records are in `state/acceptance/live-*.json`.
+  - **sites-1/2/3: 22 sites opened, each followed by "close this tab".**
+    - 20 verified by their page title.
+    - `open nvidia research` failed: its title is "Research at NVIDIA | …". The token was fixed, and it verified
+      in sites-2.
+    - The AWS machine learning blog failed: its title is now just "Artificial Intelligence", too generic to
+      check, so it was removed.
+    - Two tokens were tightened against the titles seen, without a re-run:
+      - Meta: "AI at Meta", from the title "AI at Meta Blog";
+      - Harvard: "Harvard John A. Paulson", from the title "News | Harvard John A. Paulson School …".
+  - **research-1, all 5 steps verified.**
+    - `search deep mind for robot learning`: title "site:deepmind.google robot learning at DuckDuckGo".
+    - `open the first result`: "RoboCat: A self-improving robotic agent — Google DeepMind".
+    - `summarize this page`: from the page text, including the arXiv number.
+    - `what is on my desktop`: 16 folders named, 9 files and launchers counted.
+    - `open the lab projects folder on my desktop`: Thunar, "Lab Projects - Thunar". The window was closed
+      afterwards.
+  - **agent-codex.**
+    - `open codex` ran `code --open-url vscode://openai.chatgpt/`. It was verified with VS Code in front, and a
+      screenshot shows the Codex tab selected in the secondary side bar.
+    - It asked "Is the cursor in Codex's message box?". The answer was "no", so nothing was typed.
+  - **MANUAL-PENDING:**
+    - dictation into Claude Code, Codex or Copilot Chat. It was not run live, because this session's agent was
+      running in VS Code's Claude Code panel;
+    - the Claude Code URI handler (`/open` runs `claude-vscode.primaryEditor.open`). It was read from the
+      extension source and not run.
+- **PASS:**
+  - tests/test_morning_setup.py: 8 tests (sites in grammar, https and allowlisted; site search URL; follow-up words
+    search the open site; desktop folder matching, listing, opening, launchers never; agents: nothing typed when
+    the agent does not open; Claude Code dictation, then send only after approve submit; side panel asks first);
+  - test_dictation: question wording;
+  - full pytest 751 passed and 224 subtests; mypy clean (84 files); Ruff clean.
+- **Found:** another agent (Copilot) worked in this same working copy from about 20:00:
+  - branch `feat/copilot-handoff-completion`, commit 1f68652, pushed;
+  - its TESTLOG and DECISIONS entries say the handoff backlog A–F is present and validated, but F1 process control,
+    F2 per-task routing and F3–F5 are not in the code;
+  - not merged into main. Tonight's work was committed to main from a separate worktree, so its branch and its
+    uncommitted doc edits were left untouched.
+

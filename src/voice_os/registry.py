@@ -71,6 +71,10 @@ from voice_os.codehelp import (
 )
 from voice_os.editor import run_open_file, verify_open_file
 from voice_os.folders import FOLDERS, run_open_folder, verify_open_folder
+from voice_os.agents import AGENTS, run_open_agent, verify_open_agent
+from voice_os.desktopitems import run_list_desktop, run_open_desktop_folder, verify_list_desktop
+from voice_os.research import run_search_research, verify_search_research
+from voice_os.research import search_target as research_target
 from voice_os.makefiles import run_create_file, run_create_folder, run_save_summary, verify_made
 from voice_os.organize import DESTINATIONS, plain_name, run_move_back, run_move_download, verify_move, verify_move_back
 from voice_os.projectreport import run_project_summary, verify_project_summary
@@ -232,6 +236,16 @@ def _control_arguments_ok(name: str, arguments: dict[str, object]) -> bool:
         )
     if name == controls.EXPLAIN_FILE:
         return arguments == {"project": "this", "file": "this"}
+    if name == controls.SEARCH_RESEARCH:
+        return (set(arguments) == {"site", "query"}
+                and research_target(str(arguments.get("site", "")), str(arguments.get("query", ""))) is not None)
+    if name == controls.OPEN_DESKTOP_FOLDER:
+        folder = str(arguments.get("name", ""))
+        return set(arguments) == {"name"} and 1 <= len(folder) <= 60 and "/" not in folder and ".." not in folder
+    if name == controls.LIST_DESKTOP:
+        return arguments == {}
+    if name == controls.OPEN_AGENT:
+        return set(arguments) == {"agent"} and arguments.get("agent") in AGENTS
     if name == controls.OPEN_FOLDER:
         return set(arguments) == {"folder"} and (arguments.get("folder") in FOLDERS or arguments.get("folder") == "found")
     if name == controls.RECENT_DOWNLOADS:
@@ -853,6 +867,16 @@ CAPABILITIES: dict[str, Capability] = {
                                      verify_recent_downloads, 10.0, 0),
     controls.FIND_HOME_FILE: _spec(controls.FIND_HOME_FILE, 0, frozenset({"file"}), run_find_home_file,
                                    verify_find_home_file, 15.0, 0),
+    # A DuckDuckGo search limited to one research site's domain, in Firefox (voice_os.research).
+    controls.SEARCH_RESEARCH: _spec(controls.SEARCH_RESEARCH, 1, frozenset({"site", "query"}), run_search_research,
+                                    verify_search_research, 22.0, 0),
+    # A folder directly on the desktop, by name, in Thunar; launchers and files there are never opened by name.
+    controls.OPEN_DESKTOP_FOLDER: _spec(controls.OPEN_DESKTOP_FOLDER, 1, frozenset({"name"}), run_open_desktop_folder,
+                                        verify_open_folder, 15.0, 0, idempotent=False),
+    controls.LIST_DESKTOP: _spec(controls.LIST_DESKTOP, 0, frozenset(), run_list_desktop, verify_list_desktop, 5.0, 0),
+    # A coding agent's panel in VS Code by its own fixed command; Enter in the palette only after OCR shows it there.
+    controls.OPEN_AGENT: _spec(controls.OPEN_AGENT, 1, frozenset({"agent"}), run_open_agent, verify_open_agent,
+                               20.0, 0, idempotent=False),
     # New folders and text files only, never over anything (voice_os.makefiles); checked on disk afterwards.
     controls.SAVE_SUMMARY: _spec(controls.SAVE_SUMMARY, 1, frozenset({"name", "where"}), run_save_summary, verify_made,
                                  5.0, 0, idempotent=False),

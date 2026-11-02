@@ -8,6 +8,9 @@ agent's permission mode refused to delete them; Ahmad can run the commands in
 docs/SYSTEM_DESIGN_HANDOFF.md §11 H1.
 **Handoff:** docs/SYSTEM_DESIGN_HANDOFF.md (architecture, contracts, backlog for a coding agent);
 docs/ROBOT_PROGRAM_DESIGN.md (errand-robot program design; design only, gated).
+**Morning guide:** docs/MORNING.md (the whole setup, what to say, what is verified live).
+**Not merged:** `feat/copilot-handoff-completion` (another agent, 2026-11-01 20:00). Its commit says backlog
+A–F is done and validated, but F1–F5 do not exist. It is left for Ahmad to review.
 **ClassroomOS approved** as a root (`/home/ahmad/Projects/ClassroomOS`).
 **Running app:** none. Started for Ahmad's live test 13:48–13:55 and 14:01–14:02 (closed by Ahmad; "open VS Code" ran and was verified). **Session closed 2026-11-01 14:10:** no open PRs, no stored unfinished tasks, no background jobs; main = origin/main.
 
@@ -22,9 +25,17 @@ docs/ROBOT_PROGRAM_DESIGN.md (errand-robot program design; design only, gated).
   window shows each step's state and the last model's speed, cost, credits.
 - scripts/live_session.py: typed live acceptance through one real actor.
 
-## Latest verification (2026-11-01 19:22)
+## Built 2026-11-01 (night)
 
-- pytest **743 passed / 203 subtests**; mypy clean (81 files); Ruff clean.
+- 20 research sites by name, and "search <site> for …": research.py. All 20 opened and were checked by
+  title, live.
+- Desktop folders by name, and "what is on my desktop": desktopitems.py. Launchers never run.
+- Coding agents in VS Code: agents.py. "open claude code" uses the extension's URI, then dictation into its box.
+  "send it" waits for approve submit.
+
+## Latest verification (2026-11-01 20:50)
+
+- pytest **751 passed / 224 subtests**; mypy clean (84 files); Ruff clean.
 - Live, typed, real desktop:
   - C PASS, D PASS (after a fix), B PASS (718 tests ran after approve).
   - A: picking was verified at 16:10. Playback checks are refused by AppArmor inside VS Code.
@@ -49,6 +60,8 @@ docs/ROBOT_PROGRAM_DESIGN.md (errand-robot program design; design only, gated).
 
 1. Microphone acceptance (MIC-06–12) with the window started from the menu.
 2. Next engineering:
+   - check the dictation into Claude Code / Copilot Chat yourself (docs/MORNING.md §6). It is not tested live,
+     because the agent was running inside that panel;
    - test A with Voice OS started from the menu, outside VS Code, so the playback check can read the player;
    - process control (does an app respond; stop it with approve);
    - per-task model routing;
