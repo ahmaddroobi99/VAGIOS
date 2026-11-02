@@ -285,6 +285,13 @@ class ParseTests(unittest.TestCase):
             with self.subTest(phrase=phrase):
                 self.assertEqual(parse(phrase).extra["keys"], keys)
 
+    def test_paste_keys_are_never_pressed_outside_dictation(self):
+        # As "paste it": the clipboard goes only into a field dictation has proved.
+        for phrase, keys in (("press control v", "Ctrl+V"), ("press control shift v", "Ctrl+Shift+V"),
+                             ("press shift insert", "Shift+Insert")):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(parse(phrase).text, f"I never press {keys}: {keyactions.PASTES}.")
+
     def test_space_is_pressed_once_like_enter(self):
         self.assertEqual(parse("press space").extra, {"keys": "space", "times": "1"})
         self.assertEqual(parse("press space twice").text,
@@ -370,7 +377,8 @@ class TierTests(unittest.TestCase):
         cases = {
             "press enter": 3, "press control enter": 3, "press shift enter": 3, "press the delete key": 2,
             "press back space": 2, "press control w": 2, "press control q": 2, "press alt f four": 2,
-            "press control s": 2, "press control x": 2, "press control v": 2, "press control z": 2,
+            "press control s": 2, "press control x": 2, "press control z": 2, "press alt n": 2,
+            "press alt shift d": 2, "press alt three": 1, "press control alt t": 1,
             "press control y": 2, "press control shift p": 1, "press escape": 1, "press f five": 1,
             "press space": 3, "press shift space": 3, "press control space": 1, "press tab": 1,
             "save the file": 2, "undo": 2, "redo": 2, "delete the line": 2, "format the document": 2,
@@ -384,7 +392,7 @@ class TierTests(unittest.TestCase):
 
     def test_never_keys_are_tier_four_and_fail_the_argument_check_even_if_planned(self):
         for combo in ("ctrl+alt+Delete", "ctrl+alt+Escape", "ctrl+alt+F1", "ctrl+alt+BackSpace", "super+p",
-                      "ctrl+alt+shift+F7", "a", "shift+a", "5", "slash", "KP_0"):
+                      "ctrl+alt+shift+F7", "a", "shift+a", "5", "slash", "KP_0", "ctrl+v", "shift+Insert"):
             with self.subTest(combo=combo):
                 self.assertEqual(press_tier(combo), 4)
                 self.assertEqual(tier_for("press_keys", {"keys": combo, "times": "1"}, CAPABILITIES), 4)

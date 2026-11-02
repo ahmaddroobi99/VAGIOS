@@ -8,10 +8,10 @@ Three kinds of command:
   20 times), and what its check can honestly see afterwards.
 - "press <keys>": spoken key names to one xdotool combination ("press control shift p", "press f five", "press
   escape", "hit enter"). Enter, and Space without Ctrl, Alt or Super (both press the button that has the keyboard),
-  are tier 3 and never repeated; Delete, Backspace, close, quit, save, cut, paste, undo and redo are tier 2; logging
-  out, xkill, text consoles and the display settings are never pressed, and neither is a letter, digit or
-  punctuation key without Ctrl, Alt or Super: that would type into a field nobody checked, and writing is
-  dictation's, which proves the field first (voice_os.dictation).
+  are tier 3 and never repeated; Delete, Backspace, close, quit, save, cut, undo, redo and Alt with a letter (a
+  dialog's button) are tier 2; logging out, xkill, text consoles and the display settings are never pressed, and
+  neither is a letter, digit or punctuation key without Ctrl, Alt or Super, nor a paste key: they would write into
+  a field nobody checked, and writing is dictation's, which proves the field first (voice_os.dictation).
 - The pointer: "move the mouse to the top left", "move the mouse down three", "click here", "double click", "right
   click", "scroll left", "scroll down five times", and "what can I do here", which lists what the window in front
   understands.
@@ -453,10 +453,12 @@ _TYPED = frozenset({*"abcdefghijklmnopqrstuvwxyz", *"0123456789", "plus", "minus
                     "comma", "period", "grave", "semicolon", "apostrophe", "KP_0"})
 _COMMAND_MODS = frozenset({"ctrl", "alt", "super"})
 TYPES = "it would type a character into a field I have not checked. Say start dictation to write"
-# Keys that close, quit, save, cut, paste, undo or lock: tier 2.
+# Pasting writes the clipboard into whatever field has the keyboard: as "paste it", only while dictation is on.
+_PASTES = frozenset({"ctrl+v", "ctrl+shift+v", "shift+Insert"})
+PASTES = "I paste only while dictation is on, so I can check it. Say start dictation in the field, then paste it"
+# Keys that close, quit, save, cut, undo or lock: tier 2.
 _CHANGES = frozenset({"ctrl+w", "ctrl+shift+w", "ctrl+q", "ctrl+shift+q", "alt+F4", "ctrl+F4", "ctrl+s",
-                      "ctrl+shift+s", "ctrl+x", "ctrl+v", "ctrl+shift+v", "shift+Insert", "ctrl+z", "ctrl+shift+z",
-                      "ctrl+y", "ctrl+alt+l", "super+l"})
+                      "ctrl+shift+s", "ctrl+x", "ctrl+z", "ctrl+shift+z", "ctrl+y", "ctrl+alt+l", "super+l"})
 _ENTER = frozenset({"Return", "KP_Enter", "ISO_Enter"})
 _ERASE = frozenset({"Delete", "KP_Delete", "BackSpace"})
 
@@ -478,20 +480,27 @@ def never_reason(combo: str) -> str:
                 return _NEVER[f"ctrl+alt+{key.removeprefix('KP_')}"]
         if key in _TYPED and not held & _COMMAND_MODS:
             return TYPES
+        if chord in _PASTES:
+            return PASTES
     return ""
 
 
 def press_tier(combo: str) -> int:
     """4 never; 3 for Enter, and Space without Ctrl, Alt or Super, since both press the button that has the keyboard
-    (a focused Send is sent by either); 2 for keys that erase, close, quit, save, cut, paste, undo or lock; else 1."""
+    (a focused Send is sent by either); 2 for keys that erase, close, quit, save, cut, undo or lock, and for Alt
+    with a letter without Ctrl or Super, which presses a dialog's button by its underlined letter (VS Code's
+    "Don't Save" is Alt+N); else 1."""
     if never_reason(combo):
         return 4
     tier = 1
     for chord in canonical(combo).split():
         *mods, key = chord.split("+")
-        if key in _ENTER or (key == "space" and not set(mods) & _COMMAND_MODS):
+        held = set(mods)
+        if key in _ENTER or (key == "space" and not held & _COMMAND_MODS):
             tier = max(tier, 3)
         elif key in _ERASE or chord in _CHANGES:
+            tier = max(tier, 2)
+        elif "alt" in held and not held & {"ctrl", "super"} and key.isalpha() and len(key) == 1:
             tier = max(tier, 2)
     return tier
 
