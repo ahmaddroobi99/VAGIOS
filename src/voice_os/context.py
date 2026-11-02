@@ -1211,6 +1211,12 @@ def _page_short(parts: Title) -> str:
     return parts.name or ("Home" if parts.view == "home" else "")
 
 
+def desktop_line(desktop: Any) -> str:
+    """context_line for the window in front, from its title alone: a line function of the desktop, as the small
+    window's (voice_os.awareness.screen_line is one)."""
+    return context_line(read_context(desktop, ocr=False))
+
+
 def evidence(place: Place) -> str:
     """What was read, for the audit log: the app and the parts found, never their words."""
     if place.window_id is None:

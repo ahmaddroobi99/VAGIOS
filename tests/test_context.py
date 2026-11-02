@@ -478,6 +478,14 @@ class ContextLineTests(unittest.TestCase):
         line = self._line("navigator firefox_firefox", "A" * 90 + " — Mozilla Firefox")
         self.assertEqual(line, "Firefox · " + "A" * 39 + "…")
 
+    def test_the_line_of_the_desktop_reads_titles_only(self):
+        desk = Desk()
+        desk.add("code Code", "● parse.py - OS - Visual Studio Code")
+        desk.add("voice-os Voice-os", "Voice OS")
+        self.assertEqual(context.desktop_line(desk), "VS Code · OS · parse.py ●")
+        self.assertEqual(desk.touched, [])
+        self.assertEqual(context.desktop_line(Desk()), "Nothing in front")
+
     def test_a_dialog_names_its_app(self):
         desk = Desk()
         desk.add("xfce4-terminal Xfce4-terminal", "Close window?", kind="dialog")
