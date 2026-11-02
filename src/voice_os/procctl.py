@@ -135,7 +135,12 @@ def read_proc(root: Path, pid: int) -> Proc | None:
     for line in status.splitlines():
         if line.startswith("Uid:"):
             uids = tuple(int(value) for value in line.split()[1:5] if value.isdigit())
-    argv0 = cmdline.split(b"\0", 1)[0].decode("utf-8", errors="replace")
+    args = cmdline.rstrip(b"\0").split(b"\0")
+    argv0 = args[0].decode("utf-8", errors="replace")
+    if len(args) == 1 and " " in argv0:
+        # A process that rewrote its command line leaves one string of words (Firefox's content processes and
+        # VS Code's helpers, seen 2026-11-02): its first word is the program.
+        argv0 = argv0.split(" ", 1)[0]
     return Proc(pid, ppid, fields[0], start, cpu, flags, uids, comm, argv0.rsplit("/", 1)[-1])
 
 

@@ -41,17 +41,20 @@ class FakeProc:
         self.made: dict[int, dict] = {}
 
     def add(self, pid: int, comm: str, argv0: str = "", *, ppid: int = 1, state: str = "S", start: int = 5000,
-            cpu: int = 0, uid: int | None = None, flags: int = 0x400000) -> None:
+            cpu: int = 0, uid: int | None = None, flags: int = 0x400000, title: str = "") -> None:
+        """``title``: a command line the process rewrote into one string of words, as Firefox's content
+        processes and VS Code's helpers do."""
         uid = os.getuid() if uid is None else uid
         self.made[pid] = {"comm": comm, "argv0": argv0, "ppid": ppid, "state": state, "start": start, "cpu": cpu,
-                          "uid": uid, "flags": flags}
+                          "uid": uid, "flags": flags, "title": title}
         folder = self.root / str(pid)
         folder.mkdir(parents=True, exist_ok=True)
         fields = [state, ppid, pid, pid, 0, -1, flags, 0, 0, 0, 0, cpu, 0, 0, 0, 20, 0, 4, 0, start, 1000, 100]
         (folder / "stat").write_text(f"{pid} ({comm}) " + " ".join(map(str, fields)) + "\n", encoding="utf-8")
         (folder / "status").write_text(f"Name:\t{comm}\nState:\t{state}\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n",
                                        encoding="utf-8")
-        (folder / "cmdline").write_bytes(b"" if state == "Z" else (argv0 or comm).encode() + b"\0--flag\0")
+        line = title.encode() + b"\0" if title else (argv0 or comm).encode() + b"\0--flag\0"
+        (folder / "cmdline").write_bytes(b"" if state == "Z" else line)
 
     def _again(self, pid: int, **changes) -> None:
         made = {**self.made[pid], **changes}
@@ -366,9 +369,14 @@ class StatusTests(unittest.TestCase):
         _short_waits(self)
         self.proc = FakeProc()
         self.desk = AppDesk()
-        self.proc.add(7000, "firefox", "/snap/firefox/7084/usr/lib/firefox/firefox", cpu=500)
-        self.proc.add(7010, "Isolated Web Co", "/snap/firefox/7084/usr/lib/firefox/firefox", ppid=7000, cpu=900)
-        self.proc.add(7020, "Socket Process", "/snap/firefox/7084/usr/lib/firefox/firefox", ppid=7000)
+        # Firefox's tree as seen 2026-11-02: the content processes sit under the fork server, and both rewrote
+        # their command lines into one string of words.
+        firefox = "/snap/firefox/7084/usr/lib/firefox/firefox"
+        self.proc.add(7000, "firefox", firefox, cpu=500)
+        self.proc.add(7005, "forkserver", ppid=7000, title=f"{firefox} -contentproc -ipcHandle 0 -signalPipe 1")
+        self.proc.add(7010, "Isolated Web Co", ppid=7005, cpu=900,
+                      title=f"{firefox} -contentproc -isForBrowser -appDir /snap/firefox/7084/usr/lib/firefox/browser 8 tab")
+        self.proc.add(7020, "Socket Process", ppid=7000, title=f"{firefox} -contentproc -parentBuildID 1")
         self.proc.add(8000, "bash", ppid=1)
         self.wid = self.desk.open("firefox", "Robotics - Mozilla Firefox", 7000)
         self.actor = _actor(self.desk)
@@ -376,7 +384,7 @@ class StatusTests(unittest.TestCase):
 
     def test_an_idle_app_is_said_with_its_cpu_and_the_limit_of_what_proc_can_show(self):
         said = self.actor.accept("is firefox responding")
-        self.assertEqual(said, "Firefox is running and idle: 0 percent of one core, 3 processes. A frozen window can "
+        self.assertEqual(said, "Firefox is running and idle: 0 percent of one core, 4 processes. A frozen window can "
                                "look idle too; if it does not answer, say quit firefox.")
         record = self.actor.runtime.audit.records[-1]
         self.assertEqual((record["capability"], record["tier"], record["approval"], record["verified"]),
@@ -387,15 +395,25 @@ class StatusTests(unittest.TestCase):
         ticks = os.sysconf("SC_CLK_TCK")
         with mock.patch.object(procctl, "_pause", lambda _seconds: self.proc.burn(7010, ticks * 2)):
             said = self.actor.accept("is the browser frozen")
-        self.assertTrue(said.startswith("Firefox is busy: 200 percent of one core over the last second, across 3 "
+        self.assertTrue(said.startswith("Firefox is busy: 200 percent of one core over the last second, across 4 "
                                         "processes."), said)
+
+    def test_a_rewritten_command_line_still_names_its_program(self):
+        found = procctl.read_proc(self.proc.root, 7010)
+        assert found is not None
+        self.assertEqual((found.comm, found.program), ("Isolated Web Co", "firefox"))
+        self.assertTrue(procctl.runs_app(found, "firefox"))
+        self.proc.add(5300, "code", title="/usr/share/code/code --type=zygote --no-zygote-sandbox")
+        helper = procctl.read_proc(self.proc.root, 5300)
+        assert helper is not None
+        self.assertEqual(helper.program, "code")
 
     def test_a_window_that_answers_the_ping_is_responding(self):
         asked: list[tuple[list[int], float]] = []
         self.actor.runtime.ping_windows = lambda windows, seconds: asked.append((windows, seconds)) or {self.wid: 12}
         said = self.actor.accept("is firefox responding")
         self.assertEqual(said, "Firefox is responding: its window answered in 12 milliseconds, and it is idle: 0 percent "
-                               "of one core, 3 processes.")
+                               "of one core, 4 processes.")
         self.assertEqual(asked, [([self.wid], procctl.PING_SECONDS)])
         self.assertTrue(self.actor.runtime.audit.records[-1]["evidence"].endswith("ping: 1 answered, 0 silent"))
 
@@ -403,7 +421,7 @@ class StatusTests(unittest.TestCase):
         self.actor.runtime.ping_windows = lambda windows, seconds: {self.wid: "silent"}
         said = self.actor.accept("is firefox not responding")
         self.assertEqual(said, "Firefox is not responding: its window did not answer within 2 seconds, and it is idle: "
-                               "0 percent of one core, 3 processes. If it stays stuck, say quit firefox.")
+                               "0 percent of one core, 4 processes. If it stays stuck, say quit firefox.")
         ticks = os.sysconf("SC_CLK_TCK")
         with mock.patch.object(procctl, "_pause", lambda _seconds: self.proc.burn(7000, ticks)):
             said = self.actor.accept("is firefox stuck")
