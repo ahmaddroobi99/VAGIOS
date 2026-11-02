@@ -905,6 +905,11 @@ def run_press_keys(arguments: dict[str, str], ctx: Any) -> str:
     if context == FIREFOX and robot_check(target.title):
         return "This page is a robot check, which I do not answer, so I pressed nothing."
     bound = shortcuts()
+    if not bound:
+        # Unread, any key may start a run dialog, the task manager or a logout here (Alt+F2, Super+R,
+        # Ctrl+Shift+Escape): as for the desktop's own actions, nothing is pressed.
+        return ("I cannot read the desktop's keyboard shortcuts, so I do not know what these keys would start. "
+                "Nothing was pressed.")
     for chord in combo.split():
         danger = _DANGEROUS.search(bound.get(chord, ""))
         if danger:

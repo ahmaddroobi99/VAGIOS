@@ -723,6 +723,16 @@ class UnreadShortcutTests(Shortcuts):
                          "I cannot read the desktop's keyboard shortcuts, so I pressed nothing.")
         self.assertEqual(desk.keys, [])
 
+    def test_without_the_shortcut_list_no_key_is_pressed_by_name(self):
+        # Unread, Alt+F2 may open the run dialog (xfrun4 here) and Ctrl+Shift+Escape the task manager.
+        desk, _wid = _desk()
+        actor = _actor(desk)
+        for phrase in ("press alt f two", "press control shift escape", "press escape"):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(actor.accept(phrase), "I cannot read the desktop's keyboard shortcuts, so I do not "
+                                                       "know what these keys would start. Nothing was pressed.")
+        self.assertEqual((desk.keys, desk.activated), ([], []))
+
 
 class DangerousBindingTests(Shortcuts):
     listing = (SHORTCUTS + "/commands/custom/<Super>q                  xfce4-session-logout\n"
