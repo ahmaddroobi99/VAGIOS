@@ -97,15 +97,23 @@ class SaveSummaryTests(unittest.TestCase):
         actor.runtime.home = home
         self.assertEqual(actor.accept("save the summary to a text file"),
                          "There is no summary yet. Open a page and say summarize this page first.")
-        actor.runtime.notes["reports"] = [("Page one", "First finding."), ("Page two", "Second finding.")]
+        actor.runtime.notes["reports"] = [("Page one", "First finding.", "https://example.org/one"),
+                                          ("Page two", "Second finding.", "https://example.org/two?q=robots")]
         said = actor.accept("save the summary to a text file called robotics findings")
-        self.assertEqual(said, "Made the file robotics-findings.txt in Documents with 2 summaries.")
+        self.assertEqual(said, "Made the file robotics-findings.txt in Documents with 2 summaries and their web addresses.")
         saved = home / "Documents" / "robotics-findings.txt"
-        self.assertEqual(saved.read_text(), "Page one\nFirst finding.\n\nPage two\nSecond finding.\n")
-        self.assertTrue(actor.runtime.audit.records[-1]["verified"])
-        # Saved again: a new file with the next free number; the first is left as it was.
-        actor.runtime.notes["reports"].append(("Page three", "Third finding."))
+        first = ("Page one\nhttps://example.org/one\nFirst finding.\n\n"
+                 "Page two\nhttps://example.org/two?q=robots\nSecond finding.\n")
+        self.assertEqual(saved.read_text(), first)
+        record = actor.runtime.audit.records[-1]
+        self.assertEqual((record["verified"], record["evidence"]), (True, "file bytes match"))
+        # Saved again: a new file with the next free number; the first is left as it was. An address that was not
+        # read is said and written as not read, never made up.
+        actor.runtime.notes["reports"].append(("Page three", "Third finding.", ""))
         self.assertEqual(actor.accept("save the summary to a text file called robotics findings"),
-                         "Made the file robotics-findings-2.txt in Documents with 3 summaries.")
-        self.assertEqual(saved.read_text(), "Page one\nFirst finding.\n\nPage two\nSecond finding.\n")
-        self.assertTrue((home / "Documents" / "robotics-findings-2.txt").read_text().endswith("Third finding.\n"))
+                         "Made the file robotics-findings-2.txt in Documents with 3 summaries. The web address of 1 "
+                         "could not be read, so the file does not have it.")
+        self.assertEqual(saved.read_text(), first)
+        self.assertTrue((home / "Documents" / "robotics-findings-2.txt").read_text().endswith(
+            "Page three\n(web address not read)\nThird finding.\n"))
+        self.assertTrue(actor.runtime.audit.records[-1]["verified"])

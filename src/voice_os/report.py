@@ -95,17 +95,27 @@ def is_cloud(model: Any) -> bool:
     return type(model).__name__ in {"CloudModel", "Assistant"}
 
 
-def add_to_report(notes: dict[str, Any], name: str, summary: str) -> None:
-    """Keep a page summary for "read the report" and "save the report"."""
-    notes.setdefault("reports", []).append((name, summary))
+def add_to_report(notes: dict[str, Any], name: str, summary: str, url: str = "") -> None:
+    """Keep a page summary, with the page's web address when it was read ("" otherwise), for "read the report",
+    "save the report" and "save the summary to a text file"."""
+    notes.setdefault("reports", []).append((name, summary, url))
+
+
+def report_entries(reports: Any) -> list[tuple[str, str, str]]:
+    """The kept summaries as (page name, summary, address); entries kept before addresses were kept have none."""
+    entries: list[tuple[str, str, str]] = []
+    for entry in reports or []:
+        if isinstance(entry, (tuple, list)) and len(entry) >= 2:
+            entries.append((str(entry[0]), str(entry[1]), str(entry[2]) if len(entry) > 2 and entry[2] else ""))
+    return entries
 
 
 def run_read_report(_arguments: dict[str, str], ctx: Any) -> str:
-    reports = ctx.notes.get("reports") or []
+    reports = report_entries(ctx.notes.get("reports"))
     if not reports:
         return "The report is empty. Open a page and say summarize this page."
     noun = "page" if len(reports) == 1 else "pages"
-    parts = [f"{number}, {name}: {summary}" for number, (name, summary) in enumerate(reports, 1)]
+    parts = [f"{number}, {name}: {summary}" for number, (name, summary, _url) in enumerate(reports, 1)]
     return f"Report of {len(reports)} {noun}. " + " ".join(parts)
 
 
@@ -114,14 +124,14 @@ def verify_read_report(_arguments: dict[str, str], ctx: Any, said: str) -> tuple
 
 
 def run_save_report(_arguments: dict[str, str], ctx: Any) -> str:
-    reports = ctx.notes.get("reports") or []
+    reports = report_entries(ctx.notes.get("reports"))
     if not reports:
         return "The report is empty, so nothing was saved."
     REPORTS.mkdir(parents=True, exist_ok=True)
     path = REPORTS / f"report-{time.strftime('%Y%m%d-%H%M%S')}.md"
     lines = ["# Voice OS report", ""]
-    for name, summary in reports:
-        lines += [f"## {name}", "", summary, ""]
+    for name, summary, url in reports:
+        lines += [f"## {name}", "", *([url, ""] if url else []), summary, ""]
     path.write_text("\n".join(lines), encoding="utf-8")
     path.chmod(0o600)
     ctx.notes["saved_report"] = str(path)

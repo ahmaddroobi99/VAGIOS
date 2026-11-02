@@ -11,11 +11,12 @@ from __future__ import annotations
 
 import re
 import time
+import urllib.parse
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from voice_os.cancel import CancelToken
+from voice_os.cancel import CancelToken, Cancelled
 from voice_os.screen import Word
 
 _KEYS = {
@@ -667,3 +668,109 @@ def verify_list_results(_arguments: dict[str, str], ctx: Any, said: str) -> tupl
     if not isinstance(titles, list) or not titles:
         return False, said
     return all(_short(title) in said for title in titles), f"{len(titles)} titles read"
+
+
+# Query and fragment names whose values may be private (sign-in links, signed downloads): dropped from a saved link.
+# A whole name or a part of one between "_", "-" or "." ("access_token", "X-Amz-Signature"), so "author" and
+# "zipcode" stay.
+_PRIVATE_NAME = re.compile(r"(?:^|[_.-])(?:token|key|apikey|secret|password|passwd|pwd|auth|session|sessionid|sid|sig|"
+                           r"signature|code|credential|otp|jwt)(?:$|[_.-])", re.IGNORECASE)
+MAX_ADDRESS = 2048
+
+
+def _public(part: str) -> str:
+    """``name=value&…`` without the pairs whose name looks private; other text is kept as it was written."""
+    if "=" not in part:
+        return part
+    kept = [pair for pair in part.split("&") if pair and not _PRIVATE_NAME.search(pair.split("=", 1)[0])]
+    return "&".join(kept)
+
+
+def source_link(text: str) -> str:
+    """A web address fit to write next to a page's summary: http or https, one line, without a user name or
+    password and without query values whose names look private; "" when ``text`` is no such address."""
+    from voice_os.llm import scrub
+
+    raw = text.strip()
+    if not raw or len(raw) > MAX_ADDRESS or any(char.isspace() or ord(char) < 32 for char in raw):
+        return ""
+    try:
+        parts = urllib.parse.urlsplit(raw)
+        port = parts.port
+    except ValueError:
+        return ""
+    if parts.scheme.casefold() not in {"http", "https"} or not parts.hostname:
+        return ""
+    host = (f"[{parts.hostname}]" if ":" in parts.hostname else parts.hostname) + (f":{port}" if port else "")
+    link = urllib.parse.urlunsplit((parts.scheme.casefold(), host, parts.path, _public(parts.query),
+                                    _public(parts.fragment)))
+    # A key in the path itself (rare) withholds the whole address.
+    return link if scrub(link) == link else ""
+
+
+# Clipboard reads, 50 ms apart, after the copy key in the address bar.
+ADDRESS_READS = 8
+
+
+def read_address(ctx: Any, wid: int) -> tuple[str, str]:
+    """The address of the page in Firefox window ``wid``, and "" or why it could not be read. Nothing is invented.
+
+    From the bridge add-on when it reports this window's page (no keys). Otherwise from the address bar: Ctrl+L,
+    then Ctrl+Insert, Firefox's copy key, which means nothing to a terminal (voice_os.copying), with a placeholder
+    on the clipboard first; the clipboard is put back as it was whatever happens. Each key goes only after ``wid``
+    is proved to be the active Firefox window, and a copy that is not a web address gives "". Escape then closes the
+    address bar's list, only after an address was read there.
+    """
+    from voice_os.copying import PLACEHOLDER
+
+    reported = getattr(getattr(ctx, "screen", None), "page_address", None)
+    if callable(reported):
+        try:
+            link = source_link(str(reported(wid) or ""))
+        except Exception:
+            link = ""
+        if link:
+            return link, ""
+    desktop = ctx.desktop
+
+    def front() -> bool:
+        try:
+            active = desktop.active_window()
+            return active is not None and active.id == wid and wid in desktop.windows_by_class("firefox")
+        except Exception:
+            return False
+
+    save = getattr(desktop, "save_clipboard", None)
+    if not callable(save):
+        return "", "the clipboard cannot be read here"
+    if not front():
+        return "", "Firefox was not in front"
+    previous = save()
+    if previous is None:
+        return "", "the clipboard could not be read, so I left it alone"
+    copied = PLACEHOLDER
+    try:
+        desktop.set_clipboard_text(PLACEHOLDER)
+        for combo in ("ctrl+l", "ctrl+Insert"):
+            ctx.cancel.check()
+            if not front():
+                return "", "Firefox lost focus"
+            desktop.key(combo)
+            time.sleep(0.2 if combo == "ctrl+l" else 0.05)
+        for _ in range(ADDRESS_READS):
+            copied = str(desktop.clipboard_text() or "")
+            if copied != PLACEHOLDER:
+                break
+            time.sleep(0.05)
+    except Cancelled:
+        raise
+    except Exception:
+        return "", "the address bar could not be read"
+    finally:
+        desktop.restore_clipboard(previous)
+    link = "" if copied == PLACEHOLDER else source_link(copied)
+    if not link:
+        return "", "the address bar gave no web address"
+    if front():
+        desktop.key("Escape")
+    return link, ""

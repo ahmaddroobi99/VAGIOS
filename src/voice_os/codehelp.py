@@ -11,7 +11,10 @@ failures name (sent as data, never as instructions); without a model, by
 saying the first failure lines themselves. "summarize this page" gives the
 local model the words read from the page in front, as data, and speaks its
 summary. Nothing is written and nothing leaves the computer; answers are
-spoken and the audit log keeps only their length.
+spoken and the audit log keeps only their length. Each summary keeps the
+page's web address too (voice_os.pagecontrol.read_address: the bridge add-on,
+or the address bar with the clipboard put back), so a saved summary names its
+source; an address that cannot be read stays unknown, never guessed.
 """
 
 from __future__ import annotations
@@ -193,6 +196,7 @@ def run_summarize_page(_arguments: dict[str, str], ctx: Any) -> str:
     from voice_os.pagecontrol import page_name
 
     ctx.notes.pop("summary", None)
+    ctx.notes.pop("summary_url", None)
     if ctx.screen is None:
         return "I cannot read the page."
     from voice_os.llm import for_purpose
@@ -217,6 +221,11 @@ def run_summarize_page(_arguments: dict[str, str], ctx: Any) -> str:
         return "I could not read any text on this page."
     if robot_check(title, text):
         return "This page is a robot check, which I do not answer, so there is nothing to summarize."
+    from voice_os.pagecontrol import read_address
+
+    # Read now, while this page is in front: a saved summary names its source ("" when it could not be read).
+    address, _why = read_address(ctx, wid)
+    ctx.notes["summary_url"] = address
     ctx.cancel.check()
     if unready:
         # No model fits: the page's own most representative sentences (voice_os.extract), said as such.
@@ -237,7 +246,7 @@ def run_summarize_page(_arguments: dict[str, str], ctx: Any) -> str:
     ctx.notes["summary"] = summary
     from voice_os.report import add_to_report
 
-    add_to_report(ctx.notes, page_name(title) or "this page", summary)
+    add_to_report(ctx.notes, page_name(title) or "this page", summary, address)
     return f"{page_name(title)}. {summary}"
 
 
