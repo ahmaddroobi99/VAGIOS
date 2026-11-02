@@ -487,6 +487,53 @@ class WindowTests(unittest.TestCase):
         self.assertEqual({name for name, _args in fake.calls} & {"present", "grab_focus", "set_modal"}, set())
 
 
+class FollowTimerTests(unittest.TestCase):
+    """Panel._follow, the 0.7 s timer, on a stand-in panel: no GTK window is made."""
+
+    def _panel(self, orb_window):
+        shown: list[str] = []
+        fake = SimpleNamespace(
+            _closed=False, orb=orb_window, overlay=SimpleNamespace(xid=lambda: None, follow=lambda _front: None),
+            window=SimpleNamespace(get_window=lambda: None), _gdk=FakeGdk(FakeWindow(7, FIREFOX)),
+            _follow_problem="", show_details=lambda: shown.append("details"))
+        return fake, shown
+
+    def test_a_second_launch_shows_the_details_and_the_orb_goes_under_the_window_in_front(self):
+        from voice_os import panel
+
+        followed: list[object] = []
+        orb_window = SimpleNamespace(xid=lambda: None, follow=lambda front, area: followed.append((front, area)),
+                                     refresh=lambda: followed.append("refresh"))
+        fake, shown = self._panel(orb_window)
+        request = Path(tempfile.mkdtemp()) / "show-details.request"
+        request.write_text("1\n", encoding="utf-8")
+        with patch.object(panel, "DETAILS_REQUEST", request):
+            self.assertTrue(panel.Panel._follow(fake))
+            self.assertTrue(panel.Panel._follow(fake))
+        # One request, one details window; the request is used up.
+        self.assertEqual(shown, ["details"])
+        self.assertFalse(request.exists())
+        self.assertEqual(followed[0], (Front(7, FIREFOX, WORK_AREA, False), WORK_AREA))
+        fake._closed = True
+        self.assertFalse(panel.Panel._follow(fake))
+
+    def test_the_timer_survives_a_failed_reading_and_logs_it_once(self):
+        import io
+
+        from voice_os import panel
+
+        def broken(_front, _area):
+            raise RuntimeError("BadWindow")
+
+        fake, _shown = self._panel(SimpleNamespace(xid=lambda: None, follow=broken, refresh=lambda: None))
+        with patch.object(panel, "DETAILS_REQUEST", Path(tempfile.mkdtemp()) / "none.request"), \
+                patch("sys.stderr", new=io.StringIO()) as errors:
+            # True keeps the GLib timer: a callback that raised would have been dropped for good.
+            self.assertTrue(panel.Panel._follow(fake))
+            self.assertTrue(panel.Panel._follow(fake))
+        self.assertEqual(errors.getvalue(), "orb: RuntimeError: BadWindow\n")
+
+
 class SettingTests(unittest.TestCase):
     def test_the_orb_is_the_default_and_window_is_the_only_other_choice(self):
         self.assertEqual(ui_mode({}), "orb")

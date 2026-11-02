@@ -377,6 +377,8 @@ class Panel:
         self.orb_model = OrbModel()
         self.orb = OrbWindow(Gtk, Gdk, self.orb_model, on_left=self._flip_listening, on_right=self.toggle_details)
         self.overlay = HintOverlay(Gtk, Gdk)
+        # The last error of the follow timer, logged once rather than every 0.7 seconds.
+        self._follow_problem = ""
         self.actor.runtime.ui = DetailsHook(self.show_details, self.hide_details, self.details_shown)
         self.actor.runtime.overlay = OverlayHook(self.overlay)
 
@@ -782,17 +784,21 @@ class Panel:
         own view (a reply folds away after a few seconds). The orb moves only when that window moved."""
         if self._closed:
             return False
-        if take_request(DETAILS_REQUEST):
-            self.show_details()
-        own = {xid for xid in (self.orb.xid(), self.overlay.xid(), window_xid(self.window)) if xid is not None}
         try:
+            if take_request(DETAILS_REQUEST):
+                self.show_details()
+            own = {xid for xid in (self.orb.xid(), self.overlay.xid(), window_xid(self.window)) if xid is not None}
             front = front_window(self._gdk, own)
             area = front.area if front is not None else work_area(self._gdk)
-        except Exception:
-            return True
-        self.orb.follow(front, area)
-        self.overlay.follow(front)
-        self.orb.refresh()
+            self.orb.follow(front, area)
+            self.overlay.follow(front)
+            self.orb.refresh()
+        except Exception as exc:
+            # GLib drops a timer whose callback raises: one bad reading must not stop the orb following for good.
+            problem = f"orb: {type(exc).__name__}: {exc}"
+            if problem != self._follow_problem:
+                print(problem, file=sys.stderr, flush=True)
+                self._follow_problem = problem
         return True
 
     def _on_signal(self, number: int) -> bool:
