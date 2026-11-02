@@ -899,6 +899,22 @@
   "name": "open_app",
   "target": "vscode"
  },
+ "force quit firefox": {
+  "extra": {
+   "app": "firefox"
+  },
+  "kind": "action",
+  "name": "force_stop_app",
+  "text": "force quit firefox"
+ },
+ "force quit mousepad": {
+  "extra": {
+   "app": "mousepad"
+  },
+  "kind": "action",
+  "name": "force_stop_app",
+  "text": "force quit mousepad"
+ },
  "gather requirements": {
   "kind": "dictation",
   "text": "gather requirements"
@@ -1118,6 +1134,30 @@
   "kind": "action",
   "name": "system_status",
   "text": "how much disk space do i have"
+ },
+ "is firefox responding": {
+  "extra": {
+   "app": "firefox"
+  },
+  "kind": "action",
+  "name": "app_status",
+  "text": "is firefox responding"
+ },
+ "is mousepad responding": {
+  "extra": {
+   "app": "mousepad"
+  },
+  "kind": "action",
+  "name": "app_status",
+  "text": "is mousepad responding"
+ },
+ "is vs code responding": {
+  "extra": {
+   "app": "vs code"
+  },
+  "kind": "action",
+  "name": "app_status",
+  "text": "is vs code responding"
  },
  "list every command": {
   "kind": "dictation",
@@ -2258,6 +2298,22 @@
   "name": "set_volume",
   "text": "quieter"
  },
+ "quit firefox": {
+  "extra": {
+   "app": "firefox"
+  },
+  "kind": "action",
+  "name": "stop_app",
+  "text": "quit firefox"
+ },
+ "quit mousepad": {
+  "extra": {
+   "app": "mousepad"
+  },
+  "kind": "action",
+  "name": "stop_app",
+  "text": "quit mousepad"
+ },
  "read resume draft": {
   "kind": "dictation",
   "text": "read resume draft"
@@ -2346,6 +2402,22 @@
  "repeat the last result": {
   "kind": "dictation",
   "text": "repeat the last result"
+ },
+ "restart firefox": {
+  "extra": {
+   "app": "firefox"
+  },
+  "kind": "action",
+  "name": "restart_app",
+  "text": "restart firefox"
+ },
+ "restart mousepad": {
+  "extra": {
+   "app": "mousepad"
+  },
+  "kind": "action",
+  "name": "restart_app",
+  "text": "restart mousepad"
  },
  "restore the window": {
   "extra": {
