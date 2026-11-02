@@ -569,11 +569,12 @@ _ACCEL_MODS = {"primary": "ctrl", "control": "ctrl", "ctrl": "ctrl", "alt": "alt
                "super": "super", "mod4": "super", "meta": "super"}
 # xfwm4 keys that act only while windows are being cycled: they are not taken from other programs.
 _CYCLE_ONLY = frozenset({"up_key", "down_key", "left_key", "right_key", "cancel_key"})
-# Commands no spoken key may start: logging out, killing windows, power, settings, root, and run dialogs, which
-# start any command line (and keep earlier ones a Down arrow brings back; Alt+F2 and Super+R open xfrun4 here).
+# Commands no spoken key may start: logging out, killing windows, power, settings, root, run dialogs, which start
+# any command line (and keep earlier ones a Down arrow brings back; Alt+F2 and Super+R open xfrun4 here), and task
+# managers, which end programs (Ctrl+Shift+Escape here; stopping a program is not done by keys).
 _DANGEROUS = re.compile(r"\b(?:xfce4-session-logout|xkill|shutdown|reboot|poweroff|halt|systemctl|loginctl|pkexec|"
                         r"sudo|gksu|xfce4-settings-manager|xfce4-display-settings|xfrun4|xfce4-appfinder|gmrun|"
-                        r"dmenu_run|rofi|krunner)\b")
+                        r"dmenu_run|rofi|krunner|xfce4-taskmanager|gnome-system-monitor)\b")
 # The window manager's own action that ends every program in a terminal: closing its window.
 _CLOSES = "close_window_key"
 _SHORTCUTS_SECONDS = 60.0

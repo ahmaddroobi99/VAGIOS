@@ -36,6 +36,7 @@ SHORTCUTS = """\
 /commands/custom/<Primary><Alt>Escape      xkill
 /commands/custom/<Primary><Alt>l           xflock4
 /commands/custom/<Primary>Escape           xfce4-popup-whiskermenu
+/commands/custom/<Primary><Shift>Escape    xfce4-taskmanager
 /commands/custom/Print                     xfce4-screenshooter -f
 /commands/custom/<Shift>Print              xfce4-screenshooter -r
 /commands/custom/<Super>p                  xfce4-display-settings --minimal
@@ -740,10 +741,14 @@ class DangerousBindingTests(Shortcuts):
         self.assertEqual(actor.accept("press super q"), "I never press Super+Q here: it is bound to xfce4-session-logout.")
         self.assertEqual(desk.keys, [])
 
-    def test_a_run_dialog_is_never_opened_by_a_key(self):
-        # xfrun4 starts any command line, and a Down arrow in it brings back earlier ones.
+    def test_a_run_dialog_or_the_task_manager_is_never_opened_by_a_key(self):
+        # xfrun4 starts any command line, and a Down arrow in it brings back earlier ones; the task manager ends
+        # programs.
         desk, _wid = _desk(TERMINAL, "ahmad@acer: ~")
-        self.assertEqual(_actor(desk).accept("press alt f two"), "I never press Alt+F2 here: it is bound to xfrun4.")
+        actor = _actor(desk)
+        self.assertEqual(actor.accept("press alt f two"), "I never press Alt+F2 here: it is bound to xfrun4.")
+        self.assertEqual(actor.accept("press control shift escape"),
+                         "I never press Ctrl+Shift+Escape here: it is bound to xfce4-taskmanager.")
         self.assertEqual(desk.keys, [])
 
 
