@@ -428,6 +428,23 @@ class StatusTests(unittest.TestCase):
         self.assertTrue(said.startswith("Firefox is not responding: its window did not answer within 2 seconds, and it "
                                         "is busy: 100 percent of one core"), said)
 
+    def test_the_cpu_share_is_counted_over_the_sample_alone_not_while_the_ping_waited(self):
+        # A silent window keeps the ping waiting up to PING_SECONDS; the main process's work in that time is not part
+        # of the second the share is said over. Here it used two seconds of CPU while the ping waited, then half a
+        # core during the sample.
+        ticks = os.sysconf("SC_CLK_TCK")
+
+        def ping(windows, seconds):
+            self.proc.burn(7000, ticks * 2)
+            return {self.wid: "silent"}
+
+        self.actor.runtime.ping_windows = ping
+        with mock.patch.object(procctl, "_pause", lambda _seconds: self.proc.burn(7000, ticks // 2)):
+            said = self.actor.accept("is firefox responding")
+        self.assertEqual(said, "Firefox is not responding: its window did not answer within 2 seconds, and it is idle: "
+                               "50 percent of one core, 4 processes. If it stays stuck, say quit firefox.")
+        self.assertIn("50 percent of a core", self.actor.runtime.audit.records[-1]["evidence"])
+
     def test_a_window_that_cannot_be_asked_leaves_the_answer_to_proc(self):
         self.actor.runtime.ping_windows = lambda windows, seconds: {self.wid: "cannot"}
         self.assertTrue(self.actor.accept("is firefox responding").startswith("Firefox is running and idle"))

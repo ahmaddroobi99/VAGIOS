@@ -372,7 +372,10 @@ def _wait_gone(system: _System, procs: list[Proc], seconds: float, ctx: Any) -> 
 
 def _family(root: Path, mains: tuple[Proc, ...], key: str) -> list[Proc]:
     """The app's main processes and the processes below them that run its program too (Firefox's content
-    processes, VS Code's helpers); not the programs it started (Thunar starts Firefox; VS Code runs shells)."""
+    processes, VS Code's helpers); not the programs it started (Thunar starts Firefox; VS Code runs shells).
+
+    Each is read now, the main processes again too: they were read before the ping, which can wait PING_SECONDS,
+    and their CPU time from then would count that wait as part of the sample that follows."""
     parents: dict[int, list[int]] = {}
     try:
         listed = [int(entry.name) for entry in root.iterdir() if entry.name.isdigit()]
@@ -382,8 +385,12 @@ def _family(root: Path, mains: tuple[Proc, ...], key: str) -> list[Proc]:
         found = _stat(root, pid)
         if found is not None and found[1][1].isdigit():
             parents.setdefault(int(found[1][1]), []).append(pid)
-    family = {proc.pid: proc for proc in mains}
-    queue = list(mains)
+    family: dict[int, Proc] = {}
+    for main in mains:
+        again = read_proc(root, main.pid)
+        if again is not None and again.start == main.start:
+            family[main.pid] = again
+    queue = list(family.values())
     while queue:
         for pid in parents.get(queue.pop().pid, []):
             child = read_proc(root, pid) if pid not in family else None
