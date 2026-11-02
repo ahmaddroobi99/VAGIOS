@@ -2,8 +2,12 @@
 
 **Current gate:** human voice acceptance (Phase 4.5): MIC-01–05 confirmed,
 MIC-06–12 pending. No milestone accepted without Ahmad.
-**Branch:** `main` = `origin/main` after Ahmad approved the merge (2026-11-01):
-PR #5's line + PR #4 + the agent engine + the model alternatives, fast-forwarded.
+**Branch:** one line of work: everything is merged into `main`, and `main` = `origin/main`.
+No open PRs (checked 2026-11-01 19:30). The merged branches and 2 worktrees still exist, because the
+agent's permission mode refused to delete them; Ahmad can run the commands in
+docs/SYSTEM_DESIGN_HANDOFF.md §11 H1.
+**Handoff:** docs/SYSTEM_DESIGN_HANDOFF.md (architecture, contracts, backlog for a coding agent);
+docs/ROBOT_PROGRAM_DESIGN.md (errand-robot program design; design only, gated).
 **ClassroomOS approved** as a root (`/home/ahmad/Projects/ClassroomOS`).
 **Running app:** none. Started for Ahmad's live test 13:48–13:55 and 14:01–14:02 (closed by Ahmad; "open VS Code" ran and was verified). **Session closed 2026-11-01 14:10:** no open PRs, no stored unfinished tasks, no background jobs; main = origin/main.
 
