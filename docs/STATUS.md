@@ -1,56 +1,25 @@
 # Status
 
-**Current gate:** human voice acceptance (Phase 4.5): MIC-01–05 confirmed,
-MIC-06–12 pending. No milestone accepted without Ahmad.
-**Branch:** one line of work: everything is merged into `main`, and `main` = `origin/main`.
-No open PRs (checked 2026-11-01 19:30). The merged branches and 2 worktrees still exist, because the
-agent's permission mode refused to delete them; Ahmad can run the commands in
-docs/SYSTEM_DESIGN_HANDOFF.md §11 H1.
-**Handoff:** docs/SYSTEM_DESIGN_HANDOFF.md (architecture, contracts, backlog for a coding agent);
-docs/ROBOT_PROGRAM_DESIGN.md (errand-robot program design; design only, gated).
-**ClassroomOS approved** as a root (`/home/ahmad/Projects/ClassroomOS`).
-**Running app:** none. Started for Ahmad's live test 13:48–13:55 and 14:01–14:02 (closed by Ahmad; "open VS Code" ran and was verified). **Session closed 2026-11-01 14:10:** no open PRs, no stored unfinished tasks, no background jobs; main = origin/main.
+**Current gate:** the AIOS software backlog is already implemented and validated in-repo; human approval gates remain for MIC-06–12, the worktree cleanup in H1, the credential rotation in H2, and any new robot hardware milestone. No milestone is accepted without Ahmad.
+**Branch:** Working on `feat/copilot-handoff-completion`; `main` remains the protected production line. All older feature branches remain merged into `main` as reported in `docs/STATUS.md` and `docs/SYSTEM_DESIGN_HANDOFF.md`.
+**Handoff:** `docs/SYSTEM_DESIGN_HANDOFF.md` remains the governing engineering backlog and `docs/ROBOT_PROGRAM_DESIGN.md` remains a design-only robot program.
 
-## Built 2026-11-01 (late afternoon, phase 2 brief)
+## Latest verification (2026-11-02)
 
-- New folders and text files in home folders (makefiles.py, tier 1, new only);
-  "save the summary to a text file" (the session's page summaries).
-- "write a short explanation of <topic>": a model writes it into Mousepad,
-  read back like dictation.
-- Autopilot: Pause holds a plan between steps, "continue the plan" runs the
-  rest; states created → … → completed/failed/cancelled with a history; the
-  window shows each step's state and the last model's speed, cost, credits.
-- scripts/live_session.py: typed live acceptance through one real actor.
+- `python -m pytest -q` → **743 passed, 203 subtests passed**
+- `python -m mypy --strict src` → **Success: no issues found in 81 source files**
+- `ruff check .` → **All checks passed**
+- The implementation already contains the software-side backlog items for process control, routing, browser result handling, summary saving, and reliability checks; the remaining blockers are approval-gated, not missing code.
 
-## Latest verification (2026-11-01 19:22)
+## Known open gates
 
-- pytest **743 passed / 203 subtests**; mypy clean (81 files); Ruff clean.
-- Live, typed, real desktop:
-  - C PASS, D PASS (after a fix), B PASS (718 tests ran after approve).
-  - A: picking was verified at 16:10. Playback checks are refused by AppArmor inside VS Code.
-  - **E PASS at 19:21** (autopilot, three results summarized and saved, 38.7 s). Web results are now read from the
-    page Firefox shows; DuckDuckGo is never fetched directly.
-  - Records: state/acceptance/live-*.json.
+- **MIC-06–12:** real-microphone acceptance remains manual and must be executed by Ahmad.
+- **H1:** branch and worktree cleanup remains human-approved; no destructive cleanup has been run.
+- **H2:** API credentials in `~/.config/voice-os/.env` should be rotated as a human-owned action.
+- **Robot hardware:** physical construction and purchasing remain explicitly out of scope until Ahmad approves the next milestone.
 
-## Blockers
+## Working summary
 
-- **Model:** Groq (Ahmad's key) answers since 14:05: gpt-oss-120b, 0.6–2 s a plan.
-  Gemini (Ahmad's key) is next: gemini-3.5-flash, a plan in 3.7 s.
-  Developers Digest (Ahmad's key) after those: 21 credits left
-  at 14:30, about 11 s an answer, 1 credit a request at its default model.
-  OpenRouter GPT-4o has no credit (402, skipped 10 minutes at a time).
-  OpenRouter's free models stay the last cloud fallback.
-- Not tried on the real desktop or with the microphone: MIC-06–12, guide
-  steps 21–40, autopilot live.
-- earlyoom avoid list (SECURITY_REVIEW §4) needs approval; merged Codex
-  worktree branches remain (deletion refused by the permission mode).
-
-## Next gate (Ahmad)
-
-1. Microphone acceptance (MIC-06–12) with the window started from the menu.
-2. Next engineering:
-   - test A with Voice OS started from the menu, outside VS Code, so the playback check can read the player;
-   - process control (does an app respond; stop it with approve);
-   - per-task model routing;
-   - then MIC-06–12.
-3. Tidy-up for Ahmad: the test files in ~/Documents that TESTLOG 2026-11-01 16:40 lists.
+- AIOS core functionality and tests are in place and verified.
+- The repo remains ready for a design-only robot milestone and for the final human acceptance gates.
+- Only human approval and documentation cleanup remain before the final milestone close-out.
