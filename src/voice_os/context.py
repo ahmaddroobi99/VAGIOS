@@ -465,6 +465,7 @@ def _named(words: Sequence[Word], names: dict[str, str], size: int, longest: int
     """Known names in a row of words, left to right: (the name as said, its first word, its last word).
 
     A name may be read as several words ("Claude Code") or as one ("Claudecode"); case and punctuation do not count.
+    A tab's close button is never part of a name: "Code" and the "X" after it are not "Codex".
     """
     ordered = sorted(words, key=lambda word: word.left)
     found: list[tuple[str, Word, Word]] = []
@@ -475,7 +476,7 @@ def _named(words: Sequence[Word], names: dict[str, str], size: int, longest: int
             close = all(after.left - (before.left + before.width) <= 1.5 * size
                         for before, after in zip(chunk, chunk[1:], strict=False))
             key = _squash("".join(word.text for word in chunk))
-            if close and key in names:
+            if close and key in names and not any(_close_mark(word.text.strip()) for word in chunk):
                 found.append((names[key], chunk[0], chunk[-1]))
                 index += count
                 break
@@ -623,15 +624,36 @@ def code_regions(words: Sequence[Word], width: int, height: int, editor: str = "
     def on_row(word: Word, anchor: Word | None) -> bool:
         return anchor is None or abs(_center(word) - _center(anchor)) <= 1.2 * size
 
+    def leads(found: tuple[str, Word, Word]) -> bool:
+        """No name before it on its row but the activity bar's icons: the side bar's header opens the tab row, while
+        a tab that names a view ("Extension: Python", the side bar closed) has its own words or other tabs first."""
+        first = found[1]
+        return not any(word.left + word.width <= first.left and word.left + word.width > 4.5 * size
+                       and on_row(word, first) and _name_like(word.text) for word in words)
+
+    def a_tab(found: tuple[str, Word, Word]) -> bool:
+        """An editor's tab, not a title of the secondary side bar: the editor the title names ("Claude Code", which
+        voice_os.agents opens in an editor tab), or a name with a tab's close button or unsaved dot right after it."""
+        name, _first, last = found
+        end = last.left + last.width
+        return (bool(editor) and _squash(name) == _squash(editor)) or any(
+            _close_mark(word.text.strip()) and end <= word.left <= end + 2 * size and on_row(word, last)
+            for word in words)
+
+    def titles_from(found: list[tuple[str, Word, Word]]) -> list[tuple[str, Word, Word]]:
+        """The secondary side bar's titles in one row: from the first name that is not an editor's tab."""
+        start = next((at for at, item in enumerate(found) if not a_tab(item)), len(found))
+        return found[start:]
+
     # The topmost row that names a view, on the active tab's row when that tab was read: a folder called "search"
-    # further down the explorer, or a line of the editor that says "Python", is not the header.
+    # further down the explorer, or a line of the editor that says "Python", is not the header; nor is a tab.
     header = next((found for row in top_rows
                    for found in _titles([word for word in row if word.left < 0.4 * width], _SIDE_VIEWS, size)
-                   if on_row(found[1], active[0] if active else None)), None)
+                   if on_row(found[1], active[0] if active else None) and leads(found)), None)
     level = header[1] if header else (active[0] if active else None)
     secondary = next((found for found in (
-        [item for item in _titles([word for word in row if word.left > 0.45 * width], _SECONDARY_VIEWS, size)
-         if on_row(item[1], level)] for row in top_rows) if found), [])
+        titles_from([item for item in _titles([word for word in row if word.left > 0.45 * width], _SECONDARY_VIEWS,
+                                              size) if on_row(item[1], level)]) for row in top_rows) if found), [])
     anchors = [found[1] for found in ([header] if header else [])] + active + [found[1] for found in secondary]
     status_top = height - round(2.6 * size)
     regions: list[Region] = []

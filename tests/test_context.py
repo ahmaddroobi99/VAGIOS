@@ -297,6 +297,45 @@ class CodePartsTests(unittest.TestCase):
                 names = [region.name for region in context.code_regions(closed, 1920, 1032, editor=editor)]
                 self.assertNotIn(context.SIDE, names)
 
+    def test_an_agent_in_an_editor_tab_is_not_the_secondary_side_bar(self):
+        # voice_os.agents opens Claude Code in an editor tab. Past the middle of the tab row, with the secondary
+        # side bar closed, that tab is still an editor tab: its own close button follows it, the title names it,
+        # and its close button is not the end of a name ("Code" and "X" are not "Codex").
+        without = [word for word in PASSES["1"] if not (word.left > 1100 and word.top < 80)]
+        tabs = _line("parse.py X", 690, 55, line=901)
+        # Its close button read and the title naming it; the button not read; the title not parsed; the tab
+        # starting before the middle, so only "Code" and its button lie past it.
+        for text, left, editor in (("Claude Code X", 880, "Claude Code"), ("Claude Code", 880, "Claude Code"),
+                                   ("Claude Code X", 880, ""), ("Claude Code X", 830, "Claude Code")):
+            with self.subTest(text=text, left=left, editor=editor):
+                agent = _line(text, left, 55, line=902)
+                regions = {region.name: region
+                           for region in context.code_regions(without + tabs + agent, 1920, 1032, editor=editor)}
+                self.assertNotIn(context.SECONDARY, regions)
+                self.assertEqual(regions[context.TABS].items, ("Bash tool output (7bbrg8)", "parse.py", "Claude Code"))
+                self.assertEqual(regions[context.EDITOR].box[0] + regions[context.EDITOR].box[2], 1920)
+        # The real secondary side bar is still found beside an agent's tab.
+        regions = {region.name: region
+                   for region in context.code_regions(PASSES["1"] + tabs + _line("Claude Code X", 880, 55, line=902),
+                                                      1920, 1032, editor="Claude Code")}
+        self.assertEqual(regions[context.SECONDARY].items, ("Chat", "Claude Code", "Codex"))
+        self.assertEqual(regions[context.TABS].items, ("Bash tool output (7bbrg8)", "parse.py", "Claude Code"))
+
+    def test_a_tab_named_like_a_view_is_not_the_side_bar_header(self):
+        # The side bar closed and the Python extension's page open: its tab, "Extension: Python", names a view that
+        # extension adds, but the side bar's header opens its row and no tab does.
+        menu = _line("File Edit Selection View Go Run Terminal Help", 53, 15, line=1)
+        page = _line("Python", 140, 120, line=4, height=24) + _line("ms-python.python Install", 140, 150, line=5)
+        for tabs, editor in (([("Extension: Python x", 60)], "Python"),
+                             ([("parse.py x", 60), ("Extension: Python x", 200)], "parse.py")):
+            with self.subTest(editor=editor):
+                row = [word for text, left in tabs for word in _line(text, left, 55, line=2)]
+                regions = {region.name: region for region in context.code_regions(menu + row + page, 1920, 1032,
+                                                                                   editor=editor)}
+                self.assertNotIn(context.SIDE, regions)
+                self.assertNotIn(context.ACTIVITY, regions)
+                self.assertEqual(regions[context.TABS].items[-1], "Extension: Python")
+
     def test_a_header_with_its_view_s_own_words_beside_it_is_found(self):
         menu = _line("File Edit Selection View Go Run Terminal Help", 53, 15, line=1)
         row = _line("Run and Debug Python: Current File", 74, 55, line=2) + _line("parse.py x", 440, 55, line=3)
