@@ -434,7 +434,9 @@ PLAN_SYSTEM = (
     "2. Every part needs at least one step. A step names its part number in part (or a list). Steps that only "
     "prepare (open firefox before a site) name the part they prepare.\n"
     "3. A step has exactly one of: do (a command phrase from the list), run (a developer command, no shell: "
-    "git status|log|diff, ls, grep -rn, find -name, cat, python3 -m pytest, make, colcon build|test, npm test), "
+    "git status|log|diff|branch, ls, grep -rn, find -name, cat, head, wc, du, python3 -m pytest, make, "
+    "colcon build|test, npm test; or reading this computer: uname -r, uptime -p, ip -brief address, ip route, "
+    "ss -tuln, df -h, lscpu, lsblk, lsusb, lspci, nproc, which <program>), "
     "or decide (a choice that needs looking first, such as 'play the most relevant result'; Voice OS asks you "
     "again with what is on the screen when it gets there), written "
     '{"id": "s3", "part": 2, "decide": "<the choice to make>", "needs": ["s2"]}.\n'

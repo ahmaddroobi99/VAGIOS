@@ -1111,6 +1111,15 @@
   "kind": "dictation",
   "text": "hide the details"
  },
+ "how long has the computer been on": {
+  "extra": {
+   "line": "uptime -p",
+   "project": "this"
+  },
+  "kind": "action",
+  "name": "cli_answer",
+  "text": "how long has the computer been on"
+ },
  "how much disk space do i have": {
   "extra": {
    "topic": "disk"
@@ -1123,8 +1132,22 @@
   "kind": "dictation",
   "text": "list every command"
  },
+ "list the files here": {
+  "extra": {
+   "line": "ls -la",
+   "project": "this"
+  },
+  "kind": "action",
+  "name": "cli_answer",
+  "text": "list the files here"
+ },
  "list the processes": {
-  "kind": "dictation",
+  "extra": {
+   "line": "ps -eo pid,comm,%cpu,%mem --sort=-%cpu",
+   "project": "this"
+  },
+  "kind": "action",
+  "name": "cli_answer",
   "text": "list the processes"
  },
  "louder": {
@@ -2870,7 +2893,12 @@
   "text": "show desktop"
  },
  "show disk usage": {
-  "kind": "dictation",
+  "extra": {
+   "line": "df -h --exclude-type=tmpfs --exclude-type=squashfs --exclude-type=efivarfs --exclude-type=devtmpfs",
+   "project": "this"
+  },
+  "kind": "action",
+  "name": "cli_answer",
   "text": "show disk usage"
  },
  "show me the fields that still need information": {
@@ -2893,6 +2921,15 @@
  "show the details": {
   "kind": "dictation",
   "text": "show the details"
+ },
+ "show the last five commits": {
+  "extra": {
+   "line": "git log --oneline -5",
+   "project": "this"
+  },
+  "kind": "action",
+  "name": "cli_answer",
+  "text": "show the last five commits"
  },
  "show the log": {
   "kind": "dictation",
@@ -3255,7 +3292,12 @@
   "text": "what folders are on my desktop"
  },
  "what is my ip address": {
-  "kind": "dictation",
+  "extra": {
+   "line": "ip -brief address",
+   "project": "this"
+  },
+  "kind": "action",
+  "name": "cli_answer",
   "text": "what is my ip address"
  },
  "what is on my desktop": {
@@ -3290,6 +3332,15 @@
   "name": "system_status",
   "text": "what is using my memory"
  },
+ "what kernel am i running": {
+  "extra": {
+   "line": "uname -r",
+   "project": "this"
+  },
+  "kind": "action",
+  "name": "cli_answer",
+  "text": "what kernel am i running"
+ },
  "what time is it": {
   "kind": "dictation",
   "text": "what time is it"
@@ -3320,9 +3371,27 @@
   "name": "find_home_file",
   "text": "where is the file read me dot md"
  },
+ "which branch am i on": {
+  "extra": {
+   "line": "git branch --show-current",
+   "project": "this"
+  },
+  "kind": "action",
+  "name": "cli_answer",
+  "text": "which branch am i on"
+ },
  "which model are you using": {
   "kind": "dictation",
   "text": "which model are you using"
+ },
+ "which python am i using": {
+  "extra": {
+   "line": "python3 --version",
+   "project": "this"
+  },
+  "kind": "action",
+  "name": "cli_answer",
+  "text": "which python am i using"
  },
  "which tests failed": {
   "kind": "action",
