@@ -566,6 +566,16 @@ class TerminalTests(Shortcuts):
         self.assertEqual(_actor(desk).accept("press super d"), "Pressed Super+D in the terminal.")
         self.assertEqual(desk.keys, [(wid, "super+d")])
 
+    def test_the_window_manager_never_closes_a_terminal_by_voice(self):
+        # Alt+F4 is the window manager's (close_window_key), so it would reach no program, but closing the terminal
+        # ends every program in it.
+        desk, _wid = _desk(TERMINAL, "ahmad@acer: ~")
+        actor = _actor(desk)
+        self.assertEqual(actor.accept("press alt f four"), "Say approve to press Alt+F4 in the window you are using.")
+        self.assertEqual(actor.accept("approve"),
+                         "That closes the terminal, which ends the programs in it, so I do not press it there.")
+        self.assertEqual(desk.keys, [])
+
     def test_another_terminal_gets_no_keys(self):
         desk, _wid = _desk(XTERM, "xterm")
         actor = _actor(desk)
@@ -673,6 +683,32 @@ class DangerousBindingTests(Shortcuts):
         actor = _actor(desk)
         self.assertEqual(actor.accept("press super q"), "I never press Super+Q here: it is bound to xfce4-session-logout.")
         self.assertEqual(desk.keys, [])
+
+    def test_a_run_dialog_is_never_opened_by_a_key(self):
+        # xfrun4 starts any command line, and a Down arrow in it brings back earlier ones.
+        desk, _wid = _desk(TERMINAL, "ahmad@acer: ~")
+        self.assertEqual(_actor(desk).accept("press alt f two"), "I never press Alt+F2 here: it is bound to xfrun4.")
+        self.assertEqual(desk.keys, [])
+
+
+class CodeTests(Shortcuts):
+    def test_keys_a_program_in_the_terminal_panel_would_take_are_not_pressed_in_vs_code(self):
+        desk, _wid = _desk()
+        actor = _actor(desk)
+        for phrase, keys in (("press control c", "Ctrl+C"), ("press control d", "Ctrl+D"),
+                             ("press control backslash", "Ctrl+Backslash")):
+            with self.subTest(phrase=phrase):
+                self.assertTrue(actor.accept(phrase).startswith(f"In VS Code {keys} would stop a program"))
+        self.assertTrue(actor.accept("press f five").startswith("In VS Code F5 runs the project's code"))
+        self.assertTrue(actor.accept("press control shift b").startswith("In VS Code Ctrl+Shift+B runs"))
+        self.assertEqual((desk.keys, desk.activated), ([], []))
+
+    def test_the_same_keys_are_pressed_elsewhere(self):
+        desk, wid = _desk(FIREFOX, "Docs — Mozilla Firefox")
+        actor = _actor(desk)
+        self.assertEqual(actor.accept("press control c"), "Pressed Ctrl+C in Firefox.")
+        self.assertEqual(actor.accept("press f five"), "Pressed F5 in Firefox.")
+        self.assertEqual(desk.keys, [(wid, "ctrl+c"), (wid, "F5")])
 
 
 class NeverBoundTests(Shortcuts):

@@ -19,8 +19,12 @@ Three kinds of command:
 Keys go to the window in use (voice_os.dictation.window_in_use, which skips the Voice OS window). It is brought to
 the front first, only when it is not already there (activating a window that is in front closes the menu it has
 open), and nothing is pressed unless it is in front. A terminal takes only view keys: zoom, tabs, scrolling, copy
-(Ctrl+Shift+C) and shortcuts the window manager itself takes; never Enter, Ctrl+C, Ctrl+D or any typing. A click
-always lands where the pointer already is, and only when the pointer is over that window or a menu it has open.
+(Ctrl+Shift+C) and shortcuts the window manager itself takes, except closing the window; never Enter, Ctrl+C,
+Ctrl+D or any typing. VS Code may have its terminal panel holding the keyboard without Voice OS seeing it, so
+"press" never sends VS Code Ctrl+C, Ctrl+D or Ctrl+Backslash, nor the keys that run the project's code (F5,
+Ctrl+Shift+B).
+Run dialogs (xfrun4) are never opened by a key. A click always lands where the pointer already is, and only when
+the pointer is over that window or a menu it has open.
 
 The key combinations are the ones bound on this machine, read on 2026-11-01:
 
@@ -492,16 +496,29 @@ def press_tier(combo: str) -> int:
 TERMINAL_KEYS = frozenset({"ctrl+shift+c", "shift+Prior", "shift+Next", "ctrl+plus", "ctrl+minus", "ctrl+0",
                            "ctrl+shift+t", "ctrl+Next", "ctrl+Prior", "F11"})
 _THUNAR_NEVER = "In the file manager Delete moves files to the trash or deletes them, so I never press it."
+# VS Code passes these to a program running in its terminal panel whenever that panel has the keyboard, which
+# nothing shows here (VS Code shows no focus to accessibility unless started with --force-renderer-accessibility,
+# and it is not, 2026-11-02): Ctrl+C interrupts the program, Ctrl+D ends the shell, Ctrl+\ quits the program.
+# "copy that" copies with Ctrl+Insert, which never reaches a program.
+_CODE_SIGNALS = frozenset({"ctrl+c", "ctrl+d", "ctrl+backslash"})
+# And these run the project's code (debug, run, restart, the build task): code runs only after approve, as for
+# "run the tests".
+_CODE_RUNS = frozenset({"F5", "ctrl+F5", "ctrl+shift+F5", "ctrl+shift+b"})
 
 
 def _never_here(combo: str, context: str) -> str:
     """Why the keys are never pressed in this place, or ""."""
-    if context == THUNAR:
-        for chord in canonical(combo).split():
-            if chord.split("+")[-1] in {"Delete", "KP_Delete"}:
-                return _THUNAR_NEVER
-            if chord in {"ctrl+z", "ctrl+shift+z", "ctrl+y"}:
-                return _UNDO_IN_FILES
+    for chord in canonical(combo).split():
+        if context == THUNAR and chord.split("+")[-1] in {"Delete", "KP_Delete"}:
+            return _THUNAR_NEVER
+        if context == THUNAR and chord in {"ctrl+z", "ctrl+shift+z", "ctrl+y"}:
+            return _UNDO_IN_FILES
+        if context == VSCODE and chord in _CODE_SIGNALS:
+            return (f"In VS Code {spoken_combo(chord)} would stop a program running in its terminal panel, and I "
+                    "cannot see which part has the keyboard, so I do not press it. To copy, say copy that.")
+        if context == VSCODE and chord in _CODE_RUNS:
+            return (f"In VS Code {spoken_combo(chord)} runs the project's code, which I do only after you approve "
+                    "it: say run the tests.")
     return ""
 
 
@@ -538,9 +555,13 @@ _ACCEL_MODS = {"primary": "ctrl", "control": "ctrl", "ctrl": "ctrl", "alt": "alt
                "super": "super", "mod4": "super", "meta": "super"}
 # xfwm4 keys that act only while windows are being cycled: they are not taken from other programs.
 _CYCLE_ONLY = frozenset({"up_key", "down_key", "left_key", "right_key", "cancel_key"})
-# Commands no spoken key may start: logging out, killing windows, power, settings, root.
+# Commands no spoken key may start: logging out, killing windows, power, settings, root, and run dialogs, which
+# start any command line (and keep earlier ones a Down arrow brings back; Alt+F2 and Super+R open xfrun4 here).
 _DANGEROUS = re.compile(r"\b(?:xfce4-session-logout|xkill|shutdown|reboot|poweroff|halt|systemctl|loginctl|pkexec|"
-                        r"sudo|gksu|xfce4-settings-manager|xfce4-display-settings)\b")
+                        r"sudo|gksu|xfce4-settings-manager|xfce4-display-settings|xfrun4|xfce4-appfinder|gmrun|"
+                        r"dmenu_run|rofi|krunner)\b")
+# The window manager's own action that ends every program in a terminal: closing its window.
+_CLOSES = "close_window_key"
 _SHORTCUTS_SECONDS = 60.0
 _shortcut_cache: dict[str, Any] = {}
 
@@ -796,6 +817,8 @@ def run_press_keys(arguments: dict[str, str], ctx: Any) -> str:
             return f"I never press {spoken_combo(chord)} here: it is bound to {bound[chord]}."
     desktop_keys = all(_taken_by_desktop(chord, bound) for chord in combo.split())
     if context == TERMINAL:
+        if any(bound.get(chord) == _CLOSES for chord in combo.split()):
+            return "That closes the terminal, which ends the programs in it, so I do not press it there."
         terminal_keys = _xfce_terminal(ctx.desktop, target) and all(chord in TERMINAL_KEYS for chord in combo.split())
         if not terminal_keys and not desktop_keys:
             return ("In the terminal I press only keys that zoom, switch tabs, scroll or copy; nothing else reaches "
