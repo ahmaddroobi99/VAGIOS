@@ -1194,6 +1194,22 @@ class WhatCanIDoTests(Shortcuts):
         self.assertNotIn("undo", can_do("thunar"))
         self.assertIn("switch window", can_do("desktop"))
 
+    def test_nothing_listed_is_refused_in_that_place(self):
+        # No click in a terminal; with no window in use, nothing needs a window.
+        self.assertFalse({"click here", "right click"} & set(can_do("terminal")))
+        self.assertIn("scroll down five times", can_do("terminal"))
+        desktop = can_do("desktop")
+        self.assertFalse(set(keyactions._GENERAL) & set(desktop))
+        self.assertIn("move the mouse to the centre of the screen", desktop)
+        desk = KeyDesk()
+        actor = _actor(desk)
+        self.assertEqual(actor.accept("move the mouse to the centre of the screen"),
+                         "The pointer is at the centre of the screen.")
+        for phrase in ("click here", "right click", "scroll down five times", "press escape",
+                       "move the mouse to the centre"):
+            with self.subTest(phrase=phrase):
+                self.assertTrue(actor.accept(phrase).startswith("I cannot see a window"))
+
 
 class DesktopMethodTests(unittest.TestCase):
     def test_pointer_window_screen_size_and_workspace_are_read_from_xdotool_and_xprop(self):

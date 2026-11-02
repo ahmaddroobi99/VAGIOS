@@ -1263,6 +1263,8 @@ def verify_scroll(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool
 
 # "what can I do here"
 _GENERAL = ("press and the keys", "move the mouse to the centre", "click here", "right click", "scroll down five times")
+# What each place refuses of those: no click in a terminal, and with no window in use only the screen is left.
+_NOT_HERE = {TERMINAL: frozenset({"click here", "right click"}), DESKTOP: frozenset(_GENERAL)}
 
 
 def can_do(context: str) -> list[str]:
@@ -1274,7 +1276,10 @@ def can_do(context: str) -> list[str]:
     if any(combo_for(BY_NAME[f"tab_{number}"], context) for number in range(1, 9)):
         own.append("go to tab three")
     desktop = [action.phrases[0] for action in CATALOG if action.listed and action.bound]
-    return [*own, *desktop, "go to workspace two", *_GENERAL]
+    general = [phrase for phrase in _GENERAL if phrase not in _NOT_HERE.get(context, frozenset())]
+    if context == DESKTOP:
+        general.append("move the mouse to the centre of the screen")
+    return [*own, *desktop, "go to workspace two", *general]
 
 
 def run_list_key_actions(arguments: dict[str, str], ctx: Any) -> str:
