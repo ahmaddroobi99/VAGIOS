@@ -106,7 +106,8 @@ def match(phrase: str) -> Match:
 def claim(phrase: str, ctx: Any) -> tuple[str, dict[str, str]] | None:
     """The pack capability that takes this phrase now, over its older meaning (Pack.claim); None for none.
 
-    A pack that cannot tell (its check of the screen failed) takes nothing, and the phrase keeps its older meaning.
+    A claim that raises takes nothing, and the phrase keeps its older meaning. A pack whose own check of the screen
+    cannot tell takes the phrase instead, and its bind refuses: the older meaning is another action (voice_os.hints).
     """
     for pack in packs():
         try:

@@ -814,7 +814,12 @@ class OverlayHook:
         on_main(self._overlay.hide)
 
     def showing(self) -> bool:
-        return bool(on_main(self._overlay.showing))
+        """Whether the numbers are drawn. TimeoutError when the GTK thread did not say in time: that is not "no
+        numbers", which would give "click number two" its other meaning, the second search result (hints.claim)."""
+        shown = on_main(self._overlay.showing)
+        if shown is None:
+            raise TimeoutError("the Voice OS window did not answer")
+        return bool(shown)
 
 
 # Spoken commands for the details window (a capability pack, voice_os.packs).

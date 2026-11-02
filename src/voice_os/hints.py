@@ -305,12 +305,19 @@ def claim(phrase: str, ctx: Any) -> tuple[str, dict[str, str]] | None:
         return None
     value = spoken_hint(found.group("n"))
     shown = ctx.notes.get(NOTE)
-    if value is None or not isinstance(shown, Shown) or _gone(ctx, shown):
+    if value is None or not isinstance(shown, Shown):
         return None
     target = window_in_use(ctx.desktop)
     if target is None or target.wid != shown.wid:
         return None
-    return "click_hint", _unbound(value)
+    try:
+        gone = _gone(ctx, shown)
+    except Exception:
+        # The numbers may still be drawn. The phrase is not given its other meaning, another click, on a guess:
+        # the click by number checks again before anything is asked (bind_click_hint) and does nothing if it
+        # still cannot tell.
+        gone = False
+    return None if gone else ("click_hint", _unbound(value))
 
 
 def _menu_problem(desktop: Any, wid: int, app: str, open_says: str) -> str:
@@ -392,8 +399,11 @@ def verify_show_hints(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[
     shown = ctx.notes.get(NOTE)
     if not isinstance(shown, Shown) or not shown.hints:
         return False, said
-    overlay = _overlay(ctx)
-    if shown.drawn and (overlay is None or not overlay.showing()):
+    try:
+        gone = _gone(ctx, shown)
+    except Exception:
+        return False, "could not check that the numbers are drawn"
+    if gone:
         return False, "the numbers were not drawn"
     how = "drawn over the window" if shown.drawn else "said with their labels"
     return said.startswith(f"{len(shown.hints)} number"), f"{len(shown.hints)} labels numbered by OCR; {how}"
@@ -407,7 +417,10 @@ def run_hide_hints(_arguments: dict[str, str], ctx: Any) -> str:
 
 def verify_hide_hints(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     overlay = _overlay(ctx)
-    gone = NOTE not in ctx.notes and (overlay is None or not overlay.showing())
+    try:
+        gone = NOTE not in ctx.notes and (overlay is None or not overlay.showing())
+    except Exception:
+        return False, "could not check that the numbers are hidden"
     return gone, "no numbers kept or drawn" if gone else "numbers still drawn"
 
 
@@ -469,7 +482,11 @@ def run_click_hint(arguments: dict[str, str], ctx: Any) -> str:
         # Shown again since this was asked or approved, and number ``value`` now stands for another control.
         return "The numbers changed, so I did not click. Say show numbers again."
     label = hint.label.text
-    if _gone(ctx, shown):
+    try:
+        gone = _gone(ctx, shown)
+    except Exception:
+        return "I could not check that the numbers are still on the screen, so I did not click."
+    if gone:
         forget(ctx)
         return "The numbers are no longer on the screen, so I did not click. Say show numbers again."
     stale = _stale(desktop, shown)

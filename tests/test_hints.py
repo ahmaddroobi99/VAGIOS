@@ -427,10 +427,32 @@ class ClickTests(unittest.TestCase):
         self.assertEqual(actor.accept("click two"), "I could not check that, so I did nothing.")
         self.assertIsNone(actor.runtime.pending)
         self.assertEqual(desk.clicks, [])
-        # A claim that cannot check the screen takes nothing: the phrase keeps its older meaning.
-        actor.accept("click number two")
-        self.assertEqual(actor.runtime.audit.records[-1]["capability"], "pick_result")
+        # Numbers may still be drawn: "click number two" is not given its older meaning (the second search
+        # result, another click) on a guess; the click by number checks again and does nothing.
+        records = len(actor.runtime.audit.records)
+        self.assertEqual(actor.accept("click number two"), "I could not check that, so I did nothing.")
+        self.assertEqual(len(actor.runtime.audit.records), records)
         self.assertEqual(desk.clicks, [])
+
+    def test_a_check_of_the_drawn_numbers_that_fails_is_reported_not_raised(self):
+        def broken():
+            raise TimeoutError("the window did not answer")
+
+        desk, wid, actor, overlay = self._shown()
+        overlay.showing = broken
+        shown = actor.runtime.notes[NOTE]
+        self.assertEqual(hints.verify_show_hints({}, actor.runtime, "3 numbers on Mousepad."),
+                         (False, "could not check that the numbers are drawn"))
+        # Asked or approved earlier, the click itself checks again and clicks nothing.
+        arguments = {"number": "2", **hints._binding(shown.hints[1], shown)}
+        self.assertEqual(hints.run_click_hint(arguments, actor.runtime),
+                         "I could not check that the numbers are still on the screen, so I did not click.")
+        self.assertEqual((desk.points, desk.clicks), ([], []))
+        self.assertEqual(wid, shown.wid)
+        # After "hide numbers" forgot them, whether they are still drawn is not known either.
+        actor.runtime.notes.pop(NOTE)
+        self.assertEqual(hints.verify_hide_hints({}, actor.runtime, "The numbers are hidden."),
+                         (False, "could not check that the numbers are hidden"))
 
     def test_without_numbers_or_past_the_last_one_nothing_is_read_or_clicked(self):
         desk, _wid, actor = _setup(TOOLBAR, overlay=FakeOverlay())

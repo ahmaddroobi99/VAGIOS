@@ -633,6 +633,36 @@ class SettingTests(unittest.TestCase):
         self.assertIsNone(results["late"])
         self.assertEqual(ran_on, ["gtk"])
 
+    def test_numbers_the_gtk_thread_did_not_report_on_are_not_taken_for_numbers_gone(self):
+        # "click number two" means number two while numbers are drawn, else the second search result
+        # (voice_os.hints.claim): a busy GTK thread must not read as "no numbers drawn".
+        class Drawn:
+            def showing(self):
+                return True
+
+        hook = orb.OverlayHook(Drawn())
+        real = orb.on_main
+        answers: dict[str, object] = {}
+
+        def ask() -> None:
+            try:
+                answers["showing"] = hook.showing()
+            except Exception as exc:
+                answers["error"] = exc
+
+        with patch("gi.repository.GLib.idle_add", return_value=1), \
+                patch.object(orb, "on_main", lambda call, wait=2.0: real(call, 0.05)):
+            worker = threading.Thread(target=ask, name="worker")
+            worker.start()
+            worker.join(5)
+        self.assertNotIn("showing", answers)
+        self.assertIsInstance(answers["error"], TimeoutError)
+        with patch("gi.repository.GLib.idle_add", side_effect=lambda function: function()):
+            worker = threading.Thread(target=ask, name="worker")
+            worker.start()
+            worker.join(5)
+        self.assertIs(answers["showing"], True)
+
 
 class FakeUi:
     def __init__(self, works: bool = True) -> None:
