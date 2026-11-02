@@ -8,6 +8,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from voice_os import fuzzy
 from voice_os.agent import split_steps
 from voice_os.approvals import EXPIRED, Broker, Request
 from voice_os.audit import AuditLog
@@ -107,6 +108,11 @@ _FIELD_COMMANDS = (
 )
 _YES = {"yes", "yeah", "yep", "yes it is", "yes in the editor", "correct"}
 _NO = {"no", "nope", "no it is not"}
+# Replies after which the words may have been a misheard command (voice_os.fuzzy).
+_DEAD_ENDS = {"I did not catch that.", "I cannot open that."}
+# Commands that guess at a name no app, site or command has: the web pack's search for a place by that name
+# (open_web_place). A known command that sounds like the words is offered first, and "no" runs the guess.
+_GUESSES = {"open_web_place"}
 _MODE = {"what mode are you in", "which mode are you in", "what mode is this", "what mode"}
 _MODEL_STATUS = {"model status", "local model status", "which model are you using", "what model are you using"}
 _RYAN_VOICE = {"sound cloud voice", "use ryan", "ryan voice"}
@@ -289,6 +295,11 @@ class Actor:
         self.confirm_ticket: tuple[Request, str, dict[str, Any]] | None = None
         # The request "approve" granted just now, for an action that opens a lease from it.
         self.last_granted: Request | None = None
+        # "Did you mean …?" for misheard words (voice_os.fuzzy): the phrase offered, until when yes runs it, and
+        # the words heard when "no" runs them as heard ("" when they named nothing).
+        self.suggested: tuple[str, float, str] | None = None
+        # True while a phrase from a suggestion runs: what it says is not corrected again.
+        self.correcting = False
         # How Voice OS speaks when nobody asked just now (a reminder that is due); the window sets it.
         self.notify: Any = lambda _text: None
         self.reminders = Reminders(lambda text: self.notify(text))
@@ -337,6 +348,10 @@ class Actor:
                 return self._logged(self.field.confirm(text in _YES))
             # Anything else cancels the question; nothing is typed.
             self.field.waiting = None
+        # A "Did you mean …?" takes yes or no once; any other words drop it and are heard as usual.
+        offered, self.suggested = self.suggested, None
+        if offered is not None and (text in _YES or text in _NO):
+            return self._answer_suggestion(offered, text in _YES)
         self._remember(text)
         # While a video plays, "pause" means the video. "pause listening" always means Voice OS.
         if text == "pause" and self._player_status() == "Playing":
@@ -595,6 +610,10 @@ class Actor:
             return self._say(follow[4:])
         if follow is not None and follow.startswith("write:"):
             return self._type_follow(follow[6:])
+        if follow is None and parse(text).name in _GUESSES:
+            question = self._suggest(text, "", guess=True)
+            if question:
+                return question
         said = self._say(self.runtime.command(follow or text))
         self._note_site(said, follow or text)
         if said == "Say which add-on to download. I cannot install a desktop program.":
@@ -602,7 +621,59 @@ class Actor:
             self.addon_wait = "github" if "open git" in heard else "install"
         if said == "I did not catch that." and follow is None and not self.site_mode and looks_like_task(text):
             return self._say(self._model_plan(text))
+        if said in _DEAD_ENDS and follow is None:
+            return self._suggest(text, said)
         return said
+
+    def _suggest(self, text: str, said: str, *, guess: bool = False) -> str:
+        """Words that named no command may be a misheard one (voice_os.fuzzy): run it, ask about it, or keep ``said``.
+
+        Only a sure suggestion whose plan is tier 0 or 1 (voice_os.registry.tier_for) runs unasked, and the reply
+        says what was understood. A ``guess`` (words a command would only guess at) is asked, never run. Never
+        during a task's steps, dictation, a brainstorm, a pending question or approval, on a page where plain
+        words are a search topic or text to type, or for what a suggested phrase itself says.
+        """
+        waiting = (self.runtime.pending is not None or self.forms.pending is not None or bool(self.forms.submit_pid)
+                   or self.confirm_wait is not None or self.approvals.waiting() is not None
+                   or self.writer.revision is not None or self.orchestrator.waiting_task is not None
+                   or self.autopilot.paused is not None or self.field.awaiting_confirmation)
+        writing = self.field.drafting or self.writer.drafting or self.page.drafting or bool(self.session)
+        # A page where an ordinary topic would become a search or typed text (voice_os.sites.site_followup).
+        probe = site_followup(self.site_mode, "kalman filter", self.site_query, self.site_kind) if self.site_mode else None
+        topic = probe is not None and not probe.startswith("say:")
+        if self.correcting or self.agent_steps or waiting or writing or topic:
+            return said
+        found = fuzzy.suggest(text)
+        if found is None:
+            return said
+        verdict = fuzzy.decide(found, self._fixed_plan, self.runtime.capabilities)
+        if verdict == fuzzy.RUN and not guess:
+            done = self._corrected(found.phrase)
+            # "what did you hear" still says what was heard.
+            self.heard = text
+            return self._say(f"I heard '{text}' as '{found.phrase}'. {done}".strip())
+        if verdict:
+            self.suggested = (found.phrase, time.monotonic() + fuzzy.SUGGEST_SECONDS, text if guess else "")
+            return self._say(f"Did you mean {found.phrase}? Say yes or no.")
+        return said
+
+    def _answer_suggestion(self, offered: tuple[str, float, str], yes: bool) -> str:
+        """Yes runs the phrase offered, by the normal path with its own tier and approval. No runs nothing, or,
+        when the words heard were a guess at a new name, runs them as heard."""
+        phrase, until, heard = offered
+        if not yes and not heard:
+            return self._say("Nothing ran. Say the command again.")
+        if time.monotonic() > until:
+            return self._say("That question expired. Say the command again.")
+        return self._corrected(phrase if yes else heard)
+
+    def _corrected(self, phrase: str) -> str:
+        """The phrase by the normal path; what it says is not corrected again."""
+        self.correcting = True
+        try:
+            return self.accept(phrase)
+        finally:
+            self.correcting = False
 
     def _open_agent(self, text: str, label: str) -> str:
         """Open a coding agent in VS Code (voice_os.agents), then dictate into its message box, proved by read-back."""
@@ -776,6 +847,7 @@ class Actor:
         self.approvals.cancel("stopped")
         self.confirm_wait = None
         self.confirm_ticket = None
+        self.suggested = None
         self.orchestrator.stop_waiting()
         self.cancel.cancel()
         release = getattr(self.desktop, "release_modifiers", None)
@@ -1299,6 +1371,8 @@ class Actor:
         """One line for the window. It does not launch anything."""
         if self.paused or self.phase == "paused":
             return "Say resume listening."
+        if self.suggested is not None and time.monotonic() <= self.suggested[1]:
+            return f"Say yes to {self.suggested[0]}, or no."
         if self.field.awaiting_confirmation:
             return "Say yes if your cursor is in the file editor in VS Code, or no."
         if self.field.drafting and self.field.target is not None:
