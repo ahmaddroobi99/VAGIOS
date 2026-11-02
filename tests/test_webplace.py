@@ -219,6 +219,18 @@ class WebTests(unittest.TestCase):
                          "I cannot read the screen here, so I did not search the web for lichess.")
         self.assertEqual(opened, [])
 
+    def test_a_never_started_program_named_by_a_plan_is_refused_and_not_searched_for(self):
+        from voice_os.webplace import run_open_web_place
+
+        # Not installed here, so without its own check the step would search the web and open the maker's page.
+        desk, opened, actor = self._browser("anydesk", _results(("https://anydesk.com", "AnyDesk Download")),
+                                            {"Download": "AnyDesk Download"})
+        for name, reason in (("anydesk", REMOTE), ("transmission", SHARING), ("settings", SYSTEM)):
+            with self.subTest(name=name):
+                self.assertEqual(run_open_web_place({"name": name}, actor.runtime), reason)
+                self.assertEqual(verify_open_web_place({"name": name}, actor.runtime, reason), (False, reason))
+        self.assertEqual((opened, desk.clicks), ([], []))
+
     def test_a_known_site_named_by_a_plan_opens_as_that_site(self):
         from voice_os.webplace import run_open_web_place
 
