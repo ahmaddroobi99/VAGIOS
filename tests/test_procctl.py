@@ -470,6 +470,82 @@ class StatusTests(unittest.TestCase):
         self.assertEqual(self.actor.accept("is mousepad responding"), "Mousepad is not open.")
 
 
+class SenderTests(unittest.TestCase):
+    """The real sender (procctl.send_signal) with the pidfd calls replaced: os.pidfd_open hands out a descriptor of
+    /dev/null and signal.pidfd_send_signal only records, so no process is signalled. /proc is a FakeProc."""
+
+    def setUp(self):
+        self.proc = FakeProc()
+        self.proc.add(4242, "mousepad", "/usr/bin/mousepad", start=5000)
+        self.opened: list[int] = []
+        self.sent: list[tuple[int, int]] = []
+        self.open_error: OSError | None = None
+        self.send_error: OSError | None = None
+        for target, fake in ((procctl.os, "pidfd_open"), (procctl.signal, "pidfd_send_signal")):
+            patcher = mock.patch.object(target, fake, getattr(self, f"_{fake}"))
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = mock.patch.object(procctl, "PROC", self.proc.root)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _pidfd_open(self, pid: int) -> int:
+        if self.open_error is not None:
+            raise self.open_error
+        handle = os.open(os.devnull, os.O_RDONLY)
+        self.opened.append(handle)
+        return handle
+
+    def _pidfd_send_signal(self, handle: int, number: int) -> None:
+        if self.send_error is not None:
+            raise self.send_error
+        self.sent.append((handle, number))
+
+    def _closed(self) -> bool:
+        for handle in self.opened:
+            try:
+                os.fstat(handle)
+            except OSError:
+                continue
+            os.close(handle)
+            return False
+        return True
+
+    def test_the_signal_goes_through_the_pidfd_of_the_same_process(self):
+        self.assertEqual(procctl.send_signal(4242, signal.SIGTERM, 5000), "")
+        self.assertEqual(self.sent, [(self.opened[0], signal.SIGTERM)])
+        self.assertTrue(self._closed())
+
+    def test_a_number_that_a_newer_process_took_is_never_signalled(self):
+        # The process asked to quit ended and a new one took its number: the start time differs.
+        self.proc.end(4242)
+        self.proc.add(4242, "mousepad", "/usr/bin/mousepad", start=9999)
+        self.assertEqual(procctl.send_signal(4242, signal.SIGKILL, 5000), "gone")
+        self.proc.end(4242)
+        self.assertEqual(procctl.send_signal(4242, signal.SIGKILL, 5000), "gone")
+        self.assertEqual(self.sent, [])
+        self.assertTrue(self._closed())
+
+    def test_an_ended_process_is_not_signalled(self):
+        self.proc.end(4242, zombie=True)
+        self.assertEqual(procctl.send_signal(4242, signal.SIGTERM, 5000), "gone")
+        self.open_error = ProcessLookupError()
+        self.assertEqual(procctl.send_signal(4242, signal.SIGTERM, 5000), "gone")
+        self.assertEqual(self.sent, [])
+        self.assertTrue(self._closed())
+
+    def test_a_refused_signal_says_why_and_the_pidfd_is_closed(self):
+        self.send_error = PermissionError(1, "Operation not permitted")
+        self.assertEqual(procctl.send_signal(4242, signal.SIGTERM, 5000), "it is not permitted")
+        self.send_error = ProcessLookupError(3, "No such process")
+        self.assertEqual(procctl.send_signal(4242, signal.SIGTERM, 5000), "gone")
+        self.open_error = PermissionError(1, "Operation not permitted")
+        self.assertEqual(procctl.send_signal(4242, signal.SIGTERM, 5000), "Operation not permitted")
+        self.assertEqual(self.sent, [])
+        self.assertEqual(len(self.opened), 2)
+        self.assertTrue(self._closed())
+
+
 class PingTests(unittest.TestCase):
     def test_the_helper_runs_isolated_with_plain_numbers_and_its_lines_are_read_strictly(self):
         calls: list[tuple[list[str], dict]] = []

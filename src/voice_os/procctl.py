@@ -169,7 +169,9 @@ def send_signal(pid: int, number: int, start: int) -> str:
     except OSError as error:
         return error.strerror or "it could not be reached"
     try:
-        # With the pidfd open the PID cannot pass to another process: the start time proves it is still this one.
+        # The pidfd names one process for good: a signal through it reaches that process or, once it has ended, none
+        # (its number may pass to a newer process; the pidfd does not follow it). The start time read now proves the
+        # pidfd was opened on the process asked for, not on a newer one that took the number before pidfd_open.
         found = read_proc(PROC, pid)
         if found is None or found.start != start or found.state in ENDED:
             return "gone"
