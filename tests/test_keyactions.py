@@ -6,6 +6,7 @@ list (xfconf) are all fakes.
 
 from __future__ import annotations
 
+import itertools
 import json
 import tempfile
 import unittest
@@ -58,6 +59,10 @@ SHORTCUTS = """\
 VOICE, CODE, FIREFOX, FILES, TERMINAL, MOUSEPAD, XTERM = (
     "voice-os", "code code", "navigator firefox", "thunar thunar", "xfce4-terminal xfce4-terminal",
     "org.xfce.mousepad mousepad", "xterm xterm")
+
+
+# Grey levels a scroll changes the fake window picture by.
+SCROLLED = 40
 
 
 class KeyDesk:
@@ -148,7 +153,8 @@ class KeyDesk:
 
     def wheel(self, button, clicks):
         self.wheels.append((button, clicks, self.here))
-        self.picture += 1
+        # A scroll moves the window's whole picture, well past a blinking caret.
+        self.picture += SCROLLED
 
     def thumbnail(self, wid):
         return bytes([self.picture % 256]) * 16
@@ -1100,7 +1106,7 @@ class ScrollTests(Shortcuts):
 
     def test_the_terminal_scrolls_by_its_own_keys(self):
         desk, wid = _desk(TERMINAL, "ahmad@acer: ~")
-        desk.on_key = lambda combo: setattr(desk, "picture", desk.picture + 1)
+        desk.on_key = lambda combo: setattr(desk, "picture", desk.picture + SCROLLED)
         actor = _actor(desk)
         self.assertEqual(actor.accept("scroll up three times"), "Scrolled up 3 times in the terminal.")
         self.assertEqual(desk.keys, [(wid, "shift+Prior")] * 3)
@@ -1116,6 +1122,19 @@ class ScrollTests(Shortcuts):
         self.assertEqual(_actor(desk).accept("scroll up three times"),
                          "The terminal lost the keyboard after 1 of 3 key presses, so I stopped.")
         self.assertEqual(desk.keys, [(wid, "shift+Prior")])
+
+    def test_a_blinking_caret_is_not_a_scroll(self):
+        # Nothing scrolls, but the caret's cell of the 32x32 picture blinks 9 grey levels lighter in between.
+        desk, wid = _desk()
+        desk.under = wid
+        desk.wheel = lambda button, clicks: None
+        frames = itertools.cycle([b"\x80" * 16, b"\x89" + b"\x80" * 15])
+        desk.thumbnail = lambda window: next(frames)
+        actor = _actor(desk)
+        self.assertEqual(actor.accept("scroll down twice"), "I scrolled down in VS Code, but nothing moved. "
+                                                           "It may be at the end.")
+        entry = _last(actor)
+        self.assertEqual((entry["verified"], entry["evidence"]), (False, "the window did not move"))
 
     def test_a_scroll_that_moves_nothing_says_so(self):
         desk, wid = _desk()

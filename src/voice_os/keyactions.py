@@ -59,7 +59,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from voice_os.clicks import CHANGE_SECONDS, _accessible, _look, changed, control_text, tier_for_label
+from voice_os.clicks import (
+    _PIXEL_STEP, _PIXELS_CHANGED, CHANGE_SECONDS, _accessible, _look, changed, control_text, tier_for_label,
+)
 from voice_os.dictation import Target, window_in_use
 from voice_os.packs import Match, Pack, PackCapability
 from voice_os.pagecontrol import robot_check
@@ -1195,6 +1197,14 @@ def _thumbnail(desktop: Any, wid: int) -> bytes:
         return b""
 
 
+def _moved(before: bytes, after: bytes) -> bool:
+    """True when the window's picture moved, judged as voice_os.clicks.changed judges a click: a blinking caret or a
+    hover colour changes a pixel of the 32x32 picture by less than that, and does not count as a scroll."""
+    if not before or len(after) != len(before):
+        return False
+    return sum(1 for old, new in zip(before, after, strict=True) if abs(old - new) > _PIXEL_STEP) >= _PIXELS_CHANGED
+
+
 def run_scroll_pointer(arguments: dict[str, str], ctx: Any) -> str:
     """Turn the wheel over the window in use: where the pointer is when it is over that window, else at its centre
     (and the pointer goes back). A terminal scrolls by its own Shift+Page keys, which send nothing to the program."""
@@ -1205,7 +1215,7 @@ def run_scroll_pointer(arguments: dict[str, str], ctx: Any) -> str:
     if target is None:
         return "I cannot see a window to scroll."
     label = label_of(target)
-    before = _thumbnail(desktop, target.wid)
+    # The picture before is taken once the terminal is in front or the pointer is in place, just before the scroll.
     if target.kind == "terminal":
         if direction in {"left", "right"}:
             return "I scroll the terminal only up or down."
@@ -1213,6 +1223,7 @@ def run_scroll_pointer(arguments: dict[str, str], ctx: Any) -> str:
             return "I scroll only Xfce Terminal, by its own keys, so nothing reaches the program inside."
         if not _bring_to_front(desktop, target):
             return "The terminal did not take focus, so I did not scroll."
+        before = _thumbnail(desktop, target.wid)
         pressed = _send(ctx, target, ["shift+Prior" if direction == "up" else "shift+Next"] * times, follow=True)
         if pressed < times:
             return f"The terminal lost the keyboard after {pressed} of {times} key presses, so I stopped."
@@ -1222,6 +1233,7 @@ def run_scroll_pointer(arguments: dict[str, str], ctx: Any) -> str:
         if not over:
             left, top, width, height = desktop.geometry(target.wid)
             desktop.point(left + width // 2, top + height // 2)
+        before = _thumbnail(desktop, target.wid)
         ctx.cancel.check()
         desktop.wheel(_WHEEL[direction], times * WHEEL_STEP)
         if not over and here is not None:
@@ -1229,7 +1241,7 @@ def run_scroll_pointer(arguments: dict[str, str], ctx: Any) -> str:
     ctx.cancel.check()
     time.sleep(SCROLL_SETTLE)
     after = _thumbnail(desktop, target.wid)
-    moved = bool(before) and bool(after) and before != after
+    moved = _moved(before, after)
     ctx.notes["scroll"] = "the window moved" if moved else "the window did not move"
     if not moved:
         return f"I scrolled {direction} in {label}, but nothing moved. It may be at the end."
