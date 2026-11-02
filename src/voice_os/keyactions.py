@@ -844,8 +844,9 @@ def run_key_action(arguments: dict[str, str], ctx: Any) -> str:
         combo = desktop_combo(action, bound)
         if not combo:
             return f"No key is bound to {action.does} on this desktop, so I pressed nothing."
-        if _DANGEROUS.search(bound.get(combo, "")):
-            return f"I never press {spoken_combo(combo)} here: it is bound to {bound[combo]}."
+        danger = _DANGEROUS.search(bound.get(combo, ""))
+        if danger:
+            return f"I never press {spoken_combo(combo)} here: it is bound to {danger.group(0)}."
         return _press(ctx, target, combo, times, action.check, action.does, desktop_keys=True)
     if target is None:
         return "I cannot see a window to press keys in."
@@ -891,8 +892,10 @@ def run_press_keys(arguments: dict[str, str], ctx: Any) -> str:
         return "This page is a robot check, which I do not answer, so I pressed nothing."
     bound = shortcuts()
     for chord in combo.split():
-        if _DANGEROUS.search(bound.get(chord, "")):
-            return f"I never press {spoken_combo(chord)} here: it is bound to {bound[chord]}."
+        danger = _DANGEROUS.search(bound.get(chord, ""))
+        if danger:
+            # Only the program is said: a command line bound to a key may hold anything (it goes to the audit log).
+            return f"I never press {spoken_combo(chord)} here: it is bound to {danger.group(0)}."
     desktop_keys = all(_taken_by_desktop(chord, bound) for chord in combo.split())
     if context == TERMINAL:
         if any(bound.get(chord) == _CLOSES for chord in combo.split()):

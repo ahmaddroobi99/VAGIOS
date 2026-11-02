@@ -724,7 +724,15 @@ class UnreadShortcutTests(Shortcuts):
 
 
 class DangerousBindingTests(Shortcuts):
-    listing = SHORTCUTS + "/commands/custom/<Super>q                  xfce4-session-logout\n"
+    listing = (SHORTCUTS + "/commands/custom/<Super>q                  xfce4-session-logout\n"
+               "/commands/custom/<Super>F12                sh -c 'echo hunter2 | sudo -S reboot'\n")
+
+    def test_only_the_program_of_a_dangerous_binding_is_said(self):
+        desk, _wid = _desk()
+        actor = _actor(desk)
+        self.assertEqual(actor.accept("press super f twelve"), "I never press Super+F12 here: it is bound to sudo.")
+        self.assertNotIn("hunter2", json.dumps(list(actor.runtime.audit.records)))
+        self.assertEqual(desk.keys, [])
 
     def test_a_key_bound_here_to_logging_out_is_never_pressed(self):
         desk, _wid = _desk()
