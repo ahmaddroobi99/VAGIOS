@@ -508,6 +508,35 @@ class RestartTests(unittest.TestCase):
         # A plan that is done keeps no file.
         self.assertFalse(store.exists())
 
+    def test_a_paused_plan_survives_a_restart_and_goes_on_from_the_first_step_not_done(self):
+        import voice_os.autopilot as autopilot
+
+        old = autopilot.SEGMENT
+        autopilot.SEGMENT = 1
+        self.addCleanup(setattr, autopilot, "SEGMENT", old)
+        runs, store, paused = Runs(), self._store(), [False]
+        hooks = runs.hooks()
+        original = hooks.run_round
+
+        def run_round(goal, phrases, tiers, run_id):
+            said = original(goal, phrases, tiers, run_id)
+            paused[0] = True  # the person pressed Pause while the first step ran
+            return said
+
+        hooks.run_round = run_round
+        hooks.paused = lambda: paused[0]
+        first = Autopilot(Scripted(self.PLAN), hooks)
+        first.store = store
+        self.assertEqual(first.start(self.GOAL), "Paused the plan after 1 of 3 steps. Resume listening, then say "
+                                                  "continue the plan, or stop.")
+        data = json.loads(store.read_text(encoding="utf-8"))
+        self.assertEqual((data["state"], data["done"], data["inflight"]), ("paused", ["s1"], None))
+        pilot, later, asked, _announced = self._restart(runs, store)
+        said = pilot.continue_plan()
+        self.assertEqual((later.calls, asked), ([["open my documents folder"], ["what windows are open"]], []))
+        self.assertTrue(said.endswith("checked: 3 parts, 3 steps."), said)
+        self.assertFalse(store.exists())
+
     def test_a_crash_between_running_and_the_outcome_stops_and_asks_before_repeating(self):
         runs, store = self._crashed({"open my documents folder": ["crash"]})
         pilot, later, asked, _announced = self._restart(runs, store)
