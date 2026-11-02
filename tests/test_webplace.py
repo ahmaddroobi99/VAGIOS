@@ -74,6 +74,14 @@ class PhraseTests(unittest.TestCase):
             with self.subTest(phrase=phrase):
                 self.assertEqual((parse(phrase).kind, parse(phrase).text), ("refuse", said))
 
+    def test_an_editors_or_browsers_own_place_is_no_web_place(self):
+        # VS Code's and Firefox's places keep their older meaning: never a web search for "definition".
+        for phrase in ("go to definition", "go to declaration", "go to type definition", "go to implementation",
+                       "go to references", "go to symbol", "go to the matching bracket", "go to address bar",
+                       "go to the search bar", "open the status bar"):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(parse(phrase).name, "open_app")
+
     def test_a_file_name_is_no_place(self):
         # Spoken file names keep their older meaning: never a web search for "parse py" and a click on a result.
         for phrase in ("open parse dot py", "go to parse dot py", "open package dot json", "open notes dot txt",

@@ -45,8 +45,9 @@ from voice_os.webcatalog import _active_title, _robot
 
 # Words that make "open <words>" a sentence or a part of a window, not the name of a place: pronouns, articles,
 # prepositions and joiners, helper verbs, polite words, question words, counting and order words, the parts of
-# windows and pages other commands name ("go to tab three", "go to line forty two" belong to key commands), and
-# everyday places one goes to ("go to sleep").
+# windows and pages other commands name ("go to tab three", "go to line forty two" belong to key commands), the
+# places in code an editor goes to ("go to definition", "go to references"), and everyday places one goes to
+# ("go to sleep").
 _SENTENCE = frozenset("""
 i me my mine myself you your yours yourself he him his she her hers it its itself we us our ours they them their
 theirs this that these those here there something anything everything nothing someone anyone everyone somebody
@@ -60,7 +61,8 @@ link links result results video videos menu menus button buttons box field field
 slide section chapter step part item top bottom end start beginning screen desktop workspace home downloads
 documents pictures music readme read explorer sidebar panel palette command commands extensions problems output
 console source control debug outline timeline editor editors keyboard shortcuts history bookmarks inbox
-notifications sleep bed work school lunch dinner breakfast class church hell jail war town
+notifications bar definition definitions declaration declarations implementation implementations reference references
+symbol symbols bracket brackets sleep bed work school lunch dinner breakfast class church hell jail war town
 zero two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen
 eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand
 """.split())
