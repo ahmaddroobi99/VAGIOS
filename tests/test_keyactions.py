@@ -384,7 +384,7 @@ class TierTests(unittest.TestCase):
             "press space": 3, "press shift space": 3, "press control space": 1, "press tab": 1,
             "save the file": 2, "undo": 2, "redo": 2, "delete the line": 2, "format the document": 2,
             "comment the line": 2, "lock the screen": 2, "focus explorer": 1, "zoom in": 1, "go to tab three": 1,
-            "click here": 1, "right click": 1, "click anyway": 2, "double click": 2, "middle click": 2,
+            "click here": 1, "right click": 1, "click anyway": 2, "double click": 2,
             "move the mouse to the centre": 1, "scroll left": 1, "what can i do here": 0,
         }
         for phrase, tier in cases.items():
@@ -895,10 +895,26 @@ class ClickTests(Shortcuts):
                 self.assertEqual(said, "The pointer is on send. Say click send; I will ask for approve submit.")
                 self.assertEqual(desk.buttons, [])
 
+    def test_a_middle_click_is_never_done_since_it_pastes_the_selection(self):
+        # On X11 a middle click pastes the selection into the field or terminal under the pointer: VS Code's
+        # editor and its terminal panel (middleClickBehavior "default" pastes on Linux) and Firefox's text boxes.
+        desk, wid = _desk()
+        desk.under, desk.here = wid, (130, 210)
+        actor = _actor(desk, screen=ControlScreen([_word("main", 100, 200)]))
+        for phrase in ("middle click", "middle click here"):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(actor.accept(phrase), keyactions.MIDDLE)
+        self.assertEqual(actor.accept("approve"), "There is nothing to approve.")
+        self.assertEqual(desk.buttons, [])
+        # A planned middle click fails the argument check and is never pressed.
+        arguments = {"button": "middle", "mode": "word"}
+        self.assertIsNotNone(validate(CAPABILITIES["click_pointer"], arguments))
+        self.assertEqual(tier_for("click_pointer", arguments, CAPABILITIES), 4)
+
     def test_a_robot_check_is_never_clicked(self):
         words = [_word("I'm", 100, 200, width=20), _word("not", 125, 200, width=25), _word("a", 155, 200, width=8),
                  _word("robot", 167, 200, width=40)]
-        for phrase in ("click here", "click anyway", "double click", "middle click"):
+        for phrase in ("click here", "click anyway", "double click"):
             with self.subTest(phrase=phrase):
                 desk, _wid, actor = self._click_desk(words)
                 said = actor.accept(phrase)

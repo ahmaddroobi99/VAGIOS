@@ -14,7 +14,8 @@ Three kinds of command:
   a field nobody checked, and writing is dictation's, which proves the field first (voice_os.dictation).
 - The pointer: "move the mouse to the top left", "move the mouse down three", "click here", "double click", "right
   click", "scroll left", "scroll down five times", and "what can I do here", which lists what the window in front
-  understands.
+  understands. There is no middle click: on X11 it pastes the selection into whatever field or terminal is under
+  the pointer, as a paste key would.
 
 Keys go to the window in use (voice_os.dictation.window_in_use, which skips the Voice OS window). It is brought to
 the front first, only when it is not already there (activating a window that is in front closes the menu it has
@@ -930,7 +931,9 @@ _PLACES = {
 _PLACE_WORDS = {"upper left": "top left", "upper right": "top right", "lower left": "bottom left",
                 "lower right": "bottom right", "center": "centre", "middle": "centre"}
 _DIRECTIONS = {"up": (0, -1), "down": (0, 1), "left": (-1, 0), "right": (1, 0)}
-_BUTTONS = {"left": 1, "middle": 2, "right": 3, "double": 1}
+# No middle button: on X11 it pastes the selection into the text box or terminal under the pointer (VS Code's
+# editor and terminal panel and Firefox do so on Linux), a field nobody checked, as Ctrl+V would (_PASTES).
+_BUTTONS = {"left": 1, "right": 3, "double": 1}
 _WHEEL = {"up": 4, "down": 5, "left": 6, "right": 7}
 
 
@@ -1076,7 +1079,7 @@ def run_click_pointer(arguments: dict[str, str], ctx: Any) -> str:
     """Click where the pointer is. The words under it are read first and decide whether the click is allowed.
 
     The step's tier is known before the click: "click here" is tier 1 and clicks only a plain readable word;
-    "click anyway", double and middle clicks are tier 2 and were approved. None of them clicks a word that sends,
+    "click anyway" and double clicks are tier 2 and were approved. None of them clicks a word that sends,
     pays or deletes (tier 3): that is "click send", which asks for approve submit. Nothing here raises a tier.
     A robot check is never answered. The file manager opens what is clicked (single-click is on here: xfconf
     thunar /misc-single-click, 2026-11-02), so a launcher, script or program is never clicked there.
@@ -1098,7 +1101,7 @@ def run_click_pointer(arguments: dict[str, str], ctx: Any) -> str:
     if under is None or (under != target.wid and under not in popups):
         return f"The pointer is not over {label}, so I did not click. Say move the mouse to the centre."
     words = shown = ""
-    if button in {"left", "double", "middle"}:
+    if button in {"left", "double"}:
         if ctx.screen is None:
             return "I cannot read the screen, so I did not click."
         seen = list(ctx.screen.control_words(under))
@@ -1137,7 +1140,7 @@ def run_click_pointer(arguments: dict[str, str], ctx: Any) -> str:
             break
         time.sleep(0.2)
     ctx.notes["pointer_click"] = reason or "nothing changed after click"
-    done = {"left": "Clicked", "double": "Double-clicked", "right": "Right-clicked", "middle": "Middle-clicked"}[button]
+    done = {"left": "Clicked", "double": "Double-clicked", "right": "Right-clicked"}[button]
     what = f" {shown}" if shown else (" at the pointer" if button in {"left", "double"} else "")
     if not reason:
         return f"I {done[:1].lower()}{done[1:]}{what} in {label}, but nothing visible changed. Check it before trying again."
@@ -1146,7 +1149,7 @@ def run_click_pointer(arguments: dict[str, str], ctx: Any) -> str:
 
 def verify_click_pointer(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     evidence = str(ctx.notes.get("pointer_click", said))
-    done = said.startswith(("Clicked", "Double-clicked", "Right-clicked", "Middle-clicked"))
+    done = said.startswith(("Clicked", "Double-clicked", "Right-clicked"))
     return done and evidence != "nothing changed after click", evidence
 
 
@@ -1251,9 +1254,11 @@ _CLICKS = {
     "click": ("left", "word"), "click here": ("left", "word"), "left click": ("left", "word"),
     "left click here": ("left", "word"), "click anyway": ("left", "anyway"), "click here anyway": ("left", "anyway"),
     "left click anyway": ("left", "anyway"), "double click": ("double", "word"), "double click here": ("double", "word"),
-    "right click": ("right", "word"), "right click here": ("right", "word"), "middle click": ("middle", "word"),
-    "middle click here": ("middle", "word"),
+    "right click": ("right", "word"), "right click here": ("right", "word"),
 }
+_MIDDLE = frozenset({"middle click", "middle click here"})
+MIDDLE = ("I never middle-click: it pastes the selection into whatever text box or terminal is under the "
+          "pointer. To paste, start dictation in the field, then say paste it.")
 _POINTER = r"(?:the )?(?:mouse|pointer|mouse pointer|mouse cursor)"
 _PLACE = (r"(?P<place>top left|top right|bottom left|bottom right|upper left|upper right|lower left|lower right"
           r"|top|bottom|left|right|centre|center|middle)")
@@ -1278,6 +1283,8 @@ def match(phrase: str) -> Match:
         return "list_key_actions", {"page": "first"}
     if phrase in _HELP_MORE:
         return "list_key_actions", {"page": "next"}
+    if phrase in _MIDDLE:
+        return MIDDLE
     if phrase in _CLICKS:
         button, mode = _CLICKS[phrase]
         return "click_pointer", {"button": button, "mode": mode}
@@ -1370,12 +1377,12 @@ def _press_tier(arguments: dict[str, str]) -> int:
 
 
 def _click_tier(arguments: dict[str, str]) -> int:
-    """1 for a click on a plain word under the pointer or a right click, 2 for "click anyway", double and middle
-    clicks (a middle click pastes the selection into a text box on X11, and can close a tab)."""
+    """1 for a click on a plain word under the pointer or a right click, 2 for "click anyway" and double clicks,
+    4 for any other button (a middle click pastes the selection: MIDDLE)."""
     button, mode = arguments.get("button", ""), arguments.get("mode", "")
     if button == "right" or (button == "left" and mode == "word"):
         return 1
-    return 2
+    return 2 if button in _BUTTONS else 4
 
 
 def _action_goal(arguments: dict[str, str]) -> str:
@@ -1400,8 +1407,6 @@ def _click_goal(arguments: dict[str, str]) -> str:
         return "Click the word under the pointer."
     if button == "right":
         return "Right-click where the pointer is."
-    if button == "middle":
-        return "middle-click where the pointer is, which pastes the selection into a text box"
     if button == "double":
         return "double-click where the pointer is"
     return "click where the pointer is, though nothing readable is there"
