@@ -780,6 +780,45 @@ class ClickTests(Shortcuts):
                 self.assertEqual(said, "The pointer is on send. Say click send; I will ask for approve submit.")
                 self.assertEqual(desk.buttons, [])
 
+    def test_a_robot_check_is_never_clicked(self):
+        words = [_word("I'm", 100, 200, width=20), _word("not", 125, 200, width=25), _word("a", 155, 200, width=8),
+                 _word("robot", 167, 200, width=40)]
+        for phrase in ("click here", "click anyway", "double click", "middle click"):
+            with self.subTest(phrase=phrase):
+                desk, _wid, actor = self._click_desk(words)
+                said = actor.accept(phrase)
+                if said.startswith("Say approve"):
+                    said = actor.accept("approve")
+                self.assertEqual(said, "That is a robot check, which I do not answer, so I did not click.")
+                self.assertEqual(desk.buttons, [])
+
+    def test_nothing_is_clicked_or_pressed_on_a_robot_check_page(self):
+        desk, wid, actor = self._click_desk([_word("Continue", 100, 200)])
+        desk.set_title(wid, "Just a moment... — Mozilla Firefox")
+        self.assertEqual(actor.accept("click here"), "That is a robot check, which I do not answer, so I did not click.")
+        self.assertEqual(actor.accept("press tab"),
+                         "This page is a robot check, which I do not answer, so I pressed nothing.")
+        self.assertEqual((desk.buttons, desk.keys), ([], []))
+
+    def test_the_file_manager_never_clicks_a_launcher_script_or_program_open(self):
+        # Single-click is on here, so a click in the file manager opens what it is on.
+        cases = (([_word("Handy.desktop", 100, 200, width=120)], (130, 210)),
+                 ([_word("tools.sh", 100, 200, width=80)], (130, 210)),
+                 ([_word("My", 100, 200, width=20), _word("App.AppImage", 125, 200, width=110)], (105, 210)))
+        for words, here in cases:
+            with self.subTest(words=words[-1].text):
+                desk, wid = _desk(FILES, "Desktop - File Manager")
+                desk.under, desk.here = wid, here
+                said = _actor(desk, screen=ControlScreen(words)).accept("click here")
+                self.assertTrue(said.startswith("In the file manager a click opens"), said)
+                self.assertEqual(desk.buttons, [])
+        desk, wid = _desk(FILES, "Desktop - File Manager")
+        desk.under, desk.here = wid, (130, 210)
+        desk.on_click = lambda button: desk.set_title(wid, "notes.txt - Mousepad")
+        actor = _actor(desk, screen=ControlScreen([_word("notes.txt", 100, 200, width=80)]))
+        self.assertEqual(actor.accept("click here"), "Clicked notes txt in the file manager.")
+        self.assertEqual(desk.buttons, [(1, 1, (130, 210))])
+
     def test_nothing_readable_needs_click_anyway_and_an_approval(self):
         desk, wid, actor = self._click_desk([_word("Elsewhere", 600, 600)])
         self.assertEqual(actor.accept("click here"), "Nothing readable is under the pointer, so I did not click. "

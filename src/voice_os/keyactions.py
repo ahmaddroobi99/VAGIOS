@@ -59,6 +59,7 @@ from typing import Any
 from voice_os.clicks import CHANGE_SECONDS, _look, changed, control_text, tier_for_label
 from voice_os.dictation import Target, window_in_use
 from voice_os.packs import Match, Pack, PackCapability
+from voice_os.pagecontrol import robot_check
 from voice_os.screen import Word
 from voice_os.text import number_word
 
@@ -811,6 +812,8 @@ def run_press_keys(arguments: dict[str, str], ctx: Any) -> str:
     never = _never_here(combo, context)
     if never:
         return never
+    if context == FIREFOX and robot_check(target.title):
+        return "This page is a robot check, which I do not answer, so I pressed nothing."
     bound = shortcuts()
     for chord in combo.split():
         if _DANGEROUS.search(bound.get(chord, "")):
@@ -948,12 +951,28 @@ def _pointer_window(desktop: Any) -> int | None:
     return int(found) if isinstance(found, int) else None
 
 
+# A robot check's own words, as the screen reader spells them ("I'm not a robot" reads as "i m not a robot").
+_ROBOT_WORDS = re.compile(r"\b(?:not a robot|captcha|recaptcha|hcaptcha|verify you are human|are you human|"
+                          r"i am human)\b")
+# File names that run something when opened: launchers, scripts, programs.
+_RUNNABLE = re.compile(r"\.(?:desktop|sh|bash|zsh|run|bin|appimage|exe|py|pl|rb|jar)$", re.IGNORECASE)
+
+
+def _runnable(words: list[Word], match: Word) -> bool:
+    """True when the label the pointer is on names a launcher, script or program ("Install Handy.desktop")."""
+    label = control_text(words, match)
+    return any(_RUNNABLE.search(word.text.strip(" \"'()[]")) for word in words
+               if word.line == match.line and control_text(words, word) == label)
+
+
 def run_click_pointer(arguments: dict[str, str], ctx: Any) -> str:
-    """Click where the pointer is. The word under it is read first and decides whether the click is allowed.
+    """Click where the pointer is. The words under it are read first and decide whether the click is allowed.
 
     The step's tier is known before the click: "click here" is tier 1 and clicks only a plain readable word;
-    "click anyway", double and middle clicks are tier 2 and were approved. Neither clicks a word that sends, pays
-    or deletes (tier 3): that is "click send", which asks for approve submit. Nothing here raises a tier.
+    "click anyway", double and middle clicks are tier 2 and were approved. None of them clicks a word that sends,
+    pays or deletes (tier 3): that is "click send", which asks for approve submit. Nothing here raises a tier.
+    A robot check is never answered. The file manager opens what is clicked (single-click is on here: xfconf
+    thunar /misc-single-click, 2026-11-02), so a launcher, script or program is never clicked there.
     """
     button, mode = arguments["button"], arguments["mode"]
     desktop = ctx.desktop
@@ -972,15 +991,20 @@ def run_click_pointer(arguments: dict[str, str], ctx: Any) -> str:
     if under is None or (under != target.wid and under not in popups):
         return f"The pointer is not over {label}, so I did not click. Say move the mouse to the centre."
     words = ""
-    if button in {"left", "double"}:
+    if button in {"left", "double", "middle"}:
         if ctx.screen is None:
             return "I cannot read the screen, so I did not click."
         seen = list(ctx.screen.control_words(under))
         ctx.cancel.check()
         word = word_under(seen, *here)
         words = control_text(seen, word) if word is not None else ""
+        if robot_check(target.title, " ".join(item.text for item in seen)) or _ROBOT_WORDS.search(words):
+            return "That is a robot check, which I do not answer, so I did not click."
         if words and tier_for_label(words) >= 3:
             return f"The pointer is on {words}. Say click {words}; I will ask for approve submit."
+        if word is not None and context_of(target) == THUNAR and _runnable(seen, word):
+            return (f"In the file manager a click opens {words}, which looks like a launcher, script or program, so "
+                    "I did not click. Open it yourself if you mean to.")
         if not words and button == "left" and mode == "word":
             return ("Nothing readable is under the pointer, so I did not click. Say click anyway, and I will ask "
                     "you to approve it.")
