@@ -172,11 +172,25 @@ class PhraseTests(unittest.TestCase):
                        "search deep mind for robot learning", "search wikipedia for kalman", "search lichess for x"):
             with self.subTest(phrase=phrase):
                 self.assertIsNone(search_match(phrase))
-        self.assertEqual((parse("search reddit").name, parse("search reddit").target), ("open_site", "reddit"))
         self.assertEqual(parse("search deep mind for robot learning").name, "search_research")
         self.assertEqual(parse("search the web for robots").name, "search_web")
         # An approved project is still searched by its name.
         self.assertEqual(parse("search voice os for cancel token").name, "search_approved_files")
+
+    def test_search_and_a_catalog_name_alone_still_searches_the_project_in_view(self):
+        from voice_os.runtime import plan
+
+        # Before the catalog these searched the open project's files; many are words a programmer looks for there.
+        for word in ("pandas", "numpy", "typescript", "golang", "npm", "crates", "jupyter", "medium", "notion",
+                     "reddit", "the verge", "google"):
+            with self.subTest(word=word):
+                task = plan(f"search {word}", here=lambda: "voice-os")
+                assert task is not None and not isinstance(task, str), task
+                self.assertEqual([(step.capability, step.arguments) for step in task.steps],
+                                 [("search_approved_files", {"project": "voice-os", "query": word})])
+        # The older pages keep their "search <page>", and "open" opens a catalog site.
+        self.assertEqual((parse("search you tube").name, parse("search you tube").target), ("open_site", "youtube"))
+        self.assertEqual((parse("open pandas").name, parse("open pandas").target), ("open_site", "pandas"))
 
     def test_search_addresses_encode_the_words_and_refuse_anything_else(self):
         self.assertEqual(search_target("reddit", "how to cook rice")[0],

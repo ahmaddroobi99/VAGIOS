@@ -384,7 +384,8 @@ _SEARCH = re.compile(r"^(?:please\s+)?search\s+(?:the\s+)?(?P<site>[a-z0-9' ]+?)
 
 def search_match(phrase: str) -> Match:
     """("search_web_site", arguments) for "search <catalog site> for <words>", a refusal for words that cannot
-    go into an address, None for every other phrase ("search reddit" alone opens Reddit, voice_os.sites)."""
+    go into an address, None for every other phrase ("search reddit" alone still searches the project in view,
+    voice_os.sites.named_page_search)."""
     found = _SEARCH.match(phrase)
     if found is None or found.group("query") is None and not phrase.rstrip().endswith(" for"):
         return None

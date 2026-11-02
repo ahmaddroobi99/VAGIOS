@@ -1635,12 +1635,14 @@ def named_page_search(norm: str) -> Site | None:
     """Return a page when the phrase is exactly ``search <that page>``.
 
     ``search the web`` and ``search git hub`` are handled before this.
-    A file search keeps any other ``search`` phrase.
+    A file search keeps any other ``search`` phrase, a popular site's name (voice_os.webcatalog) among them:
+    "search pandas" or "search numpy" searches the project in view, as before the catalog; "open pandas" opens it.
     """
     match = _PAGE_SEARCH.match(norm)
     if match is None:
         return None
-    return resolve_site(match.group("rest"))
+    site = resolve_site(match.group("rest"))
+    return None if site is None or site.key in WEB_KEYS else site
 
 
 def resolve_site(phrase: str) -> Site | None:
