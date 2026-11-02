@@ -835,6 +835,10 @@ class Actor:
             return self._resume_autopilot(said)
         task = self.orchestrator.waiting_task
         records = self.runtime.audit.since(before)
+        if not records and self.runtime.pending is not None:
+            # The words did not grant it ("approve" where the step needs "approve submit"): nothing ran and the step
+            # still waits. Recorded as failed, it ran on the right words later and "resume the task" offered it again.
+            return said
         rest = self._orchestrated(lambda: self.orchestrator.after_approval(records, said), task.steps,
                                   self.orchestrator.waiting_index + 1)
         said = self._say(f"{said} {rest}".strip()) if rest else said

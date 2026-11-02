@@ -498,6 +498,26 @@ class DownloadTests(unittest.TestCase):
         self.assertEqual(actor.accept("reject"), "Rejected.")
         self.assertEqual((desk.points, desk.clicks), ([], []))
 
+    def test_in_a_task_a_plain_approve_leaves_the_download_waiting_and_it_is_never_offered_again(self):
+        desk, wid, actor = _setup([_word("Download", 400, 500, 1)], cls="navigator firefox_firefox",
+                                  title="Get the app — Mozilla Firefox")
+        desk.on_click = lambda x, y: desk.windows[wid].update(title="Thanks for downloading — Mozilla Firefox")
+        self.assertEqual(actor._run_steps(["click download", "what windows are open"], goal="get the app"),
+                         "Say approve submit to click the download control. After that, I continue with: what windows "
+                         "are open.")
+        # The wrong words grant nothing and run nothing: the step still waits, it did not fail.
+        self.assertEqual(actor.accept("approve"), "Say approve submit.")
+        task = actor.tasks.recent(1)[0]
+        self.assertEqual((task.status, task.step_states), ("awaiting_approval", ["pending", "pending"]))
+        self.assertEqual(desk.clicks, [])
+        said = actor.accept("approve submit")
+        self.assertTrue(said.startswith("Clicked download in Firefox."), said)
+        task = actor.tasks.recent(1)[0]
+        self.assertEqual((task.status, task.step_states), ("completed", ["verified", "verified"]))
+        # Before 2026-11-02 the step was recorded failed although it ran, so this offered the download again.
+        self.assertEqual(actor.accept("resume the task"), "There is no interrupted task to resume.")
+        self.assertEqual(len(desk.clicks), 1)
+
     def test_an_ordinary_label_beside_a_download_button_stays_tier_one(self):
         apart = [_word("Next", 60, 5, 1), _word("Download", 200, 5, 1)]
         desk, wid, actor = _setup(apart)
