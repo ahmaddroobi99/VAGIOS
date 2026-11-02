@@ -434,8 +434,12 @@ class Actor:
         if text == "approve submit" and self.forms.submit_pid and not echo:
             return self._say(self.forms.confirm_submit())
         if self.confirm_wait is not None and not self.runtime.pending and (text in _APPROVE or text in _REJECT):
+            # Only a question a waiting task's own step asked goes on with that task. The action an answer runs (a
+            # resumed task or plan, a plan run after approve) may leave a new step waiting for its own approve, which
+            # this answer never gives.
+            asked_by = self.orchestrator.waiting_task
             answer = self._answer_confirm(text in _APPROVE)
-            if self.orchestrator.waiting_task is None:
+            if asked_by is None or self.orchestrator.waiting_task is not asked_by:
                 return self._say(answer)
             # The question was a step of a task: the task goes on (or ends) with the answer.
             task = self.orchestrator.waiting_task

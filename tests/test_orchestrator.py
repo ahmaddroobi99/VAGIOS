@@ -156,6 +156,35 @@ class CrashTests(unittest.TestCase):
         self.assertEqual(capabilities, ["list_windows", "list_windows"])
         self.assertEqual(actor.accept("resume the task"), "There is no interrupted task to resume.")
 
+    def test_approving_a_resume_never_approves_a_step_that_then_waits_for_its_own_approve(self):
+        import voice_os.windows as windows
+        from tests.test_windows import WindowDesk
+
+        self.addCleanup(setattr, windows, "CLOSE_SECONDS", windows.CLOSE_SECONDS)
+        windows.CLOSE_SECONDS = 0.2
+        path = Path(tempfile.mkdtemp()) / "tasks.sqlite3"
+        store = TaskStore(path)
+        task = store.create("abc123", "look and close", ["what windows are open", "close this window",
+                                                         "what windows are open"], [0, 2, 0], "sentence")
+        store.move(task, "running")
+        store.mark_step(task, 0, "running")
+        desk = WindowDesk()
+        actor = _actor(desk, screen=BrowserScreen(desk, {}), tasks=path)
+        actor.accept("resume the task")
+        open_windows = desk.stacking()
+        said = actor.accept("approve")
+        self.assertIn("Say approve to close", said)
+        # Before 2026-11-02 this approve also counted for the close: step 2 was marked verified though it never ran.
+        stored = TaskStore(path).get("abc123")
+        assert stored is not None
+        self.assertEqual((stored.status, stored.step_states), ("awaiting_approval", ["verified", "pending", "pending"]))
+        self.assertEqual(desk.stacking(), open_windows)
+        actor.accept("approve")
+        stored = TaskStore(path).get("abc123")
+        assert stored is not None
+        self.assertEqual((stored.status, stored.step_states), ("completed", ["verified", "verified", "verified"]))
+        self.assertEqual(len(desk.stacking()), len(open_windows) - 1)
+
     def test_history_and_forgetting_need_no_guessing(self):
         desk = BrowserDesk(["GitHub"])
         actor = _actor(desk, screen=BrowserScreen(desk, {}), tasks=Path(tempfile.mkdtemp()) / "tasks.sqlite3")
