@@ -526,11 +526,13 @@
  },
  "click twelve": {
   "extra": {
-   "index": "only",
-   "label": "twelve"
+   "label": "-",
+   "number": "12",
+   "place": "-",
+   "window": "-"
   },
   "kind": "action",
-  "name": "click_control",
+  "name": "click_hint",
   "text": "click twelve"
  },
  "click view": {
@@ -1112,8 +1114,14 @@
   "name": "open_app",
   "target": "mozilla firefox"
  },
+ "hide numbers": {
+  "kind": "action",
+  "name": "hide_hints",
+  "text": "hide numbers"
+ },
  "hide the details": {
-  "kind": "dictation",
+  "kind": "action",
+  "name": "hide_details",
   "text": "hide the details"
  },
  "how long has the computer been on": {
@@ -2926,7 +2934,8 @@
   "text": "show me the fields that still need information"
  },
  "show numbers": {
-  "kind": "dictation",
+  "kind": "action",
+  "name": "show_hints",
   "text": "show numbers"
  },
  "show the change": {
@@ -2939,7 +2948,8 @@
   "text": "show the current plan"
  },
  "show the details": {
-  "kind": "dictation",
+  "kind": "action",
+  "name": "show_details",
   "text": "show the details"
  },
  "show the last five commits": {

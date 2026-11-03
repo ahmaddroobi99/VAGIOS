@@ -46,10 +46,19 @@ class PackCapability:
     # The reply says what the screen shows (words read by OCR, titles): the audit log keeps its length, never its
     # words, whether or not it was verified (voice_os.runtime).
     private: bool = False
+    # Makes the step's arguments exact before its tier is computed and anything is asked (Runtime._bind), as "my
+    # newest download" becomes one file name: "click twelve" becomes the label that number twelve showed. It
+    # changes the arguments in place and returns "" when bound, else what to say instead of running the step.
+    # valid() and tier_of see the bound arguments, so an approval covers exactly what will be done.
+    bind: Callable[[dict[str, str], Any], str] | None = None
 
 
 def _no_phrases() -> Iterable[str]:
     return ()
+
+
+def _no_claim(_phrase: str, _ctx: Any) -> tuple[str, dict[str, str]] | None:
+    return None
 
 
 @dataclass(frozen=True)
@@ -61,10 +70,14 @@ class Pack:
     phrases: Callable[[], Iterable[str]] = _no_phrases
     # The planner's command list entry for this pack, "" for none.
     commands: str = ""
+    # A phrase an older command also understands, taken while what this pack shows says it is meant for the pack:
+    # "click number five" with numbers on the screen (voice_os.hints) is number five, not the fifth search result.
+    # Asked by Runtime._claimed with the runtime, after the parse (which never changes) and before any tier is known.
+    claim: Callable[[str, Any], tuple[str, dict[str, str]] | None] = _no_claim
 
 
 # Pack modules, in the order their matchers are tried.
-MODULES: tuple[str, ...] = ("voice_os.desktopitems", "voice_os.context", "voice_os.clispeak")
+MODULES: tuple[str, ...] = ("voice_os.desktopitems", "voice_os.context", "voice_os.orb", "voice_os.hints", "voice_os.clispeak")
 
 _loaded: tuple[Pack, ...] | None = None
 
@@ -94,6 +107,22 @@ def match(phrase: str) -> Match:
     """The first pack capability the phrase names, a refusal, or None."""
     for pack in packs():
         found = pack.match(phrase)
+        if found is not None:
+            return found
+    return None
+
+
+def claim(phrase: str, ctx: Any) -> tuple[str, dict[str, str]] | None:
+    """The pack capability that takes this phrase now, over its older meaning (Pack.claim); None for none.
+
+    A claim that raises takes nothing, and the phrase keeps its older meaning. A pack whose own check of the screen
+    cannot tell takes the phrase instead, and its bind refuses: the older meaning is another action (voice_os.hints).
+    """
+    for pack in packs():
+        try:
+            found = pack.claim(phrase, ctx)
+        except Exception:
+            continue
         if found is not None:
             return found
     return None

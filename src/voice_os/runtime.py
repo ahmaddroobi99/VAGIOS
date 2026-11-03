@@ -89,6 +89,10 @@ class Runtime:
         self.installer: Any = None
         self.speaker: Callable[[str], Any] | None = None
         self.addon_stash: dict[str, Any] = {}
+        # Set by the window: its details window ("show the details", voice_os.orb.DetailsHook) and the numbers drawn
+        # over the window in use ("show numbers", voice_os.orb.OverlayHook). None in the command line and the tests.
+        self.ui: Any = None
+        self.overlay: Any = None
         self.desktop = desktop
         self.cancel = cancel
         self.audit = audit or AuditLog()
@@ -148,14 +152,33 @@ class Runtime:
             if opened.name == "open_app":
                 return "I cannot open that."
             return "I did not catch that."
+        task = self._claimed(task, text)
         unbound = self._bind(task)
         if unbound:
             return unbound
         return self.execute(task)
 
+    def _claimed(self, task: Task, text: str) -> Task:
+        """The task a capability pack takes this phrase for, over the meaning the parse gave it (Pack.claim), or the
+        task as planned. A pack claims a phrase only while its own state on the screen says the phrase is meant for
+        it: "click number five" with numbers showing is number five (voice_os.hints), not the fifth search result.
+        Asked before anything is bound, tiered or approved. The pack reads the phrase as the parse and the pack
+        matchers do, without the polite and wake words around it (controls._strip): "please click number five" is
+        "click number five" to both, or the parse would pick the fifth result while number five shows."""
+        if len(task.steps) != 1:
+            return task
+        found = packs.claim(controls._strip(heard_slips(normalize(text))), self)
+        if found is None or found[0] not in self.capabilities or found[0] == task.steps[0].capability:
+            return task
+        name, arguments = found
+        return _task(controls.goal_line(name, arguments),
+                     tier_for(name, arguments, self.capabilities) or self.capabilities[name].tier,
+                     name, dict(arguments), "The observed state matches the request.")
+
     def _bind(self, task: Task) -> str:
         """Names that a step only describes ("my newest download") become the exact file before anything is asked,
-        so an approval covers that file and nothing that appears later; "" when bound, else what to say."""
+        so an approval covers that file and nothing that appears later; "" when bound, else what to say. A pack
+        capability binds its own (PackCapability.bind): "click twelve" becomes the control number twelve showed."""
         from voice_os.organize import newest_download
 
         for step in task.steps:
@@ -164,6 +187,16 @@ class Runtime:
                 if not name:
                     return "There is no finished download to move."
                 step.arguments["file"] = name
+                task.goal = controls.goal_line(step.capability, step.arguments)
+            packed = packs.capabilities().get(step.capability)
+            if packed is not None and packed.bind is not None:
+                try:
+                    problem = packed.bind(step.arguments, self)
+                except Exception:
+                    # Nothing is asked or run on arguments that could not be made exact.
+                    return "I could not check that, so I did nothing."
+                if problem:
+                    return problem
                 task.goal = controls.goal_line(step.capability, step.arguments)
         return ""
 

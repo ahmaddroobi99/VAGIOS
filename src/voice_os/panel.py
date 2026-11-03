@@ -1,4 +1,11 @@
-"""The visible Voice OS window. The microphone is on while the button is held, or all the time with hands-free on."""
+"""The visible Voice OS: the orb, and the details window behind it.
+
+The microphone is on while the button is held, or all the time with hands-free on. Since 2026-11-01 the orb
+(voice_os.orb) is what shows: a small pill under the window in front that says what was heard and answered. The
+big window is the details window, hidden at start unless state/settings.json has "ui": "window"; a right click on
+the orb, "show the details", or starting Voice OS a second time shows it. Every state, heard line, reply, plan
+step and waiting approval goes to both.
+"""
 
 from __future__ import annotations
 
@@ -19,6 +26,7 @@ from voice_os.cancel import CancelToken
 from voice_os.desktop import Desktop
 from voice_os.lifecycle import (
     SingleInstance,
+    ask_running_window,
     autostart_enabled,
     hands_free_wanted,
     load_settings,
@@ -28,12 +36,28 @@ from voice_os.lifecycle import (
     set_autostart,
     set_launcher,
     should_ask_autostart,
+    take_request,
 )
 from voice_os.awareness import screen_line
 from voice_os.handsfree import HandsFree
 from voice_os.listen import calibrate, pick_device, record_held, record_utterance
 from voice_os.media import Media, Volume
 from voice_os.memwatch import record, sample
+from voice_os.orb import (
+    COLORS,
+    FOLLOW_MS,
+    UI_KEY,
+    DetailsHook,
+    HintOverlay,
+    OrbModel,
+    OrbWindow,
+    OverlayHook,
+    front_window,
+    step_line,
+    ui_mode,
+    window_xid,
+    work_area,
+)
 from voice_os.parse import command_grammar, is_command_phrase, is_page_command, page_grammar
 from voice_os.paths import AUDIT, COMMAND_MODEL, ROOT, STATE
 from voice_os.ptt import Actor
@@ -42,22 +66,12 @@ from voice_os.sites import drop_grammar_query, guide_markup, needs_query_pass, s
 from voice_os.speech import speak
 from voice_os.sysinfo import SystemInfo
 
-_COLORS = {
-    "Idle": "#9aa0a6",
-    "Listening": "#d93025",
-    # Hands-free keeps the microphone on, so its lamp is red too.
-    "Hands-free": "#d93025",
-    "Working": "#e37400",
-    "Speaking": "#1a73e8",
-    "Paused": "#e37400",
-    # After an action, for a few seconds: what its audit records say happened.
-    "Done": "#188038",
-    "Failed": "#b3261e",
-    "Refused": "#b3261e",
-    "Stopped": "#e37400",
-    "Unconfirmed": "#e37400",
-    "Approval": "#a142f4",
-}
+# The lamp colours, shared with the orb (voice_os.orb.COLORS).
+_COLORS = COLORS
+# A second launch asks the running window to show itself with this file (lifecycle.ask_running_window).
+DETAILS_REQUEST = STATE / "show-details.request"
+# Words heard without "AIOS" go to the details window only; the orb shows what Voice OS acts on.
+NOT_FOR_ME = " (not for me: no “AIOS”)"
 _OUTCOME_LAMPS = {
     "succeeded": "Done",
     "failed": "Failed",
@@ -238,7 +252,8 @@ def run_panel(read_only: bool = False) -> int:
         return 1
     lock = SingleInstance(STATE / "panel.lock")
     if not lock.acquire():
-        raised = raise_window()
+        # The running Voice OS shows its details window; one from before the orb is raised by its title.
+        raised = ask_running_window(DETAILS_REQUEST) or raise_window()
         print("Voice OS is already running." + (" Its window is in front." if raised else ""), file=sys.stderr)
         return 0
     if not sys.stdout.isatty():
@@ -266,12 +281,15 @@ def _life(event: str) -> None:
 
 
 class Panel:
-    def __init__(self, read_only: bool = False) -> None:
+    def __init__(self, read_only: bool = False, context_line: Callable[[Any], str] = screen_line) -> None:
+        """``context_line`` reads where you are from the desktop, for the Screen line and the orb's second line
+        (every SCREEN_SECONDS, off the GTK thread): voice_os.awareness.screen_line, or a richer reader."""
         import gi
 
         gi.require_version("Gdk", "3.0")
         gi.require_version("Gtk", "3.0")
-        from gi.repository import Gdk, Gtk
+        gi.require_version("GdkX11", "3.0")
+        from gi.repository import Gdk, GdkX11, Gtk  # noqa: F401 - GdkX11 gives X11 windows their get_xid()
 
         self._gtk = Gtk
         self._gdk = Gdk
@@ -349,6 +367,20 @@ class Panel:
         self.window.connect("key-press-event", self._key_press)
         self.window.connect("key-release-event", self._key_release)
         self.window.connect("focus-out-event", self._focus_lost)
+        # Closing the details window only hides it: the orb stays and Voice OS keeps running (Settings has Quit).
+        self.window.connect("delete-event", self._close_details)
+        # "orb" (the default) opens only the orb at start; "window" opens this window too (settings.json "ui").
+        self.start_ui = ui_mode(load_settings(STATE / "settings.json"))
+        # The Screen line and the orb's context line: what is in front, read from the desktop.
+        self.context_line = context_line
+        # The orb and the numbers of "show numbers" (voice_os.orb): built here, shown from run().
+        self.orb_model = OrbModel()
+        self.orb = OrbWindow(Gtk, Gdk, self.orb_model, on_left=self._flip_listening, on_right=self.toggle_details)
+        self.overlay = HintOverlay(Gtk, Gdk)
+        # The last error of the follow timer, logged once rather than every 0.7 seconds.
+        self._follow_problem = ""
+        self.actor.runtime.ui = DetailsHook(self.show_details, self.hide_details, self.details_shown)
+        self.actor.runtime.overlay = OverlayHook(self.overlay)
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         box.set_margin_top(24)
@@ -535,9 +567,20 @@ class Panel:
                                             "until 30 seconds of quiet.")
         self.listen_toggle.set_active(self.hands_free_on)
         self.listen_toggle.connect("toggled", self._toggle_hands_free)
+        self.window_toggle = Gtk.CheckButton(label="Open this window when Voice OS starts")
+        self.window_toggle.set_tooltip_text("Otherwise only the orb shows. Right-click the orb, or say “show the "
+                                            "details”, to open this window; closing it leaves the orb.")
+        self.window_toggle.set_active(self.start_ui == "window")
+        self.window_toggle.connect("toggled", self._toggle_start_window)
+        quit_button = Gtk.Button(label="Quit Voice OS")
+        quit_button.get_style_context().add_class("quiet")
+        quit_button.set_tooltip_text("Turns the microphone off and closes the orb and this window.")
+        quit_button.connect("clicked", lambda *_: self._quit())
         settings_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         settings_box.pack_start(self.listen_toggle, False, False, 0)
         settings_box.pack_start(self.login_toggle, False, False, 0)
+        settings_box.pack_start(self.window_toggle, False, False, 0)
+        settings_box.pack_start(quit_button, False, False, 0)
         settings = Gtk.Expander(label="Settings")
         settings.add(settings_box)
         for child, expand in (
@@ -577,6 +620,47 @@ class Panel:
             self.login_toggle.set_active(autostart_enabled())
         finally:
             self._syncing = False
+
+    def _toggle_start_window(self, button: Any) -> None:
+        settings = load_settings(self.settings_path)
+        settings[UI_KEY] = "window" if button.get_active() else "orb"
+        save_settings(self.settings_path, settings)
+        self.start_ui = ui_mode(settings)
+
+    def show_details(self) -> bool:
+        """The details window in front (a right click on the orb, "show the details", or a second launch)."""
+        if self._closed:
+            return False
+        self.window.show()
+        self.window.present()
+        return bool(self.window.get_visible())
+
+    def hide_details(self) -> bool:
+        if self._closed:
+            return False
+        self.window.hide()
+        # A hidden window gets no key release: Space must not stay held.
+        self.holding = False
+        self._space_down = False
+        return not self.window.get_visible()
+
+    def details_shown(self) -> bool:
+        return bool(self.window.get_visible())
+
+    def toggle_details(self) -> None:
+        if self.window.get_visible():
+            self.hide_details()
+        else:
+            self.show_details()
+
+    def _close_details(self, *_args: Any) -> bool:
+        self.hide_details()
+        # Handled: the window is kept, hidden. Destroying it would end Voice OS.
+        return True
+
+    def _quit(self) -> None:
+        self.exit_reason = "Quit in the details window"
+        self.window.destroy()
 
     def _focus_lost(self, *_args: Any) -> bool:
         # A missed key release must not leave the microphone recording.
@@ -678,11 +762,44 @@ class Panel:
 
         threading.Thread(target=self._load_model, daemon=True).start()
         threading.Thread(target=self._watch_screen, daemon=True).start()
-        self.window.show_all()
+        # The details window's contents are ready; the window itself opens at start only with "ui": "window".
+        child = self.window.get_child()
+        if child is not None:
+            child.show_all()
+        if self.start_ui == "window":
+            self.window.show()
+        # A request left before this start is stale: this start shows what the setting says.
+        take_request(DETAILS_REQUEST)
+        # Placed under the window in front before it is shown, so it never appears anywhere else first.
+        self._follow()
+        self.orb.show()
+        GLib.timeout_add(FOLLOW_MS, self._follow)
         GLib.timeout_add_seconds(MEMORY_SECONDS, self._watch_memory)
         for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
             GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, number, self._on_signal, number)
         self._gtk.main()
+
+    def _follow(self) -> bool:
+        """Every 0.7 s: a second launch's request, the window in front for the orb and the numbers, and the orb's
+        own view (a reply folds away after a few seconds). The orb moves only when that window moved."""
+        if self._closed:
+            return False
+        try:
+            if take_request(DETAILS_REQUEST):
+                self.show_details()
+            own = {xid for xid in (self.orb.xid(), self.overlay.xid(), window_xid(self.window)) if xid is not None}
+            front = front_window(self._gdk, own)
+            area = front.area if front is not None else work_area(self._gdk)
+            self.orb.follow(front, area)
+            self.overlay.follow(front)
+            self.orb.refresh()
+        except Exception as exc:
+            # GLib drops a timer whose callback raises: one bad reading must not stop the orb following for good.
+            problem = f"orb: {type(exc).__name__}: {exc}"
+            if problem != self._follow_problem:
+                print(problem, file=sys.stderr, flush=True)
+                self._follow_problem = problem
+        return True
 
     def _on_signal(self, number: int) -> bool:
         """SIGHUP arrives when the session ends, SIGTERM from earlyoom or a logout."""
@@ -874,8 +991,13 @@ class Panel:
         return said
 
     def _speak(self, text: str, token: CancelToken) -> None:
+        from gi.repository import GLib
+
         self.actor.phase = "speaking"
         self._idle_show("Speaking", text)
+        # What is said is the orb's reply, also when it is the same words as the last one ("I did not catch that."),
+        # which the conversation pane does not add again.
+        GLib.idle_add(self._orb_reply, text)
         print(text, flush=True)
         if token.cancelled or not text:
             return
@@ -887,9 +1009,13 @@ class Panel:
             self._quiet_until = time.monotonic() + ECHO_SECONDS
 
     def _confirm(self, text: str) -> None:
+        from gi.repository import GLib
+
         self._idle_show("Idle", text)
         print(text, flush=True)
         if text:
+            # A due reminder or a confirmed stop is said too: the orb shows it as a reply.
+            GLib.idle_add(self._orb_reply, text)
             self.speaking = True
             try:
                 speak(text)
@@ -965,7 +1091,7 @@ class Panel:
             record=lambda keep_going: record_utterance(device, self._threshold, 12, keep_going),
             decode=lambda audio: decode_hold(transcriber, audio, self._decode_mode(), log=lambda line: print(line, flush=True)),
             act=self._hands_free_act,
-            ignored=lambda heard: self._set_heard(f"{heard} (not for me: no “AIOS”)"),
+            ignored=lambda heard: self._set_heard(f"{heard}{NOT_FOR_ME}"),
             ready=self._hands_free_ready,
             actor=self.actor,
         )
@@ -1040,11 +1166,17 @@ class Panel:
 
         while not self._closed:
             try:
-                line = screen_line(self.actor.desktop)
+                line = self.context_line(self.actor.desktop)
             except Exception:
                 line = "Screen: unknown."
-            GLib.idle_add(self.screen_line.set_text, _clip(line, 120))
+            GLib.idle_add(self._show_screen, _clip(line, 120))
             time.sleep(SCREEN_SECONDS)
+
+    def _show_screen(self, line: str) -> bool:
+        self.screen_line.set_text(line)
+        self.orb_model.context(line)
+        self.orb.refresh()
+        return False
 
     def _idle_plan(self, text: str) -> None:
         self._idle_show("Working", text)
@@ -1065,6 +1197,10 @@ class Panel:
         working = session is not None and session.state in {"running", "waiting", "paused", "recovering"}
         self.task_line.set_text(_clip(self.actor.autopilot.progress(), 400) if working else "")
         self.task_line.set_visible(working)
+        if working and session is not None and session.plan is not None:
+            phrases = [step.phrase or step.text for step in session.plan.steps]
+            self.orb_model.progress(step_line(session.position, phrases))
+        self.orb_model.approval(approval)
         self.model_line.set_text(_clip(last_use_line(), 240) or "Model: none used yet.")
         hint = "Speak freely. Review your draft, then choose Insert into Mousepad." if self.collect_draft else self.actor.next_step()
         self.next_line.set_text(_clip(hint, 180))
@@ -1075,6 +1211,7 @@ class Panel:
         if last and last != "nothing yet" and last != self._shown_last:
             self._append_turn("Voice OS", last)
             self._shown_last = last
+        self.orb.refresh()
         return False
 
     def _set_heard(self, heard: str) -> None:
@@ -1087,12 +1224,22 @@ class Panel:
         self.heard_line.set_text(f"Heard: {shown}")
         if shown and shown != "nothing":
             self._append_turn("You", shown)
+            if not shown.endswith(NOT_FOR_ME):
+                self.orb_model.heard(shown)
+                self.orb.refresh()
+        return False
+
+    def _orb_reply(self, text: str) -> bool:
+        self.orb_model.reply(text)
+        self.orb.refresh()
         return False
 
     def _append_turn(self, who: str, text: str) -> None:
         clean = _clip(text, 500)
         if not clean:
             return
+        if who == "Voice OS":
+            self._orb_reply(text)
         buf = self.transcript.get_buffer()
         end = buf.get_end_iter()
         if buf.get_char_count():
@@ -1115,6 +1262,8 @@ class Panel:
         self.lamp.set_markup(f'<span size="xx-large" foreground="{color}">●</span>')
         self.state.set_text(state)
         self.detail.set_text(detail)
+        self.orb_model.show(state, detail)
+        self.orb.refresh()
 
     def _idle_show(self, state: str, detail: str) -> None:
         from gi.repository import GLib
