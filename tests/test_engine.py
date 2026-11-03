@@ -399,6 +399,48 @@ class OutcomeTests(unittest.TestCase):
                                       "this window."), said)
         self.assertIsNone(actor.autopilot.paused)
 
+    def test_through_the_actor_the_approved_last_step_is_said_once(self):
+        import voice_os.windows as windows
+        from tests.test_browse import BrowserScreen
+        from tests.test_controls import _actor
+        from tests.test_windows import WindowDesk
+
+        self.addCleanup(setattr, windows, "CLOSE_SECONDS", windows.CLOSE_SECONDS)
+        windows.CLOSE_SECONDS = 0.2
+        desk = WindowDesk()
+        actor = _actor(desk, screen=BrowserScreen(desk, {}))
+        actor.autopilot.model = Scripted(_plan(["tell me what windows are open", "close this window"],
+                                               {"part": 1, "do": "what windows are open"},
+                                               {"part": 2, "do": "close this window"}))
+        actor.accept("autopilot tell me what windows are open and close this window")
+        # Before 2026-11-02: "Closed the Firefox window. Closed the Firefox window. Every part of ...".
+        self.assertEqual(actor.accept("approve"), "Closed the Firefox window. Every part of the request was carried "
+                                                  "out and checked: 2 parts, 2 steps.")
+
+    def test_an_approved_step_that_could_not_be_confirmed_is_said_as_may_have_happened_and_never_offered_again(self):
+        from tests.test_clicks import _setup, _word
+
+        desk, _wid, actor = _setup([_word("Download", 400, 500, 1)], "navigator firefox_firefox",
+                                   "Get the app - Mozilla Firefox")
+        actor.autopilot.model = Scripted(_plan(["click download", "then tell me what windows are open"],
+                                               {"part": 1, "do": "click download"},
+                                               {"part": 2, "do": "what windows are open", "needs": ["s1"]}),
+                                         {"say": "no"}, {"say": "no"}, {"say": "no"}, {"say": "no"})
+        actor.accept("autopilot click download then tell me what windows are open")
+        # The click happens, but nothing visible changes: it may have happened.
+        said = actor.accept("approve submit")
+        self.assertEqual(len(desk.clicks), 1)
+        self.assertIn("Not confirmed, so it may have happened: click download.", said)
+        # Before 2026-11-02 this said "Failed: click download. ... Say resume the task to try again.", and that
+        # resume offered the click as not started, so a second approve submit downloaded it twice.
+        self.assertNotIn("Failed:", said)
+        self.assertNotIn("Say resume the task to try again.", said)
+        task = actor.tasks.recent(1)[0]
+        self.assertEqual((task.status, task.step_states), ("failed", ["running", "pending"]))
+        self.assertIn("Step 1, click download, was running when it stopped and may have happened; check it first.",
+                      actor.accept("resume the task"))
+        self.assertEqual(len(desk.clicks), 1)
+
     def _failing_actor(self, plan):
         """An actor whose steps succeed, except "play the second video", which fails the first time it runs."""
         from tests.test_browse import BrowserScreen
@@ -874,6 +916,39 @@ class RestartTests(unittest.TestCase):
         self.assertEqual(len(desk.stacking()), len(open_windows) - 1)
         self.assertTrue(said.endswith("Every part of the request was carried out and checked: 2 parts, 2 steps."), said)
         self.assertFalse(store.exists())
+
+    def test_a_crash_while_an_approved_step_runs_asks_first_after_the_restart(self):
+        import shutil
+
+        from tests.test_clicks import _setup, _word
+
+        folder = Path(tempfile.mkdtemp())
+        tasks, store = folder / "tasks.sqlite3", folder / "autopilot.json"
+        kept_tasks, kept_store = folder / "kept.sqlite3", folder / "kept.json"
+        page = ([_word("Download", 400, 500, 1)], "navigator firefox_firefox", "Get the app - Mozilla Firefox")
+        goal = "click download and tell me what windows are open"
+        plan = _plan(["click download", "tell me what windows are open"],
+                     {"part": 1, "do": "click download"}, {"part": 2, "do": "what windows are open"})
+        desk, wid, first = _setup(*page, tasks=tasks)
+        first.autopilot.model = Scripted(plan)
+        first.autopilot.store = store
+        self.assertIn("Say approve submit to click the download control.", first.accept(f"autopilot {goal}"))
+
+        def clicked(x, y):
+            # Voice OS is killed while the approved click runs: these copies are what is left on disk.
+            shutil.copy(tasks, kept_tasks)
+            shutil.copy(store, kept_store)
+            desk.windows[wid].update(title="Thanks for downloading - Mozilla Firefox")
+
+        desk.on_click = clicked
+        first.accept("approve submit")
+        later_desk, _wid, later = _setup(*page, tasks=kept_tasks)
+        later.autopilot.store = kept_store
+        # Before 2026-11-02 the click was "pending" there, so this asked its approve submit again with no warning.
+        self.assertEqual(later.accept("continue the plan"),
+                         f"Plan: {goal}. 0 of 2 steps are done. Step 1, click download, was running when it stopped "
+                         "and may have happened; check it first. Say approve to continue from step 1, or reject.")
+        self.assertEqual(later_desk.clicks, [])
 
     def test_stop_forgets_the_kept_plan(self):
         store = self._store()

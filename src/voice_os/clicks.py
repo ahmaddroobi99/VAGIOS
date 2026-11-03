@@ -9,7 +9,7 @@ exactly one place, or a spoken ordinal picks one, top to bottom. Labels that sen
 install, publish or download make the click tier 3, so it waits for "approve submit"
 (the tier is computed here from the label, never from page text). A label
 that is only part of a longer one with such a word ("save" in "Save and
-Send", "Save File") is not clicked: the whole label has to be said, so the approval
+Send", "Save File", "add" in "Add to Firefox") is not clicked: the whole label has to be said, so the approval
 applies. A click
 counts only when something visible changed afterwards: the title, the window
 in front, or a 32x32 thumbnail taken with the pointer already on the control,
@@ -45,9 +45,9 @@ CONSEQUENTIAL = frozenset(
         "allow", "authorize", "grant", "approve", "apply", "upload", "tweet", "reply", "download",
     }
 )
-# Labels of several words that do the same although none of their words does alone: Firefox's "Save File" downloads
-# (a plain "save" stays an ordinary click).
-CONSEQUENTIAL_PHRASES = frozenset({("save", "file")})
+# Labels of several words that do the same although none of their words does alone: Firefox's "Save File" downloads,
+# and an add-on page's "Add to Firefox" installs into this profile (a plain "save" or "add" stays an ordinary click).
+CONSEQUENTIAL_PHRASES = frozenset({("save", "file"), ("add", "to", "firefox")})
 # Keys are pressed, not clicked; Enter is never pressed by voice.
 KEY_LABELS = frozenset({"enter", "return", "escape", "tab", "space", "backspace"})
 PRONOUNS = frozenset({"it", "that", "this", "there", "here"})

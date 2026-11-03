@@ -64,13 +64,13 @@ class FakeScreen:
         return list(self.popup_words.get(wid, self.words))
 
 
-def _setup(words: list[Word], cls: str = "mousepad org.xfce.mousepad", title: str = "notes.txt - Mousepad"):
+def _setup(words: list[Word], cls: str = "mousepad org.xfce.mousepad", title: str = "notes.txt - Mousepad", **kwargs):
     desk = ClickDesk()
     desk.add("voice-os voice-os", "Voice OS")
     wid = desk.add(cls, title)
     desk.order = [wid, desk.order[0]]
     desk.active = desk.order[-1]
-    actor = _actor(desk, screen=FakeScreen(words))
+    actor = _actor(desk, screen=FakeScreen(words), **kwargs)
     return desk, wid, actor
 
 
@@ -497,6 +497,20 @@ class DownloadTests(unittest.TestCase):
         self.assertEqual(actor.accept("click save"),
                          "That control says save file. Say click save file to press it; I will ask for approve submit.")
         self.assertEqual(actor.accept("click save file"), "Say approve submit to click the save file control.")
+        self.assertEqual(actor.accept("reject"), "Rejected.")
+        self.assertEqual((desk.points, desk.clicks), ([], []))
+
+    def test_add_to_firefox_installs_an_add_on_so_it_waits_for_approve_submit(self):
+        self.assertEqual(tier_for_label("add to firefox"), 3)
+        for label in ("add", "add to cart", "add a comment", "firefox"):
+            self.assertEqual(tier_for_label(label), 1, label)
+        # The add-on page's button: it installs into this Firefox profile, as "install" does.
+        button = [_word("Add", 400, 500, 1), _word("to", 435, 500, 1), _word("Firefox", 460, 500, 1)]
+        desk, _wid, actor = _setup(button, cls="navigator firefox_firefox", title="uBlock Origin - Mozilla Firefox")
+        self.assertEqual(actor.accept("click add"), "That control says add to firefox. Say click add to firefox to "
+                                                    "press it; I will ask for approve submit.")
+        self.assertEqual(actor.accept("click add to firefox"), "Say approve submit to click the add to firefox control.")
+        self.assertEqual(actor.accept("approve"), "Say approve submit.")
         self.assertEqual(actor.accept("reject"), "Rejected.")
         self.assertEqual((desk.points, desk.clicks), ([], []))
 
