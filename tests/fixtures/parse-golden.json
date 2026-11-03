@@ -1209,6 +1209,14 @@
   "name": "key_action",
   "text": "go to tab two"
  },
+ "go to the search": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "search"
+ },
  "go to the search view": {
   "extra": {
    "action": "search_view",
@@ -1901,6 +1909,14 @@
   "name": "open_app",
   "target": "files"
  },
+ "open find": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "find"
+ },
  "open fire folks": {
   "extra": {
    "mode": "launch"
@@ -2271,6 +2287,14 @@
   "target": "grok",
   "text": "open rock"
  },
+ "open search": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "search"
+ },
  "open search view": {
   "extra": {
    "action": "search_view",
@@ -2513,6 +2537,14 @@
   "name": "open_desktop_folder",
   "text": "open the lab projects folder on my desktop"
  },
+ "open the markdown preview": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "markdown preview"
+ },
  "open the mousepad": {
   "extra": {
    "mode": "launch"
@@ -2554,6 +2586,14 @@
   "name": "key_action",
   "text": "open the panel"
  },
+ "open the preview": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "preview"
+ },
  "open the repository": {
   "extra": {
    "name": "1"
@@ -2561,6 +2601,14 @@
   "kind": "action",
   "name": "open_repository",
   "text": "open the repository"
+ },
+ "open the search": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "search"
  },
  "open the side bar": {
   "extra": {

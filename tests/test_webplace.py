@@ -105,9 +105,12 @@ class PhraseTests(unittest.TestCase):
                 phrase = f"{verb} {part}"
                 with self.subTest(phrase=phrase):
                     self.assertNotIn(parse(phrase).name, _WEB)
-        # Parts of Firefox and VS Code no key command names keep the older meaning too.
+        # Parts of Firefox and VS Code no key command names keep the older meaning too, the bare "search" and
+        # "find" (a search view or a find bar) among them: never a web search for the word "search".
         for phrase in ("open developer tools", "open the dev tools", "open devtools", "go to the inspector",
-                       "open reader view", "open the minimap", "open breadcrumbs", "open replace"):
+                       "open reader view", "open the minimap", "open breadcrumbs", "open replace", "open search",
+                       "open the search", "go to search", "go to the search", "open find", "go to find",
+                       "open zen mode", "open the markdown preview", "open the preview", "go to the preview"):
             with self.subTest(phrase=phrase):
                 self.assertEqual(parse(phrase).name, "open_app")
         # Names of places that only share a word with a part are places still; the terminal is the allowlisted app.

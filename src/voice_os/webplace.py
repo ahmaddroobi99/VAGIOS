@@ -79,9 +79,11 @@ toml ini cfg conf log xml png jpg jpeg gif svg webp mp3 mp4 wav zip tar gz deb e
 
 
 # Parts of a browser or an editor that no key command names (voice_os.keyactions has its own, keyactions.PARTS):
-# Firefox's developer tools and reader view, VS Code's minimap, breadcrumbs and replace box.
+# Firefox's developer tools and reader view, VS Code's minimap, breadcrumbs, replace box, zen mode and markdown
+# preview, and the bare "search" and "find" (the search view or the find bar, nothing to look for on the web).
 _PARTS = frozenset({"developer tools", "web developer tools", "dev tools", "devtools", "inspector", "reader view",
-                    "minimap", "mini map", "breadcrumbs", "replace"})
+                    "minimap", "mini map", "breadcrumbs", "replace", "search", "find", "zen mode", "markdown preview",
+                    "preview"})
 
 
 def _window_part(name: str) -> bool:
