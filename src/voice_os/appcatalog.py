@@ -20,7 +20,8 @@ Remmina), peer-to-peer file sharing (BitTorrent clients, Syncthing), system and 
 System, Settings or PackageManager: updaters, app stores, disks, firmware, printers, users, the session), disc
 burning, terminal emulators other than Voice OS's own terminal, Terminal=true entries (Voice OS never types
 into a terminal), entries that ask for administrator rights (pkexec, sudo, gksu), entries that run a shell, an
-interpreter or another launcher, and entries whose program lives in the home folder (scripts and AppImages put
+interpreter or another launcher, also through a wrapper ("nice xterm", "firejail bash") or a Flatpak's --command=,
+and entries whose program lives in the home folder (scripts and AppImages put
 there by hand, like the launchers on ~/Desktop, which voice_os.desktopitems never runs). The six allowlisted apps
 (voice_os.apps) keep their own path: their entries only say which phrase opens them.
 
@@ -316,17 +317,24 @@ def never_reason(name: str) -> str:
 _ALLOWLISTED = {Path(app.launch[0]).name: key for key, app in APPS.items() if app.launch}
 _SAY_APP = {"vscode": "vs code", "task_manager": "task manager"}
 _EXO_LAUNCH = {"WebBrowser": "firefox", "FileManager": "files", "TerminalEmulator": "terminal"}
-_ADMIN = frozenset({"sudo", "pkexec", "gksu", "gksudo", "kdesu", "kdesudo", "su", "beesu", "doas", "run0"})
+_ADMIN = frozenset({"sudo", "pkexec", "gksu", "gksudo", "kdesu", "kdesudo", "su", "beesu", "doas", "run0", "xdg-su",
+                    "su-to-root", "lxsudo", "lxqt-sudo", "gnomesu", "sudo-rs"})
 _TERMINALS = frozenset({
     "xterm", "uxterm", "lxterm", "koi8rxterm", "gnome-terminal", "konsole", "tilix", "terminator", "kitty",
     "alacritty", "urxvt", "rxvt", "st", "xfce4-terminal", "mate-terminal", "lxterminal", "qterminal", "sakura",
     "guake", "tilda", "wezterm", "foot", "ghostty", "x-terminal-emulator",
 })
-# Shells, interpreters and launchers: whatever they run next is not the entry's own app.
+# Shells, interpreters and launchers, and the wrappers that start the program named after them ("nice xterm",
+# "firejail bash", "systemd-run --user xterm"): whatever they run next is not the entry's own app.
 _RUNNERS = frozenset({
     "sh", "bash", "dash", "zsh", "fish", "ksh", "csh", "tcsh", "python", "python3", "perl", "ruby", "node", "nodejs",
     "java", "cautious-launcher", "xdg-open", "gtk-launch", "exo-open", "gio", "xfce4-appfinder", "dbus-send",
     "gdbus", "nohup", "setsid", "wine", "mono", "lua", "php", "tclsh", "wish", "pkexec", "env", "x-www-browser",
+    "nice", "ionice", "timeout", "stdbuf", "taskset", "chrt", "time", "xargs", "watch", "script", "busybox", "flock",
+    "firejail", "bwrap", "systemd-run", "dbus-launch", "dbus-run-session", "flatpak-spawn", "toolbox", "distrobox",
+    "chroot", "unshare", "nsenter", "sg", "strace", "ltrace", "gdb", "valgrind", "xvfb-run", "torsocks", "torify",
+    "proxychains", "proxychains4", "prime-run", "optirun", "primusrun", "gamemoderun", "mangohud", "eatmydata",
+    "fakeroot", "faketime", "unbuffer", "expect", "parallel", "ssh", "screen", "tmux", "byobu", "rlwrap",
 })
 _SCRIPT = re.compile(r"\.(?:sh|bash|py|pl|rb|js|tcl|lua|php|appimage)$", re.IGNORECASE)
 _SYSTEM_CATEGORIES = frozenset({"System", "Settings", "PackageManager", "SoftwareManagement", "HardwareSettings",
@@ -348,11 +356,29 @@ def _from_home(entry: Entry, home: Path) -> bool:
     return where == home or home.resolve() in where.parents
 
 
+def _started(entry: Entry) -> list[str]:
+    """The program and each later word of the Exec line as a program's name: a wrapper starts the program named
+    after it ("nice xterm" starts xterm), and a Flatpak the one its --command= names ("--command=bash")."""
+    argv = entry.argv
+    first = argv.index(entry.program) if entry.program in argv else 0
+    names: list[str] = []
+    for word in argv[first:]:
+        if word.startswith("--command="):
+            word = word.partition("=")[2]
+        names.append(Path(word).name)
+    return names
+
+
 def refusal(entry: Entry, home: Path) -> str:
-    """Why this app is never started by voice, or "" when it may start. The first reason that applies is said."""
+    """Why this app is never started by voice, or "" when it may start. The first reason that applies is said.
+
+    Terminals, shells, launchers and session programs count anywhere on the Exec line, not only first: a wrapper
+    ("nice", "firejail", "systemd-run") or a Flatpak's --command= starts the program named later.
+    """
     label = entry.name
     program = Path(entry.program).name
-    words = [Path(word).name for word in entry.argv]
+    started = _started(entry)
+    words = [Path(word).name for word in entry.argv] + started
     text = spoken(" ".join([entry.name, entry.generic, _id_name(entry.desktop_id), program]))
     if program in _ALLOWLISTED:
         key = _ALLOWLISTED[program]
@@ -368,13 +394,14 @@ def refusal(entry: Entry, home: Path) -> str:
     if _from_home(entry, home):
         return (f"{label} runs a program from your home folder, like the launchers on your desktop. "
                 "I do not start those by voice.")
-    if "TerminalEmulator" in entry.categories or program in _TERMINALS:
+    if "TerminalEmulator" in entry.categories or any(name in _TERMINALS for name in started):
         return "The only terminal I open is my own: say open terminal. I never type into it."
     if entry.terminal:
         return f"{label} runs in a terminal, and I never type into a terminal."
-    if program in _SESSION:
+    if any(name in _SESSION for name in started):
         return f"{label} ends or locks the session. I will not do that by voice."
-    if program in _RUNNERS or re.fullmatch(r"python\d*(?:\.\d+)?", program) or _SCRIPT.search(program):
+    if (any(name in _RUNNERS or re.fullmatch(r"python\d*(?:\.\d+)?", name) for name in started)
+            or _SCRIPT.search(program)):
         return f"{label} runs other programs or scripts. I do not start it by voice."
     if "DiscBurning" in entry.categories:
         return f"{label} writes to discs. I do not start disk tools by voice."
