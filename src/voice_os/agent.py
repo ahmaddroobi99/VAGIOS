@@ -62,7 +62,10 @@ COMPOUNDS: dict[str, tuple[str, ...]] = {
     **{f"read {which} {name}": ("open its read me", "read this page")
        for which in ("its", "the") for name in ("read me", "readme")},
 }
-_SEARCHES = frozenset({"search_site", "search_web", "search_maps", "search_github", "search_approved_files"})
+# A search takes every word after "for", so a sentence that goes on is split before the next command. The popular
+# sites' searches (voice_os.webcatalog) too: "search reddit for cats and open the first result" is two steps.
+_SEARCHES = frozenset({"search_site", "search_web", "search_maps", "search_github", "search_approved_files",
+                       "search_web_site"})
 # A search that ends on one of these is still asking: "search for how to pause the video".
 _DANGLING = frozenset({"how", "to", "for", "about", "of", "the", "a", "an", "with", "in", "on", "what", "why", "is", "can", "i"})
 
@@ -98,10 +101,19 @@ def is_step(phrase: str) -> bool:
     return command.kind in {"action", "control", "refuse", "start_writing"}
 
 
+def _unknown_open(phrase: str) -> bool:
+    """An open of a name Voice OS does not know (an installed app or a site found on the web, voice_os.webplace).
+    Said alone it is a command; inside a longer sentence those words may be anything ("search for cats and open the
+    door"), so a sentence is never split at one."""
+    from voice_os.parse import parse, strip_aios
+
+    return parse(strip_aios(phrase)).name in {"open_web_place", "open_installed_app"}
+
+
 def starts_command(phrase: str) -> bool:
     """True when the words begin with a command verb and are a command on their own ("open firefox")."""
     tokens = phrase.split()
-    return bool(tokens) and _verb_at(tokens, 0) and is_step(phrase)
+    return bool(tokens) and _verb_at(tokens, 0) and is_step(phrase) and not _unknown_open(phrase)
 
 
 def _is_search(phrase: str) -> bool:
@@ -141,7 +153,7 @@ def _split(text: str) -> list[str]:
         left = _trim(tokens[begin:cut])
         following = starts[position + 1] if position + 1 < len(starts) else len(tokens)
         right = _trim(tokens[cut:following])
-        if not left or not is_step(left):
+        if not left or not is_step(left) or _unknown_open(left):
             continue
         joined = tokens[cut - 1] in _JOINERS
         if _is_search(left) and not joined and (not _is_fixed(right) or tokens[cut - 1] in _DANGLING):
@@ -149,6 +161,6 @@ def _split(text: str) -> list[str]:
         steps.append(left)
         begin = cut
     steps.append(_trim(tokens[begin:]))
-    if len(steps) < 2 or not all(is_step(step) for step in steps):
+    if len(steps) < 2 or not all(is_step(step) and not _unknown_open(step) for step in steps):
         return [text]
     return steps

@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from voice_os.appcatalog import REMOTE
 from voice_os.apps import APPS, focus_or_launch, resolve_app
 from voice_os.cancel import CancelToken, Cancelled
 from voice_os.desktop import Window
@@ -93,7 +94,7 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(resolve_app("visual studio code").key, "vscode")
         self.assertEqual(parse("do not open firefox").kind, "dictation")
         self.assertEqual(parse("show me the fields that still need information").kind, "dictation")
-        self.assertIsNone(resolve_app("calculator"))
+        self.assertIsNone(resolve_app("anydesk"))
         from voice_os.parse import command_grammar
 
         grammar = json.loads(command_grammar())
@@ -135,8 +136,10 @@ class ActorTests(unittest.TestCase):
         spawned = []
         actor = Actor(desk, CancelToken(), spawn=lambda argv: spawned.append(argv))
         self.assertEqual(actor.accept("make me a sandwich"), "I did not catch that.")
-        self.assertEqual(actor.accept("open calculator"), "I cannot open that.")
-        self.assertEqual(actor.accept("can you open calculator"), "I cannot open that.")
+        # Remote access is never started, installed or not; an open that is a sentence opens nothing.
+        self.assertEqual(actor.accept("open anydesk"), REMOTE)
+        self.assertEqual(actor.accept("can you open anydesk"), REMOTE)
+        self.assertEqual(actor.accept("open the door for me please"), "I cannot open that.")
         self.assertEqual(actor.accept("do not open firefox"), "I did not catch that.")
         self.assertEqual(spawned, [])
 
@@ -272,8 +275,8 @@ class ActorTests(unittest.TestCase):
         spawned = []
         actor = Actor(desk, CancelToken(), spawn=lambda argv: spawned.append(argv))
         self.assertEqual(actor.accept("what did you hear"), "I have not heard anything.")
-        self.assertEqual(actor.accept("open calculator"), "I cannot open that.")
-        self.assertEqual(actor.accept("what did you hear"), "I heard open calculator.")
+        self.assertEqual(actor.accept("open anydesk"), REMOTE)
+        self.assertEqual(actor.accept("what did you hear"), "I heard open anydesk.")
         self.assertEqual(actor.accept("what are you about to do"), "I am not about to do anything.")
         self.assertEqual(actor.accept("why do you need approval"), "Nothing is waiting for approval.")
         self.assertEqual(actor.accept("what failed"), "Nothing has failed.")
@@ -292,7 +295,7 @@ class ActorTests(unittest.TestCase):
             actor.accept("what failed"),
             "Firefox is not open. Evidence: no window.",
         )
-        self.assertEqual(actor.accept("what did you hear"), "I heard open calculator.")
+        self.assertEqual(actor.accept("what did you hear"), "I heard open anydesk.")
         from voice_os.task import Task
 
         actor.runtime.pending = Task(id="1", goal="Install uBlock Origin.", risk=2, steps=[])
@@ -411,8 +414,8 @@ class EngineTests(unittest.TestCase):
             )
             opened = engine.handle("computer open mousepad")
             self.assertEqual(opened.say, "Mousepad would be opened.")
-            blocked = engine.handle("open calculator", follow=True)
-            self.assertEqual(blocked.say, "I cannot open that.")
+            blocked = engine.handle("open anydesk", follow=True)
+            self.assertEqual(blocked.say, REMOTE)
 
     def test_open_while_writing_is_text(self):
         class Notes:
@@ -446,7 +449,10 @@ class EngineTests(unittest.TestCase):
             )
             engine.handle("computer start writing")
             engine.handle("open mousepad")
-        self.assertEqual(notes.typed, ["Open mousepad"])
+            # Any other name, and a program that is never started, stay words of the text too.
+            engine.handle("open lichess")
+            engine.handle("go to settings")
+        self.assertEqual(notes.typed, ["Open mousepad", " Open lichess", " Go to settings"])
 
 
 class MicrophoneChoice(unittest.TestCase):

@@ -63,8 +63,8 @@ APPS: dict[str, App] = {
         launch=("code",),
         title_token="Visual Studio Code",
     ),
-    # Xubuntu's own file manager and task manager (checked installed 2026-10-31). A calculator stays off the
-    # list: the tests use it as the example of a program Voice OS does not start.
+    # Xubuntu's own file manager and task manager (checked installed 2026-10-31). Other installed programs,
+    # a calculator among them, open from their desktop entries (voice_os.appcatalog), with its never list.
     "files": App(key="files", label="Files", classes=("thunar",), launch=("thunar",)),
     "task_manager": App(key="task_manager", label="Task Manager", classes=("xfce4-taskmanager",),
                         launch=("xfce4-taskmanager",)),

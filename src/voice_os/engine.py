@@ -8,6 +8,7 @@ from typing import Any
 
 from voice_os.a11y import A11y
 from voice_os.amo import choose
+from voice_os.appcatalog import REMOTE, SESSION, SHARING, SYSTEM
 from voice_os.desktop import Desktop
 from voice_os.dictate import Dictator
 from voice_os.extension import ExtensionInstaller
@@ -16,6 +17,11 @@ from voice_os.runtime import Runtime
 from voice_os.screen import Screen
 from voice_os.session import Session
 from voice_os.text import normalize
+
+# Opens of a program or a place by name: push-to-talk commands, and words of the text while writing.
+_OPENS = frozenset({"open_app", "open_web_place", "open_installed_app"})
+# What such an open of a never-started program says instead (voice_os.webplace.place_command): text while writing too.
+_NEVER_OPENED = frozenset({REMOTE, SHARING, SYSTEM, SESSION})
 
 
 @dataclass
@@ -94,7 +100,8 @@ class Engine:
             command = parse(candidate)
             # Opening an app is a push-to-talk command. While writing, those
             # words stay text, so a sentence does not launch a program.
-            if command.kind in {"dictation", "write_text"} or command.name == "open_app":
+            if (command.kind in {"dictation", "write_text"} or command.name in _OPENS
+                    or (command.kind == "refuse" and command.text in _NEVER_OPENED)):
                 self.dictator.write(candidate)
                 return Outcome()
         else:
@@ -129,8 +136,12 @@ class Engine:
             return Outcome(say=message)
         if command.kind == "dictation":
             return Outcome(say="I can write, move between fields and sheets, or download an extension.")
+        if command.kind == "refuse":
+            return Outcome(say=command.text)
         if command.kind == "control":
             return Outcome(say=self._control(command))
+        if command.name in _OPENS:
+            return Outcome(say=self._open_app(command))
         if command.kind == "action":
             return Outcome(say=self._action(command))
         return Outcome(say="I did not catch that.")
@@ -176,6 +187,8 @@ class Engine:
             dry_run=self.dry_run,
             read_only=self.read_only,
         )
+        if command.name != "open_app":
+            return runtime.command(command.text)
         return runtime.command(f"{word} {command.target}")
 
     def _action(self, command: Command) -> str:

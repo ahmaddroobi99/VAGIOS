@@ -44,6 +44,8 @@ def addressed(heard: str) -> tuple[str, bool]:
     "i", "and") start ordinary sentences. The one exception is a single
     "ios" or "aios", which no ordinary sentence starts with, followed by a
     command: synthetic Ryan's "AIOS" came out as "ios" in 2 of 6 runs.
+    After such sounds an open of any other name does not count either ("and I
+    go to Paris" is a sentence, not "AIOS, go to Paris"; _opens_by_name).
     """
     text = " ".join(normalize(heard).replace("[unk]", " ").split())
     rest, woke = strip_wake(text)
@@ -53,7 +55,7 @@ def addressed(heard: str) -> tuple[str, bool]:
     for count in range(min(6, len(words) - 1), 1, -1):
         if all(word in AIOS_SOUNDS for word in words[:count]):
             tail = " ".join(words[count:])
-            if is_command_phrase(tail) or _is_command(tail):
+            if is_command_phrase(tail) or (_is_command(tail) and not _opens_by_name(tail)):
                 return tail, True
     if len(words) > 1 and words[0] in _DISTINCT:
         tail = " ".join(words[1:])
@@ -73,6 +75,34 @@ def _is_command(text: str) -> bool:
     from voice_os.agent import is_step, split_steps
 
     return is_step(text) or len(split_steps(text)) > 1
+
+
+def _opens_by_name(text: str) -> bool:
+    """The words, or one of their steps, are "open" or "go to" with a name only the catch-all for names takes
+    (voice_os.webplace): an app or a page found by that name, or a program that is never started. Everyday
+    sentences start that way ("and I go to Paris", "oh I open the door"), so it never shows that Voice OS was
+    addressed, while "open you tube" or "open firefox" after the same sounds still does."""
+    from voice_os.agent import split_steps
+    from voice_os.appcatalog import OPEN_INSTALLED_APP, REMOTE, SESSION, SHARING, SYSTEM
+    from voice_os.parse import parse
+    from voice_os.webplace import OPEN_WEB_PLACE
+
+    for step in {text, *split_steps(text)}:
+        command = parse(step)
+        if command.name in {OPEN_WEB_PLACE, OPEN_INSTALLED_APP}:
+            return True
+        if command.kind == "refuse" and command.text in {REMOTE, SHARING, SYSTEM, SESSION}:
+            return True
+    return False
+
+
+def _sounds_then_a_name(text: str) -> bool:
+    """Words the parser drops as a heard "AIOS" ("and", "I", "a") before an open of any other name: "and I go to
+    Paris tomorrow" is a sentence, so in a conversation it does not count as a command; "open lichess" does."""
+    from voice_os.parse import strip_aios
+
+    rest = strip_aios(text)
+    return rest != text and _opens_by_name(rest)
 
 
 class Gate:
@@ -130,7 +160,8 @@ class Gate:
                 self.talk_until = self.clock() + CONVERSATION_SECONDS
                 self.renew = True
             return text
-        if self.clock() < self.talk_until and (is_command_phrase(text) or _is_command(text) or _is_goal(text)):
+        if self.clock() < self.talk_until and (is_command_phrase(text) or _is_goal(text)
+                                               or (_is_command(text) and not _sounds_then_a_name(text))):
             # In the conversation, commands (or a sentence of them, or an autopilot goal) need no name.
             self.follow_until = self.clock() + FOLLOW_SECONDS
             self.talk_until = self.clock() + CONVERSATION_SECONDS

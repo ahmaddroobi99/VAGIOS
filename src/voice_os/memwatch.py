@@ -63,9 +63,12 @@ MEM_FLOOR = 0.15
 SWAP_FLOOR = 0.25
 
 
-def launch_headroom(app_key: str, proc: Path = Path("/proc")) -> str:
-    """Why starting this program now could end the session, or "" when it fits. Only reads /proc/meminfo."""
-    need = START_MIB.get(app_key, 0)
+def launch_headroom(app_key: str, proc: Path = Path("/proc"), need_mib: int | None = None) -> str:
+    """Why starting this program now could end the session, or "" when it fits. Only reads /proc/meminfo.
+
+    ``need_mib``: the program's own estimate, for programs not in START_MIB (voice_os.appcatalog).
+    """
+    need = START_MIB.get(app_key, 0) if need_mib is None else need_mib
     if not need:
         return ""
     info = _meminfo(proc)

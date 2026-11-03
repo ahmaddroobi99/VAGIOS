@@ -32,6 +32,7 @@ from voice_os.parse import AIOS_SOUNDS, parse, strip_aios
 from voice_os.sites import SITES, PageDraft, has_text_field, help_speech, help_topic, site_followup
 from voice_os.speech import use_voice
 from voice_os.text import normalize
+from voice_os.webcatalog import BY_KEY as WEB_SITES
 from voice_os.writing import WriteResult, Writer
 from voice_os.resume import ResumeDraft
 from voice_os.paths import STATE
@@ -98,6 +99,8 @@ _TASK_FORGET = {"forget my tasks", "forget my task history", "delete my task his
 _QUESTION = re.compile(r"^(?:what|why|how|who|when|where|which|is|are|can|could|should|does|did|explain|tell me|define|describe)\b(?! not\b)")
 # A bounded job you approve once (voice_os.autofix): test, fix, apply, test again.
 _FIX_LOOP = {"fix the failing tests", "fix the tests", "fix my tests", "make the tests pass"}
+# Opens and searches whose page or app takes no follow-up words (voice_os.webplace, appcatalog, webcatalog).
+_NO_FOLLOW_UPS = frozenset({"open_web_place", "open_installed_app", "search_web_site"})
 # How long a question of the actor's own (resume, a model's plan, forget) waits for approve or reject.
 CONFIRM_SECONDS = 30.0
 _NEXT_FIELD = {"next field", "next box", "next text field"}
@@ -597,7 +600,8 @@ class Actor:
         if self.addon_wait:
             goal = self.addon_wait
             command = parse(text)
-            if command.name in {"open_app", "open_site", "open_section", "download_extension"} or command.kind == "control":
+            if command.name in {"open_app", "open_site", "open_section", "download_extension", "open_web_place",
+                                "open_installed_app"} or command.kind == "control":
                 self.addon_wait = ""
             else:
                 self.addon_wait = ""
@@ -1254,6 +1258,15 @@ class Actor:
         if command.name == "open_section" and " is open." in said:
             self.site_mode = command.target
             self.site_kind = str(command.extra.get("section") or "")
+            return
+        if command.name in _NO_FOLLOW_UPS or (command.name == "open_site" and command.target in WEB_SITES):
+            if said.endswith(" is open.") or said.startswith(("Opened ", "Searching ", "No result names ")):
+                # An installed app, a page found by name, or a popular site or its search (voice_os.webcatalog) is
+                # in front now, and none takes follow-ups: the next words are not typed or searched in the page or
+                # app that was in front before ("open mousepad", "open calculator", "two plus two").
+                self.site_mode = ""
+                self.site_query = ""
+                self.site_kind = ""
             return
         if command.name == "open_site" and said.endswith(" is open."):
             self.site_mode = command.target
