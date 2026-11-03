@@ -20,6 +20,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from voice_os.cancel import CancelToken  # noqa: E402
 from voice_os.desktop import Desktop  # noqa: E402
+from voice_os.paths import write_private  # noqa: E402
 from voice_os.sites import SITES, _firefox_window, open_https  # noqa: E402
 
 
@@ -51,8 +52,8 @@ def main() -> int:
             desktop.key("ctrl+w")
             time.sleep(0.6)
     out = ROOT / "state" / "acceptance" / f"sites-{time.strftime('%Y%m%d-%H%M%S')}.json"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(results, indent=1), encoding="utf-8")
+    # Mode 600, in folders made 700 when they are missing (voice_os.paths), as every file of state/.
+    write_private(out, json.dumps(results, indent=1))
     failed = [item["key"] for item in results if not item["ok"]]
     print(f"{len(results) - len(failed)} of {len(results)} verified; failed: {', '.join(failed) or 'none'}; record {out}")
     return 1 if failed else 0

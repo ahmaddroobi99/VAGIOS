@@ -196,6 +196,31 @@ class WriterTests(unittest.TestCase):
         self.assertEqual(made[0], (0o700, 0o600))
         self.assertEqual(sorted(self.state.iterdir()), [])
 
+    def test_the_site_check_records_its_results_in_a_private_folder(self):
+        import importlib.util
+        import io
+        import json
+        from contextlib import redirect_stdout
+
+        script = Path(__file__).resolve().parents[1] / "scripts" / "check_sites.py"
+        spec = importlib.util.spec_from_file_location("check_sites", script)
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        mask = os.umask(0o002)
+        self.addCleanup(os.umask, mask)
+        # No desktop: no window is in front, nothing opens, and no key is pressed.
+        desk = SimpleNamespace(active_window=lambda: None, key=lambda _combo: self.fail("a key was pressed"))
+        with mock.patch.object(module, "ROOT", self.state.parent), mock.patch.object(module, "Desktop", lambda: desk), \
+                mock.patch.object(module, "open_https", lambda _url, label, *_args, **_kwargs: f"{label} is open."), \
+                mock.patch.object(module.sys, "argv", ["check_sites.py", "github"]), redirect_stdout(io.StringIO()):
+            self.assertEqual(module.main(), 0)
+        (written,) = (self.state / "acceptance").iterdir()
+        # Before this fix the folders were made by mkdir(parents=True) and the file by write_text: 775 and 664 under
+        # this laptop's umask 002.
+        self.assertEqual((_mode(self.state), _mode(self.state / "acceptance"), _mode(written)), (0o700, 0o700, 0o600))
+        self.assertEqual(json.loads(written.read_text(encoding="utf-8"))[0]["key"], "github")
+
     def test_a_screenshot_is_taken_with_a_private_mask_in_a_private_folder(self):
         from voice_os.screen import Screen
 
