@@ -14,6 +14,7 @@ from pathlib import Path
 
 from voice_os import keyactions
 from voice_os.a11y import Control
+from voice_os.appcatalog import SYSTEM
 from voice_os.audit import AuditLog
 from voice_os.cancel import CancelToken
 from voice_os.controls import control_command
@@ -369,6 +370,40 @@ class ParseTests(unittest.TestCase):
                              ("open the file menu", "menu_key"), ("show the terminal", "open_app")):
             with self.subTest(phrase=phrase):
                 self.assertEqual(parse(phrase).name, name)
+
+    def test_open_and_go_to_forms_of_a_part_it_has_are_its_key_action(self):
+        # Before, these searched the web for "new terminal" or looked for an app called "integrated terminal", or
+        # were no command at all. A VS Code panel or view toggle is a key action; nothing is typed into a terminal.
+        cases = {
+            "open new terminal": "new_terminal", "open the terminal panel": "terminal_panel",
+            "show the terminal panel": "terminal_panel", "open the integrated terminal": "terminal_panel",
+            "show the integrated terminal": "terminal_panel", "open the panel": "panel", "open the sidebar": "sidebar",
+            "open the side bar": "sidebar", "open command palette": "command_palette", "open search view": "search_view",
+            "go to the search view": "search_view", "open new document": "new_document",
+            "open the history": "history_sidebar", "open the bookmarks": "bookmarks_sidebar",
+            "open incognito": "private_window", "open an incognito window": "private_window",
+        }
+        for phrase, action in cases.items():
+            with self.subTest(phrase=phrase):
+                command = parse(phrase)
+                self.assertEqual((command.name, command.extra), ("key_action", {"action": action, "times": "1"}))
+
+    def test_the_terminal_app_settings_and_symbols_keep_their_meaning(self):
+        # The allowlisted terminal opens as before (never typed into); settings stay refused, as the never list and
+        # the refused settings shortcuts say; "go to symbol" stays no command: no key of its is pressed by name.
+        for phrase in ("open the terminal", "open terminal", "show the terminal", "go to the terminal",
+                       "open a terminal", "focus terminal"):
+            with self.subTest(phrase=phrase):
+                command = parse(phrase)
+                self.assertEqual(command.name, "open_app")
+                self.assertIn(command.target, {"terminal", "a terminal"})
+        for phrase in ("open settings", "open the settings", "go to settings", "go to the settings", "open preferences"):
+            with self.subTest(phrase=phrase):
+                command = parse(phrase)
+                self.assertEqual((command.kind, command.text), ("refuse", SYSTEM))
+        for phrase in ("go to symbol", "go to the symbol", "open keyboard shortcuts"):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(parse(phrase).name, "open_app")
 
     def test_every_catalog_phrase_reaches_its_action_and_none_is_shadowed(self):
         for action in CATALOG:

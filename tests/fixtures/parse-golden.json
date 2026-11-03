@@ -1163,6 +1163,10 @@
   "target": "grok",
   "text": "go to rock"
  },
+ "go to settings": {
+  "kind": "refuse",
+  "text": "That changes the system. I do not start system or settings tools by voice; open it from the menu yourself."
+ },
  "go to tab three": {
   "extra": {
    "action": "tab_3",
@@ -1180,6 +1184,15 @@
   "kind": "action",
   "name": "key_action",
   "text": "go to tab two"
+ },
+ "go to the search view": {
+  "extra": {
+   "action": "search_view",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "go to the search view"
  },
  "go to workspace two": {
   "extra": {
@@ -1627,6 +1640,15 @@
   "name": "open_app",
   "target": "mozilla firefox"
  },
+ "open a new terminal": {
+  "extra": {
+   "action": "new_terminal",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "open a new terminal"
+ },
  "open a private window": {
   "extra": {
    "action": "private_window",
@@ -1647,6 +1669,15 @@
   "name": "open_site",
   "target": "amazon_science",
   "text": "open amazon science"
+ },
+ "open an incognito window": {
+  "extra": {
+   "action": "private_window",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "open an incognito window"
  },
  "open anthropic": {
   "kind": "action",
@@ -1757,6 +1788,15 @@
   "name": "open_site",
   "target": "colab",
   "text": "open college lab"
+ },
+ "open command palette": {
+  "extra": {
+   "action": "command_palette",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "open command palette"
  },
  "open copilot chat": {
   "extra": {
@@ -1969,6 +2009,15 @@
   "target": "huggingface",
   "text": "open hugging face"
  },
+ "open incognito": {
+  "extra": {
+   "action": "private_window",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "open incognito"
+ },
  "open instagram": {
   "kind": "action",
   "name": "open_site",
@@ -2109,6 +2158,24 @@
   "target": "netflix",
   "text": "open netflix"
  },
+ "open new document": {
+  "extra": {
+   "action": "new_document",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "open new document"
+ },
+ "open new terminal": {
+  "extra": {
+   "action": "new_terminal",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "open new terminal"
+ },
  "open notion": {
   "kind": "action",
   "name": "open_site",
@@ -2151,6 +2218,15 @@
   "target": "perplexity",
   "text": "open perplexity"
  },
+ "open quick open": {
+  "extra": {
+   "action": "quick_open",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "open quick open"
+ },
  "open reddit": {
   "kind": "action",
   "name": "open_site",
@@ -2162,6 +2238,19 @@
   "name": "open_site",
   "target": "grok",
   "text": "open rock"
+ },
+ "open search view": {
+  "extra": {
+   "action": "search_view",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "open search view"
+ },
+ "open settings": {
+  "kind": "refuse",
+  "text": "That changes the system. I do not start system or settings tools by voice; open it from the menu yourself."
  },
  "open slack": {
   "kind": "action",
@@ -2227,6 +2316,15 @@
   "kind": "action",
   "name": "key_action",
   "text": "open the application menu"
+ },
+ "open the bookmarks": {
+  "extra": {
+   "action": "bookmarks_sidebar",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "open the bookmarks"
  },
  "open the browser": {
   "extra": {
@@ -2357,6 +2455,24 @@
   "name": "menu_key",
   "text": "open the help menu"
  },
+ "open the history": {
+  "extra": {
+   "action": "history_sidebar",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "open the history"
+ },
+ "open the integrated terminal": {
+  "extra": {
+   "action": "terminal_panel",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "open the integrated terminal"
+ },
  "open the lab projects folder on my desktop": {
   "extra": {
    "name": "lab projects"
@@ -2397,6 +2513,15 @@
   "name": "open_app",
   "target": "mozilla firefox"
  },
+ "open the panel": {
+  "extra": {
+   "action": "panel",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "open the panel"
+ },
  "open the repository": {
   "extra": {
    "name": "1"
@@ -2404,6 +2529,24 @@
   "kind": "action",
   "name": "open_repository",
   "text": "open the repository"
+ },
+ "open the side bar": {
+  "extra": {
+   "action": "sidebar",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "open the side bar"
+ },
+ "open the sidebar": {
+  "extra": {
+   "action": "sidebar",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "open the sidebar"
  },
  "open the task manager": {
   "extra": {
@@ -2420,6 +2563,15 @@
   "kind": "control",
   "name": "open_app",
   "target": "terminal"
+ },
+ "open the terminal panel": {
+  "extra": {
+   "action": "terminal_panel",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "open the terminal panel"
  },
  "open the text editor": {
   "extra": {
@@ -3618,6 +3770,15 @@
   "name": "key_action",
   "text": "show the history"
  },
+ "show the integrated terminal": {
+  "extra": {
+   "action": "terminal_panel",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "show the integrated terminal"
+ },
  "show the last five commits": {
   "extra": {
    "line": "git log --oneline -5",
@@ -3661,6 +3822,15 @@
   "kind": "action",
   "name": "key_action",
   "text": "show the search view"
+ },
+ "show the terminal panel": {
+  "extra": {
+   "action": "terminal_panel",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "show the terminal panel"
  },
  "shut down the computer": {
   "kind": "refuse",
