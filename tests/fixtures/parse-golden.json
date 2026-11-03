@@ -1778,6 +1778,11 @@
   "target": "deepmind",
   "text": "open deep mind"
  },
+ "open details": {
+  "kind": "action",
+  "name": "show_details",
+  "text": "open details"
+ },
  "open discord": {
   "kind": "action",
   "name": "open_site",
@@ -2247,6 +2252,16 @@
   "kind": "action",
   "name": "key_action",
   "text": "open the command palette"
+ },
+ "open the details": {
+  "kind": "action",
+  "name": "show_details",
+  "text": "open the details"
+ },
+ "open the details window": {
+  "kind": "action",
+  "name": "show_details",
+  "text": "open the details window"
  },
  "open the door for me please": {
   "extra": {

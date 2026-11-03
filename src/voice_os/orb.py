@@ -825,9 +825,12 @@ class OverlayHook:
 # Spoken commands for the details window (a capability pack, voice_os.packs).
 
 NO_WINDOW = "There is no Voice OS window in this session, so there is nothing to show or hide."
+# "open the details" is the other half of "close the details": no app or site is called details, and a web search
+# for the word (voice_os.webplace) opens nothing anyone meant.
 _SHOW_DETAILS = frozenset({
     "show the details", "show details", "show me the details", "show the details window", "show the window",
-    "show your window", "show the voice os window",
+    "show your window", "show the voice os window", "open the details", "open details", "open the details window",
+    "open the voice os window",
 })
 _HIDE_DETAILS = frozenset({
     "hide the details", "hide details", "hide the details window", "hide the window", "hide your window",

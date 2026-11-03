@@ -689,9 +689,14 @@ class DetailsCommandTests(unittest.TestCase):
         for phrase in ("hide the details", "hide the window", "close the details"):
             with self.subTest(phrase=phrase):
                 self.assertEqual(parse(phrase).name, "hide_details")
-        # Older meanings stay: "close this window" closes the window in use, "open the details" is an app name.
+        # Older meanings stay: "close this window" closes the window in use.
         self.assertEqual(parse("close this window").name, "close_window")
-        self.assertEqual(parse("open the details").name, "open_app")
+        # Changed on purpose: "open the details" was an app or a web search for "details"; it is this window now.
+        for phrase in ("open the details", "open details", "open the details window", "open the voice os window"):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(parse(phrase).name, "show_details")
+        # "open the window" (of a room) is no command for it.
+        self.assertEqual(parse("open the window").name, "open_app")
         self.assertEqual(tier_for("show_details", {}, CAPABILITIES), 0)
         self.assertEqual(tier_for("hide_details", {}, CAPABILITIES), 0)
 
