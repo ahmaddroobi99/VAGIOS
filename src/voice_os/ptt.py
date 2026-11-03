@@ -8,6 +8,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+from voice_os import fuzzy
 from voice_os.agent import split_steps
 from voice_os.approvals import EXPIRED, Broker, Request
 from voice_os.audit import AuditLog
@@ -25,12 +26,14 @@ from voice_os.rewrite import GRAMMAR_ONLY, INSTRUCTIONS as REWRITES, rewriter
 from voice_os.taskstore import TaskStore
 from voice_os.runtime import Runtime, send_task, submit_task
 from voice_os.apps import resolve_app
+from voice_os.appcatalog import NO_SUCH_APP
 from voice_os.agents import agent_named
 from voice_os.controls import control_command
 from voice_os.parse import AIOS_SOUNDS, parse, strip_aios
 from voice_os.sites import SITES, PageDraft, has_text_field, help_speech, help_topic, site_followup
 from voice_os.speech import use_voice
 from voice_os.text import normalize
+from voice_os.webcatalog import BY_KEY as WEB_SITES
 from voice_os.writing import WriteResult, Writer
 from voice_os.resume import ResumeDraft
 from voice_os.paths import STATE
@@ -97,6 +100,8 @@ _TASK_FORGET = {"forget my tasks", "forget my task history", "delete my task his
 _QUESTION = re.compile(r"^(?:what|why|how|who|when|where|which|is|are|can|could|should|does|did|explain|tell me|define|describe)\b(?! not\b)")
 # A bounded job you approve once (voice_os.autofix): test, fix, apply, test again.
 _FIX_LOOP = {"fix the failing tests", "fix the tests", "fix my tests", "make the tests pass"}
+# Opens and searches whose page or app takes no follow-up words (voice_os.webplace, appcatalog, webcatalog).
+_NO_FOLLOW_UPS = frozenset({"open_web_place", "open_installed_app", "search_web_site"})
 # How long a question of the actor's own (resume, a model's plan, forget) waits for approve or reject.
 CONFIRM_SECONDS = 30.0
 _NEXT_FIELD = {"next field", "next box", "next text field"}
@@ -107,6 +112,18 @@ _FIELD_COMMANDS = (
 )
 _YES = {"yes", "yeah", "yep", "yes it is", "yes in the editor", "correct"}
 _NO = {"no", "nope", "no it is not"}
+# Replies after which the words may have been a misheard command (voice_os.fuzzy): no command took them, the
+# allowlisted apps refused the name, or no installed app has it ("open the <name>" looks it up there,
+# voice_os.appcatalog). A refusal from the never list and a web search's result list are answers, never dead ends.
+_DEAD_ENDS = {"I did not catch that.", "I cannot open that."}
+
+
+def _dead_end(said: str) -> bool:
+    """The reply names nothing that ran: what was heard may have been a misheard command."""
+    return said in _DEAD_ENDS or said.startswith(NO_SUCH_APP)
+# Commands that guess at a name no app, site or command has: the web pack's search for a place by that name
+# (open_web_place). A known command that sounds like the words is offered first, and "no" runs the guess.
+_GUESSES = {"open_web_place"}
 _MODE = {"what mode are you in", "which mode are you in", "what mode is this", "what mode"}
 _MODEL_STATUS = {"model status", "local model status", "which model are you using", "what model are you using"}
 _RYAN_VOICE = {"sound cloud voice", "use ryan", "ryan voice"}
@@ -266,9 +283,12 @@ class Actor:
                 screen=self._screen_note,
                 announce=lambda line: self.runtime.on_plan(line) if self.runtime.on_plan is not None else None,
                 check=self._check_step,
+                asked=lambda: self.approvals.current,
             ),
             self.tasks,
         )
+        # The waiting task whose own step's request the words now being tried as approve are for (_approving).
+        self.approving_task: Any = None
         # One spoken goal, observed and re-planned round by round (voice_os.autopilot).
         self.autopilot = Autopilot(
             self.runtime.agent_model,
@@ -281,6 +301,8 @@ class Actor:
                 inspect=self._run_state,
                 confirm=self._plan_confirm,
                 paused=lambda: self.paused,
+                # After a restart, a step that may have happened runs again only after this approve.
+                ask=lambda question, action: self._ask_confirm(question, action, "resume_plan", {"plan": question}),
             ),
         )
         # A yes-or-no question of the actor's own (resume a task, run a model's plan, forget tasks): what, until when, and the action.
@@ -289,6 +311,11 @@ class Actor:
         self.confirm_ticket: tuple[Request, str, dict[str, Any]] | None = None
         # The request "approve" granted just now, for an action that opens a lease from it.
         self.last_granted: Request | None = None
+        # "Did you mean …?" for misheard words (voice_os.fuzzy): the phrase offered, until when yes runs it, and
+        # the words heard when "no" runs them as heard ("" when they named nothing).
+        self.suggested: tuple[str, float, str] | None = None
+        # True while a phrase from a suggestion runs: what it says is not corrected again.
+        self.correcting = False
         # How Voice OS speaks when nobody asked just now (a reminder that is due); the window sets it.
         self.notify: Any = lambda _text: None
         self.reminders = Reminders(lambda text: self.notify(text))
@@ -337,6 +364,10 @@ class Actor:
                 return self._logged(self.field.confirm(text in _YES))
             # Anything else cancels the question; nothing is typed.
             self.field.waiting = None
+        # A "Did you mean …?" takes yes or no once; any other words drop it and are heard as usual.
+        offered, self.suggested = self.suggested, None
+        if offered is not None and (text in _YES or text in _NO):
+            return self._answer_suggestion(offered, text in _YES)
         self._remember(text)
         # While a video plays, "pause" means the video. "pause listening" always means Voice OS.
         if text == "pause" and self._player_status() == "Playing":
@@ -432,10 +463,23 @@ class Actor:
             return self._logged(self.writer.propose_revision(rewrite=rewriter(model, text)))
         echo = self.runtime.pending and self.runtime.pending_mode == "echo"
         if text == "approve submit" and self.forms.submit_pid and not echo:
-            return self._say(self.forms.confirm_submit())
+            # A form's submit or fill may be a step of a task: marked running first, and the task goes on after it.
+            before = self._approving(self.forms.submit_ticket)
+            return self._continue_task(self._say(self.forms.confirm_submit()), before)
         if self.confirm_wait is not None and not self.runtime.pending and (text in _APPROVE or text in _REJECT):
+            # Only a question a waiting task's own step asked goes on with that task: not a newer question that
+            # superseded the step's request (Orchestrator.waiting_request). The action an answer runs (a resumed task
+            # or plan, a plan run after approve) may leave a new step waiting for its own approve, which this answer
+            # never gives.
+            held = self.confirm_ticket
+            own = held is not None and held[0] is self.orchestrator.waiting_request
+            asked_by = self.orchestrator.waiting_task if own else None
+            if asked_by is not None and text in _APPROVE:
+                # The job the question asks for (the fix job) may run now: its step is marked running first, as a
+                # step's own approve marks it (_approving), so a crash while it runs leaves it as may have happened.
+                self.orchestrator.approving()
             answer = self._answer_confirm(text in _APPROVE)
-            if self.orchestrator.waiting_task is None:
+            if asked_by is None or self.orchestrator.waiting_task is not asked_by:
                 return self._say(answer)
             # The question was a step of a task: the task goes on (or ends) with the answer.
             task = self.orchestrator.waiting_task
@@ -444,13 +488,13 @@ class Actor:
                                       self.orchestrator.waiting_index + 1)
             said = f"{answer} {rest}".strip()
             if not granted and self.autopilot.paused is not None:
-                # A refused question ends the plan it belonged to, as a refused approval does.
-                self.autopilot.drop()
-                return self._say(f"{said} Autopilot ended.")
+                # A refused question ends the plan it belonged to, as a refused approval does; the plan's own account
+                # says what was done, refused and not run.
+                return self._say(f"{answer} Autopilot ended. {self.autopilot.refused()}".strip())
             # An autopilot plan that waited on this question goes on with its next steps.
             return self._resume_autopilot(self._say(said))
         if text in _APPROVE and self.runtime.pending:
-            before = self.runtime.audit.mark()
+            before = self._approving(self.runtime.ticket)
             said = self._say(self.runtime.approve(text))
             if "GitHub is open." in said:
                 self.site_mode = "github"
@@ -458,10 +502,14 @@ class Actor:
                 self.site_kind = ""
             return self._continue_task(said, before)
         if text in _APPROVE and self.forms.pending is not None:
-            return self._say(self.forms.approve_fill())
+            before = self._approving(self.forms.fill_ticket)
+            return self._continue_task(self._say(self.forms.approve_fill()), before)
+        if text in _APPROVE and self.forms.submit_waiting() and not self.runtime.pending:
+            # A form's submit is tier 3, as a runtime step's: plain approve presses nothing and it still waits.
+            return self._say("Say approve submit.")
         if text in _APPROVE or (echo and text not in _REJECT) or text == "approve submit":
             # A repeated "approve submit" finds nothing waiting and presses nothing. "reject" still rejects.
-            before = self.runtime.audit.mark()
+            before = self._approving(self.runtime.ticket)
             return self._continue_task(self._say(self.runtime.approve(text)), before)
         if text in _REJECT:
             waiting = self.forms.pending is not None or self.forms.submit_pid != 0
@@ -471,8 +519,8 @@ class Actor:
             said = self.runtime.reject()
             left = self.orchestrator.after_rejection()
             if self.autopilot.paused is not None:
-                self.autopilot.drop()
-                left = f"{left} Autopilot ended.".strip()
+                # The plan ends here; its own account says what was done, refused and not run.
+                left = f"Autopilot ended. {self.autopilot.refused()}".strip()
             return self._say(f"{said} {left}".strip())
         task_reply = self._task_command(text)
         if task_reply is not None:
@@ -582,7 +630,8 @@ class Actor:
         if self.addon_wait:
             goal = self.addon_wait
             command = parse(text)
-            if command.name in {"open_app", "open_site", "open_section", "download_extension"} or command.kind == "control":
+            if command.name in {"open_app", "open_site", "open_section", "download_extension", "open_web_place",
+                                "open_installed_app"} or command.kind == "control":
                 self.addon_wait = ""
             else:
                 self.addon_wait = ""
@@ -595,6 +644,10 @@ class Actor:
             return self._say(follow[4:])
         if follow is not None and follow.startswith("write:"):
             return self._type_follow(follow[6:])
+        if follow is None and parse(text).name in _GUESSES:
+            question = self._suggest(text, "", guess=True)
+            if question:
+                return question
         said = self._say(self.runtime.command(follow or text))
         self._note_site(said, follow or text)
         if said == "Say which add-on to download. I cannot install a desktop program.":
@@ -602,7 +655,60 @@ class Actor:
             self.addon_wait = "github" if "open git" in heard else "install"
         if said == "I did not catch that." and follow is None and not self.site_mode and looks_like_task(text):
             return self._say(self._model_plan(text))
+        if _dead_end(said) and follow is None:
+            return self._suggest(text, said)
         return said
+
+    def _suggest(self, text: str, said: str, *, guess: bool = False) -> str:
+        """Words that named no command may be a misheard one (voice_os.fuzzy): run it, ask about it, or keep ``said``.
+
+        Only a sure suggestion whose plan is tier 0 or 1 (voice_os.registry.tier_for) and on voice_os.fuzzy's short
+        list of harmless steps runs unasked, and the reply says what was understood. A ``guess`` (words a command
+        would only guess at) is asked, never run. Never during a task's steps, dictation, a brainstorm, a pending
+        question or approval, on a page where plain words are a search topic or text to type, or for what a
+        suggested phrase itself says.
+        """
+        waiting = (self.runtime.pending is not None or self.forms.pending is not None or bool(self.forms.submit_pid)
+                   or self.confirm_wait is not None or self.approvals.waiting() is not None
+                   or self.writer.revision is not None or self.orchestrator.waiting_task is not None
+                   or self.autopilot.paused is not None or self.field.awaiting_confirmation)
+        writing = self.field.drafting or self.writer.drafting or self.page.drafting or bool(self.session)
+        # A page where an ordinary topic would become a search or typed text (voice_os.sites.site_followup).
+        probe = site_followup(self.site_mode, "kalman filter", self.site_query, self.site_kind) if self.site_mode else None
+        topic = probe is not None and not probe.startswith("say:")
+        if self.correcting or self.agent_steps or waiting or writing or topic:
+            return said
+        found = fuzzy.suggest(text)
+        if found is None:
+            return said
+        verdict = fuzzy.decide(found, self._fixed_plan, self.runtime.capabilities)
+        if verdict == fuzzy.RUN and not guess:
+            done = self._corrected(found.phrase)
+            # "what did you hear" still says what was heard.
+            self.heard = text
+            return self._say(f"I heard '{text}' as '{found.phrase}'. {done}".strip())
+        if verdict:
+            self.suggested = (found.phrase, time.monotonic() + fuzzy.SUGGEST_SECONDS, text if guess else "")
+            return self._say(f"Did you mean {found.phrase}? Say yes or no.")
+        return said
+
+    def _answer_suggestion(self, offered: tuple[str, float, str], yes: bool) -> str:
+        """Yes runs the phrase offered, by the normal path with its own tier and approval. No runs nothing, or,
+        when the words heard were a guess at a new name, runs them as heard."""
+        phrase, until, heard = offered
+        if not yes and not heard:
+            return self._say("Nothing ran. Say the command again.")
+        if time.monotonic() > until:
+            return self._say("That question expired. Say the command again.")
+        return self._corrected(phrase if yes else heard)
+
+    def _corrected(self, phrase: str) -> str:
+        """The phrase by the normal path; what it says is not corrected again."""
+        self.correcting = True
+        try:
+            return self.accept(phrase)
+        finally:
+            self.correcting = False
 
     def _open_agent(self, text: str, label: str) -> str:
         """Open a coding agent in VS Code (voice_os.agents), then dictate into its message box, proved by read-back."""
@@ -776,6 +882,7 @@ class Actor:
         self.approvals.cancel("stopped")
         self.confirm_wait = None
         self.confirm_ticket = None
+        self.suggested = None
         self.orchestrator.stop_waiting()
         self.cancel.cancel()
         release = getattr(self.desktop, "release_modifiers", None)
@@ -824,21 +931,49 @@ class Actor:
         return self._say(said)
 
     def _continue_task(self, said: str, before: int) -> str:
-        """After an approval: a task that waited on that step goes on with its other steps, then autopilot goes on."""
+        """After an approval: a task that waited on that step goes on with its other steps, then autopilot goes on.
+
+        Only the approve of the request the task's own step asked moves the task (_approving). The approve of a
+        newer request that superseded it (a question, another command) is that request's alone: the task's step did
+        not run, stays as it was in the task store, and "resume the task" offers it again.
+        """
         if self.orchestrator.waiting_task is None:
             return self._resume_autopilot(said)
         task = self.orchestrator.waiting_task
+        if task is not self.approving_task:
+            return said
         records = self.runtime.audit.since(before)
+        if not records and self.runtime.pending is not None:
+            # The words did not grant it ("approve" where the step needs "approve submit"): nothing ran and the step
+            # still waits. Recorded as failed, it ran on the right words later and "resume the task" offered it again.
+            self.orchestrator.still_waiting()
+            return said
         rest = self._orchestrated(lambda: self.orchestrator.after_approval(records, said), task.steps,
                                   self.orchestrator.waiting_index + 1)
         said = self._say(f"{said} {rest}".strip()) if rest else said
         return self._resume_autopilot(said)
 
+    def _approving(self, request: Any) -> int:
+        """Just before words are tried as the approve of ``request`` (the runtime's waiting step, a form's fill or
+        submit): when it is the request a waiting task's step asked (Orchestrator.waiting_request), that step is
+        marked running in the task store first (Orchestrator.approving), and the task may go on with what the
+        approve did (_continue_task). The approve of any other request never moves the task. The audit mark from
+        before it runs."""
+        task = self.orchestrator.waiting_task
+        own = task is not None and request is not None and request is self.orchestrator.waiting_request
+        self.approving_task = task if own else None
+        if own:
+            self.orchestrator.approving()
+        return self.runtime.audit.mark()
+
     def _resume_autopilot(self, said: str) -> str:
         if self.autopilot.paused is None or self.orchestrator.waiting_task is not None or self.runtime.pending:
             return said
         more = self.autopilot.resume(said)
-        return self._say(f"{said} {more}".strip()) if more else said
+        if not more:
+            return said
+        # A plan that ended with this step begins its account with what was just said: it is said once.
+        return self._say(more if more.startswith(said) else f"{said} {more}".strip())
 
     def _ask_confirm(self, question: str, action: Any, capability: str, arguments: dict[str, Any]) -> str:
         """A question of the actor's own, tier 2: "approve" runs ``action`` once, for exactly these arguments."""
@@ -1182,6 +1317,15 @@ class Actor:
             self.site_mode = command.target
             self.site_kind = str(command.extra.get("section") or "")
             return
+        if command.name in _NO_FOLLOW_UPS or (command.name == "open_site" and command.target in WEB_SITES):
+            if said.endswith(" is open.") or said.startswith(("Opened ", "Searching ", "No result names ")):
+                # An installed app, a page found by name, or a popular site or its search (voice_os.webcatalog) is
+                # in front now, and none takes follow-ups: the next words are not typed or searched in the page or
+                # app that was in front before ("open mousepad", "open calculator", "two plus two").
+                self.site_mode = ""
+                self.site_query = ""
+                self.site_kind = ""
+            return
         if command.name == "open_site" and said.endswith(" is open."):
             self.site_mode = command.target
             self.site_query = ""
@@ -1299,6 +1443,8 @@ class Actor:
         """One line for the window. It does not launch anything."""
         if self.paused or self.phase == "paused":
             return "Say resume listening."
+        if self.suggested is not None and time.monotonic() <= self.suggested[1]:
+            return f"Say yes to {self.suggested[0]}, or no."
         if self.field.awaiting_confirmation:
             return "Say yes if your cursor is in the file editor in VS Code, or no."
         if self.field.drafting and self.field.target is not None:

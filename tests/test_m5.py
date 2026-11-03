@@ -125,7 +125,8 @@ class FillTests(unittest.TestCase):
         self.assertIn("I have not submitted it.", actor.accept("submit"))
         self.assertEqual(presses, [])
         self.assertEqual(actor.accept("yes"), "Say approve or reject.")
-        self.assertEqual(actor.accept("approve"), "There is nothing to approve.")
+        # Changed 2026-11-02: the armed submit is tier 3, so plain approve asks for approve submit, as a step does.
+        self.assertEqual(actor.accept("approve"), "Say approve submit.")
         self.assertEqual(presses, [])
         self.assertEqual(actor.accept("approve submit"), "Submitted the form.")
         self.assertEqual(presses, [True])

@@ -156,6 +156,63 @@ class CrashTests(unittest.TestCase):
         self.assertEqual(capabilities, ["list_windows", "list_windows"])
         self.assertEqual(actor.accept("resume the task"), "There is no interrupted task to resume.")
 
+    def test_approving_a_resume_never_approves_a_step_that_then_waits_for_its_own_approve(self):
+        import voice_os.windows as windows
+        from tests.test_windows import WindowDesk
+
+        self.addCleanup(setattr, windows, "CLOSE_SECONDS", windows.CLOSE_SECONDS)
+        windows.CLOSE_SECONDS = 0.2
+        path = Path(tempfile.mkdtemp()) / "tasks.sqlite3"
+        store = TaskStore(path)
+        task = store.create("abc123", "look and close", ["what windows are open", "close this window",
+                                                         "what windows are open"], [0, 2, 0], "sentence")
+        store.move(task, "running")
+        store.mark_step(task, 0, "running")
+        desk = WindowDesk()
+        actor = _actor(desk, screen=BrowserScreen(desk, {}), tasks=path)
+        actor.accept("resume the task")
+        open_windows = desk.stacking()
+        said = actor.accept("approve")
+        self.assertIn("Say approve to close", said)
+        # Before 2026-11-02 this approve also counted for the close: step 2 was marked verified though it never ran.
+        stored = TaskStore(path).get("abc123")
+        assert stored is not None
+        self.assertEqual((stored.status, stored.step_states), ("awaiting_approval", ["verified", "pending", "pending"]))
+        self.assertEqual(desk.stacking(), open_windows)
+        actor.accept("approve")
+        stored = TaskStore(path).get("abc123")
+        assert stored is not None
+        self.assertEqual((stored.status, stored.step_states), ("completed", ["verified", "verified", "verified"]))
+        self.assertEqual(len(desk.stacking()), len(open_windows) - 1)
+
+    def test_a_crash_while_an_approved_step_runs_leaves_it_as_may_have_happened(self):
+        import shutil
+
+        from tests.test_clicks import _setup, _word
+
+        folder = Path(tempfile.mkdtemp())
+        path, at_click = folder / "tasks.sqlite3", folder / "at-click.sqlite3"
+        page = ([_word("Download", 400, 500, 1)], "navigator firefox_firefox", "Get the app - Mozilla Firefox")
+        desk, wid, actor = _setup(*page, tasks=path)
+        actor._run_steps(["click download", "what windows are open"], goal="get the app")
+
+        def clicked(x, y):
+            # Voice OS is killed while the approved click runs: this copy of the task store is what is left.
+            shutil.copy(path, at_click)
+            desk.windows[wid].update(title="Thanks for downloading - Mozilla Firefox")
+
+        desk.on_click = clicked
+        self.assertTrue(actor.accept("approve submit").startswith("Clicked download in Firefox."))
+        left = TaskStore(at_click).get(actor.tasks.recent(1)[0].task_id)
+        assert left is not None
+        self.assertEqual((left.status, left.step_states), ("running", ["running", "pending"]))
+        later_desk, _wid, later = _setup(*page, tasks=at_click)
+        said = later.accept("resume the task")
+        # Before 2026-11-02 the step was still "pending" there: "Next is step 1, click download.", and a second
+        # approve submit downloaded it again.
+        self.assertIn("Step 1, click download, was running when it stopped and may have happened; check it first.", said)
+        self.assertEqual(later_desk.clicks, [])
+
     def test_history_and_forgetting_need_no_guessing(self):
         desk = BrowserDesk(["GitHub"])
         actor = _actor(desk, screen=BrowserScreen(desk, {}), tasks=Path(tempfile.mkdtemp()) / "tasks.sqlite3")
@@ -222,6 +279,29 @@ class ValidationTests(unittest.TestCase):
         task = store.recent(1)[0]
         self.assertEqual((task.status, task.step_states), ("failed", ["verified", "running", "pending"]))
         self.assertEqual(store.resumable(), task)
+
+    def test_an_autopilot_round_that_its_plan_went_on_past_is_not_resumed_on_its_own(self):
+        store = TaskStore(Path(tempfile.mkdtemp()) / "tasks.sqlite3")
+        older = store.create("old000000000", "list windows", ["what windows are open"], [0], "sentence")
+        store.move(older, "failed")
+        first = store.create("a1b2c3d4e5f6-1", "plan", ["open you tube", "open my documents folder"], [1, 1], "autopilot")
+        store.mark_step(first, 0, "failed")
+        store.move(first, "failed")
+        # While it is the plan's last round, resuming it tries the failed step and what never ran after it.
+        self.assertEqual(store.resumable(), first)
+        later = store.create("a1b2c3d4e5f6-2", "plan", ["open my documents folder"], [1], "autopilot")
+        store.mark_step(later, 0, "verified")
+        store.move(later, "completed")
+        # The plan ran the folder step in round 2: round 1 is passed, and an older task of its own is found instead.
+        self.assertEqual(store.resumable(), older)
+        # Another plan's rounds, and a sentence task whose id has a dash, are not affected.
+        other = store.create("ffffffffffff-1", "plan two", ["open you tube"], [1], "autopilot")
+        store.move(other, "interrupted")
+        self.assertEqual(store.resumable(), other)
+        dashed = store.create("my-task-1", "typed", ["open you tube"], [1], "sentence")
+        store.create("my-task-2", "typed", ["open you tube"], [1], "sentence")
+        store.move(dashed, "failed")
+        self.assertEqual(store.resumable(), dashed)
 
     def test_a_resumed_task_is_checked_again(self):
         path = Path(tempfile.mkdtemp()) / "tasks.sqlite3"

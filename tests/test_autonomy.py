@@ -243,6 +243,67 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(run.tail(), ["fine line", "[withheld]"])
         self.assertNotIn("zzz", run.observed())
 
+    def test_questions_about_this_computer_are_read_only_rules(self):
+        for line in ("uname -r", "uname -a", "uptime -p", "whoami", "hostname", "date", "nproc", "lscpu", "lsusb",
+                     "lspci", "lsblk -d -e7", "ip -brief address", "ip -br a", "ip route", "ss -tuln",
+                     "ps -eo pid,comm,%cpu,%mem --sort=-%cpu", "ps -eo pid,comm,%cpu,%mem --sort=-%mem",
+                     "xrandr --query", "xrandr --current", "nmcli device status", "python3 --version", "node --version", "git --version",
+                     "which python3", "file -b README.md", "stat README.md", "df -h .", "df -h --exclude-type=tmpfs",
+                     "grep -rn -I x", "find . -not -path */.*"):
+            with self.subTest(line=line):
+                self.assertEqual(tier_of(line), 0, parse_line(line))
+
+    def test_computer_commands_that_could_change_something_are_refused(self):
+        refused = {
+            "ip route add default via 192.0.2.1": "at most 0 names",
+            "ip link set wlp0s20f3 down": "not on the command allowlist",
+            "ip -brief address flush": "at most 0 names",
+            "ip address add 192.0.2.9/24 dev lo": "not on the command allowlist",
+            "ss -K": "flag -K is not allowed",
+            "ss -tulnp": "flag -tulnp is not allowed",
+            "ps aux": "not on the command allowlist",
+            "ps -eo pid,args": "not on the command allowlist",
+            "ps -eo pid,comm,%cpu,%mem -o args": "flag -o is not allowed",
+            "hostname evil": "at most 0 names",
+            "date -s 12:00": "flag -s is not allowed",
+            "date +%s": "at most 0 names",
+            "xrandr --output eDP-1 --off": "not on the command allowlist",
+            "xrandr": "not on the command allowlist",
+            "nmcli device disconnect wlp0s20f3": "not on the command allowlist",
+            "nmcli radio wifi off": "not on the command allowlist",
+            "uptime -s": "flag -s is not allowed",
+            "lsblk -o NAME": "flag -o is not allowed",
+            "df --exclude-type=ext4": "flag --exclude-type=ext4 is not allowed",
+            "file -C": "flag -C is not allowed",
+            "stat /etc/shadow": "not a plain name",
+            "stat ../x": "outside the project",
+            "find . -not -name x -delete": "flag -delete is not allowed",
+            "which -a python3": "flag -a is not allowed",
+        }
+        for line, why in refused.items():
+            with self.subTest(line=line):
+                checked = parse_line(line)
+                self.assertIsInstance(checked, str)
+                self.assertIn(why, str(checked))
+                self.assertEqual(tier_of(line), 4)
+
+    def test_only_questions_about_this_computer_run_without_an_approved_project(self):
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(commands, "LOGS", Path(folder) / "logs"):
+            ctx = SimpleNamespace(files=FileLibrary(()), notes={}, cancel=CancelToken(), desktop=None, home=folder)
+            said = commands.run_command({"project": "this", "line": "uname -r"}, ctx)
+            self.assertTrue(said.startswith("Ran uname -r on this computer: it finished. Last lines: "), said)
+            run = ctx.notes["command"]
+            self.assertEqual(Path(run.log).read_text().splitlines()[0], f"$ uname -r  (in {folder})")
+            self.assertNotIn("project", ctx.notes)
+            self.assertEqual(commands.run_command({"project": "this", "line": "git status"}, ctx),
+                             "Say which project. Approved projects are none.")
+            # A project that was named is never swapped for another folder.
+            self.assertEqual(commands.run_command({"project": "classroom", "line": "uname -r"}, ctx),
+                             "classroom is not an approved project. Approved projects are none.")
+            self.assertEqual(os.listdir(Path(folder) / "logs"), [Path(run.log).name])
+
 
 def _step(phrase: str):
     return check_step({"do": phrase}, lambda text: plan(text, FileLibrary(())))

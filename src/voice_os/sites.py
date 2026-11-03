@@ -23,6 +23,9 @@ from voice_os.desktop import Window
 from voice_os.research import BY_KEY as RESEARCH_KEYS
 from voice_os.research import SOURCES
 from voice_os.text import apply_punctuation, normalize
+from voice_os.webcatalog import BY_KEY as WEB_KEYS
+from voice_os.webcatalog import CATALOG as WEB_SITES
+from voice_os.webcatalog import hosts as web_hosts
 from voice_os.writing import WriteResult
 
 _QUERY = re.compile(r"[A-Za-z0-9]+(?: [A-Za-z0-9]+)*")
@@ -191,9 +194,12 @@ SITES: dict[str, Site] = {
 # AI labs, university research groups and paper sites (voice_os.research): opened the same way, by a fixed address.
 SITES.update({source.key: Site(source.key, source.label, source.url, source.title_token, source.aliases)
               for source in SOURCES})
+# Popular sites by name (voice_os.webcatalog), after the older ones so a title still names those first.
+SITES.update({site.key: Site(site.key, site.label, site.url, site.title_token, site.aliases) for site in WEB_SITES})
 _BY_ALIAS = {alias: site.key for site in SITES.values() for alias in site.aliases}
 _HOSTS = frozenset(
     {urllib.parse.urlparse(source.url).hostname or "" for source in SOURCES}
+    | web_hosts()
     | {
         "grok.com",
         "chatgpt.com",
@@ -1617,7 +1623,9 @@ def site_followup(mode: str, norm: str, query: str = "", kind: str = "") -> str 
     if mode == "vscode":
         return "say:I will not type into Visual Studio Code."
     if mode == "firefox":
-        if resolve_site(norm) is not None or resolve_app(norm) is not None:
+        site = resolve_site(norm)
+        # A popular site's name alone is not an open (voice_os.parse): it gets the hint with the verb.
+        if (site is not None and site.key not in WEB_KEYS) or resolve_app(norm) is not None:
             return None
         return "say:Say which page to open, such as you tube, maps, or git hub."
     return None
@@ -1627,12 +1635,14 @@ def named_page_search(norm: str) -> Site | None:
     """Return a page when the phrase is exactly ``search <that page>``.
 
     ``search the web`` and ``search git hub`` are handled before this.
-    A file search keeps any other ``search`` phrase.
+    A file search keeps any other ``search`` phrase, a popular site's name (voice_os.webcatalog) among them:
+    "search pandas" or "search numpy" searches the project in view, as before the catalog; "open pandas" opens it.
     """
     match = _PAGE_SEARCH.match(norm)
     if match is None:
         return None
-    return resolve_site(match.group("rest"))
+    site = resolve_site(match.group("rest"))
+    return None if site is None or site.key in WEB_KEYS else site
 
 
 def resolve_site(phrase: str) -> Site | None:
@@ -1644,10 +1654,30 @@ def resolve_site(phrase: str) -> Site | None:
     return SITES[key]
 
 
+# What sites put between a page's own words and their name: "Kalman filter - Wikipedia", "Issues · owner/name ·
+# GitHub", "Home / X", "Notion – The all-in-one workspace", and Firefox's " — Mozilla Firefox".
+_TITLE_PARTS = re.compile(r"\s+[-—–|·/]\s+")
+
+
 def site_from_title(title: str) -> Site | None:
+    """The known site a Firefox window title shows, or None.
+
+    Sites give their own name a part of the title of its own, last ("Kalman filter - Wikipedia") or first ("Reddit -
+    Dive into anything"), so the last part that is a site's name (its title token or label) is the site: "YouTube -
+    Wikipedia" is Wikipedia's article about YouTube, as voice_os.context reads it. A name inside a part is the page's
+    own words, and the popular sites (voice_os.webcatalog) are found only by a part of their own: their names are
+    everyday words too, and "How to cook a medium steak" is not on Medium. The older and research sites, whose
+    title words were chosen as their own ("Berkeley Artificial Intelligence"), are still found anywhere in the title
+    when no part names a site.
+    """
+    parts = _TITLE_PARTS.split(" ".join(title.split()).casefold())
+    for part in reversed(parts):
+        for site in SITES.values():
+            if part in (site.title_token.casefold(), site.label.casefold()):
+                return site
     folded = title.casefold()
     for site in SITES.values():
-        if site.title_token.casefold() in folded:
+        if site.key not in WEB_KEYS and site.title_token.casefold() in folded:
             return site
     return None
 

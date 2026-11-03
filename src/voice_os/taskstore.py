@@ -16,6 +16,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from voice_os.paths import open_private, private_dir
+
 # The task state machine. "interrupted" is set at start for tasks a crash or exit left open.
 STATUSES = (
     "created", "planned", "awaiting_approval", "running", "verifying",
@@ -54,6 +56,9 @@ class TaskStore:
     def __init__(self, path: Path | None) -> None:
         self.path = path
         self._memory: sqlite3.Connection | None = None
+        if path is not None:
+            # Made 600 before SQLite opens it (SQLite would make it 644); its journal takes the same mode.
+            os.close(open_private(path, os.O_WRONLY))
         with self._connect() as db:
             db.execute(
                 "CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, goal TEXT, source TEXT, status TEXT, "
@@ -70,7 +75,7 @@ class TaskStore:
             if self._memory is None:
                 self._memory = sqlite3.connect(":memory:", check_same_thread=False)
             return self._memory
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        private_dir(self.path.parent)
         return sqlite3.connect(self.path, timeout=5)
 
     def _save(self, task: StoredTask) -> None:
@@ -113,11 +118,25 @@ class TaskStore:
         return self._rows("ORDER BY updated DESC LIMIT ?", (limit,))
 
     def resumable(self) -> StoredTask | None:
-        """The newest task that stopped part way: interrupted, failed or waiting, with steps left."""
+        """The newest task that stopped part way: interrupted, failed or waiting, with steps left.
+
+        A round of an autopilot plan (id "<plan>-<n>") that a later round of the same plan came after is not one: the
+        plan went on past it, tried it again or replanned it, so resuming it would run again what the plan ran since.
+        """
         for task in self._rows("WHERE status IN ('interrupted', 'failed', 'awaiting_approval') ORDER BY updated DESC LIMIT 10", ()):
-            if task.next_index() < len(task.steps):
+            if task.next_index() < len(task.steps) and not self._passed(task):
                 return task
         return None
+
+    def _passed(self, task: StoredTask) -> bool:
+        """True for an autopilot round that a later round of its plan came after."""
+        plan, _dash, number = task.task_id.rpartition("-")
+        if task.source != "autopilot" or not plan or not number.isdigit():
+            return False
+        prefix = f"{plan}-"
+        later = self._rows("WHERE source = 'autopilot' AND substr(id, 1, ?) = ?", (len(prefix), prefix))
+        return any(other.task_id[len(prefix):].isdigit() and int(other.task_id[len(prefix):]) > int(number)
+                   for other in later)
 
     def interrupt_open(self) -> int:
         """At start: tasks left running or waiting by an exit or crash become interrupted. Returns how many."""

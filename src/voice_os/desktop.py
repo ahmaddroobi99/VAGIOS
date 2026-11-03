@@ -125,6 +125,36 @@ class Desktop:
     def click_word(self, window: int, word: Any) -> None:
         self.click(word.left + word.width // 2, word.top + word.height // 2, window=window)
 
+    def pointer_window(self) -> int | None:
+        """The window under the pointer: the client window, as getmouselocation reports it (seen 2026-11-01)."""
+        here = self._run(["xdotool", "getmouselocation", "--shell"]).stdout.decode(errors="replace")
+        place = dict(line.split("=", 1) for line in here.splitlines() if "=" in line)
+        window = place.get("WINDOW", "")
+        return int(window) if window.isdigit() else None
+
+    def screen_size(self) -> tuple[int, int] | None:
+        """Width and height of the whole screen in pixels; None when xdotool cannot read it."""
+        found = self._run(["xdotool", "getdisplaygeometry"]).stdout.decode(errors="replace").split()
+        return (int(found[0]), int(found[1])) if len(found) == 2 and all(part.isdigit() for part in found) else None
+
+    def press_button(self, button: int, count: int = 1) -> None:
+        """Press a mouse button where the pointer is: 1 left, 2 middle, 3 right; two quick presses are a double click."""
+        self._run(["xdotool", "click", "--repeat", str(max(1, count)), "--delay", "80", str(button)])
+        time.sleep(0.15)
+
+    def wheel(self, button: int, clicks: int) -> None:
+        """Turn the wheel where the pointer is: 4 up, 5 down, 6 left, 7 right."""
+        if clicks <= 0:
+            return
+        delay = str(self.motion.scroll_delay_ms if self.motion.animate else 15)
+        self._run(["xdotool", "click", "--repeat", str(clicks), "--delay", delay, str(button)])
+
+    def workspace(self) -> int | None:
+        """The workspace in front, counted from 0 (EWMH ``_NET_CURRENT_DESKTOP``)."""
+        text = self._run(["xprop", "-root", "_NET_CURRENT_DESKTOP"]).stdout.decode(errors="replace")
+        found = re.search(r"=\s*(\d+)", text)
+        return int(found.group(1)) if found else None
+
     def key(self, combo: str) -> None:
         self._run(["xdotool", "key", "--clearmodifiers", combo])
         time.sleep(0.08)

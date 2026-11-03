@@ -19,6 +19,17 @@ project folder, in their own process group (Stop ends them), with a time
 limit and secret-looking environment variables removed. The full output goes
 to state/commands/ (mode 600); what is spoken or shown to a model is a short,
 scrubbed tail, treated as untrusted data.
+
+Questions about this computer rather than a project (uname -r, uptime -p,
+ip -brief address, ss -tuln, ps with a fixed column list, lscpu, lsblk,
+xrandr --query, nmcli device status) are rules with ``project=False``: each
+takes only the flags and sub-commands listed for it, and none of those changes
+anything. ``ip route`` takes no further words, so ``ip route add`` is refused;
+``hostname`` and ``date`` take no operand, which is how they would be set;
+``xrandr`` is allowed only as ``--query`` or ``--current``. Such a command needs no
+approved project: it runs in the project in view when there is one (so
+``python3 --version`` there means the project's own Python), else in the home
+folder. voice_os.clispeak turns plain questions into these lines.
 """
 
 from __future__ import annotations
@@ -34,7 +45,7 @@ from pathlib import Path
 from typing import Any
 
 from voice_os.devtools import _environment
-from voice_os.paths import STATE
+from voice_os.paths import STATE, open_private, private_dir
 from voice_os.projects import resolve
 
 RUN_COMMAND = "run_command"
@@ -72,13 +83,19 @@ NEVER_GIT = frozenset({"push", "commit", "reset", "clean", "rebase", "merge", "r
 
 @dataclass(frozen=True)
 class Rule:
-    """``prefix`` is the program and sub-command words; ``flags`` ending in ``*`` match by prefix."""
+    """``prefix`` is the program and sub-command words; ``flags`` ending in ``*`` match by prefix.
+
+    ``paths``: the operands are paths inside the project (checked for ``..``, ``/`` and ``~``); False for names
+    such as a program or a package. ``project``: the command reads the approved project folder; False for a
+    question about this computer, which needs no approved project.
+    """
 
     prefix: tuple[str, ...]
     tier: int
     flags: frozenset[str] = frozenset()
     operands: int = 0
     paths: bool = True
+    project: bool = True
 
     def allows_flag(self, token: str) -> bool:
         if token in self.flags:
@@ -90,8 +107,13 @@ class Rule:
         )
 
 
-def _rule(prefix: str, tier: int, flags: str = "", operands: int = 0, *, paths: bool = True) -> Rule:
-    return Rule(tuple(prefix.split()), tier, frozenset(flags.split()), operands, paths)
+def _rule(prefix: str, tier: int, flags: str = "", operands: int = 0, *, paths: bool = True,
+          project: bool = True) -> Rule:
+    return Rule(tuple(prefix.split()), tier, frozenset(flags.split()), operands, paths, project)
+
+
+# df without the in-memory and snap filesystems, which are most of its lines on this laptop (14 lines, 6 disks).
+_DF_REAL = "--exclude-type=tmpfs --exclude-type=squashfs --exclude-type=efivarfs --exclude-type=devtmpfs"
 
 
 RULES: tuple[Rule, ...] = (
@@ -112,24 +134,51 @@ RULES: tuple[Rule, ...] = (
     _rule("head", 0, "-n -[0-9]*", 3),
     _rule("tail", 0, "-n -[0-9]*", 3),
     _rule("cat", 0, "-n", 2),
-    _rule("grep", 0, "-r -R -n -i -l -c -w -rn -rni -ri -in -nr -E -F -v --include=* --exclude=* --exclude-dir=* -A -B -C -m", 4),
+    # -I skips binary files; with no folder named, -r searches the working folder (an --exclude-dir=.* glob would
+    # also exclude a "." given on the line, so voice_os.clispeak names none).
+    _rule("grep", 0, "-r -R -n -i -I -l -c -w -rn -rni -ri -in -nr -E -F -v --include=* --exclude=* --exclude-dir=* "
+                     "-A -B -C -m", 4),
     _rule("rg", 0, "-n -i -l -c -w -F -t -g --type=* --glob=* -A -B -C -m", 4),
-    _rule("find", 0, "-name -iname -type -maxdepth -mindepth -path -newer -size -mtime", 6),
+    # -not only negates a test, as in -not -path */.* (no -exec, -delete, -fprint or -prune).
+    _rule("find", 0, "-name -iname -type -maxdepth -mindepth -path -newer -size -mtime -not", 6),
     _rule("du", 0, "-sh -h -s -d -d1 --max-depth=*", 2),
-    _rule("df", 0, "-h", 1, paths=False),
-    _rule("free", 0, "-h -m -g", 0),
-    _rule("uname", 0, "-a -r -m", 0),
-    _rule("uptime", 0),
-    _rule("nproc", 0),
-    _rule("lscpu", 0),
-    _rule("lsusb", 0),
-    _rule("lsblk", 0),
-    _rule("nvidia-smi", 0, "-L --query-gpu=* --format=*", 0),
-    _rule("which", 0, "", 3, paths=False),
-    _rule("python3 --version", 0),
-    _rule("python --version", 0),
-    _rule("gcc --version", 0),
-    _rule("cmake --version", 0),
+    _rule("file", 0, "-b", 3),
+    _rule("stat", 0, "", 3),
+    # This computer: no approved project is needed (Rule.project).
+    _rule("df", 0, f"-h {_DF_REAL}", 1, paths=False, project=False),
+    _rule("free", 0, "-h -m -g", 0, project=False),
+    _rule("uname", 0, "-a -r -m -s", 0, project=False),
+    _rule("uptime", 0, "-p", 0, project=False),
+    _rule("whoami", 0, project=False),
+    # No flags and no operands: "hostname NAME" and "date -s" would set them.
+    _rule("hostname", 0, project=False),
+    _rule("date", 0, project=False),
+    _rule("nproc", 0, project=False),
+    _rule("lscpu", 0, project=False),
+    _rule("lsusb", 0, project=False),
+    _rule("lspci", 0, project=False),
+    _rule("lsblk", 0, "-d -e7", 0, project=False),
+    # Only these ip forms; every other ip sub-command (link set, address add, route add, flush) is refused.
+    _rule("ip -brief address", 0, project=False),
+    _rule("ip -br a", 0, project=False),
+    _rule("ip route", 0, project=False),
+    # Listening sockets only: no -K (kill), no -p, no filter words.
+    _rule("ss", 0, "-tuln -tln -uln", 0, project=False),
+    # A fixed column list: the program name (comm), never its arguments, which can hold keys.
+    _rule("ps -eo pid,comm,%cpu,%mem", 0, "--sort=-%cpu --sort=-%mem", 0, project=False),
+    # Reading the screen layout; any other xrandr flag changes it. --current reads it without polling the outputs
+    # again (xrandr(1)), which on some laptops makes the screen flicker.
+    _rule("xrandr --query", 0, project=False),
+    _rule("xrandr --current", 0, project=False),
+    _rule("nmcli device status", 0, project=False),
+    _rule("nvidia-smi", 0, "-L --query-gpu=* --format=*", 0, project=False),
+    _rule("which", 0, "", 3, paths=False, project=False),
+    _rule("python3 --version", 0, project=False),
+    _rule("python --version", 0, project=False),
+    _rule("node --version", 0, project=False),
+    _rule("git --version", 0, project=False),
+    _rule("gcc --version", 0, project=False),
+    _rule("cmake --version", 0, project=False),
     _rule("pip list", 0, "--outdated", 0),
     _rule("pip show", 0, "", 3, paths=False),
     _rule("ros2 topic list", 0, "-t", 0),
@@ -251,6 +300,8 @@ def tier_of(line: str) -> int:
 
 @dataclass
 class CommandRun:
+    """One finished command; ``project`` is the approved root it ran in, "" when it ran for this computer alone."""
+
     project: str
     command: str
     exit_code: int | None
@@ -259,9 +310,12 @@ class CommandRun:
     log: str
     timed_out: bool = False
 
+    def lines(self) -> list[str]:
+        """Every non-empty output line, scrubbed: a secret-looking line is "[withheld]"."""
+        return [_shown(line) for line in self.output.splitlines() if line.strip()]
+
     def tail(self, lines: int = SPOKEN_LINES) -> list[str]:
-        kept = [_shown(line) for line in self.output.splitlines() if line.strip()]
-        return kept[-lines:]
+        return self.lines()[-lines:]
 
     def observed(self) -> str:
         """The output a model may see: scrubbed and cut, labelled as data."""
@@ -275,7 +329,8 @@ class CommandRun:
             return f"{self.command} ran too long, so I stopped it."
         state = "finished" if self.exit_code == 0 else f"ended with exit code {self.exit_code}"
         tail = self.tail()
-        said = f"Ran {self.command} in {self.project}: it {state}."
+        where = f"in {self.project}" if self.project else "on this computer"
+        said = f"Ran {self.command} {where}: it {state}."
         if tail:
             said += " Last lines: " + " / ".join(line[:120] for line in tail)
         return said
@@ -294,14 +349,12 @@ def _command_environment() -> dict[str, str]:
     return {name: value for name, value in _environment().items() if not name.startswith("GIT_CONFIG_")}
 
 
-def _argv(command: CommandLine, root: Path) -> list[str]:
-    """Project Python for python and pytest when the project has a virtual environment."""
+def _argv(command: CommandLine, root: Path | None) -> list[str]:
+    """Project Python for python and pytest when the project has a virtual environment; none outside a project."""
     argv = list(command.argv)
     if argv[0] in {"python", "python3", "pytest"}:
-        python = next(
-            (str(path) for path in (root / ".venv" / "bin" / "python", root / "venv" / "bin" / "python") if path.is_file()),
-            "python3",
-        )
+        places = (root / ".venv" / "bin" / "python", root / "venv" / "bin" / "python") if root is not None else ()
+        python = next((str(path) for path in places if path.is_file()), "python3")
         argv = [python, "-m", "pytest", *argv[1:]] if argv[0] == "pytest" else [python, *argv[1:]]
     return argv
 
@@ -310,17 +363,21 @@ def run_command(arguments: dict[str, str], ctx: Any) -> str:
     checked = parse_line(arguments["line"])
     if isinstance(checked, str):
         return checked
-    root, problem = resolve({"project": arguments.get("project", "this")}, ctx)
-    if root is None:
+    wanted = arguments.get("project", "this")
+    root, problem = resolve({"project": wanted}, ctx)
+    # A question about this computer runs in the project in view when there is one, else in the home folder;
+    # a project that was named and is not approved is said, never swapped for another folder.
+    if root is None and (checked.rule.project or wanted != "this"):
         return problem
+    folder = root.path if root is not None else Path(getattr(ctx, "home", None) or Path.home())
     ctx.cancel.check()
-    LOGS.mkdir(parents=True, exist_ok=True)
+    private_dir(LOGS)
     started = time.monotonic()
     limit = READ_SECONDS if checked.tier == 0 else WORK_SECONDS
     try:
         process = subprocess.Popen(
-            _argv(checked, root.path), cwd=root.path, env=_command_environment(), stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True,
+            _argv(checked, root.path if root is not None else None), cwd=folder, env=_command_environment(),
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True,
         )
     except OSError as error:
         return f"I could not start {checked.shown()}: {error.strerror or error}."
@@ -337,14 +394,17 @@ def run_command(arguments: dict[str, str], ctx: Any) -> str:
         output_bytes, _ = process.communicate()
     output = output_bytes.decode("utf-8", errors="replace")
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    log = LOGS / f"{root.name}-{stamp}-{checked.argv[0]}.log"
-    log.write_text(f"$ {checked.shown()}  (in {root.path})\n{output}", encoding="utf-8")
-    log.chmod(0o600)
+    name = root.name if root is not None else ""
+    log = LOGS / f"{name or 'computer'}-{stamp}-{checked.argv[0]}.log"
+    # Made 600 when it is created (voice_os.paths), never readable by others for a moment before a chmod.
+    with os.fdopen(open_private(log, os.O_WRONLY | os.O_TRUNC), "w", encoding="utf-8") as handle:
+        handle.write(f"$ {checked.shown()}  (in {folder})\n{output}")
     ctx.cancel.check()
-    run = CommandRun(root.name, checked.shown(), process.returncode, time.monotonic() - started, output, str(log),
+    run = CommandRun(name, checked.shown(), process.returncode, time.monotonic() - started, output, str(log),
                      timed_out)
     ctx.notes["command"] = run
-    ctx.notes["project"] = root.name
+    if root is not None:
+        ctx.notes["project"] = root.name
     return run.summary()
 
 

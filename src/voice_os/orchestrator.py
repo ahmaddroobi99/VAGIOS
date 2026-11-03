@@ -44,6 +44,8 @@ class Hooks:
     announce: Callable[[str], None] = lambda _line: None
     # A step's tier, or why it cannot run (a full sentence); called for every step before the first runs.
     check: Callable[[str], tuple[int, str]] = lambda _step: (0, "")
+    # The approval request that waits now (voice_os.approvals.Broker.current), asked when a step starts waiting.
+    asked: Callable[[], Any] = lambda: None
 
 
 def check_limits(steps: list[str]) -> str:
@@ -64,6 +66,9 @@ class Orchestrator:
         # The task waiting for an approval of one of its steps; continued or ended by the actor.
         self.waiting_task: StoredTask | None = None
         self.waiting_index = 0
+        # The request that step asked (Hooks.asked). Only an approve of this request goes on with the task: a newer
+        # request supersedes it (voice_os.approvals), and the approve of that one is never this step's.
+        self.waiting_request: Any = None
 
     def validate(self, steps: list[str], first: int = 0) -> tuple[list[int], str]:
         """Every step's tier, and why the task may not start ("" when it may). Nothing runs here."""
@@ -94,7 +99,7 @@ class Orchestrator:
         done: list[str] = []
         previewed = False
         began = self.clock()
-        self.waiting_task = None
+        self.waiting_task, self.waiting_request = None, None
         for index in range(start, total):
             step = steps[index]
             left = steps[index + 1 :]
@@ -125,7 +130,7 @@ class Orchestrator:
             if self.hooks.waiting() or result.outcome is Outcome.WAITING:
                 self.store.mark_step(task, index, "pending")
                 self.store.move(task, "awaiting_approval", self.hooks.screen())
-                self.waiting_task, self.waiting_index = task, index
+                self.waiting_task, self.waiting_index, self.waiting_request = task, index, self.hooks.asked()
                 asked = f"{said} After that, I continue with: {', '.join(left)}." if left else said
                 # What the steps before the question found is said too: a grep's result must not vanish behind it.
                 return " ".join([*done, asked])
@@ -157,12 +162,30 @@ class Orchestrator:
             return f"Done, the last {total - start} of {total} steps. " + " ".join(done)
         return f"Done, {total} steps. " + " ".join(done)
 
+    def approving(self) -> None:
+        """The waiting step's approve is about to be tried, and its action may run now. It is marked running first,
+        as run() marks every step before it runs: a crash while it runs then leaves it as may have happened, so a
+        restart warns before going on and never offers it again as not started."""
+        task, index = self.waiting_task, self.waiting_index
+        if task is None:
+            return
+        self.store.mark_step(task, index, "running")
+        self.store.move(task, "running")
+
+    def still_waiting(self) -> None:
+        """The words said did not grant the waiting step, so it did not run: it waits for its approve again."""
+        task, index = self.waiting_task, self.waiting_index
+        if task is None:
+            return
+        self.store.mark_step(task, index, "pending")
+        self.store.move(task, "awaiting_approval")
+
     def after_approval(self, records: list[dict[str, Any]], said: str) -> str:
         """The waiting step was approved and ran: record it and go on with the rest; "" when no task was waiting."""
         task, index = self.waiting_task, self.waiting_index
         if task is None:
             return ""
-        self.waiting_task = None
+        self.waiting_task, self.waiting_request = None, None
         result = result_from_records(records, said)
         if result.outcome is Outcome.SUCCEEDED:
             self.store.mark_step(task, index, "verified")
@@ -171,9 +194,11 @@ class Orchestrator:
                 return ""
             return self.run(task, index + 1)
         if result.outcome is Outcome.WAITING:
-            self.waiting_task, self.waiting_index = task, index
+            self.waiting_task, self.waiting_index, self.waiting_request = task, index, self.hooks.asked()
             return ""
-        self.store.mark_step(task, index, "failed")
+        # It ran but could not be confirmed, so it may have happened: left "running", as run() leaves such a step, so
+        # a resume warns first and the autopilot never repeats it. Recorded as failed, it was offered again as new.
+        self.store.mark_step(task, index, "running" if records and result.outcome is Outcome.UNKNOWN else "failed")
         self.store.move(task, "failed", self.hooks.screen())
         left = task.steps[index + 1 :]
         return f"I did not run: {', '.join(left)}." if left else ""
@@ -186,7 +211,7 @@ class Orchestrator:
         task, index = self.waiting_task, self.waiting_index
         if task is None:
             return ""
-        self.waiting_task = None
+        self.waiting_task, self.waiting_request = None, None
         left = task.steps[index + 1 :]
         if not granted:
             self.store.mark_step(task, index, "skipped")
@@ -203,14 +228,14 @@ class Orchestrator:
         task = self.waiting_task
         if task is None:
             return
-        self.waiting_task = None
+        self.waiting_task, self.waiting_request = None, None
         self.store.move(task, "cancelled", self.hooks.screen())
 
     def after_rejection(self) -> str:
         task, index = self.waiting_task, self.waiting_index
         if task is None:
             return ""
-        self.waiting_task = None
+        self.waiting_task, self.waiting_request = None, None
         self.store.mark_step(task, index, "skipped")
         self.store.move(task, "cancelled", self.hooks.screen())
         left = task.steps[index + 1 :]

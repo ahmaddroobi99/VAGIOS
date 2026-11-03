@@ -354,6 +354,15 @@
   "name": "click_control",
   "text": "click help"
  },
+ "click here": {
+  "extra": {
+   "button": "left",
+   "mode": "word"
+  },
+  "kind": "action",
+  "name": "click_pointer",
+  "text": "click here"
+ },
  "click log in": {
   "extra": {
    "index": "only",
@@ -526,11 +535,13 @@
  },
  "click twelve": {
   "extra": {
-   "index": "only",
-   "label": "twelve"
+   "label": "-",
+   "number": "12",
+   "place": "-",
+   "window": "-"
   },
   "kind": "action",
-  "name": "click_control",
+  "name": "click_hint",
   "text": "click twelve"
  },
  "click view": {
@@ -550,6 +561,15 @@
   "kind": "action",
   "name": "click_control",
   "text": "click yes"
+ },
+ "close the editor": {
+  "extra": {
+   "action": "close_editor",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "close the editor"
  },
  "close the menu": {
   "extra": {
@@ -584,6 +604,15 @@
   "name": "close_window",
   "text": "close this window"
  },
+ "comment the line": {
+  "extra": {
+   "action": "comment_line",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "comment the line"
+ },
  "copy that": {
   "kind": "action",
   "name": "copy_selection",
@@ -612,10 +641,24 @@
   "kind": "refuse",
   "text": "I will not delete files by voice. Nothing was deleted."
  },
+ "delete the line": {
+  "extra": {
+   "action": "delete_line",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "delete the line"
+ },
  "describe my screen": {
   "kind": "action",
   "name": "describe_screen",
   "text": "describe my screen"
+ },
+ "describe this window": {
+  "kind": "action",
+  "name": "where_am_i",
+  "text": "describe this window"
  },
  "discard the change": {
   "kind": "action",
@@ -629,6 +672,15 @@
   "kind": "action",
   "name": "system_status",
   "text": "disk space"
+ },
+ "double click": {
+  "extra": {
+   "button": "double",
+   "mode": "word"
+  },
+  "kind": "action",
+  "name": "click_pointer",
+  "text": "double click"
  },
  "download the app and open git": {
   "extra": {
@@ -765,11 +817,12 @@
  },
  "focus explorer": {
   "extra": {
-   "mode": "focus"
+   "action": "explorer",
+   "times": "1"
   },
-  "kind": "control",
-  "name": "open_app",
-  "target": "explorer"
+  "kind": "action",
+  "name": "key_action",
+  "text": "focus explorer"
  },
  "focus file manager": {
   "extra": {
@@ -867,6 +920,15 @@
   "name": "open_app",
   "target": "text editor"
  },
+ "focus the address bar": {
+  "extra": {
+   "action": "address_bar",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "focus the address bar"
+ },
  "focus visual studio": {
   "extra": {
    "mode": "focus"
@@ -898,6 +960,40 @@
   "kind": "control",
   "name": "open_app",
   "target": "vscode"
+ },
+ "force quit firefox": {
+  "extra": {
+   "app": "firefox"
+  },
+  "kind": "action",
+  "name": "force_stop_app",
+  "text": "force quit firefox"
+ },
+ "force quit mousepad": {
+  "extra": {
+   "app": "mousepad"
+  },
+  "kind": "action",
+  "name": "force_stop_app",
+  "text": "force quit mousepad"
+ },
+ "format the document": {
+  "extra": {
+   "action": "format_document",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "format the document"
+ },
+ "full screen": {
+  "extra": {
+   "action": "full_screen",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "full screen"
  },
  "gather requirements": {
   "kind": "dictation",
@@ -946,6 +1042,15 @@
   "kind": "action",
   "name": "page_control",
   "text": "go back"
+ },
+ "go back a folder": {
+  "extra": {
+   "action": "folder_back",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "go back a folder"
  },
  "go back a minute": {
   "extra": {
@@ -1013,6 +1118,15 @@
   "target": "colab",
   "text": "go to co lab"
  },
+ "go to definition": {
+  "extra": {
+   "action": "definition",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "go to definition"
+ },
  "go to docs": {
   "kind": "action",
   "name": "open_site",
@@ -1025,13 +1139,39 @@
   "target": "github",
   "text": "go to git hub"
  },
+ "go to line": {
+  "extra": {
+   "action": "goto_line",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "go to line"
+ },
  "go to line forty two": {
+  "extra": {
+   "action": "goto_line",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "go to line forty two"
+ },
+ "go to new terminal": {
   "extra": {
    "mode": "launch"
   },
   "kind": "control",
   "name": "open_app",
-  "target": "line forty two"
+  "target": "new terminal"
+ },
+ "go to quick open": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "quick open"
  },
  "go to rock": {
   "kind": "action",
@@ -1039,13 +1179,70 @@
   "target": "grok",
   "text": "go to rock"
  },
- "go to tab three": {
+ "go to settings": {
+  "kind": "refuse",
+  "text": "That changes the system. I do not start system or settings tools by voice; open it from the menu yourself."
+ },
+ "go to symbol": {
   "extra": {
    "mode": "launch"
   },
   "kind": "control",
   "name": "open_app",
-  "target": "tab three"
+  "target": "symbol"
+ },
+ "go to tab three": {
+  "extra": {
+   "action": "tab_3",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "go to tab three"
+ },
+ "go to tab two": {
+  "extra": {
+   "action": "tab_2",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "go to tab two"
+ },
+ "go to the search": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "search"
+ },
+ "go to the search view": {
+  "extra": {
+   "action": "search_view",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "go to the search view"
+ },
+ "go to workspace two": {
+  "extra": {
+   "action": "workspace_2",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "go to workspace two"
+ },
+ "go up a folder": {
+  "extra": {
+   "action": "parent_folder",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "go up a folder"
  },
  "hello world this is a test": {
   "kind": "dictation",
@@ -1107,9 +1304,24 @@
   "name": "open_app",
   "target": "mozilla firefox"
  },
+ "hide numbers": {
+  "kind": "action",
+  "name": "hide_hints",
+  "text": "hide numbers"
+ },
  "hide the details": {
-  "kind": "dictation",
+  "kind": "action",
+  "name": "hide_details",
   "text": "hide the details"
+ },
+ "how long has the computer been on": {
+  "extra": {
+   "line": "uptime -p",
+   "project": "this"
+  },
+  "kind": "action",
+  "name": "cli_answer",
+  "text": "how long has the computer been on"
  },
  "how much disk space do i have": {
   "extra": {
@@ -1119,13 +1331,78 @@
   "name": "system_status",
   "text": "how much disk space do i have"
  },
+ "icon view": {
+  "extra": {
+   "action": "icon_view",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "icon view"
+ },
+ "is firefox responding": {
+  "extra": {
+   "app": "firefox"
+  },
+  "kind": "action",
+  "name": "app_status",
+  "text": "is firefox responding"
+ },
+ "is mousepad responding": {
+  "extra": {
+   "app": "mousepad"
+  },
+  "kind": "action",
+  "name": "app_status",
+  "text": "is mousepad responding"
+ },
+ "is vs code responding": {
+  "extra": {
+   "app": "vs code"
+  },
+  "kind": "action",
+  "name": "app_status",
+  "text": "is vs code responding"
+ },
  "list every command": {
   "kind": "dictation",
   "text": "list every command"
  },
+ "list the files here": {
+  "extra": {
+   "line": "ls -la",
+   "project": "this"
+  },
+  "kind": "action",
+  "name": "cli_answer",
+  "text": "list the files here"
+ },
  "list the processes": {
-  "kind": "dictation",
+  "extra": {
+   "line": "ps -eo pid,comm,%cpu,%mem --sort=-%cpu",
+   "project": "this"
+  },
+  "kind": "action",
+  "name": "cli_answer",
   "text": "list the processes"
+ },
+ "list view": {
+  "extra": {
+   "action": "list_view",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "list view"
+ },
+ "lock the screen": {
+  "extra": {
+   "action": "lock_screen",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "lock the screen"
  },
  "louder": {
   "extra": {
@@ -1213,6 +1490,15 @@
   "name": "move_download",
   "text": "move my newest download to my documents folder"
  },
+ "move the mouse to the center": {
+  "extra": {
+   "of": "window",
+   "place": "centre"
+  },
+  "kind": "action",
+  "name": "move_pointer",
+  "text": "move the mouse to the center"
+ },
  "mute": {
   "extra": {
    "change": "mute"
@@ -1269,6 +1555,33 @@
   "target": "subscriptions",
   "text": "my subscriptions"
  },
+ "navigate back": {
+  "extra": {
+   "action": "navigate_back",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "navigate back"
+ },
+ "navigate forward": {
+  "extra": {
+   "action": "navigate_forward",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "navigate forward"
+ },
+ "new document": {
+  "extra": {
+   "action": "new_document",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "new document"
+ },
  "new email": {
   "extra": {
    "section": "compose"
@@ -1285,6 +1598,33 @@
   "kind": "action",
   "name": "page_control",
   "text": "new tab"
+ },
+ "new terminal": {
+  "extra": {
+   "action": "new_terminal",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "new terminal"
+ },
+ "next editor": {
+  "extra": {
+   "action": "next_editor",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "next editor"
+ },
+ "next match": {
+  "extra": {
+   "action": "find_next",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "next match"
  },
  "next menu": {
   "extra": {
@@ -1312,7 +1652,12 @@
   "text": "next video"
  },
  "next workspace": {
-  "kind": "dictation",
+  "extra": {
+   "action": "next_workspace",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
   "text": "next workspace"
  },
  "no": {
@@ -1327,11 +1672,44 @@
   "name": "open_app",
   "target": "mozilla firefox"
  },
+ "open a new terminal": {
+  "extra": {
+   "action": "new_terminal",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "open a new terminal"
+ },
+ "open a private window": {
+  "extra": {
+   "action": "private_window",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "open a private window"
+ },
+ "open amazon": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "amazon",
+  "text": "open amazon"
+ },
  "open amazon science": {
   "kind": "action",
   "name": "open_site",
   "target": "amazon_science",
   "text": "open amazon science"
+ },
+ "open an incognito window": {
+  "extra": {
+   "action": "private_window",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "open an incognito window"
  },
  "open anthropic": {
   "kind": "action",
@@ -1367,11 +1745,11 @@
  },
  "open calculator": {
   "extra": {
-   "mode": "launch"
+   "name": "calculator"
   },
-  "kind": "control",
-  "name": "open_app",
-  "target": "calculator"
+  "kind": "action",
+  "name": "open_web_place",
+  "text": "open calculator"
  },
  "open calendar": {
   "kind": "action",
@@ -1443,11 +1821,53 @@
   "target": "colab",
   "text": "open college lab"
  },
+ "open command palette": {
+  "extra": {
+   "action": "command_palette",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "open command palette"
+ },
+ "open copilot chat": {
+  "extra": {
+   "agent": "copilot"
+  },
+  "kind": "action",
+  "name": "open_coding_agent",
+  "text": "open copilot chat"
+ },
+ "open coursera": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "coursera",
+  "text": "open coursera"
+ },
  "open deep mind": {
   "kind": "action",
   "name": "open_site",
   "target": "deepmind",
   "text": "open deep mind"
+ },
+ "open details": {
+  "kind": "action",
+  "name": "show_details",
+  "text": "open details"
+ },
+ "open developer tools": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "developer tools"
+ },
+ "open discord": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "discord",
+  "text": "open discord"
  },
  "open docs": {
   "kind": "action",
@@ -1460,6 +1880,18 @@
   "name": "open_site",
   "target": "drive",
   "text": "open drive"
+ },
+ "open dropbox": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "dropbox",
+  "text": "open dropbox"
+ },
+ "open facebook": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "facebook",
+  "text": "open facebook"
  },
  "open file manager": {
   "extra": {
@@ -1476,6 +1908,14 @@
   "kind": "control",
   "name": "open_app",
   "target": "files"
+ },
+ "open find": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "find"
  },
  "open fire folks": {
   "extra": {
@@ -1501,13 +1941,19 @@
   "name": "open_app",
   "target": "firefox"
  },
+ "open gemini": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "gemini",
+  "text": "open gemini"
+ },
  "open gimp": {
   "extra": {
-   "mode": "launch"
+   "name": "gimp"
   },
-  "kind": "control",
-  "name": "open_app",
-  "target": "gimp"
+  "kind": "action",
+  "name": "open_web_place",
+  "text": "open gimp"
  },
  "open git": {
   "kind": "action",
@@ -1563,17 +2009,41 @@
   "target": "maps",
   "text": "open google maps"
  },
+ "open google news": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "google_news",
+  "text": "open google news"
+ },
  "open google research": {
   "kind": "action",
   "name": "open_site",
   "target": "google_research",
   "text": "open google research"
  },
+ "open google scholar": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "google_scholar",
+  "text": "open google scholar"
+ },
+ "open google translate": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "google_translate",
+  "text": "open google translate"
+ },
  "open grow rock": {
   "kind": "action",
   "name": "open_site",
   "target": "grok",
   "text": "open grow rock"
+ },
+ "open hacker news": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "hacker_news",
+  "text": "open hacker news"
  },
  "open harvard engineering": {
   "kind": "action",
@@ -1587,18 +2057,45 @@
   "target": "huggingface",
   "text": "open hugging face"
  },
+ "open incognito": {
+  "extra": {
+   "action": "private_window",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "open incognito"
+ },
+ "open instagram": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "instagram",
+  "text": "open instagram"
+ },
  "open its read me": {
   "kind": "action",
   "name": "open_readme",
   "text": "open its read me"
  },
+ "open khan academy": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "khan_academy",
+  "text": "open khan academy"
+ },
  "open lichess": {
   "extra": {
-   "mode": "launch"
+   "name": "lichess"
   },
-  "kind": "control",
-  "name": "open_app",
-  "target": "lichess"
+  "kind": "action",
+  "name": "open_web_place",
+  "text": "open lichess"
+ },
+ "open linkedin": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "linkedin",
+  "text": "open linkedin"
  },
  "open m i t computer science lab": {
   "kind": "action",
@@ -1703,6 +2200,36 @@
   "target": "nature_mi",
   "text": "open nature machine intelligence"
  },
+ "open netflix": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "netflix",
+  "text": "open netflix"
+ },
+ "open new document": {
+  "extra": {
+   "action": "new_document",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "open new document"
+ },
+ "open new terminal": {
+  "extra": {
+   "action": "new_terminal",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "open new terminal"
+ },
+ "open notion": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "notion",
+  "text": "open notion"
+ },
  "open nvidia blog": {
   "kind": "action",
   "name": "open_site",
@@ -1727,13 +2254,32 @@
   "target": "openai",
   "text": "open open ai"
  },
- "open reddit": {
+ "open outlook": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "outlook",
+  "text": "open outlook"
+ },
+ "open perplexity": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "perplexity",
+  "text": "open perplexity"
+ },
+ "open quick open": {
   "extra": {
-   "mode": "launch"
+   "action": "quick_open",
+   "times": "1"
   },
-  "kind": "control",
-  "name": "open_app",
-  "target": "reddit"
+  "kind": "action",
+  "name": "key_action",
+  "text": "open quick open"
+ },
+ "open reddit": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "reddit",
+  "text": "open reddit"
  },
  "open rock": {
   "kind": "action",
@@ -1741,13 +2287,44 @@
   "target": "grok",
   "text": "open rock"
  },
- "open stack overflow": {
+ "open search": {
   "extra": {
    "mode": "launch"
   },
   "kind": "control",
   "name": "open_app",
-  "target": "stack overflow"
+  "target": "search"
+ },
+ "open search view": {
+  "extra": {
+   "action": "search_view",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "open search view"
+ },
+ "open settings": {
+  "kind": "refuse",
+  "text": "That changes the system. I do not start system or settings tools by voice; open it from the menu yourself."
+ },
+ "open slack": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "slack",
+  "text": "open slack"
+ },
+ "open spotify": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "spotify",
+  "text": "open spotify"
+ },
+ "open stack overflow": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "stackoverflow",
+  "text": "open stack overflow"
  },
  "open stanford ai": {
   "kind": "action",
@@ -1787,6 +2364,24 @@
   "name": "open_folder",
   "text": "open that folder"
  },
+ "open the application menu": {
+  "extra": {
+   "action": "app_menu",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "open the application menu"
+ },
+ "open the bookmarks": {
+  "extra": {
+   "action": "bookmarks_sidebar",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "open the bookmarks"
+ },
  "open the browser": {
   "extra": {
    "mode": "launch"
@@ -1794,6 +2389,33 @@
   "kind": "control",
   "name": "open_app",
   "target": "browser"
+ },
+ "open the calculator": {
+  "extra": {
+   "name": "calculator"
+  },
+  "kind": "action",
+  "name": "open_installed_app",
+  "text": "open the calculator"
+ },
+ "open the command palette": {
+  "extra": {
+   "action": "command_palette",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "open the command palette"
+ },
+ "open the details": {
+  "kind": "action",
+  "name": "show_details",
+  "text": "open the details"
+ },
+ "open the details window": {
+  "kind": "action",
+  "name": "show_details",
+  "text": "open the details window"
  },
  "open the door for me please": {
   "extra": {
@@ -1847,6 +2469,15 @@
   "name": "open_app",
   "target": "files"
  },
+ "open the find bar": {
+  "extra": {
+   "action": "find_bar",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "open the find bar"
+ },
  "open the fire folks": {
   "extra": {
    "mode": "launch"
@@ -1880,6 +2511,24 @@
   "name": "menu_key",
   "text": "open the help menu"
  },
+ "open the history": {
+  "extra": {
+   "action": "history_sidebar",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "open the history"
+ },
+ "open the integrated terminal": {
+  "extra": {
+   "action": "terminal_panel",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "open the integrated terminal"
+ },
  "open the lab projects folder on my desktop": {
   "extra": {
    "name": "lab projects"
@@ -1887,6 +2536,14 @@
   "kind": "action",
   "name": "open_desktop_folder",
   "text": "open the lab projects folder on my desktop"
+ },
+ "open the markdown preview": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "markdown preview"
  },
  "open the mousepad": {
   "extra": {
@@ -1920,6 +2577,23 @@
   "name": "open_app",
   "target": "mozilla firefox"
  },
+ "open the panel": {
+  "extra": {
+   "action": "panel",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "open the panel"
+ },
+ "open the preview": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "preview"
+ },
  "open the repository": {
   "extra": {
    "name": "1"
@@ -1927,6 +2601,32 @@
   "kind": "action",
   "name": "open_repository",
   "text": "open the repository"
+ },
+ "open the search": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "search"
+ },
+ "open the side bar": {
+  "extra": {
+   "action": "sidebar",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "open the side bar"
+ },
+ "open the sidebar": {
+  "extra": {
+   "action": "sidebar",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "open the sidebar"
  },
  "open the task manager": {
   "extra": {
@@ -1943,6 +2643,15 @@
   "kind": "control",
   "name": "open_app",
   "target": "terminal"
+ },
+ "open the terminal panel": {
+  "extra": {
+   "action": "terminal_panel",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "open the terminal panel"
  },
  "open the text editor": {
   "extra": {
@@ -1992,6 +2701,12 @@
   "kind": "control",
   "name": "open_app",
   "target": "vscode"
+ },
+ "open twitter": {
+  "kind": "action",
+  "name": "open_site",
+  "target": "x_twitter",
+  "text": "open twitter"
  },
  "open visual studio": {
   "extra": {
@@ -2184,16 +2899,39 @@
  },
  "press control shift p": {
   "extra": {
-   "index": "only",
-   "label": "control shift p"
+   "keys": "ctrl+shift+p",
+   "times": "1"
   },
   "kind": "action",
-  "name": "click_control",
+  "name": "press_keys",
   "text": "press control shift p"
  },
  "press enter": {
-  "kind": "refuse",
-  "text": "I do not press keys by voice. I never press Enter."
+  "extra": {
+   "keys": "Return",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "press_keys",
+  "text": "press enter"
+ },
+ "press escape": {
+  "extra": {
+   "keys": "Escape",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "press_keys",
+  "text": "press escape"
+ },
+ "press tab": {
+  "extra": {
+   "keys": "Tab",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "press_keys",
+  "text": "press tab"
  },
  "press the sign in button": {
   "extra": {
@@ -2203,6 +2941,24 @@
   "kind": "action",
   "name": "click_control",
   "text": "press the sign in button"
+ },
+ "previous editor": {
+  "extra": {
+   "action": "previous_editor",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "previous editor"
+ },
+ "previous match": {
+  "extra": {
+   "action": "find_previous",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "previous match"
  },
  "previous menu": {
   "extra": {
@@ -2229,6 +2985,15 @@
   "name": "media_control",
   "text": "previous video"
  },
+ "previous workspace": {
+  "extra": {
+   "action": "previous_workspace",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "previous workspace"
+ },
  "proofread that": {
   "kind": "dictation",
   "text": "proofread that"
@@ -2250,6 +3015,15 @@
   "target": "github",
   "text": "pull requests"
  },
+ "quick open": {
+  "extra": {
+   "action": "quick_open",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "quick open"
+ },
  "quieter": {
   "extra": {
    "change": "down"
@@ -2258,9 +3032,30 @@
   "name": "set_volume",
   "text": "quieter"
  },
+ "quit firefox": {
+  "extra": {
+   "app": "firefox"
+  },
+  "kind": "action",
+  "name": "stop_app",
+  "text": "quit firefox"
+ },
+ "quit mousepad": {
+  "extra": {
+   "app": "mousepad"
+  },
+  "kind": "action",
+  "name": "stop_app",
+  "text": "quit mousepad"
+ },
  "read resume draft": {
   "kind": "dictation",
   "text": "read resume draft"
+ },
+ "read the explorer": {
+  "kind": "action",
+  "name": "read_explorer",
+  "text": "read the explorer"
  },
  "read the file readme": {
   "kind": "action",
@@ -2271,6 +3066,22 @@
   "kind": "action",
   "name": "read_document",
   "text": "read the file readme dot md"
+ },
+ "read the first five results": {
+  "extra": {
+   "count": "5"
+  },
+  "kind": "action",
+  "name": "list_first_results",
+  "text": "read the first five results"
+ },
+ "read the first three results": {
+  "extra": {
+   "count": "3"
+  },
+  "kind": "action",
+  "name": "list_first_results",
+  "text": "read the first three results"
  },
  "read the results": {
   "kind": "action",
@@ -2286,10 +3097,29 @@
   "name": "read_selection",
   "text": "read the selection"
  },
+ "read the status bar": {
+  "kind": "action",
+  "name": "read_status_bar",
+  "text": "read the status bar"
+ },
+ "read the tabs": {
+  "kind": "action",
+  "name": "read_window_tabs",
+  "text": "read the tabs"
+ },
  "read this page": {
   "kind": "action",
   "name": "read_page",
   "text": "read this page"
+ },
+ "redo": {
+  "extra": {
+   "action": "redo",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "redo"
  },
  "refresh the page": {
   "extra": {
@@ -2312,7 +3142,11 @@
   "text": "reload the page"
  },
  "reopen the closed tab": {
-  "kind": "dictation",
+  "extra": {
+   "action": "reopen_tab"
+  },
+  "kind": "action",
+  "name": "page_control",
   "text": "reopen the closed tab"
  },
  "reopen the tab": {
@@ -2330,6 +3164,31 @@
  "repeat the last result": {
   "kind": "dictation",
   "text": "repeat the last result"
+ },
+ "reset the zoom": {
+  "extra": {
+   "action": "zoom_reset",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "reset the zoom"
+ },
+ "restart firefox": {
+  "extra": {
+   "app": "firefox"
+  },
+  "kind": "action",
+  "name": "restart_app",
+  "text": "restart firefox"
+ },
+ "restart mousepad": {
+  "extra": {
+   "app": "mousepad"
+  },
+  "kind": "action",
+  "name": "restart_app",
+  "text": "restart mousepad"
  },
  "restore the window": {
   "extra": {
@@ -2388,6 +3247,15 @@
   "kind": "dictation",
   "text": "rewrite professionally"
  },
+ "right click": {
+  "extra": {
+   "button": "right",
+   "mode": "word"
+  },
+  "kind": "action",
+  "name": "click_pointer",
+  "text": "right click"
+ },
  "run apt upgrade": {
   "kind": "refuse",
   "text": "I will not run system commands. Voice OS has no shell."
@@ -2413,7 +3281,12 @@
   "text": "save resume draft"
  },
  "save the file": {
-  "kind": "dictation",
+  "extra": {
+   "action": "save",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
   "text": "save the file"
  },
  "scratch that": {
@@ -2429,7 +3302,12 @@
   "text": "scroll down"
  },
  "scroll down five times": {
-  "kind": "dictation",
+  "extra": {
+   "direction": "down",
+   "times": "5"
+  },
+  "kind": "action",
+  "name": "scroll_pointer",
   "text": "scroll down five times"
  },
  "scroll to the bottom": {
@@ -2459,6 +3337,10 @@
   "kind": "action",
   "name": "page_control",
   "text": "scroll up"
+ },
+ "search amazon for": {
+  "kind": "refuse",
+  "text": "Say what to search Amazon for: search amazon for, then the words."
  },
  "search amazon science for": {
   "kind": "action",
@@ -2699,6 +3581,10 @@
   "name": "search_approved_files",
   "text": "search google research for"
  },
+ "search google scholar for": {
+  "kind": "refuse",
+  "text": "Say what to search Google Scholar for: search google scholar for, then the words."
+ },
  "search harvard engineering for": {
   "kind": "action",
   "name": "search_approved_files",
@@ -2759,11 +3645,19 @@
   "name": "search_approved_files",
   "text": "search open ai for"
  },
+ "search reddit for": {
+  "kind": "refuse",
+  "text": "Say what to search Reddit for: search reddit for, then the words."
+ },
  "search rock": {
   "kind": "action",
   "name": "open_site",
   "target": "grok",
   "text": "search rock"
+ },
+ "search stack overflow for": {
+  "kind": "refuse",
+  "text": "Say what to search Stack Overflow for: search stack overflow for, then the words."
  },
  "search stanford ai for": {
   "kind": "action",
@@ -2862,24 +3756,67 @@
   "text": "search you tube videos for"
  },
  "select all": {
-  "kind": "dictation",
+  "extra": {
+   "action": "select_all",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
   "text": "select all"
  },
  "show desktop": {
-  "kind": "dictation",
+  "extra": {
+   "action": "show_desktop",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
   "text": "show desktop"
  },
  "show disk usage": {
-  "kind": "dictation",
+  "extra": {
+   "line": "df -h --exclude-type=tmpfs --exclude-type=squashfs --exclude-type=efivarfs --exclude-type=devtmpfs",
+   "project": "this"
+  },
+  "kind": "action",
+  "name": "cli_answer",
   "text": "show disk usage"
+ },
+ "show hidden files": {
+  "extra": {
+   "action": "hidden_files",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "show hidden files"
  },
  "show me the fields that still need information": {
   "kind": "dictation",
   "text": "show me the fields that still need information"
  },
  "show numbers": {
-  "kind": "dictation",
+  "kind": "action",
+  "name": "show_hints",
   "text": "show numbers"
+ },
+ "show source control": {
+  "extra": {
+   "action": "source_control",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "show source control"
+ },
+ "show the bookmarks": {
+  "extra": {
+   "action": "bookmarks_sidebar",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "show the bookmarks"
  },
  "show the change": {
   "kind": "action",
@@ -2891,16 +3828,89 @@
   "text": "show the current plan"
  },
  "show the details": {
-  "kind": "dictation",
+  "kind": "action",
+  "name": "show_details",
   "text": "show the details"
+ },
+ "show the extensions": {
+  "extra": {
+   "action": "extensions_view",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "show the extensions"
+ },
+ "show the history": {
+  "extra": {
+   "action": "history_sidebar",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "show the history"
+ },
+ "show the integrated terminal": {
+  "extra": {
+   "action": "terminal_panel",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "show the integrated terminal"
+ },
+ "show the last five commits": {
+  "extra": {
+   "line": "git log --oneline -5",
+   "project": "this"
+  },
+  "kind": "action",
+  "name": "cli_answer",
+  "text": "show the last five commits"
  },
  "show the log": {
   "kind": "dictation",
   "text": "show the log"
  },
+ "show the output": {
+  "extra": {
+   "action": "output",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "show the output"
+ },
  "show the plan": {
   "kind": "dictation",
   "text": "show the plan"
+ },
+ "show the problems": {
+  "extra": {
+   "action": "problems",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "show the problems"
+ },
+ "show the search view": {
+  "extra": {
+   "action": "search_view",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "show the search view"
+ },
+ "show the terminal panel": {
+  "extra": {
+   "action": "terminal_panel",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "show the terminal panel"
  },
  "shut down the computer": {
   "kind": "refuse",
@@ -2974,6 +3984,15 @@
   "name": "set_volume",
   "text": "sound on"
  },
+ "split the editor": {
+  "extra": {
+   "action": "split_editor",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "split the editor"
+ },
  "start a brainstorm": {
   "kind": "dictation",
   "text": "start a brainstorm"
@@ -3011,11 +4030,21 @@
   "text": "summarize this page"
  },
  "switch window": {
-  "kind": "dictation",
+  "extra": {
+   "action": "switch_window",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
   "text": "switch window"
  },
  "take a screenshot": {
-  "kind": "dictation",
+  "extra": {
+   "action": "screenshot",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
   "text": "take a screenshot"
  },
  "task history": {
@@ -3050,9 +4079,32 @@
   "name": "pick_result",
   "text": "the third one"
  },
+ "toggle the panel": {
+  "extra": {
+   "action": "panel",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "toggle the panel"
+ },
  "toggle the sidebar": {
-  "kind": "dictation",
+  "extra": {
+   "action": "sidebar",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
   "text": "toggle the sidebar"
+ },
+ "toggle the terminal": {
+  "extra": {
+   "action": "terminal_panel",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
+  "text": "toggle the terminal"
  },
  "turn it down": {
   "extra": {
@@ -3087,7 +4139,12 @@
   "text": "un mute"
  },
  "undo": {
-  "kind": "dictation",
+  "extra": {
+   "action": "undo",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
   "text": "undo"
  },
  "undo last action": {
@@ -3220,7 +4277,11 @@
   "text": "what can i click"
  },
  "what can i do here": {
-  "kind": "dictation",
+  "extra": {
+   "page": "first"
+  },
+  "kind": "action",
+  "name": "list_key_actions",
   "text": "what can i do here"
  },
  "what can i say": {
@@ -3255,7 +4316,12 @@
   "text": "what folders are on my desktop"
  },
  "what is my ip address": {
-  "kind": "dictation",
+  "extra": {
+   "line": "ip -brief address",
+   "project": "this"
+  },
+  "kind": "action",
+  "name": "cli_answer",
   "text": "what is my ip address"
  },
  "what is on my desktop": {
@@ -3290,6 +4356,15 @@
   "name": "system_status",
   "text": "what is using my memory"
  },
+ "what kernel am i running": {
+  "extra": {
+   "line": "uname -r",
+   "project": "this"
+  },
+  "kind": "action",
+  "name": "cli_answer",
+  "text": "what kernel am i running"
+ },
  "what time is it": {
   "kind": "dictation",
   "text": "what time is it"
@@ -3309,7 +4384,8 @@
   "text": "what windows are open"
  },
  "where am i": {
-  "kind": "dictation",
+  "kind": "action",
+  "name": "where_am_i",
   "text": "where am i"
  },
  "where is the file read me dot md": {
@@ -3320,9 +4396,27 @@
   "name": "find_home_file",
   "text": "where is the file read me dot md"
  },
+ "which branch am i on": {
+  "extra": {
+   "line": "git branch --show-current",
+   "project": "this"
+  },
+  "kind": "action",
+  "name": "cli_answer",
+  "text": "which branch am i on"
+ },
  "which model are you using": {
   "kind": "dictation",
   "text": "which model are you using"
+ },
+ "which python am i using": {
+  "extra": {
+   "line": "python3 --version",
+   "project": "this"
+  },
+  "kind": "action",
+  "name": "cli_answer",
+  "text": "which python am i using"
  },
  "which tests failed": {
   "kind": "action",
@@ -3400,11 +4494,21 @@
   "text": "you tube shorts"
  },
  "zoom in": {
-  "kind": "dictation",
+  "extra": {
+   "action": "zoom_in",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
   "text": "zoom in"
  },
  "zoom out": {
-  "kind": "dictation",
+  "extra": {
+   "action": "zoom_out",
+   "times": "1"
+  },
+  "kind": "action",
+  "name": "key_action",
   "text": "zoom out"
  }
 }

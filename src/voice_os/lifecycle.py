@@ -13,8 +13,11 @@ import fcntl
 import json
 import os
 import subprocess
+import time
 from collections.abc import Mapping
 from pathlib import Path
+
+from voice_os.paths import open_private, private_dir, write_private
 
 FILE_NAME = "voice-os.desktop"
 MARK = "X-Voice-OS-Entry=true"
@@ -133,11 +136,7 @@ def load_settings(path: Path) -> dict[str, object]:
 
 
 def save_settings(path: Path, settings: Mapping[str, object]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(path.name + ".tmp")
-    temporary.write_text(json.dumps(dict(settings), indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    temporary.chmod(0o600)
-    temporary.replace(path)
+    write_private(path, json.dumps(dict(settings), indent=2, sort_keys=True) + "\n")
 
 
 def hands_free_wanted(settings: Mapping[str, object]) -> bool:
@@ -163,7 +162,7 @@ class SingleInstance:
         self._fd: int | None = None
 
     def acquire(self) -> bool:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        private_dir(self.path.parent)
         fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -181,6 +180,41 @@ class SingleInstance:
         fcntl.flock(self._fd, fcntl.LOCK_UN)
         os.close(self._fd)
         self._fd = None
+
+
+def ask_running_window(path: Path, wait: float = 1.5, poll: float = 0.1) -> bool:
+    """Ask the Voice OS already running to show its details window; True when it took the request within ``wait``.
+
+    The orb and the details window share the title "Voice OS", and a hidden window cannot be brought forward
+    from outside, so a second launch leaves a request file instead. The running window looks for it every 0.7
+    seconds (voice_os.panel, take_request) and removes it as it shows the window. A Voice OS from before the orb
+    never removes it: after ``wait`` it is removed here, and the caller raises that window by its title.
+    """
+    try:
+        # In a folder made 700 when it is missing (voice_os.paths), as every file of state/.
+        fd = open_private(path, os.O_WRONLY | os.O_TRUNC)
+        try:
+            os.write(fd, f"{os.getpid()}\n".encode("ascii"))
+        finally:
+            os.close(fd)
+    except OSError:
+        return False
+    end = time.monotonic() + wait
+    while time.monotonic() < end:
+        if not path.exists():
+            return True
+        time.sleep(poll)
+    path.unlink(missing_ok=True)
+    return False
+
+
+def take_request(path: Path) -> bool:
+    """True once for each request a second launch left (ask_running_window); the request is removed."""
+    try:
+        path.unlink()
+    except OSError:
+        return False
+    return True
 
 
 def raise_window(title: str = "Voice OS") -> bool:
@@ -204,7 +238,7 @@ def quiet_output(log: Path, limit: int = 1_000_000) -> None:
     Ordinary output includes what was heard, so it is not kept on disk. The
     log is rotated once at ``limit`` bytes.
     """
-    log.parent.mkdir(parents=True, exist_ok=True)
+    private_dir(log.parent)
     try:
         if log.stat().st_size > limit:
             log.replace(log.with_name(log.name + ".1"))

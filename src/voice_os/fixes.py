@@ -181,7 +181,10 @@ def run_propose_fix(arguments: dict[str, str], ctx: Any) -> str:
         shown[relative] = text
         if relative in sources:
             edits[relative] = (text, snapshot)
-    model = ctx.local_model
+    from voice_os.llm import for_purpose
+
+    # The chain's "code" route (config/agent.txt), or the local model alone when project files stay here.
+    model = for_purpose(ctx.local_model, "code")
     if model is None or str(model.ready() or ""):
         why = str(model.ready()) if model is not None else "no local model is set up."
         return f"Proposing a fix needs the local model: {why}"

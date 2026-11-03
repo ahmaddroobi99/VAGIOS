@@ -160,6 +160,9 @@ def plan_request(
     """Ask ``model`` (LocalModel or Assistant: ready() and ask()) for a plan and check it; str is what to say."""
     if model is None:
         return "Complex task planning is unavailable: no model is set up. Fixed commands still work; say what can i say."
+    from voice_os.llm import for_purpose
+
+    model = for_purpose(model, "plan")
     problem = str(model.ready() or "")
     if problem:
         return f"Complex task planning is unavailable: {problem} Fixed commands still work."

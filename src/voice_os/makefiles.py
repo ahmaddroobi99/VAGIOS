@@ -21,6 +21,8 @@ from voice_os.folders import FOLDERS
 
 MAX_NAME = 64
 MAX_TEXT = 2000
+# The line written in a saved summary where the page's web address could not be read.
+NO_ADDRESS = "(web address not read)"
 _SPOKEN = (("dash", "-"), ("underscore", "_"), ("dot", "."))
 
 
@@ -126,15 +128,22 @@ def verify_made(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, 
 
 
 def run_save_summary(arguments: dict[str, str], ctx: Any) -> str:
-    """The page summaries of this session ("summarize this page") saved as a new text file in a home folder."""
-    reports = ctx.notes.get("reports") or []
+    """The page summaries of this session ("summarize this page") saved as a new text file in a home folder.
+
+    One block per page: its title, its web address, its summary. An address that could not be read when the page
+    was summarized (voice_os.pagecontrol.read_address) is written as NO_ADDRESS and said, never made up.
+    """
+    from voice_os.report import report_entries
+
+    reports = report_entries(ctx.notes.get("reports"))
     last = ctx.notes.get("summary")
     if not reports and isinstance(last, str) and last:
-        reports = [("Summary", last)]
+        reports = [("Summary", last, str(ctx.notes.get("summary_url") or ""))]
     if not reports:
         ctx.notes.pop("made", None)
         return "There is no summary yet. Open a page and say summarize this page first."
-    text = "\n\n".join(f"{name}\n{summary}" for name, summary in reports)[:MAX_TEXT * 10]
+    missing = sum(1 for _name, _summary, url in reports if not url)
+    text = "\n\n".join(f"{name}\n{url or NO_ADDRESS}\n{summary}" for name, summary, url in reports)[:MAX_TEXT * 10]
     made = run_create_file({"name": arguments["name"], "where": arguments["where"], "text": "-"}, ctx)
     # A name already taken (the same research saved again) gets the next free number: never overwritten.
     for number in range(2, 10):
@@ -152,4 +161,9 @@ def run_save_summary(arguments: dict[str, str], ctx: Any) -> str:
         handle.write(data)
     ctx.notes["made"] = ("file", str(path), data.decode("utf-8"))
     count = len(reports)
-    return f"Made the file {path.name} in {path.parent.name} with {count} summar{'ies' if count != 1 else 'y'}."
+    made = f"Made the file {path.name} in {path.parent.name} with {count} summar{'ies' if count != 1 else 'y'}"
+    if not missing:
+        return f"{made} and {'their' if count != 1 else 'its'} web address{'es' if count != 1 else ''}."
+    if missing == count:
+        return f"{made}. {'Their web addresses' if count != 1 else 'Its web address'} could not be read, so the file has none."
+    return f"{made}. The web address of {missing} could not be read, so the file does not have it."

@@ -21,6 +21,7 @@ from voice_os.pagecontrol import _focus, _title, _wait_title, page_name, target_
 from voice_os.paths import ROOT
 from voice_os.screen import Word
 from voice_os.sites import resolve_site, web_query
+from voice_os.webcatalog import BY_KEY as WEB_SITES
 
 # Tab strip and toolbar height at 96 dpi; their words are not the page.
 CHROME = 90
@@ -205,6 +206,10 @@ def verify_find_on_page(_arguments: dict[str, str], ctx: Any, said: str) -> tupl
 def run_switch_tab(arguments: dict[str, str], ctx: Any) -> str:
     name = arguments["name"]
     site = resolve_site(name)
+    # A popular site (voice_os.webcatalog) is found by the words said, as before the catalog: its title word is on
+    # its front page, not on every page ("pandas" docs pages do not say "Python Data Analysis").
+    if site is not None and site.key in WEB_SITES:
+        site = None
     token = (site.title_token if site else name).casefold()
     label = site.label if site else name
     wid, first, problem = _browser(ctx)

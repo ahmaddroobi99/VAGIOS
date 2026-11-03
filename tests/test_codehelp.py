@@ -281,12 +281,12 @@ class FolderAndAppTests(unittest.TestCase):
         self.assertEqual(actor.accept("open my music folder"), "You have no music folder.")
         self.assertEqual(actor.accept("open my secrets folder"), "I cannot open that.")
 
-    def test_the_file_manager_and_task_manager_are_on_the_list_and_a_calculator_is_not(self):
+    def test_the_file_manager_and_task_manager_are_on_the_list_and_remote_access_is_not(self):
         from voice_os.apps import resolve_app
 
         self.assertEqual(resolve_app("file manager").key, "files")
         self.assertEqual(resolve_app("task manager").key, "task_manager")
-        self.assertIsNone(resolve_app("calculator"))
+        self.assertIsNone(resolve_app("anydesk"))
 
 
 class ExplainFileTests(unittest.TestCase):

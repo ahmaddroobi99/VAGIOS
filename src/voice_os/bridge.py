@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any
 
 from voice_os.a11y import Control
-from voice_os.paths import STATE
+from voice_os.paths import STATE, private_dir
 
 TOKEN_FILE = STATE / "browser-bridge.token"
 PORT = 47863
@@ -141,7 +141,7 @@ def ensure_token(path: Path = TOKEN_FILE) -> str:
                 return token
     except (OSError, UnicodeError):
         pass
-    path.parent.mkdir(parents=True, exist_ok=True)
+    private_dir(path.parent)
     token = secrets.token_hex(24)
     temporary = path.with_suffix(".new")
     temporary.unlink(missing_ok=True)
@@ -313,6 +313,16 @@ class BridgedScreen:
 
     def page_controls(self, wid: int) -> list[Control] | None:
         """The page's controls when ``wid`` is the Firefox window the add-on reported; None otherwise."""
+        found = self._snapshot(wid)
+        return None if found is None else controls_from(found)
+
+    def page_address(self, wid: int) -> str | None:
+        """The address of the page the add-on reported for window ``wid`` (a saved summary's source); None otherwise."""
+        found = self._snapshot(wid)
+        return None if found is None else found.url
+
+    def _snapshot(self, wid: int) -> Snapshot | None:
+        """The add-on's report when it is about the page in Firefox window ``wid``: its title and its place match."""
         from voice_os.dictation import classify
 
         try:
@@ -329,4 +339,4 @@ class BridgedScreen:
         # The page must sit inside this window: a report from another Firefox window is not used.
         if not (left <= x <= left + width and top <= y <= top + height):
             return None
-        return controls_from(found)
+        return found

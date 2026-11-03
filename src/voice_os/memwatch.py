@@ -13,6 +13,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from voice_os.paths import append_private, private_dir
+
 LOG_LIMIT = 256_000
 # Below this the window says memory is low. earlyoom here acts at 10% of memory and swap.
 LOW_MIB = 400
@@ -63,9 +65,12 @@ MEM_FLOOR = 0.15
 SWAP_FLOOR = 0.25
 
 
-def launch_headroom(app_key: str, proc: Path = Path("/proc")) -> str:
-    """Why starting this program now could end the session, or "" when it fits. Only reads /proc/meminfo."""
-    need = START_MIB.get(app_key, 0)
+def launch_headroom(app_key: str, proc: Path = Path("/proc"), need_mib: int | None = None) -> str:
+    """Why starting this program now could end the session, or "" when it fits. Only reads /proc/meminfo.
+
+    ``need_mib``: the program's own estimate, for programs not in START_MIB (voice_os.appcatalog).
+    """
+    need = START_MIB.get(app_key, 0) if need_mib is None else need_mib
     if not need:
         return ""
     info = _meminfo(proc)
@@ -162,11 +167,10 @@ def other_runtimes(own_pid: int, proc: Path = Path("/proc")) -> list[tuple[int, 
 
 def record(path: Path, item: Sample, limit: int = LOG_LIMIT) -> None:
     """Append one line; past the limit the log moves to memory.log.1, replacing the older one."""
-    path.parent.mkdir(parents=True, exist_ok=True)
+    private_dir(path.parent)
     if path.exists() and path.stat().st_size > limit:
         path.replace(path.with_name(path.name + ".1"))
-    with path.open("a", encoding="ascii") as handle:
-        handle.write(item.line() + "\n")
+    append_private(path, item.line() + "\n", encoding="ascii")
 
 
 def summary(path: Path) -> str:

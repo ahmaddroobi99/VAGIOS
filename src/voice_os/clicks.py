@@ -6,10 +6,10 @@ buttons read cleanly, and so is any menu or list it has open (those are
 separate windows, and their items win over the window's own words); each
 screenshot is deleted as soon as it is read. The spoken label must match
 exactly one place, or a spoken ordinal picks one, top to bottom. Labels that send, buy, delete,
-install or publish make the click tier 3, so it waits for "approve submit"
+install, publish or download make the click tier 3, so it waits for "approve submit"
 (the tier is computed here from the label, never from page text). A label
 that is only part of a longer one with such a word ("save" in "Save and
-Send") is not clicked: the whole label has to be said, so the approval
+Send", "Save File", "add" in "Add to Firefox") is not clicked: the whole label has to be said, so the approval
 applies. A click
 counts only when something visible changed afterwards: the title, the window
 in front, or a 32x32 thumbnail taken with the pointer already on the control,
@@ -34,23 +34,38 @@ _PIXEL_STEP = 24
 _PIXELS_CHANGED = 3
 _MIN_CONFIDENCE = 30.0
 ORDINALS = {"first": "1", "second": "2", "third": "3", "fourth": "4", "fifth": "5", "last": "last"}
-# A label with one of these words sends, pays, deletes, installs or publishes something.
+# A label with one of these words sends, pays, deletes, installs, publishes or downloads something.
+# A download is tier 3, like install (WEB-011): the label cannot tell a file from an installer or a paid item, and
+# the click lets a site write onto this computer, so it is never pressed without "approve submit".
 CONSEQUENTIAL = frozenset(
     {
         "send", "submit", "buy", "purchase", "pay", "order", "checkout", "delete", "remove", "erase",
         "discard", "publish", "post", "install", "uninstall", "confirm", "transfer", "merge", "deploy",
         "share", "subscribe", "unsubscribe", "donate", "reset", "empty", "trash", "agree", "accept",
-        "allow", "authorize", "grant", "approve", "apply", "upload", "tweet", "reply",
+        "allow", "authorize", "grant", "approve", "apply", "upload", "tweet", "reply", "download",
     }
 )
+# Labels of several words that do the same although none of their words does alone: Firefox's "Save File" downloads,
+# and an add-on page's "Add to Firefox" installs into this profile (a plain "save" or "add" stays an ordinary click).
+CONSEQUENTIAL_PHRASES = frozenset({("save", "file"), ("add", "to", "firefox")})
 # Keys are pressed, not clicked; Enter is never pressed by voice.
 KEY_LABELS = frozenset({"enter", "return", "escape", "tab", "space", "backspace"})
 PRONOUNS = frozenset({"it", "that", "this", "there", "here"})
 
 
+def consequential(words: list[str]) -> set[str]:
+    """The words of a label, and its phrases of several words, that make clicking it consequential."""
+    found = set(CONSEQUENTIAL.intersection(words))
+    for phrase in CONSEQUENTIAL_PHRASES:
+        size = len(phrase)
+        if any(tuple(words[start : start + size]) == phrase for start in range(len(words) - size + 1)):
+            found.add(" ".join(phrase))
+    return found
+
+
 def tier_for_label(label: str) -> int:
-    """1 for an ordinary control, 3 for one whose words send, pay, delete or publish."""
-    return 3 if CONSEQUENTIAL.intersection(label.split()) else 1
+    """1 for an ordinary control, 3 for one whose words send, pay, delete, install, publish or download."""
+    return 3 if consequential(label.split()) else 1
 
 
 def _plain(text: str) -> str:
@@ -231,7 +246,7 @@ def _risky_accessible_label(controls: list[Control], label: str) -> str:
     """
     for control in controls:
         for place in accessible_places([control], label):
-            if CONSEQUENTIAL.intersection(place.whole.split()) - set(label.split()):
+            if consequential(place.whole.split()) - consequential(label.split()):
                 return f"A matching control says {place.whole}. Say click {place.whole}; I will ask for approve submit."
     return ""
 
@@ -331,7 +346,7 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
     chosen = places[0] if index == "only" else _pick(places, index)
     if chosen is None:
         return f"I see only {len(places)} places that say {label}." if len(places) > 1 else f"I see only one {label}."
-    beyond = CONSEQUENTIAL.intersection(chosen.whole.split()) - set(label.split())
+    beyond = consequential(chosen.whole.split()) - consequential(label.split())
     if beyond:
         # A click never presses more than was said: "click save" on "Save and Send" would send at tier 1.
         return f"That control says {chosen.whole}. Say click {chosen.whole} to press it; I will ask for approve submit."
