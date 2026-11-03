@@ -282,6 +282,16 @@ class FormStepTests(unittest.TestCase):
                       later.accept("resume the task"))
         self.assertEqual(self.presses, [True])
 
+    def test_a_plain_approve_to_the_submit_asks_for_approve_submit_and_it_still_waits(self):
+        self.actor._run_steps(["submit the form", "what windows are open"], goal="send the form")
+        # Before this fix: "There is nothing to approve.", though the submit stayed armed for approve submit.
+        self.assertEqual(self.actor.accept("approve"), "Say approve submit.")
+        stored = self.actor.tasks.recent(1)[0]
+        self.assertEqual((stored.status, stored.step_states, self.presses),
+                         ("awaiting_approval", ["pending", "pending"], []))
+        self.assertTrue(self.actor.accept("approve submit").startswith("Submitted the form. Done, the last 1 of 2"))
+        self.assertEqual(self.presses, [True])
+
 
 if __name__ == "__main__":
     unittest.main()

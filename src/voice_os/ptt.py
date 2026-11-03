@@ -496,6 +496,9 @@ class Actor:
         if text in _APPROVE and self.forms.pending is not None:
             before = self._approving(self.forms.fill_ticket)
             return self._continue_task(self._say(self.forms.approve_fill()), before)
+        if text in _APPROVE and self.forms.submit_waiting() and not self.runtime.pending:
+            # A form's submit is tier 3, as a runtime step's: plain approve presses nothing and it still waits.
+            return self._say("Say approve submit.")
         if text in _APPROVE or (echo and text not in _REJECT) or text == "approve submit":
             # A repeated "approve submit" finds nothing waiting and presses nothing. "reject" still rejects.
             before = self._approving(self.runtime.ticket)
