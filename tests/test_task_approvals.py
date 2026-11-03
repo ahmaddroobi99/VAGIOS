@@ -14,11 +14,16 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests import test_fixes
+from tests import test_fixes, test_keyactions, test_procctl
+from tests.test_clicks import _setup as click_setup
+from tests.test_clicks import _word as click_word
 from tests.test_controls import _actor
 from tests.test_dictation import Desk
+from tests.test_hints import FakeOverlay
+from tests.test_hints import _setup as hint_setup
+from tests.test_hints import _words as hint_words
 from tests.test_m5 import _form
-from voice_os import autofix, keyactions
+from voice_os import autofix, keyactions, procctl
 from voice_os.files import load_library
 from voice_os.taskstore import TaskStore
 
@@ -118,6 +123,102 @@ class SupersededTests(FixProject):
         self.assertEqual((self.jobs, self.desk.keys, self._windows_read(actor)), ([], ["ctrl+s"], 0))
         stored = actor.tasks.recent(1)[0]
         self.assertEqual((stored.goal, stored.step_states), ("fix and look", ["pending", "pending"]))
+
+
+class PackStepTests(unittest.TestCase):
+    """The capability packs' approvals go through the runtime (tier from the pack, Runtime gate): in a task, each
+    marks its step running before its key, click or signal, through Actor._approving."""
+
+    def setUp(self):
+        saved = (keyactions._read_shortcuts, keyactions.CODE_KEYBINDINGS, keyactions.KEY_WAIT, keyactions.CLICK_WAIT,
+                 procctl.STOP_SECONDS, procctl.FORCE_SECONDS, procctl._pause)
+        keyactions._read_shortcuts = lambda: test_keyactions.SHORTCUTS
+        keyactions.CODE_KEYBINDINGS = Path(tempfile.mkdtemp()) / "keybindings.json"
+        keyactions.KEY_WAIT = keyactions.CLICK_WAIT = 0.2
+        procctl.STOP_SECONDS = procctl.FORCE_SECONDS = 0.3
+        procctl._pause = lambda _seconds: None
+
+        def restore() -> None:
+            (keyactions._read_shortcuts, keyactions.CODE_KEYBINDINGS, keyactions.KEY_WAIT, keyactions.CLICK_WAIT,
+             procctl.STOP_SECONDS, procctl.FORCE_SECONDS, procctl._pause) = saved
+            keyactions._shortcut_cache.clear()
+            keyactions._code_cache.clear()
+
+        keyactions._shortcut_cache.clear()
+        keyactions._code_cache.clear()
+        self.addCleanup(restore)
+        folder = Path(tempfile.mkdtemp())
+        self.path, self.kept = folder / "tasks.sqlite3", folder / "kept.sqlite3"
+
+    def _crash(self) -> None:
+        shutil.copy(self.path, self.kept)
+
+    def _check(self, actor, step: str, approve: str, asked: str) -> None:
+        self.assertTrue(actor._run_steps([step, "what windows are open"], goal=f"{step} and look").startswith(asked))
+        actor.accept(approve)
+        left = TaskStore(self.kept).get(actor.tasks.recent(1)[0].task_id)
+        assert left is not None, f"{step}: nothing ran"
+        self.assertEqual((left.status, left.step_states), ("running", ["running", "pending"]), step)
+
+    def test_keys_and_pointer_clicks(self):
+        cases = (("press enter", "approve submit", test_keyactions.FIREFOX, "Say approve submit to press Enter"),
+                 ("press space", "approve submit", test_keyactions.FIREFOX, "Say approve submit to press Space"),
+                 ("save the file", "approve", test_keyactions.CODE, "Say approve to press the keys for save"),
+                 ("undo", "approve", test_keyactions.CODE, "Say approve to press the keys for undo"))
+        for step, approve, cls, asked in cases:
+            with self.subTest(step=step):
+                desk, _wid = test_keyactions._desk(cls, "Page - Mozilla Firefox" if cls == test_keyactions.FIREFOX
+                                                   else "parse.py - OS - Visual Studio Code")
+                desk.on_key = lambda _combo: self._crash()
+                self._check(_actor(desk, tasks=self.path), step, approve, asked)
+        desk, wid = test_keyactions._desk(test_keyactions.FIREFOX, "Page - Mozilla Firefox")
+        desk.under, desk.here = wid, (130, 210)
+
+        def clicked(_button: int) -> None:
+            self._crash()
+            desk.picture += 100
+
+        desk.on_click = clicked
+        actor = _actor(desk, tasks=self.path, screen=test_keyactions.ControlScreen([test_keyactions._word("Readme", 100,
+                                                                                                           200)]))
+        self._check(actor, "double click", "approve", "Say approve to double-click where the pointer is")
+
+    def test_clicks_by_words_and_by_number(self):
+        for label in ("Download", "Install"):
+            with self.subTest(label=label):
+                desk, wid, actor = click_setup([click_word(label, 400, 500, 1)], "navigator firefox_firefox",
+                                               "Get the app - Mozilla Firefox", tasks=self.path)
+                desk.on_click = lambda _x, _y, desk=desk, wid=wid: (self._crash(),
+                                                                    desk.windows[wid].update(title="Thanks"))
+                self._check(actor, f"click {label.lower()}", "approve submit", "Say approve submit to click the")
+        desk, wid, actor = hint_setup([*hint_words("Draft", 10, 5), *hint_words("Send", 400, 500)],
+                                      overlay=FakeOverlay(), cls="navigator firefox_firefox",
+                                      title="Inbox — Mozilla Firefox", tasks=self.path)
+        actor.accept("show numbers")
+        desk.on_click = lambda _x, _y: (self._crash(), desk.windows[wid].update(title="Sent — Mozilla Firefox"))
+        self._check(actor, "click two", "approve submit", "Say approve submit to click number 2, send.")
+
+    def test_quit_force_quit_and_restart(self):
+        for step, stubborn in (("quit mousepad", False), ("force quit mousepad", True), ("restart mousepad", False)):
+            with self.subTest(step=step):
+                proc, desk = test_procctl.FakeProc(), test_procctl.AppDesk()
+                proc.add(4242, "mousepad", "/usr/bin/mousepad")
+                desk.open("mousepad", "Untitled 1 - Mousepad", 4242)
+                actor = _actor(desk, tasks=self.path)
+                actor.runtime.proc = proc.root
+                sender = test_procctl.Sender(proc, desk, stubborn={4242} if stubborn else set())
+                actor.runtime.send_signal = sender
+                if stubborn:
+                    # The SIGKILL comes only after a quit that did not end it, and its own second approve.
+                    actor.accept("quit mousepad")
+                    self.assertIn("say force quit mousepad, then approve", actor.accept("approve"))
+
+                def send(pid: int, number: int, start: int, sender=sender) -> str:
+                    self._crash()
+                    return sender(pid, number, start)
+
+                actor.runtime.send_signal = send
+                self._check(actor, step, "approve", "Say approve to")
 
 
 class FormStepTests(unittest.TestCase):
