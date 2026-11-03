@@ -462,5 +462,71 @@ class ClickTests(unittest.TestCase):
                 run_click({"label": "save", "index": "only"}, actor.runtime)
 
 
+class DownloadTests(unittest.TestCase):
+    """WEB-011: a click that downloads waits for "approve submit", as install does; ordinary labels stay tier 1."""
+
+    def test_download_labels_are_tier_three_and_ordinary_labels_stay_tier_one(self):
+        for label in ("download", "download now", "free download", "save file", "install", "install now"):
+            self.assertEqual(tier_for_label(label), 3, label)
+        for label in ("downloads", "save", "file", "save as", "file save", "next", "sign in", "settings"):
+            self.assertEqual(tier_for_label(label), 1, label)
+
+    def test_a_download_button_is_clicked_only_after_approve_submit(self):
+        desk, wid, actor = _setup([_word("Download", 400, 500, 1)], cls="navigator firefox_firefox",
+                                  title="Get the app — Mozilla Firefox")
+        desk.on_click = lambda x, y: desk.windows[wid].update(title="Thanks for downloading — Mozilla Firefox")
+        self.assertEqual(actor.accept("click download now"), "Say approve submit to click the download control.")
+        self.assertEqual(actor.accept("approve"), "Say approve submit.")
+        self.assertEqual((desk.points, desk.clicks), ([], []))
+        self.assertEqual(actor.accept("approve submit"), "Clicked download in Firefox.")
+        self.assertEqual(len(desk.clicks), 1)
+        record = actor.runtime.audit.records[-1]
+        self.assertEqual((record["capability"], record["tier"], record["verified"]), ("click_control", 3, True))
+
+    def test_install_waits_and_reject_clicks_nothing(self):
+        desk, _wid, actor = _setup([_word("Install", 400, 500, 1)], cls="navigator firefox_firefox",
+                                   title="Add-ons — Mozilla Firefox")
+        self.assertEqual(actor.accept("click install"), "Say approve submit to click the install control.")
+        self.assertEqual(actor.accept("reject"), "Rejected.")
+        self.assertEqual((desk.points, desk.clicks), ([], []))
+
+    def test_save_file_waits_and_saying_part_of_it_clicks_nothing(self):
+        # Firefox's download dialog: "Save File" is one control, so "click save" would download at tier 1.
+        tight = [_word("Save", 60, 5, 1), _word("File", 105, 5, 1)]
+        desk, _wid, actor = _setup(tight, cls="navigator firefox_firefox", title="Opening notes.zip — Mozilla Firefox")
+        self.assertEqual(actor.accept("click save"),
+                         "That control says save file. Say click save file to press it; I will ask for approve submit.")
+        self.assertEqual(actor.accept("click save file"), "Say approve submit to click the save file control.")
+        self.assertEqual(actor.accept("reject"), "Rejected.")
+        self.assertEqual((desk.points, desk.clicks), ([], []))
+
+    def test_in_a_task_a_plain_approve_leaves_the_download_waiting_and_it_is_never_offered_again(self):
+        desk, wid, actor = _setup([_word("Download", 400, 500, 1)], cls="navigator firefox_firefox",
+                                  title="Get the app — Mozilla Firefox")
+        desk.on_click = lambda x, y: desk.windows[wid].update(title="Thanks for downloading — Mozilla Firefox")
+        self.assertEqual(actor._run_steps(["click download", "what windows are open"], goal="get the app"),
+                         "Say approve submit to click the download control. After that, I continue with: what windows "
+                         "are open.")
+        # The wrong words grant nothing and run nothing: the step still waits, it did not fail.
+        self.assertEqual(actor.accept("approve"), "Say approve submit.")
+        task = actor.tasks.recent(1)[0]
+        self.assertEqual((task.status, task.step_states), ("awaiting_approval", ["pending", "pending"]))
+        self.assertEqual(desk.clicks, [])
+        said = actor.accept("approve submit")
+        self.assertTrue(said.startswith("Clicked download in Firefox."), said)
+        task = actor.tasks.recent(1)[0]
+        self.assertEqual((task.status, task.step_states), ("completed", ["verified", "verified"]))
+        # Before 2026-11-02 the step was recorded failed although it ran, so this offered the download again.
+        self.assertEqual(actor.accept("resume the task"), "There is no interrupted task to resume.")
+        self.assertEqual(len(desk.clicks), 1)
+
+    def test_an_ordinary_label_beside_a_download_button_stays_tier_one(self):
+        apart = [_word("Next", 60, 5, 1), _word("Download", 200, 5, 1)]
+        desk, wid, actor = _setup(apart)
+        desk.on_click = lambda x, y: desk.windows[wid].update(title="page two - Mousepad")
+        self.assertEqual(actor.accept("click next"), "Clicked next in Mousepad.")
+        self.assertEqual(actor.runtime.audit.records[-1]["tier"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()

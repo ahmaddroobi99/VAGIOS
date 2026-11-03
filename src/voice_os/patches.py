@@ -37,7 +37,7 @@ from voice_os import patchfiles
 from voice_os.cancel import CancelToken, Cancelled
 from voice_os.dictation import plain_title, window_in_use
 from voice_os.files import SKIP_DIRS, _withhold, is_secret
-from voice_os.paths import STATE
+from voice_os.paths import STATE, private_dir
 from voice_os.projects import resolve
 
 PATCHES = STATE / "patches"
@@ -139,7 +139,7 @@ def _history(entry: Proposal | ChangeSet, event: str, **extra: Any) -> None:
             "added": sum(member.added for member in members), "removed": sum(member.removed for member in members),
             **extra}
     try:
-        PATCHES.mkdir(parents=True, exist_ok=True)
+        private_dir(PATCHES)
         fd = os.open(PATCHES / "history.jsonl", os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, "a", encoding="utf-8") as stream:
             stream.write(json.dumps(line) + "\n")
@@ -260,7 +260,7 @@ def save_new_file(project: str, path: Path, relative: str, instruction: str, pro
         return prepared.replace("the file's new text", "the new file's text")
     proposed, diff, added, removed = prepared
     ctx.cancel.check()
-    PATCHES.mkdir(parents=True, exist_ok=True)
+    private_dir(PATCHES)
     patch_id = uuid.uuid4().hex[:8]
     diff_file = PATCHES / f"{project}-{patch_id}.diff"
     _save_private(diff_file, (f"# {instruction}\n" + "".join(diff)).encode("utf-8"), ctx)
@@ -295,7 +295,7 @@ def _check_and_save(project: str, path: Path, relative: str, instruction: str, o
         return prepared
     proposed, diff, added, removed = prepared
     ctx.cancel.check()
-    PATCHES.mkdir(parents=True, exist_ok=True)
+    private_dir(PATCHES)
     patch_id = uuid.uuid4().hex[:8]
     diff_file = PATCHES / f"{project}-{patch_id}.diff"
     _save_private(diff_file, (f"# {instruction}\n" + "".join(diff)).encode("utf-8"), ctx)
@@ -358,7 +358,7 @@ def save_changeset(project: str, instruction: str, edits: list[Edit], ctx: Any) 
     members: list[Proposal] = []
     diffs: list[str] = []
     patch_id = uuid.uuid4().hex[:8]
-    PATCHES.mkdir(parents=True, exist_ok=True)
+    private_dir(PATCHES)
     diff_file = PATCHES / f"{project}-{patch_id}.diff"
     for edit in edits:
         try:

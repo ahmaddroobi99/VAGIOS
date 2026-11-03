@@ -290,6 +290,8 @@ class Actor:
                 inspect=self._run_state,
                 confirm=self._plan_confirm,
                 paused=lambda: self.paused,
+                # After a restart, a step that may have happened runs again only after this approve.
+                ask=lambda question, action: self._ask_confirm(question, action, "resume_plan", {"plan": question}),
             ),
         )
         # A yes-or-no question of the actor's own (resume a task, run a model's plan, forget tasks): what, until when, and the action.
@@ -452,8 +454,12 @@ class Actor:
         if text == "approve submit" and self.forms.submit_pid and not echo:
             return self._say(self.forms.confirm_submit())
         if self.confirm_wait is not None and not self.runtime.pending and (text in _APPROVE or text in _REJECT):
+            # Only a question a waiting task's own step asked goes on with that task. The action an answer runs (a
+            # resumed task or plan, a plan run after approve) may leave a new step waiting for its own approve, which
+            # this answer never gives.
+            asked_by = self.orchestrator.waiting_task
             answer = self._answer_confirm(text in _APPROVE)
-            if self.orchestrator.waiting_task is None:
+            if asked_by is None or self.orchestrator.waiting_task is not asked_by:
                 return self._say(answer)
             # The question was a step of a task: the task goes on (or ends) with the answer.
             task = self.orchestrator.waiting_task
@@ -462,9 +468,9 @@ class Actor:
                                       self.orchestrator.waiting_index + 1)
             said = f"{answer} {rest}".strip()
             if not granted and self.autopilot.paused is not None:
-                # A refused question ends the plan it belonged to, as a refused approval does.
-                self.autopilot.drop()
-                return self._say(f"{said} Autopilot ended.")
+                # A refused question ends the plan it belonged to, as a refused approval does; the plan's own account
+                # says what was done, refused and not run.
+                return self._say(f"{answer} Autopilot ended. {self.autopilot.refused()}".strip())
             # An autopilot plan that waited on this question goes on with its next steps.
             return self._resume_autopilot(self._say(said))
         if text in _APPROVE and self.runtime.pending:
@@ -489,8 +495,8 @@ class Actor:
             said = self.runtime.reject()
             left = self.orchestrator.after_rejection()
             if self.autopilot.paused is not None:
-                self.autopilot.drop()
-                left = f"{left} Autopilot ended.".strip()
+                # The plan ends here; its own account says what was done, refused and not run.
+                left = f"Autopilot ended. {self.autopilot.refused()}".strip()
             return self._say(f"{said} {left}".strip())
         task_reply = self._task_command(text)
         if task_reply is not None:
@@ -906,6 +912,10 @@ class Actor:
             return self._resume_autopilot(said)
         task = self.orchestrator.waiting_task
         records = self.runtime.audit.since(before)
+        if not records and self.runtime.pending is not None:
+            # The words did not grant it ("approve" where the step needs "approve submit"): nothing ran and the step
+            # still waits. Recorded as failed, it ran on the right words later and "resume the task" offered it again.
+            return said
         rest = self._orchestrated(lambda: self.orchestrator.after_approval(records, said), task.steps,
                                   self.orchestrator.waiting_index + 1)
         said = self._say(f"{said} {rest}".strip()) if rest else said

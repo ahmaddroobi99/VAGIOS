@@ -13,7 +13,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from voice_os.amo import Addon, AddonLookupError, choose
-from voice_os.paths import DEBUG, STATE
+from voice_os.paths import DEBUG, STATE, append_private, open_private, private_dir
 from voice_os.desktop import Desktop
 from voice_os.screen import (
     Screen,
@@ -107,10 +107,9 @@ class ExtensionInstaller:
         self._check()
         self.speaker("Opening the browser to extensions.")
         before = set(self.desktop.firefox_windows())
-        Path(self.profile).mkdir(parents=True, exist_ok=True)
+        private_dir(Path(self.profile))
         command = launch_command(self.profile)
-        DEBUG.mkdir(parents=True, exist_ok=True)
-        log = open(DEBUG / "firefox.log", "ab")
+        log = os.fdopen(open_private(DEBUG / "firefox.log"), "ab")
         try:
             self.proc = subprocess.Popen(command, stdout=log, stderr=log, start_new_session=True)
         except Exception:
@@ -303,9 +302,7 @@ class ExtensionInstaller:
         return True
 
     def _note(self, text: str) -> None:
-        DEBUG.mkdir(parents=True, exist_ok=True)
-        with (DEBUG / "install.log").open("a", encoding="utf-8") as handle:
-            handle.write(text + "\n")
+        append_private(DEBUG / "install.log", text + "\n")
 
     def _go(self, url: str) -> None:
         assert self.wid is not None

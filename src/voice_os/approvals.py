@@ -34,6 +34,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from voice_os.paths import private_dir
+
 # The words that grant each tier. Tier 4 has none, so nothing grants it.
 PHRASES: dict[int, frozenset[str]] = {2: frozenset({"approve", "approve step"}), 3: frozenset({"approve submit"})}
 # What a lease may cover: running a project's tests and applying or undoing a reviewed code change.
@@ -230,7 +232,7 @@ class Broker:
         if self.trail is None:
             return
         try:
-            self.trail.parent.mkdir(parents=True, exist_ok=True)
+            private_dir(self.trail.parent)
             if self.trail.exists() and self.trail.stat().st_size > TRAIL_LIMIT:
                 self.trail.replace(self.trail.with_suffix(".old.jsonl"))
             fd = os.open(self.trail, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)

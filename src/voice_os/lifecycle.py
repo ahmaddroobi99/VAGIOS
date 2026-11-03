@@ -17,6 +17,8 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 
+from voice_os.paths import private_dir, write_private
+
 FILE_NAME = "voice-os.desktop"
 MARK = "X-Voice-OS-Entry=true"
 NOT_OURS = "{path} was not written by Voice OS, so I left it alone."
@@ -134,11 +136,7 @@ def load_settings(path: Path) -> dict[str, object]:
 
 
 def save_settings(path: Path, settings: Mapping[str, object]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(path.name + ".tmp")
-    temporary.write_text(json.dumps(dict(settings), indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    temporary.chmod(0o600)
-    temporary.replace(path)
+    write_private(path, json.dumps(dict(settings), indent=2, sort_keys=True) + "\n")
 
 
 def hands_free_wanted(settings: Mapping[str, object]) -> bool:
@@ -164,7 +162,7 @@ class SingleInstance:
         self._fd: int | None = None
 
     def acquire(self) -> bool:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        private_dir(self.path.parent)
         fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600)
         try:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -240,7 +238,7 @@ def quiet_output(log: Path, limit: int = 1_000_000) -> None:
     Ordinary output includes what was heard, so it is not kept on disk. The
     log is rotated once at ``limit`` bytes.
     """
-    log.parent.mkdir(parents=True, exist_ok=True)
+    private_dir(log.parent)
     try:
         if log.stat().st_size > limit:
             log.replace(log.with_name(log.name + ".1"))

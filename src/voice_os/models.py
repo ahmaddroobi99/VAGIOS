@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from voice_os.paths import STATE
+from voice_os.paths import STATE, private_dir
 
 # Runner process and compute buffers beyond weights and cache (llama.cpp graph, measured order of magnitude).
 RUNNER_MIB = 200
@@ -278,7 +278,7 @@ class ModelManager:
             "problem": problem[:80],
         }
         try:
-            self.metrics.parent.mkdir(parents=True, exist_ok=True)
+            private_dir(self.metrics.parent)
             if self.metrics.exists() and self.metrics.stat().st_size > METRICS_LIMIT:
                 self.metrics.replace(self.metrics.with_suffix(".old.jsonl"))
             fd = os.open(self.metrics, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)

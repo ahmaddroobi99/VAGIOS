@@ -133,8 +133,10 @@ def record_usage(path: Path | None, entry: dict[str, Any]) -> None:
     """One line per cloud request: numbers only, never the prompt or the answer. A failed write loses only the line."""
     if path is None:
         return
+    from voice_os.paths import private_dir
+
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
+        private_dir(path.parent)
         if path.exists() and path.stat().st_size > USAGE_LIMIT:
             # One older file is kept, like state/logs/memory.log; the log never grows without bound.
             path.replace(path.with_name(path.name + ".1"))
