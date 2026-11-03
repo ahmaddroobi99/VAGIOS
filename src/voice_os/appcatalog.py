@@ -118,7 +118,8 @@ def entry_dirs(home: Path, environ: Mapping[str, str] | None = None) -> tuple[Pa
 
 
 def _flag(value: str) -> bool:
-    return value.strip().casefold() == "true"
+    # GLib's key files, and so gtk-launch, read "1" as true as well: Terminal=1 runs the program in a terminal.
+    return value.strip().casefold() in {"true", "1"}
 
 
 def _list(value: str) -> tuple[str, ...]:

@@ -172,6 +172,19 @@ class MenuTests(unittest.TestCase):
                 self.assertNotEqual(refusal(offered[desktop_id], menu.home), "")
                 self.assertIsNone(choose(offered[desktop_id].name, [offered[desktop_id]], menu.home).entry)
 
+    def test_a_true_written_as_one_is_true_as_gtk_launch_reads_it(self):
+        # GLib's key files read "1" as true too (GLib.KeyFile and Gio.DesktopAppInfo, checked read only on
+        # 2026-11-02): Terminal=1 starts the program in a terminal, NoDisplay=1 and Hidden=1 hide the entry.
+        menu = Menu(self)
+        menu.program("htop")
+        menu.entry("board", Name="Board", Exec="htop", Terminal="1")
+        menu.entry("nodisplay", Name="Not Shown", Exec="htop", NoDisplay="1")
+        menu.entry("hidden", Name="Hidden", Exec="htop", Hidden=" 1 ")
+        offered = {entry.desktop_id: entry for entry in menu.entries()}
+        self.assertEqual(sorted(offered), ["board"])
+        self.assertEqual(refusal(offered["board"], menu.home), "Board runs in a terminal, and I never type into a terminal.")
+        self.assertIsNone(choose("board", [offered["board"]], menu.home).entry)
+
     def test_exec_field_codes_and_env_are_not_the_program(self):
         entry = Entry("x", "X", exec_line="env GDK_BACKEND=x11 /usr/bin/thing --new %U %%done")
         self.assertEqual(entry.program, "/usr/bin/thing")
