@@ -9,7 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from voice_os import controls
+from voice_os import controls, packs
 from voice_os.apps import resolve_app
 from voice_os.approvals import EXPIRED, GONE, PHRASE, Broker, Request
 from voice_os.audit import AuditLog
@@ -316,12 +316,12 @@ class Runtime:
                     # When, and in which command, a repository was last seen on GitHub; "switch to vs code" uses both.
                     self.notes["repo_at"] = time.monotonic()
                     self.notes["repo_command"] = self.command_key
-                self._log(task, step, approval=approval, outcome=said, verified=True, evidence=evidence)
+                self._log(task, step, approval=approval, outcome=_kept(step, said), verified=True, evidence=evidence)
                 return said
             if not _can_retry(said) or attempt + 1 >= attempts:
                 break
         task.status = "failed"
-        self._log(task, step, approval=approval, outcome=said, verified=False, evidence=evidence)
+        self._log(task, step, approval=approval, outcome=_kept(step, said), verified=False, evidence=evidence)
         return said
 
     def _once(self, capability: Any, step: Step) -> tuple[str, bool, str]:
@@ -406,6 +406,12 @@ _SPOKEN_ONLY = frozenset(
      "test_results", "show_change", "list_controls", "project_changes", "explain_failures", "summarize_page",
      "explain_file", "answer_question", "recent_downloads", "find_home_file"}
 )
+
+
+def _kept(step: Step, said: str) -> str:
+    """What the audit log keeps of a step's reply: all of it, or only its length when the reply says what the
+    screen shows (a private pack capability, voice_os.packs), checked or not. The evidence says what was read."""
+    return f"Said {len(said)} characters; the words are not kept." if packs.private(step.capability) else said
 
 
 def plan(text: str, library: FileLibrary | None = None, here: Callable[[], str] | None = None) -> Task | str | None:

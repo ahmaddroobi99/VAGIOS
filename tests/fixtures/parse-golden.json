@@ -617,6 +617,11 @@
   "name": "describe_screen",
   "text": "describe my screen"
  },
+ "describe this window": {
+  "kind": "action",
+  "name": "where_am_i",
+  "text": "describe this window"
+ },
  "discard the change": {
   "kind": "action",
   "name": "discard_change",
@@ -2285,6 +2290,11 @@
   "kind": "dictation",
   "text": "read resume draft"
  },
+ "read the explorer": {
+  "kind": "action",
+  "name": "read_explorer",
+  "text": "read the explorer"
+ },
  "read the file readme": {
   "kind": "action",
   "name": "read_document",
@@ -2308,6 +2318,16 @@
   "kind": "action",
   "name": "read_selection",
   "text": "read the selection"
+ },
+ "read the status bar": {
+  "kind": "action",
+  "name": "read_status_bar",
+  "text": "read the status bar"
+ },
+ "read the tabs": {
+  "kind": "action",
+  "name": "read_window_tabs",
+  "text": "read the tabs"
  },
  "read this page": {
   "kind": "action",
@@ -3360,7 +3380,8 @@
   "text": "what windows are open"
  },
  "where am i": {
-  "kind": "dictation",
+  "kind": "action",
+  "name": "where_am_i",
   "text": "where am i"
  },
  "where is the file read me dot md": {
