@@ -107,6 +107,34 @@ class CatalogTests(unittest.TestCase):
         # The older sites keep their place: a YouTube page is YouTube, not YouTube Music.
         self.assertEqual(sites.site_from_title("Music - YouTube — Mozilla Firefox").key, "youtube")
 
+    def test_a_popular_sites_name_inside_the_pages_own_words_names_no_site(self):
+        # Their names are everyday words too: only a part of the title of its own is the site, as sites name
+        # themselves, last or first.
+        for title in ("How to cook a medium steak — Mozilla Firefox", "Why I moved my notes to Notion — Mozilla Firefox",
+                      "Learn npm in ten minutes — Mozilla Firefox", "Google's new phone, reviewed — Mozilla Firefox",
+                      "Slack off: a guide to resting — Mozilla Firefox", "CNN anchor interview transcript"):
+            with self.subTest(title=title):
+                self.assertIsNone(sites.site_from_title(title))
+        cases = {
+            "Why I left Notion - Medium — Mozilla Firefox": "medium",
+            "Notion – The all-in-one workspace — Mozilla Firefox": "notion",
+            "Reddit - Dive into anything — Mozilla Firefox": "reddit",
+            "Home / X — Mozilla Firefox": "x_twitter",
+            "Medium — Mozilla Firefox Private Browsing": "medium",
+            # Several parts name sites: the last one is the site, as with "YouTube - Wikipedia".
+            "Slack - Wikipedia — Mozilla Firefox": "wikipedia",
+            "YouTube - Wikipedia — Mozilla Firefox": "wikipedia",
+        }
+        for title, key in cases.items():
+            with self.subTest(title=title):
+                found = sites.site_from_title(title)
+                self.assertEqual(found.key if found is not None else None, key)
+        # The older and research sites, whose title words were chosen to be their own, are found as before.
+        found = sites.site_from_title("The Berkeley Artificial Intelligence Research Blog — Mozilla Firefox")
+        self.assertEqual(found.key if found is not None else None, "berkeley_ai")
+        found = sites.site_from_title("Untitled document - Google Docs — Mozilla Firefox")
+        self.assertEqual(found.key if found is not None else None, "docs")
+
 
 class PhraseTests(unittest.TestCase):
     def test_a_catalog_site_opens_with_a_verb(self):

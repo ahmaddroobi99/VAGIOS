@@ -1654,10 +1654,30 @@ def resolve_site(phrase: str) -> Site | None:
     return SITES[key]
 
 
+# What sites put between a page's own words and their name: "Kalman filter - Wikipedia", "Issues · owner/name ·
+# GitHub", "Home / X", "Notion – The all-in-one workspace", and Firefox's " — Mozilla Firefox".
+_TITLE_PARTS = re.compile(r"\s+[-—–|·/]\s+")
+
+
 def site_from_title(title: str) -> Site | None:
+    """The known site a Firefox window title shows, or None.
+
+    Sites give their own name a part of the title of its own, last ("Kalman filter - Wikipedia") or first ("Reddit -
+    Dive into anything"), so the last part that is a site's name (its title token or label) is the site: "YouTube -
+    Wikipedia" is Wikipedia's article about YouTube, as voice_os.context reads it. A name inside a part is the page's
+    own words, and the popular sites (voice_os.webcatalog) are found only by a part of their own: their names are
+    everyday words too, and "How to cook a medium steak" is not on Medium. The older and research sites, whose
+    title words were chosen as their own ("Berkeley Artificial Intelligence"), are still found anywhere in the title
+    when no part names a site.
+    """
+    parts = _TITLE_PARTS.split(" ".join(title.split()).casefold())
+    for part in reversed(parts):
+        for site in SITES.values():
+            if part in (site.title_token.casefold(), site.label.casefold()):
+                return site
     folded = title.casefold()
     for site in SITES.values():
-        if site.title_token.casefold() in folded:
+        if site.key not in WEB_KEYS and site.title_token.casefold() in folded:
             return site
     return None
 

@@ -47,8 +47,8 @@ class WebSite:
 
 
 _S = WebSite
-# Specific names before general ones: voice_os.sites.site_from_title takes the first site whose token a title
-# shows, so "Google Scholar" is found before "Google".
+# Specific names before general ones, so the first site whose token a title shows is the specific one ("Google
+# Scholar" before "Google"). voice_os.sites.site_from_title finds these sites only by a whole part of the title.
 CATALOG: tuple[WebSite, ...] = (
     # Search engines.
     _S("bing", "Bing", "https://www.bing.com/", "Bing", ("bing", "microsoft bing"), "search"),
