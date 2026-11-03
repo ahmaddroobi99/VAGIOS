@@ -131,6 +131,22 @@ class MatchTests(unittest.TestCase):
         self.assertTrue(names_place("fire truck", "Fire Truck Toys for Kids"))
         self.assertFalse(names_place("fire truck", "Fire engine - Wikipedia"))
 
+    def test_the_sites_own_name_ranks_before_a_page_on_another_site(self):
+        # The name before the ending is the site's own; a name further left is a page on another site.
+        self.assertEqual(site_rank("bbc", "https://www.bbc.co.uk › news"), 0)
+        self.assertEqual(site_rank("docs rs", "https://docs.rs"), 0)
+        self.assertEqual(site_rank("lichess", "https://lichess.fandom.com › wiki"), 2)
+        self.assertEqual(site_rank("lichess", "https://lichess.org.example.net"), 2)
+        self.assertEqual(site_rank("fandom com", "https://lichess.fandom.com"), 0)
+        from voice_os.webplace import _choose_result
+
+        found = listed_results(_results(("https://lichess.fandom.com › wiki", "Lichess | Chess Wiki | Fandom"),
+                                        ("https://lichess.org.example.net", "Lichess Online Chess"),
+                                        ("https://lichess.org", "lichess.org Free Online Chess")))
+        self.assertEqual(_choose_result("lichess", found).address, "https://lichess.org")
+        # With no page of the site's own, a page about it elsewhere is still the one its address names.
+        self.assertEqual(_choose_result("lichess", found[:1]).address, "https://lichess.fandom.com › wiki")
+
     def test_results_keep_their_address_lines(self):
         found = listed_results(_results(("https://www.chess.com › play", "Play Chess Online for Free"),
                                         ("https://lichess.org", "lichess.org Free Online Chess")))
