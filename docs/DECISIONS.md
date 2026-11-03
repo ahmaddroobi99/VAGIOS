@@ -1,5 +1,12 @@
 # Decisions
 
+## 2026-11-03 — Approved integration branch is merged and pushed to main
+
+- **Decision:** After the merge was validated on the local repository and the user approval was confirmed, land the integration branch on `main` and push it to `origin/main`.
+- **Alternatives:** Stop at the verified local merge, keep the branch unlanded, or leave the repo ahead of the remote without publishing.
+- **Reason:** The branch had already passed the repository verification checks, and the explicit approval gate was satisfied.
+- **Evidence:** `git status --short --branch` showed `## main...origin/main [ahead 148]` after the merge; `.venv/bin/python -m pytest -q` reported `1243 passed, 1 warning, 3691 subtests passed in 98.19s`; `git push origin main` completed successfully.
+
 Append only. The stack is not locked. Locking waits on M0.5 measurements.
 
 ## 2026-10-28 — Adopt the kit as the governing spec
