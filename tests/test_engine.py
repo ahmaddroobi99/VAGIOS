@@ -134,7 +134,8 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(runs.calls[-1], ["what windows are open"])
         self.assertNotIn(["play the second video"], runs.calls)
         self.assertIn("Not done: part 1, open youtube; part 2, play the second video.", said)
-        self.assertIn("Say resume the task to try again.", said)
+        # "what windows are open" ran in a later round, so resuming the failed round would run it again: not offered.
+        self.assertNotIn("resume the task", said)
 
     def test_a_step_that_may_have_happened_is_never_repeated(self):
         runs = Runs({"search you tube for kalman filter tutorials": ["unknown"]})
@@ -351,8 +352,9 @@ class OutcomeTests(unittest.TestCase):
                          "Not confirmed, so it may have happened: search you tube for kalman filter tutorials. "
                          "Blocked, no command can do part 3. "
                          "Skipped, because it needs a step that failed: play the second video. "
-                         "Not run: what windows are open. "
-                         "Say resume the task to try again.")
+                         "Not run: what windows are open.")
+        # No "Say resume the task to try again.": the plan went on past the failed step's round. Resuming the last
+        # round, as the reply says, starts at the step that may have happened and asks first.
 
     def test_a_plan_that_is_all_done_says_only_that(self):
         said = Autopilot(Scripted(FULL), Runs().hooks()).start(GOAL)
@@ -396,6 +398,58 @@ class OutcomeTests(unittest.TestCase):
         self.assertTrue(said.endswith("Autopilot ended. Done and checked: 1 of 2 steps. Blocked, not approved: close "
                                       "this window."), said)
         self.assertIsNone(actor.autopilot.paused)
+
+    def _failing_actor(self, plan):
+        """An actor whose steps succeed, except "play the second video", which fails the first time it runs."""
+        from tests.test_browse import BrowserScreen
+        from tests.test_controls import _actor
+        from tests.test_windows import WindowDesk
+
+        desk = WindowDesk()
+        actor = _actor(desk, screen=BrowserScreen(desk, {}))
+        actor.autopilot.model = Scripted(plan)
+        ran: list[str] = []
+
+        def run(step):
+            ran.append(step)
+            if step == "play the second video" and ran.count(step) == 1:
+                return "There is no list of videos here.", [{"capability": "pick_result", "verified": False,
+                                                              "evidence": "no results"}]
+            return f"{step.capitalize()}: done.", [{"capability": "step", "verified": True, "evidence": "seen"}]
+
+        actor.orchestrator.hooks.run = run
+        return actor, ran
+
+    def test_resume_never_runs_again_a_step_the_plan_already_ran_after_a_failure(self):
+        goal = "tell me what windows are open, play the second video and open my documents folder"
+        actor, ran = self._failing_actor(_plan(["tell me what windows are open", "play the second video",
+                                                "open my documents folder"],
+                                               {"part": 1, "do": "what windows are open"},
+                                               {"part": 2, "do": "play the second video"},
+                                               {"part": 3, "do": "open my documents folder"}))
+        said = actor.accept(f"autopilot {goal}")
+        self.assertEqual(ran, ["what windows are open", "play the second video", "open my documents folder"])
+        self.assertIn("Failed: play the second video.", said)
+        # The plan went on past the failed round, so resuming that round would open the folder a second time.
+        self.assertNotIn("resume the task", said)
+        self.assertEqual(actor.accept("resume the task"), "There is no interrupted task to resume.")
+        self.assertEqual(ran.count("open my documents folder"), 1)
+
+    def test_resume_tries_again_the_failed_step_and_what_waited_for_it_when_the_plan_ended_there(self):
+        goal = "tell me what windows are open, play the second video and open my documents folder"
+        actor, ran = self._failing_actor(_plan(["tell me what windows are open", "play the second video",
+                                                "open my documents folder"],
+                                               {"part": 1, "do": "what windows are open"},
+                                               {"part": 2, "do": "play the second video"},
+                                               {"part": 3, "do": "open my documents folder", "needs": ["s2"]}))
+        said = actor.accept(f"autopilot {goal}")
+        self.assertEqual(ran, ["what windows are open", "play the second video"])
+        self.assertTrue(said.endswith("Skipped, because it needs a step that failed: open my documents folder. Say "
+                                      "resume the task to try again."), said)
+        self.assertIn("Next is step 2, play the second video.", actor.accept("resume the task"))
+        actor.accept("approve")
+        self.assertEqual(ran, ["what windows are open", "play the second video", "play the second video",
+                               "open my documents folder"])
 
 
 class PauseAndStateTests(unittest.TestCase):

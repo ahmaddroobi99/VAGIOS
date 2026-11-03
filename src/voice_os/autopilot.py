@@ -909,10 +909,22 @@ class Autopilot:
             shown = "; ".join(f"part {number}, {part}" + (f" ({reasons[number]})" if reasons[number] else "")
                               for number, part in missing[:4])
             closing = " ".join([f"Not done: {shown}.", *outcome_lines(session)]
-                               + (["Say resume the task to try again."] if session.failed else []))
+                               + (["Say resume the task to try again."] if self._retryable(session) else []))
         # A tail that already begins with the last reply replaces it; otherwise both are said.
         head = tail if tail and last and tail.startswith(last) else " ".join(text for text in (last, tail) if text)
         return f"{head} {closing}".strip()
+
+    def _retryable(self, session: Session) -> bool:
+        """True when "resume the task" tries a failed step again and runs nothing the plan already ran: the plan's last
+        round ended at a failed step, so what came after it in that round never ran. A round the plan went on past is
+        never resumed (voice_os.taskstore.TaskStore.resumable), so after one the person is not told to resume."""
+        if not session.failed or not session.runs:
+            return False
+        try:
+            status, states = self.hooks.inspect(f"{session.task_id}-{session.runs}")
+        except Exception:
+            return False
+        return status == "failed" and "failed" in states
 
     def refused(self) -> str:
         """The approve or question a plan step waited for was refused, so the plan ends there: the account of it.

@@ -252,6 +252,29 @@ class ValidationTests(unittest.TestCase):
         self.assertEqual((task.status, task.step_states), ("failed", ["verified", "running", "pending"]))
         self.assertEqual(store.resumable(), task)
 
+    def test_an_autopilot_round_that_its_plan_went_on_past_is_not_resumed_on_its_own(self):
+        store = TaskStore(Path(tempfile.mkdtemp()) / "tasks.sqlite3")
+        older = store.create("old000000000", "list windows", ["what windows are open"], [0], "sentence")
+        store.move(older, "failed")
+        first = store.create("a1b2c3d4e5f6-1", "plan", ["open you tube", "open my documents folder"], [1, 1], "autopilot")
+        store.mark_step(first, 0, "failed")
+        store.move(first, "failed")
+        # While it is the plan's last round, resuming it tries the failed step and what never ran after it.
+        self.assertEqual(store.resumable(), first)
+        later = store.create("a1b2c3d4e5f6-2", "plan", ["open my documents folder"], [1], "autopilot")
+        store.mark_step(later, 0, "verified")
+        store.move(later, "completed")
+        # The plan ran the folder step in round 2: round 1 is passed, and an older task of its own is found instead.
+        self.assertEqual(store.resumable(), older)
+        # Another plan's rounds, and a sentence task whose id has a dash, are not affected.
+        other = store.create("ffffffffffff-1", "plan two", ["open you tube"], [1], "autopilot")
+        store.move(other, "interrupted")
+        self.assertEqual(store.resumable(), other)
+        dashed = store.create("my-task-1", "typed", ["open you tube"], [1], "sentence")
+        store.create("my-task-2", "typed", ["open you tube"], [1], "sentence")
+        store.move(dashed, "failed")
+        self.assertEqual(store.resumable(), dashed)
+
     def test_a_resumed_task_is_checked_again(self):
         path = Path(tempfile.mkdtemp()) / "tasks.sqlite3"
         store = TaskStore(path)

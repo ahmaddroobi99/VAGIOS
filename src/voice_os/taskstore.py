@@ -118,11 +118,25 @@ class TaskStore:
         return self._rows("ORDER BY updated DESC LIMIT ?", (limit,))
 
     def resumable(self) -> StoredTask | None:
-        """The newest task that stopped part way: interrupted, failed or waiting, with steps left."""
+        """The newest task that stopped part way: interrupted, failed or waiting, with steps left.
+
+        A round of an autopilot plan (id "<plan>-<n>") that a later round of the same plan came after is not one: the
+        plan went on past it, tried it again or replanned it, so resuming it would run again what the plan ran since.
+        """
         for task in self._rows("WHERE status IN ('interrupted', 'failed', 'awaiting_approval') ORDER BY updated DESC LIMIT 10", ()):
-            if task.next_index() < len(task.steps):
+            if task.next_index() < len(task.steps) and not self._passed(task):
                 return task
         return None
+
+    def _passed(self, task: StoredTask) -> bool:
+        """True for an autopilot round that a later round of its plan came after."""
+        plan, _dash, number = task.task_id.rpartition("-")
+        if task.source != "autopilot" or not plan or not number.isdigit():
+            return False
+        prefix = f"{plan}-"
+        later = self._rows("WHERE source = 'autopilot' AND substr(id, 1, ?) = ?", (len(prefix), prefix))
+        return any(other.task_id[len(prefix):].isdigit() and int(other.task_id[len(prefix):]) > int(number)
+                   for other in later)
 
     def interrupt_open(self) -> int:
         """At start: tasks left running or waiting by an exit or crash become interrupted. Returns how many."""
