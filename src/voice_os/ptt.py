@@ -275,9 +275,12 @@ class Actor:
                 screen=self._screen_note,
                 announce=lambda line: self.runtime.on_plan(line) if self.runtime.on_plan is not None else None,
                 check=self._check_step,
+                asked=lambda: self.approvals.current,
             ),
             self.tasks,
         )
+        # The waiting task whose own step's request the words now being tried as approve are for (_approving).
+        self.approving_task: Any = None
         # One spoken goal, observed and re-planned round by round (voice_os.autopilot).
         self.autopilot = Autopilot(
             self.runtime.agent_model,
@@ -454,10 +457,13 @@ class Actor:
         if text == "approve submit" and self.forms.submit_pid and not echo:
             return self._say(self.forms.confirm_submit())
         if self.confirm_wait is not None and not self.runtime.pending and (text in _APPROVE or text in _REJECT):
-            # Only a question a waiting task's own step asked goes on with that task. The action an answer runs (a
-            # resumed task or plan, a plan run after approve) may leave a new step waiting for its own approve, which
-            # this answer never gives.
-            asked_by = self.orchestrator.waiting_task
+            # Only a question a waiting task's own step asked goes on with that task: not a newer question that
+            # superseded the step's request (Orchestrator.waiting_request). The action an answer runs (a resumed task
+            # or plan, a plan run after approve) may leave a new step waiting for its own approve, which this answer
+            # never gives.
+            held = self.confirm_ticket
+            own = held is not None and held[0] is self.orchestrator.waiting_request
+            asked_by = self.orchestrator.waiting_task if own else None
             if asked_by is not None and text in _APPROVE:
                 # The job the question asks for (the fix job) may run now: its step is marked running first, as a
                 # step's own approve marks it (_approving), so a crash while it runs leaves it as may have happened.
@@ -478,7 +484,7 @@ class Actor:
             # An autopilot plan that waited on this question goes on with its next steps.
             return self._resume_autopilot(self._say(said))
         if text in _APPROVE and self.runtime.pending:
-            before = self._approving()
+            before = self._approving(self.runtime.ticket)
             said = self._say(self.runtime.approve(text))
             if "GitHub is open." in said:
                 self.site_mode = "github"
@@ -489,7 +495,7 @@ class Actor:
             return self._say(self.forms.approve_fill())
         if text in _APPROVE or (echo and text not in _REJECT) or text == "approve submit":
             # A repeated "approve submit" finds nothing waiting and presses nothing. "reject" still rejects.
-            before = self._approving()
+            before = self._approving(self.runtime.ticket)
             return self._continue_task(self._say(self.runtime.approve(text)), before)
         if text in _REJECT:
             waiting = self.forms.pending is not None or self.forms.submit_pid != 0
@@ -911,10 +917,17 @@ class Actor:
         return self._say(said)
 
     def _continue_task(self, said: str, before: int) -> str:
-        """After an approval: a task that waited on that step goes on with its other steps, then autopilot goes on."""
+        """After an approval: a task that waited on that step goes on with its other steps, then autopilot goes on.
+
+        Only the approve of the request the task's own step asked moves the task (_approving). The approve of a
+        newer request that superseded it (a question, another command) is that request's alone: the task's step did
+        not run, stays as it was in the task store, and "resume the task" offers it again.
+        """
         if self.orchestrator.waiting_task is None:
             return self._resume_autopilot(said)
         task = self.orchestrator.waiting_task
+        if task is not self.approving_task:
+            return said
         records = self.runtime.audit.since(before)
         if not records and self.runtime.pending is not None:
             # The words did not grant it ("approve" where the step needs "approve submit"): nothing ran and the step
@@ -926,10 +939,15 @@ class Actor:
         said = self._say(f"{said} {rest}".strip()) if rest else said
         return self._resume_autopilot(said)
 
-    def _approving(self) -> int:
-        """Just before the runtime tries the words as its waiting step's approve: a task step that waits for it is
-        marked running in the task store first (Orchestrator.approving). The audit mark from before it runs."""
-        if self.runtime.pending:
+    def _approving(self, request: Any) -> int:
+        """Just before words are tried as the approve of ``request`` (the runtime's waiting step): when it is the
+        request a waiting task's step asked (Orchestrator.waiting_request), that step is marked running in the task
+        store first (Orchestrator.approving), and the task may go on with what the approve did (_continue_task).
+        The approve of any other request never moves the task. The audit mark from before it runs."""
+        task = self.orchestrator.waiting_task
+        own = task is not None and request is not None and request is self.orchestrator.waiting_request
+        self.approving_task = task if own else None
+        if own:
             self.orchestrator.approving()
         return self.runtime.audit.mark()
 
