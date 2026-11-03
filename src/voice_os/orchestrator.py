@@ -44,6 +44,8 @@ class Hooks:
     announce: Callable[[str], None] = lambda _line: None
     # A step's tier, or why it cannot run (a full sentence); called for every step before the first runs.
     check: Callable[[str], tuple[int, str]] = lambda _step: (0, "")
+    # The approval request that waits now (voice_os.approvals.Broker.current), asked when a step starts waiting.
+    asked: Callable[[], Any] = lambda: None
 
 
 def check_limits(steps: list[str]) -> str:
@@ -64,6 +66,9 @@ class Orchestrator:
         # The task waiting for an approval of one of its steps; continued or ended by the actor.
         self.waiting_task: StoredTask | None = None
         self.waiting_index = 0
+        # The request that step asked (Hooks.asked). Only an approve of this request goes on with the task: a newer
+        # request supersedes it (voice_os.approvals), and the approve of that one is never this step's.
+        self.waiting_request: Any = None
 
     def validate(self, steps: list[str], first: int = 0) -> tuple[list[int], str]:
         """Every step's tier, and why the task may not start ("" when it may). Nothing runs here."""
@@ -94,7 +99,7 @@ class Orchestrator:
         done: list[str] = []
         previewed = False
         began = self.clock()
-        self.waiting_task = None
+        self.waiting_task, self.waiting_request = None, None
         for index in range(start, total):
             step = steps[index]
             left = steps[index + 1 :]
@@ -125,7 +130,7 @@ class Orchestrator:
             if self.hooks.waiting() or result.outcome is Outcome.WAITING:
                 self.store.mark_step(task, index, "pending")
                 self.store.move(task, "awaiting_approval", self.hooks.screen())
-                self.waiting_task, self.waiting_index = task, index
+                self.waiting_task, self.waiting_index, self.waiting_request = task, index, self.hooks.asked()
                 asked = f"{said} After that, I continue with: {', '.join(left)}." if left else said
                 # What the steps before the question found is said too: a grep's result must not vanish behind it.
                 return " ".join([*done, asked])
@@ -180,7 +185,7 @@ class Orchestrator:
         task, index = self.waiting_task, self.waiting_index
         if task is None:
             return ""
-        self.waiting_task = None
+        self.waiting_task, self.waiting_request = None, None
         result = result_from_records(records, said)
         if result.outcome is Outcome.SUCCEEDED:
             self.store.mark_step(task, index, "verified")
@@ -189,7 +194,7 @@ class Orchestrator:
                 return ""
             return self.run(task, index + 1)
         if result.outcome is Outcome.WAITING:
-            self.waiting_task, self.waiting_index = task, index
+            self.waiting_task, self.waiting_index, self.waiting_request = task, index, self.hooks.asked()
             return ""
         # It ran but could not be confirmed, so it may have happened: left "running", as run() leaves such a step, so
         # a resume warns first and the autopilot never repeats it. Recorded as failed, it was offered again as new.
@@ -206,7 +211,7 @@ class Orchestrator:
         task, index = self.waiting_task, self.waiting_index
         if task is None:
             return ""
-        self.waiting_task = None
+        self.waiting_task, self.waiting_request = None, None
         left = task.steps[index + 1 :]
         if not granted:
             self.store.mark_step(task, index, "skipped")
@@ -223,14 +228,14 @@ class Orchestrator:
         task = self.waiting_task
         if task is None:
             return
-        self.waiting_task = None
+        self.waiting_task, self.waiting_request = None, None
         self.store.move(task, "cancelled", self.hooks.screen())
 
     def after_rejection(self) -> str:
         task, index = self.waiting_task, self.waiting_index
         if task is None:
             return ""
-        self.waiting_task = None
+        self.waiting_task, self.waiting_request = None, None
         self.store.mark_step(task, index, "skipped")
         self.store.move(task, "cancelled", self.hooks.screen())
         left = task.steps[index + 1 :]

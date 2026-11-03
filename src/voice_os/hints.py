@@ -17,13 +17,14 @@ the words' positions, not from Tesseract's line numbers, so a control is never s
 that may hold a secret ("password: …", a key's shape; voice_os.files._withhold) gets no number at all.
 
 Safety. The tier of "click twelve" comes from the label's own words (voice_os.clicks.tier_for_label): a label that
-sends, pays, deletes, installs or publishes waits for "approve submit". The number is bound to its label, the place
+sends, pays, deletes, installs, publishes or downloads waits for "approve submit", and so does one whose words
+together do ("save file", "add to firefox"). The number is bound to its label, the place
 that label was read and its window before the tier is computed and anything is asked (Runtime._bind and
 PackCapability.bind), so an approval covers that control and nothing that appears later, even when the numbers
-are shown again while the approval waits; a longer run keeps such words after its first four ("yes i understand
-permanently … delete"), so its tier sees them, and a label that only agrees ("OK", "Yes") carries such words of the
-window it is in ("ok … delete"), so a confirmation pressed by number waits for "approve submit" as the button that
-says delete would. Numbers expire when the window in use, its title (without the marks
+are shown again while the approval waits; a longer run keeps such words and phrases after its first four ("yes i
+understand permanently … delete", "click here to save … save file"), so its tier sees them, and a label that only
+agrees ("OK", "Yes") carries such words of the window it is in ("ok … delete", "ok … save file"), so a confirmation
+pressed by number waits for "approve submit" as the button that says delete would. Numbers expire when the window in use, its title (without the marks
 that come and go, dictation.plain_title) or its size changes, and when the drawn numbers left the screen because
 another window came to the front or this one moved. Before the click the window is read again and the
 label must still be where it was, because scrolling moves labels without changing the title; otherwise nothing is
@@ -47,7 +48,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from voice_os import clicks
-from voice_os.clicks import CONSEQUENTIAL, ClickTarget, _look, changed, tier_for_label
+from voice_os.clicks import CONSEQUENTIAL, ClickTarget, _look, changed, consequential, tier_for_label
 from voice_os.dictation import plain_title, window_in_use
 from voice_os.packs import Match, Pack, PackCapability
 from voice_os.pagecontrol import robot_check
@@ -120,7 +121,7 @@ class Shown:
     geometry: tuple[int, int, int, int]
     hints: list[Hint] = field(default_factory=list)
     drawn: bool = False
-    # Consequential words read anywhere in the window when it was numbered (clicks.CONSEQUENTIAL), for _binding.
+    # Consequential words and phrases read anywhere in the window when it was numbered (_risky), for _binding.
     risky: tuple[str, ...] = ()
 
     def hint(self, number: int) -> Hint | None:
@@ -129,6 +130,19 @@ class Shown:
 
 def _spoken(text: str) -> list[str]:
     return re.findall(r"[a-z0-9]+", text.casefold())
+
+
+def _risky(tokens: list[str]) -> list[str]:
+    """The words and phrases of ``tokens`` that make a click consequential (voice_os.clicks.consequential), in the
+    order they first come: phrases of several words too ("save file", "add to firefox"), which no word of theirs
+    makes consequential alone."""
+    found = consequential(tokens)
+
+    def first(item: str) -> int:
+        words = item.split()
+        return next(start for start in range(len(tokens)) if tokens[start : start + len(words)] == words)
+
+    return sorted(found, key=first)
 
 
 def rows(words: list[Word], spoken: bool = True) -> list[list[Word]]:
@@ -179,6 +193,9 @@ def label_of(run: list[Word]) -> Label | None:
         return None
     rest = [token for _word, tokens in parts[MAX_WORDS:] for token in tokens]
     risky = list(dict.fromkeys(token for token in rest if token in CONSEQUENTIAL))
+    # A phrase of several words that the cut after MAX_WORDS parts ("click here to save | file") or that the rest holds.
+    kept = text.split()
+    risky += [phrase for phrase in _risky(kept + rest) if " " in phrase and phrase not in consequential(kept)]
     if risky:
         text = f"{text} … {' '.join(risky)}"
     left = min(word.left for word, _tokens in head)
@@ -393,7 +410,7 @@ def run_show_hints(_arguments: dict[str, str], ctx: Any) -> str:
     hints = number(labels(words))
     if not hints:
         return f"I could not read any words to number in {target.label}."
-    risky = tuple(dict.fromkeys(token for token in _spoken(text) if token in CONSEQUENTIAL))[:_CONTEXT_WORDS]
+    risky = tuple(_risky(_spoken(text)))[:_CONTEXT_WORDS]
     shown = Shown(target.wid, target.title, target.label, (left, top, width, height), hints, risky=risky)
     ctx.notes[NOTE] = shown
     overlay = _overlay(ctx)

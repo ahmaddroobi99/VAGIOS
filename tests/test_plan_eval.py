@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
+import os
 import stat
 import sys
 import tempfile
@@ -201,6 +202,20 @@ class MainTests(unittest.TestCase):
         self.assertEqual(data["results"][0]["goal"], plan_eval.GOALS[0])
         self.assertIn("provider", out)
         self.assertIn("groq", out.splitlines()[-2])
+
+    def test_the_folders_a_run_makes_for_its_results_are_private(self):
+        clock = Clock()
+        mask = os.umask(0o002)
+        self.addCleanup(os.umask, mask)
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder) / "state" / "evals"
+            code, said = self._main(["--providers", "groq", "--goals", "1", "--pause", "0"],
+                                    build=lambda name: Timed(clock, FULL), planner=_planner, out_dir=out)
+            self.assertEqual(code, 0, said)
+            (written,) = out.glob("plan-eval-*.json")
+            # Before this fix both folders were made by mkdir(parents=True): 775 under this laptop's umask 002.
+            self.assertEqual([stat.S_IMODE(path.stat().st_mode) for path in (out.parent, out, written)],
+                             [0o700, 0o700, 0o600])
 
     def test_twenty_distinct_fixed_goals(self):
         self.assertEqual(len(set(plan_eval.GOALS)), 20)

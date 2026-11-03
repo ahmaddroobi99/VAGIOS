@@ -156,6 +156,71 @@ class WriterTests(unittest.TestCase):
         self.assertEqual((_mode(self.state / "summaries"), _mode(summary.parent), _mode(summary)),
                          (0o700, 0o700, 0o600))
 
+    def test_a_command_log_is_600_from_the_moment_it_exists(self):
+        from voice_os import commands
+        from voice_os.cancel import CancelToken
+        from voice_os.files import FileLibrary
+
+        ctx = SimpleNamespace(files=FileLibrary(()), notes={}, cancel=CancelToken(), desktop=None,
+                              home=str(self.state.parent))
+        mask = os.umask(0o002)
+        self.addCleanup(os.umask, mask)
+        # Voice OS killed right after the log was written and before any chmod: what is on disk then.
+        with mock.patch.object(commands, "LOGS", self.state / "commands"), \
+                mock.patch.object(Path, "chmod", lambda _path, _mode: None):
+            said = commands.run_command({"project": "this", "line": "uname -r"}, ctx)
+        self.assertTrue(said.startswith("Ran uname -r"), said)
+        log = Path(ctx.notes["command"].log)
+        # Before this fix the log was made by write_text (664 under this laptop's umask 002) and chmod 600 after.
+        self.assertPrivate(log)
+        self.assertEqual(_mode(log.parent), 0o700)
+        self.assertTrue(log.read_text(encoding="utf-8").startswith("$ uname -r"))
+
+    def test_a_second_launch_leaves_its_request_in_a_private_folder(self):
+        from voice_os.lifecycle import ask_running_window
+
+        mask = os.umask(0o002)
+        self.addCleanup(os.umask, mask)
+        made: list[tuple[int, int]] = []
+        exists = Path.exists
+
+        def watch(path: Path) -> bool:
+            if path.name == "show-details.request" and exists(path):
+                made.append((_mode(path.parent), _mode(path)))
+            return exists(path)
+
+        with mock.patch.object(Path, "exists", watch):
+            # No window takes the request here, so it is removed again after the wait.
+            self.assertFalse(ask_running_window(self.state / "show-details.request", wait=0.05, poll=0.01))
+        # Before this fix state/ was made by mkdir(parents=True): 775 under this laptop's umask 002.
+        self.assertEqual(made[0], (0o700, 0o600))
+        self.assertEqual(sorted(self.state.iterdir()), [])
+
+    def test_the_site_check_records_its_results_in_a_private_folder(self):
+        import importlib.util
+        import io
+        import json
+        from contextlib import redirect_stdout
+
+        script = Path(__file__).resolve().parents[1] / "scripts" / "check_sites.py"
+        spec = importlib.util.spec_from_file_location("check_sites", script)
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        mask = os.umask(0o002)
+        self.addCleanup(os.umask, mask)
+        # No desktop: no window is in front, nothing opens, and no key is pressed.
+        desk = SimpleNamespace(active_window=lambda: None, key=lambda _combo: self.fail("a key was pressed"))
+        with mock.patch.object(module, "ROOT", self.state.parent), mock.patch.object(module, "Desktop", lambda: desk), \
+                mock.patch.object(module, "open_https", lambda _url, label, *_args, **_kwargs: f"{label} is open."), \
+                mock.patch.object(module.sys, "argv", ["check_sites.py", "github"]), redirect_stdout(io.StringIO()):
+            self.assertEqual(module.main(), 0)
+        (written,) = (self.state / "acceptance").iterdir()
+        # Before this fix the folders were made by mkdir(parents=True) and the file by write_text: 775 and 664 under
+        # this laptop's umask 002.
+        self.assertEqual((_mode(self.state), _mode(self.state / "acceptance"), _mode(written)), (0o700, 0o700, 0o600))
+        self.assertEqual(json.loads(written.read_text(encoding="utf-8"))[0]["key"], "github")
+
     def test_a_screenshot_is_taken_with_a_private_mask_in_a_private_folder(self):
         from voice_os.screen import Screen
 

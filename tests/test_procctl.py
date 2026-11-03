@@ -379,6 +379,52 @@ class RefusalTests(unittest.TestCase):
                 self.assertFalse({program.casefold() for program in programs} & procctl.NEVER)
 
 
+class ActorRefusalTests(unittest.TestCase):
+    """The same refusals in the approval flow (voice_os.ptt): the approve of a quit or a restart signals nothing when
+    the app's window names a process that is never signalled, the step is recorded unverified, and a force quit
+    after such a refusal is not a second step (nothing was asked to quit), so SIGKILL never reaches it either."""
+
+    def setUp(self):
+        _short_waits(self)
+        self.proc = FakeProc()
+
+    def _ready(self, pid: int, comm: str, **extra):
+        desk = AppDesk()
+        self.proc.add(pid, comm, f"/usr/bin/{comm}", **extra)
+        desk.open("mousepad", "notes.txt - Mousepad", pid)
+        actor = _actor(desk)
+        actor.runtime.proc = self.proc.root
+        sender = Sender(self.proc, desk)
+        actor.runtime.send_signal = sender
+        return actor, sender
+
+    def test_an_approved_quit_or_restart_signals_nothing_when_the_window_names_a_protected_process(self):
+        cases = {
+            # A window that names process 1, another user's program, a kernel thread, a program that is not the app's.
+            1: ("mousepad", {}, "I will not stop Mousepad: process 1 is the system's own."),
+            301: ("mousepad", {"uid": os.getuid() + 1}, "I will not stop Mousepad: process 301 belongs to another user."),
+            302: ("mousepad", {"flags": 0x00200000}, "I will not stop Mousepad: process 302 is part of the system."),
+            303: ("xfdesktop", {}, "Mousepad's window names process 303, which runs xfdesktop, not Mousepad, so I leave "
+                                   "it alone."),
+        }
+        for pid, (comm, extra, said) in cases.items():
+            for phrase, capability in (("quit mousepad", "stop_app"), ("restart mousepad", "restart_app")):
+                with self.subTest(pid=pid, phrase=phrase):
+                    actor, sender = self._ready(pid, comm, **extra)
+                    self.assertTrue(actor.accept(phrase).startswith("Say approve to quit Mousepad"))
+                    self.assertEqual(sender.sent, [])
+                    self.assertEqual(actor.accept("approve"), said)
+                    self.assertEqual(sender.sent, [])
+                    record = actor.runtime.audit.records[-1]
+                    self.assertEqual((record["capability"], record["tier"], record["approval"], record["verified"]),
+                                     (capability, 2, "spoken", False))
+                    # Nothing was asked to quit, so there is nothing to force: SIGKILL is never a first signal.
+                    actor.accept("force quit mousepad")
+                    self.assertTrue(actor.accept("approve").startswith("Say quit mousepad first."))
+                    self.assertEqual(sender.sent, [])
+                    self.assertTrue(procctl.alive(self.proc.root, pid, 5000))
+
+
 class StatusTests(unittest.TestCase):
     def setUp(self):
         _short_waits(self)
