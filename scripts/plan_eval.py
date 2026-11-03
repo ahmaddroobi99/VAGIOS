@@ -42,7 +42,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from voice_os.assistant import Answer  # noqa: E402
 from voice_os.autopilot import Autopilot, Hooks, Session  # noqa: E402
 from voice_os.llm import PROVIDERS, ModelChain, default_chain, for_purpose, purpose_word  # noqa: E402
-from voice_os.paths import STATE  # noqa: E402
+from voice_os.paths import STATE, open_private  # noqa: E402
 
 EVALS = STATE / "evals"
 # Providers that spend money or credits: OpenRouter's paid model (config/cloud-models.txt sets openai/gpt-4o) and
@@ -263,8 +263,8 @@ def fixed_planner() -> Callable[[str], Any]:
 
 
 def _write(path: Path, data: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    # A new file, mode 600, in folders made 700 when they are missing (voice_os.paths), as every file of state/.
+    fd = open_private(path, os.O_WRONLY | os.O_EXCL)
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
         json.dump(data, handle, indent=1)
         handle.write("\n")
