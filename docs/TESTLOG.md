@@ -1264,3 +1264,56 @@ long-lived real actor (the window's), no speech, no microphone; records in state
   - not merged into main. Tonight's work was committed to main from a separate worktree, so its branch and its
     uncommitted doc edits were left untouched.
 
+
+## 2026-11-03 10:55–11:10 MST — Resume after the usage-limit cut: baseline and the reconciliation branches
+
+- **Command:** `cd /home/ahmad/Desktop/OS && .venv/bin/python -m pytest -q` on main 1ed2498.
+  **Result:** `756 passed, 1 warning, 228 subtests passed in 69.77s`; `.venv/bin/python -m mypy --strict src/` →
+  `Success: no issues found in 85 source files`; `.venv/bin/ruff check src/ tests/ scripts/` → `All checks passed!`.
+  **Verdict:** PASS. The uncommitted "BLOCKED" note then in main's tree came from a run with the system interpreter,
+  which has no `anthropic` module; the venv has anthropic 1.15.0.
+- **integ/meanings e5df09f plus its uncommitted red test:** `8 failed, 1221 passed, 1 warning, 3633 subtests passed in
+  128.06s` (the red SoundTests test and its 4 subtests, "close the door" in ORDINARY, DecideTests and ActorTests
+  "open calculator"); mypy clean (98 files); Ruff clean.
+- **integ/approvals 32b6497:** `7 failed, 1230 passed, 1 warning, 3291 subtests passed in 129.58s`, all seven the
+  meanings lane's known failures; mypy clean (98 files); Ruff clean.
+- **Merge preview d7f6694** (663e4fa + both lanes, built with `git merge-tree`, no conflicts): `3 failed, 1235 passed,
+  1 warning, 3638 subtests passed in 129.05s`, the three fuzzy failures only.
+
+## 2026-11-03 11:16–11:49 MST — Reconciliation finished; lenses on the preview (workflow wf_d3397950-c76, cut by the usage limit at 11:49)
+
+- **meanings at 1c6225f** (4 commits on the earlier 6): full suite through the lock → `1225 passed, 1 warning, 3654
+  subtests passed in 94.04s`; mypy → `Success: no issues found in 98 source files`; Ruff → `All checks passed!`;
+  `scripts/voice_eval.py 2 --fuzzy` → commands 350/364, page 349/364, searches 22/24, sentences 3/4, topics 40/40;
+  fuzzy before 350/364, unasked 350/364, with a yes 351/364; 1 fix asked ("pass" → "pause"), 0 wrong, 0 false
+  corrections of 144 ordinary readings, 0 of 36 as text. A spy plugin over the full suite found one test reading this
+  machine's menu (fixed in 3ac5142). Golden 638 phrases; test_parse_golden and test_voice_regression pass.
+- **approvals at 546c5c1** (4 commits on the earlier 9): `7 failed, 1234 passed, 1 warning, 3319 subtests passed in
+  125.22s` (the meanings lane's seven); mypy clean (98 files); Ruff clean. Targeted: test_task_approvals 9 passed and
+  9 subtests; test_procctl 38 and 42; test_private_state 13 and 2; test_click_tiers 2 and 20. A probe of
+  scripts/check_sites.py before efbdee0 made state/acceptance 775 and its record 664 under umask 002.
+- **Lens meanings** (read-only, d7f6694 against the 8 slice trees and 1ed2498): 5005 phrases (632 golden, 123 pack
+  phrases, 4373 variants), 36,984 (owner, phrase) pairs: 35,127 identical, 1857 differ, of which 1784 are the slices'
+  own recorded changes, 64 the download-label tier (1 → 3, reliability) and 1 a recorded reconciliation entry; 150
+  everyday sentences: 0 act on the preview that did not on the baseline; 157 near misses of nouns older commands
+  own: 58 act on the preview only (55 of them MEAN-01). Findings MEAN-01 and MEAN-02, both reproduced by the skeptic
+  (low).
+- **Lens hands-free:** 1623 sentences × 3 gate situations on both trees, 0 errors. Baseline: 62 woke after sounds, 214
+  admitted in its conversation. Preview: 299 more wake (70 plan tier 2, 4 tier 3) and 1029 more are admitted in the
+  conversation. Findings HF-01–HF-07, all reproduced by the skeptic (HF-01, HF-02 high; HF-03 raised to high; HF-04,
+  HF-05 medium; HF-06, HF-07 low). tests/test_handsfree.py on the preview: 23 passed, 30 subtests.
+- **Lens merges:** 5305 diff lines over 44 file-slice pairs, 0 lost lines; packs order: 0 of 123 pack phrases taken by
+  an earlier pack; the 15 shared ctx.notes keys agree; full suite on d7f6694 → `1235 passed, 3 failed, 3638
+  subtests in 124.8s`. Finding MERGE-01 (low; its skeptic did not run).
+- **Not run:** the hermetic and speech lenses and the skeptics of merges and hands-free (the limit). The hands-free
+  skeptic's report was recovered from its safety-net file. The two lenses run again on main in the next workflow.
+- **Verdict:** reconciliation PASS on both lanes; the lens findings are open (see DECISIONS 2026-11-03).
+
+## 2026-11-03 13:21–13:25 MST — main after the landing (9c975f5), checked in a fresh worktree
+
+- **Command:** `cd /home/ahmad/Desktop/OS/.claude/worktrees/fixes && /home/ahmad/Desktop/OS/.venv/bin/python -m pytest
+  -q -p no:cacheprovider`, then `python -m mypy`, `ruff check .`, `python scripts/capability_catalog.py --check`.
+- **Result:** `1243 passed, 1 warning, 3691 subtests passed in 102.58s`; `Success: no issues found in 98 source
+  files`; `All checks passed!`; `docs/CAPABILITIES.md is out of date: run scripts/capability_catalog.py`; golden 638.
+- **Verdict:** PASS for the code on main. The catalog is regenerated on integrate/fixes-2026-11-03, where the fixes
+  land.
