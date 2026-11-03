@@ -7,8 +7,10 @@ a fake launcher, so nothing starts on the real computer.
 
 from __future__ import annotations
 
+import tempfile
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import voice_os.pagecontrol as pagecontrol
@@ -267,9 +269,13 @@ class DecideTests(unittest.TestCase):
 
         self.assertEqual(fuzzy.decide(made("pause"), _planner, CAPABILITIES), fuzzy.ASK)
         self.assertEqual(fuzzy.decide(made("shut down the computer"), _planner, CAPABILITIES), "")
-        self.assertEqual(fuzzy.decide(made("open calculator", filled=True), _planner, CAPABILITIES), "")
-        # An open with no plan would only say "I cannot open that." again.
-        self.assertEqual(fuzzy.decide(made("open calculator"), _planner, CAPABILITIES), "")
+        # A filled form with no plan names nothing that runs, and an open with no plan would only say "I cannot
+        # open that." again. (Both were "open calculator", which the web pack now opens: see below.)
+        self.assertEqual(fuzzy.decide(made("open the door for me please", filled=True), _planner, CAPABILITIES), "")
+        self.assertEqual(fuzzy.decide(made("open the editor"), _planner, CAPABILITIES), "")
+        # Changed on purpose: since the web pack, "open calculator" opens the calculator app, or finds it on the
+        # web (open_web_place): a name, so asked, never run unasked.
+        self.assertEqual(fuzzy.decide(made("open calculator"), _planner, CAPABILITIES), fuzzy.ASK)
 
 
 class ActorTests(unittest.TestCase):
@@ -279,7 +285,16 @@ class ActorTests(unittest.TestCase):
         self.addCleanup(setattr, pagecontrol, "TITLE_WAIT", self._wait)
         self.spawned: list[tuple[str, ...]] = []
         self.desk = PageDesk()
-        self.actor = _actor(self.desk, spawn=self._spawn)
+        # An empty application menu, never this computer's: "open <name>" looks names up there (voice_os.appcatalog).
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.empty = Path(folder.name)
+        self.actor = self._hermetic(_actor(self.desk, spawn=self._spawn))
+
+    def _hermetic(self, actor):
+        actor.runtime.application_dirs = (self.empty,)
+        actor.runtime.home = self.empty
+        return actor
 
     def _spawn(self, argv):
         self.spawned.append(tuple(argv))
@@ -299,12 +314,18 @@ class ActorTests(unittest.TestCase):
             self.spawned.append(tuple(argv))
             self.desk.add("xfce4-terminal", "Voice OS terminal")
 
-        actor = _actor(self.desk, spawn=spawn)
+        actor = self._hermetic(_actor(self.desk, spawn=spawn))
         self.assertEqual(actor.accept("open termnal"), "Did you mean open terminal? Say yes or no.")
         self.assertEqual(self.spawned, [])
         self.assertEqual(actor.accept("yes"), "Terminal is open.")
         self.assertEqual(self.spawned[0][0], "xfce4-terminal")
-        self.assertEqual(actor.accept("open calculator"), "I cannot open that.")
+        # A name that sounds like nothing known is not asked about. "open the editor" is refused as before; "open
+        # calculator" (changed on purpose) is the web pack's own guess since its merge, an installed app or else a
+        # web search, which this actor has no screen for. Neither starts anything more.
+        self.assertEqual(actor.accept("open the editor"), "I cannot open that.")
+        said = actor.accept("open calculator")
+        self.assertFalse(said.startswith(("Did you mean", "I heard")), said)
+        self.assertIn("calculator", said)
         self.assertEqual(len(self.spawned), 1)
         self.assertIsNone(actor.suggested)
 
@@ -341,7 +362,7 @@ class ActorTests(unittest.TestCase):
 
     def test_a_tier_two_command_heard_wrong_is_asked_then_still_waits_for_approve(self):
         desk = PageDesk()
-        actor = _actor(desk, spawn=self._spawn)
+        actor = self._hermetic(_actor(desk, spawn=self._spawn))
         self.assertEqual(actor.accept("close this windo"), "Did you mean close this window? Say yes or no.")
         said = actor.accept("yes")
         self.assertIn("approve", said.lower())
@@ -444,7 +465,7 @@ class ActorTests(unittest.TestCase):
         self.assertFalse(self.actor.correcting)
 
     def test_a_dry_run_previews_the_command_understood(self):
-        actor = _actor(PageDesk(), dry_run=True, spawn=self._spawn)
+        actor = self._hermetic(_actor(PageDesk(), dry_run=True, spawn=self._spawn))
         said = actor.accept("scroll town")
         self.assertTrue(said.startswith("I heard 'scroll town' as 'scroll down'. "), said)
         self.assertNotEqual(said, "I heard 'scroll town' as 'scroll down'. Scrolled down.")
