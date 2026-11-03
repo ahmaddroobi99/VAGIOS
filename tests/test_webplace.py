@@ -19,6 +19,8 @@ from voice_os.parse import parse
 from voice_os.webplace import listed_results, names_place, place_command, site_rank, verify_open_web_place
 
 DDG = "https://duckduckgo.com/?q="
+# What a name nothing else has becomes (voice_os.webplace, voice_os.appcatalog).
+_WEB = {"open_web_place", "open_installed_app"}
 
 
 def _results(*rows: tuple[str, str]) -> list:
@@ -55,10 +57,16 @@ class PhraseTests(unittest.TestCase):
 
     def test_sentences_and_parts_of_windows_keep_their_older_meaning(self):
         for phrase in ("open your mind to new ideas", "open the door for me please", "open my mind", "open it",
-                       "open that one", "go to sleep", "go to tab three", "go to line forty two", "open settings please",
+                       "open that one", "go to sleep", "open settings please",
                        "open the window and read a book", "open lichess and scroll down"):
             with self.subTest(phrase=phrase):
                 self.assertEqual(parse(phrase).name, "open_app")
+        # Changed on purpose: the keys pack made these key actions (their golden entries), still never a web place.
+        for phrase, action in (("go to tab three", "tab_3"), ("go to line forty two", "goto_line")):
+            with self.subTest(phrase=phrase):
+                command = parse(phrase)
+                self.assertNotIn(command.name, _WEB)
+                self.assertEqual((command.name, command.extra.get("action")), ("key_action", action))
         # Allowlisted apps and known sites are what they were.
         self.assertEqual((parse("open firefox").name, parse("open firefox").target), ("open_app", "firefox"))
         self.assertEqual((parse("open you tube").name, parse("open you tube").target), ("open_site", "youtube"))
@@ -75,12 +83,18 @@ class PhraseTests(unittest.TestCase):
                 self.assertEqual((parse(phrase).kind, parse(phrase).text), ("refuse", said))
 
     def test_an_editors_or_browsers_own_place_is_no_web_place(self):
-        # VS Code's and Firefox's places keep their older meaning: never a web search for "definition".
+        # VS Code's and Firefox's places are never a web search for "definition": the keys pack's key action where
+        # it has one, else the older meaning.
         for phrase in ("go to definition", "go to declaration", "go to type definition", "go to implementation",
                        "go to references", "go to symbol", "go to the matching bracket", "go to address bar",
                        "go to the search bar", "open the status bar"):
             with self.subTest(phrase=phrase):
-                self.assertEqual(parse(phrase).name, "open_app")
+                command = parse(phrase)
+                self.assertNotIn(command.name, _WEB)
+                self.assertNotEqual(command.kind, "refuse")
+                # Changed on purpose for "go to definition": the keys pack's F12 in VS Code (its golden entry).
+                self.assertEqual(command.name, "key_action" if phrase == "go to definition" else "open_app")
+        self.assertEqual(parse("go to definition").extra, {"action": "definition", "times": "1"})
 
     def test_a_side_or_a_part_of_a_page_is_no_place(self):
         # Where to go on the page or in the window, refused before: never a web search for "left" or "comments".
