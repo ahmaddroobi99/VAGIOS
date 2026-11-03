@@ -159,6 +159,10 @@ class PackStepTests(unittest.TestCase):
         left = TaskStore(self.kept).get(actor.tasks.recent(1)[0].task_id)
         assert left is not None, f"{step}: nothing ran"
         self.assertEqual((left.status, left.step_states), ("running", ["running", "pending"]), step)
+        # What a restart finds: the step may have happened, so "resume the task" warns and asks before anything runs.
+        later = _actor(tasks=self.kept)
+        self.assertIn(f"Step 1, {step}, was running when it stopped and may have happened; check it first.",
+                      later.accept("resume the task"), step)
 
     def test_keys_and_pointer_clicks(self):
         cases = (("press enter", "approve submit", test_keyactions.FIREFOX, "Say approve submit to press Enter"),
