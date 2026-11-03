@@ -176,6 +176,26 @@ class WriterTests(unittest.TestCase):
         self.assertEqual(_mode(log.parent), 0o700)
         self.assertTrue(log.read_text(encoding="utf-8").startswith("$ uname -r"))
 
+    def test_a_second_launch_leaves_its_request_in_a_private_folder(self):
+        from voice_os.lifecycle import ask_running_window
+
+        mask = os.umask(0o002)
+        self.addCleanup(os.umask, mask)
+        made: list[tuple[int, int]] = []
+        exists = Path.exists
+
+        def watch(path: Path) -> bool:
+            if path.name == "show-details.request" and exists(path):
+                made.append((_mode(path.parent), _mode(path)))
+            return exists(path)
+
+        with mock.patch.object(Path, "exists", watch):
+            # No window takes the request here, so it is removed again after the wait.
+            self.assertFalse(ask_running_window(self.state / "show-details.request", wait=0.05, poll=0.01))
+        # Before this fix state/ was made by mkdir(parents=True): 775 under this laptop's umask 002.
+        self.assertEqual(made[0], (0o700, 0o600))
+        self.assertEqual(sorted(self.state.iterdir()), [])
+
     def test_a_screenshot_is_taken_with_a_private_mask_in_a_private_folder(self):
         from voice_os.screen import Screen
 

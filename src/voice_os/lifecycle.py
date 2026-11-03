@@ -17,7 +17,7 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 
-from voice_os.paths import private_dir, write_private
+from voice_os.paths import open_private, private_dir, write_private
 
 FILE_NAME = "voice-os.desktop"
 MARK = "X-Voice-OS-Entry=true"
@@ -191,8 +191,8 @@ def ask_running_window(path: Path, wait: float = 1.5, poll: float = 0.1) -> bool
     never removes it: after ``wait`` it is removed here, and the caller raises that window by its title.
     """
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        # In a folder made 700 when it is missing (voice_os.paths), as every file of state/.
+        fd = open_private(path, os.O_WRONLY | os.O_TRUNC)
         try:
             os.write(fd, f"{os.getpid()}\n".encode("ascii"))
         finally:
