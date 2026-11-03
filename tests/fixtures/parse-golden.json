@@ -1758,6 +1758,14 @@
   "target": "colab",
   "text": "open college lab"
  },
+ "open copilot chat": {
+  "extra": {
+   "agent": "copilot"
+  },
+  "kind": "action",
+  "name": "open_coding_agent",
+  "text": "open copilot chat"
+ },
  "open coursera": {
   "kind": "action",
   "name": "open_site",
