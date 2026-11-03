@@ -15,38 +15,52 @@ A phrase's tier can be higher than its capability's base tier (a click on "send"
 "No recorded phrase" means the capability is reached through the actor (approvals, follow-ups, intents)
 or the model planner, not through a phrase in the recorded set. The planner may only name these capabilities.
 
-77 capabilities, 2 of them from capability packs.
+102 capabilities, 27 of them from capability packs.
 
 | Capability | Base tier | Repeat-safe | Timeout | Arguments | Pack | Example phrases (tier) |
 |---|---|---|---|---|---|---|
+| `app_status` | 0 | yes | 13 s | app | process control | is firefox responding (0); is mousepad responding (0); is vs code responding (0) |
+| `cli_answer` | 0 | yes | 40 s | line, project | plain words to command lines | how long has the computer been on (0); list the files here (0); list the processes (0); show disk usage (0) |
 | `discard_change` | 0 | yes | 5 s | none |  | discard the change (0) |
 | `explain_failures` | 0 | no | 170 s | none |  | why did the tests fail (0) |
 | `explain_file` | 0 | no | 170 s | file, project |  | explain this file (0) |
 | `explain_project` | 0 | yes | 5 s | project |  | no recorded phrase |
 | `find_home_file` | 0 | yes | 15 s | file |  | where is the file read me dot md (0) |
+| `hide_details` | 0 | yes | 5 s | none | details window | hide the details (0) |
+| `hide_hints` | 0 | yes | 5 s | none | numbers on the screen | hide numbers (0) |
 | `inspect_active_window` | 0 | yes | 2 s | none |  | read the screen (0) |
 | `list_controls` | 0 | yes | 8 s | none |  | what can i click (0) |
 | `list_desktop` | 0 | yes | 5 s | none | desktop folders | what folders are on my desktop (0); what is on my desktop (0) |
+| `list_first_results` | 0 | yes | 30 s | count | results by count | read the first five results (0); read the first three results (0) |
+| `list_key_actions` | 0 | yes | 5 s | page | keys and pointer | what can i do here (0) |
 | `list_results` | 0 | yes | 20 s | none |  | read the results (0); what are the results (0) |
 | `list_windows` | 0 | yes | 10 s | none |  | what windows are open (0) |
 | `media_status` | 0 | yes | 4 s | none |  | what is playing (0) |
 | `plan_change` | 0 | yes | 2 s | project, topic |  | no recorded phrase |
 | `project_changes` | 0 | yes | 25 s | project |  | what changed in the project (0) |
 | `read_document` | 0 | yes | 5 s | path, project |  | no recorded phrase |
+| `read_explorer` | 0 | yes | 30 s | none | where am i | read the explorer (0) |
 | `read_page` | 0 | yes | 20 s | none |  | read this page (0) |
 | `read_report` | 0 | yes | 3 s | none |  | no recorded phrase |
 | `read_selection` | 0 | yes | 4 s | none |  | read the selection (0) |
+| `read_status_bar` | 0 | yes | 30 s | none | where am i | read the status bar (0) |
+| `read_window_tabs` | 0 | yes | 30 s | none | where am i | read the tabs (0) |
 | `recall_activity` | 0 | yes | 4 s | none |  | what was i doing (0) |
 | `recent_downloads` | 0 | yes | 10 s | none |  | what did i download (0) |
 | `run_command` | 0 | no | 920 s | line, project |  | no recorded phrase |
 | `screen_report` | 0 | yes | 40 s | none |  | what is on my screen (0) |
 | `search_approved_files` | 0 | yes | 5 s | project, query |  | no recorded phrase |
 | `show_change` | 0 | yes | 5 s | none |  | show the change (0) |
+| `show_details` | 0 | yes | 5 s | none | details window | open details (0); open the details (0); open the details window (0); show the details (0) |
+| `show_hints` | 0 | yes | 45 s | none | numbers on the screen | show numbers (0) |
 | `summarize_page` | 0 | no | 170 s | none |  | summarize this page (0) |
 | `system_status` | 0 | yes | 6 s | topic |  | disk space (0); how much disk space do i have (0); memory usage (0); what is using my memory (0) |
 | `test_results` | 0 | yes | 5 s | none |  | explain the test results (0); what failed (0); which tests failed (0) |
 | `volume_status` | 0 | yes | 3 s | none |  | what is the volume (0) |
+| `where_am_i` | 0 | yes | 30 s | none | where am i | describe this window (0); where am i (0) |
 | `click_control` | 1 | no | 45 s | index, label |  | click save (1); click accept (3); click back (1); click cancel (1) |
+| `click_hint` | 1 | no | 50 s | label, number, place, window | numbers on the screen | click twelve (1) |
+| `click_pointer` | 1 | no | 60 s | button, mode | keys and pointer | click here (1); double click (2); right click (1) |
 | `copy_selection` | 1 | yes | 6 s | none |  | copy that (1) |
 | `create_file` | 1 | no | 5 s | name, text, where |  | create a text file inside it (1) |
 | `create_folder` | 1 | no | 5 s | name, where |  | create a folder called notes in my home folder (1) |
@@ -55,14 +69,18 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `find_on_page` | 1 | yes | 20 s | text |  | find installation on the page (1) |
 | `find_repository` | 1 | yes | 45 s | name |  | no recorded phrase |
 | `focus_application` | 1 | yes | 8 s | app |  | focus browser (1); focus file manager (1); focus files (1); focus fire folks (1) |
+| `key_action` | 1 | no | 15 s | action, times | keys and pointer | close the editor (1); comment the line (2); delete the line (2); focus explorer (1) |
 | `launch_application` | 1 | yes | 40 s | app |  | open firefox (1); can you open browser (1); can you open file manager (1); can you open files (1) |
 | `media_control` | 1 | yes | 8 s | action |  | next video (1); pause the video (1); play (1); play the video (1) |
 | `media_seek` | 1 | yes | 6 s | seconds |  | fast forward (1); go back a minute (1); go back ten seconds (1); go back thirty seconds (1) |
 | `menu_key` | 1 | no | 6 s | action, menu |  | open the edit menu (1); close the menu (1); next menu (1); open the file menu (1) |
-| `open_coding_agent` | 1 | no | 20 s | agent |  | open claude code (1) |
+| `move_pointer` | 1 | yes | 5 s | of, place | keys and pointer | move the mouse to the center (1) |
+| `nudge_pointer` | 1 | yes | 5 s | direction, steps | keys and pointer | no recorded phrase |
+| `open_coding_agent` | 1 | no | 20 s | agent |  | open claude code (1); open copilot chat (1) |
 | `open_desktop_folder` | 1 | no | 15 s | name | desktop folders | open the lab projects folder on my desktop (1) |
 | `open_file` | 1 | no | 40 s | file, line, project |  | open the file read me dot md (1) |
 | `open_folder` | 1 | no | 15 s | folder |  | open my documents folder (1); open my downloads folder (1); open that folder (1) |
+| `open_installed_app` | 1 | no | 40 s | name | installed apps | open the calculator (1) |
 | `open_library` | 1 | yes | 22 s | page |  | my playlist (1); my playlists (1); my subscriptions (1); watch later (1) |
 | `open_own_repositories` | 1 | yes | 25 s | none |  | my repositories (1); open my repositories (1) |
 | `open_own_repository` | 1 | yes | 50 s | name |  | find my classroom os repository (1); open my classroom os repository (1) |
@@ -71,28 +89,35 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `open_repository` | 1 | yes | 30 s | name |  | open the repository (1) |
 | `open_section` | 1 | yes | 22 s | section, site |  | calendar week (1); drive trash (1); git hub notifications (1); gmail compose (1) |
 | `open_site` | 1 | yes | 22 s | site |  | go to chat (1); go to claude (1); go to co lab (1); go to docs (1) |
+| `open_web_place` | 1 | no | 75 s | name | places by name | open calculator (1); open gimp (1); open lichess (1) |
 | `page_control` | 1 | yes | 10 s | action |  | scroll down (1); close the tab (1); close this tab (1); go back (1) |
 | `pick_result` | 1 | yes | 30 s | index |  | click the first video (1); play one of the videos (1); play the fifth video (1); play the first one (1) |
+| `press_keys` | 1 | no | 15 s | keys, times | keys and pointer | press control shift p (1); press enter (3); press escape (1); press tab (1) |
 | `project_summary` | 1 | no | 40 s | project |  | write a summary of my current project (1) |
 | `propose_change` | 1 | no | 170 s | file, instruction, project |  | no recorded phrase |
 | `propose_fix` | 1 | no | 320 s | project |  | propose a fix for the failing tests (1) |
 | `propose_tests` | 1 | no | 320 s | file, project, what |  | no recorded phrase |
 | `save_report` | 1 | no | 5 s | none |  | no recorded phrase |
 | `save_summary_file` | 1 | no | 5 s | name, where |  | no recorded phrase |
+| `scroll_pointer` | 1 | no | 30 s | direction, times | keys and pointer | scroll down five times (1) |
 | `search_github` | 1 | yes | 22 s | kind, query |  | no recorded phrase |
 | `search_maps` | 1 | yes | 22 s | query |  | no recorded phrase |
 | `search_research` | 1 | yes | 22 s | query, site |  | search deep mind for robot learning (1) |
 | `search_site` | 1 | yes | 22 s | kind, query, site |  | search you tube for kalman filter tutorials (1) |
 | `search_web` | 1 | yes | 22 s | query |  | search the web for robots (1) |
+| `search_web_site` | 1 | no | 30 s | query, site | websites | no recorded phrase |
 | `set_volume` | 1 | yes | 4 s | change |  | louder (1); mute (1); mute everything (1); mute the sound (1) |
 | `switch_tab` | 1 | yes | 40 s | name |  | go back to you tube (1); return to git hub (1) |
 | `window_control` | 1 | yes | 10 s | action, window |  | maximize it (1); maximize the window (1); minimize it (1); minimize the window (1) |
 | `apply_change` | 2 | no | 640 s | none |  | apply the change (2) |
 | `close_window` | 2 | yes | 12 s | window |  | close this window (2) |
 | `explain_with_claude` | 2 | yes | 130 s | project |  | no recorded phrase |
+| `force_stop_app` | 2 | no | 13 s | app | process control | force quit firefox (2); force quit mousepad (2) |
 | `move_back` | 2 | no | 10 s | none |  | move it back (2) |
 | `move_download` | 2 | no | 10 s | file, to |  | move my newest download to my documents folder (2) |
+| `restart_app` | 2 | no | 50 s | app | process control | restart firefox (2); restart mousepad (2) |
 | `run_tests` | 2 | no | 620 s | project |  | run its tests (2); run the tests (2) |
+| `stop_app` | 2 | no | 15 s | app | process control | quit firefox (2); quit mousepad (2) |
 | `undo_change` | 2 | no | 10 s | none |  | undo the change (2) |
 | `send_message` | 3 | no | 8 s | none |  | no recorded phrase |
 | `submit_form` | 3 | no | 12 s | none |  | no recorded phrase |
