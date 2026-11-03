@@ -60,10 +60,13 @@ PROBES = (
     "open the details",
     "open details",
     "open the details window",
-    # Parts of an editor, a browser or the file manager: the keys pack's key action; the settings as they were.
+    # Parts of an editor, a browser or the file manager: the keys pack's key action, never a web search, and the
+    # settings and the terminal as they were.
     "open quick open",
+    "go to quick open",
     "open a new terminal",
     "open new terminal",
+    "go to new terminal",
     "open the terminal panel",
     "show the terminal panel",
     "open the integrated terminal",
@@ -79,6 +82,8 @@ PROBES = (
     "open the bookmarks",
     "open incognito",
     "open an incognito window",
+    "open developer tools",
+    "go to symbol",
     "open settings",
     "go to settings",
     "show disk usage",

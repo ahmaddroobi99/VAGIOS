@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from voice_os.appcatalog import OPEN_INSTALLED_APP, _home, choose, installed, launch, never_reason, verify_launch
+from voice_os.apps import resolve_app
 from voice_os.packs import Match, Pack, PackCapability
 from voice_os.pagecontrol import (
     _URL_LINE,
@@ -77,12 +78,25 @@ toml ini cfg conf log xml png jpg jpeg gif svg webp mp3 mp4 wav zip tar gz deb e
 """.split())
 
 
+# Parts of a browser or an editor that no key command names (voice_os.keyactions has its own, keyactions.PARTS):
+# Firefox's developer tools and reader view, VS Code's minimap, breadcrumbs and replace box.
+_PARTS = frozenset({"developer tools", "web developer tools", "dev tools", "devtools", "inspector", "reader view",
+                    "minimap", "mini map", "breadcrumbs", "replace"})
+
+
+def _window_part(name: str) -> bool:
+    """A part of a window: a web search for "quick open" or "new terminal" would open some page about it."""
+    from voice_os.keyactions import PARTS
+
+    return name in _PARTS or (name in PARTS and resolve_app(name) is None)
+
+
 def _place_like(words: list[str]) -> bool:
     if not 1 <= len(words) <= 4 or not all(_PLAIN.fullmatch(word) for word in words):
         return False
     if any(word in _SENTENCE or word.isdigit() for word in words):
         return False
-    return len("".join(words)) >= 2
+    return len("".join(words)) >= 2 and not _window_part(" ".join(words))
 
 
 def place_command(rest: str) -> Match:

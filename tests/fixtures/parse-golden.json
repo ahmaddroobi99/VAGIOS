@@ -1157,6 +1157,22 @@
   "name": "key_action",
   "text": "go to line forty two"
  },
+ "go to new terminal": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "new terminal"
+ },
+ "go to quick open": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "quick open"
+ },
  "go to rock": {
   "kind": "action",
   "name": "open_site",
@@ -1166,6 +1182,14 @@
  "go to settings": {
   "kind": "refuse",
   "text": "That changes the system. I do not start system or settings tools by voice; open it from the menu yourself."
+ },
+ "go to symbol": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "symbol"
  },
  "go to tab three": {
   "extra": {
@@ -1822,6 +1846,14 @@
   "kind": "action",
   "name": "show_details",
   "text": "open details"
+ },
+ "open developer tools": {
+  "extra": {
+   "mode": "launch"
+  },
+  "kind": "control",
+  "name": "open_app",
+  "target": "developer tools"
  },
  "open discord": {
   "kind": "action",

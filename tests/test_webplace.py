@@ -15,6 +15,7 @@ from tests.test_dictation import Desk
 from voice_os.agent import split_steps
 from voice_os.appcatalog import REMOTE, SHARING, SYSTEM
 from voice_os.handsfree import _is_command
+from voice_os.keyactions import PARTS
 from voice_os.parse import parse
 from voice_os.webplace import listed_results, names_place, place_command, site_rank, verify_open_web_place
 
@@ -95,6 +96,26 @@ class PhraseTests(unittest.TestCase):
                 # Changed on purpose for "go to definition": the keys pack's F12 in VS Code (its golden entry).
                 self.assertEqual(command.name, "key_action" if phrase == "go to definition" else "open_app")
         self.assertEqual(parse("go to definition").extra, {"action": "definition", "times": "1"})
+
+    def test_a_part_of_a_window_is_never_searched_for_on_the_web(self):
+        # Each part the keys pack shows, opens or goes to, however it is asked for: its key action, or the older
+        # meaning ("I cannot open that."), never a web search for "quick open" or an app called "new terminal".
+        for part in sorted(PARTS):
+            for verb in ("open", "open the", "go to", "go to the", "navigate to"):
+                phrase = f"{verb} {part}"
+                with self.subTest(phrase=phrase):
+                    self.assertNotIn(parse(phrase).name, _WEB)
+        # Parts of Firefox and VS Code no key command names keep the older meaning too.
+        for phrase in ("open developer tools", "open the dev tools", "open devtools", "go to the inspector",
+                       "open reader view", "open the minimap", "open breadcrumbs", "open replace"):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(parse(phrase).name, "open_app")
+        # Names of places that only share a word with a part are places still; the terminal is the allowlisted app.
+        for phrase, name in (("open new relic", "new relic"), ("open quick draw", "quick draw"),
+                             ("open the document viewer", "document viewer")):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(parse(phrase).extra, {"name": name})
+        self.assertEqual((parse("open the terminal").name, parse("open the terminal").target), ("open_app", "terminal"))
 
     def test_a_side_or_a_part_of_a_page_is_no_place(self):
         # Where to go on the page or in the window, refused before: never a web search for "left" or "comments".

@@ -296,6 +296,11 @@ CATALOG: tuple[KeyAction, ...] = (
 )
 BY_NAME = {action.name: action for action in CATALOG}
 _BY_PHRASE = {phrase: action for action in CATALOG for phrase in action.phrases}
+_SHOWN = re.compile(r"^(?:show|open|focus|toggle|hide|go to|switch to|navigate to)(?: the| a| an)? (?P<part>.+)$")
+# The parts of a window the catalog shows, opens or goes to ("quick open", "search view", "new terminal"), as
+# "open <part>" names them: none is a place to look for on the web or an app to start (voice_os.webplace).
+PARTS = frozenset(found.group("part") for action in CATALOG for phrase in action.phrases
+                  if (found := _SHOWN.match(phrase)) is not None)
 
 
 def context_of(target: Target | None) -> str:
