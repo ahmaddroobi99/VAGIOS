@@ -55,7 +55,8 @@ def addressed(heard: str) -> tuple[str, bool]:
     for count in range(min(6, len(words) - 1), 1, -1):
         if all(word in AIOS_SOUNDS for word in words[:count]):
             tail = " ".join(words[count:])
-            if is_command_phrase(tail) or (_is_command(tail) and not _opens_by_name(tail)):
+            # A grammar phrase is no exception: "open calculator" and "open reddit" are in the grammar.
+            if (is_command_phrase(tail) or _is_command(tail)) and not _opens_by_name(tail):
                 return tail, True
     if len(words) > 1 and words[0] in _DISTINCT:
         tail = " ".join(words[1:])
@@ -79,17 +80,22 @@ def _is_command(text: str) -> bool:
 
 def _opens_by_name(text: str) -> bool:
     """The words, or one of their steps, are "open" or "go to" with a name only the catch-all for names takes
-    (voice_os.webplace): an app or a page found by that name, or a program that is never started. Everyday
-    sentences start that way ("and I go to Paris", "oh I open the door"), so it never shows that Voice OS was
+    (voice_os.webplace): an app or a page found by that name, or a program that is never started; or one of the
+    popular sites only the catalog knows (voice_os.webcatalog), opened or searched. Everyday sentences start that
+    way ("and I go to Paris", "oh I open the door", "and I go to Amazon"), so it never shows that Voice OS was
     addressed, while "open you tube" or "open firefox" after the same sounds still does."""
     from voice_os.agent import split_steps
     from voice_os.appcatalog import OPEN_INSTALLED_APP, REMOTE, SESSION, SHARING, SYSTEM
     from voice_os.parse import parse
+    from voice_os.webcatalog import BY_KEY as WEB_SITES
+    from voice_os.webcatalog import SEARCH_WEB_SITE
     from voice_os.webplace import OPEN_WEB_PLACE
 
     for step in {text, *split_steps(text)}:
         command = parse(step)
-        if command.name in {OPEN_WEB_PLACE, OPEN_INSTALLED_APP}:
+        if command.name in {OPEN_WEB_PLACE, OPEN_INSTALLED_APP, SEARCH_WEB_SITE}:
+            return True
+        if command.name == "open_site" and command.target in WEB_SITES:
             return True
         if command.kind == "refuse" and command.text in {REMOTE, SHARING, SYSTEM, SESSION}:
             return True
@@ -97,12 +103,16 @@ def _opens_by_name(text: str) -> bool:
 
 
 def _sounds_then_a_name(text: str) -> bool:
-    """Words the parser drops as a heard "AIOS" ("and", "I", "a") before an open of any other name: "and I go to
-    Paris tomorrow" is a sentence, so in a conversation it does not count as a command; "open lichess" does."""
+    """Words before an open of any other name: the sounds the parser drops as a heard "AIOS" ("and I go to Paris
+    tomorrow"), or the lead-in words it lets come before the verb ("so I go to Paris", "now go to the office", "can
+    you go to the office"). Those are sentences, so in a conversation they do not count as a command; "open
+    lichess" said with its verb first does."""
     from voice_os.parse import strip_aios
 
     rest = strip_aios(text)
-    return rest != text and _opens_by_name(rest)
+    if rest != text and _opens_by_name(rest):
+        return True
+    return not text.startswith(("open ", "go to ", "navigate to ")) and _opens_by_name(text)
 
 
 class Gate:

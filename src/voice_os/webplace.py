@@ -45,9 +45,9 @@ from voice_os.webcatalog import _active_title, _robot
 
 # Words that make "open <words>" a sentence or a part of a window, not the name of a place: pronouns, articles,
 # prepositions and joiners, helper verbs, polite words, question words, counting and order words, the parts of
-# windows and pages other commands name ("go to tab three", "go to line forty two" belong to key commands), the
-# places in code an editor goes to ("go to definition", "go to references"), and everyday places one goes to
-# ("go to sleep").
+# windows and pages other commands name ("go to tab three", "go to line forty two" belong to key commands, "go to
+# the comments" and "go to the left pane" are places on the page or in the window), the places in code an editor
+# goes to ("go to definition", "go to references"), and everyday places one goes to ("go to sleep").
 _SENTENCE = frozenset("""
 i me my mine myself you your yours yourself he him his she her hers it its itself we us our ours they them their
 theirs this that these those here there something anything everything nothing someone anyone everyone somebody
@@ -58,7 +58,8 @@ get got make let please now again just also too very really maybe quickly alread
 whom whose where when why how all every each some any more most other another next previous last first second
 third fourth fifth sixth seventh eighth ninth tenth window windows tab tabs file files folder folders page pages
 link links result results video videos menu menus button buttons box field fields line lines column row cell sheet
-slide section chapter step part item top bottom end start beginning screen desktop workspace home downloads
+slide section chapter step part item top bottom end start beginning left right middle pane panes comment comments
+description recent screen desktop workspace home downloads
 documents pictures music readme read explorer sidebar panel palette command commands extensions problems output
 console source control debug outline timeline editor editors keyboard shortcuts history bookmarks inbox
 notifications bar definition definitions declaration declarations implementation implementations reference references
@@ -162,19 +163,35 @@ def names_place(name: str, text: str) -> bool:
     return len(joined) >= 4 and joined in "".join(have)
 
 
+# Second parts of a country's two-part endings ("bbc.co.uk", "abc.net.au"): the site's own name is left of them.
+_SECOND_LEVEL = frozenset({"co", "com", "org", "net", "ac", "gov", "edu", "or", "ne", "go"})
+
+
+def _own(labels: list[str]) -> int:
+    """The index of the site's own name among the host's parts: the one before its ending ("lichess" in
+    lichess.org, "fandom" in lichess.fandom.com, "bbc" in www.bbc.co.uk)."""
+    if len(labels) >= 3 and len(labels[-1]) == 2 and labels[-2] in _SECOND_LEVEL:
+        return len(labels) - 3
+    return max(len(labels) - 2, 0)
+
+
 def site_rank(name: str, address: str) -> int | None:
-    """How well a result's address names the place: 0 when a part of its host is the name ("lichess.org",
-    "stackoverflow.com", "chess.com" for "chess com"), 1 when a part starts with it ("wolframalpha.com" for
-    "wolfram"), None otherwise ("lichess.org" does not name "chess")."""
+    """How well a result's address names the place: 0 when it is the site's own name ("lichess.org",
+    "stackoverflow.com", "chess.com" for "chess com"), 1 when the site's own name starts with it ("wolframalpha.com"
+    for "wolfram"), 2 when only another part of the host is the name, a page on another site ("lichess.fandom.com",
+    or a lookalike "lichess.org.example.net"), None otherwise ("lichess.org" does not name "chess")."""
     wanted = re.findall(r"[a-z0-9]+", name.casefold())
     labels = [label.replace("-", "") for label in _host(address).split(".") if label]
     joined = "".join(wanted)
     if not wanted or not labels:
         return None
-    if joined in labels or all(word in labels for word in wanted):
+    own = _own(labels)
+    if joined == labels[own] or (len(wanted) >= len(labels) - own and labels[-len(wanted):] == wanted):
         return 0
-    if len(joined) >= 4 and any(label.startswith(joined) for label in labels):
+    if len(joined) >= 4 and labels[own].startswith(joined):
         return 1
+    if joined in labels or all(word in labels for word in wanted):
+        return 2
     return None
 
 

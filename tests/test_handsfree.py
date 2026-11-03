@@ -78,6 +78,21 @@ class AddressTests(unittest.TestCase):
         desk, _firefox, _page = _desk()
         self.assertIsNone(gate.admit("and i go to paris tomorrow", _actor(desk)))
 
+    def test_a_popular_site_or_an_installed_app_after_name_like_sounds_is_a_sentence_too(self):
+        # Neither was a command before the catalogs (base 9e15985: not addressed). "open calculator" and "open
+        # reddit" are grammar phrases now, and the 166 popular sites known pages: after the sounds they are still
+        # everyday talk ("and I go to Amazon"), never a start of the calculator or a page without the name.
+        for heard in ("and i open calculator", "and i open the calculator", "a i open calculator",
+                      "and i go to amazon", "and i open reddit", "a i go to netflix", "and i open the economist",
+                      "and i search reddit for cats"):
+            with self.subTest(heard=heard):
+                self.assertEqual(addressed(heard), (heard, False))
+        # With the name, or "ios", they act; and the older pages after the sounds are what they were.
+        self.assertEqual(addressed("a i o s open calculator"), ("open calculator", True))
+        self.assertEqual(addressed("a i o s go to amazon"), ("go to amazon", True))
+        self.assertEqual(addressed("ios open reddit"), ("open reddit", True))
+        self.assertEqual(addressed("and i go to git hub"), ("go to git hub", True))
+
 
 class GateTests(unittest.TestCase):
     def setUp(self):
@@ -142,6 +157,23 @@ class GateTests(unittest.TestCase):
     def test_a_sentence_about_going_somewhere_is_no_command_in_the_conversation(self):
         for heard, admitted in (("and i go to paris tomorrow", None), ("a i go to mars", None),
                                 ("open lichess", "open lichess"), ("and i open you tube", "open you tube")):
+            with self.subTest(heard=heard):
+                gate = Gate(self.clock)
+                self.assertEqual(gate.admit("a i o s open you tube", self.actor), "open you tube")
+                gate.acted()
+                self.clock.now += FOLLOW_SECONDS + 1
+                self.assertEqual(gate.admit(heard, self.actor), admitted)
+
+    def test_other_words_before_an_open_of_any_other_name_make_talk_in_the_conversation(self):
+        # The parser lets polite and filler words come before "open" or "go to" (the holds of 2026-10-28), so these
+        # everyday sentences parse as an open of a name: a web search and a click, or here LibreOffice ("office").
+        # Without the name they are talk; said with its verb first, or with the name, a place still opens.
+        for heard, admitted in (("so i go to paris tomorrow", None), ("now go to the office", None),
+                                ("can you go to the office", None), ("i think i go to paris", None),
+                                ("and i go to amazon", None), ("so i go to amazon", None),
+                                ("go to amazon", "go to amazon"), ("open reddit", "open reddit"),
+                                ("go to the office", "go to the office"), ("can you open you tube", "can you open you tube"),
+                                ("a i o s can you go to the office", "can you go to the office")):
             with self.subTest(heard=heard):
                 gate = Gate(self.clock)
                 self.assertEqual(gate.admit("a i o s open you tube", self.actor), "open you tube")

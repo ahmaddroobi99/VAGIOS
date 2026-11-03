@@ -172,6 +172,19 @@ class MenuTests(unittest.TestCase):
                 self.assertNotEqual(refusal(offered[desktop_id], menu.home), "")
                 self.assertIsNone(choose(offered[desktop_id].name, [offered[desktop_id]], menu.home).entry)
 
+    def test_a_true_written_as_one_is_true_as_gtk_launch_reads_it(self):
+        # GLib's key files read "1" as true too (GLib.KeyFile and Gio.DesktopAppInfo, checked read only on
+        # 2026-11-02): Terminal=1 starts the program in a terminal, NoDisplay=1 and Hidden=1 hide the entry.
+        menu = Menu(self)
+        menu.program("htop")
+        menu.entry("board", Name="Board", Exec="htop", Terminal="1")
+        menu.entry("nodisplay", Name="Not Shown", Exec="htop", NoDisplay="1")
+        menu.entry("hidden", Name="Hidden", Exec="htop", Hidden=" 1 ")
+        offered = {entry.desktop_id: entry for entry in menu.entries()}
+        self.assertEqual(sorted(offered), ["board"])
+        self.assertEqual(refusal(offered["board"], menu.home), "Board runs in a terminal, and I never type into a terminal.")
+        self.assertIsNone(choose("board", [offered["board"]], menu.home).entry)
+
     def test_exec_field_codes_and_env_are_not_the_program(self):
         entry = Entry("x", "X", exec_line="env GDK_BACKEND=x11 /usr/bin/thing --new %U %%done")
         self.assertEqual(entry.program, "/usr/bin/thing")
@@ -333,6 +346,41 @@ class NeverTests(unittest.TestCase):
                 self.assertEqual(refusal(offered[desktop_id], menu.home), said)
                 # A refused app is never chosen: its reason is said instead.
                 self.assertIsNone(choose(offered[desktop_id].name, [offered[desktop_id]], menu.home).entry)
+
+    def test_a_wrapper_does_not_hide_the_terminal_shell_or_root_rights_it_starts(self):
+        # gtk-launch runs the whole Exec line: a wrapper first, then the program named after it.
+        menu = Menu(self)
+        for name in ("nice", "timeout", "firejail", "systemd-run", "dbus-launch", "stdbuf", "xdg-su", "su-to-root",
+                     "flatpak", "xterm", "bash", "synaptic", "xfce4-session-logout"):
+            menu.program(name)
+        terminal = "The only terminal I open is my own: say open terminal. I never type into it."
+        cases = {
+            "nice": ("nice xterm", terminal),
+            "systemd": ("systemd-run --user xterm", terminal),
+            "dbus": ("dbus-launch xterm", terminal),
+            "jail": ("firejail --noprofile xterm", terminal),
+            "timeout": ("timeout 600 bash", "Notes timeout runs other programs or scripts. I do not start it by voice."),
+            "stdbuf": ("stdbuf -o0 bash", "Notes stdbuf runs other programs or scripts. I do not start it by voice."),
+            "wrapped": ("nice -n 5 /usr/bin/thing", "Notes wrapped runs other programs or scripts. I do not start it "
+                                                    "by voice."),
+            "flatpak": ("flatpak run --command=bash org.example.Tool",
+                        "Notes flatpak runs other programs or scripts. I do not start it by voice."),
+            "logout": ("nice xfce4-session-logout", "Notes logout ends or locks the session. I will not do that by voice."),
+            "xdgsu": ("xdg-su -c synaptic", "Notes xdgsu asks for administrator rights. I never start that by voice."),
+            "toroot": ("su-to-root -X -c synaptic",
+                       "Notes toroot asks for administrator rights. I never start that by voice."),
+        }
+        for desktop_id, (exec_line, _said) in cases.items():
+            menu.entry(desktop_id, Name=f"Notes {desktop_id}", Exec=exec_line, Categories="Utility;")
+        offered = {entry.desktop_id: entry for entry in menu.entries()}
+        for desktop_id, (exec_line, said) in cases.items():
+            with self.subTest(exec_line=exec_line):
+                self.assertEqual(refusal(offered[desktop_id], menu.home), said)
+                self.assertIsNone(choose(f"notes {desktop_id}", [offered[desktop_id]], menu.home).entry)
+        # A Flatpak's own command is its app: the export of an ordinary app still starts.
+        menu.entry("org.example.Chat", Name="Chat Client", Categories="Network;",
+                   Exec="flatpak run --branch=stable --command=hexchat --file-forwarding org.example.Chat @@u %U @@")
+        self.assertEqual(refusal(menu.app("org.example.Chat"), menu.home), "")
 
     def test_an_ordinary_app_has_no_reason(self):
         menu = Menu(self)
