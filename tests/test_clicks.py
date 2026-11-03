@@ -498,6 +498,20 @@ class DownloadTests(unittest.TestCase):
         self.assertEqual(actor.accept("reject"), "Rejected.")
         self.assertEqual((desk.points, desk.clicks), ([], []))
 
+    def test_add_to_firefox_installs_an_add_on_so_it_waits_for_approve_submit(self):
+        self.assertEqual(tier_for_label("add to firefox"), 3)
+        for label in ("add", "add to cart", "add a comment", "firefox"):
+            self.assertEqual(tier_for_label(label), 1, label)
+        # The add-on page's button: it installs into this Firefox profile, as "install" does.
+        button = [_word("Add", 400, 500, 1), _word("to", 435, 500, 1), _word("Firefox", 460, 500, 1)]
+        desk, _wid, actor = _setup(button, cls="navigator firefox_firefox", title="uBlock Origin - Mozilla Firefox")
+        self.assertEqual(actor.accept("click add"), "That control says add to firefox. Say click add to firefox to "
+                                                    "press it; I will ask for approve submit.")
+        self.assertEqual(actor.accept("click add to firefox"), "Say approve submit to click the add to firefox control.")
+        self.assertEqual(actor.accept("approve"), "Say approve submit.")
+        self.assertEqual(actor.accept("reject"), "Rejected.")
+        self.assertEqual((desk.points, desk.clicks), ([], []))
+
     def test_in_a_task_a_plain_approve_leaves_the_download_waiting_and_it_is_never_offered_again(self):
         desk, wid, actor = _setup([_word("Download", 400, 500, 1)], cls="navigator firefox_firefox",
                                   title="Get the app — Mozilla Firefox")
