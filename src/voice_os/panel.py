@@ -38,7 +38,7 @@ from voice_os.lifecycle import (
     should_ask_autostart,
     take_request,
 )
-from voice_os.awareness import screen_line
+from voice_os.context import desktop_line
 from voice_os.handsfree import HandsFree
 from voice_os.listen import calibrate, pick_device, record_held, record_utterance
 from voice_os.media import Media, Volume
@@ -276,14 +276,20 @@ def run_panel(read_only: bool = False) -> int:
     return 0
 
 
+def screen_context(desktop: Any) -> str:
+    """The Screen line and the orb's second line, from window titles only (voice_os.context.desktop_line):
+    "Screen: VS Code · OS · parse.py ●", "Screen: Firefox · YouTube · search: cats"."""
+    return f"Screen: {desktop_line(desktop)}"
+
+
 def _life(event: str) -> None:
     print(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} Voice OS {event}", file=sys.stderr, flush=True)
 
 
 class Panel:
-    def __init__(self, read_only: bool = False, context_line: Callable[[Any], str] = screen_line) -> None:
+    def __init__(self, read_only: bool = False, context_line: Callable[[Any], str] = screen_context) -> None:
         """``context_line`` reads where you are from the desktop, for the Screen line and the orb's second line
-        (every SCREEN_SECONDS, off the GTK thread): voice_os.awareness.screen_line, or a richer reader."""
+        (every SCREEN_SECONDS, off the GTK thread): screen_context, or another reader."""
         import gi
 
         gi.require_version("Gdk", "3.0")

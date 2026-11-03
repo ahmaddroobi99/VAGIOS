@@ -812,3 +812,24 @@ class PaintTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ScreenContextTests(unittest.TestCase):
+    """The Screen line and the orb's second line come from voice_os.context, read from window titles only."""
+
+    def test_the_window_reads_where_you_are_with_the_context_line(self):
+        import inspect
+
+        from tests.test_context import Desk
+        from voice_os import panel
+
+        self.assertIs(inspect.signature(panel.Panel.__init__).parameters["context_line"].default, panel.screen_context)
+        desk = Desk()
+        desk.add("code Code", "● parse.py - OS - Visual Studio Code")
+        line = panel.screen_context(desk)
+        self.assertEqual(line, "Screen: VS Code · OS · parse.py ●")
+        self.assertEqual(desk.touched, [])
+        model, _clock = _model()
+        model.context(line)
+        self.assertEqual(model.context_text, "VS Code · OS · parse.py ●")
+        self.assertEqual(panel.screen_context(Desk()), "Screen: Nothing in front")
