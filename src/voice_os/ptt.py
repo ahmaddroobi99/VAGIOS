@@ -458,6 +458,10 @@ class Actor:
             # resumed task or plan, a plan run after approve) may leave a new step waiting for its own approve, which
             # this answer never gives.
             asked_by = self.orchestrator.waiting_task
+            if asked_by is not None and text in _APPROVE:
+                # The job the question asks for (the fix job) may run now: its step is marked running first, as a
+                # step's own approve marks it (_approving), so a crash while it runs leaves it as may have happened.
+                self.orchestrator.approving()
             answer = self._answer_confirm(text in _APPROVE)
             if asked_by is None or self.orchestrator.waiting_task is not asked_by:
                 return self._say(answer)
