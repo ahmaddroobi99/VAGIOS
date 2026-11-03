@@ -5,15 +5,28 @@ Vosk model decodes it with the panel's own passes (``decode_hold``), and the
 parser decides the command. Topics are spoken on a YouTube page too, to count
 controls that steal ordinary words.
 
-    .venv/bin/python scripts/voice_eval.py [samples] [phrase ...]
+    .venv/bin/python scripts/voice_eval.py [samples] [phrase ...] [--fuzzy]
 
 Phrases after the sample count limit the run to commands containing them
 (searches, sentences and topics are then skipped).
+
+``--fuzzy`` also applies the actor's "Did you mean …?" (voice_os.fuzzy) to each
+command reading that no command took, with the actor's own rules: only a dead
+end ("I did not catch that.", "I cannot open that.") or a guess at a new name,
+and never a goal of four words or more for the planner. It reports the command
+accuracy before and after, counting a phrase run unasked apart from one asked
+about, and counts apart what the planner rule withholds. Ordinary sentences
+(dictation, chat) are spoken too: they must stay unrecognized, and every
+suggestion made for one is a false correction.
+
+Commands marked "=golden" are scored against tests/fixtures/parse-golden.json
+as it is when this runs.
 """
 
 from __future__ import annotations
 
 import io
+import json
 import sys
 import tempfile
 import time
@@ -23,15 +36,21 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from voice_os import speech  # noqa: E402
+from parse_golden import GOLDEN as GOLDEN_FILE, record  # noqa: E402
+from voice_os import fuzzy, speech  # noqa: E402
 from voice_os.agent import split_steps  # noqa: E402
+from voice_os.desktopitems import match_folder  # noqa: E402
 from voice_os.files import FileLibrary, load_library  # noqa: E402
 from voice_os.projects import find_root, sounds_like_root  # noqa: E402
 from voice_os.panel import decode_hold  # noqa: E402
 from voice_os.parse import parse, strip_aios  # noqa: E402
 from voice_os.paths import COMMAND_MODEL  # noqa: E402
-from voice_os.ptt import _words  # noqa: E402
+from voice_os.planning import looks_like_task  # noqa: E402
+from voice_os.ptt import _GUESSES, _words  # noqa: E402
+from voice_os.registry import CAPABILITIES  # noqa: E402
+from voice_os.runtime import plan  # noqa: E402
 from voice_os.stt import Transcriber  # noqa: E402
 
 # Phrase, then the command name and arguments it must become. "pause" alone is the actor's.
@@ -116,6 +135,24 @@ COMMANDS: list[tuple[str, str, dict[str, str]]] = [
     ("what can i say", "", {}),
     ("help with code", "", {}),
     ("list every command", "", {}),
+    # Added 2026-11-01: research sites, desktop folders and coding agents; "target" is the page opened.
+    ("open nvidia blog", "open_site", {"target": "nvidia_blog"}),
+    ("search deep mind for robot learning", "search_research", {"site": "deepmind", "query": "robot learning"}),
+    ("open the lab projects folder on my desktop", "open_desktop_folder", {"name": "lab projects"}),
+    ("what is on my desktop", "list_desktop", {}),
+    ("open claude code", "open_coding_agent", {"agent": "claude"}),
+    ("open copilot chat", "open_coding_agent", {"agent": "copilot"}),
+    # The probe phrases of tests/fixtures/parse-golden.json that run a command today, scored against what the
+    # file records when this runs ("=golden"), so a recorded meaning changed on purpose is followed here.
+    ("next tab", "=golden", {}),
+    ("previous tab", "=golden", {}),
+    ("close the tab", "=golden", {}),
+    ("close this window", "=golden", {}),
+    ("minimize the window", "=golden", {}),
+    ("open fire folks", "=golden", {}),
+    ("click twelve", "=golden", {}),
+    ("press control shift p", "=golden", {}),
+    ("search for cats", "=golden", {}),
 ]
 # Several commands in one breath: the commands their steps must become.
 SENTENCES: list[tuple[str, list[str]]] = [
@@ -128,16 +165,63 @@ SENTENCES: list[tuple[str, list[str]]] = [
 # Project and repository names are checked the way the steps resolve them, against these approved roots.
 PROJECTS = {"voice-os": "OS", "classroomos": "ClassroomOS"}
 SPOKEN_PROJECT = "classroomos"
+# Desktop folders are checked the way "open the <name> folder on my desktop" resolves a name against these
+# (voice_os.desktopitems.match_folder: "lab project" is the start of one name only, so it opens Lab Projects).
+DESKTOP = ("AIOS-main (2)", "Lab Projects", "Nafi_Job_GI", "OS")
 # Searches spoken from the idle window: the topic must survive the command grammar.
 SEARCHES: list[tuple[str, str, str]] = [
     ("search you tube for cats", "search_site", "cats"),
     ("search you tube for john nash movie", "search_site", "john nash movie"),
     ("search google maps for beach", "search_maps", "beach"),
     ("search the web for kalman filter", "search_web", "kalman filter"),
+    # Probe phrases of tests/fixtures/parse-golden.json.
+    ("search the web for robots", "search_web", "robots"),
+    ("search you tube for kalman filter tutorials", "search_site", "kalman filter tutorials"),
+]
+# Dictation and chat, spoken from the idle window: with --fuzzy, none may be corrected into a command.
+ORDINARY = [
+    "hello world this is a test",
+    "the meeting is at three pm tomorrow",
+    "thank you",
+    "good morning",
+    "how are you today",
+    "i will call you back later",
+    "let me think about it",
+    "that sounds good to me",
+    "can you hear me",
+    "see you tomorrow",
+    "the weather is nice today",
+    "i need to buy milk and bread",
+    "please send me the report by friday",
+    "my name is ahmad",
+    "we should go to the beach",
+    "the kalman filter estimates the state",
+    "robots are learning to walk",
+    "i love jazz piano",
+    "dinner is ready",
+    "where did i put my keys",
+    "it is raining outside",
+    "happy birthday to you",
+    "never mind",
+    "hold on a second",
+    "okay thanks",
+    "sounds good",
+    "no problem",
+    "i am back",
+    "excuse me",
+    "good night",
+    "what a beautiful day",
+    "see you later",
+    "close the door",
+    "turn on the light",
+    "go home",
+    "nice to meet you",
 ]
 # Piper's synthesis is stochastic, so each phrase is spoken afresh this many times (first argument).
-SAMPLES = int(sys.argv[1]) if len(sys.argv) > 1 else 3
-ONLY = [word.casefold() for word in sys.argv[2:]]
+FUZZY = "--fuzzy" in sys.argv[1:]
+ARGS = [arg for arg in sys.argv[1:] if arg != "--fuzzy"]
+SAMPLES = int(ARGS[0]) if ARGS else 3
+ONLY = [word.casefold() for word in ARGS[1:]]
 if ONLY:
     COMMANDS = [item for item in COMMANDS if any(word in item[0].casefold() for word in ONLY)]
 TOPICS = [
@@ -179,6 +263,8 @@ def _library() -> FileLibrary:
 
 
 LIBRARY = _library()
+# What tests/fixtures/parse-golden.json records for the "=golden" phrases.
+RECORDED: dict[str, object] = json.loads(GOLDEN_FILE.read_text(encoding="utf-8"))
 
 
 def project_of(name: str) -> str:
@@ -192,12 +278,42 @@ def matches(heard: str, phrase: str, name: str, extra: dict[str, str]) -> bool:
     if name == "":
         # A phrase the window's actor answers itself ("pause", "paste it").
         return text == phrase
+    if name == "=golden":
+        return record(heard) == RECORDED.get(phrase)
     command = parse(text)
     if command.name != name:
         return False
     if name == "open_project":
         return project_of(command.extra.get("project", "")) == SPOKEN_PROJECT
-    return not extra or command.extra == extra
+    if name == "open_desktop_folder":
+        folders = [Path(folder) for folder in DESKTOP]
+        meant = match_folder(extra["name"], folders)[0]
+        return meant is not None and match_folder(command.extra.get("name", ""), folders)[0] == meant
+    wanted = dict(extra)
+    if "target" in wanted and command.target != wanted.pop("target"):
+        return False
+    return not wanted or command.extra == wanted
+
+
+def corrected(heard: str) -> tuple[str, str]:
+    """What the actor's "Did you mean …?" makes of a command reading: (phrase, "run" or "ask"), or ("", "").
+
+    Only a reading that no command takes is corrected, as in voice_os.ptt.Actor: a known phrase of the actor's
+    own ("pause") is not, a guess at a new name (voice_os.ptt._GUESSES) is only asked about, and words that
+    would end as "I did not catch that." with four words or more are a goal for the planner instead: then the
+    phrase is returned with "goal", for the count of what that rule leaves to the planner.
+    """
+    text = understood(heard)
+    guess = parse(text).name in _GUESSES
+    if not text or (plan(text, LIBRARY) is not None and not guess) or text in fuzzy._known_texts():
+        return "", ""
+    found = fuzzy.suggest(text)
+    verdict = "" if found is None else fuzzy.decide(found, lambda phrase: plan(phrase, LIBRARY), CAPABILITIES)
+    if found is None or not verdict:
+        return "", ""
+    if parse(text).name != "open_app" and not guess and looks_like_task(text):
+        return found.phrase, "goal"
+    return found.phrase, ("ask" if guess else verdict)
 
 
 def sentence_matches(heard: str, names: list[str]) -> bool:
@@ -212,6 +328,11 @@ def main() -> int:
     keys = ("commands", "page", "searches", "sentences", "topics")
     score = dict.fromkeys(keys, 0)
     total = dict.fromkeys(keys, 0)
+    # --fuzzy: command misses corrected unasked or by a yes, wrong suggestions, suggestions the planner rule
+    # withholds ("goal"), and the ordinary sentences.
+    fixed = {"run": 0, "ask": 0, "goal": 0}
+    wrong = {"run": 0, "ask": 0, "goal": 0}
+    ordinary = {"spoken": 0, "taken": 0, "run": 0, "ask": 0, "goal": 0}
     timings: list[float] = []
     for voice in ("ryan", "amy"):
         speech.use_voice(voice)
@@ -227,8 +348,27 @@ def main() -> int:
                     total[mode] += 1
                     if not good:
                         print(f"MISS {voice:4} {mode:8} | {phrase:30} -> {heard!r}")
+                    if FUZZY and mode == "commands" and not good:
+                        offered, verdict = corrected(heard)
+                        if offered:
+                            right = matches(offered, phrase, name, extra)
+                            (fixed if right else wrong)[verdict] += 1
+                            print(f"  FUZZY {'fixed' if right else 'WRONG'} ({verdict}) -> {offered!r}")
             if ONLY:
                 continue
+            for sentence in ORDINARY if FUZZY else []:
+                heard = decode_hold(ears, pcm16k(speech._ENGINE.wav(sentence) or b""), "commands")
+                ordinary["spoken"] += 1
+                command = parse(understood(heard))
+                if command.kind in {"action", "control", "refuse"} and plan(understood(heard), LIBRARY) is not None:
+                    # The recognizer itself made a command of it, before any correction.
+                    ordinary["taken"] += 1
+                    print(f"TAKEN {voice:4} ordinary | {sentence:30} -> {heard!r} ({command.name})")
+                offered, verdict = corrected(heard)
+                if offered:
+                    ordinary[verdict] += 1
+                    label = "HELD " if verdict == "goal" else "FALSE"
+                    print(f"{label} {voice:4} ordinary | {sentence:30} -> {heard!r} -> {offered!r} ({verdict})")
             for phrase, name, query in SEARCHES:
                 heard = decode_hold(ears, pcm16k(speech._ENGINE.wav(phrase) or b""), "commands")
                 command = parse(understood(heard))
@@ -260,6 +400,20 @@ def main() -> int:
     for key in keys:
         if total[key]:
             print(f"{key:8}: {score[key]}/{total[key]}")
+    if FUZZY and total["commands"]:
+        before, count = score["commands"], total["commands"]
+        print(f"fuzzy commands: before {before}/{count} ({before / count:.1%}); "
+              f"after, unasked {before + fixed['run']}/{count} ({(before + fixed['run']) / count:.1%}); "
+              f"after, with a yes {before + fixed['run'] + fixed['ask']}/{count} "
+              f"({(before + fixed['run'] + fixed['ask']) / count:.1%})")
+        print(f"fuzzy fixes: {fixed['run']} run unasked, {fixed['ask']} asked; wrong suggestions: "
+              f"{wrong['run']} run unasked, {wrong['ask']} asked")
+        print(f"left to the planner (four words or more): {fixed['goal']} it would fix, {wrong['goal']} wrong")
+    if FUZZY and ordinary["spoken"]:
+        sentences = sum(1 for sentence in ORDINARY if fuzzy.suggest(sentence) is not None)
+        print(f"ordinary sentences: {ordinary['spoken']} spoken, {ordinary['taken']} made commands by the "
+              f"recognizer, false corrections {ordinary['run']} run unasked and {ordinary['ask']} asked "
+              f"({ordinary['goal']} more withheld for the planner); as text, {sentences} of {len(ORDINARY)} corrected")
     timings.sort()
     print(f"decode median {timings[len(timings) // 2]:.3f}s, max {timings[-1]:.3f}s")
     return 0
