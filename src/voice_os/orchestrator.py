@@ -157,6 +157,24 @@ class Orchestrator:
             return f"Done, the last {total - start} of {total} steps. " + " ".join(done)
         return f"Done, {total} steps. " + " ".join(done)
 
+    def approving(self) -> None:
+        """The waiting step's approve is about to be tried, and its action may run now. It is marked running first,
+        as run() marks every step before it runs: a crash while it runs then leaves it as may have happened, so a
+        restart warns before going on and never offers it again as not started."""
+        task, index = self.waiting_task, self.waiting_index
+        if task is None:
+            return
+        self.store.mark_step(task, index, "running")
+        self.store.move(task, "running")
+
+    def still_waiting(self) -> None:
+        """The words said did not grant the waiting step, so it did not run: it waits for its approve again."""
+        task, index = self.waiting_task, self.waiting_index
+        if task is None:
+            return
+        self.store.mark_step(task, index, "pending")
+        self.store.move(task, "awaiting_approval")
+
     def after_approval(self, records: list[dict[str, Any]], said: str) -> str:
         """The waiting step was approved and ran: record it and go on with the rest; "" when no task was waiting."""
         task, index = self.waiting_task, self.waiting_index

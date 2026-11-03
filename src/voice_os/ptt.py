@@ -456,7 +456,7 @@ class Actor:
             # An autopilot plan that waited on this question goes on with its next steps.
             return self._resume_autopilot(self._say(said))
         if text in _APPROVE and self.runtime.pending:
-            before = self.runtime.audit.mark()
+            before = self._approving()
             said = self._say(self.runtime.approve(text))
             if "GitHub is open." in said:
                 self.site_mode = "github"
@@ -467,7 +467,7 @@ class Actor:
             return self._say(self.forms.approve_fill())
         if text in _APPROVE or (echo and text not in _REJECT) or text == "approve submit":
             # A repeated "approve submit" finds nothing waiting and presses nothing. "reject" still rejects.
-            before = self.runtime.audit.mark()
+            before = self._approving()
             return self._continue_task(self._say(self.runtime.approve(text)), before)
         if text in _REJECT:
             waiting = self.forms.pending is not None or self.forms.submit_pid != 0
@@ -838,11 +838,19 @@ class Actor:
         if not records and self.runtime.pending is not None:
             # The words did not grant it ("approve" where the step needs "approve submit"): nothing ran and the step
             # still waits. Recorded as failed, it ran on the right words later and "resume the task" offered it again.
+            self.orchestrator.still_waiting()
             return said
         rest = self._orchestrated(lambda: self.orchestrator.after_approval(records, said), task.steps,
                                   self.orchestrator.waiting_index + 1)
         said = self._say(f"{said} {rest}".strip()) if rest else said
         return self._resume_autopilot(said)
+
+    def _approving(self) -> int:
+        """Just before the runtime tries the words as its waiting step's approve: a task step that waits for it is
+        marked running in the task store first (Orchestrator.approving). The audit mark from before it runs."""
+        if self.runtime.pending:
+            self.orchestrator.approving()
+        return self.runtime.audit.mark()
 
     def _resume_autopilot(self, said: str) -> str:
         if self.autopilot.paused is None or self.orchestrator.waiting_task is not None or self.runtime.pending:

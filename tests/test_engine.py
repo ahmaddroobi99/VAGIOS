@@ -875,6 +875,39 @@ class RestartTests(unittest.TestCase):
         self.assertTrue(said.endswith("Every part of the request was carried out and checked: 2 parts, 2 steps."), said)
         self.assertFalse(store.exists())
 
+    def test_a_crash_while_an_approved_step_runs_asks_first_after_the_restart(self):
+        import shutil
+
+        from tests.test_clicks import _setup, _word
+
+        folder = Path(tempfile.mkdtemp())
+        tasks, store = folder / "tasks.sqlite3", folder / "autopilot.json"
+        kept_tasks, kept_store = folder / "kept.sqlite3", folder / "kept.json"
+        page = ([_word("Download", 400, 500, 1)], "navigator firefox_firefox", "Get the app - Mozilla Firefox")
+        goal = "click download and tell me what windows are open"
+        plan = _plan(["click download", "tell me what windows are open"],
+                     {"part": 1, "do": "click download"}, {"part": 2, "do": "what windows are open"})
+        desk, wid, first = _setup(*page, tasks=tasks)
+        first.autopilot.model = Scripted(plan)
+        first.autopilot.store = store
+        self.assertIn("Say approve submit to click the download control.", first.accept(f"autopilot {goal}"))
+
+        def clicked(x, y):
+            # Voice OS is killed while the approved click runs: these copies are what is left on disk.
+            shutil.copy(tasks, kept_tasks)
+            shutil.copy(store, kept_store)
+            desk.windows[wid].update(title="Thanks for downloading - Mozilla Firefox")
+
+        desk.on_click = clicked
+        first.accept("approve submit")
+        later_desk, _wid, later = _setup(*page, tasks=kept_tasks)
+        later.autopilot.store = kept_store
+        # Before 2026-11-02 the click was "pending" there, so this asked its approve submit again with no warning.
+        self.assertEqual(later.accept("continue the plan"),
+                         f"Plan: {goal}. 0 of 2 steps are done. Step 1, click download, was running when it stopped "
+                         "and may have happened; check it first. Say approve to continue from step 1, or reject.")
+        self.assertEqual(later_desk.clicks, [])
+
     def test_stop_forgets_the_kept_plan(self):
         store = self._store()
         runs = Runs({"open you tube": ["approve"]})

@@ -185,6 +185,34 @@ class CrashTests(unittest.TestCase):
         self.assertEqual((stored.status, stored.step_states), ("completed", ["verified", "verified", "verified"]))
         self.assertEqual(len(desk.stacking()), len(open_windows) - 1)
 
+    def test_a_crash_while_an_approved_step_runs_leaves_it_as_may_have_happened(self):
+        import shutil
+
+        from tests.test_clicks import _setup, _word
+
+        folder = Path(tempfile.mkdtemp())
+        path, at_click = folder / "tasks.sqlite3", folder / "at-click.sqlite3"
+        page = ([_word("Download", 400, 500, 1)], "navigator firefox_firefox", "Get the app - Mozilla Firefox")
+        desk, wid, actor = _setup(*page, tasks=path)
+        actor._run_steps(["click download", "what windows are open"], goal="get the app")
+
+        def clicked(x, y):
+            # Voice OS is killed while the approved click runs: this copy of the task store is what is left.
+            shutil.copy(path, at_click)
+            desk.windows[wid].update(title="Thanks for downloading - Mozilla Firefox")
+
+        desk.on_click = clicked
+        self.assertTrue(actor.accept("approve submit").startswith("Clicked download in Firefox."))
+        left = TaskStore(at_click).get(actor.tasks.recent(1)[0].task_id)
+        assert left is not None
+        self.assertEqual((left.status, left.step_states), ("running", ["running", "pending"]))
+        later_desk, _wid, later = _setup(*page, tasks=at_click)
+        said = later.accept("resume the task")
+        # Before 2026-11-02 the step was still "pending" there: "Next is step 1, click download.", and a second
+        # approve submit downloaded it again.
+        self.assertIn("Step 1, click download, was running when it stopped and may have happened; check it first.", said)
+        self.assertEqual(later_desk.clicks, [])
+
     def test_history_and_forgetting_need_no_guessing(self):
         desk = BrowserDesk(["GitHub"])
         actor = _actor(desk, screen=BrowserScreen(desk, {}), tasks=Path(tempfile.mkdtemp()) / "tasks.sqlite3")

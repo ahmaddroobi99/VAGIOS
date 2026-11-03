@@ -64,13 +64,13 @@ class FakeScreen:
         return list(self.popup_words.get(wid, self.words))
 
 
-def _setup(words: list[Word], cls: str = "mousepad org.xfce.mousepad", title: str = "notes.txt - Mousepad"):
+def _setup(words: list[Word], cls: str = "mousepad org.xfce.mousepad", title: str = "notes.txt - Mousepad", **kwargs):
     desk = ClickDesk()
     desk.add("voice-os voice-os", "Voice OS")
     wid = desk.add(cls, title)
     desk.order = [wid, desk.order[0]]
     desk.active = desk.order[-1]
-    actor = _actor(desk, screen=FakeScreen(words))
+    actor = _actor(desk, screen=FakeScreen(words), **kwargs)
     return desk, wid, actor
 
 
