@@ -25,8 +25,9 @@ How a heard phrase is compared with a known one:
 
 A phrase is offered only when all of these hold:
 - every word that differs sounds like the word it replaces: the keys are equal, or, when three words or more
-  were heard, one edit apart for keys of three letters or more; a word heard for two known words, or two for
-  one, has the key of the pair, and each of the two adds to it ("that" is not "the date": all three are T);
+  were heard, one edit apart for keys of three letters or more, never the vowel a key keeps at its start (a
+  syllable more: "door" is not "editor"); a word heard for two known words, or two for one, has the key of the
+  pair, and each of the two adds to it ("that" is not "the date": all three are T);
 - at least one word was heard exactly, when two or more were heard;
 - no other word was added or lost, except one small word;
 - the words hold no negation ("do not open firefox" is never "open firefox");
@@ -268,10 +269,19 @@ def word_cost(heard: str, known: str) -> float:
 
 @lru_cache(maxsize=65536)
 def alike(heard: str, known: str) -> bool:
-    """The two words sound alike: the same key, or one edit apart when the keys are three letters or longer."""
+    """The two words sound alike: the same key, or one edit apart when the keys are three letters or longer.
+
+    The key keeps a vowel only at the start of a word (A), where it is a syllable of its own: a key that has it
+    where the other does not is a word with a syllable more, not a sound heard wrong. "editor" (ATR) is not
+    "door" (TR), "open" (APN) is not "pen" (PN) or "reopen" (RPN), while "cause" (KS) is "close" (KLS) with a
+    consonant lost and "west" (WST) is "list" (LST) with one heard wrong.
+    """
     a, b = sound(heard), sound(known)
     gap = _distance(a, b)
-    return word_cost(heard, known) <= SUB_MAX and (gap == 0 or (gap == 1 and max(len(a), len(b)) >= 3))
+    if gap == 0:
+        return word_cost(heard, known) <= SUB_MAX
+    return (gap == 1 and max(len(a), len(b)) >= 3 and a.startswith("A") == b.startswith("A")
+            and word_cost(heard, known) <= SUB_MAX)
 
 
 def _tokens(text: str) -> list[str]:

@@ -91,6 +91,23 @@ class SoundTests(unittest.TestCase):
         self.assertFalse(fuzzy.alike("calculator", "calendar"))
         self.assertFalse(fuzzy.alike("has", "pause"))
 
+    def test_a_leading_vowel_is_a_syllable_not_a_sound_heard_wrong(self):
+        # The key keeps a vowel only at the start (A): "editor" (ATR) is "door" (TR) with a syllable more, so they
+        # are not alike though their keys are one edit apart; nor are "open" (APN) and "reopen" (RPN).
+        self.assertEqual((fuzzy.sound("door"), fuzzy.sound("editor")), ("TR", "ATR"))
+        for heard, known in (("door", "editor"), ("editor", "door"), ("pen", "open"), ("open", "reopen")):
+            with self.subTest(pair=(heard, known)):
+                self.assertFalse(fuzzy.alike(heard, known))
+        # A consonant heard wrong, added or lost is still alike: "west" for "list", "cause" for "close".
+        for heard, known in (("west", "list"), ("cause", "close"), ("cold", "code"), ("town", "down")):
+            with self.subTest(pair=(heard, known)):
+                self.assertTrue(fuzzy.alike(heard, known))
+        self.assertIsNone(fuzzy.suggest("close the door"))
+        for heard, meant in (("cause the menu", "close the menu"), ("west every command", "list every command")):
+            with self.subTest(heard=heard):
+                found = fuzzy.suggest(heard)
+                self.assertEqual(found.phrase if found is not None else None, meant)
+
 
 class SuggestTests(unittest.TestCase):
     def test_near_misses_map_to_the_command_meant(self):
