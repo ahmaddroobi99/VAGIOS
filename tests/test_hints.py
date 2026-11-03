@@ -389,6 +389,26 @@ class ClickTests(unittest.TestCase):
         self.assertEqual(actor.accept("click two"), "Clicked number 2, cancel, in Firefox.")
         self.assertEqual(actor.runtime.audit.records[-1]["tier"], 1)
 
+    def test_ok_in_a_dialog_whose_words_of_several_words_download_waits_for_approve_submit(self):
+        # Firefox's download dialog: OK saves the file when Save File is chosen. No single word there is
+        # consequential; "save file" is, as a phrase (voice_os.clicks.CONSEQUENTIAL_PHRASES).
+        words = [*_words("What should Firefox do with this file?", 10, 20), *_words("Open with", 10, 60),
+                 *_words("Save File", 10, 100), *_words("Cancel", 200, 160), *_words("OK", 300, 160)]
+        desk, _wid, actor, _overlay = self._shown(words, cls="navigator firefox_firefox", title="Opening file.zip")
+        # Before this fix the window's words were read one by one: OK was tier 1 and clicked at once.
+        self.assertEqual(actor.accept("click five"), "Say approve submit to click number 5, ok … save file.")
+        self.assertEqual(desk.clicks, [])
+        self.assertEqual(actor.accept("reject"), "Rejected.")
+
+    def test_a_line_cut_after_four_words_keeps_a_phrase_that_the_cut_parts(self):
+        words = [*_words("Menu", 10, 5), *_words("Click here to save file", 10, 100)]
+        desk, _wid, actor, _overlay = self._shown(words, cls="navigator firefox_firefox", title="Get it — Mozilla Firefox")
+        # Before this fix the label was "click here to save" (tier 1): "save file" ran across the cut.
+        self.assertEqual(actor.runtime.notes[NOTE].hints[1].label.text, "click here to save … save file")
+        self.assertEqual(actor.accept("click two"), "Say approve submit to click number 2, click here to save … save "
+                                                    "file.")
+        self.assertEqual(desk.clicks, [])
+
     def test_ok_in_a_window_that_asks_nothing_risky_is_an_ordinary_click(self):
         words = [*_words("Your settings were saved.", 10, 20), *_words("OK", 300, 120)]
         desk, wid, actor, _overlay = self._shown(words)
