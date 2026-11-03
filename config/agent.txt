@@ -10,6 +10,16 @@ autonomy auto
 # 20 requests per 5 minutes; after the free ones so its credits are kept), then Cerebras (needs a key). GitHub
 # Models was retired on 2026-07-30. Last before the local model: OpenRouter's free models (no credit, slow).
 providers openrouter groq gemini devdigest cerebras openrouter-free
+# Per-task routes: "route <purpose> <providers...>" asks those providers in that order for one kind of request; the
+# local model is still last. Purposes: plan (autopilot plans, replans and decisions), check (which parts of a goal
+# were done), summary (summarize this page), code (explanations, code changes, new tests). A route only reorders or
+# narrows the providers line above: a provider not on it is never used ("route code local" keeps code here).
+# Plans and checks go to Groq first (about 1 s a plan on 2026-11-01) and skip OpenRouter's GPT-4o, which has no
+# credit; code asks GPT-4o first when it has credit. Checks and summaries leave Developers Digest's credits alone.
+route plan groq gemini devdigest openrouter-free
+route check groq gemini openrouter-free
+route summary groq gemini openrouter-free
+route code openrouter groq gemini devdigest
 # What may be sent to a cloud model. With a local model nothing leaves this computer.
 cloud_page_text yes
 cloud_command_output yes

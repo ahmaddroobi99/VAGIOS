@@ -23,8 +23,17 @@ computer; the agent decides what may be sent (voice_os.autopilot), and
 config/agent.txt says whether project files may be sent (``cloud_files``).
 OpenRouter also serves paid models with the same key (``openrouter openai/gpt-4o``
 in config/cloud-models.txt, set 2026-11-01). Each cloud request appends one
-line to state/logs/model-usage.jsonl: provider, model, seconds, tokens and the
-cost the provider reports; never the prompt or the answer.
+line to state/logs/model-usage.jsonl: provider, model, purpose, seconds, tokens
+and the cost the provider reports; never the prompt or the answer.
+
+Per-task routes: a "route <purpose> <provider> ..." line in config/agent.txt
+gives one kind of request its own provider order (voice_os.report.PURPOSES:
+plan, check, summary, code). ``agent_chain()`` builds the chain of the
+providers line with those routes attached, and each caller asks
+``for_purpose(model, "plan")`` and so on for its own. A route may only reorder
+or narrow the providers line, so it never sends text to a provider that line
+leaves out; the routes share one model object per provider, so a provider out
+of credit is skipped on every route at once.
 """
 
 from __future__ import annotations
@@ -37,12 +46,13 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Protocol
 
 from voice_os.assistant import KEY_FILE, Answer, key_from_file, speakable
 from voice_os.paths import ROOT, STATE
+from voice_os.report import PURPOSES
 
 MODELS_FILE = ROOT / "config" / "cloud-models.txt"
 USAGE_LOG = STATE / "logs" / "model-usage.jsonl"
@@ -107,6 +117,11 @@ class ChatModel(Protocol):
     def ready(self) -> str: ...
 
     def ask(self, prompt: str, system: str = ...) -> Answer: ...
+
+
+def purpose_word(purpose: str) -> str:
+    """The word the usage log keeps for a request's purpose: one of PURPOSES, else "other"; never caller text."""
+    return purpose if purpose in PURPOSES else "other"
 
 
 def scrub(text: str) -> str:
@@ -258,7 +273,8 @@ class CloudModel:
             return f"{self.provider.label} must be reached over https."
         return ""
 
-    def ask(self, prompt: str, system: str = "", **options: int) -> Answer:
+    def ask(self, prompt: str, system: str = "", purpose: str = "", **options: int) -> Answer:
+        """``purpose`` (voice_os.report.PURPOSES) is only written to the usage log, as one fixed word."""
         problem = self.ready()
         if problem:
             return Answer(problem=problem)
@@ -269,21 +285,23 @@ class CloudModel:
         tokens = max(self.max_tokens, int(options.get("answer_tokens", 0) or 0))
         names = (self.provider.model, *self.provider.fallbacks)
         answer = Answer(problem=f"{self.label} gave no answer.")
+        word = purpose_word(purpose)
         for number, name in enumerate(names):
-            answer, code = self._ask_model(name, key, messages, tokens)
+            answer, code = self._ask_model(name, key, messages, tokens, word)
             if name == "openrouter/free" and answer.problem.endswith("returned no answer."):
                 # OpenRouter's free router picks another free model on the next request: one more try.
-                answer, code = self._ask_model(name, key, messages, tokens)
+                answer, code = self._ask_model(name, key, messages, tokens, word)
             if code in _FALL_THROUGH and number + 1 < len(names):
                 # No credit, gone or busy: the same provider's next model is asked instead.
                 continue
             return answer
         return answer
 
-    def _ask_model(self, name: str, key: str, messages: list[dict[str, str]], tokens: int) -> tuple[Answer, int]:
+    def _ask_model(self, name: str, key: str, messages: list[dict[str, str]], tokens: int,
+                   purpose: str = "other") -> tuple[Answer, int]:
         """One request to one model: the answer, and the HTTP error code when there was one (else 0)."""
         if self.provider.style == "prompt":
-            return self._ask_prompt(name, key, messages)
+            return self._ask_prompt(name, key, messages, purpose)
         body = {
             "model": name,
             "messages": messages,
@@ -320,7 +338,7 @@ class CloudModel:
             with self.opener(request, self.timeout) as response:
                 reply: dict[str, Any] = json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as error:
-            self._record(name, began, False, f"status {error.code}")
+            self._record(name, began, False, f"status {error.code}", purpose=purpose)
             if error.code in {401, 403}:
                 return Answer(problem=f"{self.label} refused the key in {self.provider.key_env}."), error.code
             if error.code == 402:
@@ -331,17 +349,17 @@ class CloudModel:
                 return Answer(problem=f"{self.label} is rate limited right now."), error.code
             return Answer(problem=f"{self.label} had an error, status {error.code}."), error.code
         except TimeoutError:
-            self._record(name, began, False, "timeout")
+            self._record(name, began, False, "timeout", purpose=purpose)
             return Answer(problem=f"{self.label} did not answer in time."), 0
         except (OSError, ValueError):
-            self._record(name, began, False, "unreachable")
+            self._record(name, began, False, "unreachable", purpose=purpose)
             return Answer(problem=f"I could not reach {self.label}. Check the network."), 0
         choices = reply.get("choices") or []
         first = choices[0] if choices and isinstance(choices[0], dict) else {}
         message = first.get("message") or {}
         raw = str(message.get("content") or "")
         usage = reply.get("usage") or {}
-        self._record(name, began, bool(raw.strip()), "", usage)
+        self._record(name, began, bool(raw.strip()), "", usage, purpose=purpose)
         meta = Answer(
             model=f"{self.provider.name}:{reply.get('model') or name}",
             stop_reason=str(first.get("finish_reason") or ""),
@@ -355,7 +373,8 @@ class CloudModel:
         text = re.sub(r"<think>.*?</think>", " ", raw, flags=re.DOTALL).strip()
         return Answer(text, meta.model, meta.stop_reason, meta.input_tokens, meta.output_tokens), 0
 
-    def _ask_prompt(self, name: str, key: str, messages: list[dict[str, str]]) -> tuple[Answer, int]:
+    def _ask_prompt(self, name: str, key: str, messages: list[dict[str, str]],
+                    purpose: str = "other") -> tuple[Answer, int]:
         """A prompt-only API (Developers Digest): instructions and request as one prompt; credits spent are logged.
 
         TLS certificates are verified as for every provider: the sample code that came with the key turned that
@@ -376,7 +395,7 @@ class CloudModel:
             with self.opener(request, self.timeout) as response:
                 reply: dict[str, Any] = json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as error:
-            self._record(name or "default", began, False, f"status {error.code}")
+            self._record(name or "default", began, False, f"status {error.code}", purpose=purpose)
             if error.code in {401, 403}:
                 return Answer(problem=f"{self.label} refused the key in {self.provider.key_env}."), error.code
             if error.code == 402:
@@ -385,15 +404,15 @@ class CloudModel:
                 return Answer(problem=f"{self.label} is rate limited right now (20 requests per 5 minutes)."), error.code
             return Answer(problem=f"{self.label} had an error, status {error.code}."), error.code
         except TimeoutError:
-            self._record(name or "default", began, False, "timeout")
+            self._record(name or "default", began, False, "timeout", purpose=purpose)
             return Answer(problem=f"{self.label} did not answer in time."), 0
         except (OSError, ValueError):
-            self._record(name or "default", began, False, "unreachable")
+            self._record(name or "default", began, False, "unreachable", purpose=purpose)
             return Answer(problem=f"I could not reach {self.label}. Check the network."), 0
         raw = str(reply.get("text") or "")
         used = str(reply.get("model") or name or "default")
         credits, balance = reply.get("creditsSpent"), reply.get("balance")
-        self._record(used, began, bool(raw.strip()), "", {}, credits=credits, balance=balance)
+        self._record(used, began, bool(raw.strip()), "", {}, credits=credits, balance=balance, purpose=purpose)
         if isinstance(balance, (int, float)):
             self.balance = balance
         if not raw.strip():
@@ -402,12 +421,13 @@ class CloudModel:
         return Answer(text, f"{self.provider.name}:{used}", "stop"), 0
 
     def _record(self, name: str, began: float, ok: bool, problem: str, usage: Mapping[str, Any] | None = None,
-                credits: Any = None, balance: Any = None) -> None:
+                credits: Any = None, balance: Any = None, purpose: str = "other") -> None:
         usage = usage or {}
         cost = usage.get("cost")
         record_usage(self.usage, {
             "ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "provider": self.provider.name, "model": name,
-            "ok": ok, "seconds": round(self.clock() - began, 3), "problem": problem,
+            # Which kind of request it was, as one fixed word (purpose_word); never any of its text.
+            "purpose": purpose_word(purpose), "ok": ok, "seconds": round(self.clock() - began, 3), "problem": problem,
             "input_tokens": int(usage.get("prompt_tokens") or 0), "output_tokens": int(usage.get("completion_tokens") or 0),
             # The provider's own figure (OpenRouter reports it); free tiers report none.
             "cost_usd": float(cost) if isinstance(cost, (int, float)) else 0.0,
@@ -426,11 +446,25 @@ _FALL_THROUGH = frozenset({402, 404, 429, 503})
 
 
 class ModelChain:
-    """The first ready model answers; a failure (rate limit, network) falls through to the next one."""
+    """The first ready model answers; a failure (rate limit, network) falls through to the next one.
 
-    def __init__(self, models: Sequence[ChatModel]) -> None:
+    ``routes`` holds a model order per kind of request (the "route" lines of config/agent.txt) and
+    ``for_purpose`` gives the chain for one of them; ``purpose`` is the word this chain's cloud requests write to
+    the usage log.
+    """
+
+    def __init__(self, models: Sequence[ChatModel], purpose: str = "",
+                 routes: Mapping[str, Sequence[ChatModel]] | None = None) -> None:
         self.models = list(models)
+        self.purpose = purpose
+        self.routes = {name: list(chain) for name, chain in (routes or {}).items()}
         self.last_used = ""
+
+    def for_purpose(self, purpose: str) -> ModelChain:
+        """The chain for one kind of request: its route when config/agent.txt has one, else this chain's own
+        order. Its cloud requests are logged under that purpose ("other" for a word not in PURPOSES)."""
+        word = purpose_word(purpose)
+        return ModelChain(self.routes.get(word, self.models), purpose=word)
 
     @property
     def label(self) -> str:
@@ -441,11 +475,10 @@ class ModelChain:
 
     @property
     def cloud(self) -> bool:
-        """True when the model that would answer now sends text off this computer."""
-        for model in self.models:
-            if not model.ready():
-                return isinstance(model, CloudModel)
-        return False
+        """True when the model that would answer now sends text off this computer, on this chain or on any of its
+        routes: callers that decide what may be sent (voice_os.ptt) hold the whole chain, so a route that reaches a
+        cloud provider counts as cloud."""
+        return any(_first_is_cloud(models) for models in (self.models, *self.routes.values()))
 
     def ready(self) -> str:
         problems = []
@@ -463,9 +496,12 @@ class ModelChain:
         for model in self.models:
             if model.ready():
                 continue
-            # Options such as answer_tokens reach models that take them (LocalModel, CloudModel).
+            # Options such as answer_tokens reach models that take them (LocalModel, CloudModel). Only a cloud model
+            # takes the purpose, which it writes to the usage log as one word.
             asker: Any = model
-            answer: Answer = asker.ask(prompt, system=system, **options) if system else asker.ask(prompt, **options)
+            extra: dict[str, Any] = {"purpose": self.purpose} if isinstance(model, CloudModel) else {}
+            answer: Answer = (asker.ask(prompt, system=system, **options, **extra) if system
+                              else asker.ask(prompt, **options, **extra))
             if not answer.problem:
                 self.last_used = model.label
                 return answer
@@ -484,6 +520,9 @@ class ModelChain:
         local = next((model for model in self.models if not isinstance(model, CloudModel)), None)
         if local is not None and (first is not local) and hasattr(local, "status"):
             parts.append(str(local.status()))
+        if self.routes:
+            parts.append("Routes: " + "; ".join(f"{purpose} {_first_label(models)}"
+                                                for purpose, models in self.routes.items()) + ".")
         used = usage_summary(self.usage_path)
         if used:
             parts.append(used)
@@ -504,6 +543,17 @@ class ModelChain:
         return released
 
 
+def _first_is_cloud(models: Sequence[ChatModel]) -> bool:
+    for model in models:
+        if not model.ready():
+            return isinstance(model, CloudModel)
+    return False
+
+
+def _first_label(models: Sequence[ChatModel]) -> str:
+    return next((model.label for model in models if not model.ready()), "no model ready")
+
+
 def _named(model: Any) -> str:
     """A model's label with the model name for a cloud provider: "OpenRouter openai/gpt-4o (then openrouter/free)"."""
     if not isinstance(model, CloudModel):
@@ -519,36 +569,56 @@ def default_chain(
     order: Sequence[str] | None = None,
     overrides: Mapping[str, str] | None = None,
     usage: Path | None = USAGE_LOG,
+    routes: Mapping[str, Sequence[str]] | None = None,
 ) -> ModelChain:
-    """Every free cloud provider with a key, in ``order`` (default: Groq, Gemini, OpenRouter, Cerebras), then local."""
+    """Every free cloud provider with a key, in ``order`` (default: Groq, Gemini, OpenRouter, Cerebras), then local.
+
+    ``routes`` (purpose → provider names) gives a kind of request its own order. Only providers in ``order`` are
+    used, so a route never reaches a provider the providers line leaves out; "local" alone means the local model
+    only. Every route shares the chain's model objects, so a provider skipped for having no credit is skipped on
+    all of them.
+    """
     chosen = overrides if overrides is not None else model_overrides()
     spares = model_fallbacks() if overrides is None else {}
     by_name = {provider.name: provider for provider in PROVIDERS}
     names = [name for name in (order or [p.name for p in PROVIDERS]) if name in by_name]
-    models: list[ChatModel] = []
-    for name in names:
+    pool: dict[str, CloudModel] = {}
+    for name in dict.fromkeys(names):
         provider = by_name[name]
         if name in chosen:
-            provider = Provider(provider.name, provider.base_url, chosen[name], provider.key_env, provider.label,
-                                spares.get(name, ()))
-        models.append(CloudModel(provider, environ=environ, key_file=key_file, usage=usage))
-    if local is not None:
-        models.append(local)
-    return ModelChain(models)
+            # replace() keeps the provider's request style (Developers Digest takes one prompt).
+            provider = replace(provider, model=chosen[name], fallbacks=spares.get(name, ()))
+        pool[name] = CloudModel(provider, environ=environ, key_file=key_file, usage=usage)
+    tail: list[ChatModel] = [local] if local is not None else []
+    routed: dict[str, list[ChatModel]] = {}
+    for purpose, wanted in (routes or {}).items():
+        picked: list[ChatModel] = [pool[name] for name in dict.fromkeys(wanted) if name in pool]
+        if purpose in PURPOSES and (picked or "local" in wanted):
+            routed[purpose] = [*picked, *tail]
+    return ModelChain([*pool.values(), *tail], routes=routed)
 
 
-def agent_chain() -> ModelChain:
-    """The model of the running app: the providers named in config/agent.txt, in order, then the local model.
+def agent_chain(purpose: str = "") -> ModelChain:
+    """The model of the running app: the providers named in config/agent.txt, in order, then the local model, with
+    that file's "route" lines for plans, checks, summaries and code attached; ``purpose`` gives that one route.
 
-    "providers local" keeps everything on this computer.
+    "providers local" keeps everything on this computer, whatever the routes say.
     """
     from voice_os.assistant import LocalModel
     from voice_os.report import load_settings
 
-    providers = load_settings().providers
-    if tuple(providers) == ("local",):
-        return ModelChain([LocalModel()])
-    return default_chain(local=LocalModel(), order=providers)
+    settings = load_settings()
+    if tuple(settings.providers) == ("local",):
+        chain = ModelChain([LocalModel()])
+    else:
+        chain = default_chain(local=LocalModel(), order=settings.providers, routes=dict(settings.routes))
+    return chain.for_purpose(purpose) if purpose else chain
+
+
+def for_purpose(model: Any, purpose: str) -> Any:
+    """The model for one kind of request (voice_os.report.PURPOSES): a chain's route from config/agent.txt, or the
+    model itself when it is not a chain (the local model alone, a test's stand-in)."""
+    return model.for_purpose(purpose) if isinstance(model, ModelChain) else model
 
 
 def files_model(chain: Any) -> Any:
@@ -560,5 +630,5 @@ def files_model(chain: Any) -> Any:
     return chain if load_settings().cloud_files else LocalModel()
 
 
-__all__ = ["PROVIDERS", "CloudModel", "ModelChain", "Provider", "agent_chain", "default_chain", "files_model", "record_usage",
-           "scrub", "speakable", "usage_summary"]
+__all__ = ["PROVIDERS", "CloudModel", "ModelChain", "Provider", "agent_chain", "default_chain", "files_model", "for_purpose",
+           "purpose_word", "record_usage", "scrub", "speakable", "usage_summary"]

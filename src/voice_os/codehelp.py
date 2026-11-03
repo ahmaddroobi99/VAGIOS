@@ -11,7 +11,10 @@ failures name (sent as data, never as instructions); without a model, by
 saying the first failure lines themselves. "summarize this page" gives the
 local model the words read from the page in front, as data, and speaks its
 summary. Nothing is written and nothing leaves the computer; answers are
-spoken and the audit log keeps only their length.
+spoken and the audit log keeps only their length. Each summary keeps the
+page's web address too (voice_os.pagecontrol.read_address: the bridge add-on,
+or the address bar with the clipboard put back), so a saved summary names its
+source; an address that cannot be read stays unknown, never guessed.
 """
 
 from __future__ import annotations
@@ -143,8 +146,10 @@ def run_explain_failures(_arguments: dict[str, str], ctx: Any) -> str:
         log_text = Path(run.log).read_text(encoding="utf-8", errors="replace")
     except OSError:
         return "I could not read the last test output. Run the tests again."
+    from voice_os.llm import for_purpose
+
     reasons = failure_lines(log_text)
-    model: Any = getattr(ctx, "local_model", None)
+    model: Any = for_purpose(getattr(ctx, "local_model", None), "code")
     problem = str(model.ready() or "") if model is not None else "no local model is set up."
     if problem:
         errors = [line.removeprefix("E").strip() for line in reasons if line.startswith("E")]
@@ -191,12 +196,15 @@ def run_summarize_page(_arguments: dict[str, str], ctx: Any) -> str:
     from voice_os.pagecontrol import page_name
 
     ctx.notes.pop("summary", None)
+    ctx.notes.pop("summary_url", None)
     if ctx.screen is None:
         return "I cannot read the page."
+    from voice_os.llm import for_purpose
     from voice_os.report import is_cloud, load_settings
 
     agent: Any = getattr(ctx, "agent_model", None)
-    model: Any = agent if agent is not None else getattr(ctx, "local_model", None)
+    # The "summary" route of config/agent.txt; whether it is a cloud model is asked of that route itself.
+    model: Any = for_purpose(agent if agent is not None else getattr(ctx, "local_model", None), "summary")
     unready = str(model.ready() or "") if model is not None else "no language model is set up."
     if not unready and is_cloud(model) and not load_settings().cloud_page_text:
         # Page text may not leave this computer (config/agent.txt): key sentences instead, nothing sent.
@@ -213,6 +221,11 @@ def run_summarize_page(_arguments: dict[str, str], ctx: Any) -> str:
         return "I could not read any text on this page."
     if robot_check(title, text):
         return "This page is a robot check, which I do not answer, so there is nothing to summarize."
+    from voice_os.pagecontrol import read_address
+
+    # Read now, while this page is in front: a saved summary names its source ("" when it could not be read).
+    address, _why = read_address(ctx, wid)
+    ctx.notes["summary_url"] = address
     ctx.cancel.check()
     if unready:
         # No model fits: the page's own most representative sentences (voice_os.extract), said as such.
@@ -233,7 +246,7 @@ def run_summarize_page(_arguments: dict[str, str], ctx: Any) -> str:
     ctx.notes["summary"] = summary
     from voice_os.report import add_to_report
 
-    add_to_report(ctx.notes, page_name(title) or "this page", summary)
+    add_to_report(ctx.notes, page_name(title) or "this page", summary, address)
     return f"{page_name(title)}. {summary}"
 
 
@@ -288,7 +301,9 @@ def run_explain_file(arguments: dict[str, str], ctx: Any) -> str:
     relative = str(path.relative_to(root.path))
     if is_secret(path):
         return f"{relative} looks like a secret file, so I will not read it."
-    model: Any = getattr(ctx, "local_model", None)
+    from voice_os.llm import for_purpose
+
+    model: Any = for_purpose(getattr(ctx, "local_model", None), "code")
     problem = str(model.ready() or "") if model is not None else "no local model is set up."
     if problem:
         return f"Explaining a file needs the local model: {problem}"
