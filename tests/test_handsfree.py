@@ -149,6 +149,21 @@ class GateTests(unittest.TestCase):
                 self.clock.now += FOLLOW_SECONDS + 1
                 self.assertEqual(gate.admit(heard, self.actor), admitted)
 
+    def test_other_words_before_an_open_of_any_other_name_make_talk_in_the_conversation(self):
+        # The parser lets polite and filler words come before "open" or "go to" (the holds of 2026-10-28), so these
+        # everyday sentences parse as an open of a name: a web search and a click, or here LibreOffice ("office").
+        # Without the name they are talk; said with its verb first, or with the name, a place still opens.
+        for heard, admitted in (("so i go to paris tomorrow", None), ("now go to the office", None),
+                                ("can you go to the office", None), ("i think i go to paris", None),
+                                ("go to the office", "go to the office"), ("can you open you tube", "can you open you tube"),
+                                ("a i o s can you go to the office", "can you go to the office")):
+            with self.subTest(heard=heard):
+                gate = Gate(self.clock)
+                self.assertEqual(gate.admit("a i o s open you tube", self.actor), "open you tube")
+                gate.acted()
+                self.clock.now += FOLLOW_SECONDS + 1
+                self.assertEqual(gate.admit(heard, self.actor), admitted)
+
     def test_thats_all_ends_the_conversation(self):
         self.gate.admit("a i o s open you tube", self.actor)
         self.gate.acted()

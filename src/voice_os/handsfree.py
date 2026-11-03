@@ -97,12 +97,16 @@ def _opens_by_name(text: str) -> bool:
 
 
 def _sounds_then_a_name(text: str) -> bool:
-    """Words the parser drops as a heard "AIOS" ("and", "I", "a") before an open of any other name: "and I go to
-    Paris tomorrow" is a sentence, so in a conversation it does not count as a command; "open lichess" does."""
+    """Words before an open of any other name: the sounds the parser drops as a heard "AIOS" ("and I go to Paris
+    tomorrow"), or the lead-in words it lets come before the verb ("so I go to Paris", "now go to the office", "can
+    you go to the office"). Those are sentences, so in a conversation they do not count as a command; "open
+    lichess" said with its verb first does."""
     from voice_os.parse import strip_aios
 
     rest = strip_aios(text)
-    return rest != text and _opens_by_name(rest)
+    if rest != text and _opens_by_name(rest):
+        return True
+    return not text.startswith(("open ", "go to ", "navigate to ")) and _opens_by_name(text)
 
 
 class Gate:
