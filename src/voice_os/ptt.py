@@ -455,7 +455,9 @@ class Actor:
             return self._logged(self.writer.propose_revision(rewrite=rewriter(model, text)))
         echo = self.runtime.pending and self.runtime.pending_mode == "echo"
         if text == "approve submit" and self.forms.submit_pid and not echo:
-            return self._say(self.forms.confirm_submit())
+            # A form's submit or fill may be a step of a task: marked running first, and the task goes on after it.
+            before = self._approving(self.forms.submit_ticket)
+            return self._continue_task(self._say(self.forms.confirm_submit()), before)
         if self.confirm_wait is not None and not self.runtime.pending and (text in _APPROVE or text in _REJECT):
             # Only a question a waiting task's own step asked goes on with that task: not a newer question that
             # superseded the step's request (Orchestrator.waiting_request). The action an answer runs (a resumed task
@@ -492,7 +494,8 @@ class Actor:
                 self.site_kind = ""
             return self._continue_task(said, before)
         if text in _APPROVE and self.forms.pending is not None:
-            return self._say(self.forms.approve_fill())
+            before = self._approving(self.forms.fill_ticket)
+            return self._continue_task(self._say(self.forms.approve_fill()), before)
         if text in _APPROVE or (echo and text not in _REJECT) or text == "approve submit":
             # A repeated "approve submit" finds nothing waiting and presses nothing. "reject" still rejects.
             before = self._approving(self.runtime.ticket)
@@ -940,10 +943,11 @@ class Actor:
         return self._resume_autopilot(said)
 
     def _approving(self, request: Any) -> int:
-        """Just before words are tried as the approve of ``request`` (the runtime's waiting step): when it is the
-        request a waiting task's step asked (Orchestrator.waiting_request), that step is marked running in the task
-        store first (Orchestrator.approving), and the task may go on with what the approve did (_continue_task).
-        The approve of any other request never moves the task. The audit mark from before it runs."""
+        """Just before words are tried as the approve of ``request`` (the runtime's waiting step, a form's fill or
+        submit): when it is the request a waiting task's step asked (Orchestrator.waiting_request), that step is
+        marked running in the task store first (Orchestrator.approving), and the task may go on with what the
+        approve did (_continue_task). The approve of any other request never moves the task. The audit mark from
+        before it runs."""
         task = self.orchestrator.waiting_task
         own = task is not None and request is not None and request is self.orchestrator.waiting_request
         self.approving_task = task if own else None

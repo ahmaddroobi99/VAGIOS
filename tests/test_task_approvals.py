@@ -16,6 +16,8 @@ from unittest import mock
 
 from tests import test_fixes
 from tests.test_controls import _actor
+from tests.test_dictation import Desk
+from tests.test_m5 import _form
 from voice_os import autofix, keyactions
 from voice_os.files import load_library
 from voice_os.taskstore import TaskStore
@@ -116,6 +118,68 @@ class SupersededTests(FixProject):
         self.assertEqual((self.jobs, self.desk.keys, self._windows_read(actor)), ([], ["ctrl+s"], 0))
         stored = actor.tasks.recent(1)[0]
         self.assertEqual((stored.goal, stored.step_states), ("fix and look", ["pending", "pending"]))
+
+
+class FormStepTests(unittest.TestCase):
+    """A form fill (tier 2, "approve") and a form submit (tier 3, "approve submit") as steps of a task: the form
+    session asks for them (voice_os.forms), not the runtime."""
+
+    def setUp(self):
+        self.snapshot, self.presses = _form()
+        desk = Desk()
+        desk.add("navigator firefox_firefox", "Voice OS form — Mozilla Firefox")
+        folder = Path(tempfile.mkdtemp())
+        self.path, self.kept = folder / "tasks.sqlite3", folder / "kept.sqlite3"
+        self.desk = desk
+        self.actor = self._actor(self.path)
+
+    def _actor(self, tasks: Path):
+        actor = _actor(self.desk, inspect=lambda: self.snapshot, tasks=tasks)
+        actor.forms.command_line = lambda _pid: "firefox"
+        return actor
+
+    def _left(self):
+        left = TaskStore(self.kept).get(self.actor.tasks.recent(1)[0].task_id)
+        assert left is not None
+        return left.status, left.step_states
+
+    def test_an_approved_fill_is_marked_running_before_it_types_and_the_task_goes_on(self):
+        field = self.snapshot.fields[0]
+        typed = field.set_text
+
+        def set_text(text: str) -> bool:
+            shutil.copy(self.path, self.kept)
+            return bool(typed(text))
+
+        field.set_text = set_text
+        asked = self.actor._run_steps(["fill the form my first name is ada", "what windows are open"], goal="fill")
+        self.assertTrue(asked.endswith("Say approve to fill. I will not submit. After that, I continue with: what "
+                                       "windows are open."), asked)
+        said = self.actor.accept("approve")
+        # Before this fix the fill ran with its step "pending" and the task stopped there for good: "Filled First
+        # name. I did not submit." and nothing more, though it had said it would continue.
+        self.assertEqual(said, "Filled First name. I did not submit. Done, the last 1 of 2 steps. 1 windows: Firefox.")
+        self.assertEqual(self._left(), ("running", ["running", "pending"]))
+        stored = self.actor.tasks.recent(1)[0]
+        self.assertEqual((stored.status, stored.step_states), ("completed", ["verified", "verified"]))
+
+    def test_a_crash_while_an_approved_submit_runs_is_never_offered_again_as_not_started(self):
+        def press() -> bool:
+            shutil.copy(self.path, self.kept)
+            self.presses.append(True)
+            return True
+
+        self.snapshot.buttons[0].press = press
+        asked = self.actor._run_steps(["submit the form", "what windows are open"], goal="send the form")
+        self.assertTrue(asked.startswith("Say approve submit to submit the form."), asked)
+        self.assertTrue(self.actor.accept("approve submit").startswith("Submitted the form. Done, the last 1 of 2"))
+        self.assertEqual(self._left(), ("running", ["running", "pending"]))
+        later = self._actor(self.kept)
+        # Before this fix the step was "pending" there: "Next is step 1, submit the form.", and a second approve
+        # submit sent the form again with no word that it may have been sent.
+        self.assertIn("Step 1, submit the form, was running when it stopped and may have happened; check it first.",
+                      later.accept("resume the task"))
+        self.assertEqual(self.presses, [True])
 
 
 if __name__ == "__main__":
