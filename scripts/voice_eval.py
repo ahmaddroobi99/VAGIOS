@@ -12,8 +12,9 @@ Phrases after the sample count limit the run to commands containing them
 
 ``--fuzzy`` also applies the actor's "Did you mean …?" (voice_os.fuzzy) to each
 command reading that no command took, with the actor's own rules: only a dead
-end ("I did not catch that.", "I cannot open that.") or a guess at a new name,
-and never a goal of four words or more for the planner. It reports the command
+end ("I did not catch that.", "I cannot open that.", or "There is no app called
+…", as this computer's menu answers) or a guess at a new name, and never a goal
+of four words or more for the planner. It reports the command
 accuracy before and after, counting a phrase run unasked apart from one asked
 about, and counts apart what the planner rule withholds. Ordinary sentences
 (dictation, chat) are spoken too: they must stay unrecognized, and every
@@ -32,6 +33,7 @@ import tempfile
 import time
 import wave
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -41,11 +43,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from parse_golden import GOLDEN as GOLDEN_FILE, record  # noqa: E402
 from voice_os import fuzzy, speech  # noqa: E402
 from voice_os.agent import split_steps  # noqa: E402
+from voice_os.appcatalog import choose, installed, never_reason  # noqa: E402
 from voice_os.desktopitems import match_folder  # noqa: E402
 from voice_os.files import FileLibrary, load_library  # noqa: E402
 from voice_os.projects import find_root, sounds_like_root  # noqa: E402
 from voice_os.panel import decode_hold  # noqa: E402
-from voice_os.parse import parse, strip_aios  # noqa: E402
+from voice_os.parse import Command, parse, strip_aios  # noqa: E402
 from voice_os.paths import COMMAND_MODEL  # noqa: E402
 from voice_os.planning import looks_like_task  # noqa: E402
 from voice_os.ptt import _GUESSES, _words  # noqa: E402
@@ -295,23 +298,40 @@ def matches(heard: str, phrase: str, name: str, extra: dict[str, str]) -> bool:
     return not wanted or command.extra == wanted
 
 
+def _no_such_app(command: Command) -> bool:
+    """The reading is an "open the <name>" that this computer's menu answers "There is no app called …": a dead
+    end for the actor (voice_os.ptt._dead_end), so the words may be a misheard command. Nothing is started."""
+    if command.name != "open_installed_app":
+        return False
+    name = command.extra.get("name", "")
+    if never_reason(name):
+        return False
+    choice = choose(name, installed(SimpleNamespace()), Path.home())
+    return choice.entry is None and not choice.said
+
+
 def corrected(heard: str) -> tuple[str, str]:
     """What the actor's "Did you mean …?" makes of a command reading: (phrase, "run" or "ask"), or ("", "").
 
-    Only a reading that no command takes is corrected, as in voice_os.ptt.Actor: a known phrase of the actor's
-    own ("pause") is not, a guess at a new name (voice_os.ptt._GUESSES) is only asked about, and words that
-    would end as "I did not catch that." with four words or more are a goal for the planner instead: then the
-    phrase is returned with "goal", for the count of what that rule leaves to the planner.
+    Only a reading that no command takes, or an "open the <name>" that no app on this computer has, is corrected,
+    as in voice_os.ptt.Actor: a known phrase of the actor's own ("pause") is not, a guess at a new name
+    (voice_os.ptt._GUESSES) is only asked about, and words that would end as "I did not catch that." with four
+    words or more are a goal for the planner instead: then the phrase is returned with "goal", for the count of
+    what that rule leaves to the planner.
     """
     text = understood(heard)
-    guess = parse(text).name in _GUESSES
-    if not text or (plan(text, LIBRARY) is not None and not guess) or text in fuzzy._known_texts():
+    command = parse(text)
+    guess = command.name in _GUESSES
+    # The dead ends "I cannot open that." and "There is no app called …" are asked about at any length: only
+    # "I did not catch that." goes to the planner first.
+    refused = command.name == "open_app" or _no_such_app(command)
+    if not text or (plan(text, LIBRARY) is not None and not guess and not refused) or text in fuzzy._known_texts():
         return "", ""
     found = fuzzy.suggest(text)
     verdict = "" if found is None else fuzzy.decide(found, lambda phrase: plan(phrase, LIBRARY), CAPABILITIES)
     if found is None or not verdict:
         return "", ""
-    if parse(text).name != "open_app" and not guess and looks_like_task(text):
+    if not refused and not guess and looks_like_task(text):
         return found.phrase, "goal"
     return found.phrase, ("ask" if guess else verdict)
 

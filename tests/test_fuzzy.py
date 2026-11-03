@@ -18,6 +18,7 @@ import voice_os.parse as parsing
 from tests.test_controls import PageDesk, _actor
 from tests.test_dictation import _actor as _dictation_actor, _firefox
 from voice_os import controls, fuzzy, packs, ptt
+from voice_os.appcatalog import NO_SUCH_APP, REMOTE, SHARING, SYSTEM
 from voice_os.files import FileLibrary
 from voice_os.parse import Command
 from voice_os.registry import CAPABILITIES
@@ -328,6 +329,27 @@ class ActorTests(unittest.TestCase):
         self.assertIn("calculator", said)
         self.assertEqual(len(self.spawned), 1)
         self.assertIsNone(actor.suggested)
+
+    def test_a_name_no_app_has_is_asked_as_the_program_it_sounds_like(self):
+        # "open the <name>" looks the name up among the installed apps (voice_os.appcatalog). When none has it, the
+        # words may be a misheard command, as after "I cannot open that.": asked, and yes opens the program meant.
+        self.assertEqual(self.actor.accept("open the fire fogs"), "Did you mean open the firefox? Say yes or no.")
+        self.assertEqual(self.actor.accept("yes"), "Firefox is open.")
+        self.assertIsNone(self.actor.suggested)
+        # A name that sounds like nothing known keeps the lookup's own answer; after a question, no runs nothing.
+        self.assertEqual(self.actor.accept("open the zebra"), "There is no app called zebra on this computer.")
+        self.assertIsNone(self.actor.suggested)
+        self.assertEqual(self.actor.accept("open the fire fogs"), "Did you mean open the firefox? Say yes or no.")
+        self.assertEqual(self.actor.accept("no"), "Nothing ran. Say the command again.")
+        # The never list's refusals and a web search's result list are answers, not dead ends.
+        self.assertEqual(self.actor.accept("open the transmission"), SHARING)
+        self.assertIsNone(self.actor.suggested)
+        for said in (SHARING, SYSTEM, REMOTE,
+                     "No result names zebra. The first results are: one. Say open the first result to open one."):
+            with self.subTest(said=said):
+                self.assertFalse(ptt._dead_end(said))
+        self.assertTrue(ptt._dead_end(NO_SUCH_APP + "zebra on this computer."))
+        self.assertEqual(self.spawned, [])
 
     def test_a_suggestion_that_is_not_sure_waits_for_yes(self):
         self.assertEqual(self.actor.accept("clothes this tab"), "Did you mean close this tab? Say yes or no.")

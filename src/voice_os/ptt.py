@@ -26,6 +26,7 @@ from voice_os.rewrite import GRAMMAR_ONLY, INSTRUCTIONS as REWRITES, rewriter
 from voice_os.taskstore import TaskStore
 from voice_os.runtime import Runtime, send_task, submit_task
 from voice_os.apps import resolve_app
+from voice_os.appcatalog import NO_SUCH_APP
 from voice_os.agents import agent_named
 from voice_os.controls import control_command
 from voice_os.parse import AIOS_SOUNDS, parse, strip_aios
@@ -111,8 +112,15 @@ _FIELD_COMMANDS = (
 )
 _YES = {"yes", "yeah", "yep", "yes it is", "yes in the editor", "correct"}
 _NO = {"no", "nope", "no it is not"}
-# Replies after which the words may have been a misheard command (voice_os.fuzzy).
+# Replies after which the words may have been a misheard command (voice_os.fuzzy): no command took them, the
+# allowlisted apps refused the name, or no installed app has it ("open the <name>" looks it up there,
+# voice_os.appcatalog). A refusal from the never list and a web search's result list are answers, never dead ends.
 _DEAD_ENDS = {"I did not catch that.", "I cannot open that."}
+
+
+def _dead_end(said: str) -> bool:
+    """The reply names nothing that ran: what was heard may have been a misheard command."""
+    return said in _DEAD_ENDS or said.startswith(NO_SUCH_APP)
 # Commands that guess at a name no app, site or command has: the web pack's search for a place by that name
 # (open_web_place). A known command that sounds like the words is offered first, and "no" runs the guess.
 _GUESSES = {"open_web_place"}
@@ -631,7 +639,7 @@ class Actor:
             self.addon_wait = "github" if "open git" in heard else "install"
         if said == "I did not catch that." and follow is None and not self.site_mode and looks_like_task(text):
             return self._say(self._model_plan(text))
-        if said in _DEAD_ENDS and follow is None:
+        if _dead_end(said) and follow is None:
             return self._suggest(text, said)
         return said
 

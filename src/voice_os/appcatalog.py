@@ -292,6 +292,9 @@ SHARING = "That shares files peer to peer. I do not start file sharing by voice.
 SYSTEM = ("That changes the system. I do not start system or settings tools by voice; "
           "open it from the menu yourself.")
 SESSION = "That ends or locks your session, or turns the computer off. I will not do that by voice."
+# How a name no installed app has is answered. The actor takes it as a dead end (voice_os.ptt): the words may
+# have been a misheard command, as after "I cannot open that.".
+NO_SUCH_APP = "There is no app called "
 _NEVER = (
     (re.compile(r"\b(?:any ?desk|team ?viewer|remmina|x ?11 ?vnc|(?:tight |tiger |real )?vnc(?: viewer| server)?|"
                 r"rust ?desk|no ?machine|krdc|vinagre|parsec|remote desktop|chrome remote desktop)\b"), REMOTE),
@@ -547,7 +550,7 @@ def run_open_installed_app(arguments: dict[str, str], ctx: Any) -> str:
         return reason
     choice = choose(name, installed(ctx), _home(ctx))
     if choice.entry is None:
-        return choice.said or f"There is no app called {heard_name(name) or name} on this computer."
+        return choice.said or f"{NO_SUCH_APP}{heard_name(name) or name} on this computer."
     return launch(choice.entry, ctx)
 
 
