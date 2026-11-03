@@ -77,7 +77,8 @@ class Pack:
 
 
 # Pack modules, in the order their matchers are tried.
-MODULES: tuple[str, ...] = ("voice_os.desktopitems", "voice_os.context", "voice_os.orb", "voice_os.hints", "voice_os.clispeak")
+MODULES: tuple[str, ...] = ("voice_os.desktopitems", "voice_os.context", "voice_os.orb", "voice_os.hints", "voice_os.clispeak",
+                           "voice_os.keyactions")
 
 _loaded: tuple[Pack, ...] | None = None
 

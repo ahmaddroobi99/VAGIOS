@@ -142,6 +142,7 @@ _PAGE = {
     "reopen tab": "reopen_tab",
     "reopen the last tab": "reopen_tab",
     "reopen closed tab": "reopen_tab",
+    "reopen the closed tab": "reopen_tab",
     "restore the tab": "reopen_tab",
     "undo close tab": "reopen_tab",
     "next tab": "next_tab",
@@ -841,9 +842,14 @@ def _click(phrase: str) -> Control | None:
         # "click the first video", "click on the second link": a result by its place, as before clicks by words.
         return None
     from voice_os.hints import hint_number
+    from voice_os.keyactions import takes
 
     if hint_number(phrase) is not None:
         # "click twelve": a number that "show numbers" put on the screen (voice_os.hints), not words on a control.
+        return None
+    if takes(phrase):
+        # "press control shift p", "hit escape", "click here": keys and the pointer (voice_os.keyactions), whose
+        # tiers make Enter wait for "approve submit".
         return None
     label = found.group("label").strip()
     # No control's words end in "and": the speech model hears "sign in" as "sign and".
@@ -851,7 +857,7 @@ def _click(phrase: str) -> Control | None:
     if label in PRONOUNS:
         return Control(refusal="Say the words on the control, such as click save.")
     if label in KEY_LABELS or label.endswith(" key"):
-        return Control(refusal="I do not press keys by voice. I never press Enter.")
+        return Control(refusal="Keys are pressed, not clicked: say press and the key, such as press escape.")
     index = ORDINALS[found.group("ord")] if found.group("ord") else "only"
     return Control(CLICK, {"label": label, "index": index})
 
