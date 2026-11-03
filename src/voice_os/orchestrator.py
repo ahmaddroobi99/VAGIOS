@@ -191,7 +191,9 @@ class Orchestrator:
         if result.outcome is Outcome.WAITING:
             self.waiting_task, self.waiting_index = task, index
             return ""
-        self.store.mark_step(task, index, "failed")
+        # It ran but could not be confirmed, so it may have happened: left "running", as run() leaves such a step, so
+        # a resume warns first and the autopilot never repeats it. Recorded as failed, it was offered again as new.
+        self.store.mark_step(task, index, "running" if records and result.outcome is Outcome.UNKNOWN else "failed")
         self.store.move(task, "failed", self.hooks.screen())
         left = task.steps[index + 1 :]
         return f"I did not run: {', '.join(left)}." if left else ""

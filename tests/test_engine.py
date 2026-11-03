@@ -399,6 +399,30 @@ class OutcomeTests(unittest.TestCase):
                                       "this window."), said)
         self.assertIsNone(actor.autopilot.paused)
 
+    def test_an_approved_step_that_could_not_be_confirmed_is_said_as_may_have_happened_and_never_offered_again(self):
+        from tests.test_clicks import _setup, _word
+
+        desk, _wid, actor = _setup([_word("Download", 400, 500, 1)], "navigator firefox_firefox",
+                                   "Get the app - Mozilla Firefox")
+        actor.autopilot.model = Scripted(_plan(["click download", "then tell me what windows are open"],
+                                               {"part": 1, "do": "click download"},
+                                               {"part": 2, "do": "what windows are open", "needs": ["s1"]}),
+                                         {"say": "no"}, {"say": "no"}, {"say": "no"}, {"say": "no"})
+        actor.accept("autopilot click download then tell me what windows are open")
+        # The click happens, but nothing visible changes: it may have happened.
+        said = actor.accept("approve submit")
+        self.assertEqual(len(desk.clicks), 1)
+        self.assertIn("Not confirmed, so it may have happened: click download.", said)
+        # Before 2026-11-02 this said "Failed: click download. ... Say resume the task to try again.", and that
+        # resume offered the click as not started, so a second approve submit downloaded it twice.
+        self.assertNotIn("Failed:", said)
+        self.assertNotIn("Say resume the task to try again.", said)
+        task = actor.tasks.recent(1)[0]
+        self.assertEqual((task.status, task.step_states), ("failed", ["running", "pending"]))
+        self.assertIn("Step 1, click download, was running when it stopped and may have happened; check it first.",
+                      actor.accept("resume the task"))
+        self.assertEqual(len(desk.clicks), 1)
+
     def _failing_actor(self, plan):
         """An actor whose steps succeed, except "play the second video", which fails the first time it runs."""
         from tests.test_browse import BrowserScreen
