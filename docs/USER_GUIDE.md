@@ -1,0 +1,755 @@
+# Voice OS user guide
+
+How to start Voice OS, speak to it, dictate, stop it, approve what it asks, resume unfinished work, and fix the
+usual problems. Then what you can say, by area. It is written for Ahmad and for the next coding agent, and it is
+the user guide that section 22 of [AIOS_DETAILED_REQUIREMENTS.md](AIOS_DETAILED_REQUIREMENTS.md) asks for. The
+older commands are all in [README.md](../README.md); the morning setup is in [MORNING.md](MORNING.md).
+
+## Status
+
+- **Code described:** branch `integrate/voice-to-action` at `663e4fa` (2026-11-02), on this laptop only. Nothing
+  is pushed and nothing is merged into `main`. `main` is 4 local commits ahead of `origin/main`. Landing and
+  pushing wait for your approval.
+- **Until it lands,** a Voice OS started from the main tree (`/home/ahmad/Desktop/OS`, `main` at `1ed2498`) does
+  not have the new work described here. The live test build of `663e4fa` runs from its own checkout,
+  `.claude/worktrees/live-test`.
+- **Automated checks:** at `main` `1ed2498` (2026-11-02 19:36): pytest 756 passed, 228 subtests; mypy clean
+  (85 files); ruff clean. At `663e4fa`: pytest 1216 passed, 7 failed, 3282 subtests; mypy clean (98 files); ruff
+  clean. The 7 failures are phrase meanings that two work streams disagree on, and they are being reconciled now.
+  The integrator adds the final counts.
+- **Live:** a live test build of `663e4fa` was started for you on 2026-11-02 at 20:04. Its results are not in
+  yet. Every live, microphone, browser and human check of the new work is MANUAL-PENDING: the orb, numbers, keys
+  and the pointer, "where am I", sites and apps by name, programs, computer questions, results lists, crash-safe
+  plans and the plan's final reply.
+- **Phrases:** every phrase in this guide was checked on `663e4fa` with a read-only planning probe: the fixed
+  planner (`runtime.plan`), or the actor's own phrase lists for the phrases it takes first, with process starts
+  and network connections blocked. The probe shows what a phrase would run and at which tier. It runs nothing,
+  so it is not live evidence.
+
+What was tried live before this work:
+
+| What | Result | Source |
+|---|---|---|
+| MIC-01 to MIC-05: "what can I say", opening Firefox, opening GitHub, scrolling, dictation | Confirmed by you at the microphone | docs/TESTLOG.md, 2026-10-31 13:14 |
+| MIC-06 to MIC-12, Stop during a multi-step command among them | MANUAL-PENDING | docs/MANUAL-ACCEPTANCE.md |
+| The hands-free lamp and line in the big window | Read live through accessibility; nothing was spoken | docs/TESTLOG.md, 2026-10-30 and 2026-10-31 10:04 |
+| Conversation mode (30 seconds without the name) | The window started; it was not spoken to: MANUAL-PENDING | docs/TESTLOG.md, 2026-11-01 15:40 |
+| Typed live tests B, C, D and E on the real desktop | PASS, typed phrases, no microphone | docs/TESTLOG.md, 2026-11-01 14:58 and 16:40–19:22 |
+
+## 1. Start
+
+The orb and the hidden details window are new at `663e4fa`. This section says what the code does; none of it was
+tried live yet (MANUAL-PENDING).
+
+**Start it** from the applications menu (**Voice OS**), or from a terminal:
+
+```bash
+cd /home/ahmad/Desktop/OS && ./voice-os
+```
+
+Start it from the menu, not from VS Code's terminal. Inside VS Code an AppArmor rule blocks the browser's player
+controls, so playback cannot be checked (see [Troubleshoot](#7-troubleshoot)).
+
+No menu entry yet? `./voice-os install` adds one, and `./voice-os install --autostart` also starts Voice OS when
+you log in. `./voice-os autostart on`, `off` or `status` changes only the login entry. `./voice-os uninstall`
+removes both. The entries start the checkout that wrote them.
+
+**The orb.** Voice OS shows a small dark pill, the orb, about 380 by 84 pixels. It sits 16 pixels above the bottom
+edge of the window in front, centred under it, and moves with that window (it looks every 0.7 seconds). It grows
+upward to about 380 by 190 while a reply, a question or an approval is showing. The orb never takes the keyboard:
+the window you were using keeps it. While Voice OS works, your clicks pass through the orb.
+
+- Left click: listening on or off.
+- Right click: show or hide the details window.
+
+When Voice OS is not working, the orb does catch your own clicks on the strip of the window it covers, and it
+shows over full-screen windows too.
+
+**The details window** is the old big window, hidden at start. Show it with a right click on the orb, by saying
+`show the details`, or by starting Voice OS again. Hide it with `hide the details`, another right click, or its
+close button: closing it only hides it, and Voice OS keeps running. It holds the Heard, Plan, Approval, Model,
+Last, Screen and Next lines, the Stop and Pause buttons, and Settings.
+
+**Settings**, in the details window:
+
+| Setting | What it does |
+|---|---|
+| Listen (say “AIOS” to start a conversation) | Hands-free listening. It is on unless you turned it off. The orb's left click is the same switch. Kept as `hands_free` in `state/settings.json`. |
+| Start Voice OS when I log in | Adds or removes `~/.config/autostart/voice-os.desktop`. |
+| Open this window when Voice OS starts | Shows the details window at every start, not only the orb. Kept as `"ui": "window"` (or `"orb"`) in `state/settings.json`. |
+| Quit Voice OS | Turns the microphone off and closes the orb and the details window. |
+
+The first start asks "Start Voice OS when you log in?" inside the details window. That window is hidden by
+default, so right-click the orb once to answer, or use `./voice-os install`.
+
+**Quitting.** Settings → **Quit Voice OS**. A Voice OS started in a terminal also quits on Ctrl+C there. Started
+from the menu, each start and stop is written with its reason to `state/logs/panel.log`.
+
+## 2. Speak
+
+### Hands-free, the default
+
+Say the name and the command in one go:
+
+```text
+AIOS, open Firefox
+computer, what is my ip address
+```
+
+The small speech model hears "AIOS" as a run of short sounds ("a i o s", "ios" and others). Two or more of them in
+a row, followed by a command, count as the name. One alone ("and", "I") never counts, because everyday sentences
+start that way. "hey AIOS" and "computer" count too.
+
+Speech without the name is ignored. The details window's Heard line shows it with "(not for me: no “AIOS”)"; the
+orb shows only words meant for Voice OS.
+
+Without the name, only these act:
+
+- the stop words (see [Stop](#4-stop));
+- `approve`, `approve submit`, `reject`, `yes` and `no` while something waits for them;
+- your words while dictation is on: they are typed.
+
+**After a reply** the name is not needed for a while:
+
+```mermaid
+flowchart LR
+  W["Listening for the name<br/>only AIOS or computer and a command act"]
+  F["8 seconds after the reply<br/>the next words act once, whatever they are"]
+  C["Conversation, until 30 seconds of quiet<br/>commands act without the name<br/>other speech is ignored"]
+  W -->|"AIOS and a command"| F
+  F -->|"8 seconds pass"| C
+  F -->|"a command"| F
+  C -->|"a command"| F
+  C -->|"30 seconds of quiet, or that is all"| W
+  F -->|"that is all"| W
+```
+
+- For 8 seconds after a reply, the next words act once without the name, whatever they are: a search topic, or
+  the words for a chat page. They do not make the time longer. Talk near the microphone in those 8 seconds can
+  act too. An everyday sentence that starts like an open is then taken as one: the probe plans "so I go to Paris
+  tomorrow" as a web search for "paris tomorrow".
+- After that, until 30 seconds of quiet, commands need no name: one command, a sentence of several, or an
+  `autopilot` goal. Each one starts both times again after its reply. Other speech is ignored. In this
+  conversation an open of a name Voice OS does not know counts only when you start with the verb: `open lichess`
+  acts, while "so I go to Paris", "now go to the office" and "and I open the calculator" are talk.
+- `that's all` (or `that is all`, `we are done`) ends the conversation at once.
+
+Voice OS does not listen while it speaks (and for 0.6 seconds after), while a command runs, while you hold Space,
+or while listening is paused.
+
+### Hold to talk
+
+With the details window in front and focused, hold Space, speak, and let go. You need no name: a spoken "AIOS" in
+front is dropped. This works with hands-free on or off. Escape in that window does what the Stop button does. With
+only the orb showing there is no hold to talk; the orb's left click turns hands-free listening on and off.
+
+### What the orb shows
+
+| Circle | First line | Meaning |
+|---|---|---|
+| Grey | Microphone off · click to listen | Not listening. |
+| Red | Say “AIOS” and a command | Hands-free: the microphone is on. |
+| Red, pulsing | Listening… | Recording while you hold Space. |
+| Orange, pulsing | Working…, or the words it heard | A command runs. |
+| Blue, pulsing | Speaking | The reply is being spoken. |
+| Orange | Paused · microphone off | Listening is paused. |
+| Purple | Waiting for your approval, or Waiting for your answer | Something waits for `approve`, `approve submit`, or `yes` or `no`. |
+| Green | Done | The action ran and was checked. |
+| Dark red | That did not work, or Refused | It failed, or it was refused with a reason. |
+| Orange | Stopped, or Not confirmed | It was stopped; or it ran and could not be checked. |
+
+In hands-free mode, Done, That did not work, Refused, Stopped and Not confirmed show for about 3 seconds after an
+action. When the circle has another colour but the microphone is still on (an approval waits, or an outcome
+shows), a small red dot on the circle says the microphone is on. The circle pulses only while Voice OS records,
+works or speaks; at rest nothing is redrawn.
+
+The first line is what Voice OS heard, in quotes, for about 12 seconds, or else the line in the table. Below it the
+orb shows one of these:
+
+- the reply, which folds away after about 10 seconds (a question stays up to 60 seconds);
+- the step of a plan: "Step 2 of 5: open firefox.";
+- what waits for your approval;
+- where you are, read from the window title: "VS Code · OS · parse.py ●" (● means not saved), "Files · Lab
+  Projects".
+
+## 3. Dictate
+
+Dictation types what you say into a field that Voice OS has checked. While it is on, your words are typed even
+when they sound like a command: "open firefox" is typed. Only these act instead: the dictation phrases below, the
+stop words, `pause` and `resume`, `approve` and `reject`, the task phrases (`resume the task`, `task history`) and
+questions about Voice OS itself (`what did you hear`, `what can I say`).
+
+**Start it:**
+
+| Say | Where it writes |
+|---|---|
+| `start dictation` or `start writing` | The window you were using: a text field on a Firefox page, a text editor (Mousepad, Gedit, Xed, Pluma, Kate and others), or VS Code. With Mousepad in front, Mousepad's own writer is used. |
+| `start dictation in firefox`, `start dictation in vs code` | That app's front window. |
+| `open claude code` | Opens Claude Code in VS Code through the extension's own address, then dictates into its message box. |
+| `open codex`, `open copilot chat` | Open their panels in VS Code, then ask whether the cursor is in the message box. |
+
+A terminal is never a target, and neither is any other program: "I can dictate into Firefox, text editors and VS
+Code, not …".
+
+**How a field is checked.** Snap Firefox and VS Code show no text fields to accessibility here, so Voice OS proves
+the field with keys. It pastes the marker `[voice-os]`, selects it back with Shift+Left and copies it with
+Ctrl+Insert, which never interrupts a program in a terminal. Only when the copy is the marker is the field taken;
+then the marker is removed. Every phrase is pasted and read back the same way, and if a read-back is wrong,
+dictation stops and says so. Mousepad's writer reads its text back through accessibility. Before each phrase Voice
+OS checks that the same window is still in front with the same title. If not, it says so, stops, and types nothing.
+
+**VS Code asks first:** "Is your cursor inside the file editor, or a coding agent's message box, in VS Code? Say
+yes or no." Say `yes` only when it is. Anything else, or 30 seconds without an answer, cancels; nothing is typed.
+
+**While dictating:**
+
+| Say | What happens |
+|---|---|
+| `comma`, `period`, `question mark`, `new line`, `new paragraph` | Punctuation and line breaks. Enter is never pressed. |
+| `delete the last sentence`, `replace the last word with there` | Changes only text Voice OS wrote, after checking that it is still just before the cursor. |
+| `undo` (or `scratch that`) | Undoes Voice OS's last change in the field. |
+| `select everything` | Selects the whole field; the next phrase replaces it. |
+| `paste it` | Pastes the clipboard as a phrase and reads it back. Up to 2,000 characters. |
+| `next field` | Moves to the next field on a Firefox page and proves it before typing. |
+| `read this field`, `change this field to london`, `clear this field` | A field on a Firefox page: read it, replace it, empty it. |
+| `pause dictation`, `resume dictation` | Pause, and go on. |
+| `send it` | Only in ChatGPT, Claude or Grok, or a coding agent's box in VS Code. Waits for `approve submit`, then presses Enter once. |
+| `submit the form` | A field on a Firefox page. Waits for `approve submit`, then presses Enter once. |
+| `stop dictation` | Ends dictation. |
+
+**Writing in Mousepad.** With Mousepad in front, `start writing`, then speak. `write hello period` inserts
+"Hello.". `read that` reads the text back, `scratch that` removes the last phrase, `pause writing` pauses, and
+`stop writing` ends it.
+
+**Compose.** `write a short explanation of kalman filtering`: a model writes 60 to 120 words of plain prose, and
+Voice OS types it into Mousepad like dictation and reads it back. It needs a model (see
+[Models and provider keys](#models-and-provider-keys)).
+
+**Never typed:**
+
+- nothing into a terminal, or into a program other than Firefox, text editors and VS Code;
+- nothing into a field that failed the check, or after the window or its title changed;
+- no Enter while dictating: "I never press Enter while dictating. Say new line, or send it.";
+- `press` never presses a letter, digit or punctuation key, or the paste keys (Ctrl+V, Ctrl+Shift+V,
+  Shift+Insert): "Say start dictation to write";
+- no middle click, which would paste the selection into whatever is under the pointer;
+- outside dictation the clipboard is never pasted: `paste it` answers "I paste only while dictation is on, so I can
+  check it."
+
+## 4. Stop
+
+Say one of these. In hands-free mode they need no name.
+
+```text
+stop
+cancel
+cancel everything
+stop listening
+stop writing
+stop dictation
+```
+
+Each of them, the **Stop** button in the details window, and Escape in that window do the same:
+
+- dictation ends;
+- whatever waits for an approval or an answer is dropped, and can no longer be granted;
+- a task that waits on a step ends as cancelled;
+- the running step is cancelled, and the programs it started are ended;
+- an autopilot plan ends and `state/autopilot.json` is removed, so there is nothing to continue;
+- a held Alt or Ctrl key is released;
+- a site's follow-up mode, a brainstorm and a pause end.
+
+Reminders and timers are kept. The reply is "Stopped." ("Cancelled." for `cancel everything`).
+
+Two exceptions:
+
+- While dictating, `stop dictation`, `stop writing`, `stop dictating` and `done writing` end only the dictation
+  ("Dictation stopped.").
+- `stop listening` is a stop word, not a microphone switch: in hands-free mode the microphone stays on. To turn it
+  off, say `pause listening` or left-click the orb.
+
+**How fast.** A spoken stop is heard only while Voice OS listens, that is, between commands. While a command runs
+or while Voice OS speaks, hands-free listening does not record, and holding Space does not start a recording. So
+during a long step (an autopilot plan, a test run, a web search and its click) use the **Stop** button in the
+details window, or Escape there. It cancels at once and also cuts a spoken reply short. Measured so far, without
+the microphone: the worker's process group was gone 3.4 ms after a stop (docs/TESTLOG.md, 2026-10-28, S3 cancel),
+and with a fake desktop a stop returned in 201 ms and no later step ran (docs/TESTLOG.md, 2026-10-31, synthetic
+cancellation timing). A spoken stop through the microphone has not been timed: MIC-06 is MANUAL-PENDING.
+
+**Pause listening.** `pause listening`, or the **Pause** button, turns the microphone off. The orb turns orange:
+"Paused · microphone off". A plan that is running holds before its next step ("Paused the plan after 2 of 5 steps.
+Resume listening, then say continue the plan, or stop."). `pause` alone pauses a video that is playing; with
+nothing playing it pauses listening too.
+
+To listen again, open the details window (right-click the orb) and press **Resume**, the Pause button's new name,
+or hold Space there and say `resume listening`. A spoken word cannot reach a paused microphone, and the orb's left
+click switches hands-free listening, not the pause. A held plan then goes on with `continue the plan`.
+
+## 5. Approve
+
+Some commands wait for you. The reply says what to say: "Say approve to …" or "Say approve submit to …".
+
+| Say | What it does |
+|---|---|
+| `approve` | Runs a tier 2 step: something on this computer that matters changes. |
+| `approve submit` | Runs a tier 3 step: something leaves this computer, is final, or is installed or downloaded. |
+| `reject` | Nothing runs: "Rejected." |
+
+The words must match the tier. `approve` for a tier 3 step answers "Say approve submit." and nothing runs.
+`approve submit` for a tier 2 step answers "Say approve or reject.". `yes` never approves anything; it only answers
+questions, such as "Did you mean …?" and the VS Code cursor question. Nothing grants tier 4: it never runs. In
+hands-free mode these words need no name while something waits.
+
+**What waits for which.** Tiers as the planning probe computed them on `663e4fa`:
+
+| Waits for `approve` (tier 2) | Waits for `approve submit` (tier 3) |
+|---|---|
+| `close this window`, `close firefox` | `click send`, `click download`, `click save file`, `click install`, `click add to firefox` |
+| `run the tests`, `apply the change` | `click twelve` (a number from `show numbers`) when the label sends, deletes, pays, installs or the like, or is an OK or Yes in a window that says such words |
+| `quit mousepad`, `restart firefox`, `force quit mousepad` | `press enter`, `press space` (pressed once) |
+| `save the file`, `undo`, `format the document`, `delete the line` | `send it` while dictating in a chat page or a coding agent's box |
+| `press the delete key`, `press alt f four` | `submit the form` while dictating in a field on a Firefox page |
+| `double click`, `click anyway`, `lock the screen` | |
+| `move my newest download to my documents folder` | |
+| Voice OS's own questions: resume a task, continue a plan after a crash, run a model's plan, forget task history, fix the failing tests | |
+
+**Why.** The tier comes from the code (the registry and the command's arguments), never from a model or a page.
+Tier 2 is a change on this computer that you may not get back as it was: closing, quitting, saving, editing,
+running the project's code. Tier 3 is an effect beyond this computer, or one that cannot be taken back: sending,
+submitting, buying, deleting, installing, downloading. A click is judged by its label. Words such as send, submit,
+buy, pay, order, delete, remove, publish, post, install, confirm, share, upload, reply and download, and the
+labels "save file" and "add to firefox", make it tier 3; `click save` stays tier 1. A click never presses more than
+you said: when your words are part of a longer label holding such a word, Voice OS says the whole label and clicks
+nothing.
+
+**One at a time, used once, and they expire.** One request waits at a time. A new one replaces it, and the old one
+can then never be granted. A grant is spent at once, on exactly what was asked: the same command, the same
+arguments, the same tier. If the step changed in the meantime it does not run: "That approval is no longer valid,
+so I did not run it." Requests expire:
+
+| What waits | It expires after |
+|---|---|
+| A step's approve or approve submit; a form fill or submit; a draft revision | 15 seconds: "That approval expired." |
+| Voice OS's own questions: resume a task, continue a plan after a crash, run a model's plan, forget task history, fix the failing tests | 30 seconds |
+| "Did you mean …? Say yes or no." | 20 seconds |
+| The VS Code cursor question | 30 seconds |
+
+After that, say the command again. Stop drops whatever waits.
+
+While something waits you can ask `what are you about to do`, `why do you need approval` or `show the plan`. The
+trail of requests and grants is in `state/approvals.jsonl`: ids, tiers and digests, never what was typed.
+
+Two safer ways to start: `./voice-os --read-only` runs only tier 0 (reading) and refuses everything else, and
+`./voice-os run --dry-run "open lichess"` says what one phrase would do and touches nothing.
+
+## 6. Resume
+
+Two kinds of unfinished work survive a restart:
+
+- **A task:** a sentence of several commands ("open firefox and go to git hub"), or a model's plan that you
+  approved. Its steps and their states are kept in `state/tasks.sqlite3`.
+- **An autopilot plan:** an `autopilot <goal>`. It is kept in `state/autopilot.json` only while it can go on
+  (running, waiting for approve, paused, or cut off). The file is mode 600 and is replaced whole at each save, so
+  a crash never leaves half a file.
+
+After a crash or a restart, the next start marks unfinished tasks as interrupted, and the resting line says "A
+task was interrupted: say “AIOS, resume the task”."
+
+### Resume the task
+
+```text
+resume the task
+continue the task
+task history
+cancel the task
+forget my task history
+```
+
+`resume the task` says what is done and what comes next, then waits 30 seconds for `approve` or `reject`:
+
+```text
+Task: <goal>. <n> of <m> steps are done. Next is step <k>, <step>. Say approve to continue from step <k>, or reject.
+```
+
+A step that was running when Voice OS stopped is never run again blind. You hear "Step <k>, <step>, was running
+when it stopped and may have happened; check it first." Look at the screen, then say `approve` to run it, or
+`reject`. When the screen changed since then, it says that too: "The screen changed since then: it was …, now …".
+
+`task history` gives the last three tasks and how far each got. `cancel the task` drops the unfinished task.
+`forget my task history` waits for `approve`; the audit log is kept.
+
+### Continue the plan
+
+```text
+continue the plan
+resume the plan
+```
+
+This runs the rest of a plan that Pause held between steps, or that a restart or a crash cut off. After a restart
+each step of the plan is looked up in the task store:
+
+| The step was | What happens |
+|---|---|
+| Done and checked | It counts as done. |
+| Failed | It stays failed. The steps that need it are skipped. |
+| Never started | It runs. |
+| Started, with no outcome | It may have happened. A step that only reads (tier 0) runs again, and Voice OS says so first: "… may have happened before the restart. It is safe to repeat, so I run it again." Any other step is asked about first: "Plan: <goal>. <n> of <m> steps are done. Step <k>, <step>, was running when it stopped and may have happened; check it first. Say approve to continue from step <k>, or reject." |
+
+`reject` keeps the plan: `continue the plan` asks the same question again.
+
+A plan that ended is not continued: completed, failed, stopped, or a dry run. `continue the plan` then says "There
+is no paused plan." After a failure the final reply may end with "Say resume the task to try again."; that offers
+the failed round through `resume the task`. While a step of the plan waits for approve, `continue the plan` answers
+"Say approve or reject the current action first." While listening is paused it answers "Listening is still paused.
+Resume listening first, then say continue the plan." A new plan with steps replaces a kept one.
+
+### The final reply of a plan
+
+When a plan does not finish, the reply says what was not done, then only the groups that happened, in this order:
+
+```text
+Not done: part 2, <part> (<reason>).
+Done and checked: 1 of 3 steps.
+Failed: <steps>.
+Not confirmed, so it may have happened: <steps>.
+Blocked, not approved: <step>.
+Blocked, no command can do part 3.
+Skipped, because it needs a step that failed: <steps>.
+Not run: <steps>.
+Say resume the task to try again.
+```
+
+At most three steps are named in a group, then "and N more". A plan that is all done says "Every part of the
+request was carried out and checked: N parts, M steps." Rejecting a plan step's approve ends the plan with the same
+account: "Rejected. Autopilot ended. Done and checked: …".
+
+Known limits:
+
+- The command line (`./voice-os run`) keeps tasks in memory only. After a crash there, every step of the round
+  that was cut off counts as "may have happened".
+- The window and the command line share `state/autopilot.json`: a plan started from the command line replaces a
+  plan the window kept.
+
+## 7. Troubleshoot
+
+### The microphone and the lamp
+
+- Look at the orb first. Grey: not listening, so left-click it. Red: the microphone is on. A red dot on another
+  colour: still on. Orange "Paused · microphone off": press Resume in the details window.
+- `./voice-os hear`: press Enter, then say a command within 4 seconds. It shows the recording's length, level,
+  peak and clipping with a verdict (silent, very quiet, too loud, usable), and what the command pass and the free
+  pass heard, with their times. Nothing is saved. It loads its own copy of the small model.
+- `./voice-os check`: the microphone, the speech models, the desktop tools, the voice, accessibility, GTK, the
+  approved projects, the model chain, hands-free listening and start at login.
+- In the details window: "No microphone is available.", "The speech model is missing." or "The speech model did
+  not load." say where to look.
+
+### Nothing happens
+
+- In hands-free mode, start with "AIOS" or "computer". Words heard without the name show in the details window's
+  Heard line with "(not for me: no “AIOS”)".
+- Voice OS does not listen while it speaks, while a command runs, or while paused. Wait for the reply, then speak.
+- "Say approve or reject." means something waits. Answer it, or say `stop`.
+- "I did not catch that." means the words named no command. Try `what can I say`, `help with sites` (also video,
+  writing, windows, code, files, everyday) or `list every command`. The spoken help and the details window's list
+  cover the older commands only; the newer ones are in [What you can say](#8-what-you-can-say), and
+  `what can I do here` lists the keys for the window in front.
+
+### It heard something else
+
+- `what did you hear` repeats the words that were heard.
+- A short command that was misheard into words that name nothing can still be understood. When the correction is
+  sure and harmless, it runs and says so: `scroll town` gives "I heard 'scroll town' as 'scroll down'. Scrolled
+  down." What may run this way: scrolling, moving between tabs, the video and the volume, the size of the window
+  in use, moving between open menus, and answers read from this computer.
+- Anything else is asked first: `clothes this tab` gives "Did you mean close this tab? Say yes or no." The question
+  waits 20 seconds. `yes` runs it the normal way, and a tier 2 command still waits for `approve`. `no` gives
+  "Nothing ran. Say the command again." Other words drop the question and are heard as usual. After 20 seconds:
+  "That question expired. Say the command again."
+- An open of a new name that sounds like a known command is asked about too: `open fire fogs` gives "Did you mean
+  open firefox? Say yes or no.", and `no` then opens the name as heard (a web search for "fire fogs").
+- Nothing is offered during dictation, during a task's steps, in a brainstorm, while an approval or a question
+  waits, or on a page where your words become a search. Approvals, answers, stop words, installs, sends, submits,
+  tier 3 and 4 commands and anything with a negation ("do not …") are never offered.
+- A few ordinary three-word sentences are asked about: "go to work" gives "Did you mean go to rock?". Nothing runs
+  without a `yes`.
+
+### Models and provider keys
+
+- `model status` (or `which model are you using`) says which model would answer now, which follow it, the routes,
+  and today's cloud use. `./voice-os check` prints the same chain.
+- Provider keys come from the environment or from Ahmad's key in `~/.config/voice-os/.env`. That file must be
+  readable by you alone (`chmod 600`). Otherwise Voice OS does not use it and says "… can be read by other users,
+  so I do not use it. Run: chmod 600 …". `./voice-os check` says whether a key is found, never the key.
+- `config/agent.txt` holds the `providers` order and the `route plan|check|summary|code <providers>` lines, which
+  give one kind of request its own order (a route may only reorder or narrow the providers line).
+  `config/cloud-models.txt` names the model for each provider. The local model is always last; `providers local`
+  keeps everything on this computer. A provider that answered "no credit" is skipped for 10 minutes.
+- What may leave the computer is set in `config/agent.txt`: `cloud_page_text`, `cloud_command_output`,
+  `cloud_screen_text` and `cloud_files`. Secret-looking lines are withheld first.
+- Each cloud request adds one line to `state/logs/model-usage.jsonl`: provider, model, purpose, seconds, tokens
+  and the reported cost; never the prompt or the answer.
+- With no model ready, the fixed commands still work. Plans say "Complex task planning is unavailable: … Fixed
+  commands still work." and compose says "Writing that needs a language model: …".
+- `scripts/plan_eval.py` compares plan quality per provider over 20 fixed goals. It asks only the providers you
+  name (`.venv/bin/python scripts/plan_eval.py --providers groq gemini`), and the paid ones (openrouter,
+  devdigest) also need `--paid`. It has not been run against any provider yet; every request it makes is a real
+  one.
+
+### Memory and earlyoom
+
+- Voice OS refuses to start Firefox, VS Code or an installed app when the start would leave less than 15% of
+  memory free while swap is under 25% free. It says why. An app that is already open is brought forward instead.
+- `./voice-os memory` summarizes `state/logs/memory.log` (one line a minute), says how much memory and swap are
+  free now, and lists other Voice OS copies and assistant runtimes with their memory. It never stops them.
+- When less than 400 MiB is free, the resting line starts with "Memory is low".
+- On 2026-10-30 earlyoom ended the desktop session by killing the session D-Bus daemon. The change to earlyoom's
+  avoid list in [SECURITY_REVIEW.md](SECURITY_REVIEW.md) §4 is a system setting and waits for your approval.
+- A local model needs about 3.5 GB free (Qwen3 4B); Voice OS uses one only when it fits.
+
+### Playback checks fail when Voice OS was started from VS Code
+
+The reply is: "I cannot read the browser's player from here: a security rule blocks it when Voice OS was started
+inside VS Code. Start Voice OS from the applications menu for playback control." A process started inside VS Code
+carries VS Code's AppArmor label, and snap Firefox refuses its player (MPRIS) calls (docs/TESTLOG.md, 2026-11-01
+14:58, test A). Quit Voice OS (Settings → Quit Voice OS) and start it from the menu. Started from VS Code's
+terminal, Voice OS also refuses to quit VS Code: "I will not stop Visual Studio Code: Voice OS itself runs inside
+Visual Studio Code."
+
+### Two Voice OS windows at once
+
+- One Voice OS runs per checkout: the lock is `state/panel.lock` in that checkout. Starting the same checkout again
+  shows the running one's details window and prints "Voice OS is already running."
+- Another checkout, such as the live test build in `.claude/worktrees/live-test`, has its own `state/` folder and
+  its own lock. Its Voice OS runs beside the one from the menu: two orbs, both trying to use the microphone, and
+  each writes its own audit log.
+- `./voice-os memory` lists every Voice OS process ("2 Voice OS processes are running; one window is expected.").
+  Quit the one you do not want with Settings → Quit Voice OS in its details window.
+
+### Where the logs are
+
+All paths are under the checkout that runs (`/home/ahmad/Desktop/OS` for the main tree).
+
+| File | What it holds |
+|---|---|
+| `state/audit.jsonl` | One record per action: capability, tier, approval, outcome, verified or not, evidence. No page text and no dictated words; "where am I" and the other reading commands keep only how many characters were said. `show the log` reads the latest record, `what failed` the last unchecked one, `what was i doing` the last three actions. |
+| `state/logs/panel.log` | Each start and stop with its reason, and errors, when Voice OS was started without a terminal. Heard words are not written. |
+| the terminal | Started with `./voice-os` in a terminal, the "heard: …" and "reply: …" lines go there and nowhere else. |
+| `state/logs/memory.log` | One line a minute: Voice OS, its helpers, memory and swap left. |
+| `state/logs/model-usage.jsonl` | Each cloud model request, as above. |
+| `state/logs/models.jsonl` | Local model timings and token counts. |
+| `state/approvals.jsonl` | Approval requests and their ends: ids, tiers, digests. |
+| `state/tasks.sqlite3` | Tasks of several steps and the state of each step. |
+| `state/autopilot.json` | A plan that can still go on (only then). |
+| `state/commands/` | The full output of each computer question. |
+| `state/test-runs/` | The full output of each test run. |
+| `state/settings.json` | Hands-free, the start window and other settings. |
+
+Files that Voice OS creates under `state/` are mode 600 and the folders it creates are 700. Files and folders that
+already existed keep their mode: on 2026-11-02 the reliability review read `state/` as 775 and `state/audit.jsonl`
+as 664 on this laptop. Running `chmod 700 /home/ahmad/Desktop/OS/state` once closes that; it is your decision, and
+Voice OS does not change modes of files it did not create.
+
+## 8. What you can say
+
+Every phrase here was planned by the read-only probe on `663e4fa`, which gave the command and the tier shown. None
+of these was tried live: MANUAL-PENDING. "Waits for" is what you must say before it acts: nothing, `approve` (tier
+2), `approve submit` (tier 3), or never (refused, and the reason is said).
+
+### Where you are
+
+Reading only (tier 0). Nothing on the desktop changes.
+
+| Say | What happens | Waits for |
+|---|---|---|
+| `where am i` (also `what is this`, `describe this window`, `what app is this`, `what page am i on`, `what file am i in`) | Says the app in front, its window or page, and which of its parts are open. In VS Code: the workspace, the file and whether it is saved, the side bar, the panel and the status bar. In Firefox: the page in front, from its title. A terminal gives its title only. | nothing |
+| `read the explorer` (also `what files are in the explorer`, `read the side bar`) | Reads VS Code's explorer: the folders, then the files, at most 12 each, then "and N more". Only when the side bar shows the explorer; otherwise "The side bar shows Search, not the explorer, so I did not read it." | nothing |
+| `read the status bar` (also `what does the status bar say`) | VS Code's status bar: the branch, the problems, line and column, the language. | nothing |
+| `read the tabs` (also `what tabs are open`, `list the tabs`, `what files are open`) | The tabs of VS Code or Firefox, and which one is in front. A terminal: "I do not read terminal windows." | nothing |
+
+The audit log keeps only how many characters were said ("Said N characters; the words are not kept."). Lines that
+look like secrets are left out, and screenshots are deleted as soon as they are read. The OCR is tuned on one VS
+Code window (light theme, 1920 by 1032) and one Firefox capture.
+
+### Numbers and the orb
+
+| Say | What happens | Waits for |
+|---|---|---|
+| `show numbers` (also `show the numbers`, `show hints`) | Yellow numbers on what can be clicked in the window in use: up to 60 labels read by OCR. Not in a terminal, not while a menu is open, not on a robot check. Rows that may hold a secret get no number. | nothing |
+| `click twelve` (also `click 12`, `click on twelve`, `tap twenty one`, `click the number twenty`) | Clicks that number, 1 to 60. It counts only when something visible changed; the numbers go away after a click. | nothing for an ordinary label; `approve submit` when the label sends, deletes, pays, installs or the like, or is an OK or Yes in a window that says such words |
+| `click number two` (also `select number two`) | While numbers show on the window in use: number two. Otherwise the second search result, as before. | as for `click twelve` |
+| `hide numbers` (also `hide the numbers`, `clear the numbers`) | Takes the numbers away. | nothing |
+| `show the details`, `hide the details` | Opens or hides the details window; the orb stays. | nothing |
+
+The numbers go when another window is in use, when the window moves or is resized, or when the drawn numbers leave
+the screen; then "Say show numbers again." After a page change inside the same window, the old numbers can stay
+drawn until your next command or `hide numbers`, and a click by number is refused then. Icon-only buttons without
+readable text get no number. `click <number>` is not in the small command grammar, so only the recognizer's second,
+free pass hears it; if a click goes wrong, ask `what did you hear`. In read-only mode numbers show, but clicks by
+number are blocked.
+
+### Keys
+
+Each reply names the keys it pressed. A tab, window or workspace switch counts only when the title, the window in
+front or the workspace number changed; other keys are reported as pressed, since Voice OS cannot see their effect.
+
+| Say | What happens | Waits for |
+|---|---|---|
+| `press control shift p` (also `hit escape`, `press f five`, `press page down`, `press shift tab`) | Presses those keys in the window in use. | nothing |
+| `press tab three times` | Repeats a key, up to 20 times, and stops if the window loses the keyboard. | nothing |
+| `press the delete key`, `press alt f four` | Keys that erase, close, quit, save, cut, undo or lock, and Alt with a letter. | `approve` |
+| `press enter`, `press space` | Pressed once, never repeated, never in a terminal. | `approve submit` |
+| `press control alt delete`, `press control v`, `press a key` | Never pressed, and the reply says why: it logs you out; pasting only while dictating; a letter would type into a field nobody checked. | never |
+| `what can i do here`, then `what else can i do here` | Up to 12 short phrases for the window in front, then the next ones. | nothing |
+
+Named actions, by app:
+
+| App | Say | Waits for |
+|---|---|---|
+| VS Code | `focus explorer`, `toggle the sidebar`, `show the output`, `show the problems`, `next editor`, `previous editor`, `close the editor`, `reopen the closed editor`, `split the editor` (splits down), `zoom in`, `zoom in twice`, `reset the zoom`, `full screen` | nothing |
+| VS Code | `save the file`, `undo`, `redo`, `comment the line`, `format the document`, `delete the line` | `approve` |
+| Firefox | `show the history`, `show the bookmarks`, `focus the address bar` (selects it only), `zoom in`, `zoom out`, `reset the zoom` | nothing |
+| File manager | `show hidden files`, `go up a folder`, `go back a folder`, `list view`, `icon view`, `reload the folder`, `toggle the sidebar` | nothing |
+| Xfce Terminal | `zoom in`, `scroll the terminal up`, `full screen` | nothing |
+| Desktop, while this desktop binds the key | `switch window`, `previous window`, `next workspace`, `previous workspace`, `show desktop`, `take a screenshot` (opens the screenshot dialog; nothing is saved until you choose) | nothing |
+| Desktop | `lock the screen` | `approve` |
+
+Where keys never go:
+
+- In a terminal, only Xfce Terminal's own view keys: zoom, tabs, scrolling, copy with Ctrl+Shift+C, full screen.
+  Enter, Ctrl+C, Ctrl+D, typing and closing the terminal are refused.
+- In VS Code, `press` never sends Ctrl+C, Ctrl+D, Ctrl+Backslash, Ctrl+O, Alt+A, F5 or Ctrl+Shift+B: they would
+  reach a program in its terminal panel, or run the project's code. VS Code's terminal panel still gets the Ctrl+Z
+  of `undo` and the Ctrl+S of `save the file` when it has the keyboard, which Voice OS cannot see.
+- In the file manager, Delete, undo and redo are never pressed; for Delete the refusal comes after `approve`.
+- Keys that this desktop binds to log out, xkill, power, settings, a run dialog or the task manager are never
+  pressed. When the desktop's shortcut list cannot be read, nothing is pressed.
+- No key goes to a robot-check page.
+
+### The pointer
+
+| Say | What happens | Waits for |
+|---|---|---|
+| `move the mouse to the center` (also `to the top left`; add `of the screen` for the screen) | Moves the pointer to that place of the window in use, a tenth in from its edges. | nothing |
+| `move the mouse down three` (also `move the mouse up a bit`) | Moves in 50-pixel steps, up to 20, and stops at the screen's edge. | nothing |
+| `click here` (or `click`) | Clicks the word under the pointer. It refuses a word that sends, pays or deletes (say `click` and the words, which waits for `approve submit`), and refuses when nothing readable is there (say `click anyway`). | nothing |
+| `right click` | Opens the menu under the pointer. | nothing |
+| `double click`, `click anyway` | | `approve` |
+| `middle click` | Never: it would paste the selection into whatever is under the pointer. | never |
+| `scroll down five times` (also `scroll up three times`, `scroll left`, `scroll right`) | Turns the wheel over the window in use; a terminal scrolls with its own keys. `scroll down` alone is still the older page scroll. | nothing |
+
+There is no click in a terminal, on a robot check, or on a launcher or script in the file manager. A click label
+comes from OCR, so a misread word on a button can be clicked at tier 1.
+
+### Sites and apps by name
+
+| Say | What happens | Waits for |
+|---|---|---|
+| `open reddit` (also `go to stack overflow`, `navigate to hacker news`) | Opens one of 166 popular sites at its fixed https address in Firefox, checked by the page title. The verb is needed: `slack` alone is not a command, `open slack` is. | nothing |
+| `search reddit for kalman filter` (also `search google scholar for model predictive control`, `search amazon for usb microphone`) | The site's own search, or a DuckDuckGo search limited to the site, in a new tab. Up to 10 plain words. | nothing |
+| `search facebook for cats` | Refused: "I cannot search Facebook by voice. Say open facebook." | never |
+| `open calculator` (also `open gimp`, `open document viewer`) | An installed app of that name first; on this laptop calculator is MATE Calculator. With no app of that name, a web search, as for `open lichess`. | nothing |
+| `open the calculator` (also `open calculator app`) | Looks for an installed app only, never on the web: "There is no app called … on this computer." | nothing |
+| `open lichess` | No app or known site has the name, so Voice OS searches DuckDuckGo in Firefox and clicks the result whose own address names it (ads are skipped), then checks the page title. When no result names it, it says the first three titles and opens nothing; `open the second result` then opens one. | nothing |
+| `open lichess website` | The web only. | nothing |
+| `open anydesk`, `open transmission` | Never started, with the reason: remote access, and peer-to-peer file sharing. The same goes for system and settings tools, the session (log out, shut down), terminals other than `open terminal`, scripts, and programs in your home folder. | never |
+
+Notes:
+
+- `search reddit` alone is not a site search: it searches the approved project in view, and asks for the project
+  when none is in view ("Name the project. …"). Say `search reddit for`, then the words.
+- An open of a new name never starts a sentence of several: "open lichess and scroll down" stays one phrase. Say
+  `open lichess`, then `scroll down`.
+- Say `open vs code`, not "open code": the web slice found that "open code" picks your own launcher named Code,
+  which is refused as a program in your home folder.
+- The 166 sites' title words were not checked live. A brand word in another page's title can make an open focus
+  that page instead ("open pytorch" on a Stack Overflow tab titled "…PyTorch…"), and pages that need a sign-in may
+  not show the brand, so they report "did not open". The check is MANUAL-PENDING (`scripts/check_sites.py`).
+- The app names on this laptop come from a read-only check of its menu in the web slice's report (calculator →
+  MATE Calculator, document viewer → Atril, gimp → GIMP); no app was started there.
+
+### Programs
+
+The apps are Mousepad, Firefox, VS Code, Files and Task Manager.
+
+| Say | What happens | Waits for |
+|---|---|---|
+| `is firefox responding` (also `is mousepad frozen`, `is vs code responding`) | Asks the app's windows the window manager's ping question and reads `/proc`: "Firefox is responding: its window answered in N milliseconds, and …", or "… is not responding: …". | nothing |
+| `quit mousepad` (also `exit vs code`, `end the firefox process`) | Asks the app to quit, waits 5 seconds and checks `/proc`. The question says what may be lost; for Files, every file manager window closes and a copy or move in progress stops. | `approve` |
+| `restart firefox` (also `relaunch mousepad`) | Quits the app, then opens it again, with the same memory check as any start. | `approve` |
+| `force quit mousepad` (also `force mousepad to quit`) | Only within 2 minutes after a quit in this session left it running. Otherwise: "Say quit mousepad first. …". | `approve` |
+| `kill firefox` | Not done: "Say quit firefox. If it does not quit, say force quit firefox." | never |
+| `kill process 1234`, `quit the terminal` | Refused: no process by number, and no terminal, whose commands would end too. | never |
+
+Never signalled: process 1, kernel threads, other users' processes, desktop-session programs, Voice OS itself, and
+the app it runs inside (VS Code, when Voice OS was started from VS Code's terminal). `stop` alone still cancels,
+`close firefox` still closes its window (it waits for `approve`), and `stop the music` still pauses the media.
+
+### Computer questions
+
+Each question runs one allowlisted command line that only reads (tier 0), with no shell. Nothing waits.
+
+| Say | Runs |
+|---|---|
+| `what is my ip address` | `ip -brief address` |
+| `which ports are open` | `ss -tuln` |
+| `list the processes`, `list the processes by memory` | `ps`, sorted by CPU or by memory |
+| `how long has the computer been on` | `uptime -p` |
+| `what kernel am i running` | `uname -r` |
+| `how many cores do i have`, `what processor do i have` | `nproc`, `lscpu` |
+| `list the disks`, `show disk usage` | `lsblk -d -e7`, `df -h` without the in-memory file systems |
+| `what graphics card do i have` | `lspci` |
+| `what is my screen resolution` | `xrandr --current` |
+| `which wifi am i on` | `nmcli device status` |
+| `which python am i using`, `what version of git do i have` | `python3 --version`, `git --version` |
+| `is gimp installed`, `where is git installed` | `which gimp`, `which git` |
+
+About the approved project in view, or the one named ("`show the branches of classroom os`"):
+
+| Say | Runs |
+|---|---|
+| `which branch am i on` | `git branch --show-current` |
+| `show the last five commits` (1 to 50) | `git log --oneline -5` |
+| `what was the last commit` | `git log --oneline -1` |
+| `list the files here` | `ls -la` |
+| `list the files named test` | `find`, skipping hidden folders |
+| `grep for autopilot` (also `which lines mention autopilot`) | `grep -rn`; says the file and line, not the text |
+| `count the lines in parse dot py`, `show the first twenty lines of read me dot md` | `wc -l parse.py`, `head -n 20 readme.md` |
+
+Answers are short; lists stop at 10 and count the rest. The full output goes to `state/commands/` (mode 600), and
+lines that look like secrets are "withheld". Search words such as token, secret and password are refused, so no
+key is read out. Older meanings stay: `what is running` lists the open windows, `show the files` opens the file
+manager, `how much disk space do i have` and `what is using my memory` give the older system answers, and
+`show the git status` is the older project read. In a project in view, `which python am i using` uses that
+project's own `.venv` Python.
+
+### Results lists
+
+After a web search or a YouTube search:
+
+| Say | What happens | Waits for |
+|---|---|---|
+| `read the first five results` (also `list the top three videos`; 2 to 10) | Reads the titles from the page Firefox shows, a screen further down at a time, then scrolls back to the top, so the numbers said are the numbers a pick then uses. | nothing |
+| `read the results` (also `list the results`) | At least three, read the same way. | nothing |
+| `open the third result` (also `play the second video`) | Opens that result and checks the page title. | nothing |
+
+After `open lichess` found no matching result, `open the second result` works on that search too.
+
+### Plans and models
+
+| Say | What happens | Waits for |
+|---|---|---|
+| `autopilot search the web for model predictive control and summarize the first result` (also `agent …`) | A model plans known commands for the goal. Each step runs with its own tier and its own check, up to 30 steps, with at most two replans. The final reply keeps done, failed, unconfirmed, blocked, skipped and not run apart (see [Resume](#6-resume)). | each step as its tier says |
+| `continue the plan`, `resume the task`, `task history` | See [Resume](#6-resume). | `approve` for a step that may have happened |
+| `summarize this page`, then `save the summary to a text file called source test` | The file, in Documents, holds one block per page: its title, its web address (or "(web address not read)"), and its summary. To read the address Voice OS presses Ctrl+L and Ctrl+Insert in Firefox, only after checking that Firefox is in front, and puts your clipboard back. The keyboard is then left in the address bar. | nothing |
+| `model status` | Which model answers now, the routes, and today's cloud use. | nothing |
+
+## Read more
+
+- [README.md](../README.md): every older command, with the details.
+- [MORNING.md](MORNING.md): the setup at a glance, with what was live-tested on 2026-11-01.
+- [AUTONOMY.md](AUTONOMY.md): the agent settings in `config/agent.txt`.
+- [CAPABILITIES.md](CAPABILITIES.md): every capability with its tier, generated by `scripts/capability_catalog.py`.
+- [SECURITY_REVIEW.md](SECURITY_REVIEW.md): the security review, and the earlyoom change in §4.
+- [MANUAL-ACCEPTANCE.md](MANUAL-ACCEPTANCE.md): the microphone acceptance steps.
+- [ARCHITECTURE.md](ARCHITECTURE.md) and [architecture/](architecture/system-overview.md): how it is built.

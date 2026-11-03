@@ -4,13 +4,30 @@ Speech is the input. The system types, or it carries out an action.
 
 The governing spec is [docs/SPEC.md](docs/SPEC.md). The original notes are in [requirements/REQUIREMENTS.md](requirements/REQUIREMENTS.md).
 
+More to read:
+
+- [docs/USER_GUIDE.md](docs/USER_GUIDE.md): start, speak, dictate, stop, approve, resume, and what to do when something goes wrong.
+- [docs/CAPABILITIES.md](docs/CAPABILITIES.md): every capability, its tier, and phrases that reach it. `scripts/capability_catalog.py` writes it from the code; do not edit it by hand.
+- [docs/TRACEABILITY.md](docs/TRACEABILITY.md): each requirement, the code that meets it, and its test.
+- [docs/KNOWN_LIMITS.md](docs/KNOWN_LIMITS.md): what is missing, what is limited, and what was never tried live.
+
+**Where this work stands (2026-11-02).** The orb, numbers, keys and the pointer, “where am I”, “did you mean”, sites and apps by name, programs, computer questions, results lists and crash-safe plans were built in eight parallel slices and merged into the local branch `integrate/voice-to-action` (663e4fa). They are not on `main`, nothing is pushed, and landing waits for your approval. At 663e4fa: pytest 1216 passed, 7 failed, 3282 subtests; mypy clean (98 files); Ruff clean. The 7 failures are phrase meanings that two slices set differently; they are being reconciled. For comparison, `main` at 1ed2498: pytest 756 passed, 228 subtests; mypy clean (85 files); Ruff clean. A live test build of 663e4fa was started for you on 2026-11-02 at 20:04, and its results are not in yet. Every live, microphone, browser and human check of the new work is MANUAL-PENDING.
+
 ## Run
 
 ```bash
 ./voice-os
 ```
 
-That opens a small window titled Voice OS. **No button is needed:** Voice OS listens like a voice assistant and acts only on words that start with “AIOS” (or “computer”), such as “AIOS, open Firefox”; after a reply, the next command needs no name for a few seconds. This is the default (Settings → **Listen without holding**); turn it off to talk only while holding the button. The lamp is red while the microphone is on; “AIOS, pause listening” or **Pause** turns it off, and **Resume** turns it back on. After an action the lamp shows Done, Failed, Refused, Stopped, Unconfirmed or Approval for a few seconds. New here? Read [docs/MORNING.md](docs/MORNING.md) first. Saying the name first is optional when you hold the button: “AIOS, open Firefox” and “open Firefox” do the same thing, and “stop AIOS” stops. Only one window runs at a time; starting it again brings the open window forward. Hold **Hold to talk**, or hold Space while the window is focused. Release to send. The lamp is red only while audio is being recorded. Replies are spoken by Ryan, the Piper voice `en_US-ryan-medium`, using the voice file already on this computer. The window is black and orange. SoundCloud does not publish this voice. Say `amy voice` to use Amy again, or `sound cloud voice` to use Ryan. If the voice file or Piper is missing, espeak speaks instead.
+What shows is the **orb**: a small dark pill 16 pixels above the bottom centre of the window you are using. It follows that window as it moves or as another one comes to the front. It shows what Voice OS heard (only words meant for it), what it answered, where you are (“VS Code · OS · parse.py ●”), the plan step (“Step 2 of 5: …”), and any approval or question that waits. It grows upward while a reply, a question or an approval shows; a reply folds away after about 10 seconds. The orb never takes the keyboard, so the window you are in keeps it. **Left click** the orb to turn listening on or off. **Right click** it to show or hide the details window. While Voice OS works, your clicks pass through the orb.
+
+The orb's circle has the colour of the lamp: grey while the microphone is off, red while it is on, orange while Voice OS works or is paused, blue while it speaks, purple while an approval waits, and for a few seconds after an action green (Done), dark red (Failed, Refused) or orange (Stopped, Unconfirmed). It pulses only while Voice OS listens, speaks or works. When the microphone is on while the circle has another colour, a red dot on the circle says so.
+
+The **details window** is the big window from before: the transcript, the plan, a waiting approval, the Pause and Stop buttons, the phrase list and Settings. It is hidden at start. A right click on the orb, `show the details`, or starting `./voice-os` again shows it; only one Voice OS runs at a time. `hide the details`, another right click, or the window's close button hides it, and Voice OS keeps running. To end Voice OS, use Settings → **Quit Voice OS** in the details window. Settings → **Open this window when Voice OS starts** opens it together with the orb; it is kept as `"ui": "window"` in `state/settings.json`.
+
+Listening is on unless you turned it off: Settings → **Listen (say “AIOS” to start a conversation)** is the same switch as the orb's left click. Voice OS acts only on words that start with “AIOS” (or “computer”), such as “AIOS, open Firefox”. After that, more commands need no name until 30 seconds of quiet, and “that's all” ends the conversation; see [Hands-free listening](#hands-free-listening). “AIOS, pause listening” or **Pause** turns the microphone off, and **Resume** turns it back on. Holding Space while the details window has the keyboard still records one phrase; then the name is optional, and “stop AIOS” stops. New here? Read [docs/USER_GUIDE.md](docs/USER_GUIDE.md) or [docs/MORNING.md](docs/MORNING.md) first. Replies are spoken by Ryan, the Piper voice `en_US-ryan-medium`, using the voice file already on this computer. SoundCloud does not publish this voice. Say `amy voice` to use Amy again, or `sound cloud voice` to use Ryan. If the voice file or Piper is missing, espeak speaks instead.
+
+The orb, its colours and the details window are covered by tests with fakes (`tests/test_orb.py`); none of them has been seen on the screen yet (MANUAL-PENDING).
 
 ```text
 open mousepad
@@ -68,19 +85,19 @@ plan a change
 edit the file readme
 ```
 
-`open rock` opens https://grok.com/ in Firefox. The small speech model does not know the word grok, and it hears that name as rock. `open claude` opens Claude. `open chat gee pee tee` opens ChatGPT. `open google docs` opens Google Docs. `open co lab` opens Colab. `open git hub`, `open you tube`, `open gmail`, `open wikipedia`, `open maps`, `open calendar`, and `open google drive` open those pages the same way. Each address comes from that list. `open firefox` focuses the Firefox window you have, or starts Firefox when none is open. `search the web for cats` opens that search on DuckDuckGo. `search git hub for voice os` opens a repository search on https://github.com/search. `search git hub code for`, `search git hub issues for`, and `search git hub users for` choose the code, issue, or people list. The host and the list are chosen in code. A spoken address is refused. GitHub may ask you to sign in before code search shows results. Voice OS does not sign in and does not press Enter. `search claude` and `search google maps` open those pages. After Maps is open, say a place such as `home`, `downtown`, or `beach`, or say `search google maps for beach`. That opens `https://maps.google.com/maps?q=beach`. The place is not taken as an address. After YouTube is open, say a topic such as `cats`. That opens `https://www.youtube.com/results?search_query=cats`. Say `channels` or `playlists` to switch that same topic. Say `watch later`, `my subscriptions`, or `my playlists` to open those lists. Say `play the second video` to play a result; see [Video, sound, and the page](#video-sound-and-the-page). Voice OS cannot see Subscribe, Save, or which of your playlists is which, so it will not click them, and it will not download a video. After Wikipedia, Google Drive, Google Calendar, or Gmail is open, the next words search that site. Gmail search does not send mail. `new email` opens a Gmail compose page. The next words are pasted into the message box. Voice OS clicks that box. It does not press Enter and it does not send. `start a brainstorm` collects spoken ideas, `gather requirements` collects requirements, and `apply the notes` pastes them into ChatGPT, Grok, Claude, Docs, Colab, Mousepad, or that new email. If none of those is open, it reads the notes and types nothing. After GitHub is open, the next words search repositories, and `code`, `issues`, or `users` switches the list. After Grok, Claude, ChatGPT, Docs, or Colab is open, the next words are typed into the text field. Enter is not pressed. A terminal is not typed into. `find cancel token` still searches this project. After a page is open, a left-panel or footer name such as `you tube history`, `gmail inbox`, `calendar week`, or `my drive` opens that part of the same site. Say `left panel` or `footer` to hear the names. A dropdown is not clicked, because the menu cannot be seen, and a footer link that leaves the site is not opened. `what can I say` speaks the list. The window shows the same list, the next step, and a reply when listening is paused.
+`open rock` opens https://grok.com/ in Firefox. The small speech model does not know the word grok, and it hears that name as rock. `open claude` opens Claude. `open chat gee pee tee` opens ChatGPT. `open google docs` opens Google Docs. `open co lab` opens Colab. `open git hub`, `open you tube`, `open gmail`, `open wikipedia`, `open maps`, `open calendar`, and `open google drive` open those pages the same way. Each address comes from that list. `open firefox` focuses the Firefox window you have, or starts Firefox when none is open. `search the web for cats` opens that search on DuckDuckGo. `search git hub for voice os` opens a repository search on https://github.com/search. `search git hub code for`, `search git hub issues for`, and `search git hub users for` choose the code, issue, or people list. The host and the list are chosen in code. A spoken address is refused. GitHub may ask you to sign in before code search shows results. Voice OS does not sign in and does not press Enter. `search claude` and `search google maps` open those pages. After Maps is open, say a place such as `home`, `downtown`, or `beach`, or say `search google maps for beach`. That opens `https://maps.google.com/maps?q=beach`. The place is not taken as an address. After YouTube is open, say a topic such as `cats`. That opens `https://www.youtube.com/results?search_query=cats`. Say `channels` or `playlists` to switch that same topic. Say `watch later`, `my subscriptions`, or `my playlists` to open those lists. Say `play the second video` to play a result; see [Video, sound, and the page](#video-sound-and-the-page). Voice OS cannot see Subscribe, Save, or which of your playlists is which, so it will not click them, and it will not download a video. After Wikipedia, Google Drive, Google Calendar, or Gmail is open, the next words search that site. Gmail search does not send mail. `new email` opens a Gmail compose page. The next words are pasted into the message box. Voice OS clicks that box. It does not press Enter and it does not send. `start a brainstorm` collects spoken ideas, `gather requirements` collects requirements, and `apply the notes` pastes them into ChatGPT, Grok, Claude, Docs, Colab, Mousepad, or that new email. If none of those is open, it reads the notes and types nothing. After GitHub is open, the next words search repositories, and `code`, `issues`, or `users` switches the list. After Grok, Claude, ChatGPT, Docs, or Colab is open, the next words are typed into the text field. Enter is not pressed. A terminal is not typed into. `find cancel token` still searches this project. After a page is open, a left-panel or footer name such as `you tube history`, `gmail inbox`, `calendar week`, or `my drive` opens that part of the same site. Say `left panel` or `footer` to hear the names. A dropdown is not clicked, because the menu cannot be seen, and a footer link that leaves the site is not opened. `what can I say` speaks the list. The details window shows the same list, the next step, and a reply when listening is paused.
 
 `start writing` on Grok, Claude, ChatGPT, Google Docs, or Colab clicks that page’s text area and pastes. The chat click stays in the left side of the bottom box, away from Send. Docs is clicked in the page body. Colab is clicked in the cell, away from the run button. It does not press Enter, so it does not send a chat or run a cell. It cannot read the page back, so it cannot prove the words landed. On any other page it still pastes only, and you click the field yourself. `undo last action` will not press Ctrl+Z on a web page.
 
-`open firefox` focuses a Firefox window that is already open, or starts your normal Firefox when none is, and waits up to 30 seconds for its window. Words in front still count, as in “can you open mozilla firefox”. A phrase that is only the name counts too, so a misheard “oh been mozilla firefox” focuses Firefox. `open vscode` focuses Visual Studio Code, or starts it when that window is absent. `focus` never starts a program. Any other program name is refused.
+`open firefox` focuses a Firefox window that is already open, or starts your normal Firefox when none is, and waits up to 30 seconds for its window. Words in front still count, as in “can you open mozilla firefox”. A phrase that is only the name counts too, so a misheard “oh been mozilla firefox” focuses Firefox. `open vscode` focuses Visual Studio Code, or starts it when that window is absent. `focus` never starts a program, and it knows only these programs. Any other name after `open` is looked up as an installed app, then on the web; see [Sites and apps by name](#sites-and-apps-by-name).
 
 `start writing` inserts the next phrase when Mousepad is the active window. It says “Writing in Mousepad.” `write hello period` inserts “Hello.” into that window. `read that` reads the editor back. `stop writing` ends that mode. `pause writing` pauses inserts and still allows “open mousepad”. A terminal, a tiny placeholder, or a missing window is not typed into. On Grok, Claude, ChatGPT, Docs, or Colab, `start writing` clicks the text field and types into that page. It does not press Enter. Offline typography cleanup is available with `proofread that`; full grammar/professional rewriting still requires an approved model provider.
 
 `review the form` names the fields in the focused window. `fill the form my first name is ada` previews the values and waits. Say `approve` to write them. That approval fills the named fields and does not press Submit. `yes` does not fill. `change email to ada at example dot com` replaces the preview before you approve. `submit the form` only asks for `approve submit`. That exact phrase is the one that presses the button. A password field stays blank. A field you did not name stays blank. `fill the form from my profile` reads `state/profile.json` when you have written that file. Voice OS does not create it and does not invent a name or an email. The form it can fill is a local window whose fields are exposed to accessibility. It does not fill a Firefox page.
 
-`what did you hear` repeats the last transcript. `what are you about to do` and `why do you need approval` describe a step that is waiting. `what failed` reads the last unverified log line. `cancel everything` stops the current action. `undo last action` removes the last dictated phrase when one exists. An open, a focus, and a file read are left as they are, and the reply is “There is no safe undo.” The window keeps the transcript, the plan, a waiting approval, and the last reply on their own lines.
+`what did you hear` repeats the last transcript. `what are you about to do` and `why do you need approval` describe a step that is waiting. `what failed` reads the last unverified log line. `cancel everything` stops the current action. `undo last action` removes the last dictated phrase when one exists. An open, a focus, and a file read are left as they are, and the reply is “There is no safe undo.” The details window keeps the transcript, the plan, a waiting approval, and the last reply on their own lines.
 
-`./voice-os run "what did you hear"` uses that same actor. Each run is a new process, so a fresh run has not heard an earlier phrase. The window remembers across holds.
+`./voice-os run "what did you hear"` uses that same actor. Each run is a new process, so a fresh run has not heard an earlier phrase. The running Voice OS remembers across commands.
 
 `explain this project` reads only the roots in `config/approved-roots.txt`. The default root is this repository, named `voice-os`. It names the entry point, the test directory, and the dependency file, and it cites those paths. `find cancel token` lists matching paths inside that root. `read the file readme dot md` summarizes that one file. `plan a change` speaks a plan and does not edit. `edit the file readme` is refused. A path outside the root, a path in `state/` or `models/`, and a secret-looking file are not read. Text inside a file is quoted. It cannot approve an action or add a command.
 
@@ -143,9 +160,11 @@ After a YouTube search, `play the second video` reads the results on screen with
 
 ## Hands-free listening
 
-Under Settings, **Listen without holding** keeps the microphone on, so you do not hold the button. The lamp then says Hands-free and stays red, because the microphone is on. Start each command with the name: “AIOS, open Firefox”, or “computer, open Firefox”. The small speech model hears “AIOS” as several short sounds, so one of them alone, such as “and” or “I” at the start of a sentence, never counts. For 8 seconds after the reply to a named command, the next words need no name (“AIOS, open YouTube” … “search for robotics”). Another command in that time starts the 8 seconds again after its reply; free words, such as a search topic or words typed into a chat page, act once and do not, so talk near the microphone cannot keep the window open. Speech without the name is shown in the window as “not for me” and nothing runs. Without the name, only these act: stop words, “approve” or “reject” while something waits, “yes” or “no” to the VS Code question, and dictation while it is on (your words are typed into the field you proved, as with the button; say “stop dictation” to end it).
+Listening (Settings → **Listen (say “AIOS” to start a conversation)**, or a left click on the orb) keeps the microphone on, so you hold nothing. The lamp then says Hands-free and stays red, because the microphone is on. Start each command with the name: “AIOS, open Firefox”, or “computer, open Firefox”. The small speech model hears “AIOS” as several short sounds, so one of them alone, such as “and” or “I” at the start of a sentence, never counts. For 8 seconds after the reply to a named command, the next words need no name (“AIOS, open YouTube” … “search for robotics”). Another command in that time starts the 8 seconds again after its reply; free words, such as a search topic or words typed into a chat page, act once and do not, so talk near the microphone cannot keep the window open. Speech without the name is shown in the details window as “not for me” and nothing runs. Without the name, only these act: stop words, “approve” or “reject” while something waits, “yes” or “no” to the VS Code question, and dictation while it is on (your words are typed into the field you proved, as with the button; say “stop dictation” to end it).
 
-Listening pauses while Voice OS speaks and for 0.6 seconds after, and gives the microphone to the button when you hold it. “AIOS, pause listening” or the Pause button turns the microphone off; click Resume, or hold the button and say “resume listening”. Heard words are not written to disk. The setting is kept in `state/settings.json` as `hands_free`.
+Listening pauses while Voice OS speaks and for 0.6 seconds after, and gives the microphone to Space while you hold it in the details window. “AIOS, pause listening” or the Pause button turns the microphone off; click Resume, or say “resume listening”. Heard words are not written to disk. The setting is kept in `state/settings.json` as `hands_free`.
+
+Names that only the web fallback knows ([Sites and apps by name](#sites-and-apps-by-name)) need more care, because everyday sentences start the same way. In the 30-second conversation, such an open counts only when it starts with its verb: “open lichess” acts, while “so I go to Paris” or “now go to the office” is talk and runs nothing. After the short sounds the model hears for “AIOS”, an open of such a name, or of a popular site only the catalog knows, never counts as the name: “and I go to Amazon” and “and I open the calculator” run nothing, while “and I open YouTube” still opens YouTube. These rules have tests (`tests/test_handsfree.py`) and have not been tried by voice (MANUAL-PENDING).
 
 ## What is on the screen
 
@@ -155,7 +174,45 @@ describe my screen
 what windows are open
 ```
 
-The window's **Screen** line says which program and page are in front, from window titles every 3 seconds. `what is on my screen` names the program in front and its page, reads its first words with OCR, and lists the other open windows; it took 0.38 seconds on a test window. `describe my screen` gives the words OCR read on the front window to the local model for a short description; it runs on this computer and can take a minute. Only the window in front of Voice OS is read. Its screenshot is deleted as soon as it is read, lines that look like keys or passwords are replaced, and the log keeps only how many characters were read.
+The details window's **Screen** line, and the orb's second line, say where you are, from window titles every 3 seconds: “VS Code · OS · parse.py ●”, “Firefox · YouTube · search: cats”, “Files · Lab Projects”. `what is on my screen` names the program in front and its page, reads its first words with OCR, and lists the other open windows; it took 0.38 seconds on a test window. `describe my screen` gives the words OCR read on the front window to the local model for a short description; it runs on this computer and can take a minute. Only the window in front of Voice OS is read. Its screenshot is deleted as soon as it is read, lines that look like keys or passwords are replaced, and the log keeps only how many characters were read.
+
+## Where you are
+
+```text
+where am i
+what is this
+describe this window
+read the explorer
+read the status bar
+read the tabs
+what tabs are open
+```
+
+`where am i` says which app is in front and what its title names: the file and workspace in VS Code, the site and kind of page in Firefox (a YouTube video or search, a GitHub repository and its issues, DuckDuckGo results, an arXiv paper), the folder in the file manager, the file in Mousepad. In VS Code and Firefox it also reads the window with OCR and names the parts that are open: “You are in VS Code, in the OS workspace, editing parse.py, not saved.” then, for example, “The explorer is open on the left; Chat, Claude Code and Codex are on the right. Status bar: branch main with changes not committed, no errors or warnings, line 1, column 1, Plain Text.” `read the explorer` reads the names in VS Code's side bar, but only while it shows the Explorer: at most 12 folders and 12 files, then “and N more”. With another view open it says which one and reads nothing. `read the status bar` reads VS Code's status bar. `read the tabs` reads VS Code's editor tabs or Firefox's tab strip.
+
+Nothing in front changes: no click, key or focus. A terminal is never read, only its title, and what VS Code's panel shows is never said. Lines that look like keys or passwords are left out, each screenshot is deleted as soon as it is read, and the audit log keeps only how many characters were said. The reading was calibrated on one VS Code window (1.143, 1920×1032, light theme) and one Firefox capture; other themes and layouts were not tried. Every reply on the real desktop is MANUAL-PENDING.
+
+## Computer and project questions
+
+```text
+what is my ip address
+which ports are open
+list the processes
+how long has the computer been on
+how many cores do i have
+show disk usage
+which wifi am i on
+is git installed
+which branch am i on
+show the last five commits
+list the files named readme
+grep for kalman
+count the lines in parse dot py
+```
+
+Each question becomes exactly one command line from a fixed table (`ip -brief address`, `ss -tuln`, `uptime -p`, `git log --oneline -5` …), with no model involved. The line runs the way `run command …` runs one: through the allowlist in `src/voice_os/commands.py`, as an argument list with no shell, in its own process group, with a time limit and without secret-looking environment variables. Only reading lines are made (tier 0). The answer is short: a list stops at 10 and says how many more, a secret-looking line is withheld, and `grep for …` (or `which lines mention …`) says files and line numbers, never the text. The full output goes to `state/commands/` (mode 600).
+
+Questions about this computer need no project. Questions about git and files run in the approved project in view, or the one you name (`show the branches of classroom os`). Name a file with its extension (`parse dot py`). Search words such as token, secret and password are refused. Phrases that already meant something keep their meaning: `what is running` lists the open windows, `show the files` opens the file manager, `show the git status` and `what changed in the project` give the read-only git summary, `what is using my memory` and `how much disk space do i have` read `/proc` and the home disk, and `find files named …` and `search the code for …` search the approved files. Asking these by voice is MANUAL-PENDING.
 
 ## Windows
 
@@ -169,6 +226,24 @@ approve
 
 `maximize`, `minimize` and `restore` act on the window you were using (the one under Voice OS) when you say `it`, `this window` or nothing, or on the front window of an app Voice OS can open, such as `firefox`, `vs code` or `mousepad`. The Voice OS window itself is never touched. Each change is read back from the window manager. `close this window` or `close firefox` waits for `approve`; the window is then asked to close as its title-bar button would. When the program asks about unsaved work, the window stays open and Voice OS says so; it does not answer that question for you. The speech model does not know “unmaximize”; say `restore`.
 
+## Programs: responding, quit and restart
+
+```text
+is firefox responding
+quit mousepad
+approve
+force quit mousepad
+approve
+restart mousepad
+approve
+```
+
+These work for the programs Voice OS opens itself: Mousepad, Firefox, VS Code, Files and the task manager. The terminal is left out, because the programs running in it would end with it. `is firefox responding` (also `… frozen`, `… stuck`) asks the program's windows the window manager's own question (`_NET_WM_PING`) and reads the state and CPU use of its processes from `/proc`. A window that does not answer within 2 seconds is not responding. Where a window cannot be asked, the answer comes from `/proc` alone and says that a frozen window can look idle. This only reads (tier 0).
+
+`quit mousepad` (also `exit …`, `end the … process`) asks first: “Say approve to quit Mousepad; unsaved work in it may be lost.” For Files the question says that every file manager window closes and a copy or move in progress stops. After `approve`, the program's own processes get SIGTERM, and for 5 seconds Voice OS checks in `/proc` that they ended. `force quit mousepad` sends SIGKILL. It needs its own `approve`, and it works only within 2 minutes of a quit in this session that left the same processes running; otherwise it says “Say quit mousepad first.” `restart mousepad` quits after `approve`, then opens the program again with the same memory check as `open mousepad`.
+
+A process is never named by its number: `kill process 1234` is refused, and `kill firefox` answers “Say quit firefox. If it does not quit, say force quit firefox.” PID 1, kernel threads, other users' processes, the desktop session's programs, Voice OS itself, and the program Voice OS runs inside (VS Code, when Voice OS was started from its terminal) are never signalled. `close firefox` still closes its window, after `approve`, as before. Nothing here was tried on the real desktop: the ping helper (`src/voice_os/xping.py`) has never run against the real display, and the check that stops and restarts Mousepad is MANUAL-PENDING.
+
 ## Clicking, copying and pasting
 
 ```text
@@ -181,7 +256,7 @@ copy that
 paste it
 ```
 
-`click save` first looks in the accessibility tree of the window you were using (GTK programs such as Mousepad, Thunar and file dialogs; VS Code only when started with `--force-renderer-accessibility`; snap Firefox is not in it) for a showing, enabled button, menu item, link or tab whose name holds your words — icon buttons count by their accessible name — and otherwise reads the window with OCR, finds the words you said, and clicks their middle. An open menu's readable matches take priority over controls behind the menu, and only the one window whose title matches is searched (two windows with the same title, or none, means no accessible targets). Two accessible matches are named with their roles (“a menu item and a button”), and nothing is clicked until you say which. `what can i click` reads the named controls of the window in use, grouped (“menus: File, Edit, View; buttons: Open Parent, Home, Search for Files…” in Thunar), when its program is in the accessibility tree. The screenshot is deleted as soon as it is read. The words must appear in exactly one place; when they appear more than once, Voice OS says how many and you say `click the first save` or `click the second save` (top to bottom, up to the fifth, or `the last`). A click counts only when something visible changed afterwards: the title, the window in front, or a small picture of the window taken with the pointer already resting on the control, so a hover colour alone does not count. When nothing changed, Voice OS says so and does not click again. Buttons whose words send, buy, pay, order, delete, remove, install, publish, share, confirm, accept or apply wait for `approve submit`; `reject` cancels. Keys are never "clicked": `press enter` is refused, and terminals are never clicked. Outside the accessibility tree, labels have to be readable text: an icon without words or an accessible name cannot be clicked by name. Menus work by clicking too: `click file`, then `click save as`. An open menu is a separate window, so Voice OS reads the open menus of the program you were using before the window itself, and clicks the item where it is; while a menu is open only its items are matched, because a click outside a menu just closes it. A click never presses more than you said: when your words are part of a longer label with send, delete, buy or the like (“click save” on a “Save and Send” button), Voice OS says the whole label and clicks nothing; saying the whole label then waits for `approve submit`. `click the first video` and `click on the second link` still pick a search result by its place, as before. Use this hands-free: holding the button moves the focus to Voice OS, which closes the menu. Buttons are read from a doubled grey picture as scattered text, which reads bordered buttons that ordinary page reading missed.
+`click save` first looks in the accessibility tree of the window you were using (GTK programs such as Mousepad, Thunar and file dialogs; VS Code only when started with `--force-renderer-accessibility`; snap Firefox is not in it) for a showing, enabled button, menu item, link or tab whose name holds your words — icon buttons count by their accessible name — and otherwise reads the window with OCR, finds the words you said, and clicks their middle. An open menu's readable matches take priority over controls behind the menu, and only the one window whose title matches is searched (two windows with the same title, or none, means no accessible targets). Two accessible matches are named with their roles (“a menu item and a button”), and nothing is clicked until you say which. `what can i click` reads the named controls of the window in use, grouped (“menus: File, Edit, View; buttons: Open Parent, Home, Search for Files…” in Thunar), when its program is in the accessibility tree. The screenshot is deleted as soon as it is read. The words must appear in exactly one place; when they appear more than once, Voice OS says how many and you say `click the first save` or `click the second save` (top to bottom, up to the fifth, or `the last`). A click counts only when something visible changed afterwards: the title, the window in front, or a small picture of the window taken with the pointer already resting on the control, so a hover colour alone does not count. When nothing changed, Voice OS says so and does not click again. Buttons whose words send, buy, pay, order, delete, remove, install, download, publish, share, confirm, accept or apply wait for `approve submit`; `reject` cancels. So do Firefox's **Save File** and an add-on page's **Add to Firefox**, which save or install software: `click save` on a Save File button answers “That control says save file. Say click save file to press it; I will ask for approve submit.” A plain `approve` to any of these answers “Say approve submit.” and clicks nothing. Keys are pressed, never "clicked": `click enter` answers “Keys are pressed, not clicked: say press and the key, such as press escape.” (see [Keys and the pointer](#keys-and-the-pointer)), and terminals are never clicked. Outside the accessibility tree, labels have to be readable text: an icon without words or an accessible name cannot be clicked by name. Menus work by clicking too: `click file`, then `click save as`. An open menu is a separate window, so Voice OS reads the open menus of the program you were using before the window itself, and clicks the item where it is; while a menu is open only its items are matched, because a click outside a menu just closes it. A click never presses more than you said: when your words are part of a longer label with send, delete, buy or the like (“click save” on a “Save and Send” button), Voice OS says the whole label and clicks nothing; saying the whole label then waits for `approve submit`. `click the first video` and `click on the second link` still pick a search result by its place, as before. Use this hands-free: holding the button moves the focus to Voice OS, which closes the menu. Buttons are read from a doubled grey picture as scattered text, which reads bordered buttons that ordinary page reading missed.
 
 Before pointing and again before clicking, Voice OS checks the target window's title, size, position and visibility. A selected menu must still be open. An accessible control must still have the same name, role and bounds immediately before the click. If these checks fail, nothing is clicked and no alternative is tried. Stop is checked during recognition and click verification; an unreadable window observation is not proof of success. These checks cannot detect every page change that keeps the same title and geometry. (Click-safety guards contributed by Codex, reviewed and integrated 2026-10-31.)
 
@@ -194,6 +269,52 @@ Before pointing and again before clicking, Voice OS checks the target window's t
 **Firefox pages (optional add-on).** Snap Firefox is outside the accessibility tree, so on web pages clicks rely on the words on screen. The Voice OS Bridge add-on in `browser-extension/voice-os-bridge/` (not installed; see its README) reports the active tab's buttons, links and fields — role, name and box, never field values or password fields — to Voice OS on 127.0.0.1 after you pair it. Then `click star this repository` finds an icon button by its name, the control is re-read just before the click, and `what can i click` lists the page's controls. Off by default: `./voice-os bridge on`, `./voice-os bridge pair`, `./voice-os bridge status`, `./voice-os bridge off`.
 
 An empty clipboard no longer stops dictation: before 2026-10-31 a paste was refused whenever nothing had been copied, which is how “That did not land in ChatGPT” happened. A copied picture is put back as a picture.
+
+## Numbers on what can be clicked
+
+```text
+show numbers
+click twelve
+click number two
+hide numbers
+```
+
+`show numbers` reads the window you are using with OCR and puts a yellow number on each label it can read: at most 60, short labels such as menus, buttons, tabs and links first, top to bottom and then left to right. `click twelve` (also `click 12`, `tap twenty one`, from 1 to 60) clicks the middle of label twelve, as `click save` would. The label's own words set the tier, so a Send, Delete, Pay or Install label waits for `approve submit`, and so does an OK or Yes in a window that says such words. The approval covers that label, in that window, at that place, and nothing else. Before the click, the window must still be in front with the same title and size, no menu may be open, and the label must still be where it was. A click counts only when something visible changed, and the numbers go away after it. While numbers show on the window in use, `click number two` means number two; otherwise it is still the second search result.
+
+No numbers in a terminal, on a robot check (a picture puzzle included), or while a menu is open; a row that may hold a secret gets no number. When another window comes to the front, or the window moves or changes size, the numbers go away. After a page change in the same window the old numbers stay drawn until the next command, but a click by number is refused. Without the badges (in the command line) the numbers are said with their labels. In read-only mode numbers show, and clicks by number are blocked. `click <number>` is not in the small speech grammar, so it is heard by the second, free pass. On the screen: MANUAL-PENDING.
+
+## Keys and the pointer
+
+```text
+press control shift p
+press escape
+press tab three times
+press enter
+focus explorer
+toggle the sidebar
+zoom in twice
+next editor
+save the file
+switch window
+next workspace
+take a screenshot
+what can i do here
+move the mouse to the center
+move the mouse down three
+click here
+right click
+double click
+scroll down five times
+scroll left
+```
+
+`press <keys>` (or `hit <keys>`) presses one key combination in the window you were using, after bringing it to the front and checking that it is there; `three times` repeats it, up to 20. Enter and Space wait for `approve submit` and are pressed once. Delete, Backspace, Ctrl+W, Ctrl+Q, Alt+F4, Ctrl+S, Ctrl+X, Ctrl+Z, Ctrl+Y, the screen-lock keys, and Alt with a letter (a dialog's button) wait for `approve`. Other keys are pressed at once. Never pressed: a letter, digit or punctuation key on its own (say `start dictation` to write), paste keys outside dictation, Ctrl+Alt+Delete, Ctrl+Alt+Escape, Ctrl+Alt with F1–F12 or Backspace, any key the desktop binds to logging out, xkill, power, settings, a run dialog or the task manager, and any key on a robot-check page. A terminal gets only view keys (zoom, its tabs, scrolling, Ctrl+Shift+C); never Enter, Ctrl+C, Ctrl+D or typing, and it is never closed by a key. VS Code's terminal panel may have the keyboard without Voice OS seeing it, so `press` never sends VS Code Ctrl+C, Ctrl+D, Ctrl+Backslash, Ctrl+O or Alt+A, nor F5 or Ctrl+Shift+B, which run the project's code.
+
+Named actions use each place's own keys: VS Code (its Linux defaults), Firefox, the file manager, Xfce Terminal (view keys only), Mousepad, and the desktop, whose shortcuts are read from xfconf when the action runs (`switch window`, `next workspace`, `show desktop`, `take a screenshot`, `lock the screen`). `save the file`, `undo`, `redo`, `comment the line`, `format the document`, `delete the line` and `lock the screen` wait for `approve`. `select all` (or `select everything`) presses Ctrl+A, never in a terminal. During dictation into a field, `undo` and `select everything` keep their dictation meaning. `split the editor` splits VS Code's editor downward (Ctrl+K Ctrl+Backslash). `what can i do here` says up to 12 phrases for the window in front, and `what else can i do here` the rest. A reply names the keys (“Pressed Ctrl+Shift+E in VS Code: explorer.”). An action with no keys in that program presses nothing (“Firefox has no explorer. Say what can I do here.”). A tab or editor switch counts only when the title changes, a window switch only when another window comes to the front, and a workspace switch only when the workspace number changes. Other keys are reported as pressed, without a claim about what they did.
+
+The pointer: `move the mouse to the center` (also top, bottom, left, right and the corners, of the window or `of the screen`) and `move the mouse down three` (50 pixels a step, up to 20). `click here` clicks the readable word under the pointer. A word that sends, pays or deletes is refused (say `click <words>`), and so is a spot with nothing readable (say `click anyway`, which waits for `approve`). `double click` waits for `approve`; `right click` opens a menu at once. There is no middle click: on this desktop it pastes the selection into whatever is under the pointer. There is no click in a terminal, on a robot check, or on a launcher or script in the file manager, which opens items on one click here. `scroll left` and `scroll right` use the wheel's sideways buttons. `scroll down five times` turns the wheel over the window in use and counts only when the window's picture moved; `scroll down` alone is still the page scroll.
+
+None of this was tried on the real desktop (MANUAL-PENDING). A known gap: VS Code's terminal panel, when it has the keyboard, still receives Ctrl+Z from `undo` and Ctrl+S from `save the file`, both after `approve`. More in [docs/KNOWN_LIMITS.md](docs/KNOWN_LIMITS.md).
 
 ## Dictation into the field you were using
 
@@ -264,6 +385,38 @@ open its read me
 
 “My” means the GitHub account named in `config/github-owner.txt`, `ahmaddroobi99`. `open my classroom os repository` (or `find my …`) goes straight to `https://github.com/ahmaddroobi99/classroomos`. When that address is not a repository, it searches only that account (`classroom os user:ahmaddroobi99`) and clicks a result from that account. When neither finds it, it says so and adds that a private repository needs this Firefox to be signed in to GitHub. A private repository opens only through your signed-in Firefox; Voice OS never handles a password or token. `my repositories` opens the account's repository list. `find the classroom os repository`, without “my”, opens `https://github.com/search?q=classroom+os&type=repositories`, reads the results with OCR, clicks the repository whose name matches, and checks the new window title. It searches all of GitHub, so it says the owner it opened. On a GitHub results page, `open the second result` opens the second repository. On a repository page, `open its read me` opens that repository's README. Every address is built in code from names checked against GitHub's rules.
 
+## Sites and apps by name
+
+```text
+open reddit
+go to stack overflow
+search stack overflow for kalman filter
+search hacker news for rust
+open calculator
+open the calculator
+open gimp
+open lichess
+open the second result
+```
+
+166 popular sites open by name with `open`, `go to` or `navigate to`: search engines, AI tools, developer sites and documentation, learning, research, news, video and music, shopping, social sites, productivity, maps and weather; no banks, no government sites, nothing for adults. Each address is fixed in `src/voice_os/webcatalog.py`, and a spoken name only picks one. These sites need the verb: `open slack` opens Slack, while `slack` alone stays a word. The older sites (`you tube`) still open by name alone. `search <site> for <words>` takes up to 10 plain words and opens the site's own search page, or a DuckDuckGo search limited to that site, in a new tab; after a DuckDuckGo-based one, `open the first result` works. A site where a search would be a message answers, for example, “I cannot search Facebook by voice. Say open facebook.” `search reddit for` with no words asks for the words. `search reddit` alone still searches the approved project in view for “reddit”, as it did before the catalog; it does not open Reddit.
+
+Any other name of one to four plain words goes through these, in order. A program that is never started is refused with its reason. An app installed on this computer opens: `open calculator` opens MATE Calculator, and `open gimp`, `open document viewer` and `open libre office writer` open those apps. Otherwise Firefox opens a DuckDuckGo search for the name, Voice OS reads the results Firefox shows, skips advertisements, and clicks the result whose own address names the place (`open lichess` clicks lichess.org), or else the first title that names it. The new page's title must name the place. When no result names it, Voice OS says the first three titles and opens nothing (“Say open the first result to open one.”); `open the second result` then works on that search. A robot check is never answered. `open the calculator` and `open calculator app` look only for an installed app, never on the web.
+
+An app starts as `gtk-launch <desktop id>` and nothing else, and counts as open only when its own window class is in front; a window of it that is already open is brought forward instead. A new start is refused while memory and swap are both nearly used up. Never started by voice, each with its reason: remote access (AnyDesk, VNC, Remmina), peer-to-peer file sharing (`open transmission`), system and settings tools, the session (log out, shut down), disc burning, terminals other than `open terminal`, entries that run in a terminal or ask for administrator rights, shells, interpreters and scripts, and programs in your home folder. Sentences keep their older meaning: `open your mind to new ideas` and `open the door for me please` are still refused, and a spoken file name (`open parse dot py`) or a part of a page (`go to the comments`) is never searched for. A name Voice OS does not know never splits a sentence: say `open lichess`, then `scroll down`.
+
+Nothing here was tried live (MANUAL-PENDING): the title words of the 166 sites, the window classes of the apps, and the click on a DuckDuckGo result. `.venv/bin/python scripts/check_sites.py <site keys>` opens each site in Firefox, checks its title and closes the tab; it acts on the real desktop, so run it when you choose. `open code` finds a launcher named Code in your home folder (refused) rather than VS Code; say `open vs code`.
+
+## Results lists
+
+```text
+read the first five results
+list the top three videos
+read the results
+```
+
+After a web or YouTube search, `read the first five results` (two to ten; `results`, `videos` or `titles`) reads that many titles. On a results page it reads the page Firefox shows, a screen further down at a time while it knows fewer than you asked for, then scrolls back to where the results start, so the numbers you hear are the numbers `open the third result` uses. Plain `read the results` lists at least three the same way. It only reads (tier 0). Live: MANUAL-PENDING.
+
 ## Autopilot: one goal, many steps
 
 Say `autopilot <goal>` (or `agent <goal>`). Voice OS looks at the screen, plans a few known commands,
@@ -287,6 +440,19 @@ One hold can carry several commands. The speech model gives no commas, so a spli
 
 When the command grammar hears no whole listed phrase, a second, free pass decides. Its words are used when they read as a command with a name in it, or as a list of commands. Common control words are listed phrases (`click send`, `click save as`, `click file`, `click next`, `click sign in` and two dozen more), because the free pass bent them (“click sam”, “click save us”, “play fire”) on synthetic speech. A spoken project name that matches no approved project may still match one by sound (“classroom or was”, “close resume o s” for classroomos): only approved projects, at most one letter off in a rough sound spelling, and only when one project is that near; Voice OS then says the project's real name. A few fixed slips are corrected where the heard words mean nothing else: “search to vs code” is “switch to vs code”, “fine … on the page” is “find … on the page”, “open classroom os and vs code” is “… in vs code” (not when the name is an app), a click label ending in “and” ends in “in” (“sign and” is “sign in”), and “find the installation on the page” searches for “installation”. `scripts/voice_eval.py [samples]` speaks every listed command with the two Piper voices and scores what the panel's decoding makes of it.
 
+## Did you mean
+
+```text
+heard "scroll town"        I heard 'scroll town' as 'scroll down'. Scrolled down.
+heard "clothes this tab"   Did you mean close this tab? Say yes or no.
+yes                        closes the tab the normal way
+no                         Nothing ran. Say the command again.
+```
+
+When the recognizer gives words that name no command (“I did not catch that.” or “I cannot open that.”), Voice OS compares them with every phrase it knows, by sound (a compact Metaphone key per word) and by letters, and may offer the closest one (`src/voice_os/fuzzy.py`). A sure guess, one word off by sound, runs without asking only when it is harmless: scrolling, moving between tabs, the video and the sound, the size of the window in use, moving between open menus, and answers read from this computer. The reply then says what it understood; `what did you hear` still gives the words actually heard. Everything else is asked first, and the question waits 20 seconds. `yes` (or `yeah`, `yep`, `correct`) runs it the normal way, so a step that needs `approve` still asks for it. `no` runs nothing. Other words drop the question and are heard as usual, and after 20 seconds the reply is “That question expired. Say the command again.” A name Voice OS would look up on the web is asked about first when it sounds like a known command (“open fire fogs”: “Did you mean open firefox? Say yes or no.”); there `no` opens the name as heard.
+
+Nothing is offered during dictation, during a task's steps, in a brainstorm, while an approval or a question waits, on a page where your words are a search topic, or for words with a negation (“do not open firefox”). Approvals, answers, stop words, installs, sends, submits and tier 3 or 4 commands are never offered. Requests of four words or more still go to the planner first. Measured with the two synthetic voices (`.venv/bin/python scripts/voice_eval.py 2 --fuzzy`, 2026-11-02, on the slice's branch before its review fixes and before the merge): 353 of 364 command readings right before correction, 355 with a yes, no wrong suggestion, and none of 144 readings of 36 ordinary sentences corrected. It was not run again on the merged code, and it has not been tried by voice (MANUAL-PENDING).
+
 ## Tasks: plans, approval, history and resume
 
 A sentence with several commands is one **task**. It runs step by step through the normal permission checks, stops at the first step that fails or cannot be confirmed, and waits when a step needs approval; after you approve that step, the task goes on by itself. At most 10 steps, 5 minutes, and no command more than three times per task. Tasks are kept in `state/tasks.sqlite3` (only your commands and each step's state; no replies, page text or dictated words). If Voice OS closes or crashes mid-task, the task is marked interrupted at the next start.
@@ -302,6 +468,21 @@ When a request is not one of the fixed commands and has four words or more, the 
 A sentence of several commands is checked the same way before its first step runs: “open git hub and run apt upgrade” is refused whole, and nothing opens. Voice OS reads the plan out and runs nothing until you say `approve`; steps that change something still ask on their own. The model sees your request and the kind and title of the window in front, never page text, files or screenshots. Without a ready model you hear “Complex task planning is unavailable: …” and every fixed command still works.
 
 **Which local model.** `config/local-model.txt` names the preferred Ollama model. Before each request Voice OS reads what is installed and loaded and what memory is free, and uses the preferred model when it fits, else a chat model that is already loaded (never a second copy), else the largest installed one that fits, else none — and says why. A model's need is its file, plus its attention cache for the request's window (read from the model's own shape: about 432 MiB for Qwen3 4B at 3,072 tokens), plus 200 MiB for the runner and 600 MiB left free so earlyoom does not close your programs. Qwen3 4B therefore needs about 3.5 GB free. `model status` (or `./voice-os check`) says which model would answer now. Nothing is downloaded or installed. Timings and token counts go to `state/logs/models.jsonl` (mode 600); prompts and answers never do.
+
+### After a crash, and the final reply
+
+```text
+continue the plan            after a restart: goes on, and asks first about a step that may have happened
+approve                      continue from that step
+reject                       the plan is kept; asking again gives the same question
+resume the task              a task, or a plan's failed round, from the task store
+```
+
+An autopilot plan that can go on is kept in `state/autopilot.json` (mode 600). The file is written whole: a new file is written and synced, then renamed over the old one, so a crash never leaves half a file. It is written before each round of steps runs, with those steps marked as started, and again after their outcome. The task store (`state/tasks.sqlite3`) records each step before and after it runs. After a crash or a kill, `continue the plan` looks each started step up. A step that was checked counts as done. A step that failed stays failed, and the steps that need it are skipped. A step that never started runs. A step that started with no recorded outcome may have happened: it runs again by itself only when it only reads (tier 0), and Voice OS says so first. Any other such step stops the plan with a question, for example: “Plan: … 1 of 3 steps are done. Step 2, open my documents folder, was running when it stopped and may have happened; check it first. Say approve to continue from step 2, or reject.”
+
+A plan that ended (done, failed, stopped, or a dry run) is removed and never continued: `continue the plan` then answers “There is no paused plan.” When a plan's last round ended at a failed step, its reply ends with “Say resume the task to try again.”, and `resume the task` offers that round. A new plan with steps replaces the old one; a goal that cannot be planned leaves it alone. `continue the plan` while a step waits for `approve` answers “Say approve or reject the current action first.” The command line (`./voice-os run`, `scripts/live_session.py`) keeps tasks in memory only, so after a crash there every started step of the cut-off round counts as one that may have happened.
+
+When a plan does not finish, the final reply names the parts not done and why, then only the groups that happened, in this order: “Done and checked: 1 of 3 steps.” “Failed: …” “Not confirmed, so it may have happened: …” “Blocked, not approved: …” “Blocked, no command can do part 2.” “Skipped, because it needs a step that failed: …” “Not run: …”. Each group names at most three steps, then “and N more”. A plan that is all done says only “Every part of the request was carried out and checked: 2 parts, 2 steps.” Rejecting a plan step's approval ends the plan with the same account, for example “Rejected. Autopilot ended. Done and checked: 1 of 2 steps. Blocked, not approved: close this window.” `stop` keeps it short (“Stopped. Autopilot ended.”). An approved click that changed nothing visible is reported as not confirmed, never as failed, and is never repeated by itself. All of this has tests with a fake desktop (`tests/test_engine.py`, `tests/test_orchestrator.py`); the crash and restart on the real desktop is MANUAL-PENDING.
 
 ## Developer tasks
 
@@ -338,7 +519,7 @@ open the file ops dot py at line twelve
 
 Project and repository names you say often go in `config/spoken-names.txt`, one per line in plain words (`classroom os`). Each name adds "find my <name> repository" and "open <name> in vs code" to the speech grammar, so the small model hears the name inside a long sentence. The file grants no access. In dictation, spoken punctuation ("comma", "period", "question mark") is preferred when the recognizer finds it about as likely as another reading.
 
-**Search results by rank** (2026-11-01). After `search you tube for …`, `play the second video` and `list the results` use the order YouTube itself returns, not what OCR reads on the screen; the video opens in a new tab and is checked by its title. To turn that off, set `page_fetch no` in `config/agent.txt`. After `search the web for …`, `open the second result` reads the DuckDuckGo page Firefox shows and clicks that title, like a person would. Voice OS sends no requests of its own to DuckDuckGo, because those met its robot check. It waits until the page stops moving, scrolls down when a result is below the first screen, and checks the page that opens by its title. `open the third result` after that goes Back to the results first. A page that asks for a robot check is left alone: Voice OS says so, never answers it, and never summarizes it. `summarize this page` reads up to three screens when the first holds little text, then scrolls back. It summarizes only what it read. An unfinished autopilot plan is kept in `state/autopilot.json`; after a restart, `continue the plan` resumes from the first step not done.
+**Search results by rank** (2026-11-01). After `search you tube for …`, `play the second video` and `list the results` use the order YouTube itself returns, not what OCR reads on the screen; the video opens in a new tab and is checked by its title. To turn that off, set `page_fetch no` in `config/agent.txt`. After `search the web for …`, `open the second result` reads the DuckDuckGo page Firefox shows and clicks that title, like a person would. Voice OS sends no requests of its own to DuckDuckGo, because those met its robot check. It waits until the page stops moving, scrolls down when a result is below the first screen, and checks the page that opens by its title. `open the third result` after that goes Back to the results first. A page that asks for a robot check is left alone: Voice OS says so, never answers it, and never summarizes it. `summarize this page` reads up to three screens when the first holds little text, then scrolls back. It summarizes only what it read. An unfinished autopilot plan is kept in `state/autopilot.json`; after a restart, `continue the plan` goes on from the first step not done, and asks first about a step that may already have happened (see [After a crash, and the final reply](#after-a-crash-and-the-final-reply)).
 
 **Research sites** (2026-11-01). Say `open nvidia blog`, `open nvidia developer blog`, `open nvidia research`, `open deep mind`, `open google research`, `open apple machine learning`, `open amazon science`, `open meta ai`, `open microsoft research`, `open open ai`, `open anthropic`, `open hugging face`, `open archive` (arXiv), `open m i t news`, `open m i t computer science lab`, `open stanford ai`, `open berkeley ai research`, `open carnegie mellon robotics`, `open harvard engineering` or `open nature machine intelligence`. Each address is fixed in `src/voice_os/research.py`. `search deep mind for robot learning` (or, after `open deep mind`, just `robot learning`) runs a DuckDuckGo search limited to that site. After it, `open the first result`, `summarize this page` and `save the summary to a text file called <name>` work as after any web search, and an autopilot goal can use them: `autopilot search nvidia blog for isaac sim, summarize two findings, and save the summary to a text file`.
 
@@ -346,13 +527,15 @@ Project and repository names you say often go in `config/spoken-names.txt`, one 
 
 **Coding agents in VS Code.** `open claude code` opens Claude Code in VS Code through the extension's own address, `vscode://anthropic.claude-code/open`. Voice OS then starts dictation into its message box: your next words are typed there, and each phrase is read back. `open codex` and `open copilot chat` (Ctrl+Alt+I) open their side panels; Voice OS first asks whether the cursor is in the message box, because the window title cannot show it. Enter is never pressed while dictating. `send it` waits for `approve submit`. Nothing is typed into VS Code to open an agent, so a key can never land in your file. `open claude` still opens the Claude website.
 
-**Conversation mode** (2026-11-01, Ahmad's choice). The big button turns listening on and off; there is no more holding. Say "AIOS" and a command once. After that, more commands, a sentence of several, or an `autopilot …` goal act without the name until 30 seconds of quiet, and "that's all" ends the conversation. Speech that is not a command (a video, someone talking) is ignored, even during a conversation. Holding Space still records one phrase.
+**Conversation mode** (2026-11-01, Ahmad's choice). The orb's left click (or the big button in the details window) turns listening on and off; there is no more holding. Say "AIOS" and a command once. After that, more commands, a sentence of several, or an `autopilot …` goal act without the name until 30 seconds of quiet, and "that's all" ends the conversation. Speech that is not a command (a video, someone talking) is ignored, even during a conversation. Holding Space still records one phrase.
 
-**Files and writing by voice** (2026-11-01). `create a folder called aios test in my home directory and create a text file inside it` makes `~/aios-test/notes.txt`; `… called plan dot txt inside it saying first draft` writes the words. New things only: an existing folder or file is never touched. `write a short explanation of kalman filtering` has the model write a short text into Mousepad, which is checked by reading it back. `save the summary to a text file` saves this session's page summaries in Documents. While a plan runs, the window's Pause holds it before the next step, and `continue the plan` goes on. For typed live tests of whole workflows: `.venv/bin/python scripts/live_session.py <name> "<phrase>" "approve" …`.
+**Files and writing by voice** (2026-11-01). `create a folder called aios test in my home directory and create a text file inside it` makes `~/aios-test/notes.txt`; `… called plan dot txt inside it saying first draft` writes the words. New things only: an existing folder or file is never touched. `write a short explanation of kalman filtering` has the model write a short text into Mousepad, which is checked by reading it back. `save the summary to a text file` saves this session's page summaries in Documents, one block per page: its title, its web address, and its summary. `summarize this page` reads the address from the Voice OS Bridge add-on when it is on; otherwise it presses Ctrl+L and then Ctrl+Insert in Firefox, only while that Firefox window is in front, and puts your clipboard back. The keyboard then stays in Firefox's address bar. An address that could not be read is written as “(web address not read)” and said; none is made up. This address reading has tests (`tests/test_sourcelinks.py`) and has not been tried live (MANUAL-PENDING). While a plan runs, the details window's Pause holds it before the next step, and `continue the plan` goes on. For typed live tests of whole workflows: `.venv/bin/python scripts/live_session.py <name> "<phrase>" "approve" …`.
 
-**Autopilot plans, checks and recovers** (2026-11-01). `autopilot <goal>` (or a request no fixed command covers) gets one complete plan from the model: the parts of your request in your own words, and steps with dependencies. Code checks that no part or word of the request was dropped, and that every step is a known command at a computed tier. The steps then run one by one; each counts only when its own check of the screen passed. A failed step is retried once if that is safe, otherwise the remaining parts are replanned. A step that may have happened is never repeated. At the end the model checks the outcome against what is on the screen, and you hear what was done and what was not, and why. Steps that change something still wait for `approve`. `autonomy plan` in `config/agent.txt` makes the whole plan wait for `approve` first.
+**Autopilot plans, checks and recovers** (2026-11-01). `autopilot <goal>` (or a request no fixed command covers) gets one complete plan from the model: the parts of your request in your own words, and steps with dependencies. Code checks that no part or word of the request was dropped, and that every step is a known command at a computed tier. The steps then run one by one; each counts only when its own check of the screen passed. A failed step is retried once if that is safe, otherwise the remaining parts are replanned. A step that may have happened is never repeated. At the end the model checks the outcome against what is on the screen, and you hear what was done and what was not, and why, with done, failed, not confirmed, blocked, skipped and not run kept apart (see [After a crash, and the final reply](#after-a-crash-and-the-final-reply)). Steps that change something still wait for `approve`. `autonomy plan` in `config/agent.txt` makes the whole plan wait for `approve` first.
 
 **Which model answers** is set in `config/agent.txt` (`providers`, in order) and `config/cloud-models.txt` (the model for each provider). Since 2026-11-01 the order is OpenRouter `openai/gpt-4o` (needs account credit), then Groq and Gemini (`GROQ_API_KEY`, `GEMINI_API_KEY`, both free), then Developers Digest (`DEVDIGEST_API_KEY`, 1–3 credits a request; `model status` says how many are left), then Cerebras (`CEREBRAS_API_KEY`; GitHub Models was retired by GitHub on 2026-07-30), then OpenRouter's free models with the same OpenRouter key (no credit, slow), then the local model. A model that answered "no credit" is skipped for 10 minutes. The key is `OPENROUTER_API_KEY` in `~/.config/voice-os/.env`, mode 600. The local Ollama model is always last, and `providers local` keeps everything on this computer. Whatever a model is given then leaves this computer: requests, window titles, page text (`cloud_page_text`), command output (`cloud_command_output`), screen text (`cloud_screen_text`, off) and project files (`cloud_files`). Secret-looking lines are withheld first. If one provider fails, the next answers. Approvals and tiers are the same whichever model answers. Each cloud request adds one line to `state/logs/model-usage.jsonl` with the provider, model, seconds, tokens and reported cost; prompts and answers are never written there. `model status` and `./voice-os check` say which model answers and what today's requests cost.
+
+**Routes per kind of request.** `route <purpose> <providers…>` lines in `config/agent.txt` reorder or narrow the `providers` line for one kind of request: `plan` (autopilot plans, replans and decisions), `check` (which parts of a goal were done), `summary` (`summarize this page`) and `code` (explanations, code changes, new tests). Today plans, checks and summaries ask Groq first, and code asks OpenRouter's GPT-4o first. A route never adds a provider that the `providers` line lacks, and the local model is still last. Each usage-log line also names its purpose, as one fixed word, never the request. `model status` adds a “Routes:” sentence. Tested with scripted models (`tests/test_routes.py`); not yet seen in a running Voice OS (MANUAL-PENDING).
 
 `what can i say` gives a short overview. `help with sites`, `video`, `writing`, `windows`, `code`, `files` or `everyday` reads that topic, and `list every command` reads them all.
 
@@ -388,7 +571,7 @@ For both, files that look like secrets are never read, every line that looks lik
 
 The window writes one line a minute to `state/logs/memory.log`: Voice OS, the processes it started (the Piper voice, OCR), and the memory and swap left on the machine. `./voice-os memory` summarizes it, and lists any other Voice OS copy and other assistant runtimes it finds, such as a local `llama-server` or another project's `runtime.launch`, with their memory; it never stops them. When less than 400 MiB is available, the window's hint starts with “Memory is low”. Voice OS kills nothing and changes no system setting. On 2026-10-30, earlyoom ended the whole desktop session by killing its D-Bus daemon. Voice OS was not a target, but it closed with the session.
 
-`state/logs/panel.log` records each start and stop with the reason: “window closed”, “signal SIGTERM” (earlyoom or a logout), “signal SIGHUP” (the session ended), or the error. A start without a stop means the process was killed outright.
+`state/logs/panel.log` records each start and stop with the reason: “Quit in the details window”, “signal SIGTERM” (earlyoom or a logout), “signal SIGHUP” (the session ended), or the error. A start without a stop means the process was killed outright.
 
 `./voice-os hear` checks the microphone itself: press Enter, say a command, and it shows the input level, clipping, and what the command pass and the free pass heard, with their times. Nothing is saved.
 
@@ -402,23 +585,37 @@ The Stop button and a spoken `stop` do the same thing: dictation ends, every wai
 
 `scripts/field_check.py` runs the same features on the real desktop with phrases sent straight to the engine, in windows it opens and closes itself: `firefox`, `mousepad`, `focus`, `code`, `browse`, `github`, `form`, and `windows`. It refuses to start when less than 1.5 GB is free, or when swap is under 10% and less than 2 GB is free.
 
+`.venv/bin/python scripts/plan_eval.py --providers groq gemini` measures plan quality: 20 fixed goals, each planned by one named provider alone and then run dry, with whether the plan was accepted at the first try, the replans, and the planning time. Results go to `state/evals/plan-eval-<time>.json` (mode 600) and a printed table. Every request is real and goes to the usage log; nothing from this computer is sent. Providers that spend money or credits (`openrouter`, `devdigest`) also need `--paid`, and need your approval. It has not been run against any provider yet.
+
 ## Architecture
 
-The design as built is in [docs/architecture/](docs/architecture/system-overview.md): overview and layer map, components, data flow, security, task orchestration, memory, reliability, deployment, and the roadmap.
+The design as built is in [docs/architecture/](docs/architecture/system-overview.md): overview and layer map, components, data flow, security, task orchestration, memory, reliability, deployment, and the roadmap. [docs/SYSTEM_DESIGN_HANDOFF.md](docs/SYSTEM_DESIGN_HANDOFF.md) is the short version for a coding agent: the module map, the capability packs in the order they match, the contracts, the state on disk, and the backlog.
 
 ## Layout
 
 - `src/voice_os/` — the system
+- `src/voice_os/packs.py` — capability packs, added as a group. Their modules, in the order their phrases are tried: `desktopitems.py` (desktop folders), `context.py` (where you are), `orb.py` (the orb, the number badges, the details window by voice), `hints.py` (numbers), `resultlist.py` (results by count), `procctl.py` (programs, with `xping.py`), `clispeak.py` (computer and project questions, with `clireadings.py`), `keyactions.py` (keys and the pointer), `webcatalog.py` (popular sites), `webplace.py` (any other name), `appcatalog.py` (installed apps)
+- `src/voice_os/fuzzy.py` — did you mean
+- `src/voice_os/panel.py` — the details window, and the wiring of the orb
+- `scripts/` — live checks and measurements: `live_session.py`, `voice_eval.py`, `plan_eval.py`, `check_sites.py`, `capability_catalog.py`, `parse_golden.py` and others
+- `tests/fixtures/parse-golden.json` — what 604 recorded phrases mean, so a new command cannot quietly take an older one's words
 - `docs/SPEC.md` — the governing spec
+- `docs/CAPABILITIES.md` — every capability, written by `scripts/capability_catalog.py`
+- `docs/USER_GUIDE.md`, `docs/TRACEABILITY.md`, `docs/KNOWN_LIMITS.md` — the user guide, requirement traceability, known limits
 - `requirements/REQUIREMENTS.md` — the original notes
+- `config/` — approved roots, spoken names, GitHub owner, agent settings and model routes (`config/agent.txt`), cloud models
+- `state/settings.json` — listening (`hands_free`) and how Voice OS starts (`ui`)
 - `state/session.json` — writing session, so resume survives a restart
 - `state/audit.jsonl` — action log, without secrets
+- `state/autopilot.json` — an autopilot plan, only while it can go on
+- `state/tasks.sqlite3` — tasks and the state of each step
+- `state/commands/` — the full output of each command line (mode 600)
 - `models/` — offline speech models
 
 
 ## Reviewed dictation and revision
 
-The window now has **Commands** and **Draft** modes. Commands runs the existing
+The details window has **Commands** and **Draft** modes. Commands runs the existing
 allowlisted actions. Draft collects speech as text, even if the words sound like
 commands. Edit recognition errors in the draft box, then choose **Insert into
 Mousepad**. Exactly one Mousepad window must be open. The button inserts the
@@ -427,9 +624,10 @@ memory for review and is retained after insertion; inserting twice duplicates
 it. Clear draft explicitly when finished. Closing the window discards this
 in-memory draft, so save important text in your editor first.
 
-Hold the button to record; Space also works when the draft editor is not focused.
-Escape stops. Leaving the window releases recording. Stop stays available during
-processing. No recording starts on launch, and no new speech model downloads
+Hold Space to record one phrase when the draft editor is not focused; the big
+button turns listening on and off. Escape stops. Leaving the window releases
+recording. Stop stays available during processing. Listening starts at launch
+only when it is on in Settings (the default), and no new speech model downloads
 automatically. Existing Vosk recognition accuracy still needs human scoring.
 
 In Commands mode, with Mousepad available:
@@ -474,9 +672,24 @@ job-specific tailoring and browser resume upload are not implemented.
 
 - Configuration: approved file roots are in `config/approved-roots.txt`; speech
   model paths are in `src/voice_os/paths.py`. Use `./voice-os --read-only` to
-  prohibit writes and launches. Runtime keys belong in environment variables;
-  no provider is enabled by this build.
-- Start at login and the menu entry: the first time the window opens it asks
+  prohibit writes and launches. The model providers, their order and the routes
+  per kind of request are in `config/agent.txt`; provider keys are your keys in
+  `~/.config/voice-os/.env` (mode 600), never in the repository.
+- Settings: `state/settings.json` holds what you chose. `hands_free` is
+  listening (on unless you turned it off; Settings → **Listen …** and the orb's
+  left click are the same switch). `ui` is how Voice OS starts: `"orb"`, the
+  default, shows only the orb; `"window"` also opens the details window
+  (Settings → **Open this window when Voice OS starts**). `browser_bridge` is
+  the optional Firefox add-on (`./voice-os bridge on` or `off`), and
+  `asked_autostart` records that the start-at-login question was answered. The
+  file is replaced whole on each save, mode 600.
+- Private state: files that Voice OS creates under `state/` are mode 600, and
+  folders it creates are 700. Files and folders that already exist keep their
+  mode (on 2026-11-02 `state/` was 775 and `state/audit.jsonl` 664). Making
+  those private is your choice; one way is to run `chmod 700 state` once in the
+  repository folder. Files written by `scripts/` keep the default modes.
+- Start at login and the menu entry: the first time the details window is shown
+  (it is hidden at start) it asks
   “Start Voice OS when you log in?”. Yes writes `~/.config/autostart/voice-os.desktop`
   and `~/.local/share/applications/voice-os.desktop`; Not now writes nothing.
   Settings → “Start Voice OS when I log in” turns it on or off later. From a
@@ -485,8 +698,10 @@ job-specific tailoring and browser resume upload are not implemented.
   `scripts/diagnose.sh`). An entry that Voice OS did not write is left alone.
   When started without a terminal, errors go to `state/logs/panel.log`; what you
   said is not written there.
-- Disable/shutdown: release Hold to talk, press Stop, then close Voice OS. There
-  is no background service. Closing cancels its worker.
+- Disable/shutdown: say `stop` or press Stop, then use Settings → **Quit Voice
+  OS** in the details window. Closing the details window only hides it: the orb
+  stays, and so does the microphone when listening is on. There is no background
+  service. Quitting cancels its worker.
 - Update: close Voice OS, review and commit/back up your local changes, then
   review upstream changes before pulling and rerun `.venv/bin/python -m pytest -q`.
   Install changed dependencies only after approval. The checked-in configuration
@@ -508,13 +723,19 @@ python3 -m venv --system-site-packages .venv
 Engineering checks:
 
 ```bash
-.venv/bin/python -m pytest -q
-.venv/bin/python -m mypy --strict src/
-.venv/bin/python -m ruff check src/ tests/
+.venv/bin/python -m pytest -q -p no:cacheprovider
+.venv/bin/python -m mypy
+.venv/bin/ruff check .
 ./voice-os check
 ```
 
-Strict typing currently fails and Ruff is unavailable in the inspected environment.
-See `docs/STATUS.md` and `docs/TESTLOG.md` for actual evidence and remaining
-manual acceptance. Passing unit tests does not certify live dictation or browser
-insertion. Full-spec readiness is not yet claimed.
+Run them with the project's `.venv`, as written. mypy reads its strict settings
+and the `src` folder from `pyproject.toml`. On `main`
+at 1ed2498 (2026-11-02 19:36): pytest 756 passed, 228 subtests; mypy clean (85
+files); Ruff clean. On `integrate/voice-to-action` at 663e4fa: pytest 1216
+passed, 7 failed, 3282 subtests; mypy clean (98 files); Ruff clean. The 7
+failures are phrase meanings that two slices set differently, being reconciled.
+See `docs/STATUS.md` and `docs/TESTLOG.md` for the evidence and the remaining
+manual acceptance. Passing unit tests does not certify live dictation, browser
+insertion, the orb on the screen or anything said by voice. Full-spec readiness
+is not claimed.
