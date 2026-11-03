@@ -45,7 +45,7 @@ from pathlib import Path
 from typing import Any
 
 from voice_os.devtools import _environment
-from voice_os.paths import STATE, private_dir
+from voice_os.paths import STATE, open_private, private_dir
 from voice_os.projects import resolve
 
 RUN_COMMAND = "run_command"
@@ -396,8 +396,9 @@ def run_command(arguments: dict[str, str], ctx: Any) -> str:
     stamp = time.strftime("%Y%m%d-%H%M%S")
     name = root.name if root is not None else ""
     log = LOGS / f"{name or 'computer'}-{stamp}-{checked.argv[0]}.log"
-    log.write_text(f"$ {checked.shown()}  (in {folder})\n{output}", encoding="utf-8")
-    log.chmod(0o600)
+    # Made 600 when it is created (voice_os.paths), never readable by others for a moment before a chmod.
+    with os.fdopen(open_private(log, os.O_WRONLY | os.O_TRUNC), "w", encoding="utf-8") as handle:
+        handle.write(f"$ {checked.shown()}  (in {folder})\n{output}")
     ctx.cancel.check()
     run = CommandRun(name, checked.shown(), process.returncode, time.monotonic() - started, output, str(log),
                      timed_out)

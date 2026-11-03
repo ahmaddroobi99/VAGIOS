@@ -156,6 +156,26 @@ class WriterTests(unittest.TestCase):
         self.assertEqual((_mode(self.state / "summaries"), _mode(summary.parent), _mode(summary)),
                          (0o700, 0o700, 0o600))
 
+    def test_a_command_log_is_600_from_the_moment_it_exists(self):
+        from voice_os import commands
+        from voice_os.cancel import CancelToken
+        from voice_os.files import FileLibrary
+
+        ctx = SimpleNamespace(files=FileLibrary(()), notes={}, cancel=CancelToken(), desktop=None,
+                              home=str(self.state.parent))
+        mask = os.umask(0o002)
+        self.addCleanup(os.umask, mask)
+        # Voice OS killed right after the log was written and before any chmod: what is on disk then.
+        with mock.patch.object(commands, "LOGS", self.state / "commands"), \
+                mock.patch.object(Path, "chmod", lambda _path, _mode: None):
+            said = commands.run_command({"project": "this", "line": "uname -r"}, ctx)
+        self.assertTrue(said.startswith("Ran uname -r"), said)
+        log = Path(ctx.notes["command"].log)
+        # Before this fix the log was made by write_text (664 under this laptop's umask 002) and chmod 600 after.
+        self.assertPrivate(log)
+        self.assertEqual(_mode(log.parent), 0o700)
+        self.assertTrue(log.read_text(encoding="utf-8").startswith("$ uname -r"))
+
     def test_a_screenshot_is_taken_with_a_private_mask_in_a_private_folder(self):
         from voice_os.screen import Screen
 
