@@ -399,6 +399,24 @@ class OutcomeTests(unittest.TestCase):
                                       "this window."), said)
         self.assertIsNone(actor.autopilot.paused)
 
+    def test_through_the_actor_the_approved_last_step_is_said_once(self):
+        import voice_os.windows as windows
+        from tests.test_browse import BrowserScreen
+        from tests.test_controls import _actor
+        from tests.test_windows import WindowDesk
+
+        self.addCleanup(setattr, windows, "CLOSE_SECONDS", windows.CLOSE_SECONDS)
+        windows.CLOSE_SECONDS = 0.2
+        desk = WindowDesk()
+        actor = _actor(desk, screen=BrowserScreen(desk, {}))
+        actor.autopilot.model = Scripted(_plan(["tell me what windows are open", "close this window"],
+                                               {"part": 1, "do": "what windows are open"},
+                                               {"part": 2, "do": "close this window"}))
+        actor.accept("autopilot tell me what windows are open and close this window")
+        # Before 2026-11-02: "Closed the Firefox window. Closed the Firefox window. Every part of ...".
+        self.assertEqual(actor.accept("approve"), "Closed the Firefox window. Every part of the request was carried "
+                                                  "out and checked: 2 parts, 2 steps.")
+
     def test_an_approved_step_that_could_not_be_confirmed_is_said_as_may_have_happened_and_never_offered_again(self):
         from tests.test_clicks import _setup, _word
 

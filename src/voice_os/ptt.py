@@ -856,7 +856,10 @@ class Actor:
         if self.autopilot.paused is None or self.orchestrator.waiting_task is not None or self.runtime.pending:
             return said
         more = self.autopilot.resume(said)
-        return self._say(f"{said} {more}".strip()) if more else said
+        if not more:
+            return said
+        # A plan that ended with this step begins its account with what was just said: it is said once.
+        return self._say(more if more.startswith(said) else f"{said} {more}".strip())
 
     def _ask_confirm(self, question: str, action: Any, capability: str, arguments: dict[str, Any]) -> str:
         """A question of the actor's own, tier 2: "approve" runs ``action`` once, for exactly these arguments."""
