@@ -45,9 +45,9 @@ from voice_os.webcatalog import _active_title, _robot
 
 # Words that make "open <words>" a sentence or a part of a window, not the name of a place: pronouns, articles,
 # prepositions and joiners, helper verbs, polite words, question words, counting and order words, the parts of
-# windows and pages other commands name ("go to tab three", "go to line forty two" belong to key commands), the
-# places in code an editor goes to ("go to definition", "go to references"), and everyday places one goes to
-# ("go to sleep").
+# windows and pages other commands name ("go to tab three", "go to line forty two" belong to key commands, "go to
+# the comments" and "go to the left pane" are places on the page or in the window), the places in code an editor
+# goes to ("go to definition", "go to references"), and everyday places one goes to ("go to sleep").
 _SENTENCE = frozenset("""
 i me my mine myself you your yours yourself he him his she her hers it its itself we us our ours they them their
 theirs this that these those here there something anything everything nothing someone anyone everyone somebody
@@ -58,7 +58,8 @@ get got make let please now again just also too very really maybe quickly alread
 whom whose where when why how all every each some any more most other another next previous last first second
 third fourth fifth sixth seventh eighth ninth tenth window windows tab tabs file files folder folders page pages
 link links result results video videos menu menus button buttons box field fields line lines column row cell sheet
-slide section chapter step part item top bottom end start beginning screen desktop workspace home downloads
+slide section chapter step part item top bottom end start beginning left right middle pane panes comment comments
+description recent screen desktop workspace home downloads
 documents pictures music readme read explorer sidebar panel palette command commands extensions problems output
 console source control debug outline timeline editor editors keyboard shortcuts history bookmarks inbox
 notifications bar definition definitions declaration declarations implementation implementations reference references

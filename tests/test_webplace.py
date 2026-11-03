@@ -82,6 +82,13 @@ class PhraseTests(unittest.TestCase):
             with self.subTest(phrase=phrase):
                 self.assertEqual(parse(phrase).name, "open_app")
 
+    def test_a_side_or_a_part_of_a_page_is_no_place(self):
+        # Where to go on the page or in the window, refused before: never a web search for "left" or "comments".
+        for phrase in ("go to left", "go to the right", "go to the middle", "go to comments", "go to the comments",
+                       "go to the description", "open recent", "go to the left pane"):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(parse(phrase).name, "open_app")
+
     def test_a_file_name_is_no_place(self):
         # Spoken file names keep their older meaning: never a web search for "parse py" and a click on a result.
         for phrase in ("open parse dot py", "go to parse dot py", "open package dot json", "open notes dot txt",
