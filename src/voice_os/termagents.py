@@ -23,6 +23,7 @@ import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 AGENTS = {"claude": "Claude Code", "codex": "Codex"}
 PROMPT, BUSY, ASKING, UNCLEAR = "prompt", "busy", "asking", "unclear"
@@ -162,3 +163,129 @@ def said(state_seen: str, agent: str) -> str:
     if state_seen == BUSY:
         return f"{label} is working. Wait until it is done, then say start dictation again."
     return f"I cannot see {label}'s message box in the terminal, so I type nothing."
+
+
+# --- finding an agent's terminal, and reading its answer (Phase 6, Workstream E) ---
+
+TERMINAL_CLASS = "xfce4-terminal"
+ANSWER_WORDS = 70
+_RULE = re.compile(r"^\s*[─━-]{8,}\s*$")
+_USER_LINE = re.compile(r"^\s*[>❯›]\s+\S")
+_TOOL_OUTPUT = re.compile(r"^\s*⎿")
+_MARKS = re.compile(r"^\s*[⏺●✻✳⎿]\s*")
+
+
+def agent_windows(desktop: Any, read_screen: Any, agent: str, proc: Path = Path("/proc")) -> list[tuple[int, str]]:
+    """Xfce Terminal windows whose foreground program is ``agent``, front first, with the state each screen shows."""
+    found: list[tuple[int, str]] = []
+    try:
+        order = list(reversed(desktop.stacking()))
+        windows = set(desktop.windows_by_class(TERMINAL_CLASS))
+    except Exception:
+        return found
+    for wid in order:
+        if wid not in windows:
+            continue
+        try:
+            if agent not in foreground_agents(int(desktop.pid(wid)), proc):
+                continue
+            screen = read_screen(wid) if read_screen is not None else None
+        except Exception:
+            continue
+        found.append((wid, state(screen, agent) if screen is not None else UNCLEAR))
+    return found
+
+
+def last_answer(screen: str) -> str:
+    """The agent's last answer on its screen: the lines above its message box back to the last request shown, without
+    tool output, box lines or marks; its last ANSWER_WORDS words. "" when none shows."""
+    lines = screen.splitlines()
+    # The message box: the last rule above the prompt line.
+    bottom = len(lines)
+    for index in range(len(lines) - 1, -1, -1):
+        if _RULE.match(lines[index]):
+            bottom = index
+            if index > 0 and any(_RULE.match(line) for line in lines[max(0, index - 3):index]):
+                continue
+            break
+    kept: list[str] = []
+    for line in reversed(lines[:bottom]):
+        if _RULE.match(line):
+            continue
+        if _USER_LINE.match(line):
+            break
+        if _TOOL_OUTPUT.match(line) or not line.strip():
+            continue
+        kept.append(_MARKS.sub("", _BOX.sub("", line)).strip())
+    words = " ".join(reversed([line for line in kept if line])).split()
+    return " ".join(words[-ANSWER_WORDS:])
+
+
+# The pack: "what did claude say", "is codex done".
+_ANSWER_PHRASES = {
+    "claude": ("what did claude say", "what did claude code say", "read claude's answer", "read claudes answer",
+               "read claude code's answer", "is claude done", "is claude code done", "what is claude doing",
+               "what did claude answer", "what did claude code answer"),
+    "codex": ("what did codex say", "read codex's answer", "read codexs answer", "is codex done",
+              "what is codex doing", "what did codex answer"),
+}
+DONE_NOTE = "agent_answer"
+
+
+def match(phrase: str) -> Any:
+    for agent, phrases in _ANSWER_PHRASES.items():
+        if phrase in phrases:
+            return "agent_answer", {"agent": agent}
+    return None
+
+
+def run_agent_answer(arguments: dict[str, str], ctx: Any) -> str:
+    ctx.notes.pop(DONE_NOTE, None)
+    agent = arguments["agent"]
+    label = AGENTS[agent]
+    reader = getattr(ctx.screen, "terminal_text", None) if ctx.screen is not None else None
+    # A test gives the runtime its own /proc, as process control's tests do (voice_os.procctl).
+    windows = agent_windows(ctx.desktop, reader, agent, Path(getattr(ctx, "proc", None) or "/proc"))
+    if not windows:
+        return f"{label} is not running in a terminal I can see."
+    wid, seen = windows[0]
+    screen = reader(wid) if reader is not None else None
+    if screen is None:
+        return f"I cannot read {label}'s terminal."
+    if seen == BUSY:
+        ctx.notes[DONE_NOTE] = "busy"
+        return f"{label} is still working."
+    if seen == ASKING:
+        question = [line.strip() for line in tail(screen, 6).splitlines() if line.strip()]
+        ctx.notes[DONE_NOTE] = "asking"
+        return f"{label} is asking you something: {' '.join(question[:3])[:300]}. Answer it yourself."
+    answer = last_answer(screen)
+    if not answer:
+        return f"I see no answer from {label} on its screen yet."
+    ctx.notes[DONE_NOTE] = f"{len(answer.split())} words read from {label}'s screen"
+    return f"{label} says: {answer}"
+
+
+def verify_agent_answer(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
+    done = ctx.notes.get(DONE_NOTE)
+    return (True, str(done)) if done else (False, said)
+
+
+def _pack() -> Any:
+    from voice_os.packs import Pack, PackCapability
+
+    return Pack(
+        name="coding agents in a terminal",
+        capabilities=(
+            PackCapability("agent_answer", 0, frozenset({"agent"}), run_agent_answer, verify_agent_answer,
+                           lambda arguments: set(arguments) == {"agent"} and arguments.get("agent") in AGENTS,
+                           lambda arguments: f"Read {AGENTS.get(arguments.get('agent', ''), 'the agent')}'s last "
+                                             "answer.", timeout_s=8.0, private=True),
+        ),
+        match=match,
+        phrases=lambda: ("what did claude say", "what did codex say", "is claude done"),
+        commands="ask claude code to <request> | what did claude say | is claude done",
+    )
+
+
+PACK = _pack()

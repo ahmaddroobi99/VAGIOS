@@ -28,6 +28,7 @@ import re
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 # Seconds a reading of the options counts for "it" and "number two" without being read again.
@@ -47,6 +48,10 @@ KIND_ITEM = "item"
 KIND_FOLDER = "folder"
 # Search results in Firefox (DuckDuckGo, YouTube), read by voice_os.pagecontrol, not by accessibility.
 KIND_RESULT = "result"
+# Files found on this computer (voice_os.fileagent): opened in VS Code only when they are text or code.
+KIND_HOMEFILE = "homefile"
+# The folder and file in use, so "it", "that folder" and "there" have one meaning across commands.
+PLACE = "place"
 
 # VS Code (1.143) names its lists for screen readers: the extensions view's list and the explorer. A quick pick
 # (the command palette, the color themes) is the one "list box", named by its title: "Select Color Theme (detect
@@ -127,6 +132,34 @@ class OptionSet:
         return self.options[number - 1] if 1 <= number <= len(self.options) else None
 
 
+def remember_place(notes: dict[str, Any], *, folder: Path | None = None, file: Path | None = None) -> None:
+    """Keep the folder (and file) the person is working with now: "it", "that folder", "there". A new folder drops
+    the file of the old one unless a file is given with it."""
+    current = notes.get(PLACE)
+    kept: dict[str, str] = dict(current) if isinstance(current, dict) else {}
+    if folder is not None:
+        kept = {"folder": str(folder)}
+    if file is not None:
+        kept["file"] = str(file)
+        kept.setdefault("folder", str(file.parent))
+    notes[PLACE] = kept
+
+
+def place(notes: dict[str, Any]) -> tuple[Path | None, Path | None]:
+    """The folder and file in use, when they still exist."""
+    current = notes.get(PLACE)
+    if not isinstance(current, dict):
+        return None, None
+    folder = Path(current["folder"]) if current.get("folder") else None
+    file = Path(current["file"]) if current.get("file") else None
+    return (folder if folder is not None and folder.is_dir() else None,
+            file if file is not None and file.is_file() else None)
+
+
+def forget_place(notes: dict[str, Any]) -> None:
+    notes.pop(PLACE, None)
+
+
 def parse_extension(raw: str) -> dict[str, Any] | None:
     """An extension's name, publisher, description, stars and number of ratings from VS Code's name for it."""
     found = _EXTENSION.match(" ".join(raw.split()))
@@ -184,6 +217,47 @@ def choose_list(lists: Sequence[Any], app: str) -> Any:
     return max(lists, key=lambda item_list: len(item_list.items))
 
 
+# Where VS Code keeps its own extensions and the ones installed for this person; each package.json lists the color
+# themes it brings ("contributes.themes"), with labels from package.nls.json when they are "%key%".
+EXTENSION_DIRS = (Path("/usr/share/code/resources/app/extensions"), Path.home() / ".vscode" / "extensions")
+_UI_KINDS = {"vs": "light", "vs-dark": "dark", "hc-black": "high contrast dark", "hc-light": "high contrast light"}
+
+
+def installed_themes(dirs: Sequence[Path] = EXTENSION_DIRS) -> list[tuple[str, str]]:
+    """Every color theme VS Code has, as (the name settings.json uses, light/dark/high contrast), from the manifests:
+    the picker shows only about 14 at a time to accessibility (live, 2026-11-03), so it cannot be read whole."""
+    import json
+
+    found: dict[str, str] = {}
+    for base in dirs:
+        try:
+            manifests = sorted(base.glob("*/package.json"))
+        except OSError:
+            continue
+        for manifest in manifests:
+            try:
+                data = json.loads(manifest.read_text(encoding="utf-8"))
+                themes = data.get("contributes", {}).get("themes", []) or []
+            except (OSError, ValueError, AttributeError):
+                continue
+            labels: dict[str, str] = {}
+            for theme in themes if isinstance(themes, list) else []:
+                if not isinstance(theme, dict):
+                    continue
+                label = str(theme.get("label") or "")
+                if label.startswith("%") and not labels:
+                    try:
+                        labels = json.loads((manifest.parent / "package.nls.json").read_text(encoding="utf-8"))
+                    except (OSError, ValueError):
+                        labels = {}
+                if label.startswith("%") and label.endswith("%"):
+                    label = str(labels.get(label.strip("%"), ""))
+                name = str(theme.get("id") or label).strip()
+                if name and name not in found:
+                    found[name] = _UI_KINDS.get(str(theme.get("uiTheme") or ""), "")
+    return sorted(found.items(), key=lambda item: item[0].casefold())
+
+
 def theme_matches(setting: str, name: str) -> bool:
     """True when settings.json's theme is this picker item: "Light 2026" is "Light 2026, Default Light"."""
     first = name.split(", ")[0]
@@ -195,12 +269,19 @@ def _theme_name(raw: str) -> str:
     return re.sub(r",\s*(?:light|dark|high contrast)(?: light| dark)? themes?\b.*$", "", raw, flags=re.IGNORECASE).strip()
 
 
-def option_set(lists: Sequence[Any], wid: int, title: str, app: str, label: str) -> OptionSet | None:
-    """The options of the list the person means, numbered as they are drawn; None when no list shows any."""
+def option_set(lists: Sequence[Any], wid: int, title: str, app: str, label: str,
+               themes: Sequence[tuple[str, str]] = ()) -> OptionSet | None:
+    """The options of the list the person means, numbered as they are drawn; None when no list shows any. With
+    ``themes`` (installed_themes) and the color theme picker open, the options are all the themes VS Code has, not
+    only the rows it draws."""
     chosen = choose_list(lists, app)
     if chosen is None:
         return None
     kind = _kind(chosen, app)
+    if kind == KIND_THEME and themes:
+        every = tuple(Option(number, name, f"{shade} theme".strip(), name, "list item")
+                      for number, (name, shade) in enumerate(themes, start=1))
+        return OptionSet(wid, title, f"{label}'s {_WHERE[kind]}", kind, chosen.role, chosen.name, every)
     options: list[Option] = []
     items = [item for item in chosen.items if not (kind == KIND_THEME and _BROWSE_THEMES in item.name)]
     for number, item in enumerate(items, start=1):
@@ -220,7 +301,7 @@ def option_set(lists: Sequence[Any], wid: int, title: str, app: str, label: str)
 def spoken(found: OptionSet, start: int = 1, count: int = SAID_MOST) -> str:
     """"I see 10 extensions. 1, Tokyo Night by enkia, 4.8 stars: …. 2, …"."""
     noun = {KIND_EXTENSION: "extension", KIND_THEME: "theme", KIND_FILE: "item", KIND_FOLDER: "folder",
-            KIND_RESULT: "result"}.get(found.kind, "option")
+            KIND_RESULT: "result", KIND_HOMEFILE: "file"}.get(found.kind, "option")
     total = len(found.options)
     shown = found.options[start - 1 : start - 1 + count]
     parts = [f"I see {total} {noun}{'' if total == 1 else 's'} in {found.where}."]
@@ -315,21 +396,39 @@ def _words(text: str) -> str:
     return " " + " ".join(re.sub(r"[^a-z0-9]+", " ", text.casefold()).split()) + " "
 
 
+def _abbreviates(name: str, term: str) -> bool:
+    """A name word of three letters or more that starts the term, or the term that starts it: "Sim" for
+    "simulation", "Robo" for "robotics" (folder names shorten words)."""
+    return " " not in term and any(len(word) >= 3 and len(term) >= 3 and (term.startswith(word) or word.startswith(term))
+                                   for word in name.split())
+
+
+# Each word of the synonym table stands for its group: "night" and "darker" are the idea "dark".
+_CONCEPT: dict[str, str] = {}
+for _idea, _said in SYNONYMS.items():
+    for _word in _said:
+        _CONCEPT.setdefault(_word, _idea)
+
+
+def _concept(term: str) -> str:
+    return _CONCEPT.get(term, term)
+
+
 def score(option: Option, terms: Terms) -> tuple[float, tuple[str, ...]]:
-    """The option's score for these terms, and the wanted terms it has."""
+    """The option's score for these terms, and the wanted terms it has. Each idea counts once, by its best match
+    (2 in the name, 1 in the rest), however many of its words match: "Dark 2026" has dark and darker, one idea,
+    and "Tomorrow Night Blue" has two, dark (night) and blue (found live, 2026-11-03)."""
     name, rest = _words(option.name), _words(f"{option.publisher} {option.detail}")
-    matched: list[str] = []
-    total = 0.0
+    best: dict[str, tuple[float, str]] = {}
     for term in terms.prefer:
-        if _has(name, term):
-            total += 2.0
-            matched.append(term)
-        elif _has(rest, term):
-            total += 1.0
-            matched.append(term)
-    for term in terms.avoid:
-        if _has(name, term) or _has(rest, term):
-            total -= 2.0
+        points = 2.0 if _has(name, term) or _abbreviates(name, term) else 1.0 if _has(rest, term) else 0.0
+        idea = _concept(term)
+        if points and points > best.get(idea, (0.0, ""))[0]:
+            best[idea] = (points, term)
+    total = sum(points for points, _term in best.values())
+    matched = [term for _points, term in best.values()]
+    avoided = {_concept(term) for term in terms.avoid if _has(name, term) or _has(rest, term)}
+    total -= 2.0 * len(avoided)
     popularity = 0.1 * option.rating + 0.1 * math.log10(option.raters + 1)
     total += popularity * (4.0 if terms.popular else 1.0)
     return total, tuple(matched)

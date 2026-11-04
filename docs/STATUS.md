@@ -1,38 +1,37 @@
 # Status
 
-**Updated:** 2026-11-03 20:50 MST. `main` holds the reasoning layer (merged and pushed at 834054e, approved by Ahmad:
-"approve everything"). The next three slices are on `feat/reasoning-layer-2` (worktree
-`.claude/worktrees/reasoning2`) and are merged and pushed in the same session when their suite passes.
+**Updated:** 2026-11-03 22:25 MST. **Phase 6** (autonomous desktop intelligence, reasoning, cross-application
+orchestration) is built on `feat/phase6-orchestration` (worktree `.claude/worktrees/phase6`, on main 542dd22).
+Merged into `main` locally after validation; **not pushed** (Ahmad's explicit word is needed for that).
 
 ## Resume here
 
-- Built 2026-11-03 for Ahmad's request (voice-dictated): dictation into any text field; search and browsing by
-  voice; an interactive pick ("I like dark themes with blue colors"); the same reasoning for folders, the terminal and
-  its agents, and the browser.
-- On main now:
-  - `choose.py` + `options.py`: read, choose, search, open, install, use options; VS Code's extensions list, its
-    quick picks (color themes), GTK lists, and Firefox's search results ("which one is about …",
-    "open the one about …").
-  - `folderpick.py`: folders by meaning (desktop and home, one level down), subfolders by number, and moving the
-    file manager window itself ("what folders are here", "go into robotics sim").
-  - `termagents.py`: dictation into Claude Code or Codex in Xfce Terminal, only at its message box; Enter only after
-    approve submit.
-  - Dictation into any text box accessibility shows with the keyboard.
-- Evidence: TESTLOG 2026-11-03 18:50–20:45 (live typed runs: VS Code search, choose, open, theme use and restore;
-  folders; web results; Claude Code's box; Thunar moves). Full pytest 1293 passed, 3762 subtests.
-- MANUAL-PENDING (Ahmad): everything by microphone; "install it" (refused to this agent as outside code);
-  "send it" to a terminal agent (would send a real request).
+- Phase 6 brief: Ahmad, 2026-11-03 evening. Audit result: the orchestrator existed (autopilot); Phase 6 taught it.
+- Built (TESTLOG and DECISIONS, 2026-11-03 Phase 6):
+  - `recipes.py`: goals planned without a model (theme by preference; most relevant result; project files; research
+    notes with the project's own technologies); the actor tries them first, never for a plan's own steps.
+  - `fileagent.py`: files by kind, main file, newest version, project by code content, what a project uses, its
+    documentation, open/explain it, forget the context; `options.place` carries "it" between commands.
+  - Writing at the cursor (`write a python function …`), asking a terminal agent (`ask claude code to …`,
+    `what did claude say`), `replace the last sentence with …`.
+  - Themes: all 31 installed themes (manifests), filtered into the picker to be pressed; `what theme am i using`.
+  - Browser: one OCR read per pick, moved results found, documents said unconfirmed.
+  - Status: the window's checklist (task, state, elapsed, marks); `what are you doing`.
+- Evidence: full pytest 1317 passed, 3793 subtests; mypy clean (104 files); Ruff clean. Live typed PASS: Tests A, C,
+  D, E, F, G (command line); B passed by recovery; perf: pick-by-meaning median 14.4 s (was 28.1 s).
+- MANUAL-PENDING (Ahmad): Test I, everything by microphone; "install it"; "send it" to a terminal agent.
 
-## Settings Ahmad may change
+## Ahmad's decisions waiting
 
-- `cloud_choice_text yes` in config/agent.txt lets the model read the options it chooses among (extension, theme and
-  folder names). This agent's permission system refused to change it. Search results already go to the model under
-  `cloud_page_text yes`.
+1. Push `main` to GitHub? (merged locally only)
+2. `cloud_choice_text yes`? Better picks; folder and option names would go to the cloud model.
+3. Pair the Firefox Bridge add-on (`./voice-os bridge pair`)? Structured page data instead of OCR: faster, exact.
+4. Five test files from Test F in ~/Documents (`robotics-notes*.txt`): keep or delete.
 
 ## Running app
 
-Voice OS runs from main (started 20:21 by the agent at Ahmad's request, `vscode` AppArmor label: media checks are
-blocked until it is started from the menu).
+Voice OS runs from main (restarted by the agent after the merge; `vscode` AppArmor label: media checks need a start
+from the menu).
 
 ## Older open items (unchanged)
 

@@ -129,6 +129,11 @@ class CodeWorld:
     def paste(self, text):
         self.box = text if self.selected else self.box + text
         self.selected = False
+        if self.quick:
+            # The picker's filter box: only the themes whose name has the words stay drawn.
+            self.quick_all = getattr(self, "quick_all", None) or list(self.quick)
+            self.quick = [row for row in self.quick_all if text.casefold() in row[0].casefold()]
+            return True
         if self.focus.name == SEARCH_BOX:
             self.entries = list(self.results.get(self.box, []))
         return True
@@ -176,8 +181,10 @@ def _world(model=None, cls=CODE):
     return actor, desk, world
 
 
-def _fast():
-    return mock.patch.multiple(choose, SEARCH_WAIT=0.5, INSTALL_WAIT=0.5, THEME_WAIT=0.5, OPEN_WAIT=0.3, POLL=0.01)
+def _fast(themes=()):
+    # Never this machine's VS Code: the installed themes are the test's own (none: the rows drawn are the options).
+    return mock.patch.multiple(choose, SEARCH_WAIT=0.5, INSTALL_WAIT=0.5, THEME_WAIT=0.5, OPEN_WAIT=0.3, POLL=0.01,
+                               installed_themes=lambda: list(themes))
 
 
 def _sharing(on: bool):
@@ -493,7 +500,13 @@ class WebWorld:
         return "listed"
 
     def pick_result(self, arguments, ctx):
+        # As voice_os.pagecontrol.run_pick_result: the title expected at this number, or nothing is clicked.
+        from voice_os.pagecontrol import _not_expected
+
         title = self.results[int(arguments["index"]) - 1]
+        changed = _not_expected(arguments, title, int(arguments["index"]))
+        if changed:
+            return changed
         self.picks.append(title)
         ctx.notes["pick"] = title
         self.desk.set_title(self.wid, f"{title} — Mozilla Firefox")
@@ -560,6 +573,10 @@ class WebResultTests(unittest.TestCase):
     def test_a_title_read_again_with_a_letter_misread_is_the_same_result(self):
         self.assertTrue(choose.same_title("Kalman filter for beginners | Blog", "Kalman fiIter for beginners | Blog"))
         self.assertFalse(choose.same_title("Kalman filter for beginners | Blog", "PID control explained simply"))
+        # The snippet's first words read with the title (live, 2026-11-03).
+        self.assertTrue(choose.same_title("Kalman Filter Tutorial: Interactive Course with Live Python kalman filter",
+                                          "Kalman Filter Tutorial: Interactive Course with Live Python"))
+        self.assertFalse(choose.same_title("Kalman filter", "Kalman filter tutorial for robots and drones"))
 
     def test_a_page_that_is_no_results_page_is_said(self):
         actor, desk, world, patches = _web()
@@ -568,3 +585,94 @@ class WebResultTests(unittest.TestCase):
             said = actor.accept("which one is about control")
         self.assertTrue(said.startswith("I see no search results in Firefox."), said)
         self.assertEqual(world.lists, 0)
+
+
+class ThemeGoalTests(unittest.TestCase):
+    def test_a_theme_goal_runs_as_a_plan_and_waits_for_approve_before_the_theme_changes(self):
+        check = json.dumps({"parts": [{"part": 1, "done": True, "why": "settings.json names it"}], "say": "Done."})
+        actor, desk, world = _world(Scripted(check))
+        world.quick_name = PICKER
+        original = desk.key
+
+        def key(combo):
+            original(combo)
+            # The chord Ctrl+K Ctrl+T arrives as two keys.
+            if combo == "ctrl+t" and desk.keys[-2:-1] and desk.keys[-2][1] == "ctrl+k":
+                # The color theme picker opens with the installed themes (VS Code 1.143's names, 2026-11-03).
+                world.quick = [("plus Browse Additional Color Themes...", ()), ("Light 2026, Default Light, light "
+                               "themes", ()), ("Dark 2026, Default Dark, dark themes", ()), ("Tomorrow Night Blue", ())]
+
+        desk.key = key
+        with _fast(), mock.patch.object(choose, "SETTINGS", world.settings), _sharing(False):
+            said = actor.accept("find a dark blue theme, compare the options, and apply the selected theme")
+            self.assertIn("Say approve", said)
+            self.assertEqual(choose.color_theme(world.settings), "Bluloco Light")
+            said = actor.accept("approve")
+        self.assertIn("Your color theme is now Tomorrow Night Blue.", said)
+        self.assertEqual(choose.color_theme(world.settings), "Tomorrow Night Blue")
+
+
+class AllThemesTests(unittest.TestCase):
+    THEMES = [("Abyss", "dark"), ("Bluloco Light", "light"), ("Dark 2026", "dark"), ("Light 2026", "light"),
+              ("Tomorrow Night Blue", "dark")]
+
+    def _picker(self):
+        actor, desk, world = _world()
+        # About 14 rows are drawn; here, three, without Tomorrow Night Blue.
+        world.quick = [("plus Browse Additional Color Themes...", ()), ("Light 2026, Default Light, light themes", ()),
+                       ("Bluloco Light", ()), ("Dark 2026, Default Dark, dark themes", ())]
+        world.quick_all = list(world.quick) + [("Tomorrow Night Blue", ()), ("Abyss", ())]
+        world.focus = Field("list item", "Bluloco Light", 607, 180, 709, 28, editable=False, password=False)
+        return actor, desk, world
+
+    def test_every_installed_theme_is_an_option_and_one_not_drawn_is_filtered_then_pressed(self):
+        actor, desk, world = self._picker()
+        with _fast(self.THEMES), mock.patch.object(choose, "SETTINGS", world.settings), _sharing(False):
+            said = actor.accept("i like dark blue themes")
+            self.assertTrue(said.startswith("I would pick number 5, Tomorrow Night Blue."), said)
+            self.assertIn("Say approve", actor.accept("use it"))
+            said = actor.accept("approve")
+        self.assertEqual(said, "Your color theme is now Tomorrow Night Blue. To go back, say change the color theme "
+                               "and pick Bluloco Light.")
+        self.assertEqual(desk.pastes, ["Tomorrow Night Blue"])
+        self.assertEqual(world.presses[-1], (("list box", PICKER), ("list item", "Tomorrow Night Blue")))
+
+    def test_the_theme_in_use_is_said_and_nothing_changes(self):
+        actor, desk, world = self._picker()
+        world.settings.write_text("{}", encoding="utf-8")
+        with _fast(self.THEMES), mock.patch.object(choose, "SETTINGS", world.settings), _sharing(False):
+            actor.accept("what are my options")
+            actor.accept("use number three")
+            self.assertEqual(actor.accept("approve"), "Dark 2026 is already your color theme.")
+        self.assertEqual(world.presses, [])
+        self.assertEqual(choose.color_theme(world.settings), "")
+
+    def test_going_back_to_the_default_theme_is_checked_by_the_setting_vs_code_removes(self):
+        actor, desk, world = self._picker()
+        world.settings.write_text('{"workbench.colorTheme": "Abyss"}', encoding="utf-8")
+        with _fast(self.THEMES), mock.patch.object(choose, "SETTINGS", world.settings), _sharing(False):
+            actor.accept("what are my options")
+            actor.accept("use number three")
+            said = actor.accept("approve")
+        self.assertEqual(said, "Your color theme is now Dark 2026. To go back, say change the color theme and pick "
+                               "Abyss.")
+        self.assertEqual(choose.color_theme(world.settings), "")
+
+    def test_a_refused_approval_changes_nothing_and_ends_the_plan(self):
+        check = json.dumps({"parts": [{"part": 1, "done": False, "why": "refused"}], "say": "Not done."})
+        actor, desk, world = _world(Scripted(check))
+        original = desk.key
+
+        def key(combo):
+            original(combo)
+            if combo == "ctrl+t" and desk.keys[-2:-1] and desk.keys[-2][1] == "ctrl+k":
+                world.quick = [("plus Browse Additional Color Themes...", ()), ("Tomorrow Night Blue", ())]
+
+        desk.key = key
+        with _fast(), mock.patch.object(choose, "SETTINGS", world.settings), _sharing(False):
+            self.assertIn("Say approve", actor.accept("find a dark blue theme, compare the options, and apply the "
+                                                      "selected theme"))
+            said = actor.accept("reject")
+        self.assertNotIn("Your color theme is now", said)
+        self.assertEqual(choose.color_theme(world.settings), "Bluloco Light")
+        self.assertFalse(any(path[0][0] == "list box" for path in world.presses))

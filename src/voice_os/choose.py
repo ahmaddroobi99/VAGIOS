@@ -34,16 +34,19 @@ from __future__ import annotations
 import json
 import re
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 from voice_os.clicks import tier_for_label
 from voice_os.dictation import Target, window_in_use
 from voice_os.options import (
-    CODE_EXTENSIONS, KIND_EXTENSION, KIND_FILE, KIND_FOLDER, KIND_ITEM, KIND_PICK, KIND_RESULT, KIND_THEME, Choice,
-    Option, OptionSet, choose, is_quick_pick, option_set, plain_want, rank, spoken, terms_of, theme_matches,
+    CODE_EXTENSIONS, KIND_EXTENSION, KIND_FILE, KIND_FOLDER, KIND_HOMEFILE, KIND_ITEM, KIND_PICK, KIND_RESULT,
+    KIND_THEME, Choice, Option, OptionSet, choose, installed_themes, is_quick_pick, option_set, plain_want, rank,
+    remember_place, spoken, terms_of, theme_matches,
 )
 from voice_os.packs import Match, Pack, PackCapability
+from voice_os.pagecontrol import same_title
 
 NOTE = "options"
 CHOICE = "choice"
@@ -61,8 +64,11 @@ THEME_WAIT = 4.0
 OPEN_WAIT = 3.0
 POLL = 0.4
 SETTINGS = Path.home() / ".config" / "Code" / "User" / "settings.json"
-_KINDS = frozenset({KIND_EXTENSION, KIND_THEME, KIND_FILE, KIND_PICK, KIND_ITEM, KIND_FOLDER, KIND_RESULT})
+_KINDS = frozenset({KIND_EXTENSION, KIND_THEME, KIND_FILE, KIND_PICK, KIND_ITEM, KIND_FOLDER, KIND_RESULT,
+                    KIND_HOMEFILE})
 _SEARCH_MOST = 80
+# Results read to choose from: the first screen or two. Ten took about three screens of OCR (live, 2026-11-03).
+WEB_OPTIONS = 6
 _SAID_AFTER_SEARCH = 3
 
 _ORDINALS = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7, "eighth": 8,
@@ -76,6 +82,9 @@ _NTH = (r"(?:the )?(?P<nth>first|second|third|fourth|fifth|sixth|seventh|eighth|
 _NUMBER = r"(?:number|option|item) (?P<num>one|two|three|four|five|six|seven|eight|nine|ten|[1-9]|10)"
 _WHICH = rf"(?:{_IT}|{_NTH}|{_NUMBER})"
 
+_THEME_STATUS = frozenset({"what theme am i using", "what is my color theme", "which color theme is this",
+                           "what color theme am i using", "which theme is on", "what is my theme",
+                           "which theme am i using"})
 _READ = frozenset({
     "what are my options", "what are my choices", "list the options", "read the choices", "what can i choose from",
     "read the extensions", "list the extensions", "what extensions are there", "read the themes", "list the themes",
@@ -125,7 +134,11 @@ _USE_FIXED = {"use that theme": "it", "use this theme": "it", "use the theme you
 # "search themes", "search for dark themes", "find a python extension", "search the extensions for git".
 _SEARCH_IN = re.compile(r"^(?:search|look in|look through) (?:the )?(?:vs code )?(?:extensions|extension marketplace|"
                         r"marketplace|extension store)(?: for)? (?P<text>.+)$")
+# Not the web, a site or a folder: "search the web for dark themes" stays a web search (found 2026-11-03, when the
+# planner's "search the web for dark blue theme" became an extensions search for "web for dark blue theme").
 _SEARCH_KIND = re.compile(r"^(?:search for|look for|find me|get me|show me|search|find|browse)(?: some| a| an| the)? "
+                          r"(?!(?:the )?(?:web|internet|you tube|youtube|git hub|github|google|wikipedia|reddit|"
+                          r"duck duck go)\b)"
                           r"(?P<text>(?:[a-z0-9+#.'-]+ ){0,5}?(?:extensions?|(?:colou?r )?themes?))"
                           r"(?: (?:in|for|on) vs code)?$")
 _SEARCH_CLAIMED = re.compile(r"^(?:search here for|search in here for|search this list for|search for|look for|"
@@ -186,6 +199,8 @@ def liked(text: str, ctx: Any) -> str | None:
 
 
 def match(phrase: str) -> Match:
+    if phrase in _THEME_STATUS:
+        return "theme_status", {}
     if phrase in _READ:
         return "read_options", {"start": "1"}
     if phrase in _READ_MORE:
@@ -243,9 +258,10 @@ def _lists(ctx: Any, target: Target) -> list[Any]:
         return []
 
 
-def _read(ctx: Any, target: Target) -> OptionSet | None:
+def _read(ctx: Any, target: Target, *, all_themes: bool = True) -> OptionSet | None:
     title = str(ctx.desktop.title(target.wid) or "")
-    return option_set(_lists(ctx, target), target.wid, title, _app(target), _where_label(target))
+    themes = installed_themes() if all_themes and target.kind == "code" else ()
+    return option_set(_lists(ctx, target), target.wid, title, _app(target), _where_label(target), themes)
 
 
 def _usable(ctx: Any) -> Target | str:
@@ -270,13 +286,13 @@ def results_page(title: str) -> bool:
 
 def _web_options(ctx: Any, target: Target) -> OptionSet | None:
     """The search results Firefox shows, read as "read the results" reads them (voice_os.pagecontrol), as options."""
-    from voice_os.pagecontrol import LIST_MOST, run_list_results
+    from voice_os.pagecontrol import run_list_results
 
     title = str(ctx.desktop.title(target.wid) or "")
     if not results_page(title):
         return None
     ctx.notes.pop("results", None)
-    run_list_results({"count": str(LIST_MOST)}, ctx)
+    run_list_results({"count": str(WEB_OPTIONS)}, ctx)
     titles = ctx.notes.get("results")
     if not isinstance(titles, list) or not titles:
         return None
@@ -478,21 +494,23 @@ def _results_still(ctx: Any, found: OptionSet, option: Option) -> tuple[OptionSe
 
 
 def _folder_still(found: OptionSet, option: Option) -> tuple[OptionSet, Option] | str:
-    """A folder option, while the folder is still there; else what to say."""
-    return (found, option) if Path(option.raw).is_dir() else f"The folder {option.name} is not there any more."
+    """A folder or file option, while it is still there; else what to say."""
+    there = Path(option.raw).is_file() if found.kind == KIND_HOMEFILE else Path(option.raw).is_dir()
+    return (found, option) if there else f"{option.name} is not there any more."
 
 
 def _resolve(ctx: Any, which: str) -> tuple[OptionSet, Option] | str:
     """The option set and option "it" or a number stands for, read again now; else what to say."""
     shown = ctx.notes.get(NOTE)
     chosen = ctx.notes.get(CHOICE)
+    on_disk = {KIND_FOLDER, KIND_HOMEFILE}
     if which == "it" and isinstance(chosen, tuple) and len(chosen) == 2 and isinstance(chosen[0], OptionSet) \
-            and chosen[0].kind == KIND_FOLDER and isinstance(chosen[1], Option):
+            and chosen[0].kind in on_disk and isinstance(chosen[1], Option):
         return _folder_still(chosen[0], chosen[1])
-    if which != "it" and isinstance(shown, OptionSet) and shown.kind == KIND_FOLDER:
+    if which != "it" and isinstance(shown, OptionSet) and shown.kind in on_disk:
         picked_folder = shown.by_number(int(which))
         if picked_folder is None:
-            return f"There is no number {which}. The folders go from 1 to {len(shown.options)}."
+            return f"There is no number {which}. They go from 1 to {len(shown.options)}."
         return _folder_still(shown, picked_folder)
     results = chosen[0] if which == "it" and isinstance(chosen, tuple) and len(chosen) == 2 else shown
     if isinstance(results, OptionSet) and results.kind == KIND_RESULT:
@@ -584,7 +602,7 @@ def _bound(arguments: dict[str, str], ctx: Any) -> tuple[OptionSet, Option] | st
     found, option, asked = note
     if not isinstance(found, OptionSet) or not isinstance(option, Option) or asked != arguments:
         return "That is not the item that was asked about, so I did nothing. Say it again."
-    if found.kind == KIND_FOLDER:
+    if found.kind in {KIND_FOLDER, KIND_HOMEFILE}:
         return _folder_still(found, option)
     if found.kind == KIND_RESULT:
         return _results_still(ctx, found, option)
@@ -654,6 +672,15 @@ def run_open_option(arguments: dict[str, str], ctx: Any) -> str:
     found, option = bound
     if found.kind == KIND_RESULT:
         return _open_result(ctx, found, option)
+    if found.kind == KIND_HOMEFILE:
+        from voice_os.fileagent import open_in_editor
+
+        problem = open_in_editor(ctx, Path(option.raw))
+        if problem:
+            return problem
+        remember_place(ctx.notes, file=Path(option.raw))
+        ctx.notes[DONE_NOTE] = f"a window shows {Path(option.raw).name}"
+        return f"{Path(option.raw).name} is open."
     if found.kind == KIND_FOLDER:
         from voice_os.folderpick import go_into, open_path
 
@@ -663,6 +690,7 @@ def run_open_option(arguments: dict[str, str], ctx: Any) -> str:
         problem = go_into(ctx, found.wid, Path(option.raw)) if in_window else open_path(ctx, Path(option.raw))
         if problem:
             return problem
+        remember_place(ctx.notes, folder=Path(option.raw))
         ctx.notes[DONE_NOTE] = f"a Thunar window titled {Path(option.raw).name} is in front"
         return f"The folder {option.name} is open."
     if not _front(ctx, found.wid):
@@ -684,32 +712,15 @@ def run_open_option(arguments: dict[str, str], ctx: Any) -> str:
 
 
 def _open_result(ctx: Any, found: OptionSet, option: Option) -> str:
-    """Open a search result by its number, as "open the third result" does, after checking that number still names
-    it: results can change order between searches."""
-    from voice_os.pagecontrol import _short, run_list_results, run_pick_result
+    """Open a search result by its number, as "open the third result" does, telling the pick which title it expects
+    there: results can change order, and the pick then clicks nothing. One reading of the page, not two (a second,
+    separate check took about seven of the fourteen seconds an "open it" took, live on 2026-11-03)."""
+    from voice_os.pagecontrol import run_pick_result
 
-    ctx.notes.pop("results", None)
-    run_list_results({"count": str(option.number)}, ctx)
-    titles = ctx.notes.get("results")
-    if (not isinstance(titles, list) or len(titles) < option.number
-            or not same_title(str(titles[option.number - 1]), option.name)):
-        return f"The results changed, so number {option.number} is no longer {_short(option.name)}. Say read the results."
-    said = run_pick_result({"index": str(option.number)}, ctx)
+    said = run_pick_result({"index": str(option.number), "expect": option.name}, ctx)
     if said.startswith(("Opened ", "Playing ")) and same_title(str(ctx.notes.get("pick") or ""), option.name):
         ctx.notes[DONE_NOTE] = f"opened result {option.number}: {said}"
     return said
-
-
-def same_title(first: str, second: str) -> bool:
-    """Two readings of one result's title: equal, or sharing most of their words (OCR can read a letter differently
-    from one screenshot to the next; voice_os.pagecontrol reads results by OCR)."""
-    if first == second:
-        return True
-    from difflib import SequenceMatcher
-
-    # Ratcliff/Obershelp similarity (difflib): one misread letter in a title keeps it far above 0.85.
-    plain = [" ".join(text.casefold().split()) for text in (first, second)]
-    return bool(plain[0] and plain[1]) and SequenceMatcher(None, plain[0], plain[1]).ratio() >= 0.85
 
 
 def verify_done(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
@@ -719,7 +730,7 @@ def verify_done(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, 
 
 def _open_tier(arguments: dict[str, str]) -> int:
     kind = arguments.get("kind", "")
-    if kind in {KIND_EXTENSION, KIND_FILE, KIND_FOLDER, KIND_RESULT, UNBOUND}:
+    if kind in {KIND_EXTENSION, KIND_FILE, KIND_FOLDER, KIND_RESULT, KIND_HOMEFILE, UNBOUND}:
         return 1
     # The label's words as a click's are judged: lower case, punctuation gone ("Delete all" is tier 3).
     words = " ".join(re.sub(r"[^a-z0-9]+", " ", arguments.get("name", "").casefold()).split())
@@ -788,12 +799,63 @@ def color_theme(path: Path | None = None) -> str:
     return value if isinstance(value, str) else ""
 
 
+def run_theme_status(_arguments: dict[str, str], ctx: Any) -> str:
+    """The color theme VS Code's settings.json names: a question about the setup, answered without changing it."""
+    ctx.notes.pop(DONE_NOTE, None)
+    theme = color_theme()
+    ctx.notes[DONE_NOTE] = f"settings.json workbench.colorTheme: {theme or 'unset'}"
+    if not theme:
+        return "VS Code uses its default color theme; your settings name none."
+    return f"Your VS Code color theme is {theme}. Say change the color theme to pick another."
+
+
+def _drawn_themes(ctx: Any, wid: int) -> list[Any]:
+    """The rows the color theme picker draws now (accessibility shows about 14 at a time)."""
+    target = window_in_use(ctx.desktop)
+    if target is None or target.wid != wid:
+        return []
+    for item_list in _lists(ctx, target):
+        if is_quick_pick(item_list, "code"):
+            return list(item_list.items)
+    return []
+
+
+def _theme_row(rows: list[Any], name: str) -> Any:
+    """The drawn row of the theme ``name`` ("Tomorrow Night Blue", "Dark 2026, Default Dark, dark themes")."""
+    wanted = name.split(", ")[0].casefold()
+    for row in rows:
+        shown = re.sub(r",\s*(?:light|dark|high contrast)(?: light| dark)? themes?\b.*$", "", row.name,
+                       flags=re.IGNORECASE)
+        if shown.split(", ")[0].strip().casefold() == wanted:
+            return row
+    return None
+
+
+def _filter_picker(ctx: Any, wid: int, name: str) -> str:
+    """Type a theme's name into the open color theme picker, which filters its rows: "" when typed, else why not.
+
+    The picker has the keyboard when accessibility names one of its rows as focused (its active row; the typing goes
+    to its filter box). Only the theme's own name is typed, never Enter: the row is pressed afterwards by name."""
+    reader = getattr(ctx.screen, "accessible_focus", None)
+    field = reader(wid) if reader is not None else None
+    if field is None or field.role not in {"list item", "entry"} or field.name.startswith("Terminal "):
+        return "The color theme picker does not have the keyboard, so I typed nothing."
+    if not re.fullmatch(r"[\w .,+()'-]{1,60}", name):
+        return f"I do not type {name} into the picker."
+    ctx.desktop.key("ctrl+a")
+    if not ctx.desktop.paste_text(name):
+        return "I could not type into the color theme picker."
+    time.sleep(0.6)
+    return ""
+
+
 def _quick_themes(ctx: Any, wid: int, wait: float) -> OptionSet | None:
     """The color theme picker's themes, once it shows them."""
     end = time.monotonic() + wait
     while True:
         target = window_in_use(ctx.desktop)
-        found = None if target is None or target.wid != wid else _read(ctx, target)
+        # The rows drawn: Set Color Theme lists that extension's themes only.
+        found = None if target is None or target.wid != wid else _read(ctx, target, all_themes=False)
         if found is not None and found.kind == KIND_THEME:
             return found
         if time.monotonic() >= end:
@@ -802,11 +864,11 @@ def _quick_themes(ctx: Any, wid: int, wait: float) -> OptionSet | None:
         time.sleep(POLL)
 
 
-def _theme_set(ctx: Any, wanted: str, before: str) -> str:
+def _theme_set(ctx: Any, wanted: str, before: str, row: str = "") -> str:
     """The theme settings.json shows once it changed to ``wanted``; "" while it has not. VS Code removes the setting
-    when the theme chosen is its default ("Dark 2026, Default Dark", seen 2026-11-03), so a setting gone after a
-    default theme was chosen is that theme."""
-    default = ", Default " in wanted
+    when the theme chosen is its default, whose row the picker says as "Dark 2026, Default Dark, dark themes" (seen
+    2026-11-03), so a setting gone after a default theme was chosen is that theme."""
+    default = ", Default " in wanted or ", Default " in row
     end = time.monotonic() + THEME_WAIT
     while True:
         theme = color_theme()
@@ -842,13 +904,27 @@ def run_use_option(arguments: dict[str, str], ctx: Any) -> str:
         likes = str(ctx.notes.get(LIKES) or "")
         ranked: Choice | None = rank(picker.options, terms_of(likes), "word match") if likes else None
         themes, theme = picker, ranked.option if ranked is not None else picker.options[0]
-    if before and theme_matches(before, theme.name):
-        ctx.notes[DONE_NOTE] = f"settings.json already has {before}"
-        return f"{before} is already your color theme."
-    status = _press(ctx, themes, theme)
+    drawn = _drawn_themes(ctx, found.wid)
+    current = before or next((item.name.split(", ")[0] for item in drawn if ", Default Dark" in item.name), "")
+    if current and theme_matches(current, theme.name):
+        # Nothing to change: the picker is closed again, and the theme stays as it is.
+        ctx.desktop.key("Escape")
+        ctx.notes[DONE_NOTE] = f"settings.json {'has ' + before if before else 'names no theme: VS Code default'}"
+        return f"{theme.name.split(', ')[0]} is already your color theme."
+    row = _theme_row(drawn, theme.name)
+    if row is None:
+        # Not among the rows drawn: the picker's own filter shows it, then it is pressed by name.
+        problem = _filter_picker(ctx, found.wid, theme.name.split(", ")[0])
+        if problem:
+            return problem
+        row = _theme_row(_drawn_themes(ctx, found.wid), theme.name)
+        if row is None:
+            ctx.desktop.key("Escape")
+            return f"{theme.name} did not show in the color theme picker, so I changed nothing."
+    status = _press(ctx, themes, replace(theme, raw=row.name, role=row.role))
     if status != PRESSED:
         return _not_pressed(status, theme.name)
-    now = _theme_set(ctx, theme.name, before)
+    now = _theme_set(ctx, theme.name, before, row.name)
     if not now:
         return f"I chose {theme.name}, but VS Code's settings do not show it yet."
     ctx.notes[DONE_NOTE] = f"settings.json workbench.colorTheme is {now} (was {before or 'unset'})"
@@ -1027,7 +1103,7 @@ _PHRASES = (
     "which one should i choose", "open it", "install it", "use it", "use that theme", "set it as my theme",
     "search themes", "search for themes", "search the extensions for themes", "search for dark themes",
     "find a dark theme", "i like dark themes", "i prefer light themes", "open the one about robots",
-    "play the one about robots", "which one is about robots",
+    "play the one about robots", "which one is about robots", "what theme am i using",
 )
 
 PACK = Pack(
@@ -1040,6 +1116,8 @@ PACK = Pack(
                                           if arguments.get("want", UNBOUND) == UNBOUND
                                           else f"Pick the option that fits: {arguments.get('want', '')}."),
                        timeout_s=60.0, private=True),
+        PackCapability("theme_status", 0, frozenset(), run_theme_status, verify_done, lambda arguments: not arguments,
+                       lambda _arguments: "Say which color theme VS Code uses.", timeout_s=5.0),
         PackCapability("open_best", 1, frozenset({"want"}), run_open_best, verify_done,
                        lambda arguments: set(arguments) == {"want"} and arguments["want"] != UNBOUND
                        and _valid_want(arguments),

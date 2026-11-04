@@ -973,3 +973,33 @@ later to the desktop, folders and subfolders, the terminal and its agents, and t
 - **Live bugs found and fixed today:** Show Extensions toggles focus away from the extensions view; VS Code's quick
   picks are list boxes named by their title and pressed by "select"; choosing VS Code's default theme removes the
   setting; Claude Code 2.1's prompt is "❯", not ">".
+
+## 2026-11-03 — Phase 6: goals understood, planned and carried out across applications (`feat/phase6-orchestration`)
+
+- **Audit first.** The orchestrator the brief describes existed (autopilot: plan → rounds → verify → replan / decide →
+  final check; persistent, crash-safe). Phase 6 extended it: what was missing was what the planner knew and could do.
+- **Recipes before the model (Workstreams A, C).** Common goals (a theme by preference, the most relevant search
+  result, a project's files, research notes) become plans without a model call, in the model's own JSON, checked by
+  the same `build_plan`. Alternatives: a better prompt alone (the live dry-runs planned YouTube steps for a theme
+  goal), an intent classifier model (another call, another failure mode). Recipes are tried before older first-word
+  readings ("find my … project" was a file search; after a web search, the site mode split goals into steps) and
+  never for a plan's own steps (a theme step started a new theme plan: infinite recursion, found live).
+- **Writing at the cursor (B)** reuses field dictation's proof and read-back; code comes from the "code" route,
+  without fences, and is never run or saved. **Asking an agent (E)** reuses the terminal path; the answer is read
+  from the screen locally. **Files (D)** are read-only; opening is limited to text and code (VS Code) and documents and
+  pictures (their viewer); a launcher or binary is never opened.
+- **Context (G).** One "place" (folder, file) in the session's notes, set by whatever found or opened it; "forget
+  the context" clears it. Not written to disk: task continuity across restarts is the autopilot's plan file.
+- **Theme options from manifests.** The picker gives accessibility only the ~14 rows it draws; the 31 installed
+  themes come from VS Code's extension manifests; a theme not drawn is typed into the picker's own filter (its name
+  only, no Enter) and pressed by name. Choosing the theme in use changes nothing; a default theme is checked by
+  the setting VS Code removes.
+- **Scoring by idea.** Synonyms of one idea count once ("dark" and "darker" had tied "night" and "blue").
+- **Browser (F).** Snap Firefox 159 is still not in the accessibility tree; OCR stays the reader until the Bridge
+  add-on is paired (Ahmad's step). A pick carries the title it expects (one OCR read instead of two), finds it when
+  it moved, accepts a reading that took in the snippet, and says a document's own title cannot confirm the pick.
+- **Final check and privacy.** Private steps are listed as "checked on this computer; details private" so the
+  check does not refute a part for details it may not see (live Test F). `cloud_choice_text` stays off.
+- **Status (I).** The window's task line is a checklist with state and elapsed time; "what are you doing" says it.
+- **Not done here:** typing into the terminal's shell (refused by design), DOM reading (needs the Bridge), bulk file
+  organization with preview and rollback (move_download / move back is the only move), microphone runs.

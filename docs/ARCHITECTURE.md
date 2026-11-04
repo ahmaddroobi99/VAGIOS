@@ -342,6 +342,10 @@ A pack (`voice_os.packs`) adds capabilities as a group: each pack module holds i
 | 6 | `procctl` (process control) | `app_status` 0; `stop_app`, `force_stop_app`, `restart_app` 2 | `is firefox responding`, `quit mousepad`, `force quit mousepad`, `restart mousepad`; refuses `kill process 1234` | Backlog's order, kept. Before `keyactions`, so a quit of an app stays process control whatever a later pack matches (the backlog review: the first pack in `MODULES` wins) |
 | 7 | `clispeak` (plain words to command lines) | `cli_answer` 0, raised by the command line's rule (4 for a line this pack did not make) | question tables: `what is my ip address`, `list the processes`, `show the last five commits`, `which branch am i on` | Fixed question tables before the broad key and pointer phrases |
 | 8 | `keyactions` (keys and pointer) | `key_action`, `press_keys`, `click_pointer` 1, raised by the keys or the click; `move_pointer`, `nudge_pointer`, `scroll_pointer` 1; `list_key_actions` 0 | `press control shift p` (1), `press enter` (3), `save the file` (2), `zoom in`, `click here`, `double click` (2), `scroll down five times`, `what can i do here` | The broadest command pack: many key and pointer verbs, so after every narrower one |
+| 8a | `choose` (choose in apps; 2026-11-03) | `read_options`, `choose_option`, `theme_status` 0; `search_here`, `open_option`, `open_best` 1; `use_option` 2; `install_option` 3 | `what are my options`, `prefer dark blue themes`, `search themes`, `open it`, `open the one about …`, `use it`, `install it`; claims `read the options`, `open number two` and `search …` while the window shows what they mean | After the keys: its phrases are narrower than nothing older, and "browse extensions" and "change the color theme" are key actions |
+| 8b | `fileagent` (files by meaning; Phase 6) | `list_files`, `main_file`, `latest_file`, `find_in_files`, `project_tech`, `forget_context` 0; `open_file_here`, `search_docs` 1 | `show me its python files`, `find the main python file`, `find the latest version of my thesis`, `which project contains my lidar code`, `what technologies does it use`; claims `open it in vs code` and `explain it` while a file is in use | Before `folderpick`: "which project contains … code" is content, not names |
+| 8c | `termagents` (coding agents in a terminal; Phase 6) | `agent_answer` 0 | `what did claude say`, `is codex done` | Fixed phrases |
+| 8d | `folderpick` (folders by meaning; 2026-11-03) | `find_folder`, `list_subfolders`, `list_here` 0; `open_folder_for`, `open_here` 1 | `which folder has my robotics work`, `what is inside projects`, `what folders are here`, `go into robotics sim`; claims `open <name>` while the file manager shows that folder | After the files pack |
 | 9 | `webcatalog` (websites) | `search_web_site` 1 | `search reddit for kalman filter` (plain words, at most 10). `open reddit` is not this matcher: the 166 catalog sites join `sites.SITES` and open as `open_site` through `parse._open_command` | Web's own order, last |
 | 10 | `webplace` (places by name) | `open_web_place` 1 | nothing by itself (its `match` returns `None`): `open lichess` reaches it from `parse._open_command` through `webplace.place_command`, after every pack and every older phrase | Its place changes no meaning; it orders the planner commands |
 | 11 | `appcatalog` (installed apps) | `open_installed_app` 1 | nothing by itself: `open the calculator` and `open gimp app` reach it through `webplace.place_command` | The same; it adds the grammar phrases `open calculator` and `open the calculator` |
@@ -505,3 +509,55 @@ Files Voice OS creates under `state/` are mode 600 and the folders it creates ar
 - While Voice OS is idle, the orb takes your own mouse clicks on the strip of the window it covers, and it shows over full-screen windows (ui slice).
 - The title tokens of the 166 catalog sites and the window classes of apps started with gtk-launch are not checked live; the web fallback opens whatever site is named, and only never-started program names are refused before the search (web slice).
 - The window and `voice-os run` share `state/autopilot.json`, but only the window keeps tasks on disk: a plan started from the command line replaces a plan the window kept (reliability review).
+
+## 15. Phase 6: understanding a goal, planning it, and carrying it out across applications
+
+Built 2026-11-03 on `feat/phase6-orchestration` (on main 542dd22). The target architecture of the Phase 6 brief maps
+onto these modules; most of the orchestration existed (the autopilot), so Phase 6 extended it rather than rebuilt it.
+
+```mermaid
+flowchart TD
+  U((Person)) -->|voice or typed| ACT[Intent interpreter<br/>ptt.Actor.accept]
+  ACT -->|"i like …" with options showing| CH[choose.liked → choose_option]
+  ACT -->|a whole goal a recipe knows| REC[recipes.recipe]
+  ACT -->|"ask claude code to …"| ASK[Actor._ask_agent]
+  ACT -->|"write a python function …"| WR[Actor._write_into]
+  ACT -->|fixed phrases, packs| RT[runtime.command]
+  ACT -->|anything else, 4+ words| AP
+  REC --> AP[Reasoning and planning<br/>autopilot.plan: recipe first, model second<br/>taskplan.build_plan checks every step]
+  CTX[Desktop context<br/>window_in_use, a11y lists/focus/terminal text,<br/>options.place: folder and file in use] --> AP
+  CTX --> CH
+  AP --> ORC[Orchestrator + task store<br/>rounds, approvals, retries, replans, decide]
+  ORC --> RT
+  RT --> DESK[Desktop agent<br/>choose, keyactions, folderpick, fileagent]
+  RT --> WEB[Browser agent<br/>pagecontrol, choose web results]
+  RT --> TERM[Terminal agent<br/>termagents, dictation terminal path]
+  DESK & WEB & TERM --> VER[Verification<br/>each capability's verify; autopilot's final check]
+  VER --> MEM[Memory and task state<br/>autopilot.json, tasks.sqlite3, notes place/options/likes]
+  MEM --> FB[Voice feedback and status<br/>speech, Autopilot.board, what are you doing]
+```
+
+- **Intent and reasoning (Workstream A).** Deterministic first: `recipes.py` turns goals it recognizes (a theme by
+  preference, the most relevant search result, a project's files, research notes) into the same JSON a model's plan
+  has, so `build_plan` checks it the same way; anything else goes to the model planner, told the same patterns
+  (rule 4c). Preferences ("I like dark themes"), questions ("what theme am I using") and actions ("use it") are
+  separate capabilities with their own tiers.
+- **Orchestration (Workstream C).** The autopilot's states (created → planned → running → waiting / paused /
+  recovering → completed / failed / cancelled), persistence (`state/autopilot.json`, `tasks.sqlite3` in the window),
+  retries, replans and the final check are unchanged; a plan's steps never start a new goal (`agent_steps`).
+- **Text fields (B).** Dictation proves any text box accessibility shows with the keyboard; a model's code or prose
+  is written at the cursor through the same proof; a coding agent's terminal box is proved on its screen instead.
+- **Files (D).** Folders and files are found by meaning and by their content, read-only; only text and code open
+  (VS Code), and documents in their viewer.
+- **Terminal agents (E).** The terminal where `claude` or `codex` waits at its prompt gets the request; Enter waits
+  for approve submit; the answer is read back from the screen and never leaves the computer.
+- **Browser (F).** Snap Firefox is not in the accessibility tree, so results are read by OCR (or by the Bridge add-on
+  once Ahmad pairs it); a pick carries the title it expects and clicks nothing when the results changed.
+- **Context (G).** `options.place` keeps the folder and file in use so "it", "that folder" and "there" carry from one
+  command to the next; "forget the context" clears it.
+- **Privacy (H).** `cloud_choice_text` stays off: a cloud model gets the person's words about what they like and never
+  the options (names, folders) unless it is turned on; search-result titles follow `cloud_page_text`. Private steps
+  are marked as checked on this computer for the final check, without their words.
+- **Status (I).** `Autopilot.board()` is the window's checklist (task, state, elapsed time, a mark per step, what it
+  waits for); `what are you doing` speaks it.
+
