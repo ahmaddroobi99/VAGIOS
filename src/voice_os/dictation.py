@@ -1,4 +1,4 @@
-"""Dictation into the field the person was using: Firefox pages, text editors, VS Code.
+"""Dictation into the field the person was using: Firefox pages, text editors, VS Code, and any program's text box.
 
 Holding the Voice OS button puts its window in front, so the target is the
 ordinary window directly under it. Terminals are never a target. Snap Firefox
@@ -18,7 +18,7 @@ from __future__ import annotations
 import re
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from voice_os.pagecontrol import page_name
@@ -92,21 +92,43 @@ def classify(classes: str) -> tuple[str, str]:
     return "other", words[-1] if words else "that window"
 
 
+# Roles of an object that takes typed text, as GTK and Chromium name them; a password field is never one.
+_TEXT_ROLES = frozenset({"entry", "text"})
+
+
 def code_place(found: tuple[str, str] | None, title: str) -> str:
-    """Where VS Code's cursor is: "editor", "terminal", "other", or "" when accessibility shows nothing.
+    """Where the cursor is: "editor", "terminal", "field" (any other text box), "other", or "" when accessibility
+    shows nothing.
 
     Seen on 2026-10-30 with --force-renderer-accessibility: the editor is an
     entry named after the open file; the terminal is "Terminal 1, zsh ...".
+    On 2026-11-03 every other box was an entry too: the search view's "Search: Type Search Term …", Claude Code's
+    "Message input", and the extensions search box (an editor named "The editor is not accessible at this time …").
+    GTK programs name theirs the same way, so the same answer serves them (start).
     """
     if found is None:
         return ""
     role, name = found
-    if name.startswith("Terminal "):
+    if name.startswith("Terminal ") or role == "terminal":
         return "terminal"
     opened = plain_title(title).split(" - ")[0].strip()
-    if role in {"entry", "text"} and opened and name.strip() == opened:
+    if role in _TEXT_ROLES and opened and name.strip() == opened:
         return "editor"
+    if role in _TEXT_ROLES:
+        return "field"
     return "other"
+
+
+def field_label(name: str) -> str:
+    """How a text box is said: "search box", "message box", its own short name, or "text box"."""
+    plain = " ".join(name.split())
+    if plain.casefold().startswith("search"):
+        return "search box"
+    if plain.casefold() in {"message input", "message"}:
+        return "message box"
+    if not plain or plain.startswith("The editor is not accessible") or len(plain) > 40:
+        return "text box"
+    return plain
 
 
 def describe(desktop: Any, wid: int) -> Target:
@@ -294,12 +316,21 @@ class FieldDictation:
         if target.kind == "terminal":
             return self._result("I will not dictate into a terminal.", False, "terminal refused", "start_dictation")
         if target.kind == "other":
-            return self._result(
-                f"I can dictate into Firefox, text editors and VS Code, not {target.label}.",
-                False,
-                f"not an allowed app: {target.label}",
-                "start_dictation",
-            )
+            # Any other program: only a text box its accessibility shows with the keyboard, proved as every field is.
+            place, name = self._code_place(target)
+            if place not in {"field", "editor"}:
+                return self._result(
+                    f"I can dictate into Firefox, text editors and VS Code, not {target.label}, unless the cursor is "
+                    "in a text box I can see. Click in one, then say start dictation.",
+                    False,
+                    f"not an allowed app: {target.label}; accessibility: {place or 'nothing'}",
+                    "start_dictation",
+                )
+            if self.read_only:
+                return self._result("Read only mode will not type.", False, "read only", "start_dictation")
+            if self.dry_run:
+                return self._result(f"I would write in {target.label}.", False, "dry run", "start_dictation")
+            return self._open(replace(target, label=f"{target.label}'s {field_label(name)}"))
         if self.read_only:
             return self._result("Read only mode will not type.", False, "read only", "start_dictation")
         if self.dry_run:
@@ -313,6 +344,9 @@ class FieldDictation:
                     "The cursor is in the VS Code terminal. I will not dictate into a terminal.",
                     False, "accessibility: terminal focused", "start_dictation",
                 )
+            if place == "field":
+                # The search view, the extensions search box, an agent's message box: a text box, proved by the marker.
+                return self._open(replace(target, label=f"VS Code's {field_label(name)}"))
             if place == "other":
                 return self._result(
                     f"The cursor is in VS Code's {name or 'other panel'}, not the file. Click in the file, then say start dictation.",
@@ -704,6 +738,15 @@ class FieldDictation:
             )
         if not self._focus(target.wid):
             return self._result(f"{target.label} did not take focus.", False, "focus refused", "insert_text")
+        if target.kind == "other":
+            place, _name = self._code_place(target)
+            if place not in {"field", "editor"}:
+                self.abandon()
+                self.last_target = target
+                return self._result(
+                    f"The cursor left the text box in {target.label}. Dictation stopped. Click in it, then say start dictation.",
+                    False, f"accessibility: {place or 'nothing'} focused", "insert_text",
+                )
         if target.kind == "code":
             place, name = self._code_place(target)
             # An agent's message box is a panel, not the file: only the terminal stops that dictation.
