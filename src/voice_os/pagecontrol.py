@@ -583,7 +583,14 @@ def same_title(first: str, second: str) -> bool:
     from difflib import SequenceMatcher
 
     plain = [" ".join(text.casefold().split()) for text in (first, second)]
-    return bool(plain[0] and plain[1]) and SequenceMatcher(None, plain[0], plain[1]).ratio() >= 0.85
+    if not (plain[0] and plain[1]):
+        return False
+    # One reading can take in the snippet's first words with the title ("… with Live Python kalman filter for
+    # beginners", live on 2026-11-03): a title that holds the other whole, and is not much longer, is the same.
+    shorter, longer = sorted(plain, key=len)
+    if len(shorter) >= 15 and shorter in longer and len(shorter) >= 0.5 * len(longer):
+        return True
+    return SequenceMatcher(None, plain[0], plain[1]).ratio() >= 0.85
 
 
 def _moved_to(arguments: dict[str, str], found: list[Result], index: int) -> int:

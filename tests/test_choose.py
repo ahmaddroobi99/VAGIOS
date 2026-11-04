@@ -573,6 +573,10 @@ class WebResultTests(unittest.TestCase):
     def test_a_title_read_again_with_a_letter_misread_is_the_same_result(self):
         self.assertTrue(choose.same_title("Kalman filter for beginners | Blog", "Kalman fiIter for beginners | Blog"))
         self.assertFalse(choose.same_title("Kalman filter for beginners | Blog", "PID control explained simply"))
+        # The snippet's first words read with the title (live, 2026-11-03).
+        self.assertTrue(choose.same_title("Kalman Filter Tutorial: Interactive Course with Live Python kalman filter",
+                                          "Kalman Filter Tutorial: Interactive Course with Live Python"))
+        self.assertFalse(choose.same_title("Kalman filter", "Kalman filter tutorial for robots and drones"))
 
     def test_a_page_that_is_no_results_page_is_said(self):
         actor, desk, world, patches = _web()

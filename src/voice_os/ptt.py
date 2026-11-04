@@ -663,7 +663,9 @@ class Actor:
         # first words are taken for an older command ("find my …" as a file search) or split into steps.
         # Only the person's own words: a plan's step ("prefer dark blue themes") is never a new goal (it recursed,
         # live on 2026-11-03).
-        if not self.addon_wait and not self.site_mode and not self.agent_steps and recipe(text) is not None:
+        # A whole goal is a plan on a site too: after a web search, "find my robotics project and show its python
+        # files" was split into steps there (live, 2026-11-03).
+        if not self.addon_wait and not self.agent_steps and recipe(text) is not None:
             return self._say(self._autopilot(text))
         goal = None if self.addon_wait else explicit_goal(text)
         if goal is not None:
