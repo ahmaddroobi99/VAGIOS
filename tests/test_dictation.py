@@ -528,6 +528,25 @@ class SafetyTests(unittest.TestCase):
         said = _actor(files).accept("start dictation")
         self.assertTrue(said.startswith("I can dictate into Firefox, text editors and VS Code"), said)
         self.assertEqual(files.pastes, [])
+        # A program's list or button has the keyboard: refused too.
+        said = _actor(files, code_focus=lambda pid: ("table cell", "notes.txt")).accept("start dictation")
+        self.assertTrue(said.startswith("I can dictate into Firefox, text editors and VS Code"), said)
+        self.assertEqual(files.pastes, [])
+
+    def test_a_text_box_another_program_shows_with_the_keyboard_takes_dictation(self):
+        desk = Desk()
+        box = Box()
+        desk.add("thunar thunar", "Home - Thunar", [box])
+        desk.raise_(desk.add("python3 python3", "Voice OS"))
+        focus = {"now": ("entry", "Search")}
+        actor = _actor(desk, code_focus=lambda pid: focus["now"])
+        self.assertEqual(actor.accept("start dictation"),
+                         "Dictation on in thunar's search box. I check every phrase and never press Enter.")
+        self.assertEqual(actor.accept("holiday photos"), "Wrote that.")
+        self.assertEqual(box.text, "Holiday photos")
+        focus["now"] = ("table cell", "notes.txt")
+        self.assertIn("Dictation stopped", actor.accept("more words"))
+        self.assertEqual(box.text, "Holiday photos")
 
 
 class CodeTests(unittest.TestCase):
@@ -560,7 +579,10 @@ class CodeTests(unittest.TestCase):
         title = "● test.txt - OS - Visual Studio Code"
         self.assertEqual(code_place(("entry", "test.txt"), title), "editor")
         self.assertEqual(code_place(("entry", "Terminal 1, zsh Use Shift+Alt+F1 for terminal accessibility help"), title), "terminal")
-        self.assertEqual(code_place(("entry", "Search: Type Search Term and press Enter to search"), title), "other")
+        # Any other text box is a field (2026-11-03): dictation proves it with the marker, as it proves the editor.
+        self.assertEqual(code_place(("entry", "Search: Type Search Term and press Enter to search"), title), "field")
+        self.assertEqual(code_place(("entry", "Message input"), title), "field")
+        self.assertEqual(code_place(("terminal", ""), title), "terminal")
         self.assertEqual(code_place(("list item", "Accounts: Manage Accounts"), title), "other")
         self.assertEqual(code_place(None, title), "")
 
@@ -577,9 +599,23 @@ class CodeTests(unittest.TestCase):
         self.assertFalse(actor.field.drafting)
         pastes = len(desk.pastes)
         self.assertEqual(actor.accept("start dictation"), "The cursor is in the VS Code terminal. I will not dictate into a terminal.")
-        focus["now"] = ("entry", "Search: Type Search Term and press Enter to search")
+        focus["now"] = ("list item", "Accounts: Manage Accounts")
         self.assertIn("not the file", actor.accept("start dictation"))
         self.assertEqual(len(desk.pastes), pastes)
+
+    def test_any_other_text_box_in_vs_code_takes_dictation_after_the_marker_proves_it(self):
+        desk, wid, _panel, source = self._code()
+        focus = {"now": ("entry", "Search: Type Search Term and press Enter to search")}
+        actor = _actor(desk, code_focus=lambda pid: focus["now"])
+        self.assertEqual(actor.accept("start dictation"),
+                         "Dictation on in VS Code's search box. I check every phrase and never press Enter.")
+        self.assertEqual(desk.pastes[0], MARKER)
+        self.assertEqual(actor.accept("kalman filter"), "Wrote that.")
+        self.assertNotIn("Return", desk.keys)
+        # The keyboard moving to the terminal still stops it before anything is typed there.
+        focus["now"] = ("entry", "Terminal 1, zsh Use Shift+Alt+F1 for terminal accessibility help")
+        self.assertIn("Dictation stopped", actor.accept("rm -rf build"))
+        self.assertNotIn("rm -rf build", "".join(desk.pastes))
 
     def test_no_or_anything_else_types_nothing(self):
         desk, wid, _panel, source = self._code()

@@ -132,6 +132,48 @@ class Screen:
         worker.join(wait)
         return box.get("found", [])
 
+    def accessible_lists(self, wid: int, wait: float = 2.0) -> list[Any]:
+        """The window's showing lists and their items (voice_os.a11y.lists_in); [] when it does not answer in time."""
+        from voice_os.a11y import lists_in
+
+        found = self._window_call(wid, wait, lambda pid, title: list(lists_in(pid, title)))
+        return found if isinstance(found, list) else []
+
+    def accessible_press(self, wid: int, path: tuple[tuple[str, str], ...], wait: float = 3.0) -> str:
+        """Press the one control at ``path`` in the window (voice_os.a11y.press_in): "pressed", or why not."""
+        from voice_os.a11y import MISSING, press_in
+
+        found = self._window_call(wid, wait, lambda pid, title: press_in(pid, title, path))
+        return found if isinstance(found, str) else MISSING
+
+    def accessible_focus(self, wid: int, wait: float = 2.0) -> Any:
+        """What has the keyboard in the window's program (voice_os.a11y.focused_field_in); None when unknown."""
+        from voice_os.a11y import focused_field_in
+
+        return self._window_call(wid, wait, lambda pid, _title: focused_field_in(pid))
+
+    def _window_call(self, wid: int, wait: float, call: Any) -> Any:
+        """``call(pid, title)`` for the window, in its own thread, abandoned after ``wait`` (as accessible_controls)."""
+        try:
+            pid = self.desktop.pid(wid)
+            title = str(self.desktop.title(wid) or "")
+        except Exception:
+            return None
+        if pid <= 0:
+            return None
+        box: dict[str, Any] = {}
+
+        def run() -> None:
+            try:
+                box["found"] = call(pid, title)
+            except Exception:
+                box["found"] = None
+
+        worker = threading.Thread(target=run, daemon=True)
+        worker.start()
+        worker.join(wait)
+        return box.get("found")
+
     def words(self, wid: int) -> list[Word]:
         path = DEBUG / "latest.png"
         private_dir(path.parent)

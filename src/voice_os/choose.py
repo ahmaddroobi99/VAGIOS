@@ -1,0 +1,937 @@
+"""Choose among the options a window shows, then open, install or use the choice: the reasoning layer's first slice.
+
+The flow Ahmad asked for on 2026-11-03, in VS Code: "browse extensions" (voice_os.keyactions opens the extensions
+view), "search themes" (typed here into its search box), the results read as numbered options, then what he likes
+in his own words ("I like dark themes with blue colors") picks one (voice_os.options), and "open it", "install it"
+or "use it" acts on the pick.
+
+Capabilities, each tier computed here:
+
+- read_options (0): the items of the list the window shows, numbered ("I see 10 extensions. 1, …").
+- choose_option (0): the best item for what the person likes, and why. Nothing is pressed.
+- search_here (1): words typed into VS Code's extensions search box, then the first results read. Ctrl+Shift+X
+  puts the keyboard in that box; accessibility must then show an editable box that is not the terminal, sitting
+  above the extensions list. The box is emptied, the words pasted and read back with Ctrl+A, Ctrl+Insert before
+  anything else happens, and Enter is never pressed: the list searches as you type.
+- open_option (1): an item pressed through accessibility: an extension's page, a file or folder in the explorer.
+  An item of any other list is tier 2, raised to 3 by its words as a click is (voice_os.clicks.tier_for_label). A
+  quick pick's items are commands and are never pressed by voice.
+- install_option (3, "approve submit"): the Install button of a chosen extension VS Code does not have. It
+  downloads code from the marketplace and runs it in VS Code, so it waits as a send or a download does. A question
+  VS Code asks first (whether to trust the publisher) is left for the person to answer.
+- use_option (2, "approve"): a color theme made VS Code's theme, a setting the same words can change back; checked
+  in VS Code's own settings.json.
+
+The replies of read_options, choose_option and search_here say what the screen shows, so the audit log keeps only
+their length (private, as "where am i"). "it" and "that one" are the last choice; "number two" is the second option
+read. Each acting step is bound before its tier is computed and anything is asked: the option becomes the exact item
+read (its name, its list, its window), and the step presses that item or nothing. Only the window in use is read or
+pressed, and never a terminal.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+from pathlib import Path
+from typing import Any
+
+from voice_os.clicks import tier_for_label
+from voice_os.dictation import Target, window_in_use
+from voice_os.options import (
+    CODE_EXTENSIONS, KIND_EXTENSION, KIND_FILE, KIND_FOLDER, KIND_ITEM, KIND_PICK, KIND_THEME, Choice, Option,
+    OptionSet, choose, is_quick_pick, option_set, plain_want, rank, spoken, terms_of, theme_matches,
+)
+from voice_os.packs import Match, Pack, PackCapability
+
+NOTE = "options"
+CHOICE = "choice"
+LIKES = "likes"
+BOUND_NOTE = "option_bound"
+DONE_NOTE = "option_done"
+UNBOUND = "-"
+# What an acting step names before it is bound to the item it stands for (bind_option).
+BOUND = ("name", "kind", "window")
+# Seconds to wait for what a step can see: the list to show search results, an extension to finish installing, the
+# theme to reach settings.json, a page to open. Tests shorten them.
+SEARCH_WAIT = 8.0
+INSTALL_WAIT = 60.0
+THEME_WAIT = 4.0
+OPEN_WAIT = 3.0
+POLL = 0.4
+SETTINGS = Path.home() / ".config" / "Code" / "User" / "settings.json"
+_KINDS = frozenset({KIND_EXTENSION, KIND_THEME, KIND_FILE, KIND_PICK, KIND_ITEM, KIND_FOLDER})
+_SEARCH_MOST = 80
+_SAID_AFTER_SEARCH = 3
+
+_ORDINALS = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7, "eighth": 8,
+             "ninth": 9, "tenth": 10}
+_NUMBERS = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9,
+            "ten": 10}
+_IT = (r"(?P<it>it|that|this|that one|this one|your pick|your choice|your suggestion|the one you picked|"
+       r"the one you chose|the one you suggested)")
+_NTH = (r"(?:the )?(?P<nth>first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)"
+        r"(?: one| option| theme| extension| item)?")
+_NUMBER = r"(?:number|option|item) (?P<num>one|two|three|four|five|six|seven|eight|nine|ten|[1-9]|10)"
+_WHICH = rf"(?:{_IT}|{_NTH}|{_NUMBER})"
+
+_READ = frozenset({
+    "what are my options", "what are my choices", "list the options", "read the choices", "what can i choose from",
+    "read the extensions", "list the extensions", "what extensions are there", "read the themes", "list the themes",
+    "what themes are there", "read this list", "what is in the list", "what is in this list", "read me the options",
+})
+_READ_MORE = frozenset({"read more options", "more options", "read the next options", "next options",
+                        "read the other options"})
+# Words that read a browser's search results elsewhere; in a window with a list, they read its options.
+_READ_CLAIMED = frozenset({"read the options", "what are the options", "read the results", "what are the results",
+                           "list the results", "read the list"})
+_CHOOSE_PLAIN = frozenset({
+    # "choose for me" and "you pick" reach the packs as "choose" and "pick": the polite words go first
+    # (voice_os.controls._strip).
+    "choose", "pick", "choose one", "pick one", "help me decide",
+    "choose for me", "pick for me", "choose one for me", "pick one for me", "choose the best one", "pick the best one",
+    "choose the best one for me", "pick the best one for me", "which one should i choose", "which one should i pick",
+    "which one should i use", "which one should i install", "which one is best", "which one is the best",
+    "which one is best for me", "which one is the best for me", "what do you recommend", "which one do you recommend",
+    "what would you pick", "what would you choose", "you choose", "you pick", "help me choose", "help me pick",
+})
+# What a person likes, said in full. The packs see these words without their lead ("i like dark themes" reaches them
+# as "dark themes", voice_os.controls._strip), so the actor asks liked() first, and "i prefer …" arrives as "prefer …".
+_LIKING = re.compile(r"^(?:i (?:really |also |do )?(?:like|love|prefer|want|enjoy)|i would (?:prefer|like|love)|"
+                     r"i'?d (?:prefer|like|love)|i'?m looking for|i am looking for|i'?m into|i am into) "
+                     r"(?!to )(?P<want>.+)$")
+_CHOOSE_WANT = (
+    re.compile(r"^(?:prefer|love|enjoy) (?!to )(?P<want>.+)$"),
+    re.compile(r"^my (?:preferred|favorite|favourite|ideal) (?:themes?|extensions?|one|option|colou?rs?|style|look)"
+               r" (?:is|are|would be) (?P<want>.+)$"),
+    re.compile(r"^(?:choose|pick|select)(?: me)? (?:a|an|one|something|the one|one of them|a theme|an extension|"
+               r"a color theme)(?: for me)? (?:that is|that's|that has|which is|which has|with|in|like|that looks)"
+               r" (?P<want>.+)$"),
+    re.compile(r"^(?:choose|pick|select)(?: me)? (?:a|an|one|the) (?P<want>.+?) (?:theme|one|extension|option)"
+               r"(?: for me)?$"),
+    re.compile(r"^(?:something|anything) (?P<want>.+)$"),
+    re.compile(r"^which (?:one|theme|extension|option) (?:is|would be) (?:the )?best for (?P<want>.+)$"),
+)
+# A pronoun is no preference: "i like it" is not a choice to make.
+_NO_WANT = frozenset({"it", "that", "this", "that one", "this one", "them", "those", "these", "one"})
+_OPEN = re.compile(rf"^(?:open|show|show me|go to|see) {_IT}$")
+_OPEN_NUMBERED = re.compile(rf"^(?:open|show|show me|see) (?:{_NTH}|{_NUMBER})$")
+_INSTALL = re.compile(rf"^install {_WHICH}(?: for me)?$")
+_USE = re.compile(rf"^(?:use|set|switch to|make|try) {_WHICH}(?: as (?:my|the) (?:colou?r )?theme| my (?:colou?r )?"
+                  r"theme| the (?:colou?r )?theme| as (?:my|the) theme)?$")
+_USE_FIXED = {"use that theme": "it", "use this theme": "it", "use the theme you picked": "it",
+              "switch to that theme": "it", "make that my theme": "it", "set the theme": "it"}
+# "search themes", "search for dark themes", "find a python extension", "search the extensions for git".
+_SEARCH_IN = re.compile(r"^(?:search|look in|look through) (?:the )?(?:vs code )?(?:extensions|extension marketplace|"
+                        r"marketplace|extension store)(?: for)? (?P<text>.+)$")
+_SEARCH_KIND = re.compile(r"^(?:search for|look for|find me|get me|show me|search|find|browse)(?: some| a| an| the)? "
+                          r"(?P<text>(?:[a-z0-9+#.'-]+ ){0,5}?(?:extensions?|(?:colou?r )?themes?))"
+                          r"(?: (?:in|for|on) vs code)?$")
+_SEARCH_CLAIMED = re.compile(r"^(?:search here for|search in here for|search this list for|search for|look for|"
+                             r"search|find) (?P<text>.+)$")
+_SEARCH_TEXT = re.compile(r"^[\w .,+#'/:@-]{1,80}$")
+
+
+def _number(found: re.Match[str]) -> str:
+    """"it", or the number an ordinal or a number named."""
+    groups = found.groupdict()
+    if groups.get("it"):
+        return "it"
+    if groups.get("nth"):
+        return str(_ORDINALS[groups["nth"]])
+    raw = groups.get("num") or ""
+    return str(_NUMBERS.get(raw) or int(raw))
+
+
+def _unbound(option: str) -> dict[str, str]:
+    return {"option": option, **dict.fromkeys(BOUND, UNBOUND)}
+
+
+def _want(raw: str) -> str | None:
+    want = plain_want(raw)
+    if not want or want in _NO_WANT:
+        return None
+    return want
+
+
+def liked(text: str, ctx: Any) -> str | None:
+    """What the person likes, from words said in full ("i like dark themes"), while there is something to choose
+    from: options read in the window in use within FRESH_SECONDS, or VS Code showing its extensions list or a quick
+    pick. None otherwise, and the words keep their other meanings. The actor (voice_os.ptt) asks this before the
+    lead words are stripped, and sends "prefer <what>" on to this pack."""
+    found = _LIKING.match(text)
+    if found is None:
+        return None
+    want = _want(found.group("want"))
+    if want is None:
+        return None
+    target = window_in_use(ctx.desktop)
+    if target is None or target.kind in {"terminal", "browser"}:
+        return None
+    shown = ctx.notes.get(NOTE)
+    if isinstance(shown, OptionSet) and shown.fresh() and shown.wid == target.wid:
+        return want
+    if target.kind == "code" and ctx.screen is not None and any(
+            item_list.name == CODE_EXTENSIONS or is_quick_pick(item_list, "code") for item_list in _lists(ctx, target)):
+        return want
+    return None
+
+
+def match(phrase: str) -> Match:
+    if phrase in _READ:
+        return "read_options", {"start": "1"}
+    if phrase in _READ_MORE:
+        return "read_options", {"start": "more"}
+    if phrase in _CHOOSE_PLAIN:
+        return "choose_option", {"want": UNBOUND}
+    found = _OPEN.match(phrase)
+    if found:
+        return "open_option", _unbound(_number(found))
+    found = _INSTALL.match(phrase)
+    if found:
+        return "install_option", _unbound(_number(found))
+    if phrase in _USE_FIXED:
+        return "use_option", _unbound(_USE_FIXED[phrase])
+    found = _USE.match(phrase)
+    if found:
+        return "use_option", _unbound(_number(found))
+    for pattern in (_SEARCH_IN, _SEARCH_KIND):
+        found = pattern.match(phrase)
+        if found:
+            text = " ".join(found.group("text").split())
+            if not _SEARCH_TEXT.match(text):
+                return "Say the words to search for, in plain letters and numbers."
+            return "search_here", {"text": text, "where": "extensions"}
+    for pattern in _CHOOSE_WANT:
+        found = pattern.match(phrase)
+        if found:
+            want = _want(found.group("want"))
+            return None if want is None else ("choose_option", {"want": want})
+    return None
+
+
+# --- what the window in use shows ---
+
+
+def _app(target: Target) -> str:
+    return "code" if target.kind == "code" else target.kind
+
+
+def _where_label(target: Target) -> str:
+    return "VS Code" if target.kind == "code" else target.label
+
+
+def _lists(ctx: Any, target: Target) -> list[Any]:
+    reader = getattr(ctx.screen, "accessible_lists", None) if ctx.screen is not None else None
+    if reader is None:
+        return []
+    try:
+        return list(reader(target.wid))
+    except Exception:
+        return []
+
+
+def _read(ctx: Any, target: Target) -> OptionSet | None:
+    title = str(ctx.desktop.title(target.wid) or "")
+    return option_set(_lists(ctx, target), target.wid, title, _app(target), _where_label(target))
+
+
+def _usable(ctx: Any) -> Target | str:
+    """The window in use when its lists can be read, else what to say."""
+    target = window_in_use(ctx.desktop)
+    if target is None:
+        return "I cannot see a window to read."
+    if target.kind == "terminal":
+        return "I do not read or press anything in the terminal."
+    if target.kind == "browser":
+        return "Firefox's lists are not readable here. For search results, say read the results."
+    if ctx.screen is None:
+        return "I cannot read the screen."
+    return target
+
+
+def _no_list(target: Target) -> str:
+    if target.kind == "code":
+        return "I see no list in VS Code. Say browse extensions, then search themes."
+    return f"I see no list in {target.label}."
+
+
+def _noun(found: OptionSet) -> str:
+    return {KIND_EXTENSION: "extensions", KIND_THEME: "themes"}.get(found.kind, "options")
+
+
+def claim(phrase: str, ctx: Any) -> tuple[str, dict[str, str]] | None:
+    """Words other commands also understand, taken while the window in use shows what they are meant for here:
+    "read the options" with a list showing, "open number two" with options read from it, and "search …" with VS
+    Code's extensions list showing (voice_os.packs.Pack.claim, asked by the runtime)."""
+    if phrase in _READ_CLAIMED:
+        usable = _usable(ctx)
+        if isinstance(usable, str) or not _lists(ctx, usable):
+            return None
+        return "read_options", {"start": "1"}
+    target = window_in_use(ctx.desktop)
+    found = _OPEN_NUMBERED.match(phrase)
+    if found:
+        shown = ctx.notes.get(NOTE)
+        if not isinstance(shown, OptionSet) or not shown.fresh() or shown.by_number(int(_number(found))) is None:
+            return None
+        # Folders were said, not shown: their numbers hold whatever window is in front.
+        if shown.kind != KIND_FOLDER and (target is None or target.wid != shown.wid):
+            return None
+        return "open_option", _unbound(_number(found))
+    found = _SEARCH_CLAIMED.match(phrase)
+    if found:
+        if target is None or target.kind != "code" or ctx.screen is None:
+            return None
+        if not any(item_list.name == CODE_EXTENSIONS for item_list in _lists(ctx, target)):
+            return None
+        text = " ".join(found.group("text").split())
+        return ("search_here", {"text": text, "where": "extensions"}) if _SEARCH_TEXT.match(text) else None
+    return None
+
+
+# --- read_options ---
+
+
+def run_read_options(arguments: dict[str, str], ctx: Any) -> str:
+    ctx.notes.pop(DONE_NOTE, None)
+    target = _usable(ctx)
+    if isinstance(target, str):
+        return target
+    found = _read(ctx, target)
+    if found is None:
+        return _no_list(target)
+    start = 1
+    if arguments.get("start") == "more":
+        last = ctx.notes.get("options_said")
+        start = last + 1 if isinstance(last, int) and last < len(found.options) else 1
+    ctx.notes[NOTE] = found
+    ctx.notes["options_said"] = min(start - 1 + 5, len(found.options))
+    ctx.notes[DONE_NOTE] = f"{len(found.options)} options read from {found.where}"
+    return spoken(found, start)
+
+
+def verify_read_options(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
+    done = ctx.notes.get(DONE_NOTE)
+    return (True, f"{done} (accessibility tree)") if isinstance(done, str) else (False, said)
+
+
+# --- choose_option ---
+
+
+def _model(ctx: Any) -> Any:
+    from voice_os.llm import for_purpose
+
+    agent = getattr(ctx, "agent_model", None)
+    model = for_purpose(agent if agent is not None else getattr(ctx, "local_model", None), "plan")
+    if model is None:
+        return None
+    try:
+        return None if str(model.ready() or "") else model
+    except Exception:
+        return None
+
+
+def _shares_options(model: Any) -> bool:
+    from voice_os.report import is_cloud, load_settings
+
+    return model is not None and (not is_cloud(model) or load_settings().cloud_choice_text)
+
+
+def _next_words(found: OptionSet, option: Option) -> str:
+    if found.kind == KIND_EXTENSION:
+        if "Set Color Theme" in option.buttons:
+            return "Say use it to make it your color theme."
+        if option.installed:
+            return "You have it already. Say open it to see its page."
+        return "Say open it to see its page, or install it."
+    if found.kind == KIND_THEME:
+        return "Say use it to make it your color theme."
+    if found.kind == KIND_PICK:
+        return "Press Enter yourself to run it; I do not run commands from a quick pick."
+    return "Say open it."
+
+
+def run_choose(arguments: dict[str, str], ctx: Any) -> str:
+    ctx.notes.pop(DONE_NOTE, None)
+    raw = arguments.get("want", UNBOUND)
+    want = raw if raw != UNBOUND else str(ctx.notes.get(LIKES) or "")
+    if not want:
+        return "Tell me what you like, for example: I like dark themes with blue colors."
+    target = _usable(ctx)
+    if isinstance(target, str):
+        return target
+    found = _read(ctx, target)
+    if found is None:
+        return _no_list(target)
+    ctx.notes[NOTE] = found
+    ctx.notes[LIKES] = want
+    model = _model(ctx)
+    ctx.cancel.check()
+    picked = choose(found.options, want, model, share_options=_shares_options(model))
+    ctx.cancel.check()
+    if isinstance(picked, str):
+        search = f"Say search for {want}." if found.kind == KIND_EXTENSION else "Say read the options."
+        return f"None of the {len(found.options)} {_noun(found)} here matches {want}. {search}"
+    ctx.notes[CHOICE] = (found, picked.option)
+    ctx.notes[DONE_NOTE] = f"picked number {picked.option.number} of {len(found.options)} by {picked.how}"
+    how = "" if picked.how == "model" else " I matched your words; the list itself did not leave this computer."
+    return (f"I would pick number {picked.option.number}, {picked.option.said(detail=False)}. {picked.why}{how} "
+            f"{_next_words(found, picked.option)}")
+
+
+def verify_choose(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
+    done = ctx.notes.get(DONE_NOTE)
+    return (True, done) if isinstance(done, str) else (False, said)
+
+
+# --- binding an acting step to its item ---
+
+
+def _safe_name(option: Option) -> str:
+    """The option's name as an argument: words the argument check refuses (; | & $ ` and new lines) are dropped."""
+    text = option.name.replace("&", " and ") + (f" by {option.publisher}" if option.publisher else "")
+    return " ".join(re.sub(r"[;|$`\n]", " ", text).split())[:120] or "the item"
+
+
+def _folder_still(found: OptionSet, option: Option) -> tuple[OptionSet, Option] | str:
+    """A folder option, while the folder is still there; else what to say."""
+    return (found, option) if Path(option.raw).is_dir() else f"The folder {option.name} is not there any more."
+
+
+def _resolve(ctx: Any, which: str) -> tuple[OptionSet, Option] | str:
+    """The option set and option "it" or a number stands for, read again now; else what to say."""
+    shown = ctx.notes.get(NOTE)
+    chosen = ctx.notes.get(CHOICE)
+    if which == "it" and isinstance(chosen, tuple) and len(chosen) == 2 and isinstance(chosen[0], OptionSet) \
+            and chosen[0].kind == KIND_FOLDER and isinstance(chosen[1], Option):
+        return _folder_still(chosen[0], chosen[1])
+    if which != "it" and isinstance(shown, OptionSet) and shown.kind == KIND_FOLDER:
+        picked_folder = shown.by_number(int(which))
+        if picked_folder is None:
+            return f"There is no number {which}. The folders go from 1 to {len(shown.options)}."
+        return _folder_still(shown, picked_folder)
+    target = _usable(ctx)
+    if isinstance(target, str):
+        return target
+    if which == "it":
+        if not (isinstance(chosen, tuple) and len(chosen) == 2):
+            return "I have not picked anything yet. Say read the options, then tell me what you like."
+        before, option = chosen
+    else:
+        if not isinstance(shown, OptionSet):
+            return "Say read the options first, so the numbers are the ones you hear."
+        before = shown
+        picked = shown.by_number(int(which))
+        if picked is None:
+            return f"There is no number {which}. The options go from 1 to {len(shown.options)}."
+        option = picked
+    if not isinstance(before, OptionSet) or not isinstance(option, Option):
+        return "I have not picked anything yet."
+    if before.wid != target.wid:
+        return "That list was in another window. Go back to it, or say read the options here."
+    now = _read(ctx, target)
+    same = None if now is None else next((item for item in now.options if item.raw == option.raw), None)
+    if now is None or same is None:
+        return f"{option.name} is no longer in the list, so I did nothing. Say read the options again."
+    return now, same
+
+
+def _bind(arguments: dict[str, str], ctx: Any, capability: str) -> str:
+    which = arguments.get("option", "")
+    if [arguments.get(key) for key in BOUND] != [UNBOUND] * len(BOUND) or not re.fullmatch(r"it|[0-9]{1,2}", which):
+        return ""
+    resolved = _resolve(ctx, which)
+    if isinstance(resolved, str):
+        return resolved
+    found, option = resolved
+    problem = _refusal(capability, found, option)
+    if problem:
+        return problem
+    arguments.update({"name": _safe_name(option), "kind": found.kind, "window": str(found.wid)})
+    ctx.notes[BOUND_NOTE] = (found, option, dict(arguments))
+    return ""
+
+
+def _refusal(capability: str, found: OptionSet, option: Option) -> str:
+    if capability == "open_option":
+        if found.kind == KIND_PICK:
+            return "A quick pick's items are commands; I do not run them by voice. Press Enter yourself."
+        if found.kind == KIND_THEME:
+            return f"Say use it to make {option.name} your color theme."
+    if capability == "install_option":
+        if found.kind != KIND_EXTENSION:
+            return "Only a VS Code extension can be installed this way."
+        if option.installed or "Install" not in option.buttons:
+            return f"{option.name} is installed already." if option.installed else (
+                f"{option.name} shows no Install button, so I did nothing.")
+    if capability == "use_option":
+        if found.kind == KIND_EXTENSION:
+            if "Set Color Theme" not in option.buttons:
+                return (f"{option.name} is not installed yet. Say install it first." if not option.installed
+                        else f"{option.name} has no color theme to use.")
+        elif found.kind != KIND_THEME:
+            return "I can only make a color theme VS Code's theme."
+    return ""
+
+
+def bind_open(arguments: dict[str, str], ctx: Any) -> str:
+    return _bind(arguments, ctx, "open_option")
+
+
+def bind_install(arguments: dict[str, str], ctx: Any) -> str:
+    return _bind(arguments, ctx, "install_option")
+
+
+def bind_use(arguments: dict[str, str], ctx: Any) -> str:
+    return _bind(arguments, ctx, "use_option")
+
+
+def _bound(arguments: dict[str, str], ctx: Any) -> tuple[OptionSet, Option] | str:
+    """The item this step was bound to, when it is still the one asked and approved; else what to say."""
+    note = ctx.notes.get(BOUND_NOTE)
+    if not (isinstance(note, tuple) and len(note) == 3):
+        return "I lost track of which item that was, so I did nothing. Say it again."
+    found, option, asked = note
+    if not isinstance(found, OptionSet) or not isinstance(option, Option) or asked != arguments:
+        return "That is not the item that was asked about, so I did nothing. Say it again."
+    if found.kind == KIND_FOLDER:
+        return _folder_still(found, option)
+    target = window_in_use(ctx.desktop)
+    if target is None or target.wid != found.wid:
+        return "The window changed, so I did nothing."
+    now = _read(ctx, target)
+    same = None if now is None else next((item for item in now.options if item.raw == option.raw), None)
+    if now is None or same is None:
+        return f"{option.name} is no longer in the list, so I did nothing. Say read the options again."
+    return now, same
+
+
+def _front(ctx: Any, wid: int) -> bool:
+    from voice_os.keyactions import _bring_to_front
+
+    target = window_in_use(ctx.desktop)
+    return target is not None and target.wid == wid and _bring_to_front(ctx.desktop, target)
+
+
+def _press(ctx: Any, found: OptionSet, option: Option, button: str = "") -> str:
+    """Press the option, or one of its buttons, through accessibility: "pressed", or why not."""
+    from voice_os.a11y import MISSING, PRESSED
+
+    item = ((found.list_role, found.list_name), (option.role, option.raw))
+    status = MISSING
+    for role in (("button", "push button") if button else ("",)):
+        path = item + ((role, button),) if button else item
+        status = ctx.screen.accessible_press(found.wid, path)
+        if status != MISSING:
+            break
+    return PRESSED if status == PRESSED else status
+
+
+def _not_pressed(status: str, what: str) -> str:
+    if status == "several":
+        return f"I see more than one {what}, so I pressed nothing."
+    if status == "failed":
+        return f"VS Code did not take the press on {what}. Check it before saying it again."
+    if status == "no action":
+        return f"{what} cannot be pressed through accessibility, so I did nothing."
+    return f"I could not find {what} to press, so I did nothing."
+
+
+# --- open_option ---
+
+
+def _changed_title(ctx: Any, wid: int, before: str, wait: float) -> str:
+    end = time.monotonic() + wait
+    while True:
+        title = str(ctx.desktop.title(wid) or "")
+        if title and title != before:
+            return title
+        if time.monotonic() >= end:
+            return ""
+        ctx.cancel.check()
+        time.sleep(POLL)
+
+
+def run_open_option(arguments: dict[str, str], ctx: Any) -> str:
+    from voice_os.a11y import PRESSED
+
+    ctx.notes.pop(DONE_NOTE, None)
+    bound = _bound(arguments, ctx)
+    if isinstance(bound, str):
+        return bound
+    found, option = bound
+    if found.kind == KIND_FOLDER:
+        from voice_os.folderpick import open_path
+
+        problem = open_path(ctx, Path(option.raw))
+        if problem:
+            return problem
+        ctx.notes[DONE_NOTE] = f"a Thunar window titled {Path(option.raw).name} is in front"
+        return f"The folder {option.name} is open."
+    if not _front(ctx, found.wid):
+        return "That window did not come to the front, so I pressed nothing."
+    before = str(ctx.desktop.title(found.wid) or "")
+    status = _press(ctx, found, option)
+    if status != PRESSED:
+        return _not_pressed(status, option.name)
+    title = _changed_title(ctx, found.wid, before, OPEN_WAIT)
+    if found.kind == KIND_EXTENSION:
+        if option.name.casefold() in title.casefold():
+            ctx.notes[DONE_NOTE] = f"the editor title is now {title}"
+            follow = "Say use it to make it your color theme." if "Set Color Theme" in option.buttons else (
+                "Say install it." if "Install" in option.buttons else "")
+            return f"Opened the page of {option.name}. {follow}".strip()
+        return f"I pressed {option.name}, but its page did not open."
+    ctx.notes[DONE_NOTE] = f"pressed {option.name}" + (f"; the title is now {title}" if title else "")
+    return f"Opened {option.name}." if title else f"Pressed {option.name}; the title did not change."
+
+
+def verify_done(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
+    done = ctx.notes.get(DONE_NOTE)
+    return (True, done) if isinstance(done, str) else (False, said)
+
+
+def _open_tier(arguments: dict[str, str]) -> int:
+    kind = arguments.get("kind", "")
+    if kind in {KIND_EXTENSION, KIND_FILE, KIND_FOLDER, UNBOUND}:
+        return 1
+    # The label's words as a click's are judged: lower case, punctuation gone ("Delete all" is tier 3).
+    words = " ".join(re.sub(r"[^a-z0-9]+", " ", arguments.get("name", "").casefold()).split())
+    return max(2, tier_for_label(words))
+
+
+# --- install_option ---
+
+
+def _extension_folders() -> set[str]:
+    try:
+        return {path.name for path in (Path.home() / ".vscode" / "extensions").iterdir() if path.is_dir()}
+    except OSError:
+        return set()
+
+
+def run_install_option(arguments: dict[str, str], ctx: Any) -> str:
+    from voice_os.a11y import PRESSED
+
+    ctx.notes.pop(DONE_NOTE, None)
+    bound = _bound(arguments, ctx)
+    if isinstance(bound, str):
+        return bound
+    found, option = bound
+    if not _front(ctx, found.wid):
+        return "VS Code did not come to the front, so I pressed nothing."
+    folders = _extension_folders()
+    status = _press(ctx, found, option, "Install")
+    if status != PRESSED:
+        return _not_pressed(status, f"{option.name}'s Install button")
+    end = time.monotonic() + INSTALL_WAIT
+    while time.monotonic() < end:
+        ctx.cancel.check()
+        time.sleep(POLL)
+        now = _read(ctx, window_in_use(ctx.desktop) or Target(found.wid, "", "code", "VS Code"))
+        same = None if now is None else next((item for item in now.options if item.name == option.name
+                                              and item.publisher == option.publisher), None)
+        if same is not None and same.installed:
+            added = sorted(_extension_folders() - folders)
+            ctx.notes[DONE_NOTE] = (f"{option.name} shows {', '.join(same.buttons)}"
+                                    + (f"; new folder {added[0]}" if added else ""))
+            ctx.notes[NOTE] = now
+            follow = " Say use it to make it your color theme." if "Set Color Theme" in same.buttons else ""
+            return f"Installed {option.name}.{follow}"
+    return (f"I pressed Install on {option.name}, but I cannot see it installed yet. VS Code may be asking you "
+            "something, such as whether you trust the publisher: answer it yourself.")
+
+
+# --- use_option ---
+
+
+def color_theme(path: Path | None = None) -> str:
+    """The color theme in VS Code's user settings.json ("" when unset or unreadable). The file may hold comments,
+    so the one setting is read by its own pattern rather than as JSON."""
+    try:
+        text = (path or SETTINGS).read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    found = re.search(r'"workbench\.colorTheme"\s*:\s*("(?:[^"\\]|\\.)*")', text)
+    if found is None:
+        return ""
+    try:
+        value = json.loads(found.group(1))
+    except ValueError:
+        return ""
+    return value if isinstance(value, str) else ""
+
+
+def _quick_themes(ctx: Any, wid: int, wait: float) -> OptionSet | None:
+    """The color theme picker's themes, once it shows them."""
+    end = time.monotonic() + wait
+    while True:
+        target = window_in_use(ctx.desktop)
+        found = None if target is None or target.wid != wid else _read(ctx, target)
+        if found is not None and found.kind == KIND_THEME:
+            return found
+        if time.monotonic() >= end:
+            return None
+        ctx.cancel.check()
+        time.sleep(POLL)
+
+
+def _theme_set(ctx: Any, wanted: str, before: str) -> str:
+    """The theme settings.json shows once it changed to ``wanted``; "" while it has not. VS Code removes the setting
+    when the theme chosen is its default ("Dark 2026, Default Dark", seen 2026-11-03), so a setting gone after a
+    default theme was chosen is that theme."""
+    default = ", Default " in wanted
+    end = time.monotonic() + THEME_WAIT
+    while True:
+        theme = color_theme()
+        if theme and theme != before and (not wanted or theme_matches(theme, wanted)):
+            return theme
+        if default and not theme and before:
+            return wanted.split(", ")[0]
+        if time.monotonic() >= end:
+            return ""
+        ctx.cancel.check()
+        time.sleep(POLL)
+
+
+def run_use_option(arguments: dict[str, str], ctx: Any) -> str:
+    from voice_os.a11y import PRESSED
+
+    ctx.notes.pop(DONE_NOTE, None)
+    bound = _bound(arguments, ctx)
+    if isinstance(bound, str):
+        return bound
+    found, option = bound
+    if not _front(ctx, found.wid):
+        return "VS Code did not come to the front, so I pressed nothing."
+    before = color_theme()
+    themes, theme = found, option
+    if found.kind == KIND_EXTENSION:
+        status = _press(ctx, found, option, "Set Color Theme")
+        if status != PRESSED:
+            return _not_pressed(status, f"{option.name}'s Set Color Theme button")
+        picker = _quick_themes(ctx, found.wid, THEME_WAIT)
+        if picker is None:
+            return f"I pressed Set Color Theme on {option.name}, but no list of its themes appeared."
+        likes = str(ctx.notes.get(LIKES) or "")
+        ranked: Choice | None = rank(picker.options, terms_of(likes), "word match") if likes else None
+        themes, theme = picker, ranked.option if ranked is not None else picker.options[0]
+    if before and theme_matches(before, theme.name):
+        ctx.notes[DONE_NOTE] = f"settings.json already has {before}"
+        return f"{before} is already your color theme."
+    status = _press(ctx, themes, theme)
+    if status != PRESSED:
+        return _not_pressed(status, theme.name)
+    now = _theme_set(ctx, theme.name, before)
+    if not now:
+        return f"I chose {theme.name}, but VS Code's settings do not show it yet."
+    ctx.notes[DONE_NOTE] = f"settings.json workbench.colorTheme is {now} (was {before or 'unset'})"
+    back = f" To go back, say change the color theme and pick {before}." if before else ""
+    return f"Your color theme is now {now}.{back}"
+
+
+# --- search_here ---
+
+
+def _field_value(ctx: Any, still: Any) -> str | None:
+    """What the box with the keyboard holds: Ctrl+A, Ctrl+Insert, then End. The clipboard is put back.
+
+    The same read-back dictation uses (voice_os.dictation.FieldDictation._field_value)."""
+    from voice_os.dictation import _SENTINEL
+
+    desktop = ctx.desktop
+    try:
+        previous = desktop.clipboard_text()
+    except Exception:
+        previous = ""
+    try:
+        desktop.set_clipboard_text(_SENTINEL)
+        if not still():
+            return None
+        desktop.key("ctrl+a")
+        desktop.key("ctrl+Insert")
+        copied = desktop.clipboard_text()
+        for _ in range(6):
+            if copied != _SENTINEL:
+                break
+            time.sleep(0.05)
+            copied = desktop.clipboard_text()
+    except Exception:
+        return None
+    finally:
+        try:
+            desktop.set_clipboard_text(previous)
+        except Exception:
+            pass
+    if still():
+        desktop.key("End")
+    return "" if copied == _SENTINEL else str(copied)
+
+
+def _extension_names(ctx: Any, target: Target) -> tuple[str, ...]:
+    for item_list in _lists(ctx, target):
+        if item_list.name == CODE_EXTENSIONS:
+            return tuple(item.name for item in item_list.items)
+    return ()
+
+
+_NOT_IN_BOX = "The keyboard is not in the extensions search box, so I typed nothing."
+
+
+def _search_box(ctx: Any, target: Target) -> str:
+    """"" when the keyboard is in VS Code's extensions search box, else why not.
+
+    The box is an editor whose text area accessibility names "The editor is not accessible at this time …" and draws
+    zero pixels wide at the box's left edge, just above the extensions list (read on 2026-11-03)."""
+    reader = getattr(ctx.screen, "accessible_focus", None)
+    field = reader(target.wid) if reader is not None else None
+    if field is None:
+        return "I cannot see what has the keyboard in VS Code, so I typed nothing."
+    if field.password or not field.editable or field.name.startswith("Terminal "):
+        return _NOT_IN_BOX
+    for item_list in _lists(ctx, target):
+        if item_list.name == CODE_EXTENSIONS:
+            beside = item_list.x - 60 <= field.x <= item_list.x + item_list.width
+            above = item_list.y - 200 <= field.y <= item_list.y
+            return "" if beside and above else _NOT_IN_BOX
+    return ""
+
+
+def _into_search_box(ctx: Any, target: Target) -> str:
+    """Put the keyboard in the extensions search box: "" when it is there, else why not.
+
+    Show Extensions (Ctrl+Shift+X) puts it there from anywhere but the extensions view itself, where it sends the
+    keyboard to the editor instead (seen on 2026-11-03). So it is pressed only when the box does not have the
+    keyboard already, and once more when the first press took the keyboard out of the view."""
+    problem = _search_box(ctx, target)
+    for _press_number in range(2):
+        if not problem:
+            return ""
+        ctx.cancel.check()
+        ctx.desktop.key("ctrl+shift+x")
+        time.sleep(0.5)
+        problem = _search_box(ctx, target)
+    return problem
+
+
+def run_search_here(arguments: dict[str, str], ctx: Any) -> str:
+    ctx.notes.pop(DONE_NOTE, None)
+    text = arguments["text"]
+    target = window_in_use(ctx.desktop)
+    if target is None or target.kind != "code":
+        return "I search VS Code's extensions when VS Code is the window you are using. Click in VS Code first."
+    if ctx.screen is None:
+        return "I cannot read the screen."
+    if not _front(ctx, target.wid):
+        return "VS Code did not come to the front, so I typed nothing."
+    desktop = ctx.desktop
+
+    def still() -> bool:
+        active = desktop.active_window()
+        return not ctx.cancel.cancelled and active is not None and active.id == target.wid
+
+    before = _extension_names(ctx, target)
+    problem = _into_search_box(ctx, target)
+    if problem:
+        return problem
+    if not still():
+        return "VS Code lost the keyboard, so I typed nothing."
+    desktop.key("ctrl+a")
+    if not desktop.paste_text(text, guard=still):
+        return "I could not paste into the search box."
+    value = _field_value(ctx, still)
+    if value is None or " ".join(value.split()) != text:
+        return "The search box does not read back what I typed. Check it before going on."
+    ctx.cancel.check()
+    end = time.monotonic() + SEARCH_WAIT
+    names = _extension_names(ctx, target)
+    while (not names or names == before) and time.monotonic() < end:
+        ctx.cancel.check()
+        time.sleep(POLL)
+        names = _extension_names(ctx, target)
+    found = _read(ctx, target)
+    ctx.notes[DONE_NOTE] = f"the search box reads back '{text}'"
+    if found is None or not names:
+        return f"Searched the extensions for {text}. No results show yet."
+    ctx.notes[NOTE] = found
+    ctx.notes["options_said"] = min(_SAID_AFTER_SEARCH, len(found.options))
+    ctx.notes[DONE_NOTE] += f"; the list shows {len(found.options)} items"
+    return (f"Searched the extensions for {text}. {spoken(found, 1, _SAID_AFTER_SEARCH)} "
+            "Tell me what you like, and I will pick one.")
+
+
+# --- argument checks, tiers and goal lines ---
+
+
+def _valid_start(arguments: dict[str, str]) -> bool:
+    return set(arguments) == {"start"} and (arguments["start"] == "more" or arguments["start"] == "1")
+
+
+def _valid_want(arguments: dict[str, str]) -> bool:
+    want = arguments.get("want", "")
+    return set(arguments) == {"want"} and (want == UNBOUND or plain_want(want) == want != "")
+
+
+def _valid_option(arguments: dict[str, str]) -> bool:
+    if set(arguments) != {"option", *BOUND} or not re.fullmatch(r"it|[0-9]{1,2}", arguments["option"]):
+        return False
+    kind, window = arguments["kind"], arguments["window"]
+    return (kind == UNBOUND or kind in _KINDS) and (window == UNBOUND or window.isdigit())
+
+
+def _valid_search(arguments: dict[str, str]) -> bool:
+    return (set(arguments) == {"text", "where"} and arguments["where"] == "extensions"
+            and _SEARCH_TEXT.match(arguments["text"]) is not None and len(arguments["text"]) <= _SEARCH_MOST)
+
+
+def _item_said(arguments: dict[str, str]) -> str:
+    name = arguments.get("name", UNBOUND)
+    if name != UNBOUND:
+        return name
+    return "your pick" if arguments.get("option") == "it" else f"number {arguments.get('option', '')}"
+
+
+def _open_goal(arguments: dict[str, str]) -> str:
+    said = f"open {_item_said(arguments)}"
+    return said if _open_tier(arguments) >= 2 else f"{said[:1].upper()}{said[1:]}."
+
+
+_PHRASES = (
+    "read the options", "what are my options", "read more options", "choose for me", "pick the best one for me",
+    "which one should i choose", "open it", "install it", "use it", "use that theme", "set it as my theme",
+    "search themes", "search for themes", "search the extensions for themes", "search for dark themes",
+    "find a dark theme", "i like dark themes", "i prefer light themes",
+)
+
+PACK = Pack(
+    name="choose in apps",
+    capabilities=(
+        PackCapability("read_options", 0, frozenset({"start"}), run_read_options, verify_read_options, _valid_start,
+                       lambda _arguments: "Read the options the window shows.", timeout_s=12.0, private=True),
+        PackCapability("choose_option", 0, frozenset({"want"}), run_choose, verify_choose, _valid_want,
+                       lambda arguments: ("Pick the option that fits what you like."
+                                          if arguments.get("want", UNBOUND) == UNBOUND
+                                          else f"Pick the option that fits: {arguments.get('want', '')}."),
+                       timeout_s=60.0, private=True),
+        PackCapability("search_here", 1, frozenset({"text", "where"}), run_search_here, verify_done, _valid_search,
+                       lambda arguments: f"Search VS Code's extensions for {arguments.get('text', '')}.",
+                       timeout_s=30.0, private=True),
+        PackCapability("open_option", 1, frozenset({"option", *BOUND}), run_open_option, verify_done, _valid_option,
+                       _open_goal, timeout_s=15.0, tier_of=_open_tier, bind=bind_open),
+        # Goals of tier 2 and 3 are read inside "Say approve to …", so they stay lower case.
+        PackCapability("install_option", 3, frozenset({"option", *BOUND}), run_install_option, verify_done,
+                       _valid_option,
+                       lambda arguments: f"install the VS Code extension {_item_said(arguments)}",
+                       timeout_s=INSTALL_WAIT + 30.0, idempotent=False, bind=bind_install),
+        PackCapability("use_option", 2, frozenset({"option", *BOUND}), run_use_option, verify_done, _valid_option,
+                       lambda arguments: f"make {_item_said(arguments)} VS Code's color theme",
+                       timeout_s=25.0, bind=bind_use),
+    ),
+    match=match,
+    phrases=lambda: _PHRASES,
+    commands=("read the options | choose for me | i like <what you like> | open it | install it | use it | "
+              "search the extensions for <words>"),
+    claim=claim,
+)

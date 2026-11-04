@@ -57,11 +57,15 @@ class PhraseTests(unittest.TestCase):
                 self.assertEqual((command.kind, command.name, command.extra), ("action", name, extra))
 
     def test_sentences_and_parts_of_windows_keep_their_older_meaning(self):
-        for phrase in ("open your mind to new ideas", "open the door for me please", "open my mind", "open it",
-                       "open that one", "go to sleep", "open settings please",
-                       "open the window and read a book", "open lichess and scroll down"):
+        for phrase in ("open your mind to new ideas", "open the door for me please", "open my mind", "go to sleep",
+                       "open settings please", "open the window and read a book", "open lichess and scroll down"):
             with self.subTest(phrase=phrase):
                 self.assertEqual(parse(phrase).name, "open_app")
+        # Changed on purpose (2026-11-03): "open it" and "open that one" open the option last chosen (voice_os.choose),
+        # still never a web place.
+        for phrase in ("open it", "open that one"):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(parse(phrase).name, "open_option")
         # Changed on purpose: the keys pack made these key actions (their golden entries), still never a web place.
         for phrase, action in (("go to tab three", "tab_3"), ("go to line forty two", "goto_line")):
             with self.subTest(phrase=phrase):

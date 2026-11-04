@@ -255,6 +255,14 @@
   "kind": "dictation",
   "text": "cancel the timers"
  },
+ "choose for me": {
+  "extra": {
+   "want": "-"
+  },
+  "kind": "action",
+  "name": "choose_option",
+  "text": "choose for me"
+ },
  "click accept": {
   "extra": {
    "index": "only",
@@ -777,6 +785,15 @@
   "kind": "action",
   "name": "media_seek",
   "text": "fast forward"
+ },
+ "find a dark theme": {
+  "extra": {
+   "text": "dark theme",
+   "where": "extensions"
+  },
+  "kind": "action",
+  "name": "search_here",
+  "text": "find a dark theme"
  },
  "find cancel token": {
   "kind": "action",
@@ -1331,6 +1348,18 @@
   "name": "system_status",
   "text": "how much disk space do i have"
  },
+ "i like dark themes": {
+  "kind": "dictation",
+  "text": "i like dark themes"
+ },
+ "i prefer light themes": {
+  "extra": {
+   "want": "light themes"
+  },
+  "kind": "action",
+  "name": "choose_option",
+  "text": "prefer light themes"
+ },
  "icon view": {
   "extra": {
    "action": "icon_view",
@@ -1339,6 +1368,17 @@
   "kind": "action",
   "name": "key_action",
   "text": "icon view"
+ },
+ "install it": {
+  "extra": {
+   "kind": "-",
+   "name": "-",
+   "option": "it",
+   "window": "-"
+  },
+  "kind": "action",
+  "name": "install_option",
+  "text": "install it"
  },
  "is firefox responding": {
   "extra": {
@@ -2072,6 +2112,17 @@
   "target": "instagram",
   "text": "open instagram"
  },
+ "open it": {
+  "extra": {
+   "kind": "-",
+   "name": "-",
+   "option": "it",
+   "window": "-"
+  },
+  "kind": "action",
+  "name": "open_option",
+  "text": "open it"
+ },
  "open its read me": {
   "kind": "action",
   "name": "open_readme",
@@ -2502,6 +2553,14 @@
   "name": "open_app",
   "target": "firefox"
  },
+ "open the folder for my projects": {
+  "extra": {
+   "want": "projects"
+  },
+  "kind": "action",
+  "name": "open_folder_for",
+  "text": "open the folder for my projects"
+ },
  "open the help menu": {
   "extra": {
    "action": "open",
@@ -2812,6 +2871,14 @@
   "kind": "dictation",
   "text": "pause writing"
  },
+ "pick the best one for me": {
+  "extra": {
+   "want": "-"
+  },
+  "kind": "action",
+  "name": "choose_option",
+  "text": "pick the best one for me"
+ },
  "plan a change": {
   "kind": "action",
   "name": "plan_change",
@@ -3048,6 +3115,14 @@
   "name": "stop_app",
   "text": "quit mousepad"
  },
+ "read more options": {
+  "extra": {
+   "start": "more"
+  },
+  "kind": "action",
+  "name": "read_options",
+  "text": "read more options"
+ },
  "read resume draft": {
   "kind": "dictation",
   "text": "read resume draft"
@@ -3082,6 +3157,11 @@
   "kind": "action",
   "name": "list_first_results",
   "text": "read the first three results"
+ },
+ "read the options": {
+  "kind": "action",
+  "name": "list_results",
+  "text": "read the options"
  },
  "read the results": {
   "kind": "action",
@@ -3433,6 +3513,24 @@
   "name": "search_approved_files",
   "text": "search for cats"
  },
+ "search for dark themes": {
+  "extra": {
+   "text": "dark themes",
+   "where": "extensions"
+  },
+  "kind": "action",
+  "name": "search_here",
+  "text": "search for dark themes"
+ },
+ "search for themes": {
+  "extra": {
+   "text": "themes",
+   "where": "extensions"
+  },
+  "kind": "action",
+  "name": "search_here",
+  "text": "search for themes"
+ },
  "search git hub": {
   "extra": {
    "kind": "repositories"
@@ -3664,6 +3762,15 @@
   "name": "search_approved_files",
   "text": "search stanford ai for"
  },
+ "search the extensions for themes": {
+  "extra": {
+   "text": "themes",
+   "where": "extensions"
+  },
+  "kind": "action",
+  "name": "search_here",
+  "text": "search the extensions for themes"
+ },
  "search the web": {
   "kind": "action",
   "name": "search_web",
@@ -3678,6 +3785,15 @@
   "name": "search_web",
   "query": "robots",
   "text": "search the web for robots"
+ },
+ "search themes": {
+  "extra": {
+   "text": "themes",
+   "where": "extensions"
+  },
+  "kind": "action",
+  "name": "search_here",
+  "text": "search themes"
  },
  "search wiki for": {
   "extra": {
@@ -3763,6 +3879,17 @@
   "kind": "action",
   "name": "key_action",
   "text": "select all"
+ },
+ "set it as my theme": {
+  "extra": {
+   "kind": "-",
+   "name": "-",
+   "option": "it",
+   "window": "-"
+  },
+  "kind": "action",
+  "name": "use_option",
+  "text": "set it as my theme"
  },
  "show desktop": {
   "extra": {
@@ -4156,6 +4283,28 @@
   "name": "undo_change",
   "text": "undo the change"
  },
+ "use it": {
+  "extra": {
+   "kind": "-",
+   "name": "-",
+   "option": "it",
+   "window": "-"
+  },
+  "kind": "action",
+  "name": "use_option",
+  "text": "use it"
+ },
+ "use that theme": {
+  "extra": {
+   "kind": "-",
+   "name": "-",
+   "option": "it",
+   "window": "-"
+  },
+  "kind": "action",
+  "name": "use_option",
+  "text": "use that theme"
+ },
  "volume down": {
   "extra": {
    "change": "down"
@@ -4258,6 +4407,14 @@
   "target": "watch_later",
   "text": "watch later"
  },
+ "what are my options": {
+  "extra": {
+   "start": "1"
+  },
+  "kind": "action",
+  "name": "read_options",
+  "text": "what are my options"
+ },
  "what are the results": {
   "kind": "action",
   "name": "list_results",
@@ -4314,6 +4471,14 @@
   "kind": "action",
   "name": "list_desktop",
   "text": "what folders are on my desktop"
+ },
+ "what is inside lab projects": {
+  "extra": {
+   "name": "lab projects"
+  },
+  "kind": "action",
+  "name": "list_subfolders",
+  "text": "what is inside lab projects"
  },
  "what is my ip address": {
   "extra": {
@@ -4388,6 +4553,14 @@
   "name": "where_am_i",
   "text": "where am i"
  },
+ "where do i keep my notes": {
+  "extra": {
+   "want": "notes"
+  },
+  "kind": "action",
+  "name": "find_folder",
+  "text": "where do i keep my notes"
+ },
  "where is the file read me dot md": {
   "extra": {
    "file": "read me dot md"
@@ -4405,9 +4578,25 @@
   "name": "cli_answer",
   "text": "which branch am i on"
  },
+ "which folder has my projects": {
+  "extra": {
+   "want": "projects"
+  },
+  "kind": "action",
+  "name": "find_folder",
+  "text": "which folder has my projects"
+ },
  "which model are you using": {
   "kind": "dictation",
   "text": "which model are you using"
+ },
+ "which one should i choose": {
+  "extra": {
+   "want": "-"
+  },
+  "kind": "action",
+  "name": "choose_option",
+  "text": "which one should i choose"
  },
  "which python am i using": {
   "extra": {

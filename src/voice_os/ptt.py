@@ -16,6 +16,7 @@ from voice_os.autopilot import Autopilot, Hooks as AutopilotHooks, explicit_goal
 from voice_os.awareness import open_windows
 from voice_os.report import is_cloud, load_settings as agent_settings
 from voice_os.cancel import CancelToken
+from voice_os.choose import liked
 from voice_os.dictation import FieldDictation, Target, describe, window_in_use
 from voice_os.everyday import Reminders
 from voice_os.copying import paste_text
@@ -618,6 +619,11 @@ class Actor:
             return self._say(said)
         if self.writer.drafting:
             return self._logged(self.writer.insert(text))
+        # "i like dark themes" while there is something to choose from: a choice by those words (voice_os.choose).
+        # Asked here, with the words in full: the commands below never see "i like", only what follows it.
+        want = None if self.addon_wait or self.site_mode or self.field.drafting else liked(text, self.runtime)
+        if want is not None:
+            return self._say(self.runtime.command(f"prefer {want}"))
         goal = None if self.addon_wait else explicit_goal(text)
         if goal is not None:
             return self._say(self._autopilot(goal))

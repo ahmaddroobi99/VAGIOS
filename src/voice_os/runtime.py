@@ -144,6 +144,13 @@ class Runtime:
 
     def command(self, text: str) -> str:
         planned = self.planner(text)
+        if planned is None or isinstance(planned, str):
+            # Words with no task, or a task refused for a reason of its own ("Name the project."), may still be a
+            # pack's while what it shows says so: "search themes" with VS Code's extensions list showing
+            # (voice_os.choose). A pack that claims nothing leaves the reply as it was.
+            claimed = self._claimed_alone(text)
+            if claimed is not None:
+                planned = claimed
         if isinstance(planned, str):
             return planned
         task = planned
@@ -170,6 +177,16 @@ class Runtime:
         found = packs.claim(controls._strip(heard_slips(normalize(text))), self)
         if found is None or found[0] not in self.capabilities or found[0] == task.steps[0].capability:
             return task
+        return self._claim_task(found)
+
+    def _claimed_alone(self, text: str) -> Task | None:
+        """The task a pack takes words for that planned to no task (voice_os.packs.Pack.claim); None for none."""
+        found = packs.claim(controls._strip(heard_slips(normalize(text))), self)
+        if found is None or found[0] not in self.capabilities:
+            return None
+        return self._claim_task(found)
+
+    def _claim_task(self, found: tuple[str, dict[str, str]]) -> Task:
         name, arguments = found
         return _task(controls.goal_line(name, arguments),
                      tier_for(name, arguments, self.capabilities) or self.capabilities[name].tier,

@@ -243,6 +243,278 @@ def controls_in(pid: int, title: str, budget: float = 1.0, limit: int = 4000) ->
     return []
 
 
+# Roles of a list and of the items a person picks in it, as GTK and Chromium (VS Code) name them.
+LIST_ROLES = frozenset({"list", "list box", "tree", "tree table", "table"})
+ITEM_ROLES = frozenset({"list item", "tree item"})
+_BUTTON_ROLES = frozenset({"push button", "button", "toggle button"})
+# Actions that press a control. Any other action, and action zero by default, is never invoked. Chromium names a
+# list box option's default action "select": VS Code's quick pick items offer only select and showContextMenu, and
+# select accepts the item as a click does (read on 2026-11-03).
+_PRESS_ACTIONS = frozenset({"click", "press", "activate", "select"})
+MAX_ITEMS = 60
+_ITEM_NODES = 120
+# What press_in did.
+PRESSED, MISSING, SEVERAL, NO_ACTION, FAILED = "pressed", "missing", "several", "no action", "failed"
+
+
+@dataclass(frozen=True)
+class Item:
+    """A showing item of a list, its box in screen pixels, and the names of the buttons inside it."""
+
+    role: str
+    name: str
+    x: int
+    y: int
+    width: int
+    height: int
+    buttons: tuple[str, ...] = ()
+    selected: bool = False
+
+
+@dataclass(frozen=True)
+class ItemList:
+    """A showing list, tree or table of a window and its showing items, in the order they are drawn."""
+
+    role: str
+    name: str
+    x: int
+    y: int
+    width: int
+    height: int
+    items: tuple[Item, ...]
+    # The list, or something inside it, has the keyboard.
+    focused: bool = False
+
+
+@dataclass(frozen=True)
+class Field:
+    """The object that has the keyboard in a program: its role, name and box, and whether text can be typed."""
+
+    role: str
+    name: str
+    x: int
+    y: int
+    width: int
+    height: int
+    editable: bool
+    password: bool
+
+
+def _window_root(pid: int, title: str, pyatspi: Any) -> Any:
+    """The program's one frame titled ``title`` (its active frame when there is no title); None otherwise.
+
+    A missing or duplicate title is not permission to read another document or a popup (as controls_in)."""
+    try:
+        desktop = pyatspi.Registry.getDesktop(0)
+        apps = [desktop.getChildAtIndex(index) for index in range(desktop.childCount)]
+    except Exception:
+        return None
+    for app in apps:
+        try:
+            if app is None or app.get_process_id() != pid:
+                continue
+            tops = [app.getChildAtIndex(index) for index in range(app.childCount)]
+        except Exception:
+            continue
+        roots = [top for top in tops if _is_window_for(top, title, pyatspi)]
+        return roots[0] if len(roots) == 1 else None
+    return None
+
+
+def _box(node: Any, pyatspi: Any) -> tuple[int, int, int, int]:
+    box = node.queryComponent().getExtents(pyatspi.DESKTOP_COORDS)
+    return int(box.x), int(box.y), int(box.width), int(box.height)
+
+
+def _inside_item(item: Any, pyatspi: Any) -> tuple[tuple[str, ...], bool]:
+    """Names of the showing buttons inside a list item, and whether something inside it has the keyboard."""
+    names: list[str] = []
+    focused = False
+    stack = [item.getChildAtIndex(index) for index in range(min(item.childCount, 50) - 1, -1, -1)]
+    seen = 0
+    while stack and seen < _ITEM_NODES:
+        node = stack.pop()
+        seen += 1
+        try:
+            state = node.getState()
+            if not state.contains(pyatspi.STATE_SHOWING):
+                continue
+            focused = focused or state.contains(pyatspi.STATE_FOCUSED)
+            name = (node.name or "").strip()
+            if node.getRoleName() in _BUTTON_ROLES and name and name not in names:
+                names.append(name)
+            count = node.childCount
+        except Exception:
+            continue
+        for index in range(min(count, 50) - 1, -1, -1):
+            try:
+                stack.append(node.getChildAtIndex(index))
+            except Exception:
+                continue
+    return tuple(names), focused
+
+
+def lists_in(pid: int, title: str, budget: float = 1.5, limit: int = 6000) -> list[ItemList]:
+    """Showing lists, trees and tables of the window titled ``title``, each with its showing items.
+
+    An item's name is what a screen reader says for it: in VS Code's extensions list "Tokyo Night, 1.1.2,
+    Publisher enkia, A clean, dark Visual Studio Code theme… , Rated 4.80 out of 5 stars by 120 users" (read on
+    this laptop on 2026-11-03, VS Code 1.143 with --force-renderer-accessibility). An item inside another item
+    belongs to the outer one. At most MAX_ITEMS items per list; [] when the window is not in the tree.
+    """
+    import time
+
+    pyatspi = _pyatspi()
+    if pyatspi is None:
+        return []
+    root = _window_root(pid, title, pyatspi)
+    if root is None:
+        return []
+    end = time.monotonic() + budget
+    found: list[dict[str, Any]] = []
+    stack: list[tuple[Any, int]] = [(root, -1)]
+    seen = 0
+    while stack and seen < limit and time.monotonic() < end:
+        node, owner = stack.pop()
+        seen += 1
+        try:
+            state = node.getState()
+            if not state.contains(pyatspi.STATE_SHOWING):
+                continue
+            role = node.getRoleName() or ""
+            if role in LIST_ROLES:
+                found.append({"role": role, "name": (node.name or "").strip(), "box": _box(node, pyatspi),
+                              "items": [], "focused": state.contains(pyatspi.STATE_FOCUSED)})
+                owner = len(found) - 1
+            elif role in ITEM_ROLES and owner >= 0:
+                name = " ".join((node.name or "").split())
+                x, y, width, height = _box(node, pyatspi)
+                buttons, inside = _inside_item(node, pyatspi)
+                if state.contains(pyatspi.STATE_FOCUSED) or inside:
+                    found[owner]["focused"] = True
+                if name and width > 0 and height > 0 and len(found[owner]["items"]) < MAX_ITEMS:
+                    found[owner]["items"].append(Item(role, name, x, y, width, height, buttons,
+                                                      state.contains(pyatspi.STATE_SELECTED)))
+                continue
+            count = node.childCount
+        except Exception:
+            continue
+        for index in range(min(count, 500) - 1, -1, -1):
+            try:
+                stack.append((node.getChildAtIndex(index), owner))
+            except Exception:
+                continue
+    lists: list[ItemList] = []
+    for entry in found:
+        if entry["items"]:
+            x, y, width, height = entry["box"]
+            lists.append(ItemList(entry["role"], entry["name"], x, y, width, height, tuple(entry["items"]),
+                                  bool(entry["focused"])))
+    return lists
+
+
+def press_in(pid: int, title: str, path: tuple[tuple[str, str], ...], budget: float = 1.5, limit: int = 6000) -> str:
+    """Press the one showing control at ``path`` in the window titled ``title``.
+
+    ``path`` is (role, name) pairs, each found inside the one before ((("list item", "Tokyo Night, 1.1.2, …"),
+    ("button", "Install")) is that item's Install button). Every step must match exactly one showing node by its
+    exact role and name, or nothing is pressed. Only an action named click, press, activate or select is invoked,
+    never an arbitrary action zero (it could submit or delete).
+
+    Returns PRESSED, or why nothing was pressed: MISSING (a step matched nothing), SEVERAL (a step matched more than
+    one), NO_ACTION (no such action), or FAILED (the action said no; it may have done something).
+    """
+    import time
+
+    pyatspi = _pyatspi()
+    if pyatspi is None or not path:
+        return MISSING
+    scope = _window_root(pid, title, pyatspi)
+    if scope is None:
+        return MISSING
+    end = time.monotonic() + budget
+    for role, name in path:
+        matches: list[Any] = []
+        stack = [scope.getChildAtIndex(index) for index in range(min(scope.childCount, 500) - 1, -1, -1)]
+        seen = 0
+        while stack and seen < limit and time.monotonic() < end:
+            node = stack.pop()
+            seen += 1
+            try:
+                if not node.getState().contains(pyatspi.STATE_SHOWING):
+                    continue
+                if node.getRoleName() == role and " ".join((node.name or "").split()) == name:
+                    matches.append(node)
+                count = node.childCount
+            except Exception:
+                continue
+            for index in range(min(count, 500) - 1, -1, -1):
+                try:
+                    stack.append(node.getChildAtIndex(index))
+                except Exception:
+                    continue
+        if len(matches) != 1:
+            return MISSING if not matches else SEVERAL
+        scope = matches[0]
+    try:
+        action = scope.queryAction()
+        for index in range(action.nActions):
+            if (action.getName(index) or "").lower() in _PRESS_ACTIONS:
+                return PRESSED if action.doAction(index) is True else FAILED
+    except Exception:
+        return NO_ACTION
+    return NO_ACTION
+
+
+def focused_field_in(pid: int, budget: float = 1.5, limit: int = 6000) -> Field | None:
+    """The object that has the keyboard in the program with this pid, with its box and whether it takes text.
+
+    As focused_in, the focused object counts even when it is drawn zero pixels wide: VS Code's search boxes are
+    editors whose text area is hidden under the box (read on 2026-11-03).
+    """
+    import time
+
+    pyatspi = _pyatspi()
+    if pyatspi is None:
+        return None
+    try:
+        desktop = pyatspi.Registry.getDesktop(0)
+        apps = [desktop.getChildAtIndex(index) for index in range(desktop.childCount)]
+    except Exception:
+        return None
+    end = time.monotonic() + budget
+    for app in apps:
+        try:
+            if app is None or app.get_process_id() != pid:
+                continue
+        except Exception:
+            continue
+        stack = [app]
+        seen = 0
+        while stack and seen < limit and time.monotonic() < end:
+            node = stack.pop()
+            seen += 1
+            try:
+                state = node.getState()
+                if state.contains(pyatspi.STATE_FOCUSED):
+                    role = node.getRoleName() or ""
+                    return Field(role, " ".join((node.name or "").split()), *_box(node, pyatspi),
+                                 editable=state.contains(pyatspi.STATE_EDITABLE) or role == "entry",
+                                 password=role == "password text")
+                if node is not app and not state.contains(pyatspi.STATE_SHOWING):
+                    continue
+                count = node.childCount
+            except Exception:
+                continue
+            for index in range(min(count, 500) - 1, -1, -1):
+                try:
+                    stack.append(node.getChildAtIndex(index))
+                except Exception:
+                    continue
+        return None
+    return None
+
+
 def _is_window_for(top: Any, title: str, pyatspi: Any) -> bool:
     try:
         if top.getRoleName() not in {"frame", "dialog", "window"}:

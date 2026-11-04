@@ -78,6 +78,7 @@ With a cloud provider, the planning prompt (your goal, window titles, step resul
 | `cloud_page_text` | `yes` | Page text for `summarize this page`. |
 | `cloud_command_output` | `yes` | Scrubbed output of allowlisted commands, so the model can read test failures. |
 | `cloud_screen_text` | `no` | OCR text of the front window on every round. Turn on for a more "screen-aware" agent if you accept that whatever is on screen is sent. |
+| `cloud_choice_text` | `no` | The options "choose for me" picks from: extension and theme names and descriptions, folder names and what they hold. Off: only your words about what you like are sent, and the options are matched on this computer. On: the model also reads the options and can use what it knows about them. |
 | `providers` | `openrouter groq gemini devdigest cerebras openrouter-free` | Order to try; remove any you do not want; `local` keeps everything on this computer. |
 | `cloud_files` | `yes` | Project files (explanations, code changes, new tests) may go to the cloud model. |
 

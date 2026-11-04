@@ -11,7 +11,7 @@ the commands it teaches the planner. The rest of Voice OS asks this module:
 
 Policy stays code: a pack's tier, argument check and verify are functions in its own module, never read from a
 model or a page. A pack module may import only leaf modules at import time (voice_os.apps, desktop, screen,
-dictation, pagecontrol, clicks, contracts, folders, text, paths, cancel): controls imports this module while it
+dictation, pagecontrol, clicks, contracts, folders, text, paths, cancel, options): controls imports this module while it
 is itself loading, so a pack that imports controls, registry, runtime, parse, sites or ptt at module level would
 find them half-built. Such imports go inside functions (tests/test_packs.py checks it).
 """
@@ -79,8 +79,9 @@ class Pack:
 # Pack modules, in the order their matchers are tried.
 MODULES: tuple[str, ...] = (
     "voice_os.desktopitems", "voice_os.context", "voice_os.orb", "voice_os.hints", "voice_os.resultlist",
-    "voice_os.procctl", "voice_os.clispeak", "voice_os.keyactions", "voice_os.webcatalog", "voice_os.webplace",
-    "voice_os.appcatalog",
+    "voice_os.procctl", "voice_os.clispeak", "voice_os.keyactions", "voice_os.choose", "voice_os.folderpick",
+    "voice_os.webcatalog",
+    "voice_os.webplace", "voice_os.appcatalog",
 )
 
 _loaded: tuple[Pack, ...] | None = None

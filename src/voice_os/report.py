@@ -11,6 +11,8 @@ in config/agent.txt, one "<name> <value>" per line:
     cloud_page_text yes        page text for "summarize this page"
     cloud_command_output yes   scrubbed output of allowlisted developer commands, for the autopilot
     cloud_screen_text no       OCR text of the front window, for the autopilot (titles are always shared)
+    cloud_choice_text no       the options a list shows ("choose for me": names and descriptions), for picking one;
+                               when no, only your own words about what you like go to the model (voice_os.options)
     cloud_files yes            project files for explanations, code changes and new tests
     providers openrouter groq gemini devdigest cerebras openrouter-free   ("providers local": the local model only)
     route plan groq gemini     one kind of request (plan, check, summary, code) asks these providers in this order
@@ -48,6 +50,8 @@ class AgentSettings:
     cloud_page_text: bool = True
     cloud_command_output: bool = True
     cloud_screen_text: bool = False
+    # The items of the list "choose for me" picks from (extension names and descriptions, theme names)?
+    cloud_choice_text: bool = False
     # Project files (explanations, code changes, tests written): may they go to a cloud model?
     cloud_files: bool = True
     providers: tuple[str, ...] = ("openrouter", "groq", "gemini", "devdigest", "cerebras", "openrouter-free")
@@ -82,6 +86,7 @@ def load_settings(path: Path = AGENT_FILE) -> AgentSettings:
         cloud_page_text=flag("cloud_page_text", base.cloud_page_text),
         cloud_command_output=flag("cloud_command_output", base.cloud_command_output),
         cloud_screen_text=flag("cloud_screen_text", base.cloud_screen_text),
+        cloud_choice_text=flag("cloud_choice_text", base.cloud_choice_text),
         cloud_files=flag("cloud_files", base.cloud_files),
         providers=tuple(values.get("providers", list(base.providers))),
         routes=tuple((purpose, routes[purpose]) for purpose in PURPOSES if purpose in routes),
