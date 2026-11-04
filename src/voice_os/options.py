@@ -217,6 +217,47 @@ def choose_list(lists: Sequence[Any], app: str) -> Any:
     return max(lists, key=lambda item_list: len(item_list.items))
 
 
+# Where VS Code keeps its own extensions and the ones installed for this person; each package.json lists the color
+# themes it brings ("contributes.themes"), with labels from package.nls.json when they are "%key%".
+EXTENSION_DIRS = (Path("/usr/share/code/resources/app/extensions"), Path.home() / ".vscode" / "extensions")
+_UI_KINDS = {"vs": "light", "vs-dark": "dark", "hc-black": "high contrast dark", "hc-light": "high contrast light"}
+
+
+def installed_themes(dirs: Sequence[Path] = EXTENSION_DIRS) -> list[tuple[str, str]]:
+    """Every color theme VS Code has, as (the name settings.json uses, light/dark/high contrast), from the manifests:
+    the picker shows only about 14 at a time to accessibility (live, 2026-11-03), so it cannot be read whole."""
+    import json
+
+    found: dict[str, str] = {}
+    for base in dirs:
+        try:
+            manifests = sorted(base.glob("*/package.json"))
+        except OSError:
+            continue
+        for manifest in manifests:
+            try:
+                data = json.loads(manifest.read_text(encoding="utf-8"))
+                themes = data.get("contributes", {}).get("themes", []) or []
+            except (OSError, ValueError, AttributeError):
+                continue
+            labels: dict[str, str] = {}
+            for theme in themes if isinstance(themes, list) else []:
+                if not isinstance(theme, dict):
+                    continue
+                label = str(theme.get("label") or "")
+                if label.startswith("%") and not labels:
+                    try:
+                        labels = json.loads((manifest.parent / "package.nls.json").read_text(encoding="utf-8"))
+                    except (OSError, ValueError):
+                        labels = {}
+                if label.startswith("%") and label.endswith("%"):
+                    label = str(labels.get(label.strip("%"), ""))
+                name = str(theme.get("id") or label).strip()
+                if name and name not in found:
+                    found[name] = _UI_KINDS.get(str(theme.get("uiTheme") or ""), "")
+    return sorted(found.items(), key=lambda item: item[0].casefold())
+
+
 def theme_matches(setting: str, name: str) -> bool:
     """True when settings.json's theme is this picker item: "Light 2026" is "Light 2026, Default Light"."""
     first = name.split(", ")[0]
@@ -228,12 +269,19 @@ def _theme_name(raw: str) -> str:
     return re.sub(r",\s*(?:light|dark|high contrast)(?: light| dark)? themes?\b.*$", "", raw, flags=re.IGNORECASE).strip()
 
 
-def option_set(lists: Sequence[Any], wid: int, title: str, app: str, label: str) -> OptionSet | None:
-    """The options of the list the person means, numbered as they are drawn; None when no list shows any."""
+def option_set(lists: Sequence[Any], wid: int, title: str, app: str, label: str,
+               themes: Sequence[tuple[str, str]] = ()) -> OptionSet | None:
+    """The options of the list the person means, numbered as they are drawn; None when no list shows any. With
+    ``themes`` (installed_themes) and the color theme picker open, the options are all the themes VS Code has, not
+    only the rows it draws."""
     chosen = choose_list(lists, app)
     if chosen is None:
         return None
     kind = _kind(chosen, app)
+    if kind == KIND_THEME and themes:
+        every = tuple(Option(number, name, f"{shade} theme".strip(), name, "list item")
+                      for number, (name, shade) in enumerate(themes, start=1))
+        return OptionSet(wid, title, f"{label}'s {_WHERE[kind]}", kind, chosen.role, chosen.name, every)
     options: list[Option] = []
     items = [item for item in chosen.items if not (kind == KIND_THEME and _BROWSE_THEMES in item.name)]
     for number, item in enumerate(items, start=1):

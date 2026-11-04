@@ -34,6 +34,7 @@ from __future__ import annotations
 import json
 import re
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -41,8 +42,8 @@ from voice_os.clicks import tier_for_label
 from voice_os.dictation import Target, window_in_use
 from voice_os.options import (
     CODE_EXTENSIONS, KIND_EXTENSION, KIND_FILE, KIND_FOLDER, KIND_HOMEFILE, KIND_ITEM, KIND_PICK, KIND_RESULT,
-    KIND_THEME, Choice, Option, OptionSet, choose, is_quick_pick, option_set, plain_want, rank, remember_place, spoken,
-    terms_of, theme_matches,
+    KIND_THEME, Choice, Option, OptionSet, choose, installed_themes, is_quick_pick, option_set, plain_want, rank,
+    remember_place, spoken, terms_of, theme_matches,
 )
 from voice_os.packs import Match, Pack, PackCapability
 from voice_os.pagecontrol import same_title
@@ -257,9 +258,10 @@ def _lists(ctx: Any, target: Target) -> list[Any]:
         return []
 
 
-def _read(ctx: Any, target: Target) -> OptionSet | None:
+def _read(ctx: Any, target: Target, *, all_themes: bool = True) -> OptionSet | None:
     title = str(ctx.desktop.title(target.wid) or "")
-    return option_set(_lists(ctx, target), target.wid, title, _app(target), _where_label(target))
+    themes = installed_themes() if all_themes and target.kind == "code" else ()
+    return option_set(_lists(ctx, target), target.wid, title, _app(target), _where_label(target), themes)
 
 
 def _usable(ctx: Any) -> Target | str:
@@ -807,12 +809,53 @@ def run_theme_status(_arguments: dict[str, str], ctx: Any) -> str:
     return f"Your VS Code color theme is {theme}. Say change the color theme to pick another."
 
 
+def _drawn_themes(ctx: Any, wid: int) -> list[Any]:
+    """The rows the color theme picker draws now (accessibility shows about 14 at a time)."""
+    target = window_in_use(ctx.desktop)
+    if target is None or target.wid != wid:
+        return []
+    for item_list in _lists(ctx, target):
+        if is_quick_pick(item_list, "code"):
+            return list(item_list.items)
+    return []
+
+
+def _theme_row(rows: list[Any], name: str) -> Any:
+    """The drawn row of the theme ``name`` ("Tomorrow Night Blue", "Dark 2026, Default Dark, dark themes")."""
+    wanted = name.split(", ")[0].casefold()
+    for row in rows:
+        shown = re.sub(r",\s*(?:light|dark|high contrast)(?: light| dark)? themes?\b.*$", "", row.name,
+                       flags=re.IGNORECASE)
+        if shown.split(", ")[0].strip().casefold() == wanted:
+            return row
+    return None
+
+
+def _filter_picker(ctx: Any, wid: int, name: str) -> str:
+    """Type a theme's name into the open color theme picker, which filters its rows: "" when typed, else why not.
+
+    The picker has the keyboard when accessibility names one of its rows as focused (its active row; the typing goes
+    to its filter box). Only the theme's own name is typed, never Enter: the row is pressed afterwards by name."""
+    reader = getattr(ctx.screen, "accessible_focus", None)
+    field = reader(wid) if reader is not None else None
+    if field is None or field.role not in {"list item", "entry"} or field.name.startswith("Terminal "):
+        return "The color theme picker does not have the keyboard, so I typed nothing."
+    if not re.fullmatch(r"[\w .,+()'-]{1,60}", name):
+        return f"I do not type {name} into the picker."
+    ctx.desktop.key("ctrl+a")
+    if not ctx.desktop.paste_text(name):
+        return "I could not type into the color theme picker."
+    time.sleep(0.6)
+    return ""
+
+
 def _quick_themes(ctx: Any, wid: int, wait: float) -> OptionSet | None:
     """The color theme picker's themes, once it shows them."""
     end = time.monotonic() + wait
     while True:
         target = window_in_use(ctx.desktop)
-        found = None if target is None or target.wid != wid else _read(ctx, target)
+        # The rows drawn: Set Color Theme lists that extension's themes only.
+        found = None if target is None or target.wid != wid else _read(ctx, target, all_themes=False)
         if found is not None and found.kind == KIND_THEME:
             return found
         if time.monotonic() >= end:
@@ -821,11 +864,11 @@ def _quick_themes(ctx: Any, wid: int, wait: float) -> OptionSet | None:
         time.sleep(POLL)
 
 
-def _theme_set(ctx: Any, wanted: str, before: str) -> str:
+def _theme_set(ctx: Any, wanted: str, before: str, row: str = "") -> str:
     """The theme settings.json shows once it changed to ``wanted``; "" while it has not. VS Code removes the setting
-    when the theme chosen is its default ("Dark 2026, Default Dark", seen 2026-11-03), so a setting gone after a
-    default theme was chosen is that theme."""
-    default = ", Default " in wanted
+    when the theme chosen is its default, whose row the picker says as "Dark 2026, Default Dark, dark themes" (seen
+    2026-11-03), so a setting gone after a default theme was chosen is that theme."""
+    default = ", Default " in wanted or ", Default " in row
     end = time.monotonic() + THEME_WAIT
     while True:
         theme = color_theme()
@@ -861,13 +904,27 @@ def run_use_option(arguments: dict[str, str], ctx: Any) -> str:
         likes = str(ctx.notes.get(LIKES) or "")
         ranked: Choice | None = rank(picker.options, terms_of(likes), "word match") if likes else None
         themes, theme = picker, ranked.option if ranked is not None else picker.options[0]
-    if before and theme_matches(before, theme.name):
-        ctx.notes[DONE_NOTE] = f"settings.json already has {before}"
-        return f"{before} is already your color theme."
-    status = _press(ctx, themes, theme)
+    drawn = _drawn_themes(ctx, found.wid)
+    current = before or next((item.name.split(", ")[0] for item in drawn if ", Default Dark" in item.name), "")
+    if current and theme_matches(current, theme.name):
+        # Nothing to change: the picker is closed again, and the theme stays as it is.
+        ctx.desktop.key("Escape")
+        ctx.notes[DONE_NOTE] = f"settings.json {'has ' + before if before else 'names no theme: VS Code default'}"
+        return f"{theme.name.split(', ')[0]} is already your color theme."
+    row = _theme_row(drawn, theme.name)
+    if row is None:
+        # Not among the rows drawn: the picker's own filter shows it, then it is pressed by name.
+        problem = _filter_picker(ctx, found.wid, theme.name.split(", ")[0])
+        if problem:
+            return problem
+        row = _theme_row(_drawn_themes(ctx, found.wid), theme.name)
+        if row is None:
+            ctx.desktop.key("Escape")
+            return f"{theme.name} did not show in the color theme picker, so I changed nothing."
+    status = _press(ctx, themes, replace(theme, raw=row.name, role=row.role))
     if status != PRESSED:
         return _not_pressed(status, theme.name)
-    now = _theme_set(ctx, theme.name, before)
+    now = _theme_set(ctx, theme.name, before, row.name)
     if not now:
         return f"I chose {theme.name}, but VS Code's settings do not show it yet."
     ctx.notes[DONE_NOTE] = f"settings.json workbench.colorTheme is {now} (was {before or 'unset'})"

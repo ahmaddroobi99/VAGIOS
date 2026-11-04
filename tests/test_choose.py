@@ -129,6 +129,11 @@ class CodeWorld:
     def paste(self, text):
         self.box = text if self.selected else self.box + text
         self.selected = False
+        if self.quick:
+            # The picker's filter box: only the themes whose name has the words stay drawn.
+            self.quick_all = getattr(self, "quick_all", None) or list(self.quick)
+            self.quick = [row for row in self.quick_all if text.casefold() in row[0].casefold()]
+            return True
         if self.focus.name == SEARCH_BOX:
             self.entries = list(self.results.get(self.box, []))
         return True
@@ -176,8 +181,10 @@ def _world(model=None, cls=CODE):
     return actor, desk, world
 
 
-def _fast():
-    return mock.patch.multiple(choose, SEARCH_WAIT=0.5, INSTALL_WAIT=0.5, THEME_WAIT=0.5, OPEN_WAIT=0.3, POLL=0.01)
+def _fast(themes=()):
+    # Never this machine's VS Code: the installed themes are the test's own (none: the rows drawn are the options).
+    return mock.patch.multiple(choose, SEARCH_WAIT=0.5, INSTALL_WAIT=0.5, THEME_WAIT=0.5, OPEN_WAIT=0.3, POLL=0.01,
+                               installed_themes=lambda: list(themes))
 
 
 def _sharing(on: bool):
@@ -599,3 +606,50 @@ class ThemeGoalTests(unittest.TestCase):
             said = actor.accept("approve")
         self.assertIn("Your color theme is now Tomorrow Night Blue.", said)
         self.assertEqual(choose.color_theme(world.settings), "Tomorrow Night Blue")
+
+
+class AllThemesTests(unittest.TestCase):
+    THEMES = [("Abyss", "dark"), ("Bluloco Light", "light"), ("Dark 2026", "dark"), ("Light 2026", "light"),
+              ("Tomorrow Night Blue", "dark")]
+
+    def _picker(self):
+        actor, desk, world = _world()
+        # About 14 rows are drawn; here, three, without Tomorrow Night Blue.
+        world.quick = [("plus Browse Additional Color Themes...", ()), ("Light 2026, Default Light, light themes", ()),
+                       ("Bluloco Light", ()), ("Dark 2026, Default Dark, dark themes", ())]
+        world.quick_all = list(world.quick) + [("Tomorrow Night Blue", ()), ("Abyss", ())]
+        world.focus = Field("list item", "Bluloco Light", 607, 180, 709, 28, editable=False, password=False)
+        return actor, desk, world
+
+    def test_every_installed_theme_is_an_option_and_one_not_drawn_is_filtered_then_pressed(self):
+        actor, desk, world = self._picker()
+        with _fast(self.THEMES), mock.patch.object(choose, "SETTINGS", world.settings), _sharing(False):
+            said = actor.accept("i like dark blue themes")
+            self.assertTrue(said.startswith("I would pick number 5, Tomorrow Night Blue."), said)
+            self.assertIn("Say approve", actor.accept("use it"))
+            said = actor.accept("approve")
+        self.assertEqual(said, "Your color theme is now Tomorrow Night Blue. To go back, say change the color theme "
+                               "and pick Bluloco Light.")
+        self.assertEqual(desk.pastes, ["Tomorrow Night Blue"])
+        self.assertEqual(world.presses[-1], (("list box", PICKER), ("list item", "Tomorrow Night Blue")))
+
+    def test_the_theme_in_use_is_said_and_nothing_changes(self):
+        actor, desk, world = self._picker()
+        world.settings.write_text("{}", encoding="utf-8")
+        with _fast(self.THEMES), mock.patch.object(choose, "SETTINGS", world.settings), _sharing(False):
+            actor.accept("what are my options")
+            actor.accept("use number three")
+            self.assertEqual(actor.accept("approve"), "Dark 2026 is already your color theme.")
+        self.assertEqual(world.presses, [])
+        self.assertEqual(choose.color_theme(world.settings), "")
+
+    def test_going_back_to_the_default_theme_is_checked_by_the_setting_vs_code_removes(self):
+        actor, desk, world = self._picker()
+        world.settings.write_text('{"workbench.colorTheme": "Abyss"}', encoding="utf-8")
+        with _fast(self.THEMES), mock.patch.object(choose, "SETTINGS", world.settings), _sharing(False):
+            actor.accept("what are my options")
+            actor.accept("use number three")
+            said = actor.accept("approve")
+        self.assertEqual(said, "Your color theme is now Dark 2026. To go back, say change the color theme and pick "
+                               "Abyss.")
+        self.assertEqual(choose.color_theme(world.settings), "")
