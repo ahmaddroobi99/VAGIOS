@@ -486,7 +486,8 @@ Known limits:
   `config/cloud-models.txt` names the model for each provider. The local model is always last; `providers local`
   keeps everything on this computer. A provider that answered "no credit" is skipped for 10 minutes.
 - What may leave the computer is set in `config/agent.txt`: `cloud_page_text`, `cloud_command_output`,
-  `cloud_screen_text` and `cloud_files`. Secret-looking lines are withheld first.
+  `cloud_screen_text`, `cloud_choice_text` (the options "choose for me" picks from; off) and `cloud_files`.
+  Secret-looking lines are withheld first.
 - Each cloud request adds one line to `state/logs/model-usage.jsonl`: provider, model, purpose, seconds, tokens
   and the reported cost; never the prompt or the answer.
 - With no model ready, the fixed commands still work. Plans say "Complex task planning is unavailable: … Fixed
@@ -734,6 +735,38 @@ After a web search or a YouTube search:
 | `open the third result` (also `play the second video`) | Opens that result and checks the page title. | nothing |
 
 After `open lichess` found no matching result, `open the second result` works on that search too.
+
+### Choose for me: VS Code and your folders
+
+Voice OS reads the list a window shows through accessibility, numbers it, and picks the item that fits what you
+like. Picking only says which one and why; opening, installing or using it is your next sentence. Built on
+2026-11-03 (`feat/reasoning-layer`); typed live in VS Code, not yet by voice.
+
+| Say | What happens | Waits for |
+|---|---|---|
+| `browse extensions` (also `open extensions`, `go to extensions`, `show the extensions`) | VS Code's extensions view opens, with the keyboard in its search box. | nothing |
+| `search themes` (also `search for dark themes`, `find a python extension`, `search the extensions for git`) | The words go into the extensions search box after accessibility shows the keyboard is there; they are read back with Ctrl+A, Ctrl+Insert (your clipboard is put back), and the first three results are read. Enter is never pressed. While the extensions list shows, any `search …` searches it. | nothing |
+| `what are my options` (also `read the options`, `read the extensions`; `read more options`) | The list in front, numbered: VS Code's quick pick if one is open, else its extensions list, else the list that has the keyboard. | nothing |
+| `i like dark themes with blue colors` (also `i prefer …`, `my favorite theme is …`, `pick a dark theme for me`, `something calm`) | Picks one and says why. `choose for me` uses what you said last, or asks. | nothing |
+| `open it` (also `open the second one`, `open number two`) | Opens the pick (an extension's page), pressed through accessibility; checked by the editor's title. | nothing |
+| `install it` (also `install number two`) | Presses that extension's Install button, then waits until VS Code shows it installed. A question VS Code asks (trust the publisher) is yours to answer. | `approve submit` |
+| `use it` (also `set it as my theme`, `use that theme`) | Makes the chosen color theme VS Code's theme, checked in its `settings.json`. To go back: `change the color theme`, then pick the old one. | `approve` |
+| `change the color theme` | Opens VS Code's color theme picker; then `read the options` or `i like …`. | nothing |
+| `which folder has my robotics work` (also `where do i keep my resume`, `find the folder for my photos`) | The folder that fits, from your desktop and home folders and one level inside them; then `open it`. | nothing |
+| `open the folder for my thesis` | The same pick, opened in the file manager at once. | nothing |
+| `what is inside projects` (also `list the subfolders of documents`) | The folders inside it, numbered; then `open the second one`. | nothing |
+
+What leaves the computer: with a cloud model, only your own words about what you like are sent, and the list is
+matched on this computer. `cloud_choice_text yes` in `config/agent.txt` also sends the names and descriptions of
+the options (extension names, folder names) so the model can use what it knows about them. A quick pick's commands
+(the command palette) are read but never pressed by voice.
+
+### Dictation into any text box
+
+`start dictation` now writes into any text box that has the keyboard, not only files: VS Code's search view, its
+extensions search box, a coding agent's message box, and the text boxes of other programs (Thunar's location bar,
+for example). Accessibility must show an editable box that is not a terminal, and the marker read-back proves it
+before anything is typed. A list or a button with the keyboard is still refused, and the terminal stops dictation.
 
 ### Plans and models
 

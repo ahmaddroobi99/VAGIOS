@@ -1264,3 +1264,37 @@ long-lived real actor (the window's), no speech, no microphone; records in state
   - not merged into main. Tonight's work was committed to main from a separate worktree, so its branch and its
     uncommitted doc edits were left untouched.
 
+
+## 2026-11-03 18:50–19:35 MST — Reasoning layer, first slices (`feat/reasoning-layer`, worktree `.claude/worktrees/reasoning`)
+
+- **App started for Ahmad** from main (9c975f5): `setsid -f ./voice-os`, pid 134418, window "Voice OS" (wmctrl
+  0x04000003), panel.log "2026-11-03T18:50:22 Voice OS started". `./voice-os check`: microphones, Vosk models,
+  Piper, accessibility, GTK, model chain all present. Started from VS Code's terminal, so it carries the `vscode`
+  AppArmor label (media checks blocked, as known).
+- **Probes, read-only unless said (VS Code 1.143, pid 132423, restarted 18:39 with --force-renderer-accessibility):**
+  - its tree answers: 639 showing nodes in 0.38 s; activity bar tabs, explorer tree items with paths;
+  - `click` on the "Extensions (Ctrl+Shift+X)" page tab switched the side bar with Firefox still in front; list
+    items and buttons have `click` too; the extensions list items read as "Bluloco Light Theme, 3.10.0, Publisher
+    Umut Topuzoğlu, A fancy … , Rated 4.92 out of 5 stars by 39 users";
+  - the extensions search box is an editor whose focused text area is an `entry` named "The editor is not accessible
+    at this time …", 0 px wide at (76, 135); Show Extensions pressed from inside the view sends the keyboard to the
+    editor group (found in the first live run below). The side bar was put back to Explorer after each probe.
+- **Live, typed, real desktop** (`scripts/live_session.py`, records in the worktree's state/acceptance/):
+  - `live-choose-vscode-20261103-192404`: browse extensions verified; **search themes FAIL** ("The keyboard is not
+    in the extensions search box": the second Ctrl+Shift+X had taken it to the editor); what are my options read the
+    10 installed extensions (verified); "i like dark themes with blue colors" matched none of them (correct: the only
+    theme is a light one).
+  - Fixed (Show Extensions only when the box lacks the keyboard), then `live-choose-vscode-20261103-192536`:
+    **search themes PASS** 5.1 s ("the search box reads back 'themes'; the list shows 10 items"); **i like dark themes
+    with blue colors PASS** 1.0 s, number 4 DuoTone Dark Themes by model words (Groq expanded the words; the list did
+    not leave the computer); **open it PASS** 1.7 s ("the editor title is now Extension: DuoTone Dark Themes").
+    Afterwards the page was closed (Ctrl+W), the search cleared and Explorer shown again, through accessibility.
+  - `live-folders-20261103-192944`: "which folder has my robotics work" → Robotics-Sim in Projects on the desktop;
+    "where do i keep my resume" → Apps-Web (its contents mention resume and job); "what is inside lab projects" →
+    no such folder (true: the desktop has Projects, not Lab Projects). Read only; nothing opened.
+  - Not run live: install it (it would install into Ahmad's VS Code), use it (it would change his theme), dictation
+    into VS Code's other boxes, folder opening, and everything by microphone: **MANUAL-PENDING**.
+- **PASS:** tests/test_choose.py 24, tests/test_folderpick.py 7, test_dictation (field and other-program cases),
+  test_webplace ("open it" now open_option); `scripts/parse_golden.py --add` 660 phrases;
+  `scripts/capability_catalog.py` 111 capabilities; full pytest **1276 passed, 3753 subtests, 100.4 s**; mypy clean
+  (101 files); Ruff clean.

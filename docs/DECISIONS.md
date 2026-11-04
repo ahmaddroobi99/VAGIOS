@@ -904,3 +904,49 @@ dependencies in the venv, and no installs/models/pushes/sudo. Work is on `feat/a
 - **Sending to an agent is tier 3** ("send it" → "approve submit"), as in ChatGPT, because Enter hands the request to
   an agent that can change code.
 
+
+## 2026-11-03 — The reasoning layer, first slices: choose in VS Code, folders by meaning, dictation into any text box
+
+Ahmad asked (by voice, 2026-11-03 evening) for dictation into any text field, search and browsing by voice, and an
+interactive pick in VS Code ("browse extensions", "search themes", then his preferred theme picks one), generalized
+later to the desktop, folders and subfolders, the terminal and its agents, and the browser. Built on
+`feat/reasoning-layer` (worktree `.claude/worktrees/reasoning`); not merged.
+
+- **Options come from the accessibility tree, not OCR.** VS Code has run with `--force-renderer-accessibility` since
+  its restart at 18:39 (argv.json). Its extensions list names each item "Name, version, [Verified ]Publisher P,
+  description , Rated R out of 5 stars by N users"; tabs, items and buttons have a `click` action that works with
+  VS Code behind another window (probe, 2026-11-03 18:5x). Alternatives: OCR (layout-dependent, no ratings),
+  VS Code's marketplace API (a new external API, a gate). Rejected for now.
+- **Pressing is by exact (role, name) path through accessibility, and only actions named click/press/activate**
+  (`a11y.press_in`). Every acting step is bound before its tier and approval to the exact item read (its name, list
+  and window), and re-reads the list before pressing; a changed list presses nothing.
+- **Tiers:** read and choose 0; search the extensions 1; open an extension's page or a folder 1, another program's
+  list item 2 raised to 3 by its words (as a click); install an extension 3 (it downloads and runs marketplace code,
+  as a download click is 3); make a color theme VS Code's 2 (a setting, reversible). Quick-pick items are commands
+  and are never pressed by voice.
+- **Typing outside dictation, narrowly:** `search_here` types into VS Code's extensions search box only after
+  accessibility shows an editable box that is not a terminal, just above the extensions list; it reads the words
+  back (Ctrl+A, Ctrl+Insert, clipboard restored) and never presses Enter. Show Extensions (Ctrl+Shift+X) is pressed
+  only when the box lacks the keyboard: from inside the view it sends the keyboard to the editor (seen live).
+- **Privacy: a new switch, `cloud_choice_text`, default no.** Option names and descriptions are screen text (and
+  folder names are personal), and `cloud_screen_text` is off. With it off, a cloud model gets only the person's own
+  words and returns words to look for (TERMS_SYSTEM); the options are scored on this computer (term matching with
+  a small synonym table, stars and number of ratings as tie-breaks). On, or with a local model, the model reads the
+  options inside `<options>` as data (CHOOSE_SYSTEM) and must answer a listed number. Turning it on is Ahmad's call.
+- **"I like …" is heard by the actor, in full words.** Lead words ("i", "like", "want") are stripped before packs
+  match (`controls._strip`), so the actor asks `choose.liked` first, and only while there is something to choose
+  from (options read within 10 minutes in the window in use, or VS Code's extensions list or a quick pick showing).
+  Otherwise the words keep their older meaning.
+- **Claims now apply to words that planned to no task or to a refusal** (`Runtime._claimed_alone`): "search python"
+  planned to "Name the project." before; with the extensions list showing it searches the extensions. Packs that
+  claim nothing leave such replies unchanged. Changed meanings, on purpose: "open it" and "open that one" open the
+  last choice (were `open_app` "it"); "read the options" with a list showing reads it (was browser results).
+- **Dictation into any text box:** `code_place` now says "field" for any editable entry that is not the editor or
+  the terminal, in VS Code and in other programs; the marker read-back still proves the box. A list or button with
+  the keyboard is refused, the terminal stops dictation.
+- **Folders by meaning** (`folderpick.py`): the desktop, the home folder and one level inside, never hidden folders,
+  links or tool folders, at most 400; each described by where it is and up to 10 names inside it. Only folders inside
+  home open, in Thunar, checked by the window title.
+- **Not built yet, on purpose:** the terminal and its agents (dictation into a terminal is refused by design; a
+  terminal agent's prompt would need a rule change, Ahmad's call), and the browser's results by meaning (the next
+  slice, on the same `options.choose`).
