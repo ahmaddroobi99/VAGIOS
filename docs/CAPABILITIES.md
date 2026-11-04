@@ -15,10 +15,11 @@ A phrase's tier can be higher than its capability's base tier (a click on "send"
 "No recorded phrase" means the capability is reached through the actor (approvals, follow-ups, intents)
 or the model planner, not through a phrase in the recorded set. The planner may only name these capabilities.
 
-114 capabilities, 39 of them from capability packs.
+122 capabilities, 47 of them from capability packs.
 
 | Capability | Base tier | Repeat-safe | Timeout | Arguments | Pack | Example phrases (tier) |
 |---|---|---|---|---|---|---|
+| `agent_answer` | 0 | yes | 8 s | agent | coding agents in a terminal | is claude done (0); what did claude say (0); what did codex say (0) |
 | `app_status` | 0 | yes | 13 s | app | process control | is firefox responding (0); is mousepad responding (0); is vs code responding (0) |
 | `choose_option` | 0 | yes | 60 s | want | choose in apps | choose for me (0); prefer light themes (0); pick the best one for me (0); which one is about robots (0) |
 | `cli_answer` | 0 | yes | 40 s | line, project | plain words to command lines | how long has the computer been on (0); list the files here (0); list the processes (0); show disk usage (0) |
@@ -28,17 +29,22 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `explain_project` | 0 | yes | 5 s | project |  | no recorded phrase |
 | `find_folder` | 0 | yes | 60 s | want | folders by meaning | where do i keep my notes (0); which folder has my projects (0) |
 | `find_home_file` | 0 | yes | 15 s | file |  | where is the file read me dot md (0) |
+| `find_in_files` | 0 | yes | 30 s | words | files by meaning | which project contains my lidar code (0) |
+| `forget_context` | 0 | yes | 5 s | none | files by meaning | forget the context (0) |
 | `hide_details` | 0 | yes | 5 s | none | details window | hide the details (0) |
 | `hide_hints` | 0 | yes | 5 s | none | numbers on the screen | hide numbers (0) |
 | `inspect_active_window` | 0 | yes | 2 s | none |  | read the screen (0) |
+| `latest_file` | 0 | yes | 20 s | words | files by meaning | find the latest version of my thesis (0) |
 | `list_controls` | 0 | yes | 8 s | none |  | what can i click (0) |
 | `list_desktop` | 0 | yes | 5 s | none | desktop folders | what folders are on my desktop (0); what is on my desktop (0) |
+| `list_files` | 0 | yes | 15 s | kind, where | files by meaning | show me its python files (0); show me the python files in it (0) |
 | `list_first_results` | 0 | yes | 30 s | count | results by count | read the first five results (0); read the first three results (0) |
 | `list_here` | 0 | yes | 10 s | none | folders by meaning | what folders are here (0) |
 | `list_key_actions` | 0 | yes | 5 s | page | keys and pointer | what can i do here (0) |
 | `list_results` | 0 | yes | 20 s | none |  | read the options (0); read the results (0); what are the results (0) |
 | `list_subfolders` | 0 | yes | 10 s | name | folders by meaning | what is inside lab projects (0) |
 | `list_windows` | 0 | yes | 10 s | none |  | what windows are open (0) |
+| `main_file` | 0 | yes | 15 s | kind | files by meaning | find the main python file (0) |
 | `media_status` | 0 | yes | 4 s | none |  | what is playing (0) |
 | `plan_change` | 0 | yes | 2 s | project, topic |  | no recorded phrase |
 | `project_changes` | 0 | yes | 25 s | project |  | what changed in the project (0) |
@@ -61,6 +67,7 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `summarize_page` | 0 | no | 170 s | none |  | summarize this page (0) |
 | `system_status` | 0 | yes | 6 s | topic |  | disk space (0); how much disk space do i have (0); memory usage (0); what is using my memory (0) |
 | `test_results` | 0 | yes | 5 s | none |  | explain the test results (0); what failed (0); which tests failed (0) |
+| `theme_status` | 0 | yes | 5 s | none | choose in apps | what theme am i using (0) |
 | `volume_status` | 0 | yes | 3 s | none |  | what is the volume (0) |
 | `where_am_i` | 0 | yes | 30 s | none | where am i | describe this window (0); where am i (0) |
 | `click_control` | 1 | no | 45 s | index, label |  | click save (1); click accept (3); click back (1); click cancel (1) |
@@ -85,6 +92,7 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `open_coding_agent` | 1 | no | 20 s | agent |  | open claude code (1); open copilot chat (1) |
 | `open_desktop_folder` | 1 | no | 15 s | name | desktop folders | open the lab projects folder on my desktop (1) |
 | `open_file` | 1 | no | 40 s | file, line, project |  | open the file read me dot md (1) |
+| `open_file_here` | 1 | yes | 20 s | none | files by meaning | no recorded phrase |
 | `open_folder` | 1 | no | 15 s | folder |  | open my documents folder (1); open my downloads folder (1); open that folder (1) |
 | `open_folder_for` | 1 | yes | 70 s | want | folders by meaning | open the folder for my projects (1) |
 | `open_here` | 1 | yes | 15 s | name | folders by meaning | go into projects (1) |
@@ -93,7 +101,7 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `open_option` | 1 | yes | 15 s | kind, name, option, window | choose in apps | open it (1) |
 | `open_own_repositories` | 1 | yes | 25 s | none |  | my repositories (1); open my repositories (1) |
 | `open_own_repository` | 1 | yes | 50 s | name |  | find my classroom os repository (1); open my classroom os repository (1) |
-| `open_project` | 1 | yes | 40 s | project |  | open classroom os in vs code (1) |
+| `open_project` | 1 | yes | 40 s | project |  | open classroom os in vs code (1); open it in vs code (1) |
 | `open_readme` | 1 | yes | 30 s | none |  | open its read me (1) |
 | `open_repository` | 1 | yes | 30 s | name |  | open the repository (1) |
 | `open_section` | 1 | yes | 22 s | section, site |  | calendar week (1); drive trash (1); git hub notifications (1); gmail compose (1) |

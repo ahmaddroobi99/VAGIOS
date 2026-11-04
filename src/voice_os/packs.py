@@ -79,7 +79,8 @@ class Pack:
 # Pack modules, in the order their matchers are tried.
 MODULES: tuple[str, ...] = (
     "voice_os.desktopitems", "voice_os.context", "voice_os.orb", "voice_os.hints", "voice_os.resultlist",
-    "voice_os.procctl", "voice_os.clispeak", "voice_os.keyactions", "voice_os.choose", "voice_os.folderpick",
+    "voice_os.procctl", "voice_os.clispeak", "voice_os.keyactions", "voice_os.choose", "voice_os.fileagent", "voice_os.termagents",
+    "voice_os.folderpick",
     "voice_os.webcatalog",
     "voice_os.webplace", "voice_os.appcatalog",
 )

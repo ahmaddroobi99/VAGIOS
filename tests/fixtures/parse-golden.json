@@ -816,6 +816,22 @@
   "name": "open_own_repository",
   "text": "find my classroom os repository"
  },
+ "find the latest version of my thesis": {
+  "extra": {
+   "words": "thesis"
+  },
+  "kind": "action",
+  "name": "latest_file",
+  "text": "find the latest version of my thesis"
+ },
+ "find the main python file": {
+  "extra": {
+   "kind": "python"
+  },
+  "kind": "action",
+  "name": "main_file",
+  "text": "find the main python file"
+ },
  "fix the failing tests": {
   "kind": "dictation",
   "text": "fix the failing tests"
@@ -993,6 +1009,11 @@
   "kind": "action",
   "name": "force_stop_app",
   "text": "force quit mousepad"
+ },
+ "forget the context": {
+  "kind": "action",
+  "name": "forget_context",
+  "text": "forget the context"
  },
  "format the document": {
   "extra": {
@@ -1387,6 +1408,14 @@
   "kind": "action",
   "name": "install_option",
   "text": "install it"
+ },
+ "is claude done": {
+  "extra": {
+   "agent": "claude"
+  },
+  "kind": "action",
+  "name": "agent_answer",
+  "text": "is claude done"
  },
  "is firefox responding": {
   "extra": {
@@ -2130,6 +2159,14 @@
   "kind": "action",
   "name": "open_option",
   "text": "open it"
+ },
+ "open it in vs code": {
+  "extra": {
+   "project": "this"
+  },
+  "kind": "action",
+  "name": "open_project",
+  "text": "open it in vs code"
  },
  "open its read me": {
   "kind": "action",
@@ -3942,9 +3979,27 @@
   "name": "key_action",
   "text": "show hidden files"
  },
+ "show me its python files": {
+  "extra": {
+   "kind": "python",
+   "where": "here"
+  },
+  "kind": "action",
+  "name": "list_files",
+  "text": "show me its python files"
+ },
  "show me the fields that still need information": {
   "kind": "dictation",
   "text": "show me the fields that still need information"
+ },
+ "show me the python files in it": {
+  "extra": {
+   "kind": "python",
+   "where": "here"
+  },
+  "kind": "action",
+  "name": "list_files",
+  "text": "show me the python files in it"
  },
  "show numbers": {
   "kind": "action",
@@ -4477,6 +4532,22 @@
   "name": "project_changes",
   "text": "what changed in the project"
  },
+ "what did claude say": {
+  "extra": {
+   "agent": "claude"
+  },
+  "kind": "action",
+  "name": "agent_answer",
+  "text": "what did claude say"
+ },
+ "what did codex say": {
+  "extra": {
+   "agent": "codex"
+  },
+  "kind": "action",
+  "name": "agent_answer",
+  "text": "what did codex say"
+ },
  "what did i download": {
   "kind": "action",
   "name": "recent_downloads",
@@ -4559,6 +4630,11 @@
   "name": "cli_answer",
   "text": "what kernel am i running"
  },
+ "what theme am i using": {
+  "kind": "action",
+  "name": "theme_status",
+  "text": "what theme am i using"
+ },
  "what time is it": {
   "kind": "dictation",
   "text": "what time is it"
@@ -4634,6 +4710,14 @@
   "kind": "action",
   "name": "choose_option",
   "text": "which one should i choose"
+ },
+ "which project contains my lidar code": {
+  "extra": {
+   "words": "lidar"
+  },
+  "kind": "action",
+  "name": "find_in_files",
+  "text": "which project contains my lidar code"
  },
  "which python am i using": {
   "extra": {

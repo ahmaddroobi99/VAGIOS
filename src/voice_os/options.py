@@ -28,6 +28,7 @@ import re
 import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 # Seconds a reading of the options counts for "it" and "number two" without being read again.
@@ -47,6 +48,10 @@ KIND_ITEM = "item"
 KIND_FOLDER = "folder"
 # Search results in Firefox (DuckDuckGo, YouTube), read by voice_os.pagecontrol, not by accessibility.
 KIND_RESULT = "result"
+# Files found on this computer (voice_os.fileagent): opened in VS Code only when they are text or code.
+KIND_HOMEFILE = "homefile"
+# The folder and file in use, so "it", "that folder" and "there" have one meaning across commands.
+PLACE = "place"
 
 # VS Code (1.143) names its lists for screen readers: the extensions view's list and the explorer. A quick pick
 # (the command palette, the color themes) is the one "list box", named by its title: "Select Color Theme (detect
@@ -125,6 +130,34 @@ class OptionSet:
 
     def by_number(self, number: int) -> Option | None:
         return self.options[number - 1] if 1 <= number <= len(self.options) else None
+
+
+def remember_place(notes: dict[str, Any], *, folder: Path | None = None, file: Path | None = None) -> None:
+    """Keep the folder (and file) the person is working with now: "it", "that folder", "there". A new folder drops
+    the file of the old one unless a file is given with it."""
+    current = notes.get(PLACE)
+    kept: dict[str, str] = dict(current) if isinstance(current, dict) else {}
+    if folder is not None:
+        kept = {"folder": str(folder)}
+    if file is not None:
+        kept["file"] = str(file)
+        kept.setdefault("folder", str(file.parent))
+    notes[PLACE] = kept
+
+
+def place(notes: dict[str, Any]) -> tuple[Path | None, Path | None]:
+    """The folder and file in use, when they still exist."""
+    current = notes.get(PLACE)
+    if not isinstance(current, dict):
+        return None, None
+    folder = Path(current["folder"]) if current.get("folder") else None
+    file = Path(current["file"]) if current.get("file") else None
+    return (folder if folder is not None and folder.is_dir() else None,
+            file if file is not None and file.is_file() else None)
+
+
+def forget_place(notes: dict[str, Any]) -> None:
+    notes.pop(PLACE, None)
 
 
 def parse_extension(raw: str) -> dict[str, Any] | None:
@@ -220,7 +253,7 @@ def option_set(lists: Sequence[Any], wid: int, title: str, app: str, label: str)
 def spoken(found: OptionSet, start: int = 1, count: int = SAID_MOST) -> str:
     """"I see 10 extensions. 1, Tokyo Night by enkia, 4.8 stars: …. 2, …"."""
     noun = {KIND_EXTENSION: "extension", KIND_THEME: "theme", KIND_FILE: "item", KIND_FOLDER: "folder",
-            KIND_RESULT: "result"}.get(found.kind, "option")
+            KIND_RESULT: "result", KIND_HOMEFILE: "file"}.get(found.kind, "option")
     total = len(found.options)
     shown = found.options[start - 1 : start - 1 + count]
     parts = [f"I see {total} {noun}{'' if total == 1 else 's'} in {found.where}."]
@@ -315,13 +348,20 @@ def _words(text: str) -> str:
     return " " + " ".join(re.sub(r"[^a-z0-9]+", " ", text.casefold()).split()) + " "
 
 
+def _abbreviates(name: str, term: str) -> bool:
+    """A name word of three letters or more that starts the term, or the term that starts it: "Sim" for
+    "simulation", "Robo" for "robotics" (folder names shorten words)."""
+    return " " not in term and any(len(word) >= 3 and len(term) >= 3 and (term.startswith(word) or word.startswith(term))
+                                   for word in name.split())
+
+
 def score(option: Option, terms: Terms) -> tuple[float, tuple[str, ...]]:
     """The option's score for these terms, and the wanted terms it has."""
     name, rest = _words(option.name), _words(f"{option.publisher} {option.detail}")
     matched: list[str] = []
     total = 0.0
     for term in terms.prefer:
-        if _has(name, term):
+        if _has(name, term) or _abbreviates(name, term):
             total += 2.0
             matched.append(term)
         elif _has(rest, term):

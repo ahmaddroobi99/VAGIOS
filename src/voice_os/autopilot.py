@@ -544,6 +544,14 @@ class Autopilot:
         """A complete, checked plan for ``goal``, or the reason there is none (nothing runs here)."""
         problems: list[str] = []
         task_id = task_id or uuid.uuid4().hex[:12]
+        # A goal a recipe knows is planned here, without a model, and checked like a model's plan (voice_os.recipes).
+        from voice_os.recipes import recipe
+
+        made = recipe(goal)
+        if made is not None:
+            plan, _problems = build_plan(made, goal, self._check, task_id)
+            if plan is not None:
+                return plan
         observation = self.hooks.observe()
         for _try in range(MAX_PLAN_TRIES):
             answer = for_purpose(self.model, "plan").ask(plan_prompt(goal, observation, problems), system=PLAN_SYSTEM)

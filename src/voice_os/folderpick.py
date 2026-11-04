@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Any
 
 from voice_os.folders import OPEN_SECONDS, _shown, _spawn
-from voice_os.options import KIND_FOLDER, Option, OptionSet, choose, plain_want, spoken
+from voice_os.options import KIND_FOLDER, Option, OptionSet, choose, plain_want, remember_place, spoken
 from voice_os.packs import Match, Pack, PackCapability
 
 MAX_FOLDERS = 400
@@ -154,8 +154,12 @@ def _model(ctx: Any) -> Any:
     return model_of(ctx)
 
 
+# Words for the kind of thing asked for, not its name: "my robotics simulation project" is "robotics simulation".
+_KIND_WORDS = re.compile(r"\b(?:project|projects|folder|folders|directory|directories|repo|repository|work|stuff|files)\b")
+
+
 def _pick(arguments: dict[str, str], ctx: Any) -> tuple[OptionSet, Option, str] | str:
-    want = arguments["want"]
+    want = " ".join(_KIND_WORDS.sub(" ", arguments["want"]).split()) or arguments["want"]
     home = _home(ctx)
     options = folder_options(home)
     if not options:
@@ -171,6 +175,7 @@ def _pick(arguments: dict[str, str], ctx: Any) -> tuple[OptionSet, Option, str] 
     found = OptionSet(0, "", "your folders", KIND_FOLDER, "folders", "folders", tuple(options))
     ctx.notes[NOTE] = found
     ctx.notes[CHOICE] = (found, picked.option)
+    remember_place(ctx.notes, folder=Path(picked.option.raw))
     how = "" if picked.how == "model" else " I matched your words; the folder names did not leave this computer."
     return found, picked.option, f"{picked.why}{how}"
 
@@ -252,6 +257,7 @@ def run_list_subfolders(arguments: dict[str, str], ctx: Any) -> str:
     options = tuple(Option(number, entry.name, f"in {folder.name}", str(entry), "folder")
                     for number, entry in enumerate(inside, start=1))
     found = OptionSet(0, "", folder.name, KIND_FOLDER, "folders", folder.name, options)
+    remember_place(ctx.notes, folder=folder)
     ctx.notes[NOTE] = found
     ctx.notes["options_said"] = min(5, len(options))
     ctx.notes[DONE_NOTE] = f"{len(options)} folders read inside {folder.name}"
@@ -353,6 +359,7 @@ def run_list_here(_arguments: dict[str, str], ctx: Any) -> str:
         return shown
     folder, _text = shown
     ctx.desktop.key("Escape")
+    remember_place(ctx.notes, folder=folder)
     inside = _subfolders(folder)
     if not inside:
         return f"{folder.name} has no folders inside."
@@ -382,6 +389,7 @@ def run_open_here(arguments: dict[str, str], ctx: Any) -> str:
     problem = go_into(ctx, target.wid, picked)
     if problem:
         return problem
+    remember_place(ctx.notes, folder=picked)
     ctx.notes[DONE_NOTE] = f"the file manager's title is now {picked.name}"
     return f"In {picked.name}."
 
