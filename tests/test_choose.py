@@ -493,7 +493,13 @@ class WebWorld:
         return "listed"
 
     def pick_result(self, arguments, ctx):
+        # As voice_os.pagecontrol.run_pick_result: the title expected at this number, or nothing is clicked.
+        from voice_os.pagecontrol import _not_expected
+
         title = self.results[int(arguments["index"]) - 1]
+        changed = _not_expected(arguments, title, int(arguments["index"]))
+        if changed:
+            return changed
         self.picks.append(title)
         ctx.notes["pick"] = title
         self.desk.set_title(self.wid, f"{title} — Mozilla Firefox")

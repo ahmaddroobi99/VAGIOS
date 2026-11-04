@@ -45,6 +45,7 @@ from voice_os.options import (
     terms_of, theme_matches,
 )
 from voice_os.packs import Match, Pack, PackCapability
+from voice_os.pagecontrol import same_title
 
 NOTE = "options"
 CHOICE = "choice"
@@ -65,6 +66,8 @@ SETTINGS = Path.home() / ".config" / "Code" / "User" / "settings.json"
 _KINDS = frozenset({KIND_EXTENSION, KIND_THEME, KIND_FILE, KIND_PICK, KIND_ITEM, KIND_FOLDER, KIND_RESULT,
                     KIND_HOMEFILE})
 _SEARCH_MOST = 80
+# Results read to choose from: the first screen or two. Ten took about three screens of OCR (live, 2026-11-03).
+WEB_OPTIONS = 6
 _SAID_AFTER_SEARCH = 3
 
 _ORDINALS = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7, "eighth": 8,
@@ -281,13 +284,13 @@ def results_page(title: str) -> bool:
 
 def _web_options(ctx: Any, target: Target) -> OptionSet | None:
     """The search results Firefox shows, read as "read the results" reads them (voice_os.pagecontrol), as options."""
-    from voice_os.pagecontrol import LIST_MOST, run_list_results
+    from voice_os.pagecontrol import run_list_results
 
     title = str(ctx.desktop.title(target.wid) or "")
     if not results_page(title):
         return None
     ctx.notes.pop("results", None)
-    run_list_results({"count": str(LIST_MOST)}, ctx)
+    run_list_results({"count": str(WEB_OPTIONS)}, ctx)
     titles = ctx.notes.get("results")
     if not isinstance(titles, list) or not titles:
         return None
@@ -707,32 +710,15 @@ def run_open_option(arguments: dict[str, str], ctx: Any) -> str:
 
 
 def _open_result(ctx: Any, found: OptionSet, option: Option) -> str:
-    """Open a search result by its number, as "open the third result" does, after checking that number still names
-    it: results can change order between searches."""
-    from voice_os.pagecontrol import _short, run_list_results, run_pick_result
+    """Open a search result by its number, as "open the third result" does, telling the pick which title it expects
+    there: results can change order, and the pick then clicks nothing. One reading of the page, not two (a second,
+    separate check took about seven of the fourteen seconds an "open it" took, live on 2026-11-03)."""
+    from voice_os.pagecontrol import run_pick_result
 
-    ctx.notes.pop("results", None)
-    run_list_results({"count": str(option.number)}, ctx)
-    titles = ctx.notes.get("results")
-    if (not isinstance(titles, list) or len(titles) < option.number
-            or not same_title(str(titles[option.number - 1]), option.name)):
-        return f"The results changed, so number {option.number} is no longer {_short(option.name)}. Say read the results."
-    said = run_pick_result({"index": str(option.number)}, ctx)
+    said = run_pick_result({"index": str(option.number), "expect": option.name}, ctx)
     if said.startswith(("Opened ", "Playing ")) and same_title(str(ctx.notes.get("pick") or ""), option.name):
         ctx.notes[DONE_NOTE] = f"opened result {option.number}: {said}"
     return said
-
-
-def same_title(first: str, second: str) -> bool:
-    """Two readings of one result's title: equal, or sharing most of their words (OCR can read a letter differently
-    from one screenshot to the next; voice_os.pagecontrol reads results by OCR)."""
-    if first == second:
-        return True
-    from difflib import SequenceMatcher
-
-    # Ratcliff/Obershelp similarity (difflib): one misread letter in a title keeps it far above 0.85.
-    plain = [" ".join(text.casefold().split()) for text in (first, second)]
-    return bool(plain[0] and plain[1]) and SequenceMatcher(None, plain[0], plain[1]).ratio() >= 0.85
 
 
 def verify_done(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:

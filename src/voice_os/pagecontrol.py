@@ -532,6 +532,9 @@ def _pick_fetched(arguments: dict[str, str], ctx: Any, found: list[Any]) -> str:
     if index > len(found):
         return f"The search has {len(found)} results. Say a number up to {len(found)}."
     chosen = found[index - 1]
+    changed = _not_expected(arguments, chosen.title, index)
+    if changed:
+        return changed
     desktop = ctx.desktop
     wid = target_browser(desktop)
     if wid is None:
@@ -572,6 +575,36 @@ def _pick_fetched(arguments: dict[str, str], ctx: Any, found: list[Any]) -> str:
     return f"Opened {_short(page_name(title))}."
 
 
+def same_title(first: str, second: str) -> bool:
+    """Two readings of one result's title: equal, or nearly (OCR can read a letter differently from one screenshot to
+    the next). Ratcliff/Obershelp similarity (difflib) of at least 0.85: one misread letter stays far above it."""
+    if first == second:
+        return True
+    from difflib import SequenceMatcher
+
+    plain = [" ".join(text.casefold().split()) for text in (first, second)]
+    return bool(plain[0] and plain[1]) and SequenceMatcher(None, plain[0], plain[1]).ratio() >= 0.85
+
+
+def _moved_to(arguments: dict[str, str], found: list[Result], index: int) -> int:
+    """The number the expected title has now, when it is not at ``index`` but exactly one result read has it (the
+    page loaded a result or an answer box above it since it was read); else ``index`` unchanged."""
+    expected = arguments.get("expect", "")
+    if not expected or same_title(found[index - 1].title, expected):
+        return index
+    places = [number for number, result in enumerate(found, start=1) if same_title(result.title, expected)]
+    return places[0] if len(places) == 1 else index
+
+
+def _not_expected(arguments: dict[str, str], title: str, index: int) -> str:
+    """When the caller says which title it expects at this number (a pick by meaning, voice_os.choose), a different
+    one there means the results changed since they were read: nothing is clicked. "" when it is the one."""
+    expected = arguments.get("expect", "")
+    if not expected or same_title(title, expected):
+        return ""
+    return f"The results changed, so number {index} is no longer {_short(expected)}. Say read the results."
+
+
 def run_pick_result(arguments: dict[str, str], ctx: Any) -> str:
     fetched = _fetched(ctx)
     if fetched is not None:
@@ -589,7 +622,13 @@ def run_pick_result(arguments: dict[str, str], ctx: Any) -> str:
         if scrolled:
             desktop.scroll(wid, scrolled, down=False)
         return f"I can see {_count(len(found), web)}. Say a number up to {len(found)}, or scroll down."
+    index = _moved_to(arguments, found, index)
     chosen = found[index - 1]
+    changed = _not_expected(arguments, chosen.title, index)
+    if changed:
+        if scrolled:
+            desktop.scroll(wid, scrolled, down=False)
+        return changed
     active = desktop.active_window()
     if active is None or active.id != wid:
         return "Firefox lost focus, so I did not click."
@@ -605,6 +644,10 @@ def run_pick_result(arguments: dict[str, str], ctx: Any) -> str:
         ctx.notes["web_pick"] = (wid, page_name(title), scrolled)
         return f"{_short(chosen.title)} asks for a robot check, which I do not answer. Try another result."
     if not same(chosen.title, title):
+        if web and re.search(r"\.(?:pdf|dvi|ps)\b|\bPDF\b", title, re.IGNORECASE):
+            # A document's own title (its file name or metadata) seldom repeats the result's (live, 2026-11-03).
+            return (f"A document opened, titled {_short(page_name(title))}. Its title is not the result's, so I "
+                    "cannot confirm it is the one I picked.")
         return f"A different page opened: {_short(page_name(title))}."
     if web:
         # Back returns to the results where they were scrolled to; the next pick scrolls up that much first.
