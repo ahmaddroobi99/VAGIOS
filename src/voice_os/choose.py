@@ -40,8 +40,9 @@ from typing import Any
 from voice_os.clicks import tier_for_label
 from voice_os.dictation import Target, window_in_use
 from voice_os.options import (
-    CODE_EXTENSIONS, KIND_EXTENSION, KIND_FILE, KIND_FOLDER, KIND_ITEM, KIND_PICK, KIND_RESULT, KIND_THEME, Choice,
-    Option, OptionSet, choose, is_quick_pick, option_set, plain_want, rank, spoken, terms_of, theme_matches,
+    CODE_EXTENSIONS, KIND_EXTENSION, KIND_FILE, KIND_FOLDER, KIND_HOMEFILE, KIND_ITEM, KIND_PICK, KIND_RESULT,
+    KIND_THEME, Choice, Option, OptionSet, choose, is_quick_pick, option_set, plain_want, rank, remember_place, spoken,
+    terms_of, theme_matches,
 )
 from voice_os.packs import Match, Pack, PackCapability
 
@@ -61,7 +62,8 @@ THEME_WAIT = 4.0
 OPEN_WAIT = 3.0
 POLL = 0.4
 SETTINGS = Path.home() / ".config" / "Code" / "User" / "settings.json"
-_KINDS = frozenset({KIND_EXTENSION, KIND_THEME, KIND_FILE, KIND_PICK, KIND_ITEM, KIND_FOLDER, KIND_RESULT})
+_KINDS = frozenset({KIND_EXTENSION, KIND_THEME, KIND_FILE, KIND_PICK, KIND_ITEM, KIND_FOLDER, KIND_RESULT,
+                    KIND_HOMEFILE})
 _SEARCH_MOST = 80
 _SAID_AFTER_SEARCH = 3
 
@@ -76,6 +78,9 @@ _NTH = (r"(?:the )?(?P<nth>first|second|third|fourth|fifth|sixth|seventh|eighth|
 _NUMBER = r"(?:number|option|item) (?P<num>one|two|three|four|five|six|seven|eight|nine|ten|[1-9]|10)"
 _WHICH = rf"(?:{_IT}|{_NTH}|{_NUMBER})"
 
+_THEME_STATUS = frozenset({"what theme am i using", "what is my color theme", "which color theme is this",
+                           "what color theme am i using", "which theme is on", "what is my theme",
+                           "which theme am i using"})
 _READ = frozenset({
     "what are my options", "what are my choices", "list the options", "read the choices", "what can i choose from",
     "read the extensions", "list the extensions", "what extensions are there", "read the themes", "list the themes",
@@ -125,7 +130,11 @@ _USE_FIXED = {"use that theme": "it", "use this theme": "it", "use the theme you
 # "search themes", "search for dark themes", "find a python extension", "search the extensions for git".
 _SEARCH_IN = re.compile(r"^(?:search|look in|look through) (?:the )?(?:vs code )?(?:extensions|extension marketplace|"
                         r"marketplace|extension store)(?: for)? (?P<text>.+)$")
+# Not the web, a site or a folder: "search the web for dark themes" stays a web search (found 2026-11-03, when the
+# planner's "search the web for dark blue theme" became an extensions search for "web for dark blue theme").
 _SEARCH_KIND = re.compile(r"^(?:search for|look for|find me|get me|show me|search|find|browse)(?: some| a| an| the)? "
+                          r"(?!(?:the )?(?:web|internet|you tube|youtube|git hub|github|google|wikipedia|reddit|"
+                          r"duck duck go)\b)"
                           r"(?P<text>(?:[a-z0-9+#.'-]+ ){0,5}?(?:extensions?|(?:colou?r )?themes?))"
                           r"(?: (?:in|for|on) vs code)?$")
 _SEARCH_CLAIMED = re.compile(r"^(?:search here for|search in here for|search this list for|search for|look for|"
@@ -186,6 +195,8 @@ def liked(text: str, ctx: Any) -> str | None:
 
 
 def match(phrase: str) -> Match:
+    if phrase in _THEME_STATUS:
+        return "theme_status", {}
     if phrase in _READ:
         return "read_options", {"start": "1"}
     if phrase in _READ_MORE:
@@ -478,21 +489,23 @@ def _results_still(ctx: Any, found: OptionSet, option: Option) -> tuple[OptionSe
 
 
 def _folder_still(found: OptionSet, option: Option) -> tuple[OptionSet, Option] | str:
-    """A folder option, while the folder is still there; else what to say."""
-    return (found, option) if Path(option.raw).is_dir() else f"The folder {option.name} is not there any more."
+    """A folder or file option, while it is still there; else what to say."""
+    there = Path(option.raw).is_file() if found.kind == KIND_HOMEFILE else Path(option.raw).is_dir()
+    return (found, option) if there else f"{option.name} is not there any more."
 
 
 def _resolve(ctx: Any, which: str) -> tuple[OptionSet, Option] | str:
     """The option set and option "it" or a number stands for, read again now; else what to say."""
     shown = ctx.notes.get(NOTE)
     chosen = ctx.notes.get(CHOICE)
+    on_disk = {KIND_FOLDER, KIND_HOMEFILE}
     if which == "it" and isinstance(chosen, tuple) and len(chosen) == 2 and isinstance(chosen[0], OptionSet) \
-            and chosen[0].kind == KIND_FOLDER and isinstance(chosen[1], Option):
+            and chosen[0].kind in on_disk and isinstance(chosen[1], Option):
         return _folder_still(chosen[0], chosen[1])
-    if which != "it" and isinstance(shown, OptionSet) and shown.kind == KIND_FOLDER:
+    if which != "it" and isinstance(shown, OptionSet) and shown.kind in on_disk:
         picked_folder = shown.by_number(int(which))
         if picked_folder is None:
-            return f"There is no number {which}. The folders go from 1 to {len(shown.options)}."
+            return f"There is no number {which}. They go from 1 to {len(shown.options)}."
         return _folder_still(shown, picked_folder)
     results = chosen[0] if which == "it" and isinstance(chosen, tuple) and len(chosen) == 2 else shown
     if isinstance(results, OptionSet) and results.kind == KIND_RESULT:
@@ -584,7 +597,7 @@ def _bound(arguments: dict[str, str], ctx: Any) -> tuple[OptionSet, Option] | st
     found, option, asked = note
     if not isinstance(found, OptionSet) or not isinstance(option, Option) or asked != arguments:
         return "That is not the item that was asked about, so I did nothing. Say it again."
-    if found.kind == KIND_FOLDER:
+    if found.kind in {KIND_FOLDER, KIND_HOMEFILE}:
         return _folder_still(found, option)
     if found.kind == KIND_RESULT:
         return _results_still(ctx, found, option)
@@ -654,6 +667,15 @@ def run_open_option(arguments: dict[str, str], ctx: Any) -> str:
     found, option = bound
     if found.kind == KIND_RESULT:
         return _open_result(ctx, found, option)
+    if found.kind == KIND_HOMEFILE:
+        from voice_os.fileagent import open_in_editor
+
+        problem = open_in_editor(ctx, Path(option.raw))
+        if problem:
+            return problem
+        remember_place(ctx.notes, file=Path(option.raw))
+        ctx.notes[DONE_NOTE] = f"a window shows {Path(option.raw).name}"
+        return f"{Path(option.raw).name} is open."
     if found.kind == KIND_FOLDER:
         from voice_os.folderpick import go_into, open_path
 
@@ -663,6 +685,7 @@ def run_open_option(arguments: dict[str, str], ctx: Any) -> str:
         problem = go_into(ctx, found.wid, Path(option.raw)) if in_window else open_path(ctx, Path(option.raw))
         if problem:
             return problem
+        remember_place(ctx.notes, folder=Path(option.raw))
         ctx.notes[DONE_NOTE] = f"a Thunar window titled {Path(option.raw).name} is in front"
         return f"The folder {option.name} is open."
     if not _front(ctx, found.wid):
@@ -719,7 +742,7 @@ def verify_done(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, 
 
 def _open_tier(arguments: dict[str, str]) -> int:
     kind = arguments.get("kind", "")
-    if kind in {KIND_EXTENSION, KIND_FILE, KIND_FOLDER, KIND_RESULT, UNBOUND}:
+    if kind in {KIND_EXTENSION, KIND_FILE, KIND_FOLDER, KIND_RESULT, KIND_HOMEFILE, UNBOUND}:
         return 1
     # The label's words as a click's are judged: lower case, punctuation gone ("Delete all" is tier 3).
     words = " ".join(re.sub(r"[^a-z0-9]+", " ", arguments.get("name", "").casefold()).split())
@@ -786,6 +809,16 @@ def color_theme(path: Path | None = None) -> str:
     except ValueError:
         return ""
     return value if isinstance(value, str) else ""
+
+
+def run_theme_status(_arguments: dict[str, str], ctx: Any) -> str:
+    """The color theme VS Code's settings.json names: a question about the setup, answered without changing it."""
+    ctx.notes.pop(DONE_NOTE, None)
+    theme = color_theme()
+    ctx.notes[DONE_NOTE] = f"settings.json workbench.colorTheme: {theme or 'unset'}"
+    if not theme:
+        return "VS Code uses its default color theme; your settings name none."
+    return f"Your VS Code color theme is {theme}. Say change the color theme to pick another."
 
 
 def _quick_themes(ctx: Any, wid: int, wait: float) -> OptionSet | None:
@@ -1027,7 +1060,7 @@ _PHRASES = (
     "which one should i choose", "open it", "install it", "use it", "use that theme", "set it as my theme",
     "search themes", "search for themes", "search the extensions for themes", "search for dark themes",
     "find a dark theme", "i like dark themes", "i prefer light themes", "open the one about robots",
-    "play the one about robots", "which one is about robots",
+    "play the one about robots", "which one is about robots", "what theme am i using",
 )
 
 PACK = Pack(
@@ -1040,6 +1073,8 @@ PACK = Pack(
                                           if arguments.get("want", UNBOUND) == UNBOUND
                                           else f"Pick the option that fits: {arguments.get('want', '')}."),
                        timeout_s=60.0, private=True),
+        PackCapability("theme_status", 0, frozenset(), run_theme_status, verify_done, lambda arguments: not arguments,
+                       lambda _arguments: "Say which color theme VS Code uses.", timeout_s=5.0),
         PackCapability("open_best", 1, frozenset({"want"}), run_open_best, verify_done,
                        lambda arguments: set(arguments) == {"want"} and arguments["want"] != UNBOUND
                        and _valid_want(arguments),
