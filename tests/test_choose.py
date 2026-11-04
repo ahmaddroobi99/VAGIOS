@@ -574,3 +574,28 @@ class WebResultTests(unittest.TestCase):
             said = actor.accept("which one is about control")
         self.assertTrue(said.startswith("I see no search results in Firefox."), said)
         self.assertEqual(world.lists, 0)
+
+
+class ThemeGoalTests(unittest.TestCase):
+    def test_a_theme_goal_runs_as_a_plan_and_waits_for_approve_before_the_theme_changes(self):
+        check = json.dumps({"parts": [{"part": 1, "done": True, "why": "settings.json names it"}], "say": "Done."})
+        actor, desk, world = _world(Scripted(check))
+        world.quick_name = PICKER
+        original = desk.key
+
+        def key(combo):
+            original(combo)
+            # The chord Ctrl+K Ctrl+T arrives as two keys.
+            if combo == "ctrl+t" and desk.keys[-2:-1] and desk.keys[-2][1] == "ctrl+k":
+                # The color theme picker opens with the installed themes (VS Code 1.143's names, 2026-11-03).
+                world.quick = [("plus Browse Additional Color Themes...", ()), ("Light 2026, Default Light, light "
+                               "themes", ()), ("Dark 2026, Default Dark, dark themes", ()), ("Tomorrow Night Blue", ())]
+
+        desk.key = key
+        with _fast(), mock.patch.object(choose, "SETTINGS", world.settings), _sharing(False):
+            said = actor.accept("find a dark blue theme, compare the options, and apply the selected theme")
+            self.assertIn("Say approve", said)
+            self.assertEqual(choose.color_theme(world.settings), "Bluloco Light")
+            said = actor.accept("approve")
+        self.assertIn("Your color theme is now Tomorrow Night Blue.", said)
+        self.assertEqual(choose.color_theme(world.settings), "Tomorrow Night Blue")

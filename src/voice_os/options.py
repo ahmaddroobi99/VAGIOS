@@ -355,21 +355,32 @@ def _abbreviates(name: str, term: str) -> bool:
                                    for word in name.split())
 
 
+# Each word of the synonym table stands for its group: "night" and "darker" are the idea "dark".
+_CONCEPT: dict[str, str] = {}
+for _idea, _said in SYNONYMS.items():
+    for _word in _said:
+        _CONCEPT.setdefault(_word, _idea)
+
+
+def _concept(term: str) -> str:
+    return _CONCEPT.get(term, term)
+
+
 def score(option: Option, terms: Terms) -> tuple[float, tuple[str, ...]]:
-    """The option's score for these terms, and the wanted terms it has."""
+    """The option's score for these terms, and the wanted terms it has. Each idea counts once, by its best match
+    (2 in the name, 1 in the rest), however many of its words match: "Dark 2026" has dark and darker, one idea,
+    and "Tomorrow Night Blue" has two, dark (night) and blue (found live, 2026-11-03)."""
     name, rest = _words(option.name), _words(f"{option.publisher} {option.detail}")
-    matched: list[str] = []
-    total = 0.0
+    best: dict[str, tuple[float, str]] = {}
     for term in terms.prefer:
-        if _has(name, term) or _abbreviates(name, term):
-            total += 2.0
-            matched.append(term)
-        elif _has(rest, term):
-            total += 1.0
-            matched.append(term)
-    for term in terms.avoid:
-        if _has(name, term) or _has(rest, term):
-            total -= 2.0
+        points = 2.0 if _has(name, term) or _abbreviates(name, term) else 1.0 if _has(rest, term) else 0.0
+        idea = _concept(term)
+        if points and points > best.get(idea, (0.0, ""))[0]:
+            best[idea] = (points, term)
+    total = sum(points for points, _term in best.values())
+    matched = [term for _points, term in best.values()]
+    avoided = {_concept(term) for term in terms.avoid if _has(name, term) or _has(rest, term)}
+    total -= 2.0 * len(avoided)
     popularity = 0.1 * option.rating + 0.1 * math.log10(option.raters + 1)
     total += popularity * (4.0 if terms.popular else 1.0)
     return total, tuple(matched)

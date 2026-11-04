@@ -661,7 +661,9 @@ class Actor:
             return self._say(self.runtime.command(f"prefer {want}"))
         # A whole goal a recipe knows ("find my robotics project and show its python files") is a plan, before its
         # first words are taken for an older command ("find my …" as a file search) or split into steps.
-        if not self.addon_wait and not self.site_mode and recipe(text) is not None:
+        # Only the person's own words: a plan's step ("prefer dark blue themes") is never a new goal (it recursed,
+        # live on 2026-11-03).
+        if not self.addon_wait and not self.site_mode and not self.agent_steps and recipe(text) is not None:
             return self._say(self._autopilot(text))
         goal = None if self.addon_wait else explicit_goal(text)
         if goal is not None:
