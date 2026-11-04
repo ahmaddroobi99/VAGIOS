@@ -97,6 +97,11 @@ _CONTENT = re.compile(r"^(?:which|what) (?:project|repository|repo|folder) (?:co
 _CONTENT_PROJECT = re.compile(r"^(?:which|what) (?:project|repository|repo) (?:contains|has|holds|includes) "
                               r"(?:my |the |all my )?(?P<words>[a-z0-9][a-z0-9 ._'-]{1,80}?)$")
 _OPEN_FILE = re.compile(r"^open (?:it|that file|the file) in (?:vs code|the editor|code)$")
+_TECH = frozenset({"what technologies does it use", "what does it use", "inspect its structure", "inspect it",
+                   "inspect the project structure", "what is it built with", "what kind of project is it",
+                   "what technologies does the project use", "inspect the project"})
+_DOCS = frozenset({"search the web for its documentation", "search for its documentation", "find its documentation",
+                   "search the web for relevant documentation", "search for relevant documentation"})
 _FORGET = frozenset({"forget the context", "clear the context", "forget what we were doing", "forget this context",
                      "clear my context"})
 _EXPLAIN = frozenset({"explain it", "explain what it does", "what does it do", "explain that file",
@@ -112,6 +117,10 @@ def _kind(raw: str) -> str | None:
 def match(phrase: str) -> Match:
     if phrase in _FORGET:
         return "forget_context", {}
+    if phrase in _TECH:
+        return "project_tech", {}
+    if phrase in _DOCS:
+        return "search_docs", {}
     for pattern in _LIST:
         found = pattern.match(phrase)
         if found:
@@ -411,6 +420,120 @@ def run_find_in_files(arguments: dict[str, str], ctx: Any) -> str:
             f"{', '.join(examples)}.{also} Say show me its python files, or find the main python file.")
 
 
+# What a project is built with, from its marker files (names and the first lines of a few small ones).
+_LIBRARIES = (("rclpy", "ROS 2"), ("torch", "PyTorch"), ("tensorflow", "TensorFlow"), ("opencv", "OpenCV"),
+              ("cv2", "OpenCV"), ("mujoco", "MuJoCo"), ("pybullet", "PyBullet"), ("gymnasium", "Gymnasium"),
+              ("open3d", "Open3D"), ("isaac", "Isaac Sim"), ("numpy", "NumPy"), ("scipy", "SciPy"),
+              ("fastapi", "FastAPI"), ("flask", "Flask"), ("django", "Django"), ("react", "React"),
+              ("next", "Next.js"), ("vue", "Vue"), ("transformers", "Hugging Face Transformers"))
+TECH_MOST = 6
+
+
+def detect_tech(folder: Path) -> tuple[list[str], list[str]]:
+    """What the project in ``folder`` is built with, most telling first, and the files that showed it."""
+    found: list[str] = []
+    evidence: list[str] = []
+
+    def add(name: str, why: str) -> None:
+        if name not in found:
+            found.append(name)
+        if why not in evidence and len(evidence) < 4:
+            evidence.append(why)
+
+    files = walk(folder, depth=4, seconds=2.0, most=8000)
+    names = {path.name.casefold() for path in files}
+    suffixes = {path.suffix.casefold() for path in files}
+    for path in files:
+        name = path.name.casefold()
+        if name == "package.xml" or name in {"requirements.txt", "pyproject.toml", "setup.py", "package.json",
+                                             "cargo.toml", "go.mod"}:
+            try:
+                text = path.read_text(encoding="utf-8", errors="ignore")[:20000].casefold()
+            except OSError:
+                continue
+            if name == "package.xml":
+                add("ROS 2" if "ament" in text else "ROS" if "catkin" in text else "ROS", "package.xml")
+            if name in {"requirements.txt", "pyproject.toml", "setup.py"}:
+                add("Python", name)
+            if name == "package.json":
+                add("Node.js", name)
+            if name == "cargo.toml":
+                add("Rust", name)
+            if name == "go.mod":
+                add("Go", name)
+            for word, library in _LIBRARIES:
+                if re.search(rf"(?<![a-z0-9]){re.escape(word)}(?![a-z0-9])", text):
+                    add(library, name)
+    if any(name.endswith(".launch.py") for name in names):
+        add("ROS 2", "launch files")
+    if ".urdf" in suffixes or ".xacro" in suffixes:
+        add("URDF robot models", "URDF files")
+    if ".sdf" in suffixes or ".world" in suffixes:
+        add("Gazebo", "world files")
+    if "cmakelists.txt" in names:
+        add("C++" if suffixes & {".cpp", ".cc", ".hpp"} else "CMake", "CMakeLists.txt")
+    if ".ipynb" in suffixes:
+        add("Jupyter", "notebooks")
+    if "dockerfile" in names:
+        add("Docker", "Dockerfile")
+    if ".py" in suffixes:
+        add("Python", "Python files")
+    return found[:TECH_MOST], evidence
+
+
+def run_project_tech(_arguments: dict[str, str], ctx: Any) -> str:
+    ctx.notes.pop(DONE_NOTE, None)
+    folder, _file = place(ctx.notes)
+    if folder is None:
+        return "Say which project first, for example: find my robotics simulation project."
+    techs, evidence = detect_tech(folder)
+    try:
+        tops = [entry.name for entry in sorted(folder.iterdir()) if entry.is_dir() and not entry.name.startswith(".")
+                and entry.name not in _SKIP][:6]
+    except OSError:
+        tops = []
+    ctx.notes["project_tech"] = techs
+    if not techs:
+        ctx.notes[DONE_NOTE] = f"no technology markers under {folder.name}"
+        return f"I see no marker files in {folder.name} that say what it is built with."
+    ctx.notes[DONE_NOTE] = f"{', '.join(techs)} from {', '.join(evidence)}"
+    listed = techs[0] if len(techs) == 1 else ", ".join(techs[:-1]) + " and " + techs[-1]
+    inside = f" Its folders: {', '.join(tops)}." if tops else ""
+    return f"{folder.name} uses {listed}, by its {', '.join(evidence)}.{inside}"
+
+
+def run_search_docs(_arguments: dict[str, str], ctx: Any) -> str:
+    """A web search for the documentation of what the project in use is built with ("ROS 2 Gazebo documentation")."""
+    from voice_os.registry import run_search_web
+
+    ctx.notes.pop(DONE_NOTE, None)
+    techs = ctx.notes.get("project_tech")
+    if not isinstance(techs, list) or not techs:
+        folder, _file = place(ctx.notes)
+        if folder is None:
+            return "Say which project first, for example: find my robotics simulation project."
+        techs, _evidence = detect_tech(folder)
+        ctx.notes["project_tech"] = techs
+    # The two most telling, without the general language when something more specific is there.
+    specific = [tech for tech in techs if tech not in {"Python", "C++", "CMake", "Docker", "Jupyter"}] or techs
+    if not specific:
+        return "I do not know what the project is built with, so I did not search."
+    query = f"{' '.join(specific[:2])} documentation"
+    ctx.notes["docs_query"] = query
+    said = run_search_web({"query": query}, ctx)
+    ctx.notes[DONE_NOTE] = f"searched the web for {query}"
+    return said
+
+
+def verify_search_docs(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
+    from voice_os.registry import verify_search_web
+
+    query = ctx.notes.get("docs_query")
+    if not isinstance(query, str):
+        return False, said
+    return verify_search_web({"query": query}, ctx, said)
+
+
 _TEXT_OPEN = _TEXT | {".rst", ".csv", ".tex", ".bib", ".log"}
 # Documents and pictures open in their own viewer (xdg-open); a viewer runs nothing from them.
 _VIEWED = frozenset({".pdf", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".docx", ".odt", ".pptx", ".xlsx",
@@ -528,6 +651,12 @@ PACK = Pack(
                        timeout_s=30.0, private=True),
         PackCapability("open_file_here", 1, frozenset(), run_open_file_here, verify_done, lambda arguments: not arguments,
                        lambda _arguments: "Open the file in use in VS Code.", timeout_s=20.0),
+        PackCapability("project_tech", 0, frozenset(), run_project_tech, verify_done, lambda arguments: not arguments,
+                       lambda _arguments: "Say what the project in use is built with.", timeout_s=15.0, private=True),
+        PackCapability("search_docs", 1, frozenset(), run_search_docs, verify_search_docs,
+                       lambda arguments: not arguments,
+                       lambda _arguments: "Search the web for the documentation of what the project uses.",
+                       timeout_s=30.0),
         PackCapability("forget_context", 0, frozenset(), run_forget_context, verify_done,
                        lambda arguments: not arguments, lambda _arguments: "Forget the task's context.",
                        timeout_s=5.0),
@@ -535,9 +664,10 @@ PACK = Pack(
     match=match,
     phrases=lambda: ("show me the python files in it", "show me its python files", "find the main python file",
                      "find the latest version of my thesis", "which project contains my lidar code",
-                     "forget the context", "open it in vs code"),
+                     "forget the context", "open it in vs code", "what technologies does it use",
+                     "search the web for its documentation"),
     commands=("show me the <python|markdown|launch|…> files in it | find the main python file | "
               "find the latest version of my <name> | which project contains my <words> code | open it in vs code | "
-              "explain it | forget the context"),
+              "explain it | what technologies does it use | search the web for its documentation | forget the context"),
     claim=claim,
 )

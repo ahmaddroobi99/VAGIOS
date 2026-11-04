@@ -3841,6 +3841,11 @@
   "kind": "dictation",
   "text": "search the web for"
  },
+ "search the web for its documentation": {
+  "kind": "action",
+  "name": "search_docs",
+  "text": "search the web for its documentation"
+ },
  "search the web for robots": {
   "kind": "action",
   "name": "search_web",
@@ -4629,6 +4634,11 @@
   "kind": "action",
   "name": "cli_answer",
   "text": "what kernel am i running"
+ },
+ "what technologies does it use": {
+  "kind": "action",
+  "name": "project_tech",
+  "text": "what technologies does it use"
  },
  "what theme am i using": {
   "kind": "action",

@@ -15,7 +15,7 @@ A phrase's tier can be higher than its capability's base tier (a click on "send"
 "No recorded phrase" means the capability is reached through the actor (approvals, follow-ups, intents)
 or the model planner, not through a phrase in the recorded set. The planner may only name these capabilities.
 
-122 capabilities, 47 of them from capability packs.
+124 capabilities, 49 of them from capability packs.
 
 | Capability | Base tier | Repeat-safe | Timeout | Arguments | Pack | Example phrases (tier) |
 |---|---|---|---|---|---|---|
@@ -48,6 +48,7 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `media_status` | 0 | yes | 4 s | none |  | what is playing (0) |
 | `plan_change` | 0 | yes | 2 s | project, topic |  | no recorded phrase |
 | `project_changes` | 0 | yes | 25 s | project |  | what changed in the project (0) |
+| `project_tech` | 0 | yes | 15 s | none | files by meaning | what technologies does it use (0) |
 | `read_document` | 0 | yes | 5 s | path, project |  | no recorded phrase |
 | `read_explorer` | 0 | yes | 30 s | none | where am i | read the explorer (0) |
 | `read_options` | 0 | yes | 12 s | start | choose in apps | read more options (0); what are my options (0) |
@@ -117,6 +118,7 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `save_report` | 1 | no | 5 s | none |  | no recorded phrase |
 | `save_summary_file` | 1 | no | 5 s | name, where |  | no recorded phrase |
 | `scroll_pointer` | 1 | no | 30 s | direction, times | keys and pointer | scroll down five times (1) |
+| `search_docs` | 1 | yes | 30 s | none | files by meaning | search the web for its documentation (1) |
 | `search_github` | 1 | yes | 22 s | kind, query |  | no recorded phrase |
 | `search_here` | 1 | yes | 30 s | text, where | choose in apps | find a dark theme (1); search for dark themes (1); search for themes (1); search the extensions for themes (1) |
 | `search_maps` | 1 | yes | 22 s | query |  | no recorded phrase |

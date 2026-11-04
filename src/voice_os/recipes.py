@@ -126,14 +126,14 @@ def _research(goal: str, text: str) -> dict[str, Any] | None:
     if found is None:
         return None
     project = found.group("project").strip()
-    what = found.group("what").strip()
-    query = what if project in what else f"{project} {what}"
     name = f"{project} notes"
-    steps = [(f"which folder has my {project} project", []), (f"search the web for {query}", []),
-             ("open the first result", ["s2"]), ("summarize this page", ["s3"]),
-             (f"save the summary to a text file called {name}", ["s4"])]
-    return _plan(goal, steps, f"I will find your {project} project, read the first result for {query}, and save a "
-                              "summary in Documents.")
+    # "Relevant documentation" is for what the project is built with: it is looked at first (ROS 2, Gazebo …), and
+    # the search is for that (a search for "robotics documentation" found an unrelated library, live 2026-11-03).
+    steps = [(f"which folder has my {project} project", []), ("what technologies does it use", ["s1"]),
+             ("search the web for its documentation", ["s2"]), ("open the one about official documentation", ["s3"]),
+             ("summarize this page", ["s4"]), (f"save the summary to a text file called {name}", ["s5"])]
+    return _plan(goal, steps, f"I will find your {project} project, see what it is built with, read the first "
+                              "documentation result for that, and save a summary in Documents.")
 
 
 def recipe(goal: str) -> dict[str, Any] | None:

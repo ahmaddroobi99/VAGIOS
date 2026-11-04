@@ -137,8 +137,9 @@ class RecipeTests(unittest.TestCase):
         "find my robotics simulation project and show its python files":
             ["which folder has my robotics simulation project", "show me its python files"],
         "find my robotics project, search for relevant documentation, and save a summary":
-            ["which folder has my robotics project", "search the web for robotics documentation",
-             "open the first result", "summarize this page", "save the summary to a text file called robotics notes"],
+            ["which folder has my robotics project", "what technologies does it use",
+             "search the web for its documentation", "open the one about official documentation", "summarize this page",
+             "save the summary to a text file called robotics notes"],
     }
 
     def test_known_goals_become_plans_of_known_commands_that_pass_the_planners_checks(self):
@@ -220,3 +221,17 @@ class PickMovedTests(unittest.TestCase):
         self.assertEqual(_moved_to(arguments, found, 1), 2)
         self.assertEqual(_not_expected(arguments, found[1].title, 2), "")
         self.assertTrue(_not_expected(arguments, found[2].title, 3).startswith("The results changed"))
+
+
+class TechTests(unittest.TestCase):
+    def test_marker_files_say_what_a_project_is_built_with(self):
+        actor, spawned, home = _actor()
+        sim = home / "Desktop" / "Projects" / "Robotics-Sim"
+        (sim / "package.xml").write_text("<package><buildtool_depend>ament_python</buildtool_depend></package>",
+                                         encoding="utf-8")
+        (sim / "requirements.txt").write_text("torch==2.4\nopencv-python\n", encoding="utf-8")
+        (sim / "launch" / "world.sdf").write_text("<sdf/>", encoding="utf-8")
+        actor.accept("which folder has my robotics simulation project")
+        said = actor.accept("what technologies does it use")
+        self.assertTrue(said.startswith("Robotics-Sim uses ROS 2, Python, PyTorch, OpenCV and Gazebo"), said)
+        self.assertEqual(actor.runtime.notes["project_tech"][:2], ["ROS 2", "Python"])

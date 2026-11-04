@@ -250,7 +250,14 @@ def _progress(session: Session) -> list[str]:
     lines = ["Parts of the request:"]
     for number, part in enumerate(plan.parts, 1):
         lines.append(f"{number}. {part} ({'done' if _part_done(session, number) else 'not done'})")
-    done = [step.phrase or step.text for step in plan.steps if step.id in session.done]
+    from voice_os.packs import private
+
+    # A private step's words stay on this computer (its reply names folders, files or what a screen shows): the
+    # check is told it was checked here, so it does not refute a part for lack of what it may not see (live Test F,
+    # 2026-11-03, refuted "find my robotics project" that way).
+    done = [(step.phrase or step.text) + (" (checked on this computer; details private)"
+                                          if private(step.capability) else "")
+            for step in plan.steps if step.id in session.done]
     lines.append("Steps done and checked: " + ("; ".join(done) if done else "none"))
     if session.results:
         # The latest replies count most: cutting their end hid "Made the file …" from the final check (live,
