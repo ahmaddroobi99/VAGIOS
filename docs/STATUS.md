@@ -1,37 +1,38 @@
 # Status
 
-**Updated:** 2026-11-03 19:40 MST, on branch `feat/reasoning-layer` (worktree `.claude/worktrees/reasoning`,
-built on main 9c975f5). **Not merged into main and not pushed: landing waits for Ahmad's word.**
+**Updated:** 2026-11-03 20:50 MST. `main` holds the reasoning layer (merged and pushed at 834054e, approved by Ahmad:
+"approve everything"). The next three slices are on `feat/reasoning-layer-2` (worktree
+`.claude/worktrees/reasoning2`) and are merged and pushed in the same session when their suite passes.
 
 ## Resume here
 
-- Ahmad asked (2026-11-03) for: dictation into any text field; search and browsing by voice; an interactive pick in
-  VS Code ("browse extensions", "search themes", then his preferred theme picks one); then the same reasoning on
-  the desktop, folders and subfolders, the terminal and its agents, and later the browser.
-- Built on this branch (TESTLOG 2026-11-03 18:50–19:35, DECISIONS same date):
+- Built 2026-11-03 for Ahmad's request (voice-dictated): dictation into any text field; search and browsing by
+  voice; an interactive pick ("I like dark themes with blue colors"); the same reasoning for folders, the terminal and
+  its agents, and the browser.
+- On main now:
   - `choose.py` + `options.py`: read, choose, search, open, install, use options; VS Code's extensions list, its
-    quick picks (color themes), and GTK lists through accessibility (`a11y.lists_in`, `press_in`).
-  - `folderpick.py`: folders by meaning on the desktop and in home, one level down; subfolders by number.
-  - Dictation into any text box accessibility shows with the keyboard (VS Code's search boxes and agents' boxes,
-    other programs' entries), still proved by the marker; terminals refused.
-  - New privacy switch `cloud_choice_text` (default **no**): off, a cloud model gets only your words.
-- Verified: full pytest 1276 passed, 3753 subtests; mypy clean (101 files); Ruff clean. Live typed in VS Code:
-  search themes, I like dark themes with blue colors, open it: PASS. Folders by meaning read live: PASS.
-- MANUAL-PENDING: install it and use it (they change Ahmad's VS Code), dictation into VS Code's other boxes,
-  folder opening, everything by microphone.
+    quick picks (color themes), GTK lists, and Firefox's search results ("which one is about …",
+    "open the one about …").
+  - `folderpick.py`: folders by meaning (desktop and home, one level down), subfolders by number, and moving the
+    file manager window itself ("what folders are here", "go into robotics sim").
+  - `termagents.py`: dictation into Claude Code or Codex in Xfce Terminal, only at its message box; Enter only after
+    approve submit.
+  - Dictation into any text box accessibility shows with the keyboard.
+- Evidence: TESTLOG 2026-11-03 18:50–20:45 (live typed runs: VS Code search, choose, open, theme use and restore;
+  folders; web results; Claude Code's box; Thunar moves). Full pytest 1293 passed, 3762 subtests.
+- MANUAL-PENDING (Ahmad): everything by microphone; "install it" (refused to this agent as outside code);
+  "send it" to a terminal agent (would send a real request).
+
+## Settings Ahmad may change
+
+- `cloud_choice_text yes` in config/agent.txt lets the model read the options it chooses among (extension, theme and
+  folder names). This agent's permission system refused to change it. Search results already go to the model under
+  `cloud_page_text yes`.
 
 ## Running app
 
-Voice OS was started for Ahmad at 18:50 from main (pid 134418, `vscode` AppArmor label). See the final report of
-the 2026-11-03 evening session for whether it was switched to this branch's build.
-
-## Next gate (Ahmad)
-
-1. Try it by voice; then approve or not: merge `feat/reasoning-layer` into main.
-2. `cloud_choice_text yes`? (the model then sees the option names and can use what it knows about them).
-3. Terminal agents: allow dictation into a terminal only at a known agent's prompt (claude, codex), Enter still
-   approve submit? It is refused by design now.
-4. Next slice: browser results by meaning ("open the one about simulation"), on the same `options.choose`.
+Voice OS runs from main (started 20:21 by the agent at Ahmad's request, `vscode` AppArmor label: media checks are
+blocked until it is started from the menu).
 
 ## Older open items (unchanged)
 

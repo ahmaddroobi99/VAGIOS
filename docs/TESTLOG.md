@@ -1321,3 +1321,25 @@ long-lived real actor (the window's), no speech, no microphone; records in state
     Italic." (settings.json read back). Ahmad's theme is as it was.
 - **PASS:** tests/test_choose.py 25 (default theme case added); full pytest **1277 passed, 3753 subtests, 101.3 s**;
   mypy clean; Ruff clean.
+
+## 2026-11-03 20:16–20:45 MST — Merge and push; results by meaning, terminal agents, folders in the window (`feat/reasoning-layer-2`)
+
+- **Merge:** `git merge --no-ff feat/reasoning-layer` on main (834054e); main's two stray uncommitted doc edits
+  (a trailing blank line each) set aside with a tagged stash and put back. Full pytest on main **1277 passed, 3753
+  subtests, 101.4 s**. `git push origin main`: 9c975f5..834054e. Voice OS restarted from main: pid 183047,
+  panel.log 20:21:16.
+- **Live, typed** (worktree reasoning2's state/acceptance/):
+  - `live-web-choose-…202412` **PASS**: search the web for kalman filter (2.6 s); which one is about beginners →
+    number 3, "An Elementary Introduction to Kalman Filtering - arXiv.org", by the model with its reason (13.8 s);
+    open it → opened and checked (14.3 s).
+  - Claude Code 2.1.317 in a separate Xfce Terminal (`-x claude`, ~/Desktop/OS): first read **FAIL** (no agent
+    found: claude was the terminal's own child; prompt "❯" not known). Fixed; read again: agent claude, state prompt.
+  - `live-terminal-agent-…203128` **PASS**: start dictation (marker shown in the box and removed, 2.5 s); "list the
+    files in this folder" → the screen showed "❯ List the files in this folder"; stop dictation. Nothing sent; the
+    probe terminal was closed.
+  - `live-thunar-here-…204048` **PASS** in a Thunar window on ~/Desktop/Projects: what folders are here (4); go into
+    robotics sim → same window, title Robotics-Sim; go up a folder; open number two → same window, Apps-Web. The
+    window was closed afterwards.
+- **MANUAL-PENDING:** send it into a terminal agent (it would send a real request), install it, all by microphone.
+- **PASS:** test_choose 32, test_folderpick 10, test_dictation 40; full pytest **1293 passed, 3762 subtests,
+  109.3 s**; mypy clean (102 files); Ruff clean; 665 recorded phrases; 114 capabilities.
