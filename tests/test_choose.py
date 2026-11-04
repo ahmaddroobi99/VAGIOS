@@ -29,6 +29,7 @@ from voice_os.report import AgentSettings
 CODE = "com.microsoft.vscode com.microsoft.vscode"
 TITLE = "OS - Visual Studio Code"
 SEARCH_BOX = "The editor is not accessible at this time. To enable screen reader optimized mode, use Shift+Alt+F1"
+PICKER = "Select Color Theme (detect system color mode disabled)"
 
 INSTALLED = (
     ("Claude Code for VS Code, 2.1.317, Verified Publisher Anthropic, Claude Code for VS Code: Harness the power of "
@@ -60,6 +61,8 @@ class CodeWorld:
         self.settings = settings
         self.entries = list(INSTALLED)
         self.quick: list[tuple[str, tuple[str, ...]]] = []
+        # A quick pick is named by its title: the color theme picker's, unless a test opens another one.
+        self.quick_name = PICKER
         self.focus = Field("entry", SEARCH_BOX, 76, 135, 300, 25, editable=True, password=False)
         self.box = ""
         self.selected = False
@@ -75,7 +78,7 @@ class CodeWorld:
     def accessible_lists(self, wid, wait=2.0):
         found = [ItemList("list", "Extensions", 58, 200, 360, 700, _items(self.entries))]
         if self.quick:
-            found.insert(0, ItemList("list box", "Quick Input", 600, 80, 700, 300, _items(self.quick, 100), True))
+            found.insert(0, ItemList("list box", self.quick_name, 600, 80, 700, 300, _items(self.quick, 100), True))
         return found
 
     def accessible_focus(self, wid, wait=2.0):
@@ -94,12 +97,15 @@ class CodeWorld:
             return "pressed"
         if len(names) == 3 and names[2] == "Set Color Theme":
             title = item[0].split(",")[0]
-            self.quick = [(f"{title}, dark themes", ()), (f"{title} (No Italics), dark themes", ()),
-                          ("Light Owl, light themes", ())]
+            # As VS Code 1.143 names them (2026-11-03): an action first, then each group's first theme with its group.
+            self.quick = [("plus Browse Additional Color Themes...", ()), ("Light Owl, light themes", ()),
+                          (f"{title}, dark themes", ()), (f"{title} (No Italics)", ())]
             return "pressed"
-        if names[0] == "Quick Input":
+        if names[0] == self.quick_name:
             theme = item[0].split(",")[0]
-            self.settings.write_text(json.dumps({"workbench.colorTheme": theme}), encoding="utf-8")
+            # VS Code drops the setting when the theme chosen is its default (seen 2026-11-03).
+            chosen = {} if ", Default " in item[0] else {"workbench.colorTheme": theme}
+            self.settings.write_text(json.dumps(chosen), encoding="utf-8")
             self.quick = []
             return "pressed"
         if len(names) == 2:
@@ -192,7 +198,8 @@ class ExtensionNameTests(unittest.TestCase):
     def test_the_list_meant_is_a_quick_pick_then_the_extensions_then_the_one_with_the_keyboard(self):
         extensions = ItemList("list", "Extensions", 0, 0, 10, 10, _items(THEMES))
         explorer = ItemList("tree", "Files Explorer", 0, 0, 10, 10, _items([("src", ())] * 5))
-        quick = ItemList("list box", "Quick Input", 0, 0, 10, 10, _items([("Night Owl, dark themes", ())]))
+        quick = ItemList("list box", PICKER, 0, 0, 10, 10, _items([("plus Browse Additional Color Themes...", ()),
+                                                                  ("Night Owl, dark themes", ())]))
         self.assertEqual(option_set([explorer, extensions], 1, TITLE, "code", "VS Code").kind, KIND_EXTENSION)
         themes = option_set([explorer, extensions, quick], 1, TITLE, "code", "VS Code")
         self.assertEqual((themes.kind, themes.options[0].name), ("theme", "Night Owl"))
@@ -378,7 +385,20 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(said, "Your color theme is now Night Owl. To go back, say change the color theme and pick "
                                "Bluloco Light.")
         self.assertEqual(world.presses[-2][-1], ("button", "Set Color Theme"))
-        self.assertEqual(world.presses[-1], (("list box", "Quick Input"), ("list item", "Night Owl, dark themes")))
+        self.assertEqual(world.presses[-1], (("list box", PICKER), ("list item", "Night Owl, dark themes")))
+
+    def test_vs_codes_default_theme_is_checked_by_the_setting_it_removes(self):
+        actor, desk, world = _world()
+        world.quick = [("plus Browse Additional Color Themes...", ()), ("Light 2026, Default Light, light themes", ()),
+                       ("Bluloco Light Italic", ()), ("Dark 2026, Default Dark, dark themes", ())]
+        with _fast(), mock.patch.object(choose, "SETTINGS", world.settings):
+            self.assertTrue(actor.accept("what are my options").startswith(
+                "I see 3 themes in VS Code's color themes. 1, Light 2026, Default Light. 2, Bluloco Light Italic. "
+                "3, Dark 2026, Default Dark."))
+            actor.accept("use number three")
+            self.assertEqual(actor.accept("approve"), "Your color theme is now Dark 2026. To go back, say change the "
+                                                      "color theme and pick Bluloco Light.")
+        self.assertTrue(list(actor.runtime.audit.records)[-1]["verified"])
 
     def test_a_changed_list_is_never_pressed(self):
         actor, desk, world = _world()
@@ -401,6 +421,7 @@ class FlowTests(unittest.TestCase):
     def test_quick_pick_commands_are_read_but_never_pressed(self):
         actor, desk, world = _world()
         world.quick = [("Git: Discard All Changes", ()), ("File: Delete", ())]
+        world.quick_name = "Type the name of a command to run."
         with _fast():
             said = actor.accept("what are my options")
             self.assertTrue(said.startswith("I see 2 options in VS Code's quick pick. 1, Git: Discard All Changes."),

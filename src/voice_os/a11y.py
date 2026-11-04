@@ -247,8 +247,10 @@ def controls_in(pid: int, title: str, budget: float = 1.0, limit: int = 4000) ->
 LIST_ROLES = frozenset({"list", "list box", "tree", "tree table", "table"})
 ITEM_ROLES = frozenset({"list item", "tree item"})
 _BUTTON_ROLES = frozenset({"push button", "button", "toggle button"})
-# Actions that press a control. Any other action, and action zero by default, is never invoked.
-_PRESS_ACTIONS = frozenset({"click", "press", "activate"})
+# Actions that press a control. Any other action, and action zero by default, is never invoked. Chromium names a
+# list box option's default action "select": VS Code's quick pick items offer only select and showContextMenu, and
+# select accepts the item as a click does (read on 2026-11-03).
+_PRESS_ACTIONS = frozenset({"click", "press", "activate", "select"})
 MAX_ITEMS = 60
 _ITEM_NODES = 120
 # What press_in did.
@@ -416,8 +418,8 @@ def press_in(pid: int, title: str, path: tuple[tuple[str, str], ...], budget: fl
 
     ``path`` is (role, name) pairs, each found inside the one before ((("list item", "Tokyo Night, 1.1.2, …"),
     ("button", "Install")) is that item's Install button). Every step must match exactly one showing node by its
-    exact role and name, or nothing is pressed. Only an action named click, press or activate is invoked, never
-    an arbitrary action zero (it could submit or delete).
+    exact role and name, or nothing is pressed. Only an action named click, press, activate or select is invoked,
+    never an arbitrary action zero (it could submit or delete).
 
     Returns PRESSED, or why nothing was pressed: MISSING (a step matched nothing), SEVERAL (a step matched more than
     one), NO_ACTION (no such action), or FAILED (the action said no; it may have done something).

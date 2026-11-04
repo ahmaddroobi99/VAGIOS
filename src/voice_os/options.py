@@ -46,11 +46,15 @@ KIND_ITEM = "item"
 # Folders on this computer (voice_os.folderpick): options that no window shows.
 KIND_FOLDER = "folder"
 
-# VS Code (1.143) names its lists for screen readers: the extensions view's list, the quick input (command palette,
-# color themes), and the explorer. Read on this laptop, 2026-11-03.
+# VS Code (1.143) names its lists for screen readers: the extensions view's list and the explorer. A quick pick
+# (the command palette, the color themes) is the one "list box", named by its title: "Select Color Theme (detect
+# system color mode disabled)". Read on this laptop, 2026-11-03.
 CODE_EXTENSIONS = "Extensions"
-CODE_QUICK_INPUT = "Quick Input"
+CODE_QUICK_ROLE = "list box"
+CODE_THEME_PICKER = "Select Color Theme"
 CODE_EXPLORER = "Files Explorer"
+# The picker's first item is an action, not a theme ("plus Browse Additional Color Themes...").
+_BROWSE_THEMES = "Browse Additional Color Themes"
 
 # VS Code's name for an extension: "Name, [Deprecated, ]version, [Verified ]Publisher P, description [, Rated R out
 # of 5 stars by N users]" (extensionsList getAriaLabelForExtension).
@@ -136,13 +140,19 @@ def parse_extension(raw: str) -> dict[str, Any] | None:
     }
 
 
+def is_quick_pick(item_list: Any, app: str) -> bool:
+    """VS Code's quick pick: the command palette, the color themes, any picker it opens."""
+    return app == "code" and item_list.role == CODE_QUICK_ROLE
+
+
 def _kind(item_list: Any, app: str) -> str:
     if app == "code" and item_list.name == CODE_EXTENSIONS:
         return KIND_EXTENSION
-    if app == "code" and item_list.name == CODE_QUICK_INPUT:
-        # The color theme picker groups its themes under "light themes", "dark themes" … (said with each item).
-        if any(re.search(r"\b(?:light|dark|high contrast) themes?\b", item.name, re.IGNORECASE)
-               for item in item_list.items):
+    if is_quick_pick(item_list, app):
+        # The color theme picker is titled "Select Color Theme …"; the first theme of each group is said with its
+        # group ("Light 2026, Default Light, light themes"), the others by name only.
+        if item_list.name.startswith(CODE_THEME_PICKER) or any(_BROWSE_THEMES in item.name
+                                                                for item in item_list.items):
             return KIND_THEME
         return KIND_PICK
     if app == "code" and item_list.name == CODE_EXPLORER:
@@ -160,14 +170,22 @@ def choose_list(lists: Sequence[Any], app: str) -> Any:
     if not lists:
         return None
     if app == "code":
-        for name in (CODE_QUICK_INPUT, CODE_EXTENSIONS):
-            named = [item_list for item_list in lists if item_list.name == name]
-            if named:
-                return named[0]
+        quick = [item_list for item_list in lists if is_quick_pick(item_list, app)]
+        if quick:
+            return quick[0]
+        named = [item_list for item_list in lists if item_list.name == CODE_EXTENSIONS]
+        if named:
+            return named[0]
     focused = [item_list for item_list in lists if item_list.focused]
     if focused:
         return focused[0]
     return max(lists, key=lambda item_list: len(item_list.items))
+
+
+def theme_matches(setting: str, name: str) -> bool:
+    """True when settings.json's theme is this picker item: "Light 2026" is "Light 2026, Default Light"."""
+    first = name.split(", ")[0]
+    return setting.casefold() in {name.casefold(), first.casefold()}
 
 
 def _theme_name(raw: str) -> str:
@@ -182,7 +200,8 @@ def option_set(lists: Sequence[Any], wid: int, title: str, app: str, label: str)
         return None
     kind = _kind(chosen, app)
     options: list[Option] = []
-    for number, item in enumerate(chosen.items, start=1):
+    items = [item for item in chosen.items if not (kind == KIND_THEME and _BROWSE_THEMES in item.name)]
+    for number, item in enumerate(items, start=1):
         box = (item.x, item.y, item.width, item.height)
         parsed = parse_extension(item.name) if kind == KIND_EXTENSION else None
         if parsed is not None:

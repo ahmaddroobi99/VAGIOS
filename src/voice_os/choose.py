@@ -40,8 +40,8 @@ from typing import Any
 from voice_os.clicks import tier_for_label
 from voice_os.dictation import Target, window_in_use
 from voice_os.options import (
-    CODE_EXTENSIONS, CODE_QUICK_INPUT, KIND_EXTENSION, KIND_FILE, KIND_FOLDER, KIND_ITEM, KIND_PICK, KIND_THEME, Choice,
-    Option, OptionSet, choose, option_set, plain_want, rank, spoken, terms_of,
+    CODE_EXTENSIONS, KIND_EXTENSION, KIND_FILE, KIND_FOLDER, KIND_ITEM, KIND_PICK, KIND_THEME, Choice, Option,
+    OptionSet, choose, is_quick_pick, option_set, plain_want, rank, spoken, terms_of, theme_matches,
 )
 from voice_os.packs import Match, Pack, PackCapability
 
@@ -173,7 +173,7 @@ def liked(text: str, ctx: Any) -> str | None:
     if isinstance(shown, OptionSet) and shown.fresh() and shown.wid == target.wid:
         return want
     if target.kind == "code" and ctx.screen is not None and any(
-            item_list.name in {CODE_EXTENSIONS, CODE_QUICK_INPUT} for item_list in _lists(ctx, target)):
+            item_list.name == CODE_EXTENSIONS or is_quick_pick(item_list, "code") for item_list in _lists(ctx, target)):
         return want
     return None
 
@@ -534,6 +534,8 @@ def _not_pressed(status: str, what: str) -> str:
         return f"I see more than one {what}, so I pressed nothing."
     if status == "failed":
         return f"VS Code did not take the press on {what}. Check it before saying it again."
+    if status == "no action":
+        return f"{what} cannot be pressed through accessibility, so I did nothing."
     return f"I could not find {what} to press, so I did nothing."
 
 
@@ -668,7 +670,7 @@ def _quick_themes(ctx: Any, wid: int, wait: float) -> OptionSet | None:
     while True:
         target = window_in_use(ctx.desktop)
         found = None if target is None or target.wid != wid else _read(ctx, target)
-        if found is not None and found.list_name == CODE_QUICK_INPUT:
+        if found is not None and found.kind == KIND_THEME:
             return found
         if time.monotonic() >= end:
             return None
@@ -677,11 +679,17 @@ def _quick_themes(ctx: Any, wid: int, wait: float) -> OptionSet | None:
 
 
 def _theme_set(ctx: Any, wanted: str, before: str) -> str:
+    """The theme settings.json shows once it changed to ``wanted``; "" while it has not. VS Code removes the setting
+    when the theme chosen is its default ("Dark 2026, Default Dark", seen 2026-11-03), so a setting gone after a
+    default theme was chosen is that theme."""
+    default = ", Default " in wanted
     end = time.monotonic() + THEME_WAIT
     while True:
         theme = color_theme()
-        if theme and theme != before and (not wanted or theme.casefold() == wanted.casefold()):
+        if theme and theme != before and (not wanted or theme_matches(theme, wanted)):
             return theme
+        if default and not theme and before:
+            return wanted.split(", ")[0]
         if time.monotonic() >= end:
             return ""
         ctx.cancel.check()
@@ -710,9 +718,9 @@ def run_use_option(arguments: dict[str, str], ctx: Any) -> str:
         likes = str(ctx.notes.get(LIKES) or "")
         ranked: Choice | None = rank(picker.options, terms_of(likes), "word match") if likes else None
         themes, theme = picker, ranked.option if ranked is not None else picker.options[0]
-    if theme.name.casefold() == before.casefold():
+    if before and theme_matches(before, theme.name):
         ctx.notes[DONE_NOTE] = f"settings.json already has {before}"
-        return f"{theme.name} is already your color theme."
+        return f"{before} is already your color theme."
     status = _press(ctx, themes, theme)
     if status != PRESSED:
         return _not_pressed(status, theme.name)

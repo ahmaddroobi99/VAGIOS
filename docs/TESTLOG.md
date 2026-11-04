@@ -1298,3 +1298,26 @@ long-lived real actor (the window's), no speech, no microphone; records in state
   test_webplace ("open it" now open_option); `scripts/parse_golden.py --add` 660 phrases;
   `scripts/capability_catalog.py` 111 capabilities; full pytest **1276 passed, 3753 subtests, 100.4 s**; mypy clean
   (101 files); Ruff clean.
+
+## 2026-11-03 20:05–20:15 MST — Approved by Ahmad ("approve everything"): live install and theme checks
+
+- **Not run, refused by this agent's permission system:** `cloud_choice_text yes` in config/agent.txt (a data-sharing
+  setting) and the live "install number one" of GitHub Theme (marketplace code). Both stay with Ahmad.
+- **Live, typed** (records in the worktree's state/acceptance/):
+  - `live-install-read-…200843`: browse extensions; search for github theme (read back, 10 results, 2.9 s); what are
+    my options. PASS. Nothing installed.
+  - `live-theme-picker-…200916`: **FAIL**: with the color theme picker open, "what are my options" read the
+    extensions list. The picker is a `list box` named "Select Color Theme (detect system color mode disabled)", not
+    "Quick Input"; only each group's first theme carries "light themes"/"dark themes"; its first item is "plus Browse
+    Additional Color Themes...". Fixed (a VS Code list box is the quick pick; the browse item is dropped).
+  - `live-theme-picker-…201056`: PASS: 14 themes read; "i like dark themes" → Dark 2026, Default Dark (model words).
+    Escape closed the picker; theme unchanged.
+  - `live-theme-use-…201114`: **FAIL**: "use number nine" → approve → "I could not find … to press": the picker's
+    items offer only `select` and `showContextMenu`. `select` is now an allowed press action.
+  - `live-theme-use-…201252`: the theme did change to Dark 2026, but the check said "settings do not show it yet":
+    VS Code removes `workbench.colorTheme` when the default theme is chosen. Fixed (a removed setting after choosing a
+    "Default" theme is that theme).
+  - `live-theme-restore-…201336`: **PASS**: "use number three" → approve → "Your color theme is now Bluloco Light
+    Italic." (settings.json read back). Ahmad's theme is as it was.
+- **PASS:** tests/test_choose.py 25 (default theme case added); full pytest **1277 passed, 3753 subtests, 101.3 s**;
+  mypy clean; Ruff clean.
