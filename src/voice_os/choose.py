@@ -40,8 +40,8 @@ from typing import Any
 from voice_os.clicks import tier_for_label
 from voice_os.dictation import Target, window_in_use
 from voice_os.options import (
-    CODE_EXTENSIONS, CODE_QUICK_INPUT, KIND_EXTENSION, KIND_FILE, KIND_ITEM, KIND_PICK, KIND_THEME, Choice, Option,
-    OptionSet, choose, option_set, plain_want, rank, spoken, terms_of,
+    CODE_EXTENSIONS, CODE_QUICK_INPUT, KIND_EXTENSION, KIND_FILE, KIND_FOLDER, KIND_ITEM, KIND_PICK, KIND_THEME, Choice,
+    Option, OptionSet, choose, option_set, plain_want, rank, spoken, terms_of,
 )
 from voice_os.packs import Match, Pack, PackCapability
 
@@ -61,7 +61,7 @@ THEME_WAIT = 4.0
 OPEN_WAIT = 3.0
 POLL = 0.4
 SETTINGS = Path.home() / ".config" / "Code" / "User" / "settings.json"
-_KINDS = frozenset({KIND_EXTENSION, KIND_THEME, KIND_FILE, KIND_PICK, KIND_ITEM})
+_KINDS = frozenset({KIND_EXTENSION, KIND_THEME, KIND_FILE, KIND_PICK, KIND_ITEM, KIND_FOLDER})
 _SEARCH_MOST = 80
 _SAID_AFTER_SEARCH = 3
 
@@ -274,8 +274,10 @@ def claim(phrase: str, ctx: Any) -> tuple[str, dict[str, str]] | None:
     found = _OPEN_NUMBERED.match(phrase)
     if found:
         shown = ctx.notes.get(NOTE)
-        if (not isinstance(shown, OptionSet) or not shown.fresh() or target is None or target.wid != shown.wid
-                or shown.by_number(int(_number(found))) is None):
+        if not isinstance(shown, OptionSet) or not shown.fresh() or shown.by_number(int(_number(found))) is None:
+            return None
+        # Folders were said, not shown: their numbers hold whatever window is in front.
+        if shown.kind != KIND_FOLDER and (target is None or target.wid != shown.wid):
             return None
         return "open_option", _unbound(_number(found))
     found = _SEARCH_CLAIMED.match(phrase)
@@ -393,13 +395,26 @@ def _safe_name(option: Option) -> str:
     return " ".join(re.sub(r"[;|$`\n]", " ", text).split())[:120] or "the item"
 
 
+def _folder_still(found: OptionSet, option: Option) -> tuple[OptionSet, Option] | str:
+    """A folder option, while the folder is still there; else what to say."""
+    return (found, option) if Path(option.raw).is_dir() else f"The folder {option.name} is not there any more."
+
+
 def _resolve(ctx: Any, which: str) -> tuple[OptionSet, Option] | str:
     """The option set and option "it" or a number stands for, read again now; else what to say."""
+    shown = ctx.notes.get(NOTE)
+    chosen = ctx.notes.get(CHOICE)
+    if which == "it" and isinstance(chosen, tuple) and len(chosen) == 2 and isinstance(chosen[0], OptionSet) \
+            and chosen[0].kind == KIND_FOLDER and isinstance(chosen[1], Option):
+        return _folder_still(chosen[0], chosen[1])
+    if which != "it" and isinstance(shown, OptionSet) and shown.kind == KIND_FOLDER:
+        picked_folder = shown.by_number(int(which))
+        if picked_folder is None:
+            return f"There is no number {which}. The folders go from 1 to {len(shown.options)}."
+        return _folder_still(shown, picked_folder)
     target = _usable(ctx)
     if isinstance(target, str):
         return target
-    shown = ctx.notes.get(NOTE)
-    chosen = ctx.notes.get(CHOICE)
     if which == "it":
         if not (isinstance(chosen, tuple) and len(chosen) == 2):
             return "I have not picked anything yet. Say read the options, then tell me what you like."
@@ -481,6 +496,8 @@ def _bound(arguments: dict[str, str], ctx: Any) -> tuple[OptionSet, Option] | st
     found, option, asked = note
     if not isinstance(found, OptionSet) or not isinstance(option, Option) or asked != arguments:
         return "That is not the item that was asked about, so I did nothing. Say it again."
+    if found.kind == KIND_FOLDER:
+        return _folder_still(found, option)
     target = window_in_use(ctx.desktop)
     if target is None or target.wid != found.wid:
         return "The window changed, so I did nothing."
@@ -543,6 +560,14 @@ def run_open_option(arguments: dict[str, str], ctx: Any) -> str:
     if isinstance(bound, str):
         return bound
     found, option = bound
+    if found.kind == KIND_FOLDER:
+        from voice_os.folderpick import open_path
+
+        problem = open_path(ctx, Path(option.raw))
+        if problem:
+            return problem
+        ctx.notes[DONE_NOTE] = f"a Thunar window titled {Path(option.raw).name} is in front"
+        return f"The folder {option.name} is open."
     if not _front(ctx, found.wid):
         return "That window did not come to the front, so I pressed nothing."
     before = str(ctx.desktop.title(found.wid) or "")
@@ -568,7 +593,7 @@ def verify_done(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, 
 
 def _open_tier(arguments: dict[str, str]) -> int:
     kind = arguments.get("kind", "")
-    if kind in {KIND_EXTENSION, KIND_FILE, UNBOUND}:
+    if kind in {KIND_EXTENSION, KIND_FILE, KIND_FOLDER, UNBOUND}:
         return 1
     # The label's words as a click's are judged: lower case, punctuation gone ("Delete all" is tier 3).
     words = " ".join(re.sub(r"[^a-z0-9]+", " ", arguments.get("name", "").casefold()).split())

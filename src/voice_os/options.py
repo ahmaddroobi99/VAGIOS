@@ -43,6 +43,8 @@ KIND_THEME = "theme"
 KIND_FILE = "file"
 KIND_PICK = "pick"
 KIND_ITEM = "item"
+# Folders on this computer (voice_os.folderpick): options that no window shows.
+KIND_FOLDER = "folder"
 
 # VS Code (1.143) names its lists for screen readers: the extensions view's list, the quick input (command palette,
 # color themes), and the explorer. Read on this laptop, 2026-11-03.
@@ -196,7 +198,8 @@ def option_set(lists: Sequence[Any], wid: int, title: str, app: str, label: str)
 
 def spoken(found: OptionSet, start: int = 1, count: int = SAID_MOST) -> str:
     """"I see 10 extensions. 1, Tokyo Night by enkia, 4.8 stars: …. 2, …"."""
-    noun = {KIND_EXTENSION: "extension", KIND_THEME: "theme", KIND_FILE: "item"}.get(found.kind, "option")
+    noun = {KIND_EXTENSION: "extension", KIND_THEME: "theme", KIND_FILE: "item", KIND_FOLDER: "folder"}.get(
+        found.kind, "option")
     total = len(found.options)
     shown = found.options[start - 1 : start - 1 + count]
     parts = [f"I see {total} {noun}{'' if total == 1 else 's'} in {found.where}."]

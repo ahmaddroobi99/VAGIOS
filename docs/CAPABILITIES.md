@@ -15,7 +15,7 @@ A phrase's tier can be higher than its capability's base tier (a click on "send"
 "No recorded phrase" means the capability is reached through the actor (approvals, follow-ups, intents)
 or the model planner, not through a phrase in the recorded set. The planner may only name these capabilities.
 
-108 capabilities, 33 of them from capability packs.
+111 capabilities, 36 of them from capability packs.
 
 | Capability | Base tier | Repeat-safe | Timeout | Arguments | Pack | Example phrases (tier) |
 |---|---|---|---|---|---|---|
@@ -26,6 +26,7 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `explain_failures` | 0 | no | 170 s | none |  | why did the tests fail (0) |
 | `explain_file` | 0 | no | 170 s | file, project |  | explain this file (0) |
 | `explain_project` | 0 | yes | 5 s | project |  | no recorded phrase |
+| `find_folder` | 0 | yes | 60 s | want | folders by meaning | where do i keep my notes (0); which folder has my projects (0) |
 | `find_home_file` | 0 | yes | 15 s | file |  | where is the file read me dot md (0) |
 | `hide_details` | 0 | yes | 5 s | none | details window | hide the details (0) |
 | `hide_hints` | 0 | yes | 5 s | none | numbers on the screen | hide numbers (0) |
@@ -35,6 +36,7 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `list_first_results` | 0 | yes | 30 s | count | results by count | read the first five results (0); read the first three results (0) |
 | `list_key_actions` | 0 | yes | 5 s | page | keys and pointer | what can i do here (0) |
 | `list_results` | 0 | yes | 20 s | none |  | read the options (0); read the results (0); what are the results (0) |
+| `list_subfolders` | 0 | yes | 10 s | name | folders by meaning | what is inside lab projects (0) |
 | `list_windows` | 0 | yes | 10 s | none |  | what windows are open (0) |
 | `media_status` | 0 | yes | 4 s | none |  | what is playing (0) |
 | `plan_change` | 0 | yes | 2 s | project, topic |  | no recorded phrase |
@@ -82,6 +84,7 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `open_desktop_folder` | 1 | no | 15 s | name | desktop folders | open the lab projects folder on my desktop (1) |
 | `open_file` | 1 | no | 40 s | file, line, project |  | open the file read me dot md (1) |
 | `open_folder` | 1 | no | 15 s | folder |  | open my documents folder (1); open my downloads folder (1); open that folder (1) |
+| `open_folder_for` | 1 | yes | 70 s | want | folders by meaning | open the folder for my projects (1) |
 | `open_installed_app` | 1 | no | 40 s | name | installed apps | open the calculator (1) |
 | `open_library` | 1 | yes | 22 s | page |  | my playlist (1); my playlists (1); my subscriptions (1); watch later (1) |
 | `open_option` | 1 | yes | 15 s | kind, name, option, window | choose in apps | open it (1) |

@@ -2553,6 +2553,14 @@
   "name": "open_app",
   "target": "firefox"
  },
+ "open the folder for my projects": {
+  "extra": {
+   "want": "projects"
+  },
+  "kind": "action",
+  "name": "open_folder_for",
+  "text": "open the folder for my projects"
+ },
  "open the help menu": {
   "extra": {
    "action": "open",
@@ -4464,6 +4472,14 @@
   "name": "list_desktop",
   "text": "what folders are on my desktop"
  },
+ "what is inside lab projects": {
+  "extra": {
+   "name": "lab projects"
+  },
+  "kind": "action",
+  "name": "list_subfolders",
+  "text": "what is inside lab projects"
+ },
  "what is my ip address": {
   "extra": {
    "line": "ip -brief address",
@@ -4537,6 +4553,14 @@
   "name": "where_am_i",
   "text": "where am i"
  },
+ "where do i keep my notes": {
+  "extra": {
+   "want": "notes"
+  },
+  "kind": "action",
+  "name": "find_folder",
+  "text": "where do i keep my notes"
+ },
  "where is the file read me dot md": {
   "extra": {
    "file": "read me dot md"
@@ -4553,6 +4577,14 @@
   "kind": "action",
   "name": "cli_answer",
   "text": "which branch am i on"
+ },
+ "which folder has my projects": {
+  "extra": {
+   "want": "projects"
+  },
+  "kind": "action",
+  "name": "find_folder",
+  "text": "which folder has my projects"
  },
  "which model are you using": {
   "kind": "dictation",
