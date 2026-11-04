@@ -536,8 +536,9 @@ def verify_search_docs(_arguments: dict[str, str], ctx: Any, said: str) -> tuple
 
 _TEXT_OPEN = _TEXT | {".rst", ".csv", ".tex", ".bib", ".log"}
 # Documents and pictures open in their own viewer (xdg-open); a viewer runs nothing from them.
-_VIEWED = frozenset({".pdf", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".docx", ".odt", ".pptx", ".xlsx",
-                     ".ods", ".odp", ".epub"})
+# Not .svg: opened by a browser, a picture in that format can run script.
+_VIEWED = frozenset({".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".docx", ".odt", ".pptx", ".xlsx", ".ods",
+                     ".odp", ".epub"})
 
 
 def open_in_editor(ctx: Any, path: Path) -> str:

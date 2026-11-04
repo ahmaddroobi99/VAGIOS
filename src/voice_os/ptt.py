@@ -603,7 +603,8 @@ class Actor:
             self._note_site(said, text)
             return said
         asked = ASK_AGENT.match(text)
-        if asked and not self.page.drafting:
+        # Words said while writing in Mousepad or on a page are the text being written, never a request.
+        if asked and not self.page.drafting and not self.writer.drafting:
             agent_said = self._ask_agent(asked.group("agent"), asked.group("request"))
             if agent_said is not None:
                 return agent_said
@@ -823,10 +824,13 @@ class Actor:
         page's field, another program's text box. The box is proved by the marker first, the text is read back, and
         nothing is run, saved or sent. None leaves the words to the older "write a short explanation" (Mousepad)."""
         target = window_in_use(self.desktop)
-        to_field = where in _FIELD_PLACES or (not where and target is not None and target.kind in {"code", "browser"})
-        if where == "mousepad" or not to_field:
+        # Unasked, only VS Code's box: in Firefox the page's box is written only when the words say so ("… here"),
+        # else the older meaning stands (Mousepad).
+        to_field = where in _FIELD_PLACES or (not where and target is not None and target.kind == "code")
+        # While writing in Mousepad, "write a short explanation of …" keeps its older meaning there (_compose).
+        if where == "mousepad" or not to_field or self.writer.drafting:
             return None
-        if self.field.drafting or self.writer.drafting:
+        if self.field.drafting:
             return self._say("Dictation is on. Say stop dictation first, then ask again.")
         from voice_os.assistant import speakable
         from voice_os.llm import for_purpose
