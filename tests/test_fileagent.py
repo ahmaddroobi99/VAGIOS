@@ -181,3 +181,42 @@ class RecipeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StatusBoardTests(unittest.TestCase):
+    def test_the_window_shows_a_checklist_and_what_the_plan_waits_for(self):
+        from types import SimpleNamespace
+
+        from voice_os.autopilot import Autopilot, Session
+        from voice_os.taskplan import PlanStep, TaskPlan
+
+        session = Session(goal="Configure VS Code appearance", task_id="t", started=100.0)
+        phrases = ["change the color theme", "prefer dark blue themes", "use it"]
+        steps = [PlanStep(id=f"s{n}", kind="do", text=phrase, parts=(1,), needs=(), expect="", phrase=phrase)
+                 for n, phrase in enumerate(phrases, start=1)]
+        session.plan = TaskPlan("t", session.goal, [session.goal], steps, "")
+        session.done = {"s1": "ok", "s2": "ok"}
+        session.position, session.state = 2, "waiting"
+        pilot = SimpleNamespace(last=session)
+        self.assertEqual(Autopilot.board(pilot, now=112.0), "Task: Configure VS Code appearance\nStatus: WAITING, 00:12\n"
+                         "[✓] change the color theme\n[✓] prefer dark blue themes\n[▶] use it\n"
+                         "Now: waiting for your approval")
+        self.assertEqual(Autopilot.spoken_status(pilot), "Working on: Configure VS Code appearance. Step 3 of 3: use it. "
+                                                         "Waiting for your approval. 2 done so far.")
+        session.state = "completed"
+        self.assertEqual(Autopilot.spoken_status(pilot), "")
+
+
+class PickMovedTests(unittest.TestCase):
+    def test_a_result_that_moved_is_found_by_its_title_and_a_missing_one_refused(self):
+        from voice_os.pagecontrol import Result, _moved_to, _not_expected
+        from voice_os.screen import Word
+
+        def result(title):
+            return Result(title, Word(text=title, left=0, top=0, width=1, height=1, conf=90.0, line=(0, 0, 0)))
+
+        found = [result("Answer box"), result("Kalman Filter Tutorial"), result("PID control explained")]
+        arguments = {"index": "1", "expect": "Kalman Filter Tutorial"}
+        self.assertEqual(_moved_to(arguments, found, 1), 2)
+        self.assertEqual(_not_expected(arguments, found[1].title, 2), "")
+        self.assertTrue(_not_expected(arguments, found[2].title, 3).startswith("The results changed"))

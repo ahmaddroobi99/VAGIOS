@@ -1201,7 +1201,7 @@ class Panel:
         self.last_line.set_text(f"Last: {_clip(last)}")
         session = self.actor.autopilot.last
         working = session is not None and session.state in {"running", "waiting", "paused", "recovering"}
-        self.task_line.set_text(_clip(self.actor.autopilot.progress(), 400) if working else "")
+        self.task_line.set_text(self.actor.autopilot.board()[:900] if working else "")
         self.task_line.set_visible(working)
         if working and session is not None and session.plan is not None:
             phrases = [step.phrase or step.text for step in session.plan.steps]

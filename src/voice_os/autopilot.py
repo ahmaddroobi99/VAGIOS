@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import uuid
 from pathlib import Path
 from collections.abc import Callable
@@ -152,6 +153,8 @@ class Session:
     unknown: list[str] = field(default_factory=list)
     # The step whose approve (or question) the person refused, which ended the plan.
     refused: list[str] = field(default_factory=list)
+    # When the plan started (wall clock), for the elapsed time the window shows; not kept on disk.
+    started: float = 0.0
 
     def note(self, step_id: str, event: str) -> None:
         self.history.append((step_id, event))
@@ -535,6 +538,46 @@ class Autopilot:
             marks.append(f"{step.phrase or step.text} ({mark})")
         return f"Autopilot, {session.state}: " + "; ".join(marks)
 
+    def board(self, now: float | None = None) -> str:
+        """The plan as a checklist for the window (Phase 6, Workstream I): the task, its state and time, each step
+        with a mark ([✓] done, [✗] failed, [–] skipped, [▶] now, [ ] to do), and what it is waiting for."""
+        session = self.last
+        if session is None or session.plan is None:
+            return ""
+        elapsed = int(max(0.0, (now if now is not None else time.time()) - session.started)) if session.started else 0
+        lines = [f"Task: {' '.join(session.goal.split())[:90]}",
+                 f"Status: {session.state.upper()}, {elapsed // 60:02d}:{elapsed % 60:02d}"]
+        for index, step in enumerate(session.plan.steps):
+            if step.id in session.done:
+                mark = "✓"
+            elif step.id in session.failed:
+                mark = "✗"
+            elif step.id in session.blocked:
+                mark = "–"
+            elif index == session.position and session.state in {"running", "waiting", "paused", "recovering"}:
+                mark = "▶"
+            else:
+                mark = " "
+            lines.append(f"[{mark}] {step.phrase or step.text}")
+        waits = {"waiting": "your approval", "paused": "continue the plan", "recovering": "a retry or a new plan"}
+        if session.state in waits:
+            lines.append(f"Now: waiting for {waits[session.state]}")
+        return "\n".join(lines)
+
+    def spoken_status(self) -> str:
+        """One sentence on the plan in progress, for "what are you doing"; "" when none is."""
+        session = self.last
+        if session is None or session.plan is None or session.state not in {"running", "waiting", "paused",
+                                                                              "recovering"}:
+            return ""
+        steps = session.plan.steps
+        number = min(session.position, len(steps) - 1)
+        step = steps[number]
+        waits = {"waiting": " Waiting for your approval.", "paused": " Paused: say continue the plan.",
+                 "recovering": " Recovering from a failed step."}
+        return (f"Working on: {' '.join(session.goal.split())[:120]}. Step {number + 1} of {len(steps)}: "
+                f"{step.phrase or step.text}.{waits.get(session.state, '')} {len(session.done)} done so far.")
+
     def _check(self, item: Any) -> Checked | str:
         return check_step(item, self.hooks.plan)
 
@@ -570,7 +613,7 @@ class Autopilot:
         problem = self.ready()
         if problem:
             return f"Autopilot is unavailable: {problem} Fixed commands still work."
-        session = Session(goal=" ".join(goal.split())[:300], task_id=uuid.uuid4().hex[:12])
+        session = Session(goal=" ".join(goal.split())[:300], task_id=uuid.uuid4().hex[:12], started=time.time())
         self.last = session
         plan = self.plan(session.goal, session.task_id)
         if isinstance(plan, str):

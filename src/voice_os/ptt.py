@@ -1659,6 +1659,9 @@ class Actor:
         return "Hold the button and say a phrase from the list."
 
     def status_line(self) -> str:
+        working = self.autopilot.spoken_status()
+        if working:
+            return working
         if self.paused or self.phase == "paused":
             return "Voice OS is paused."
         if self.phase == "listening":
