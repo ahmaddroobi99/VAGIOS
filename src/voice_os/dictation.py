@@ -19,8 +19,10 @@ import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import Any
 
+from voice_os import termagents
 from voice_os.pagecontrol import page_name
 from voice_os.text import apply_punctuation
 from voice_os.writing import WriteResult
@@ -199,10 +201,17 @@ class FieldDictation:
         sleep: Callable[[float], None] = time.sleep,
         cancel: Any = None,
         code_focus: Callable[[int], tuple[str, str] | None] | None = None,
+        terminal_text: Callable[[int], str | None] | None = None,
+        proc: Path = Path("/proc"),
     ) -> None:
         self.desktop = desktop
         # The focused accessible object of a process, when VS Code exposes one.
         self.code_focus = code_focus
+        # A terminal window's screen text (voice_os.screen.Screen.terminal_text), and where processes are read.
+        self.terminal_text = terminal_text
+        self.proc = proc
+        # The coding agent ("claude", "codex") whose box in a terminal takes this dictation (voice_os.termagents).
+        self.terminal = ""
         self.dry_run = dry_run
         self.read_only = read_only
         self.clock = clock
@@ -241,6 +250,7 @@ class FieldDictation:
         self.waiting = None
         self.agent = ""
         self.waiting_agent = ""
+        self.terminal = ""
 
     def start_agent(self, target: Target | None, agent: str, *, vouched: bool) -> WriteResult:
         """Dictation into a coding agent's message box in VS Code, just opened by the agent's own entry point.
@@ -314,7 +324,7 @@ class FieldDictation:
         if target is None:
             return self._result("I cannot see a window to write in.", False, "no window", "start_dictation")
         if target.kind == "terminal":
-            return self._result("I will not dictate into a terminal.", False, "terminal refused", "start_dictation")
+            return self._start_terminal(target)
         if target.kind == "other":
             # Any other program: only a text box its accessibility shows with the keyboard, proved as every field is.
             place, name = self._code_place(target)
@@ -365,6 +375,149 @@ class FieldDictation:
                 outcome="Asked to confirm the editor.",
             )
         return self._open(target)
+
+    # --- a coding agent in a terminal (voice_os.termagents) ---
+
+    def _terminal_agent(self, target: Target) -> tuple[str, str]:
+        """The agent whose message box this terminal shows now, or "" and why not."""
+        try:
+            xfce = "xfce4-terminal" in str(self.desktop.wm_class(target.wid))
+            pid = int(self.desktop.pid(target.wid))
+        except Exception:
+            return "", "I cannot check that terminal, so I type nothing."
+        if not xfce:
+            return "", "I will not dictate into a terminal. Only Xfce Terminal running Claude Code or Codex takes words."
+        agents = termagents.foreground_agents(pid, self.proc)
+        if not agents:
+            return "", ("I will not dictate into a terminal. Start Claude Code or Codex in it first; then its message "
+                        "box takes dictation.")
+        if len(agents) > 1:
+            return "", "Several agents run in that terminal's tabs, so I cannot tell which box you see. I type nothing."
+        agent = next(iter(agents))
+        screen = self.terminal_text(target.wid) if self.terminal_text is not None else None
+        if screen is None:
+            return "", "I cannot read the terminal's screen, so I type nothing."
+        seen = termagents.state(screen, agent)
+        if seen != termagents.PROMPT:
+            return "", termagents.said(seen, agent)
+        return agent, ""
+
+    def _terminal_paste(self, text: str) -> bool:
+        """Paste with Xfce Terminal's own key (Ctrl+Shift+V: one bracketed paste); the clipboard is put back."""
+        if not self._still():
+            return False
+        try:
+            previous = self.desktop.clipboard_text()
+        except Exception:
+            return False
+        try:
+            self.desktop.set_clipboard_text(text)
+            self.sleep(0.05)
+            if not self._still():
+                return False
+            self.desktop.key("ctrl+shift+v")
+            self.sleep(0.4)
+            return True
+        except Exception:
+            return False
+        finally:
+            try:
+                self.desktop.set_clipboard_text(previous)
+            except Exception:
+                pass
+
+    def _terminal_screen(self) -> str | None:
+        target = self.target
+        if target is None or self.terminal_text is None:
+            return None
+        try:
+            return self.terminal_text(target.wid)
+        except Exception:
+            return None
+
+    def _start_terminal(self, target: Target) -> WriteResult:
+        agent, problem = self._terminal_agent(target)
+        if problem:
+            return self._result(problem, False, "terminal refused", "start_dictation")
+        label = termagents.AGENTS[agent]
+        if self.read_only:
+            return self._result("Read only mode will not type.", False, "read only", "start_dictation")
+        if self.dry_run:
+            return self._result(f"I would write to {label}.", False, "dry run", "start_dictation")
+        if not self._focus(target.wid):
+            return self._result("The terminal did not take focus.", False, "focus refused", "start_dictation")
+        self.target = target
+        # The marker must show in the box, and go again with BackSpace, before any word of yours is typed.
+        if not self._terminal_paste(MARKER):
+            self.target = None
+            return self._result(f"I could not paste into {label}.", False, "paste failed", "start_dictation")
+        shown = self._terminal_screen()
+        if shown is None or not termagents.shows(shown, MARKER):
+            self.target = None
+            return self._result(f"The marker {MARKER} did not show in {label}'s box, so dictation is off. If it "
+                                "appeared somewhere, delete it.", False, "marker not on the screen", "start_dictation")
+        for _ in MARKER:
+            self._key("BackSpace")
+        self.sleep(0.2)
+        after = self._terminal_screen()
+        if after is None or termagents.shows(after, MARKER):
+            self.target = None
+            return self._result(f"I could not take the marker back out of {label}'s box. Check it.", False,
+                                "marker still on the screen", "start_dictation")
+        self.lead = ""
+        self.last_target = target
+        self.drafting = True
+        self.terminal = agent
+        self.agent = label
+        return WriteResult(
+            f"Dictating to {label} in the terminal. Say your request. I will not press Enter; say send it when it "
+            "is ready.", True, "marker shown in the agent's box and removed", "start_dictation",
+            goal=f"Start dictation in {label}.", outcome=f"{label}'s box proved on the terminal screen.",
+        )
+
+    def _insert_terminal(self, text: str) -> WriteResult:
+        label = self.agent or "the agent"
+        refusal = "" if self.written.strip() else termagents.refused_words(text)
+        if refusal:
+            return self._result(refusal, False, "command-like start refused", "insert_text")
+        if not self._terminal_paste(text):
+            return self._result(f"That did not land in {label}.", False, "paste failed", "insert_text")
+        shown = self._terminal_screen()
+        if shown is None or not termagents.shows(shown, self.written + text):
+            return self._result(f"What {label}'s box shows is not what I wrote. Check it before going on.", False,
+                                "not shown on the terminal screen", "insert_text")
+        self.pieces.append(text)
+        return WriteResult("Wrote that.", True, "shown in the agent's box on the terminal screen", "insert_text",
+                           chars=len(text), goal=f"Write to {label}.")
+
+    def _send_terminal(self) -> WriteResult:
+        label = self.agent or "the agent"
+        problem = self._check_target()
+        if problem is not None:
+            return problem
+        before = self._terminal_screen()
+        if before is None or not termagents.shows(before, self.written):
+            return self._result(f"{label}'s box no longer shows my words, so I did not press Enter.", False,
+                                "words not on the screen", "send_message")
+        if not self._key("Return"):
+            return self._result("The terminal did not take the key.", False, "focus refused", "send_message")
+        for _ in range(10):
+            self.sleep(0.3)
+            after = self._terminal_screen()
+            if after is not None and after != before:
+                working = termagents.state(after, self.terminal) == termagents.BUSY
+                self.abandon()
+                return WriteResult("Sent.", True, "the screen changed after Enter" + (" and the agent is working"
+                                                                                       if working else ""),
+                                   "send_message", tier=3, goal="Send the message.")
+        return self._result("I pressed Enter, but the screen did not change. Check the terminal.", False,
+                            "screen unchanged after Enter", "send_message")
+
+    def _terminal_only(self, capability: str) -> WriteResult | None:
+        if not self.terminal:
+            return None
+        return self._result("In an agent's box in the terminal I only add words and send them. To change them, say "
+                            "stop dictation and edit them yourself.", False, "terminal: edit refused", capability)
 
     def confirm(self, yes: bool) -> WriteResult:
         target = self.waiting
@@ -439,6 +592,8 @@ class FieldDictation:
         problem = self._check_target()
         if problem is not None:
             return problem
+        if self.terminal:
+            return self._insert_terminal(text)
         label = self.target.label
         if not self._paste(text):
             return self._result(f"That did not land in {label}.", False, "paste failed", "insert_text")
@@ -459,11 +614,17 @@ class FieldDictation:
         return WriteResult("Wrote that.", True, "read back before the cursor", "insert_text", chars=len(text), goal=f"Write in {label}.")
 
     def delete_last_sentence(self) -> WriteResult:
+        refused = self._terminal_only("delete_text")
+        if refused is not None:
+            return refused
         if not self.written.strip():
             return self._result("There is nothing of mine to delete.", False, "nothing written", "delete_text", log=False)
         return self._remove(last_sentence(self.written), "Deleted the last sentence.", "Delete the last sentence.")
 
     def undo(self) -> WriteResult:
+        refused = self._terminal_only("undo_text")
+        if refused is not None:
+            return refused
         if self.replaced_selection and len(self.pieces) == 1:
             # That phrase replaced a selection; only the app's own undo brings the old text back.
             return self._app_undo()
@@ -472,6 +633,9 @@ class FieldDictation:
         return self._app_undo()
 
     def replace_last_word(self, word: str) -> WriteResult:
+        refused = self._terminal_only("replace_text")
+        if refused is not None:
+            return refused
         new = " ".join(word.split())
         if not new:
             return self._result("Say replace the last word with, then the word.", False, "no word", "replace_text", log=False)
@@ -508,6 +672,9 @@ class FieldDictation:
         return WriteResult(f"Replaced {old} with {new}.", True, "old word read back, new word read back", "replace_text", goal="Replace the last word.")
 
     def select_all(self) -> WriteResult:
+        refused = self._terminal_only("select_all")
+        if refused is not None:
+            return refused
         problem = self._check_target()
         if problem is not None:
             return problem
@@ -533,6 +700,9 @@ class FieldDictation:
 
     def read_field(self) -> WriteResult:
         """The whole field read back. Its text is spoken; the log keeps only its length."""
+        refused = self._terminal_only("read_field")
+        if refused is not None:
+            return refused
         problem = self._form_problem("read_field")
         if problem is not None:
             return problem
@@ -547,6 +717,9 @@ class FieldDictation:
         )
 
     def clear_field(self) -> WriteResult:
+        refused = self._terminal_only("clear_field")
+        if refused is not None:
+            return refused
         problem = self._form_problem("clear_field")
         if problem is not None:
             return problem
@@ -561,6 +734,9 @@ class FieldDictation:
         return WriteResult("Cleared the field. Say undo to bring it back.", True, "field read back empty", "clear_field", goal="Clear the field.")
 
     def replace_field(self, spoken: str) -> WriteResult:
+        refused = self._terminal_only("replace_field")
+        if refused is not None:
+            return refused
         problem = self._form_problem("replace_field")
         if problem is not None:
             return problem
@@ -589,6 +765,9 @@ class FieldDictation:
 
     def submit(self) -> WriteResult:
         """Press Enter once in the proven field. Only the approved task calls this."""
+        refused = self._terminal_only("submit_form")
+        if refused is not None:
+            return refused
         refusal = self.can_submit()
         if refusal or self.target is None:
             return self._result(refusal or "Dictation is not on.", False, "submit refused", "submit_form")
@@ -625,6 +804,9 @@ class FieldDictation:
 
     def next_field(self, forward: bool = True) -> WriteResult:
         """Tab to the next field on a page, then prove the cursor is in text again."""
+        refused = self._terminal_only("next_field")
+        if refused is not None:
+            return refused
         target = self.target
         if target is None or target.kind != "browser":
             return self._result("Moving between fields works on Firefox pages.", False, "not a page", "next_field", log=False)
@@ -648,6 +830,8 @@ class FieldDictation:
         target = self.target
         if not self.drafting or target is None:
             return "Dictation is not on."
+        if self.terminal:
+            return "" if self.written.strip() else "There is nothing of mine to send."
         folded = target.title.casefold()
         agent_box = target.kind == "code" and bool(self.agent)
         if not agent_box and (target.kind != "browser" or not any(page in folded for page in _SEND_PAGES)):
@@ -662,6 +846,8 @@ class FieldDictation:
         refusal = self.can_send()
         if refusal:
             return self._result(refusal, False, "send refused", "send_message")
+        if self.terminal:
+            return self._send_terminal()
         problem = self._check_target()
         if problem is not None:
             return problem
@@ -738,6 +924,14 @@ class FieldDictation:
             )
         if not self._focus(target.wid):
             return self._result(f"{target.label} did not take focus.", False, "focus refused", "insert_text")
+        if target.kind == "terminal":
+            agent, problem = self._terminal_agent(target)
+            if problem or agent != self.terminal:
+                self.abandon()
+                self.last_target = target
+                return self._result(f"{problem or 'Another agent is in front.'} Dictation stopped.", False,
+                                    "terminal: agent box gone", "insert_text")
+            return None
         if target.kind == "other":
             place, _name = self._code_place(target)
             if place not in {"field", "editor"}:

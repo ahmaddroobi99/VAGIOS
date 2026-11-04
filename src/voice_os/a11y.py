@@ -515,6 +515,50 @@ def focused_field_in(pid: int, budget: float = 1.5, limit: int = 6000) -> Field 
     return None
 
 
+def terminal_text_in(pid: int, title: str, budget: float = 1.5, limit: int = 3000) -> str | None:
+    """The visible text of the one showing terminal widget in the window titled ``title``; None otherwise.
+
+    Xfce Terminal's VTE widget is a "terminal" whose Text is the screen it shows, without the scrollback (read on
+    2026-11-03: 101 characters for a two-line shell prompt). Several showing terminals (split views) give None.
+    """
+    import time
+
+    pyatspi = _pyatspi()
+    if pyatspi is None:
+        return None
+    root = _window_root(pid, title, pyatspi)
+    if root is None:
+        return None
+    end = time.monotonic() + budget
+    found: list[Any] = []
+    stack = [root]
+    seen = 0
+    while stack and seen < limit and time.monotonic() < end:
+        node = stack.pop()
+        seen += 1
+        try:
+            if node is not root and not node.getState().contains(pyatspi.STATE_SHOWING):
+                continue
+            if node.getRoleName() == "terminal":
+                found.append(node)
+                continue
+            count = node.childCount
+        except Exception:
+            continue
+        for index in range(min(count, 200) - 1, -1, -1):
+            try:
+                stack.append(node.getChildAtIndex(index))
+            except Exception:
+                continue
+    if len(found) != 1:
+        return None
+    try:
+        text = found[0].queryText()
+        return str(text.getText(0, text.characterCount))
+    except Exception:
+        return None
+
+
 def _is_window_for(top: Any, title: str, pyatspi: Any) -> bool:
     try:
         if top.getRoleName() not in {"frame", "dialog", "window"}:

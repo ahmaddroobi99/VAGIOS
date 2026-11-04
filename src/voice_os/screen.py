@@ -152,6 +152,13 @@ class Screen:
 
         return self._window_call(wid, wait, lambda pid, _title: focused_field_in(pid))
 
+    def terminal_text(self, wid: int, wait: float = 2.0) -> str | None:
+        """The screen of the window's terminal widget (voice_os.a11y.terminal_text_in); None when it is not readable."""
+        from voice_os.a11y import terminal_text_in
+
+        found = self._window_call(wid, wait, lambda pid, title: terminal_text_in(pid, title))
+        return found if isinstance(found, str) else None
+
     def _window_call(self, wid: int, wait: float, call: Any) -> Any:
         """``call(pid, title)`` for the window, in its own thread, abandoned after ``wait`` (as accessible_controls)."""
         try:
