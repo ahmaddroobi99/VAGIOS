@@ -45,6 +45,8 @@ KIND_PICK = "pick"
 KIND_ITEM = "item"
 # Folders on this computer (voice_os.folderpick): options that no window shows.
 KIND_FOLDER = "folder"
+# Search results in Firefox (DuckDuckGo, YouTube), read by voice_os.pagecontrol, not by accessibility.
+KIND_RESULT = "result"
 
 # VS Code (1.143) names its lists for screen readers: the extensions view's list and the explorer. A quick pick
 # (the command palette, the color themes) is the one "list box", named by its title: "Select Color Theme (detect
@@ -217,8 +219,8 @@ def option_set(lists: Sequence[Any], wid: int, title: str, app: str, label: str)
 
 def spoken(found: OptionSet, start: int = 1, count: int = SAID_MOST) -> str:
     """"I see 10 extensions. 1, Tokyo Night by enkia, 4.8 stars: …. 2, …"."""
-    noun = {KIND_EXTENSION: "extension", KIND_THEME: "theme", KIND_FILE: "item", KIND_FOLDER: "folder"}.get(
-        found.kind, "option")
+    noun = {KIND_EXTENSION: "extension", KIND_THEME: "theme", KIND_FILE: "item", KIND_FOLDER: "folder",
+            KIND_RESULT: "result"}.get(found.kind, "option")
     total = len(found.options)
     shown = found.options[start - 1 : start - 1 + count]
     parts = [f"I see {total} {noun}{'' if total == 1 else 's'} in {found.where}."]

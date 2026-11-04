@@ -15,12 +15,12 @@ A phrase's tier can be higher than its capability's base tier (a click on "send"
 "No recorded phrase" means the capability is reached through the actor (approvals, follow-ups, intents)
 or the model planner, not through a phrase in the recorded set. The planner may only name these capabilities.
 
-111 capabilities, 36 of them from capability packs.
+112 capabilities, 37 of them from capability packs.
 
 | Capability | Base tier | Repeat-safe | Timeout | Arguments | Pack | Example phrases (tier) |
 |---|---|---|---|---|---|---|
 | `app_status` | 0 | yes | 13 s | app | process control | is firefox responding (0); is mousepad responding (0); is vs code responding (0) |
-| `choose_option` | 0 | yes | 60 s | want | choose in apps | choose for me (0); prefer light themes (0); pick the best one for me (0); which one should i choose (0) |
+| `choose_option` | 0 | yes | 60 s | want | choose in apps | choose for me (0); prefer light themes (0); pick the best one for me (0); which one is about robots (0) |
 | `cli_answer` | 0 | yes | 40 s | line, project | plain words to command lines | how long has the computer been on (0); list the files here (0); list the processes (0); show disk usage (0) |
 | `discard_change` | 0 | yes | 5 s | none |  | discard the change (0) |
 | `explain_failures` | 0 | no | 170 s | none |  | why did the tests fail (0) |
@@ -80,6 +80,7 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `menu_key` | 1 | no | 6 s | action, menu |  | open the edit menu (1); close the menu (1); next menu (1); open the file menu (1) |
 | `move_pointer` | 1 | yes | 5 s | of, place | keys and pointer | move the mouse to the center (1) |
 | `nudge_pointer` | 1 | yes | 5 s | direction, steps | keys and pointer | no recorded phrase |
+| `open_best` | 1 | no | 90 s | want | choose in apps | open the one about robots (1); play the one about robots (1) |
 | `open_coding_agent` | 1 | no | 20 s | agent |  | open claude code (1); open copilot chat (1) |
 | `open_desktop_folder` | 1 | no | 15 s | name | desktop folders | open the lab projects folder on my desktop (1) |
 | `open_file` | 1 | no | 40 s | file, line, project |  | open the file read me dot md (1) |

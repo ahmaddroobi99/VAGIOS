@@ -2636,6 +2636,14 @@
   "name": "open_app",
   "target": "mozilla firefox"
  },
+ "open the one about robots": {
+  "extra": {
+   "want": "robots"
+  },
+  "kind": "action",
+  "name": "open_best",
+  "text": "open the one about robots"
+ },
  "open the panel": {
   "extra": {
    "action": "panel",
@@ -2939,6 +2947,14 @@
   "kind": "action",
   "name": "pick_result",
   "text": "play the last video"
+ },
+ "play the one about robots": {
+  "extra": {
+   "want": "robots"
+  },
+  "kind": "action",
+  "name": "open_best",
+  "text": "play the one about robots"
  },
  "play the second video": {
   "extra": {
@@ -4589,6 +4605,14 @@
  "which model are you using": {
   "kind": "dictation",
   "text": "which model are you using"
+ },
+ "which one is about robots": {
+  "extra": {
+   "want": "robots"
+  },
+  "kind": "action",
+  "name": "choose_option",
+  "text": "which one is about robots"
  },
  "which one should i choose": {
   "extra": {

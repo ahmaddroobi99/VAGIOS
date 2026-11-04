@@ -470,3 +470,101 @@ class TierTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+RESULTS = ["PID control explained simply - Control Tutorials", "Kalman filter for beginners | Blog",
+           "Model predictive control lecture notes (PDF)", "Robot arm kinematics - Wikipedia"]
+
+
+class WebWorld:
+    """Firefox showing DuckDuckGo results, read and opened by voice_os.pagecontrol's own functions (faked here)."""
+
+    def __init__(self, desk, wid):
+        self.desk = desk
+        self.wid = wid
+        self.results = list(RESULTS)
+        self.lists = 0
+        self.picks: list[str] = []
+
+    def list_results(self, arguments, ctx):
+        self.lists += 1
+        count = int(arguments.get("count") or 3)
+        ctx.notes["results"] = self.results[:count]
+        return "listed"
+
+    def pick_result(self, arguments, ctx):
+        title = self.results[int(arguments["index"]) - 1]
+        self.picks.append(title)
+        ctx.notes["pick"] = title
+        self.desk.set_title(self.wid, f"{title} — Mozilla Firefox")
+        return f"Opened {title}."
+
+
+def _web(model=None):
+    desk = Desk()
+    wid = desk.add("navigator firefox", "kalman filter at DuckDuckGo — Mozilla Firefox")
+    desk.active = desk.panel
+    world = WebWorld(desk, wid)
+    actor = _actor(desk, screen=object(), agent_model=model)
+    patches = mock.patch.multiple("voice_os.pagecontrol", run_list_results=world.list_results,
+                                  run_pick_result=world.pick_result)
+    return actor, desk, world, patches
+
+
+class WebResultTests(unittest.TestCase):
+    def test_what_you_want_picks_a_result_and_open_it_opens_that_one(self):
+        actor, desk, world, patches = _web()
+        with patches:
+            said = actor.accept("i want the one that explains kalman filters")
+            self.assertTrue(said.startswith("I would pick number 2, Kalman filter for beginners | Blog. It mentions "
+                                            "kalman"), said)
+            self.assertTrue(said.endswith("Say open it."), said)
+            self.assertEqual(world.picks, [])
+            self.assertEqual(actor.accept("open it"), "Opened Kalman filter for beginners | Blog.")
+        self.assertEqual(world.picks, ["Kalman filter for beginners | Blog"])
+        self.assertTrue(list(actor.runtime.audit.records)[-1]["verified"])
+
+    def test_open_the_one_about_picks_and_opens_at_once(self):
+        actor, desk, world, patches = _web()
+        with patches:
+            said = actor.accept("open the one about robot arms")
+        self.assertTrue(said.startswith("Number 4, Robot arm kinematics - Wikipedia."), said)
+        self.assertTrue(said.endswith("Opened Robot arm kinematics - Wikipedia."), said)
+        self.assertEqual(world.picks, ["Robot arm kinematics - Wikipedia"])
+
+    def test_results_that_changed_order_are_not_clicked(self):
+        actor, desk, world, patches = _web()
+        with patches:
+            actor.accept("which one is about model predictive control")
+            world.results.reverse()
+            said = actor.accept("open it")
+        self.assertTrue(said.startswith("The results changed, so number 3 is no longer"), said)
+        self.assertEqual(world.picks, [])
+
+    def test_result_titles_are_page_text_and_follow_cloud_page_text(self):
+        shared = Scripted({"pick": 1, "why": "It explains the basics."}, cloud=True)
+        actor, desk, world, patches = _web(shared)
+        with patches, mock.patch("voice_os.report.load_settings",
+                                 return_value=AgentSettings(cloud_choice_text=False, cloud_page_text=True)):
+            self.assertTrue(actor.accept("which one is about control").startswith("I would pick number 1"))
+        self.assertEqual(shared.systems, [CHOOSE_SYSTEM])
+        private = Scripted({"prefer": ["control"], "avoid": []}, cloud=True)
+        actor, desk, world, patches = _web(private)
+        with patches, mock.patch("voice_os.report.load_settings",
+                                 return_value=AgentSettings(cloud_choice_text=False, cloud_page_text=False)):
+            actor.accept("which one is about control")
+        self.assertEqual(private.systems, [TERMS_SYSTEM])
+        for title in RESULTS:
+            self.assertNotIn(title, private.prompts[0])
+
+    def test_a_title_read_again_with_a_letter_misread_is_the_same_result(self):
+        self.assertTrue(choose.same_title("Kalman filter for beginners | Blog", "Kalman fiIter for beginners | Blog"))
+        self.assertFalse(choose.same_title("Kalman filter for beginners | Blog", "PID control explained simply"))
+
+    def test_a_page_that_is_no_results_page_is_said(self):
+        actor, desk, world, patches = _web()
+        desk.set_title(world.wid, "Kalman filter - Wikipedia — Mozilla Firefox")
+        with patches:
+            said = actor.accept("which one is about control")
+        self.assertTrue(said.startswith("I see no search results in Firefox."), said)
+        self.assertEqual(world.lists, 0)
