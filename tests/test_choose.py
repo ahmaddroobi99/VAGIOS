@@ -657,3 +657,22 @@ class AllThemesTests(unittest.TestCase):
         self.assertEqual(said, "Your color theme is now Dark 2026. To go back, say change the color theme and pick "
                                "Abyss.")
         self.assertEqual(choose.color_theme(world.settings), "")
+
+    def test_a_refused_approval_changes_nothing_and_ends_the_plan(self):
+        check = json.dumps({"parts": [{"part": 1, "done": False, "why": "refused"}], "say": "Not done."})
+        actor, desk, world = _world(Scripted(check))
+        original = desk.key
+
+        def key(combo):
+            original(combo)
+            if combo == "ctrl+t" and desk.keys[-2:-1] and desk.keys[-2][1] == "ctrl+k":
+                world.quick = [("plus Browse Additional Color Themes...", ()), ("Tomorrow Night Blue", ())]
+
+        desk.key = key
+        with _fast(), mock.patch.object(choose, "SETTINGS", world.settings), _sharing(False):
+            self.assertIn("Say approve", actor.accept("find a dark blue theme, compare the options, and apply the "
+                                                      "selected theme"))
+            said = actor.accept("reject")
+        self.assertNotIn("Your color theme is now", said)
+        self.assertEqual(choose.color_theme(world.settings), "Bluloco Light")
+        self.assertFalse(any(path[0][0] == "list box" for path in world.presses))
