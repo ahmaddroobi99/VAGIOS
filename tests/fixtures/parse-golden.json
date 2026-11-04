@@ -1117,6 +1117,14 @@
   "name": "page_control",
   "text": "go forward"
  },
+ "go into projects": {
+  "extra": {
+   "name": "projects"
+  },
+  "kind": "action",
+  "name": "open_here",
+  "text": "go into projects"
+ },
  "go to chat": {
   "kind": "action",
   "name": "open_site",
@@ -4482,6 +4490,11 @@
   "kind": "action",
   "name": "test_results",
   "text": "what failed"
+ },
+ "what folders are here": {
+  "kind": "action",
+  "name": "list_here",
+  "text": "what folders are here"
  },
  "what folders are on my desktop": {
   "kind": "action",

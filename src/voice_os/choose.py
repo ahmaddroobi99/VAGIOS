@@ -655,9 +655,12 @@ def run_open_option(arguments: dict[str, str], ctx: Any) -> str:
     if found.kind == KIND_RESULT:
         return _open_result(ctx, found, option)
     if found.kind == KIND_FOLDER:
-        from voice_os.folderpick import open_path
+        from voice_os.folderpick import go_into, open_path
 
-        problem = open_path(ctx, Path(option.raw))
+        target = window_in_use(ctx.desktop)
+        # Folders read from a file manager window ("what folders are here") open in that same window.
+        in_window = bool(found.wid) and target is not None and target.wid == found.wid
+        problem = go_into(ctx, found.wid, Path(option.raw)) if in_window else open_path(ctx, Path(option.raw))
         if problem:
             return problem
         ctx.notes[DONE_NOTE] = f"a Thunar window titled {Path(option.raw).name} is in front"
