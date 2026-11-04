@@ -103,3 +103,66 @@ class FolderFlowTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ThunarScreen:
+    """Thunar's location box, as accessibility shows it after Ctrl+L, and moving the window by it."""
+
+    def __init__(self, desk, wid, folder: Path) -> None:
+        self.desk = desk
+        self.wid = wid
+        self.folder = folder
+        self.box_shown = False
+        self.moves: list[str] = []
+
+    def location(self, wid, wait=2.0):
+        return str(self.folder) + "/" if self.box_shown else None
+
+    def go_location(self, wid, old, new, wait=3.0):
+        if not self.box_shown or old != str(self.folder) + "/":
+            return "missing"
+        self.moves.append(new)
+        self.folder = Path(new.rstrip("/"))
+        self.desk.set_title(self.wid, f"{self.folder.name} - Thunar")
+        return "pressed"
+
+
+class InWindowTests(unittest.TestCase):
+    def _thunar(self):
+        from tests.test_keyactions import KeyDesk
+
+        desk = KeyDesk()
+        home = _home()
+        wid = desk.add("thunar thunar", "Projects - Thunar")
+        desk.active = desk.panel
+        screen = ThunarScreen(desk, wid, home / "Desktop" / "Projects")
+        desk.on_key = lambda combo: setattr(screen, "box_shown", combo == "ctrl+l" or (screen.box_shown and
+                                                                                        combo != "Escape"))
+        spawned: list[tuple[str, ...]] = []
+        actor = Actor(desk, CancelToken(), spawn=lambda argv: spawned.append(tuple(argv)), screen=screen)
+        actor.runtime.home = home
+        return actor, spawned, home, screen
+
+    def test_what_folders_are_here_reads_the_folder_the_window_shows(self):
+        actor, spawned, home, screen = self._thunar()
+        self.assertEqual(actor.accept("what folders are here"),
+                         "I see 2 folders in Projects. 1, Apps-Web. 2, Robotics-Sim. Say go into, and a name, or open "
+                         "number one.")
+        self.assertFalse(screen.box_shown)
+        self.assertEqual(actor.accept("open number two"), "The folder Robotics-Sim is open.")
+        self.assertEqual(screen.moves, [str(home / "Desktop" / "Projects" / "Robotics-Sim") + "/"])
+        self.assertEqual(spawned, [])
+
+    def test_go_into_moves_the_same_window_and_open_a_name_is_claimed_here(self):
+        actor, spawned, home, screen = self._thunar()
+        self.assertEqual(actor.accept("go into robotics sim"), "In Robotics-Sim.")
+        self.assertEqual(actor.desktop.title(screen.wid), "Robotics-Sim - Thunar")
+        self.assertEqual(spawned, [])
+        screen.folder = home / "Desktop" / "Projects"
+        actor.desktop.set_title(screen.wid, "Projects - Thunar")
+        self.assertEqual(actor.accept("open apps web"), "In Apps-Web.")
+        self.assertEqual(actor.accept("go into sailing"), "There is no folder called sailing here.")
+
+    def test_outside_the_file_manager_it_says_so(self):
+        actor, spawned, home = _actor()
+        self.assertTrue(actor.accept("what folders are here").startswith("Use this in the file manager."))

@@ -519,8 +519,10 @@ class SafetyTests(unittest.TestCase):
         desk.add("xfce4-terminal xfce4-terminal", "Terminal - ahmad@acer", [Box()])
         desk.raise_(desk.add("python3 python3", "Voice OS"))
         actor = _actor(desk)
-        self.assertEqual(actor.accept("start dictation"), "I will not dictate into a terminal.")
-        self.assertEqual(actor.accept("start dictation in the terminal"), "I will not dictate into a terminal.")
+        # No coding agent runs in it (an empty /proc here), so the terminal is refused as always.
+        actor.field.proc = Path(tempfile.mkdtemp())
+        self.assertTrue(actor.accept("start dictation").startswith("I will not dictate into a terminal."))
+        self.assertTrue(actor.accept("start dictation in the terminal").startswith("I will not dictate into a terminal."))
         self.assertEqual(desk.pastes, [])
         files = Desk()
         files.add("thunar thunar", "Home - Thunar")
@@ -673,3 +675,150 @@ class EditorTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _proc(tree: dict[int, tuple[str, int, int, int, tuple[str, ...]]]) -> Path:
+    """A fake /proc: pid → (name, parent, process group, terminal's foreground group, argv)."""
+    root = Path(tempfile.mkdtemp())
+    for pid, (comm, ppid, pgrp, tpgid, argv) in tree.items():
+        folder = root / str(pid)
+        folder.mkdir()
+        (folder / "stat").write_text(f"{pid} ({comm}) S {ppid} {pgrp} {pgrp} 34817 {tpgid} 4194304", encoding="utf-8")
+        (folder / "cmdline").write_bytes(b"\0".join(part.encode() for part in argv) + b"\0")
+    return root
+
+
+# Claude Code 2.1.317 in Xfce Terminal, as accessibility read it on 2026-11-03 (paths and account lines shortened).
+CLAUDE_PROMPT = """ ▐▛███▛█   Claude Code v2.1.317
+▝▜██████▀  Opus 5.5 with xhigh effort
+ ▝▝   ▝▝   ~/Desktop/OS
+───────────────────────────────────────────
+❯ {box}
+───────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle)
+"""
+
+
+class AgentScreen:
+    """Claude Code's screen in Xfce Terminal: its box takes a bracketed paste and BackSpace; Enter starts work."""
+
+    def __init__(self, desk) -> None:
+        self.desk = desk
+        self.box = ""
+        self.mode = "prompt"
+        self.sent: list[str] = []
+
+    def text(self, _wid):
+        if self.mode == "asking":
+            return "Do you want to proceed?\n❯ 1. Yes\n  2. No, and tell Claude what to do differently (esc)\n"
+        if self.mode == "busy":
+            return f"> {self.sent[-1] if self.sent else ''}\n✻ Thinking… (esc to interrupt)\n"
+        return CLAUDE_PROMPT.format(box=self.box)
+
+    def key(self, combo):
+        if self.mode != "prompt":
+            return
+        if combo == "ctrl+shift+v":
+            self.box += self.desk.clipboard
+        elif combo == "BackSpace":
+            self.box = self.box[:-1]
+        elif combo == "Return":
+            self.sent.append(self.box)
+            self.box = ""
+            self.mode = "busy"
+
+
+class TerminalDesk(Desk):
+    def __init__(self) -> None:
+        super().__init__()
+        self.screen: AgentScreen | None = None
+
+    def key(self, combo):
+        super().key(combo)
+        if self.screen is not None and self.active is not None and "xfce4-terminal" in self.windows[self.active]["cls"]:
+            self.screen.key(combo)
+
+
+class TerminalAgentTests(unittest.TestCase):
+    def _setup(self, agent=("claude", ("claude",))):
+        desk = TerminalDesk()
+        wid = desk.add("xfce4-terminal xfce4-terminal", "Terminal - ahmad@acer")
+        desk.raise_(desk.add("python3 python3", "Voice OS"))
+        desk.screen = AgentScreen(desk)
+        actor = _actor(desk)
+        actor.field.terminal_text = desk.screen.text
+        # The terminal (pid 4242, as Desk.pid says) runs zsh, whose foreground group is the agent.
+        name, argv = agent
+        actor.field.proc = _proc({5000: ("zsh", 4242, 5000, 5100, ("zsh",)), 5100: (name, 5000, 5100, 5100, argv)})
+        return desk, wid, actor
+
+    def test_claude_codes_box_takes_dictation_after_the_marker_shows_and_goes(self):
+        desk, wid, actor = self._setup()
+        self.assertEqual(actor.accept("start dictation"),
+                         "Dictating to Claude Code in the terminal. Say your request. I will not press Enter; say send "
+                         "it when it is ready.")
+        self.assertEqual(desk.screen.box, "")
+        self.assertEqual(actor.accept("fix the failing test in the parser"), "Wrote that.")
+        self.assertEqual(desk.screen.box, "Fix the failing test in the parser")
+        self.assertNotIn("Return", desk.keys)
+        self.assertEqual(desk.clipboard, "user clipboard")
+
+    def test_send_it_waits_for_approve_submit_then_presses_enter_once(self):
+        desk, wid, actor = self._setup()
+        actor.accept("start dictation")
+        actor.accept("run the tests")
+        self.assertIn("approve submit", actor.accept("send it"))
+        self.assertNotIn("Return", desk.keys)
+        self.assertEqual(actor.accept("approve submit"), "Sent.")
+        self.assertEqual(desk.keys.count("Return"), 1)
+        self.assertEqual(desk.screen.sent, ["Run the tests"])
+
+    def test_nothing_is_typed_while_the_agent_asks_or_works(self):
+        desk, wid, actor = self._setup()
+        desk.screen.mode = "asking"
+        said = actor.accept("start dictation")
+        self.assertTrue(said.startswith("Claude Code is asking you something on the screen."), said)
+        desk.screen.mode = "busy"
+        self.assertTrue(actor.accept("start dictation").startswith("Claude Code is working."))
+        self.assertNotIn("ctrl+shift+v", desk.keys)
+        # A question that comes up during dictation stops it before the next words.
+        desk.screen.mode = "prompt"
+        actor.accept("start dictation")
+        desk.screen.mode = "asking"
+        said = actor.accept("yes")
+        self.assertIn("Dictation stopped", said)
+        self.assertEqual(desk.keys.count("ctrl+shift+v"), 1)
+
+    def test_back_at_the_shell_nothing_is_typed(self):
+        desk, wid, actor = self._setup()
+        actor.field.proc = _proc({5000: ("zsh", 4242, 5000, 5000, ("zsh",))})
+        self.assertTrue(actor.accept("start dictation").startswith("I will not dictate into a terminal."))
+        actor.field.proc = _proc({5000: ("zsh", 4242, 5000, 5100, ("zsh",)), 5100: ("claude", 5000, 5100, 5100, ("claude",))})
+        actor.accept("start dictation")
+        # The agent quits: the next words would be a shell command line.
+        actor.field.proc = _proc({5000: ("zsh", 4242, 5000, 5000, ("zsh",))})
+        self.assertIn("Dictation stopped", actor.accept("rm -rf build"))
+        self.assertNotIn("rm -rf build", desk.screen.box.casefold())
+
+    def test_words_that_would_be_an_agent_command_are_not_typed_first(self):
+        desk, wid, actor = self._setup()
+        actor.accept("start dictation")
+        said = actor.accept("exclamation mark rm -rf build")
+        self.assertTrue(said.startswith("I do not type words that start with"), said)
+        self.assertEqual(desk.screen.box, "")
+
+    def test_an_agent_the_terminal_runs_itself_counts_and_an_older_claude_box_too(self):
+        desk, wid, actor = self._setup()
+        # "xfce4-terminal -x claude": no shell between them (seen 2026-11-03).
+        actor.field.proc = _proc({5100: ("claude", 4242, 5100, 5100, ("claude",))})
+        older = desk.screen.text
+        desk.screen.text = lambda wid: older(wid).replace("❯ ", "> ")
+        self.assertTrue(actor.accept("start dictation").startswith("Dictating to Claude Code in the terminal."))
+
+    def test_codex_by_its_node_script_counts_and_edits_are_refused(self):
+        desk, wid, actor = self._setup(("node", ("node", "/usr/lib/node_modules/@openai/codex/bin/codex.js")))
+        desk.screen.text = lambda _wid: f"› {desk.screen.box}\n\n  ⏎ send   ⌃C quit\n"
+        self.assertTrue(actor.accept("start dictation").startswith("Dictating to Codex in the terminal."))
+        actor.accept("explain the parser")
+        self.assertIn("I only add words and send them", actor.accept("delete the last sentence"))
+        self.assertEqual(desk.screen.box, "Explain the parser")

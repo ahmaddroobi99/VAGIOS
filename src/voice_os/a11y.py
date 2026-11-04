@@ -515,6 +515,120 @@ def focused_field_in(pid: int, budget: float = 1.5, limit: int = 6000) -> Field 
     return None
 
 
+def _texts(root: Any, pyatspi: Any, budget: float, limit: int) -> list[tuple[Any, str]]:
+    """Showing editable text objects under ``root`` and the text each holds."""
+    import time
+
+    end = time.monotonic() + budget
+    found: list[tuple[Any, str]] = []
+    stack = [root]
+    seen = 0
+    while stack and seen < limit and time.monotonic() < end:
+        node = stack.pop()
+        seen += 1
+        try:
+            state = node.getState()
+            if node is not root and not state.contains(pyatspi.STATE_SHOWING):
+                continue
+            if state.contains(pyatspi.STATE_EDITABLE) and node.getRoleName() in {"text", "entry"}:
+                text = node.queryText()
+                found.append((node, str(text.getText(0, text.characterCount))))
+            count = node.childCount
+        except Exception:
+            continue
+        for index in range(min(count, 200) - 1, -1, -1):
+            try:
+                stack.append(node.getChildAtIndex(index))
+            except Exception:
+                continue
+    return found
+
+
+def location_in(pid: int, title: str, budget: float = 1.5, limit: int = 2000) -> str | None:
+    """The folder a file manager's location box shows ("/home/ahmad/Desktop/Projects/"), when one such box shows.
+
+    Thunar shows its location as an editable text after Ctrl+L, holding the whole path (read on 2026-11-03)."""
+    pyatspi = _pyatspi()
+    if pyatspi is None:
+        return None
+    root = _window_root(pid, title, pyatspi)
+    if root is None:
+        return None
+    paths = [text for _node, text in _texts(root, pyatspi, budget, limit) if text.startswith("/")]
+    return paths[0] if len(paths) == 1 else None
+
+
+def go_location_in(pid: int, title: str, old: str, new: str, budget: float = 1.5, limit: int = 2000) -> str:
+    """Put ``new`` in the one location box that holds ``old`` and activate it, as Enter there would: PRESSED or why
+    not. Only GTK's own "activate" action is used, and only when the box then holds exactly ``new``."""
+    pyatspi = _pyatspi()
+    if pyatspi is None:
+        return MISSING
+    root = _window_root(pid, title, pyatspi)
+    if root is None:
+        return MISSING
+    boxes = [node for node, text in _texts(root, pyatspi, budget, limit) if text == old]
+    if len(boxes) != 1:
+        return MISSING if not boxes else SEVERAL
+    box = boxes[0]
+    try:
+        box.queryEditableText().setTextContents(new)
+        text = box.queryText()
+        if text.getText(0, text.characterCount) != new:
+            return FAILED
+        action = box.queryAction()
+        for index in range(action.nActions):
+            if (action.getName(index) or "").lower() == "activate":
+                return PRESSED if action.doAction(index) is True else FAILED
+    except Exception:
+        return FAILED
+    return NO_ACTION
+
+
+def terminal_text_in(pid: int, title: str, budget: float = 1.5, limit: int = 3000) -> str | None:
+    """The visible text of the one showing terminal widget in the window titled ``title``; None otherwise.
+
+    Xfce Terminal's VTE widget is a "terminal" whose Text is the screen it shows, without the scrollback (read on
+    2026-11-03: 101 characters for a two-line shell prompt). Several showing terminals (split views) give None.
+    """
+    import time
+
+    pyatspi = _pyatspi()
+    if pyatspi is None:
+        return None
+    root = _window_root(pid, title, pyatspi)
+    if root is None:
+        return None
+    end = time.monotonic() + budget
+    found: list[Any] = []
+    stack = [root]
+    seen = 0
+    while stack and seen < limit and time.monotonic() < end:
+        node = stack.pop()
+        seen += 1
+        try:
+            if node is not root and not node.getState().contains(pyatspi.STATE_SHOWING):
+                continue
+            if node.getRoleName() == "terminal":
+                found.append(node)
+                continue
+            count = node.childCount
+        except Exception:
+            continue
+        for index in range(min(count, 200) - 1, -1, -1):
+            try:
+                stack.append(node.getChildAtIndex(index))
+            except Exception:
+                continue
+    if len(found) != 1:
+        return None
+    try:
+        text = found[0].queryText()
+        return str(text.getText(0, text.characterCount))
+    except Exception:
+        return None
+
+
 def _is_window_for(top: Any, title: str, pyatspi: Any) -> bool:
     try:
         if top.getRoleName() not in {"frame", "dialog", "window"}:

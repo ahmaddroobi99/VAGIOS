@@ -233,6 +233,8 @@ class Actor:
             clock=clock or time.monotonic,
             cancel=cancel,
             code_focus=code_focus,
+            # A coding agent's box in a terminal is proved on the terminal's screen (voice_os.termagents).
+            terminal_text=getattr(screen, "terminal_text", None),
         )
         self.runtime = Runtime(
             desktop,

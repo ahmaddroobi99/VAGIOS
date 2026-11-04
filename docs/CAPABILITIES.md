@@ -15,12 +15,12 @@ A phrase's tier can be higher than its capability's base tier (a click on "send"
 "No recorded phrase" means the capability is reached through the actor (approvals, follow-ups, intents)
 or the model planner, not through a phrase in the recorded set. The planner may only name these capabilities.
 
-111 capabilities, 36 of them from capability packs.
+114 capabilities, 39 of them from capability packs.
 
 | Capability | Base tier | Repeat-safe | Timeout | Arguments | Pack | Example phrases (tier) |
 |---|---|---|---|---|---|---|
 | `app_status` | 0 | yes | 13 s | app | process control | is firefox responding (0); is mousepad responding (0); is vs code responding (0) |
-| `choose_option` | 0 | yes | 60 s | want | choose in apps | choose for me (0); prefer light themes (0); pick the best one for me (0); which one should i choose (0) |
+| `choose_option` | 0 | yes | 60 s | want | choose in apps | choose for me (0); prefer light themes (0); pick the best one for me (0); which one is about robots (0) |
 | `cli_answer` | 0 | yes | 40 s | line, project | plain words to command lines | how long has the computer been on (0); list the files here (0); list the processes (0); show disk usage (0) |
 | `discard_change` | 0 | yes | 5 s | none |  | discard the change (0) |
 | `explain_failures` | 0 | no | 170 s | none |  | why did the tests fail (0) |
@@ -34,6 +34,7 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `list_controls` | 0 | yes | 8 s | none |  | what can i click (0) |
 | `list_desktop` | 0 | yes | 5 s | none | desktop folders | what folders are on my desktop (0); what is on my desktop (0) |
 | `list_first_results` | 0 | yes | 30 s | count | results by count | read the first five results (0); read the first three results (0) |
+| `list_here` | 0 | yes | 10 s | none | folders by meaning | what folders are here (0) |
 | `list_key_actions` | 0 | yes | 5 s | page | keys and pointer | what can i do here (0) |
 | `list_results` | 0 | yes | 20 s | none |  | read the options (0); read the results (0); what are the results (0) |
 | `list_subfolders` | 0 | yes | 10 s | name | folders by meaning | what is inside lab projects (0) |
@@ -80,11 +81,13 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `menu_key` | 1 | no | 6 s | action, menu |  | open the edit menu (1); close the menu (1); next menu (1); open the file menu (1) |
 | `move_pointer` | 1 | yes | 5 s | of, place | keys and pointer | move the mouse to the center (1) |
 | `nudge_pointer` | 1 | yes | 5 s | direction, steps | keys and pointer | no recorded phrase |
+| `open_best` | 1 | no | 90 s | want | choose in apps | open the one about robots (1); play the one about robots (1) |
 | `open_coding_agent` | 1 | no | 20 s | agent |  | open claude code (1); open copilot chat (1) |
 | `open_desktop_folder` | 1 | no | 15 s | name | desktop folders | open the lab projects folder on my desktop (1) |
 | `open_file` | 1 | no | 40 s | file, line, project |  | open the file read me dot md (1) |
 | `open_folder` | 1 | no | 15 s | folder |  | open my documents folder (1); open my downloads folder (1); open that folder (1) |
 | `open_folder_for` | 1 | yes | 70 s | want | folders by meaning | open the folder for my projects (1) |
+| `open_here` | 1 | yes | 15 s | name | folders by meaning | go into projects (1) |
 | `open_installed_app` | 1 | no | 40 s | name | installed apps | open the calculator (1) |
 | `open_library` | 1 | yes | 22 s | page |  | my playlist (1); my playlists (1); my subscriptions (1); watch later (1) |
 | `open_option` | 1 | yes | 15 s | kind, name, option, window | choose in apps | open it (1) |

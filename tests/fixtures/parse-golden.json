@@ -1117,6 +1117,14 @@
   "name": "page_control",
   "text": "go forward"
  },
+ "go into projects": {
+  "extra": {
+   "name": "projects"
+  },
+  "kind": "action",
+  "name": "open_here",
+  "text": "go into projects"
+ },
  "go to chat": {
   "kind": "action",
   "name": "open_site",
@@ -2636,6 +2644,14 @@
   "name": "open_app",
   "target": "mozilla firefox"
  },
+ "open the one about robots": {
+  "extra": {
+   "want": "robots"
+  },
+  "kind": "action",
+  "name": "open_best",
+  "text": "open the one about robots"
+ },
  "open the panel": {
   "extra": {
    "action": "panel",
@@ -2939,6 +2955,14 @@
   "kind": "action",
   "name": "pick_result",
   "text": "play the last video"
+ },
+ "play the one about robots": {
+  "extra": {
+   "want": "robots"
+  },
+  "kind": "action",
+  "name": "open_best",
+  "text": "play the one about robots"
  },
  "play the second video": {
   "extra": {
@@ -4467,6 +4491,11 @@
   "name": "test_results",
   "text": "what failed"
  },
+ "what folders are here": {
+  "kind": "action",
+  "name": "list_here",
+  "text": "what folders are here"
+ },
  "what folders are on my desktop": {
   "kind": "action",
   "name": "list_desktop",
@@ -4589,6 +4618,14 @@
  "which model are you using": {
   "kind": "dictation",
   "text": "which model are you using"
+ },
+ "which one is about robots": {
+  "extra": {
+   "want": "robots"
+  },
+  "kind": "action",
+  "name": "choose_option",
+  "text": "which one is about robots"
  },
  "which one should i choose": {
   "extra": {

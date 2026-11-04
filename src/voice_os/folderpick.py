@@ -16,6 +16,14 @@ Capabilities:
 - list_subfolders (0): the folders inside a folder named as it is heard ("lab projects" is Lab Projects), numbered,
   so "open number two" opens one.
 
+- list_here (0): the folders inside the folder the file manager in use shows ("what folders are here"), numbered;
+  "open number two" then moves that same window there.
+- open_here (1): "go into robotics sim", "open the src folder here": the file manager in use moves into that
+  folder of the one it shows, in the same window. The folder it shows is read from Thunar's location box
+  (Ctrl+L shows it; read through accessibility, 2026-11-03), and the move puts the new path in that box and
+  activates it, as Enter there would; the window's title then names the folder. "go up a folder" and "go back a
+  folder" are keys (voice_os.keyactions).
+
 Nothing is created, moved or deleted here, and a folder outside the home folder is never opened.
 """
 
@@ -55,7 +63,26 @@ _LIST = (
 )
 
 
+_HERE = frozenset({"what folders are here", "what is in this folder", "what folders are in this folder",
+                   "list the folders here", "read the folders here", "what folders are in here",
+                   "which folders are here"})
+_INTO = (
+    re.compile(r"^(?:go into|go in to|enter|step into) (?:the )?(?P<name>[a-z0-9][a-z0-9 ._'-]{0,60}?)"
+               r"(?: folder| directory)?$"),
+    re.compile(r"^(?:open|go to) (?:the )?(?P<name>[a-z0-9][a-z0-9 ._'-]{0,60}?) (?:folder|directory) here$"),
+    re.compile(r"^open (?:the )?(?P<name>[a-z0-9][a-z0-9 ._'-]{0,60}?) here$"),
+)
+# Claimed while a file manager window is in use and the name is one of its folders: "open robotics sim".
+_OPEN_NAME = re.compile(r"^(?:open|go to) (?:the )?(?P<name>[a-z0-9][a-z0-9 ._'-]{0,60}?)(?: folder| directory)?$")
+
+
 def match(phrase: str) -> Match:
+    if phrase in _HERE:
+        return "list_here", {}
+    for pattern in _INTO:
+        found = pattern.match(phrase)
+        if found:
+            return "open_here", {"name": " ".join(found.group("name").split())}
     found = _OPEN.match(phrase)
     if found:
         want = plain_want(found.group("want"))
@@ -231,6 +258,150 @@ def run_list_subfolders(arguments: dict[str, str], ctx: Any) -> str:
     return spoken(found) + " Say open number one, or open the second one."
 
 
+# --- the file manager window in use ---
+
+
+def _thunar(ctx: Any) -> Any:
+    """The file manager window in use (Thunar), or None."""
+    from voice_os.dictation import window_in_use
+
+    target = window_in_use(ctx.desktop)
+    if target is None:
+        return None
+    try:
+        return target if "thunar" in str(ctx.desktop.wm_class(target.wid)).casefold() else None
+    except Exception:
+        return None
+
+
+def _shown_folder(ctx: Any, wid: int) -> tuple[Path, str] | str:
+    """The folder the window shows and the exact text of its location box, which Ctrl+L shows; else why not."""
+    from voice_os.keyactions import _bring_to_front
+    from voice_os.dictation import window_in_use
+
+    target = window_in_use(ctx.desktop)
+    if target is None or target.wid != wid or not _bring_to_front(ctx.desktop, target):
+        return "The file manager did not come to the front."
+    reader = getattr(ctx.screen, "location", None)
+    if reader is None:
+        return "I cannot read the file manager's location."
+    text = reader(wid)
+    if text is None:
+        ctx.desktop.key("ctrl+l")
+        time.sleep(0.4)
+        text = reader(wid)
+    if not text:
+        return "I cannot read which folder the file manager shows."
+    folder = Path(text)
+    if not folder.is_dir():
+        return "The file manager's location is not a folder I can see."
+    return folder, text
+
+
+def _subfolders(folder: Path) -> list[Path]:
+    return [entry for entry in _children(folder) if entry.is_dir()]
+
+
+def _named(folders: list[Path], name: str) -> Path | str:
+    heard = _spoken_form(name)
+    joined = heard.replace(" ", "")
+    exact = [folder for folder in folders
+             if _spoken_form(folder.name) in {heard} or _spoken_form(folder.name).replace(" ", "") == joined]
+    close = exact or [folder for folder in folders if _spoken_form(folder.name).startswith(heard)]
+    if len(close) == 1:
+        return close[0]
+    if close:
+        return f"Several folders here start with {name}: {', '.join(folder.name for folder in close[:6])}. Say the whole name."
+    return f"There is no folder called {name} here."
+
+
+def go_into(ctx: Any, wid: int, path: Path) -> str:
+    """Move the file manager window to ``path`` (a visible folder inside home), checked by its title; "" when done."""
+    from voice_os.a11y import PRESSED
+
+    home = _home(ctx).resolve()
+    real = path.resolve()
+    if not real.is_dir() or not real.is_relative_to(home) or any(part.startswith(".") for part in
+                                                                  real.relative_to(home).parts):
+        return f"{path.name} is not one of your visible folders, so I did not go there."
+    shown = _shown_folder(ctx, wid)
+    if isinstance(shown, str):
+        return shown
+    _folder, text = shown
+    mover = getattr(ctx.screen, "go_location", None)
+    status = mover(wid, text, str(real) + "/") if mover is not None else "missing"
+    if status != PRESSED:
+        return f"I could not move the file manager to {real.name}."
+    end = time.monotonic() + OPEN_SECONDS
+    while time.monotonic() < end:
+        ctx.cancel.check()
+        title = str(ctx.desktop.title(wid) or "")
+        if title.split(" - ")[0].strip() == real.name:
+            ctx.notes["folder"] = real.name
+            return ""
+        time.sleep(0.2)
+    return f"I put {real.name} in the location, but the window did not show it."
+
+
+def run_list_here(_arguments: dict[str, str], ctx: Any) -> str:
+    ctx.notes.pop(DONE_NOTE, None)
+    target = _thunar(ctx)
+    if target is None:
+        return "Use this in the file manager. To hear your folders, say what is on my desktop."
+    shown = _shown_folder(ctx, target.wid)
+    if isinstance(shown, str):
+        return shown
+    folder, _text = shown
+    ctx.desktop.key("Escape")
+    inside = _subfolders(folder)
+    if not inside:
+        return f"{folder.name} has no folders inside."
+    options = tuple(Option(number, entry.name, f"in {folder.name}", str(entry), "folder")
+                    for number, entry in enumerate(inside, start=1))
+    found = OptionSet(target.wid, str(ctx.desktop.title(target.wid) or ""), folder.name, KIND_FOLDER, "folders",
+                      str(folder), options)
+    ctx.notes[NOTE] = found
+    ctx.notes["options_said"] = min(5, len(options))
+    ctx.notes[DONE_NOTE] = f"{len(options)} folders read inside {folder.name}"
+    return spoken(found) + " Say go into, and a name, or open number one."
+
+
+def run_open_here(arguments: dict[str, str], ctx: Any) -> str:
+    ctx.notes.pop(DONE_NOTE, None)
+    target = _thunar(ctx)
+    if target is None:
+        return "Use this in the file manager. Say open the folder for, and what it holds, to find one anywhere."
+    shown = _shown_folder(ctx, target.wid)
+    if isinstance(shown, str):
+        return shown
+    folder, _text = shown
+    picked = _named(_subfolders(folder), arguments["name"])
+    if isinstance(picked, str):
+        ctx.desktop.key("Escape")
+        return picked
+    problem = go_into(ctx, target.wid, picked)
+    if problem:
+        return problem
+    ctx.notes[DONE_NOTE] = f"the file manager's title is now {picked.name}"
+    return f"In {picked.name}."
+
+
+def claim(phrase: str, ctx: Any) -> tuple[str, dict[str, str]] | None:
+    """"open robotics sim" while the file manager in use shows a folder by that name: go into it there."""
+    found = _OPEN_NAME.match(phrase)
+    if found is None or _thunar(ctx) is None:
+        return None
+    name = " ".join(found.group("name").split())
+    title = str(ctx.desktop.title(_thunar(ctx).wid) or "").split(" - ")[0].strip()
+    # The folder shown is named by the title; its folders are looked up on the disk only when that name is unique.
+    candidates = [folder for folder in folder_options(_home(ctx)) if folder.name == title]
+    if len(candidates) != 1:
+        return None
+    if isinstance(_named(_subfolders(Path(candidates[0].raw)), name), Path):
+        return "open_here", {"name": name}
+    return None
+
+
 def verify_done(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     done = ctx.notes.get(DONE_NOTE)
     return (True, done) if isinstance(done, str) else (False, said)
@@ -257,9 +428,17 @@ PACK = Pack(
         PackCapability("list_subfolders", 0, frozenset({"name"}), run_list_subfolders, verify_done, _valid_name,
                        lambda arguments: f"List the folders inside {arguments.get('name', '')}.", timeout_s=10.0,
                        private=True),
+        PackCapability("list_here", 0, frozenset(), run_list_here, verify_done, lambda arguments: not arguments,
+                       lambda _arguments: "List the folders in the folder the file manager shows.", timeout_s=10.0,
+                       private=True),
+        PackCapability("open_here", 1, frozenset({"name"}), run_open_here, verify_done, _valid_name,
+                       lambda arguments: f"Go into the folder {arguments.get('name', '')} in the file manager.",
+                       timeout_s=15.0),
     ),
     match=match,
     phrases=lambda: ("which folder has my projects", "open the folder for my projects", "what is inside lab projects",
-                     "where do i keep my notes"),
-    commands="which folder has my <what> | open the folder for my <what> | what is inside <folder>",
+                     "where do i keep my notes", "what folders are here", "go into projects"),
+    commands=("which folder has my <what> | open the folder for my <what> | what is inside <folder> | "
+              "what folders are here | go into <folder>"),
+    claim=claim,
 )

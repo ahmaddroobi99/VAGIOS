@@ -755,11 +755,25 @@ like. Picking only says which one and why; opening, installing or using it is yo
 | `which folder has my robotics work` (also `where do i keep my resume`, `find the folder for my photos`) | The folder that fits, from your desktop and home folders and one level inside them; then `open it`. | nothing |
 | `open the folder for my thesis` | The same pick, opened in the file manager at once. | nothing |
 | `what is inside projects` (also `list the subfolders of documents`) | The folders inside it, numbered; then `open the second one`. | nothing |
+| `what folders are here` (in the file manager) | The folders inside the folder the file manager shows, numbered. | nothing |
+| `go into robotics sim` (also `open the src folder here`, `open robotics sim` while that folder shows; `open number two` after the list) | The same file manager window moves into that folder; checked by its title. `go up a folder` and `go back a folder` go back. | nothing |
+| `which one is about beginners` (also `i want the one that explains …`), on a DuckDuckGo or YouTube results page | Reads the results, picks one and says why; then `open it`. | nothing |
+| `open the one about kalman filters` (also `play the video about …`) | Picks the result, VS Code extension, file or folder that fits and opens it at once. | nothing |
 
 What leaves the computer: with a cloud model, only your own words about what you like are sent, and the list is
 matched on this computer. `cloud_choice_text yes` in `config/agent.txt` also sends the names and descriptions of
 the options (extension names, folder names) so the model can use what it knows about them. A quick pick's commands
 (the command palette) are read but never pressed by voice.
+
+### Talking to Claude Code or Codex in a terminal
+
+In Xfce Terminal running `claude` or `codex`, `start dictation` types into the agent's message box. It does so only
+while the program in front of the terminal's shell is that agent and its screen shows the message box: nothing is
+typed while the agent asks a question ("Do you want to proceed? 1. Yes …") or works ("esc to interrupt"), and words
+starting with ! / # @ or ? are refused (they would run a command or open a picker there). Each phrase is read back
+on the screen. `send it` waits for `approve submit`, then presses Enter once. Editing commands are refused in the
+terminal: say `stop dictation` and fix the words yourself. Live on 2026-11-03 with Claude Code 2.1.317 (nothing
+sent).
 
 ### Dictation into any text box
 

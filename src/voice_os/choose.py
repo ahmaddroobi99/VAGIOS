@@ -40,8 +40,8 @@ from typing import Any
 from voice_os.clicks import tier_for_label
 from voice_os.dictation import Target, window_in_use
 from voice_os.options import (
-    CODE_EXTENSIONS, KIND_EXTENSION, KIND_FILE, KIND_FOLDER, KIND_ITEM, KIND_PICK, KIND_THEME, Choice, Option,
-    OptionSet, choose, is_quick_pick, option_set, plain_want, rank, spoken, terms_of, theme_matches,
+    CODE_EXTENSIONS, KIND_EXTENSION, KIND_FILE, KIND_FOLDER, KIND_ITEM, KIND_PICK, KIND_RESULT, KIND_THEME, Choice,
+    Option, OptionSet, choose, is_quick_pick, option_set, plain_want, rank, spoken, terms_of, theme_matches,
 )
 from voice_os.packs import Match, Pack, PackCapability
 
@@ -61,7 +61,7 @@ THEME_WAIT = 4.0
 OPEN_WAIT = 3.0
 POLL = 0.4
 SETTINGS = Path.home() / ".config" / "Code" / "User" / "settings.json"
-_KINDS = frozenset({KIND_EXTENSION, KIND_THEME, KIND_FILE, KIND_PICK, KIND_ITEM, KIND_FOLDER})
+_KINDS = frozenset({KIND_EXTENSION, KIND_THEME, KIND_FILE, KIND_PICK, KIND_ITEM, KIND_FOLDER, KIND_RESULT})
 _SEARCH_MOST = 80
 _SAID_AFTER_SEARCH = 3
 
@@ -131,6 +131,11 @@ _SEARCH_KIND = re.compile(r"^(?:search for|look for|find me|get me|show me|searc
 _SEARCH_CLAIMED = re.compile(r"^(?:search here for|search in here for|search this list for|search for|look for|"
                              r"search|find) (?P<text>.+)$")
 _SEARCH_TEXT = re.compile(r"^[\w .,+#'/:@-]{1,80}$")
+# "open the one about kalman filters", "play the video that explains it": pick by meaning, then open the pick.
+_OPEN_BEST = re.compile(r"^(?:open|play|show me|watch) (?:the )?(?:one|result|video|link|page|extension)s? "
+                        r"(?:about|on|for|that is about|that's about|that explains|that shows|that covers|explaining|"
+                        r"showing|with) (?P<want>.+)$")
+_WHICH_ABOUT = re.compile(r"^which (?:one|result|video|extension)s? (?:is|are) (?:about|for|on) (?P<want>.+)$")
 
 
 def _number(found: re.Match[str]) -> str:
@@ -167,8 +172,10 @@ def liked(text: str, ctx: Any) -> str | None:
     if want is None:
         return None
     target = window_in_use(ctx.desktop)
-    if target is None or target.kind in {"terminal", "browser"}:
+    if target is None or target.kind == "terminal":
         return None
+    if target.kind == "browser":
+        return want if results_page(str(ctx.desktop.title(target.wid) or "")) else None
     shown = ctx.notes.get(NOTE)
     if isinstance(shown, OptionSet) and shown.fresh() and shown.wid == target.wid:
         return want
@@ -203,7 +210,11 @@ def match(phrase: str) -> Match:
             if not _SEARCH_TEXT.match(text):
                 return "Say the words to search for, in plain letters and numbers."
             return "search_here", {"text": text, "where": "extensions"}
-    for pattern in _CHOOSE_WANT:
+    found = _OPEN_BEST.match(phrase)
+    if found:
+        want = _want(found.group("want"))
+        return None if want is None else ("open_best", {"want": want})
+    for pattern in (_WHICH_ABOUT, *_CHOOSE_WANT):
         found = pattern.match(phrase)
         if found:
             want = _want(found.group("want"))
@@ -249,6 +260,28 @@ def _usable(ctx: Any) -> Target | str:
     if ctx.screen is None:
         return "I cannot read the screen."
     return target
+
+
+def results_page(title: str) -> bool:
+    """A page whose results "read the results" reads: DuckDuckGo's, or YouTube's (voice_os.pagecontrol)."""
+    folded = title.casefold()
+    return "duckduckgo" in folded or "youtube" in folded
+
+
+def _web_options(ctx: Any, target: Target) -> OptionSet | None:
+    """The search results Firefox shows, read as "read the results" reads them (voice_os.pagecontrol), as options."""
+    from voice_os.pagecontrol import LIST_MOST, run_list_results
+
+    title = str(ctx.desktop.title(target.wid) or "")
+    if not results_page(title):
+        return None
+    ctx.notes.pop("results", None)
+    run_list_results({"count": str(LIST_MOST)}, ctx)
+    titles = ctx.notes.get("results")
+    if not isinstance(titles, list) or not titles:
+        return None
+    options = tuple(Option(number, str(name), "", str(name), "result") for number, name in enumerate(titles, start=1))
+    return OptionSet(target.wid, title, "the search results", KIND_RESULT, "results", "results", options)
 
 
 def _no_list(target: Target) -> str:
@@ -333,10 +366,15 @@ def _model(ctx: Any) -> Any:
         return None
 
 
-def _shares_options(model: Any) -> bool:
+def _shares_options(model: Any, kind: str = "") -> bool:
+    """May the model read the options? A local model may; a cloud one with cloud_choice_text, and search results,
+    which are page text, also with cloud_page_text (the switch "summarize this page" already obeys)."""
     from voice_os.report import is_cloud, load_settings
 
-    return model is not None and (not is_cloud(model) or load_settings().cloud_choice_text)
+    if model is None:
+        return False
+    settings = load_settings()
+    return not is_cloud(model) or settings.cloud_choice_text or (kind == KIND_RESULT and settings.cloud_page_text)
 
 
 def _next_words(found: OptionSet, option: Option) -> str:
@@ -350,6 +388,8 @@ def _next_words(found: OptionSet, option: Option) -> str:
         return "Say use it to make it your color theme."
     if found.kind == KIND_PICK:
         return "Press Enter yourself to run it; I do not run commands from a quick pick."
+    if found.kind == KIND_RESULT and "youtube" in found.title.casefold():
+        return "Say open it to play it."
     return "Say open it."
 
 
@@ -359,26 +399,57 @@ def run_choose(arguments: dict[str, str], ctx: Any) -> str:
     want = raw if raw != UNBOUND else str(ctx.notes.get(LIKES) or "")
     if not want:
         return "Tell me what you like, for example: I like dark themes with blue colors."
-    target = _usable(ctx)
-    if isinstance(target, str):
-        return target
-    found = _read(ctx, target)
-    if found is None:
-        return _no_list(target)
+    in_use = window_in_use(ctx.desktop)
+    if in_use is not None and in_use.kind == "browser" and ctx.screen is not None:
+        found = _web_options(ctx, in_use)
+        if found is None:
+            return ("I see no search results in Firefox. Say search the web for, or search you tube for, "
+                    "and what you are looking for.")
+    else:
+        target = _usable(ctx)
+        if isinstance(target, str):
+            return target
+        found = _read(ctx, target)
+        if found is None:
+            return _no_list(target)
     ctx.notes[NOTE] = found
     ctx.notes[LIKES] = want
     model = _model(ctx)
     ctx.cancel.check()
-    picked = choose(found.options, want, model, share_options=_shares_options(model))
+    picked = choose(found.options, want, model, share_options=_shares_options(model, found.kind))
     ctx.cancel.check()
     if isinstance(picked, str):
         search = f"Say search for {want}." if found.kind == KIND_EXTENSION else "Say read the options."
         return f"None of the {len(found.options)} {_noun(found)} here matches {want}. {search}"
     ctx.notes[CHOICE] = (found, picked.option)
+    ctx.notes["choice_why"] = picked.why
     ctx.notes[DONE_NOTE] = f"picked number {picked.option.number} of {len(found.options)} by {picked.how}"
     how = "" if picked.how == "model" else " I matched your words; the list itself did not leave this computer."
     return (f"I would pick number {picked.option.number}, {picked.option.said(detail=False)}. {picked.why}{how} "
             f"{_next_words(found, picked.option)}")
+
+
+# What "open the one about …" may open at once: what "open it" opens at tier 1. A theme is used, a quick pick's
+# command is never run, and another program's item may need approval, so for those the pick is only said.
+_OPENED_AT_ONCE = frozenset({KIND_RESULT, KIND_EXTENSION, KIND_FILE, KIND_FOLDER})
+
+
+def run_open_best(arguments: dict[str, str], ctx: Any) -> str:
+    """Pick the option that fits, as choose_option does, then open it as open_option does, with the same checks."""
+    ctx.notes.pop(CHOICE, None)
+    said = run_choose({"want": arguments["want"]}, ctx)
+    chosen = ctx.notes.get(CHOICE)
+    if not (isinstance(chosen, tuple) and len(chosen) == 2) or not isinstance(chosen[1], Option):
+        return said
+    found, option = chosen
+    if found.kind not in _OPENED_AT_ONCE:
+        return said
+    head = f"Number {option.number}, {option.said(detail=False)}. {ctx.notes.get('choice_why') or ''}".strip()
+    step = _unbound("it")
+    problem = _bind(step, ctx, "open_option")
+    if problem:
+        return f"{head} {problem}"
+    return f"{head} {run_open_option(step, ctx)}"
 
 
 def verify_choose(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
@@ -393,6 +464,17 @@ def _safe_name(option: Option) -> str:
     """The option's name as an argument: words the argument check refuses (; | & $ ` and new lines) are dropped."""
     text = option.name.replace("&", " and ") + (f" by {option.publisher}" if option.publisher else "")
     return " ".join(re.sub(r"[;|$`\n]", " ", text).split())[:120] or "the item"
+
+
+def _results_still(ctx: Any, found: OptionSet, option: Option) -> tuple[OptionSet, Option] | str:
+    """A search result, while the Firefox window it was read in is in use and still shows results. The pick reads
+    the page again before it clicks (voice_os.pagecontrol.run_pick_result)."""
+    target = window_in_use(ctx.desktop)
+    if target is None or target.wid != found.wid:
+        return "Those results were in another window. Go back to them, or search again."
+    if not results_page(str(ctx.desktop.title(found.wid) or "")):
+        return "Firefox no longer shows those results. Say go back, or search again."
+    return found, option
 
 
 def _folder_still(found: OptionSet, option: Option) -> tuple[OptionSet, Option] | str:
@@ -412,6 +494,12 @@ def _resolve(ctx: Any, which: str) -> tuple[OptionSet, Option] | str:
         if picked_folder is None:
             return f"There is no number {which}. The folders go from 1 to {len(shown.options)}."
         return _folder_still(shown, picked_folder)
+    results = chosen[0] if which == "it" and isinstance(chosen, tuple) and len(chosen) == 2 else shown
+    if isinstance(results, OptionSet) and results.kind == KIND_RESULT:
+        result = chosen[1] if which == "it" and isinstance(chosen, tuple) else results.by_number(int(which))
+        if not isinstance(result, Option):
+            return f"There is no number {which}. Say read the results."
+        return _results_still(ctx, results, result)
     target = _usable(ctx)
     if isinstance(target, str):
         return target
@@ -498,6 +586,8 @@ def _bound(arguments: dict[str, str], ctx: Any) -> tuple[OptionSet, Option] | st
         return "That is not the item that was asked about, so I did nothing. Say it again."
     if found.kind == KIND_FOLDER:
         return _folder_still(found, option)
+    if found.kind == KIND_RESULT:
+        return _results_still(ctx, found, option)
     target = window_in_use(ctx.desktop)
     if target is None or target.wid != found.wid:
         return "The window changed, so I did nothing."
@@ -562,10 +652,15 @@ def run_open_option(arguments: dict[str, str], ctx: Any) -> str:
     if isinstance(bound, str):
         return bound
     found, option = bound
+    if found.kind == KIND_RESULT:
+        return _open_result(ctx, found, option)
     if found.kind == KIND_FOLDER:
-        from voice_os.folderpick import open_path
+        from voice_os.folderpick import go_into, open_path
 
-        problem = open_path(ctx, Path(option.raw))
+        target = window_in_use(ctx.desktop)
+        # Folders read from a file manager window ("what folders are here") open in that same window.
+        in_window = bool(found.wid) and target is not None and target.wid == found.wid
+        problem = go_into(ctx, found.wid, Path(option.raw)) if in_window else open_path(ctx, Path(option.raw))
         if problem:
             return problem
         ctx.notes[DONE_NOTE] = f"a Thunar window titled {Path(option.raw).name} is in front"
@@ -588,6 +683,35 @@ def run_open_option(arguments: dict[str, str], ctx: Any) -> str:
     return f"Opened {option.name}." if title else f"Pressed {option.name}; the title did not change."
 
 
+def _open_result(ctx: Any, found: OptionSet, option: Option) -> str:
+    """Open a search result by its number, as "open the third result" does, after checking that number still names
+    it: results can change order between searches."""
+    from voice_os.pagecontrol import _short, run_list_results, run_pick_result
+
+    ctx.notes.pop("results", None)
+    run_list_results({"count": str(option.number)}, ctx)
+    titles = ctx.notes.get("results")
+    if (not isinstance(titles, list) or len(titles) < option.number
+            or not same_title(str(titles[option.number - 1]), option.name)):
+        return f"The results changed, so number {option.number} is no longer {_short(option.name)}. Say read the results."
+    said = run_pick_result({"index": str(option.number)}, ctx)
+    if said.startswith(("Opened ", "Playing ")) and same_title(str(ctx.notes.get("pick") or ""), option.name):
+        ctx.notes[DONE_NOTE] = f"opened result {option.number}: {said}"
+    return said
+
+
+def same_title(first: str, second: str) -> bool:
+    """Two readings of one result's title: equal, or sharing most of their words (OCR can read a letter differently
+    from one screenshot to the next; voice_os.pagecontrol reads results by OCR)."""
+    if first == second:
+        return True
+    from difflib import SequenceMatcher
+
+    # Ratcliff/Obershelp similarity (difflib): one misread letter in a title keeps it far above 0.85.
+    plain = [" ".join(text.casefold().split()) for text in (first, second)]
+    return bool(plain[0] and plain[1]) and SequenceMatcher(None, plain[0], plain[1]).ratio() >= 0.85
+
+
 def verify_done(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     done = ctx.notes.get(DONE_NOTE)
     return (True, done) if isinstance(done, str) else (False, said)
@@ -595,7 +719,7 @@ def verify_done(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, 
 
 def _open_tier(arguments: dict[str, str]) -> int:
     kind = arguments.get("kind", "")
-    if kind in {KIND_EXTENSION, KIND_FILE, KIND_FOLDER, UNBOUND}:
+    if kind in {KIND_EXTENSION, KIND_FILE, KIND_FOLDER, KIND_RESULT, UNBOUND}:
         return 1
     # The label's words as a click's are judged: lower case, punctuation gone ("Delete all" is tier 3).
     words = " ".join(re.sub(r"[^a-z0-9]+", " ", arguments.get("name", "").casefold()).split())
@@ -902,7 +1026,8 @@ _PHRASES = (
     "read the options", "what are my options", "read more options", "choose for me", "pick the best one for me",
     "which one should i choose", "open it", "install it", "use it", "use that theme", "set it as my theme",
     "search themes", "search for themes", "search the extensions for themes", "search for dark themes",
-    "find a dark theme", "i like dark themes", "i prefer light themes",
+    "find a dark theme", "i like dark themes", "i prefer light themes", "open the one about robots",
+    "play the one about robots", "which one is about robots",
 )
 
 PACK = Pack(
@@ -915,6 +1040,11 @@ PACK = Pack(
                                           if arguments.get("want", UNBOUND) == UNBOUND
                                           else f"Pick the option that fits: {arguments.get('want', '')}."),
                        timeout_s=60.0, private=True),
+        PackCapability("open_best", 1, frozenset({"want"}), run_open_best, verify_done,
+                       lambda arguments: set(arguments) == {"want"} and arguments["want"] != UNBOUND
+                       and _valid_want(arguments),
+                       lambda arguments: f"Open the one that fits: {arguments.get('want', '')}.", timeout_s=90.0,
+                       idempotent=False, private=True),
         PackCapability("search_here", 1, frozenset({"text", "where"}), run_search_here, verify_done, _valid_search,
                        lambda arguments: f"Search VS Code's extensions for {arguments.get('text', '')}.",
                        timeout_s=30.0, private=True),
@@ -932,6 +1062,6 @@ PACK = Pack(
     match=match,
     phrases=lambda: _PHRASES,
     commands=("read the options | choose for me | i like <what you like> | open it | install it | use it | "
-              "search the extensions for <words>"),
+              "search the extensions for <words> | open the one about <what>"),
     claim=claim,
 )

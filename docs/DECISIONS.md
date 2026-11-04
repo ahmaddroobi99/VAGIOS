@@ -950,3 +950,26 @@ later to the desktop, folders and subfolders, the terminal and its agents, and t
 - **Not built yet, on purpose:** the terminal and its agents (dictation into a terminal is refused by design; a
   terminal agent's prompt would need a rule change, Ahmad's call), and the browser's results by meaning (the next
   slice, on the same `options.choose`).
+
+## 2026-11-03 — Approved ("approve everything"): merge, terminal agents, results by meaning, folders in the window
+
+- **Landed:** `feat/reasoning-layer` merged into main (834054e) and pushed; Voice OS restarted from main at 20:21.
+- **Refused by this agent's permission system, left to Ahmad:** turning on `cloud_choice_text` (data sharing) and a
+  live install of a marketplace extension (outside code). Neither was worked around.
+- **Terminal agents** (`termagents.py`): an exception to "terminals are never a dictation target", for Xfce Terminal
+  only, while `claude` or `codex` is in the foreground (the terminal's child's tpgid group, /proc; the agent may be
+  the terminal's own child, as with `-x claude`) and the VTE screen read through accessibility shows its box ("❯ ",
+  Claude Code 2.1.317, read live) and no question or work markers. Paste is Ctrl+Shift+V (one bracketed paste,
+  no key inside acts); each paste is read back on the screen; Enter only after approve submit, re-checked first;
+  words starting with ! / # @ ? are refused; edits are refused. Alternative rejected: typing key by key (a "!"
+  or "?" would switch the agent's mode as a key).
+- **Search results by meaning:** the results "read the results" reads become options; titles are page text, so
+  `cloud_page_text` (on) lets the model read them, as for summaries. "open it" re-reads the results and opens that
+  number only if its title is still the same (Ratcliff/Obershelp similarity ≥ 0.85, so one OCR misread letter
+  passes). "open the one about …" picks and opens at once where opening is tier 1.
+- **Folders in the file manager window:** Thunar's compact view gives its items no accessibility, so the folders come
+  from the disk, and the folder shown from its location box (Ctrl+L: an editable text holding the whole path); a
+  move sets that box's text and uses GTK's own "activate" action (Enter). Only visible folders inside home.
+- **Live bugs found and fixed today:** Show Extensions toggles focus away from the extensions view; VS Code's quick
+  picks are list boxes named by their title and pressed by "select"; choosing VS Code's default theme removes the
+  setting; Claude Code 2.1's prompt is "❯", not ">".

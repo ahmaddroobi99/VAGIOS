@@ -152,6 +152,27 @@ class Screen:
 
         return self._window_call(wid, wait, lambda pid, _title: focused_field_in(pid))
 
+    def terminal_text(self, wid: int, wait: float = 2.0) -> str | None:
+        """The screen of the window's terminal widget (voice_os.a11y.terminal_text_in); None when it is not readable."""
+        from voice_os.a11y import terminal_text_in
+
+        found = self._window_call(wid, wait, lambda pid, title: terminal_text_in(pid, title))
+        return found if isinstance(found, str) else None
+
+    def location(self, wid: int, wait: float = 2.0) -> str | None:
+        """The path a file manager's location box shows (voice_os.a11y.location_in); None when none shows."""
+        from voice_os.a11y import location_in
+
+        found = self._window_call(wid, wait, lambda pid, title: location_in(pid, title))
+        return found if isinstance(found, str) else None
+
+    def go_location(self, wid: int, old: str, new: str, wait: float = 3.0) -> str:
+        """Change the location box from ``old`` to ``new`` and activate it (voice_os.a11y.go_location_in)."""
+        from voice_os.a11y import MISSING, go_location_in
+
+        found = self._window_call(wid, wait, lambda pid, title: go_location_in(pid, title, old, new))
+        return found if isinstance(found, str) else MISSING
+
     def _window_call(self, wid: int, wait: float, call: Any) -> Any:
         """``call(pid, title)`` for the window, in its own thread, abandoned after ``wait`` (as accessible_controls)."""
         try:
