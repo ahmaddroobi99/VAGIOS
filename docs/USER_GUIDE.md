@@ -765,6 +765,48 @@ matched on this computer. `cloud_choice_text yes` in `config/agent.txt` also sen
 the options (extension names, folder names) so the model can use what it knows about them. A quick pick's commands
 (the command palette) are read but never pressed by voice.
 
+### Whole goals in one sentence (Phase 6)
+
+Say the outcome you want; Voice OS plans the steps, runs each with its own check and tier, asks before anything
+that changes a setting, installs or sends, and says whether every part was done.
+
+| Say | The plan | Waits for |
+|---|---|---|
+| `find a dark blue theme, compare the options, and apply the selected theme` (also `I want VS Code to look more modern; I prefer dark blue themes`) | color themes (all installed ones, not only those drawn), the best for your words, then use it | `approve` |
+| `install a new dark theme for vs code` | the marketplace, a pick, install it, use it | `approve submit`, then `approve` |
+| `search for kalman filter tutorials and open the most relevant introductory result` | search, then open the result that fits | nothing |
+| `find my robotics simulation project and show its python files` | the folder by meaning, then its files | nothing |
+| `find my robotics project, search for relevant documentation, and save a summary` | the folder, what it is built with, a search for that documentation, the most official result, a summary, a new file in Documents | nothing |
+| `what are you doing` | the plan in progress: its step, what it waits for | nothing |
+
+The details window shows the plan as a checklist with its state and elapsed time. `continue the plan` after a restart
+goes on from the last checked step and asks first about any step that may have happened.
+
+### Files by meaning, and what you are working on
+
+| Say | What happens |
+|---|---|
+| `show me its python files` (also `the markdown files in it`, `the files in robotics sim`) | The files of that kind under the folder in use, nearest first, numbered; `open number two` opens one |
+| `find the main python file` | pyproject's script entry, else `__main__.py`, `main.py`, `app.py` … nearest the top |
+| `find the latest version of my thesis` | The newest file with those words in its name; documents before code |
+| `which project contains my lidar processing code` | The project whose code mentions the words most (file names count most) |
+| `what technologies does it use` | What the project is built with, from its marker files |
+| `open it`, `open it in vs code`, `explain it` | Text and code open in VS Code, documents in their viewer; scripts are never run, launchers never opened; explain works for files in your approved projects |
+| `forget the context` | The folder, file, options and likes kept for the task are cleared |
+
+### Writing at the cursor
+
+`write a python function that calculates the determinant of a matrix`, `write a short explanation of sensor fusion
+into the currently focused editor`: a model writes it; it goes where the cursor is, after the read-back marker proves a
+text box, and is read back. Code is never run or saved. In dictation: `replace the last sentence with …`, `correct
+that word to …`.
+
+### Asking a coding agent
+
+`ask claude code to inspect the current project` (or `ask codex to …`): the terminal where it waits at its prompt
+comes to the front and gets the request, proved on its screen; `send it` waits for `approve submit`. `what did claude
+say` reads its last answer from the screen (nothing is logged or sent). "it" in the request names the file in use.
+
 ### Talking to Claude Code or Codex in a terminal
 
 In Xfce Terminal running `claude` or `codex`, `start dictation` types into the agent's message box. It does so only

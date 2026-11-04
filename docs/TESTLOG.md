@@ -1343,3 +1343,52 @@ long-lived real actor (the window's), no speech, no microphone; records in state
 - **MANUAL-PENDING:** send it into a terminal agent (it would send a real request), install it, all by microphone.
 - **PASS:** test_choose 32, test_folderpick 10, test_dictation 40; full pytest **1293 passed, 3762 subtests,
   109.3 s**; mypy clean (102 files); Ruff clean; 665 recorded phrases; 114 capabilities.
+
+## 2026-11-03 20:50–22:20 MST — Phase 6 (`feat/phase6-orchestration`, worktree `.claude/worktrees/phase6`)
+
+- **Baseline** (main 542dd22, before any change): full pytest **1293 passed, 3762 subtests, 116.4 s**; mypy clean
+  (102 files); Ruff clean.
+- **Dry-run audit** (`voice-os --dry-run run`): the model planned "command palette … choose" for "look more modern;
+  dark blue themes" and YouTube steps for "find a dark blue theme …"; "search the web for dark blue theme" became
+  an extensions search (fixed); "search for … and open the most relevant …" and "find my … project and show …" were
+  taken by the approved-file search ("Name the project") before any planner (fixed: recipes first).
+- **Live, typed, real desktop** (records in the worktree's state/acceptance/):
+  - **Test A** `live-test-a-…214802` FAIL: picked Dark 2026 among the 14 drawn rows (already in use; settings name
+    none) and reported the settings unchanged. Then `…215102` **PASS**: "find a dark blue theme, compare the
+    options, and apply the selected theme" → recipe (3 steps) → Tomorrow Night Blue of 31 installed themes → approve →
+    settings.json `workbench.colorTheme: Tomorrow Night Blue (was unset)`, final check all parts, 6.5 s. Restored
+    to VS Code's default by voice (`theme-restore-…`): settings.json names no theme again (an earlier restore said
+    "not shown yet" for the default theme; fixed).
+  - **Test B** `live-tests-bcf-…` **PASS by recovery**: the pick-by-meaning step refused its own result (one reading
+    had the snippet's first words); the autopilot replanned "open the second result", verified. Fixed (contained
+    titles count). Six timed runs of search + pick-by-meaning (`live-web-perf-*`): pick-by-meaning 12.1, 13.7, 15.0,
+    15.4, 15.5, 12.4 s (median 14.4 s, max 15.5 s), against 28.1 s before (13.8 s choose + 14.3 s open);
+    verified 2 of 6 (two PDFs: the click was right but a document's own title cannot confirm it, now said so; one
+    results-changed refusal, fixed by finding the moved title; one OCR-garbled title).
+  - **Test C** `live-tests-cf-…` **PASS** after a web search: "find my robotics simulation project and show its python
+    files" → Robotics-Sim, 345 Python files, all parts checked, 1.3 s.
+  - **Test D** `live-test-d-…` **PASS**: a scratch file inside the trusted workspace; "write a short explanation of
+    sensor fusion into the currently focused editor" → "Wrote 95 words into VS Code, and read it back" (8.9 s); saved
+    file read on disk; tab closed, file deleted. (A scratch file outside the workspace raised VS Code's Workspace
+    Trust prompt; it was cancelled, never accepted.)
+  - **Test E** `live-test-e-…` **PASS**: Claude Code 2.1.317 in a separate terminal; with VS Code in front, "ask
+    claude code to inspect the current project" found that terminal, proved the box, and its screen showed
+    "❯ Inspect the current project"; nothing sent (approve submit gate); terminal closed.
+  - **Test F** runs: generic search opened an unrelated library (check refuted); then a transient network failure
+    (Groq, Gemini, OpenRouter unreachable) stopped the plan at "summarize this page" with "say resume the task";
+    then the final check refuted private steps it could not see (fixed). `live-test-f-…` **PASS**: 6 steps (folder,
+    what it uses: Python, PyTorch, OpenCV, NumPy, FastAPI, Node.js; "PyTorch OpenCV documentation"; the PyTorch
+    documentation page; summary; file bytes match), all parts checked, 21.1 s.
+  - **Test G** **PASS (command-line instance)**: the Test F goal was killed after 9 s (`timeout -s KILL 9`):
+    autopilot.json state running, 6 steps in flight, nothing done, no file. A new process: "continue the plan" →
+    "0 of 6 steps are done. These were running when it stopped and may have happened … Say approve to continue";
+    approve → all 6 checked, one file (robotics-notes-4.txt). The window's finer recovery (verified steps skipped,
+    from tasks.sqlite3) is covered by tests/test_orchestrator.py.
+  - Files Test F left in ~/Documents: robotics-notes.txt, robotics-notes-2.txt, robotics-notes-opencv.txt,
+    robotics-notes-3.txt, robotics-notes-4.txt (new files; nothing overwritten).
+- **Test H (automated):** no window or the wrong one, a changed list, the keyboard elsewhere, a busy or absent agent,
+  no model, results that changed, a refused approval (tests/test_choose.py, test_dictation.py, test_fileagent.py,
+  test_folderpick.py); network failure live (Test F above).
+- **Test I (microphone): MANUAL-PENDING** for Ahmad (Tests A–F by voice).
+- **PASS:** full pytest **1317 passed, 3793 subtests, 113.1 s**; mypy clean (104 files); Ruff clean; 678 recorded
+  phrases; 124 capabilities.
