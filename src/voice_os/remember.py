@@ -9,7 +9,8 @@ through to state/context.sqlite3 by the window. Capabilities, each tier computed
   whole memory, the last actions from the audit log (voice_os.recall). Private: the reply names titles and folders,
   so the audit log keeps only its length.
 - forget_last (0): the newest remembered item, from the session and the file, and the same file or folder wherever
-  another item names it (the file opened is also the file in use).
+  another item names it (the file opened is also the file in use). For the page summaries, only the newest summary:
+  the rest of the report stays.
 - clear_task_context (0): the items of this task (contextstore.ContextStore.current_task), from both.
   "forget the context" (voice_os.fileagent) forgets everything, both too.
 - open_again (1): the page or the file opened last, opened again through the paths that opened it: the page by its
@@ -32,7 +33,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from voice_os.contextstore import OPENED_FILE, OPENED_PAGE, RETENTION_SAID
+from voice_os.contextstore import BY_NAME, OPENED_FILE, OPENED_PAGE, RETENTION_SAID
 from voice_os.options import remember_place
 from voice_os.packs import Match, Pack, PackCapability
 
@@ -42,6 +43,8 @@ CLEAR_TASK = "clear_task_context"
 OPEN_AGAIN = "open_again"
 SUMMARIZE_IT = "summarize_it"
 DONE_NOTE = "remember_done"
+# Marks a forget_last that forgot only the newest part of an item (one page summary of the report).
+PART = ":part"
 # The window title "open it again" took for the page, checked again by verify.
 SHOWN_NOTE = "remember_shown"
 # Seconds for a page opened again to show its title; then, once a title changed, for the right one to settle.
@@ -190,15 +193,28 @@ def run_forget_last(_arguments: dict[str, str], ctx: Any) -> str:
     newest = None if memory is None else memory.newest()
     if newest is None:
         return "I remember nothing, so there is nothing to forget."
-    # With it, the same file or folder wherever another item names it ("also …", voice_os.contextstore).
-    said = memory.forget([newest.item], ctx.notes)
-    ctx.notes[DONE_NOTE] = newest.item
+    if newest.item == "summaries":
+        # The newest page summary only: the report's other summaries stay.
+        said = memory.forget_summary(ctx.notes)
+    else:
+        # With it, the same file or folder wherever another item names it ("also …", voice_os.contextstore).
+        said = memory.forget([newest.item], ctx.notes)
+    ctx.notes[DONE_NOTE] = newest.item + (PART if newest.item in memory.entries else "")
     return f"Forgotten: {'; '.join(said)}. {KEPT_LOG}"
 
 
 def verify_forget_last(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
-    name = ctx.notes.get(DONE_NOTE)
-    if not isinstance(name, str) or not _gone_everywhere(ctx, [name]):
+    done = ctx.notes.get(DONE_NOTE)
+    memory = _memory(ctx)
+    if not isinstance(done, str) or memory is None:
+        return False, said
+    name = done.removesuffix(PART)
+    if name != done:
+        # Only its newest part was forgotten: the rest is in the file as it is in the session.
+        if name not in BY_NAME or not memory.written(name, ctx.notes):
+            return False, said
+        return True, f"the rest of {name} is in the file as in the session"
+    if not _gone_everywhere(ctx, [name]):
         return False, said
     return True, f"{name} is in neither the session nor the file"
 

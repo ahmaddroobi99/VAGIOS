@@ -211,6 +211,25 @@ class ForgetTests(Base):
         self.assertEqual(self.store().restore(restored), 2)
         self.assertEqual(restored, notes)
 
+    def test_forgetting_a_summary_takes_only_the_newest_one(self):
+        first = ("Kalman Filter Tutorial", "Summary of the tutorial.", "https://example.org/tutorial")
+        notes: dict[str, object] = {"reports": [first, ("Kalman filter - Wikipedia", "Summary of the article.", WIKI)],
+                                    "summary": "Key sentences of a blog.", "summary_url": "https://blog.example.org/k"}
+        store = self.store()
+        store.sync(notes)
+        # Key sentences, said without a model, are newer than the report and not in it: only they go.
+        self.assertEqual(store.forget_summary(notes), ["a page summary of blog.example.org"])
+        self.assertNotIn(b"Key sentences", self.raw())
+        self.assertTrue(store.written("summaries", notes))
+        # Then the report's last entry, and the rest stays.
+        self.assertEqual(store.forget_summary(notes), ["the summary of Kalman filter - Wikipedia"])
+        self.assertEqual(notes, {"reports": [first]})
+        self.assertNotIn(b"Summary of the article", self.raw())
+        self.assertTrue(store.written("summaries", notes))
+        self.assertEqual(self.store().entries["summaries"].said(), "the summary of Kalman Filter Tutorial")
+        self.assertEqual(store.forget_summary(notes), ["the summary of Kalman Filter Tutorial"])
+        self.assertEqual((notes, store.entries, store.stored()), ({}, {}, {}))
+
     def test_items_carry_the_task_in_progress_and_this_task_is_the_newest_items_with_none(self):
         task = {"id": "plan-1"}
         store = ContextStore(self.path, clock=self.clock, task=lambda: task["id"])

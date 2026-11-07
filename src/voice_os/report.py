@@ -103,8 +103,13 @@ def is_cloud(model: Any) -> bool:
 
 def add_to_report(notes: dict[str, Any], name: str, summary: str, url: str = "") -> None:
     """Keep a page summary, with the page's web address when it was read ("" otherwise), for "read the report",
-    "save the report" and "save the summary to a text file"."""
-    notes.setdefault("reports", []).append((name, summary, url))
+    "save the report" and "save the summary to a text file". A page summarized again (the same name and address)
+    keeps only its new summary, as the newest."""
+    reports = notes.setdefault("reports", [])
+    if url:
+        reports[:] = [entry for entry in reports
+                      if not (isinstance(entry, (tuple, list)) and len(entry) > 2 and (entry[0], entry[2]) == (name, url))]
+    reports.append((name, summary, url))
 
 
 def report_entries(reports: Any) -> list[tuple[str, str, str]]:

@@ -651,6 +651,27 @@ class ContextStore:
         self._let_go(names, notes)
         self._apply([], names)
 
+    def _rewritten(self, names: list[str], notes: dict[str, Any]) -> tuple[list[Entry], list[str]]:
+        """The rows to write and delete for what the session now holds of these items, after something was taken out
+        of them: each keeps its task and times (nothing is remembered anew), and one left empty is let go."""
+        writes: list[Entry] = []
+        deletes: list[str] = []
+        for name in dict.fromkeys(names):
+            item, entry = BY_NAME[name], self.entries.get(name)
+            if entry is None:
+                # Not written through yet: the step's own sync writes what is left.
+                continue
+            raw = _raw(item, notes)
+            self._seen[name] = _mark(raw)
+            entry.values = item.clean(raw) if raw else None
+            if not raw:
+                self.entries.pop(name, None)
+            if entry.values is None:
+                deletes.append(name)
+            else:
+                writes.append(entry)
+        return writes, deletes
+
     def _unname(self, paths: set[str], notes: dict[str, Any]) -> tuple[list[str], list[Entry], list[str]]:
         """These files and folders taken out of every item that still names one (the folder or file in use, the file
         opened, the file or folder made): what was taken, as said, and the rows to write and delete. What is left of
@@ -684,22 +705,7 @@ class ContextStore:
             if folder != made_path:
                 taken.append(f"{Path(folder).name} as the folder you made")
             changed.append("made")
-        writes: list[Entry] = []
-        deletes: list[str] = []
-        for name in dict.fromkeys(changed):
-            item, entry = BY_NAME[name], self.entries.get(name)
-            if entry is None:
-                # Not written through yet: the step's own sync writes what is left.
-                continue
-            raw = _raw(item, notes)
-            self._seen[name] = _mark(raw)
-            entry.values = item.clean(raw) if raw else None
-            if not raw:
-                self.entries.pop(name, None)
-            if entry.values is None:
-                deletes.append(name)
-            else:
-                writes.append(entry)
+        writes, deletes = self._rewritten(changed, notes)
         return taken, writes, deletes
 
     def forget(self, names: list[str], notes: dict[str, Any]) -> list[str]:
@@ -713,6 +719,45 @@ class ContextStore:
         taken, writes, deletes = self._unname(paths, notes) if paths else ([], [], [])
         self._apply(writes, [*known, *deletes])
         return said + [f"also {part}" for part in taken]
+
+    def forget_summary(self, notes: dict[str, Any]) -> list[str]:
+        """The newest page summary only, in the session and in the file: the summary said last when the report does
+        not hold it (key sentences, said without a model), else the report's last entry, with the summary said last
+        when it is that entry's. The rest of the report stays, with its task and times. What was forgotten, as said."""
+        if "summaries" not in self.entries:
+            return []
+        summary = notes.get("summary")
+        reports = list(notes["reports"]) if isinstance(notes.get("reports"), list) else []
+        last = reports[-1] if reports and isinstance(reports[-1], (tuple, list)) and len(reports[-1]) >= 2 else None
+        part: dict[str, Any]
+        if summary and (last is None or summary != last[1]):
+            part = {"summary": summary, "summary_url": notes.get("summary_url")}
+        elif last is not None:
+            part = {"reports": [last]}
+            reports.pop()
+            if reports:
+                notes["reports"] = reports
+            else:
+                notes.pop("reports", None)
+        else:
+            return self.forget(["summaries"], notes)
+        # The summary said last goes with it: its own, or the entry's.
+        notes.pop("summary", None)
+        notes.pop("summary_url", None)
+        kept = _clean_summaries(part)
+        writes, deletes = self._rewritten(["summaries"], notes)
+        self._apply(writes, deletes)
+        return [_said_summaries(kept) if kept else "the last page summary"]
+
+    def written(self, name: str, notes: dict[str, Any]) -> bool:
+        """The file holds exactly what may be kept of what the session holds for this item (no row when that is
+        nothing), read from the file itself, and no write failed."""
+        item = BY_NAME[name]
+        raw = _raw(item, notes)
+        values = item.clean(raw) if raw else None
+        held = self.stored().get(name)
+        expected = None if values is None else json.loads(json.dumps(values, sort_keys=True))
+        return not self.failed and (held[1] if held is not None else None) == expected
 
     def forget_all(self, notes: dict[str, Any]) -> list[str]:
         """Forget every item, in the session and in the file (rows of any item, known or not)."""

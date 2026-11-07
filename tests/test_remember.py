@@ -238,6 +238,38 @@ class ForgetTests(MemoryTestCase):
         self.assertNotIn("Resume_2026", actor.accept("what do you remember about this task"))
         self.assertNotIn("Resume_2026", self.actor().accept("what do you remember about this task"))
 
+    def test_forget_that_after_a_summary_forgets_that_summary_only(self):
+        # Found in Phase 7 review: "forget that" after "summarize it" dropped every summary of the report.
+        actor = self.actor(Scripted(SUMMARY))
+        actor.runtime.notes["reports"] = [("Kalman Filter Tutorial", "An earlier summary.", "https://example.org/k")]
+        actor.accept("open the second result")
+        self.assertEqual(actor.accept("summarize it"), f"Kalman filter - Wikipedia. {SUMMARY}")
+        self.assertEqual(actor.accept("forget that"),
+                         "Forgotten: the summary of Kalman filter - Wikipedia. The log of past actions is kept.")
+        self.assertTrue(actor.runtime.audit.records[-1]["verified"])
+        self.assertNotIn(SUMMARY.encode(), self.raw())
+        self.assertNotIn("summary", actor.runtime.notes)
+        earlier = "Report of 1 page. 1, Kalman Filter Tutorial: An earlier summary."
+        self.assertEqual(actor.accept("read the report"), earlier)
+        self.assertEqual(self.actor().accept("read the report"), earlier)
+        # Then the earlier one, and the item is gone.
+        self.assertEqual(actor.accept("forget that"),
+                         "Forgotten: the summary of Kalman Filter Tutorial. The log of past actions is kept.")
+        self.assertTrue(actor.runtime.audit.records[-1]["verified"])
+        self.assertNotIn(b"An earlier summary.", self.raw())
+        self.assertNotIn("summaries", actor.memory.entries)
+
+    def test_a_page_summarized_again_is_kept_once_as_the_newest(self):
+        actor = self.actor(Scripted("A first try.", SUMMARY))
+        actor.runtime.notes["reports"] = [("Kalman Filter Tutorial", "An earlier summary.", "https://example.org/k")]
+        actor.accept("open the second result")
+        actor.accept("summarize it")
+        actor.accept("summarize it")
+        self.assertEqual(actor.accept("read the report"),
+                         f"Report of 2 pages. 1, Kalman Filter Tutorial: An earlier summary. 2, Kalman filter - "
+                         f"Wikipedia: {SUMMARY}")
+        self.assertNotIn(b"A first try.", self.raw())
+
     def test_clear_this_task_context_removes_only_this_tasks_items(self):
         actor = self.actor()
         self.assertEqual(actor.accept("create a folder called aios test in my home folder"),
