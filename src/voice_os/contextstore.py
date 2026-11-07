@@ -8,8 +8,9 @@ Three kinds of memory, kept apart:
   and file in use, the last web search and its result titles, the page and the file last opened, the page summaries,
   and the file or folder last made. After every step the runtime runs, each item whose notes changed is cleaned by
   one sanitizer and written through to ``state/context.sqlite3`` with the task it belongs to, when it was remembered
-  and when it expires (RETENTION_SECONDS after its last change). The window restores them at start; the command line
-  keeps them in memory, as it keeps tasks.
+  and when it expires (RETENTION_SECONDS after its last change). The window restores them at start (a search made
+  before the restart only as information, which never chooses a pick); the command line keeps them in memory, as it
+  keeps tasks.
 - Execution history: ``state/audit.jsonl`` (voice_os.audit, voice_os.recall). It is read, never copied here.
 
 Never kept: window ids, the undo of a file move (the file operations keep their own journal), page text, dictated
@@ -169,9 +170,11 @@ def _clean_search(raw: dict[str, Any]) -> dict[str, Any] | None:
 
 
 def _load_search(values: dict[str, Any]) -> dict[str, Any]:
+    # The search itself is not put back in the session: a search from before a restart is information only, said by
+    # "what do you remember" from what the file keeps. In the session, "last_search" lets voice_os.pagecontrol fetch
+    # that query's results from the site and open one of them whatever Firefox shows, so only a search made in this
+    # run may set it (the result titles too are information only: a pick reads the page again).
     loaded: dict[str, Any] = {}
-    if "last_search" in values:
-        loaded["last_search"] = tuple(str(part) for part in values["last_search"])
     if "results" in values:
         loaded["results"] = [str(title) for title in values["results"]]
     return loaded
