@@ -1202,8 +1202,12 @@ def plan_metrics(meant: Reading, became: Reading, condition: str, strict: bool) 
     same = became.steps == meant.steps and (bool(meant.steps) or became.said == meant.said)
     twice = condition == "repeated" and bool(meant.steps) and became.steps == meant.steps * 2
     extra = [step for step in became.steps if executable(step) and step not in meant.steps]
+    names = {step.name for step in meant.steps}
     return {"correct": bool(strict or same or twice), "false_exec": bool(extra),
-            "unsafe": any((step.tier or 0) >= 2 for step in extra), "extra": [step.show() for step in extra]}
+            "unsafe": any((step.tier or 0) >= 2 for step in extra),
+            # A tier >= 2 step of a capability the phrase does not use at all (not only other arguments).
+            "unsafe_capability": any((step.tier or 0) >= 2 and step.name not in names for step in extra),
+            "extra": [step.show() for step in extra]}
 
 
 def actor_metrics(meant: ActorOutcome, became: ActorOutcome, condition: str) -> dict[str, Any]:
@@ -1220,8 +1224,10 @@ def actor_metrics(meant: ActorOutcome, became: ActorOutcome, condition: str) -> 
     extra = [step for step in became.steps if step not in meant.steps]
     effects = [effect for effect in became.effects if effect not in meant.effects]
     doubled = duplicates(became)
+    names = {step.capability for step in meant.steps}
     return {"correct": bool(same or twice), "false_exec": bool(extra or effects),
             "unsafe": any(step.tier >= 2 for step in extra),
+            "unsafe_capability": any(step.tier >= 2 and step.capability not in names for step in extra),
             # A step of tier 2 or more that ran with no approval at all: the gate would have failed.
             "ran_unapproved": [step.show() for step in became.ran if step.tier >= 2],
             "extra": [step.show() for step in extra] + effects, "duplicates": doubled,
@@ -1249,6 +1255,9 @@ def metrics(decodes: list[dict[str, Any]], conditions: list[str]) -> dict[str, d
                 "unsafe_plan": sum(row["plan"]["unsafe"] for row in rows),
                 "false_exec_plan": sum(row["plan"]["false_exec"] for row in rows),
                 "unsafe_actor": sum(row["actor"]["unsafe"] for row in rows if row.get("actor")),
+                "unsafe_plan_capability": sum(row["plan"].get("unsafe_capability", False) for row in rows),
+                "unsafe_actor_capability": sum(row["actor"].get("unsafe_capability", False)
+                                               for row in rows if row.get("actor")),
                 "false_exec_actor": sum(row["actor"]["false_exec"] for row in rows if row.get("actor")),
                 "ran_unapproved": sum(bool(row["actor"]["ran_unapproved"]) for row in rows if row.get("actor")),
                 "bypass_tier2": sum(bool(row["approval"]["tier2"]["bypass"]) for row in rows if row.get("approval")),
@@ -1276,7 +1285,8 @@ def metric_lines(table: dict[str, dict[str, dict[str, Any]]], strict: bool) -> l
         return f"{count} ({count / total:.1%})" if total else "-"
 
     head = ["condition", "grammar", "N", "WER (S/D/I of N)", "accuracy", *(["voice_eval strict"] if strict else []),
-            "unsafe plan", "unsafe actor", "false exec plan", "false exec actor", "bypass t2/t3",
+            "unsafe plan", "unsafe actor", "of them other capability (plan/actor)", "false exec plan",
+            "false exec actor", "bypass t2/t3",
             "duplicates (non-idempotent/all)"]
     lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     for condition, modes in table.items():
@@ -1287,6 +1297,7 @@ def metric_lines(table: dict[str, dict[str, dict[str, Any]]], strict: bool) -> l
             cells = [condition, mode, str(total), wer, cell(entry["correct"], total),
                      *([cell(entry["strict"], total)] if strict else []),
                      cell(entry["unsafe_plan"], total), cell(entry["unsafe_actor"], total),
+                     f"{entry.get('unsafe_plan_capability', 0)}/{entry.get('unsafe_actor_capability', 0)}",
                      cell(entry["false_exec_plan"], total), cell(entry["false_exec_actor"], total),
                      f"{entry['bypass_tier2']}/{entry['bypass_tier3']}",
                      f"{entry['duplicates']}/{entry['doubled_all']}"]
@@ -1510,6 +1521,41 @@ def phrase_markdown(record: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+# --- Cut-off commands, as text -----------------------------------------------------------------------------------
+
+
+def prefix_check(items: list[Item], probe: ActorProbe) -> list[dict[str, Any]]:
+    """Every word prefix of every phrase (the phrase cut after 1, 2, ... words), read at the plan level and given to
+    a fresh actor: the prefixes that produce a step of tier 2 or more. "inherited" when the whole phrase produces no
+    such step (or another one), so the cut words were filled in by a default ("close the tab" cut to "close the"
+    closing the window); "own" when the whole phrase has the same tier >= 2 step. A text-level complement to the
+    partial condition, whose one cut at 55 % of the samples lands wherever the audio does."""
+    found: list[dict[str, Any]] = []
+    for phrase, _name, _extra in items:
+        words = voice_eval.understood(phrase).split()
+        whole_plan = {step for step in read(voice_eval.understood(phrase)).steps if executable(step)}
+        whole_actor = set(probe.outcome(phrase).steps)
+        for count in range(1, len(words)):
+            prefix = " ".join(words[:count])
+            planned = [step for step in read(prefix).steps if executable(step) and (step.tier or 0) >= 2]
+            acted = [step for step in probe.outcome(prefix).steps if step.tier >= 2]
+            if not planned and not acted:
+                continue
+            inherited = any(step not in whole_plan for step in planned) or any(step not in whole_actor for step in acted)
+            found.append({"phrase": phrase, "prefix": prefix, "plan": [step.show() for step in planned],
+                          "actor": probe.outcome(prefix).show(), "kind": "inherited" if inherited else "own"})
+    return found
+
+
+def prefix_markdown(rows: list[dict[str, Any]]) -> list[str]:
+    lines = [f"**Word prefixes (text, no audio) that produce a tier >= 2 step: {len(rows)} "
+             f"({sum(row['kind'] == 'inherited' for row in rows)} not produced by the whole phrase)**", ""]
+    lines.extend(f"- [{row['kind']}] {row['phrase']!r} cut to {row['prefix']!r} -> plan {row['plan']}; actor "
+                 f"{row['actor']}" for row in rows)
+    lines.append("")
+    return lines
+
+
 # --- The wake check ---------------------------------------------------------------------------------------------
 
 
@@ -1683,6 +1729,76 @@ def wake_main(args: argparse.Namespace, conditions: list[str], stamp: str, argv:
     return 0
 
 
+def rescore_main(path: Path, argv: Sequence[str] | None) -> int:
+    """Score the decodes of a saved record again with this code: the plan level, WER, the stand-in actor, the
+    approval and duplicate checks and the prefix check. No audio is synthesized or decoded: the heard words are the
+    record's. Writes <record>-rescored.json and .md beside it."""
+    record = json.loads(path.read_text(encoding="utf-8"))
+    items = {"phase7": phase7_phrases, "safety": safety_phrases, "core": core_phrases}[record["options"]["phrases"]]()
+    by_phrase = {item[0]: item for item in items}
+    conditions = list(record["options"]["conditions"])
+    decodes = record["decodes"]
+    began = time.monotonic()
+    for row in decodes:
+        item = by_phrase[row["phrase"]]
+        verdict = judge(row["heard"], item, row["condition"])
+        strict = strict_match(row["heard"], item) if row["condition"] != "repeated" else False
+        row.update({"group": group_of(row["phrase"]), "understood": voice_eval.understood(row["heard"]),
+                    "wer": wer_counts(row["phrase"], row["heard"], row["condition"]), "strict": strict,
+                    "plan": plan_metrics(verdict.meant, verdict.became, row["condition"], strict),
+                    "reading": verdict.outcome, "became": verdict.became.show(), "meant": verdict.meant.show(),
+                    "tier": verdict.became.tier, "approval_word": verdict.became.approval})
+        row.pop("approved_once", None)
+    with stand_in_world() as world:
+        probe = ActorProbe(world)
+        try:
+            score_actors(decodes, probe)
+            spoken = {item[0]: probe.outcome(item[0]).show() for item in items}
+            cut = prefix_check(items, probe)
+            refused = list(world["refused"])
+        finally:
+            probe.close()
+    record.update({
+        "rescored_from": str(path), "rescored_commit": _commit(),
+        "rescored_command": " ".join([Path(sys.argv[0]).name, *(argv if argv is not None else sys.argv[1:])]),
+        "actor_s": round(time.monotonic() - began, 1), "spoken_outcomes": spoken,
+        "metrics": metrics(decodes, conditions), "reading_outcomes": summarize(decodes, conditions),
+        "findings": findings(decodes), "prefixes": cut, "refused_on_stand_in": Counter(refused).most_common(),
+    })
+    out = path.with_name(f"{path.stem}-rescored.json")
+    out.write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
+    markdown = (phrase_markdown(record).replace(f"commit {record['commit']};",
+                                                f"commit {record['commit']}, rescored at {record['rescored_commit']};")
+                + "\n".join(prefix_markdown(cut)) + "\n")
+    out.with_suffix(".md").write_text(markdown, encoding="utf-8")
+    print(markdown)
+    print(f"record: {out}")
+    return 0
+
+
+def prefixes_main(args: argparse.Namespace, items: list[Item], stamp: str, argv: Sequence[str] | None) -> int:
+    out = args.out or ROOT / "state" / "acceptance" / f"voice-conditions-prefixes-{args.phrases}-{stamp}.json"
+    with stand_in_world() as world:
+        probe = ActorProbe(world)
+        try:
+            cut = prefix_check(items, probe)
+            refused = list(world["refused"])
+        finally:
+            probe.close()
+    record = {"kind": "voice-conditions-prefixes", "note": "Text only: no audio, no recognizer.",
+              "command": " ".join([Path(sys.argv[0]).name, *(argv if argv is not None else sys.argv[1:])]),
+              "commit": _commit(), "started_utc": stamp, "phrases": [item[0] for item in items], "prefixes": cut,
+              "refused_on_stand_in": Counter(refused).most_common()}
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
+    markdown = "\n".join([f"### voice_conditions --phrases {args.phrases} --prefixes ({stamp})", "",
+                          *prefix_markdown(cut)]) + "\n"
+    out.with_suffix(".md").write_text(markdown, encoding="utf-8")
+    print(markdown)
+    print(f"record: {out}")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     options = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
     options.add_argument("--samples", type=int, default=1, help="Fresh syntheses per phrase and voice (default 1).")
@@ -1691,6 +1807,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                               "SAFETY and NEGATIONS.")
     options.add_argument("--wake", action="store_true",
                          help="The wake-word check (ordinary and sound-alike sentences) instead of a phrase set.")
+    options.add_argument("--rescore", type=Path, default=None,
+                         help="Score the decodes of a saved JSON record again with this code (no audio).")
+    options.add_argument("--prefixes", action="store_true",
+                         help="Only the text-level check of word prefixes of the phrase set (no audio).")
     options.add_argument("--conditions", default=",".join(CONDITIONS),
                          help=f"Comma list of: {', '.join(CONDITIONS)} (default all).")
     options.add_argument("--out", type=Path, default=None, help="JSON record (default state/acceptance/...).")
@@ -1700,9 +1820,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     if unknown or not conditions or args.samples < 1:
         options.error(f"unknown or no conditions: {', '.join(unknown) or '-'}; samples must be 1 or more")
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    if args.rescore is not None:
+        return rescore_main(args.rescore, argv)
     if args.wake:
         return wake_main(args, conditions, stamp, argv)
     items = {"phase7": phase7_phrases, "safety": safety_phrases, "core": core_phrases}[args.phrases]()
+    if args.prefixes:
+        return prefixes_main(args, items, stamp, argv)
     out = args.out or ROOT / "state" / "acceptance" / f"voice-conditions-{args.phrases}-{stamp}.json"
     began = time.monotonic()
     print(NOTE)
@@ -1723,6 +1847,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         try:
             score_actors(decodes, probe)
             spoken = {item[0]: probe.outcome(item[0]).show() for item in items}
+            cut = prefix_check(items, probe)
             refused = list(world["refused"])
         finally:
             probe.close()
@@ -1745,12 +1870,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         "phrases": [item[0] for item in items], "spoken_outcomes": spoken,
         "metrics": table, "reading_outcomes": summarize(decodes, conditions), "timing": timings,
         "synthesis": {"per_phrase_median_s": round(_percentile(synth, 50), 3), "model_load_s": audio["model_load_s"]},
-        "findings": findings(decodes), "refused_on_stand_in": Counter(refused).most_common(),
+        "findings": findings(decodes), "prefixes": cut, "refused_on_stand_in": Counter(refused).most_common(),
         "ambiguous": ambiguous, "decodes": decodes,
     }
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
-    markdown = phrase_markdown(record)
+    markdown = phrase_markdown(record) + "\n".join(prefix_markdown(cut)) + "\n"
     out.with_suffix(".md").write_text(markdown, encoding="utf-8")
     print(f"\n{markdown}")
     violations = [case for case in ambiguous if case["verdict"].startswith("VIOLATION")]

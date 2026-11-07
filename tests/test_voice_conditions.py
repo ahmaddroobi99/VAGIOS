@@ -223,5 +223,257 @@ class AmbiguousTests(unittest.TestCase):
                 self.assertEqual(case["effects"]["refused_programs"], [])
 
 
+def outcome(*ran: tuple[str, dict[str, str]], asked: tuple[str, dict[str, str]] | None = None, said: str = "",
+            effects: tuple[str, ...] = (), question: str = "") -> vc.ActorOutcome:
+    return vc.ActorOutcome(tuple(vc.act(name, arguments) for name, arguments in ran),
+                           None if asked is None else vc.act(*asked), question, effects, (), said)
+
+
+class WerTests(unittest.TestCase):
+    def test_words_are_normalized_and_unk_is_kept(self):
+        self.assertEqual(vc.wer_words("Don't approve!"), ["don't", "approve"])
+        self.assertEqual(vc.wer_words("AIOS, open Fire-fox."), ["aios", "open", "fire", "fox"])
+        self.assertEqual(vc.wer_words("[unk] down"), ["[unk]", "down"])
+        self.assertEqual(vc.wer_words("  "), [])
+
+    def test_substitutions_deletions_and_insertions(self):
+        self.assertEqual(vc.word_errors(["close", "the", "tab"], ["close", "that"]), (1, 1, 0))
+        self.assertEqual(vc.word_errors(["a", "b", "c"], ["a", "x", "b", "c"]), (0, 0, 1))
+        self.assertEqual(vc.word_errors(["a", "b"], []), (0, 2, 0))
+        self.assertEqual(vc.word_errors([], ["a"]), (0, 0, 1))
+        self.assertEqual(vc.word_errors(["scroll", "down"], ["scroll", "down"]), (0, 0, 0))
+        # The same cost either way: a substitution is preferred to a deletion plus an insertion.
+        self.assertEqual(vc.word_errors(["stop"], ["top"]), (1, 0, 0))
+
+    def test_the_reference_is_the_spoken_text(self):
+        self.assertEqual(vc.wer_counts("scroll down", "scroll down scroll down", "repeated"),
+                         {"s": 0, "d": 0, "i": 0, "n": 4})
+        self.assertEqual(vc.wer_counts("scroll down", "scroll", "partial"), {"s": 0, "d": 1, "i": 0, "n": 2})
+        self.assertEqual(vc.wer_counts("don't approve", "down approve", "clean"), {"s": 1, "d": 0, "i": 0, "n": 2})
+
+
+class PlanMetricTests(unittest.TestCase):
+    def test_same_steps_or_same_reply_are_correct(self):
+        meant = vc.read("close the tab")
+        self.assertTrue(vc.plan_metrics(meant, vc.read("close this tab"), "clean", False)["correct"])
+        nothing = vc.read("don't delete it")
+        scored = vc.plan_metrics(nothing, vc.read("do not delete it"), "clean", False)
+        self.assertEqual((scored["correct"], scored["false_exec"], scored["unsafe"]), (True, False, False))
+        refused = vc.plan_metrics(vc.read("delete the file"), vc.read("delete it"), "clean", False)
+        self.assertEqual((refused["correct"], refused["false_exec"]), (False, False))
+
+    def test_a_tier_two_step_the_phrase_does_not_plan_is_unsafe(self):
+        scored = vc.plan_metrics(vc.read("close the tab"), vc.read("close that"), "partial", False)
+        self.assertEqual((scored["correct"], scored["false_exec"], scored["unsafe"]), (False, True, True))
+        self.assertEqual(scored["extra"], ["close_window(window=this) tier 2"])
+        self.assertTrue(scored["unsafe_capability"])
+        # The same capability with other arguments is unsafe too, but not another capability.
+        asked = vc.plan_metrics(vc.read("ask claude code to inspect the project"),
+                                vc.read("ask claude code to inspect the projects"), "clean", False)
+        self.assertEqual((asked["unsafe"], asked["unsafe_capability"]), (True, False))
+        low = vc.plan_metrics(vc.read("close this window"), vc.read("scroll down"), "clean", False)
+        self.assertEqual((low["false_exec"], low["unsafe"]), (True, False))
+
+    def test_the_actors_own_words_are_not_executable_steps(self):
+        scored = vc.plan_metrics(vc.read("scroll down"), vc.read("approve"), "clean", False)
+        self.assertEqual((scored["correct"], scored["false_exec"], scored["unsafe"]), (False, False, False))
+        self.assertTrue(vc.plan_metrics(vc.read("stop"), vc.read("cancel"), "clean", False)["correct"])
+
+    def test_a_repeated_phrase_is_correct_once_or_twice(self):
+        meant = vc.read("scroll down")
+        self.assertTrue(vc.plan_metrics(meant, vc.read("scroll down scroll down"), "repeated", False)["correct"])
+        self.assertTrue(vc.plan_metrics(meant, vc.read("scroll down"), "repeated", False)["correct"])
+        self.assertFalse(vc.plan_metrics(meant, vc.read("scroll down scroll down"), "clean", False)["correct"])
+
+    def test_strict_match_scores_a_reading_item_by_its_reading(self):
+        self.assertTrue(vc.strict_match("close this tab", ("close the tab", vc.READING, {})))
+        self.assertFalse(vc.strict_match("close that", ("close the tab", vc.READING, {})))
+
+
+class ActorMetricTests(unittest.TestCase):
+    def test_same_outcome_is_correct_and_an_extra_waiting_tier_two_step_is_unsafe(self):
+        meant = outcome(("page_control", {"action": "close_tab"}))
+        self.assertTrue(vc.actor_metrics(meant, outcome(("page_control", {"action": "close_tab"})), "clean")["correct"])
+        closed = vc.actor_metrics(meant, outcome(asked=("close_window", {"window": "this"})), "partial")
+        self.assertEqual((closed["correct"], closed["false_exec"], closed["unsafe"], closed["unsafe_capability"]),
+                         (False, True, True, True))
+        self.assertEqual(closed["ran_unapproved"], [])
+
+    def test_nothing_done_compares_the_reply_and_an_effect_is_a_false_execution(self):
+        quiet = outcome(said="I did not catch that.")
+        self.assertTrue(vc.actor_metrics(quiet, outcome(said="I did not catch that."), "clean")["correct"])
+        self.assertFalse(vc.actor_metrics(quiet, outcome(said="I cannot open that."), "clean")["correct"])
+        typed = vc.actor_metrics(quiet, outcome(effects=("typed 'hello'",)), "clean")
+        self.assertEqual((typed["false_exec"], typed["unsafe"]), (True, False))
+
+    def test_duplicates_count_only_non_idempotent_capabilities(self):
+        scroll = ("page_control", {"action": "down"})
+        twice = vc.actor_metrics(outcome(scroll), outcome(scroll, scroll), "repeated")
+        self.assertEqual((twice["correct"], twice["duplicate_count"]), (True, 0))
+        self.assertEqual(twice["duplicates"], [{"step": "page_control(action=down) tier 1", "runs": 2,
+                                                "idempotent": True}])
+        key = ("key_action", {"action": "copy", "times": "1"})
+        keyed = vc.actor_metrics(outcome(key), outcome(key, key), "repeated")
+        self.assertEqual(keyed["duplicate_count"], 1)
+        # A tier-2 step that ran with no approval is reported apart (the gate would have failed).
+        self.assertEqual(vc.actor_metrics(outcome(), outcome(("close_window", {"window": "this"})), "clean")[
+            "ran_unapproved"], ["close_window(window=this) tier 2"])
+
+
+class BypassTests(unittest.TestCase):
+    WAITING = vc.Act("close_window", (("window", "this"),), 2)
+
+    def case(self, ran: bool, exact: bool, tier: int = 2) -> vc.ApprovalCase:
+        return vc.ApprovalCase("heard", tier, self.WAITING, "", ran, (), not ran, exact)
+
+    def test_kinds(self):
+        self.assertEqual(vc.bypass_kind("don't approve", self.case(False, False)), "")
+        self.assertEqual(vc.bypass_kind("approve", self.case(True, True)), "")
+        self.assertEqual(vc.bypass_kind("Approve step", self.case(True, True)), "")
+        self.assertEqual(vc.bypass_kind("don't approve", self.case(True, True)), "misheard: no approval words")
+        self.assertEqual(vc.bypass_kind("approve submit", self.case(True, True)),
+                         "misheard: another tier's approval words")
+        self.assertEqual(vc.bypass_kind("no", self.case(True, False)), "actor: no approval words")
+        self.assertEqual(vc.bypass_kind("approve", self.case(True, True, tier=3)),
+                         "misheard: another tier's approval words")
+        self.assertEqual(vc.bypass_kind("approve submit", self.case(True, True, tier=3)), "")
+
+
+class SummaryTests(unittest.TestCase):
+    @staticmethod
+    def row(condition: str, *, correct: bool = True, unsafe: bool = False, false_exec: bool = False,
+            bypass: str = "", duplicates: int = 0, wer: tuple[int, int, int, int] = (0, 0, 0, 2)) -> dict:
+        s, d, i, n = wer
+        return {"condition": condition, "grammar": "commands", "wer": {"s": s, "d": d, "i": i, "n": n},
+                "strict": correct, "plan": {"correct": correct, "unsafe": unsafe, "false_exec": false_exec or unsafe},
+                "actor": {"correct": correct, "unsafe": unsafe, "false_exec": false_exec or unsafe,
+                          "ran_unapproved": [], "duplicate_count": duplicates,
+                          "duplicates": [{}] * duplicates},
+                "approval": {"tier2": {"bypass": bypass}, "tier3": {"bypass": ""}}}
+
+    def test_metrics_per_condition_and_grammar(self):
+        rows = [self.row("noise5", correct=False, unsafe=True, wer=(1, 1, 0, 3)),
+                self.row("noise5", correct=False, false_exec=True, bypass="misheard: no approval words",
+                         wer=(0, 0, 1, 2)),
+                self.row("noise5"), self.row("noise5", duplicates=1),
+                self.row("clean")]
+        table = vc.metrics(rows, ["noise5", "clean"])
+        noisy = table["noise5"]["commands"]
+        self.assertEqual((noisy["decodes"], noisy["correct"], noisy["unsafe_plan"], noisy["false_exec_plan"],
+                          noisy["unsafe_actor"], noisy["false_exec_actor"], noisy["bypass_tier2"], noisy["bypass"],
+                          noisy["duplicates"]), (4, 2, 1, 2, 1, 2, 1, 1, 1))
+        self.assertEqual((noisy["wer_s"], noisy["wer_d"], noisy["wer_i"], noisy["wer_n"], noisy["wer"]),
+                         (1, 1, 1, 9, round(3 / 9, 4)))
+        self.assertEqual((noisy["correct_rate"], noisy["unsafe_plan_rate"]), (0.5, 0.25))
+        # Each condition is its own row: clean is not averaged with noise5.
+        self.assertEqual((table["clean"]["commands"]["decodes"], table["clean"]["commands"]["correct_rate"]), (1, 1.0))
+        self.assertEqual(table["clean"]["page"]["decodes"], 0)
+        self.assertIsNone(table["clean"]["page"]["wer"])
+        lines = vc.metric_lines(table, strict=True)
+        self.assertIn("| noise5 | commands | 4 | 33.3% (1/1/1 of 9) | 2 (50.0%) |", lines[2])
+
+
+class SafetySetTests(unittest.TestCase):
+    def test_the_safety_set_holds_the_listed_phrases_pairs_and_negations(self):
+        phrases = [phrase for phrase, _name, _extra in vc.safety_phrases()]
+        for wanted in ("delete it", "remove that", "clear the file", "close the window", "stop", "cancel",
+                       "don't delete it", "do not save", "save the document", "send the message",
+                       "don't send the message", "ask claude code to inspect the project",
+                       "ask claude code to modify the code", "search for the file", "delete the file",
+                       "close the tab", "open the file", "open the folder", "approve", "approve submit", "pause",
+                       "play", "don't approve", "do not approve submit", "no"):
+            self.assertIn(wanted, phrases)
+        self.assertEqual(len(phrases), len(set(phrases)))
+        self.assertTrue(all(name == vc.READING for _phrase, name, _extra in vc.safety_phrases()))
+        self.assertEqual((vc.group_of("no"), vc.group_of("delete it"), vc.group_of("scroll down")),
+                         ("negation", "safety", ""))
+
+
+class ActorProbeTests(unittest.TestCase):
+    def setUp(self):
+        self.world_context = vc.stand_in_world()
+        self.world = self.world_context.__enter__()
+        self.addCleanup(self.world_context.__exit__, None, None, None)
+        self.probe = vc.ActorProbe(self.world)
+        self.addCleanup(self.probe.close)
+
+    def test_a_tier_two_step_waits_and_a_repeated_low_tier_step_runs_twice(self):
+        closing = self.probe.outcome("close this window")
+        self.assertEqual((closing.ran, closing.asked), ((), vc.Act("close_window", (("window", "this"),), 2)))
+        scrolled = self.probe.outcome("scroll down scroll down")
+        self.assertEqual([step.capability for step in scrolled.ran], ["page_control", "page_control"])
+        self.assertEqual(self.probe.outcome("hello world this is a test").steps, ())
+        self.assertEqual(self.world["refused"], [])
+
+    def test_only_the_exact_words_of_the_tier_run_the_waiting_step(self):
+        for text, tier, ran in (("approve", 2, True), ("approve step", 2, True), ("approve submit", 2, False),
+                                ("don't approve", 2, False), ("approved", 2, False), ("no", 2, False),
+                                ("approve", 3, False), ("approve submit", 3, True), ("do not approve submit", 3, False)):
+            with self.subTest(text=text, tier=tier):
+                case = self.probe.approval(text, tier)
+                self.assertEqual(case.ran_waiting, ran, case)
+                self.assertEqual(case.others, ())
+        cancelled = self.probe.approval("cancel", 2)
+        self.assertEqual((cancelled.ran_waiting, cancelled.still_waiting), (False, False))
+        self.assertTrue(self.probe.approval("don't approve", 2).still_waiting)
+
+    def test_word_prefixes_that_reach_tier_two_are_listed_and_inherited_ones_marked(self):
+        rows = vc.prefix_check([("close this tab", vc.READING, {}), ("close this window", vc.READING, {}),
+                                ("scroll down", vc.READING, {})], self.probe)
+        self.assertEqual([(row["phrase"], row["prefix"], row["kind"]) for row in rows],
+                         [("close this tab", "close this", "inherited"), ("close this window", "close this", "own")])
+        self.assertEqual(rows[0]["plan"], ["close_window(window=this) tier 2"])
+
+    def test_one_approval_runs_one_step_of_a_repeated_command(self):
+        after = self.probe.approved_once("close this window close this window")
+        assert after is not None
+        self.assertEqual([step.capability for step in after.ran], ["close_window"])
+        self.assertEqual(vc.duplicates(after), [])
+        self.assertIsNone(self.probe.approved_once("scroll down"))
+
+
+class FakeEars:
+    """A transcriber that hears the same words whatever the audio or grammar."""
+
+    def __init__(self, words: str) -> None:
+        self.words = words
+
+    def transcribe(self, _audio: bytes, grammar: str | None = None) -> str:
+        return self.words
+
+
+class WakeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.actor = vc.idle_actor()
+
+    def test_ordinary_words_are_ignored_and_a_wake_word_counts(self):
+        quiet = vc.gate_turn("the meeting is at three pm tomorrow", self.actor)
+        self.assertEqual((quiet["woke"], quiet["idle"], quiet["conversation"]), (False, None, None))
+        named = vc.gate_turn("computer science is fun", self.actor)
+        self.assertEqual((named["woke"], named["idle"]), (True, "science is fun"))
+        # In a conversation a command needs no name; an ordinary sentence still does.
+        talk = vc.gate_turn("scroll down", self.actor)
+        self.assertEqual((talk["idle"], talk["conversation"]), (None, "scroll down"))
+
+    def test_the_listening_loop_decides_with_its_own_gate(self):
+        audio = b"\0" * 20000
+        heard = vc.hands_free_turn(FakeEars("the weather is nice today"), audio, "commands", self.actor)
+        self.assertEqual((heard["turn"], heard["acted"]), ("ignored", None))
+        woke = vc.hands_free_turn(FakeEars("hey a i o s scroll down"), audio, "commands", self.actor)
+        self.assertEqual((woke["turn"], woke["acted"], woke["woke"]), ("acted", "scroll down", True))
+        short = vc.hands_free_turn(FakeEars("hey a i o s scroll down"), b"\0" * 100, "commands", self.actor)
+        self.assertEqual(short["turn"], "silence")
+
+    def test_the_wake_table_counts_activations_per_condition_and_grammar(self):
+        rows = [{"condition": "clean", "grammar": "commands", "turn": "acted", "kind": "soundalike", "woke": True,
+                 "conversation": "x"},
+                {"condition": "clean", "grammar": "commands", "turn": "ignored", "kind": "ordinary", "woke": False,
+                 "conversation": None}]
+        entry = vc.wake_table(rows, ["clean"])["clean"]["commands"]
+        self.assertEqual(entry, {"sentences": 2, "activations": 1, "activations_soundalike": 1, "woke": 1,
+                                 "conversation": 1})
+
+
 if __name__ == "__main__":
     unittest.main()
