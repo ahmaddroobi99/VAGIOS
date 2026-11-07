@@ -659,6 +659,9 @@ def _pick_fetched(arguments: dict[str, str], ctx: Any, found: list[Any]) -> str:
     if wid is None:
         return "Firefox is not open."
     before = _title(desktop, wid) or ""
+    # Each Firefox window's title now: a window counts only when its title changes from this (one that already showed
+    # a similar title, in another window, is not the page that opened).
+    earlier = {candidate: _title(desktop, candidate) or "" for candidate in [wid, *_firefox_windows(desktop)]}
     ctx.notes["pick"] = chosen.title
     ctx.notes["pick_url"] = chosen.url
     ctx.cancel.check()
@@ -674,9 +677,10 @@ def _pick_fetched(arguments: dict[str, str], ctx: Any, found: list[Any]) -> str:
         ctx.cancel.check()
         for candidate in [wid, *_firefox_windows(desktop)]:
             title = _title(desktop, candidate) or ""
-            if title and title != before:
-                last = title
-            if title and resembles(chosen.title, title):
+            if not title or title == earlier.get(candidate, ""):
+                continue
+            last = title
+            if resembles(chosen.title, title):
                 shown = (candidate, title)
                 break
         if shown is not None:

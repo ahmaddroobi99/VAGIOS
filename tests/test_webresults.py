@@ -247,6 +247,15 @@ class PickTests(unittest.TestCase):
         self.assertTrue(said.startswith("A different page opened"), said)
         self.assertFalse(actor.runtime.audit.records[-1]["verified"])
 
+    def test_a_window_that_already_showed_a_similar_title_is_not_the_page_that_opened(self):
+        # Found in Phase 7 review: a title that never changed confirmed the pick because it resembled it.
+        desk = BrowserDesk(["Robot kinematics course - YouTube"])
+        actor = _actor(desk, screen=BrowserScreen(desk, {}), spawn=lambda argv: None)
+        actor.runtime.fetch = lambda url: YT_PAGE
+        actor.runtime.notes["last_search"] = ("youtube", "robot sim")
+        self.assertEqual(actor.accept("play the second video"), "Robot kinematics course did not open.")
+        self.assertFalse(actor.runtime.audit.records[-1]["verified"])
+
     def test_list_the_results_reads_the_fetched_titles(self):
         actor, _opened = self._actor(YT_PAGE, {})
         actor.runtime.notes["last_search"] = ("youtube", "robot sim")
