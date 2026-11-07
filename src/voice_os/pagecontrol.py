@@ -403,7 +403,9 @@ def _bridge_read(ctx: Any, wid: int) -> list[Result] | None:
     if snapshot is None or "duckduckgo" not in str(getattr(snapshot, "url", "")):
         return None
     tab = getattr(snapshot, "tab", None)
-    ctx.notes["results_page"] = (str(snapshot.url), getattr(tab, "id", None))
+    # The tab's places as listed now: read just before a click (_bridge_target), they mark where its redirect starts.
+    history = tuple(str(place) for place in (getattr(tab, "history", ()) or ())) if tab is not None else None
+    ctx.notes["results_page"] = (str(snapshot.url), getattr(tab, "id", None), history)
     return web_results_from(snapshot)
 
 
@@ -461,6 +463,28 @@ _ROBOT_TEXT = re.compile(r"verify you are human|checking your browser|are you a 
 def robot_check(title: str, text: str = "") -> bool:
     """The page in front is a robot check (by its title, or its first words)."""
     return bool(_ROBOT_TITLE.match(page_name(title))) or bool(_ROBOT_TEXT.search(text[:600]))
+
+
+# Pages that say the page did not load. Firefox keeps the address it tried (in the address bar and the tab) on its own
+# error pages, and a site's "not found" page sits at the link's own address, so the address cannot tell them from the
+# result; their titles can. Firefox's own, whole: its en-US titles in the installed Firefox 159 (netError.ftl,
+# certError.ftl, aboutHttpsOnlyError.ftl, blockedSite.ftl; read from its omni.ja, 2026-11-07, not seen live). A site's
+# HTTP error page, by its first words ("404 Not Found", "Error 404 (Not Found)", "Page not found – Site").
+_FIREFOX_ERROR_TITLE = re.compile(
+    r"problem loading page|server not found|invalid url|blocked page|log in to network|"
+    r"warning: potential security risk ahead|warning: security risk|did not connect: potential security issue|"
+    r"secure site not available|deceptive site ahead|visiting this website may harm your computer|"
+    r"the site ahead may contain (?:harmful programs|malware)|site blocked for your safety", re.IGNORECASE)
+_HTTP_ERROR_TITLE = re.compile(
+    r"^(?:(?:http\s+)?(?:error\s*)?(?:400|401|403|404|410|429|500|502|503|504)\b|(?:page|file|document)\s+not\s+found\b|"
+    r"not\s+found\b|forbidden\b|(?:internal\s+)?server\s+error\b|bad\s+gateway\b|"
+    r"service\s+(?:temporarily\s+)?unavailable\b|gateway\s+time-?\s?out\b)", re.IGNORECASE)
+
+
+def error_page(title: str) -> bool:
+    """The page in front says it did not load: one of Firefox's own error pages, or a site's HTTP error page."""
+    name = page_name(title)
+    return bool(_FIREFOX_ERROR_TITLE.fullmatch(name)) or bool(_HTTP_ERROR_TITLE.match(name))
 
 
 def opened_result(expected: str, title: str) -> bool:
@@ -816,14 +840,18 @@ def _judged_pick(ctx: Any, wid: int, chosen: Result, before: str, title: str, sc
     tab. Success is said only on a SUCCESS; an UNCERTAIN page is said to be unconfirmed, never opened."""
     from voice_os.pageverify import Expected, Verdict, judge
 
-    before_url, tab_id = ctx.notes.get("results_page", ("", None)) if chosen.screen is not None else ("", None)
+    page = ctx.notes.get("results_page") if chosen.screen is not None else None
+    before_url, tab_id, before_history = page if isinstance(page, tuple) and len(page) == 3 else ("", None, None)
     expected = Expected(title=chosen.title, address=chosen.address, exact=chosen.screen is not None,
-                        before_title=before, before_url=str(before_url or ""), tab_id=tab_id)
+                        before_title=before, before_url=str(before_url or ""), tab_id=tab_id,
+                        before_history=before_history)
     observed = _observe(ctx, wid, title, read_bar=False)
     check = judge(expected, observed)
-    if check.verdict is not Verdict.SUCCESS and not observed.url and chosen.address:
+    failed = check.signal("error page") is not None
+    if check.verdict is not Verdict.SUCCESS and not observed.url and chosen.address and not failed:
         # The title could not confirm it: a second signal, the address Firefox shows against the result's own. A
-        # document (a PDF) names itself, not the result, so only its address can (live, 2026-11-03).
+        # document (a PDF) names itself, not the result, so only its address can (live, 2026-11-03). An error page's
+        # title has decided: Firefox keeps the address it tried there, so the address bar cannot help.
         observed = _observe(ctx, wid, title, read_bar=True)
         check = judge(expected, observed)
     ctx.notes["pick_check"] = check
@@ -834,7 +862,10 @@ def _judged_pick(ctx: Any, wid: int, chosen: Result, before: str, title: str, sc
         ctx.notes["web_pick"] = (wid, chosen.title, scrolled)
         address = check.signal("address")
         if address is not None and address.agrees and observed.url:
-            place = source_link(observed.url) or observed.url.split("?", 1)[0]
+            # Said, logged and remembered only as source_link gives it: an address it refuses is not named at all.
+            place = source_link(observed.url)
+            if not place:
+                return f"Opened {_short(chosen.title)}."
             ctx.notes["pick_address"] = place
             return f"Opened {_short(chosen.title)}, at {place}."
         return f"Opened {shown}."
@@ -842,6 +873,10 @@ def _judged_pick(ctx: Any, wid: int, chosen: Result, before: str, title: str, sc
         # Back from here too, so the next result can be tried.
         ctx.notes["web_pick"] = (wid, page_name(title), scrolled)
         return f"A page opened, {shown}, but I cannot confirm it is the result I picked: {check.reason}."
+    if check.signal("error page") is not None:
+        # Back from here too, so the next result can be tried.
+        ctx.notes["web_pick"] = (wid, page_name(title), scrolled)
+        return f"{_short(chosen.title)} did not open: Firefox shows {shown}. Try another result."
     if _DOCUMENT_TITLE.search(title):
         return (f"A document opened, titled {shown}. Neither its title nor its address confirms it is the one "
                 "I picked.")

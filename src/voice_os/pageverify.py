@@ -7,8 +7,9 @@ address line said, the tab it was clicked in, words the page should hold). Each 
 disagrees, or cannot tell; the judgement is SUCCESS, FAILURE or UNCERTAIN, with its evidence. Disagreeing signals
 never add up to a success: uncertainty is reported as uncertainty, and nothing is retried on a guess.
 
-The method is a plain evidence-combination rule (strong signal: the address; supporting: title, content; vetoes:
-a robot check, nothing changed, another tab in front), in the spirit of GUI test oracles (Memon, Pollack and Soffa,
+The method is a plain evidence-combination rule (strong signal: the address, which a disagreeing title keeps from
+deciding alone; supporting: title, content; vetoes: a robot check, an error page, nothing changed, another tab in
+front), in the spirit of GUI test oracles (Memon, Pollack and Soffa,
 "Automated test oracles for GUIs", FSE 2000), which compare the expected and the actual state after each action:
 here more than one property of that state is read, so that one misleading property cannot pass a wrong page.
 """
@@ -30,7 +31,9 @@ class Verdict(Enum):
 @dataclass(frozen=True)
 class Expected:
     """What the action should have led to. ``address`` is the link's exact destination when ``exact`` (from the
-    bridge add-on: scheme, host and path), otherwise the address line a results page showed ("site.org › docs")."""
+    bridge add-on: scheme, host and path), otherwise the address line a results page showed ("site.org › docs").
+    ``before_history`` is the tab's recent places as the add-on listed them just before the click; None when they
+    were not read, and then no place in the tab's history can confirm a redirect."""
 
     title: str = ""
     address: str = ""
@@ -39,6 +42,7 @@ class Expected:
     before_url: str = ""
     tab_id: int | None = None
     words: tuple[str, ...] = ()
+    before_history: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -102,6 +106,32 @@ def same_destination(expected: str, actual: str) -> bool:
     return want is not None and want == got
 
 
+def _shown(address: str) -> str:
+    """The page's address as the evidence says it (the audit log keeps the evidence): through
+    voice_os.pagecontrol.source_link, so no user name, password or private query or fragment value is written; an
+    address it refuses (a file, a key in the address) by its scheme only. The whole address is compared, never kept."""
+    from voice_os.pagecontrol import source_link
+
+    link = source_link(address)
+    if link:
+        return link
+    scheme = address.split(":", 1)[0].strip().casefold() if ":" in address else ""
+    return f"an address withheld ({scheme})" if scheme.isalpha() and len(scheme) <= 10 else "an address withheld"
+
+
+def since_click(before: tuple[str, ...] | None, after: tuple[str, ...]) -> tuple[str, ...]:
+    """The places a tab reached after the click: ``after`` (the add-on's list of its recent places now) without the
+    part it shares with ``before`` (the list just before the click); () when ``before`` is unknown. The add-on keeps
+    a tab's last places for the tab's whole life, dropping the oldest, so ``after`` starts with an end of ``before``:
+    the longest such overlap is taken, so a place counts as new only when it must."""
+    if before is None:
+        return ()
+    for size in range(min(len(before), len(after)), 0, -1):
+        if after[:size] == before[-size:]:
+            return after[size:]
+    return after
+
+
 def _address_signal(expected: Expected, observed: Observed) -> Signal:
     from voice_os.pagecontrol import same_place
 
@@ -110,12 +140,16 @@ def _address_signal(expected: Expected, observed: Observed) -> Signal:
     if not observed.url:
         return Signal("address", None, "the address was not read")
     match = same_destination if expected.exact else same_place
+    shown = _shown(observed.url)
     if match(expected.address, observed.url):
-        return Signal("address", True, f"{observed.url} by {observed.url_source or 'unknown source'}")
-    # A redirect: the tab went through the expected place on its way here.
-    if any(match(expected.address, place) for place in observed.history):
-        return Signal("address", True, f"redirected from {expected.address} to {observed.url}")
-    return Signal("address", False, f"expected {expected.address}, Firefox shows {observed.url}")
+        return Signal("address", True, f"{shown} by {observed.url_source or 'unknown source'}")
+    # A redirect: after the click the tab went through the expected place, and that chain of places ends here. A
+    # visit before the click (the result opened earlier in this tab) is no redirect to the page shown now.
+    chain = since_click(expected.before_history, observed.history)
+    if (chain and same_destination(chain[-1], observed.url)
+            and any(match(expected.address, place) for place in chain)):
+        return Signal("address", True, f"redirected from {expected.address} to {shown}")
+    return Signal("address", False, f"expected {expected.address}, Firefox shows {shown}")
 
 
 def _title_signal(expected: Expected, observed: Observed) -> Signal:
@@ -144,12 +178,18 @@ def _content_signal(expected: Expected, observed: Observed) -> Signal | None:
 
 def judge(expected: Expected, observed: Observed) -> Judgement:
     """The verdict on one browser action, with every signal that went into it."""
-    from voice_os.pagecontrol import robot_check
+    from voice_os.pagecontrol import error_page, robot_check
 
     signals: list[Signal] = []
     if robot_check(observed.title, observed.text):
         return Judgement(Verdict.FAILURE, 0.95, (Signal("robot check", False, observed.title),),
                          "the page asks for a robot check")
+    if error_page(observed.title) and not error_page(expected.title):
+        # Firefox keeps the address it tried on its own error pages, and a site's "not found" page sits at the link's
+        # own address: there the address cannot speak for the page; its title says it did not load. (A result about
+        # such an error, "404 Not Found - HTTP | MDN", is judged as any page.)
+        return Judgement(Verdict.FAILURE, 0.9, (Signal("error page", False, observed.title),),
+                         "the page did not load")
     unchanged = (observed.title == expected.before_title and bool(expected.before_title)
                  and (not observed.url or not expected.before_url or observed.url == expected.before_url))
     if unchanged:
@@ -173,6 +213,11 @@ def judge(expected: Expected, observed: Observed) -> Judgement:
         if vetoes:
             return Judgement(Verdict.UNCERTAIN, 0.5, tuple(signals),
                              "the address is right, but " + "; ".join(item.detail for item in vetoes))
+        if title.agrees is False:
+            # Another page's title at the right address (an error page whose title is not known here, a page that
+            # changed): the address does not outvote it. A document's own title cannot tell, and does not count.
+            return Judgement(Verdict.UNCERTAIN, 0.5, tuple(signals),
+                             "the address is right, but the title is another page's")
         confidence = (0.95 if expected.exact else 0.85) + (0.04 if title.agrees else 0.0)
         return Judgement(Verdict.SUCCESS, min(confidence, 0.99), tuple(signals), "the address is where the link led")
     if address.agrees is False:
