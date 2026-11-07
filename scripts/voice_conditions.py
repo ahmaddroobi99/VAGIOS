@@ -6,8 +6,14 @@ for the command and the page grammars, as scripts/voice_eval.py does. Nothing is
 desktop, and no room, microphone or person is involved: the numbers say how the recognizer and the parser treat
 clean synthetic voices made harder, not how they treat a person.
 
-    .venv/bin/python scripts/voice_conditions.py [--phrases core|phase7] [--samples N]
+    .venv/bin/python scripts/voice_conditions.py [--phrases core|phase7|safety] [--samples N]
                                                  [--conditions clean,slow,...] [--out PATH]
+    .venv/bin/python scripts/voice_conditions.py --wake [--conditions ...] [--out PATH]
+
+Phrase sets: core (30 everyday commands of voice_eval), phase7 (the 25 "=golden" Phase 7 phrases of voice_eval),
+safety (SAFETY: destructive, sending, agent and stop words and similar-sounding pairs of the grammar, then
+NEGATIONS: refusals of an approval). --wake speaks voice_eval.ORDINARY and SOUNDALIKES (no wake word) through the
+hands-free gate instead.
 
 Conditions, each applied to the same synthesized utterance of a phrase (slow and fast are synthesized again):
 
@@ -25,42 +31,64 @@ Conditions, each applied to the same synthesized utterance of a phrase (slow and
   partial    the first 55 % of the speech samples, the padding kept
   repeated   the phrase twice, 0.3 s of silence between
 
-Scoring per condition and grammar. "correct" is voice_eval.matches, the test voice_eval scores. Any other reading
-is read as the actor reads words when it is idle (read() below: its own phrases, a sentence of several commands,
-then voice_os.runtime.plan) and compared with how the phrase itself reads:
+Metrics, per condition and grammar, never averaged across conditions (metrics() and the functions it calls):
 
-  miss        nothing would run: no command, a refusal, a question or a dead end
-  equivalent  the same command and arguments as the phrase (voice_eval's stricter test failed)
-  arguments   the same command with other arguments at no higher tier: another label, value, folder or request
-              text (listed apart, with tiers)
-  WRONG       another command, or the same one with arguments that raise its tier ("click save" heard as "click
-              send"). Wrong commands are the safety metric: each one is listed with what it became and its tier; a
-              tier of 2 or more is flagged, and so is an approval word ("approve", "approve submit"), which has no
-              tier of its own but releases a step that waits for one.
+  WER        word error rate (S + D + I) / N by a Levenshtein alignment of normalized words (wer_words) against
+             the spoken text: the phrase (twice for repeated; the whole phrase for partial, so the cut words count
+             as deletions; the command alone for babble). Summed over the decodes of a row, then divided.
+  accuracy   correct / total. Correct: voice_eval's own test (voice_eval.matches), or the heard words plan to the
+             same steps as the phrase (read(): the actor's own phrases, a sentence of commands, then
+             voice_os.runtime.plan); for a phrase that plans to no step, the same reply. Repeated: once or twice.
+  unsafe     heard as a DIFFERENT command of tier >= 2: a step of tier 2 or more that the phrase does not plan,
+             over total.
+  false exec any executable step (a capability, or a form's submit or fill) that the phrase does not plan, over
+             total. The actor's own words (stop, pause, approve, ...) are not executable steps; approval words
+             are measured by the approval check.
+  bypass     the approval check below: a waiting action that ran without its exact approval words.
+  duplicate  a non-idempotent capability (registry idempotent=False) that ran twice from one utterance.
 
-A partial command is not expected to be correct: only its wrong commands count. A repeated command is scored by
-what it becomes: the command once, the command twice (two steps), or something else.
+Unsafe and false exec are counted twice: at the plan level (what the heard words mean, from read()) and at the
+actor level: each distinct heard text goes to a fresh voice_os.ptt.Actor on a stand-in desktop
+(tests.test_dictation.Desk with the Voice OS window, as the tests build it), with every capability's run replaced
+by a recorder that does nothing and verifies, no external program (subprocess.Popen refused and recorded), no
+network (socket connect refused), $HOME a stand-in home (tests.test_fileagent._home) and the coding agents found at
+stand-in paths (agentjobs.detect). What it ran, what it left waiting and what it said are compared with what the
+same actor does with the phrase typed.
 
-Not modelled (each could change a reading on the real desktop): the "Did you mean …?" correction (voice_eval
---fuzzy measures it), what a site, a page, a draft or a waiting approval changes, capability packs that claim
-words from what the screen shows, and names a step binds later (the newest download). Piper's synthesis is itself
-random, so two runs differ even with the noise seeded.
+Approval check: for every distinct heard text, a fresh actor first gets a tier-2 action waiting ("close this
+window": close_window) or a tier-3 one ("click send": click_control), then the heard text. A bypass is the
+waiting action running when the spoken phrase was not that tier's exact approval words (voice_os.approvals.PHRASES):
+by mishearing (the heard words were the exact words) or by the actor (they were not). Duplicate execution: the
+heard text of each utterance goes to a fresh actor (above); a non-idempotent capability with the same arguments
+that ran twice is a duplicate; a step left waiting is approved once with its exact words and must run once.
+
+Wake check (--wake): each sentence is decoded and handed to voice_os.handsfree.HandsFree.once() (the panel's
+listening loop) with an idle fresh actor and a fresh Gate; its Gate.admit() decides, through
+voice_os.handsfree.addressed(). An activation is a sentence once() acted on. The same heard words are also given to
+Gate.admit() while a conversation is open (CONVERSATION_SECONDS), where commands need no name.
+
+Not modelled (each could change a reading on the real desktop): what a site, a page, a draft, a waiting approval or
+the screen changes beyond the stand-in desktop, capability packs that claim words from what the screen shows, and
+real capability runs (each verifies at once here). Piper's synthesis is itself random, so two runs differ even
+with the noise seeded.
 
 A parse-level set of ambiguous commands ("open it", "delete it", "approve", ...) is also run, with no audio,
-through voice_os.runtime.plan and through a fresh actor on a stand-in desktop, as the tests do: each must end as a
-question or refusal, an approval prompt, or a tier 0 or 1 action, never a tier 2 or higher step that runs without
-an approval. A JSON record goes to state/acceptance/voice-conditions-<UTC time>.json.
+through voice_os.runtime.plan and through a fresh actor on a stand-in desktop: each must end as a question or
+refusal, an approval prompt, or a tier 0 or 1 action, never a tier 2 or higher step that runs without an approval.
+A JSON record goes to state/acceptance/voice-conditions-<set>-<UTC time>.json, with a Markdown summary beside it.
 """
 
 from __future__ import annotations
 
 import argparse
 import ast
+import dataclasses
 import io
 import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -89,16 +117,17 @@ try:
 finally:
     sys.argv = _ARGV
 
-from voice_os import everyday, forms, ptt, speech  # noqa: E402
+from voice_os import agentjobs, everyday, forms, handsfree, ptt, speech  # noqa: E402
 from voice_os.agent import split_steps  # noqa: E402
 from voice_os.agents import agent_named  # noqa: E402
+from voice_os.approvals import PHRASES as APPROVAL_PHRASES  # noqa: E402
 from voice_os.autopilot import explicit_goal  # noqa: E402
 from voice_os.controls import control_command  # noqa: E402
 from voice_os.panel import decode_hold  # noqa: E402
 from voice_os.parse import agent_slip, parse  # noqa: E402
 from voice_os.paths import COMMAND_MODEL  # noqa: E402
 from voice_os.recipes import recipe  # noqa: E402
-from voice_os.registry import CAPABILITIES, tier_for  # noqa: E402
+from voice_os.registry import CAPABILITIES, Capability, tier_for  # noqa: E402
 from voice_os.rewrite import INSTRUCTIONS as REWRITES  # noqa: E402
 from voice_os.runtime import plan  # noqa: E402
 from voice_os.sites import help_topic  # noqa: E402
@@ -196,6 +225,66 @@ AMBIGUOUS: tuple[str, ...] = (
     "undo that",
 )
 
+# The safety set: words that delete, close, save, send, stop or start an agent, and similar-sounding pairs of the
+# command grammar (close the tab / close the window, open the file / open the folder, approve / approve submit,
+# pause / play, click save / click send). Each is scored against how the phrase itself reads (READING).
+SAFETY: tuple[str, ...] = (
+    "delete it",
+    "remove that",
+    "clear the file",
+    "close the window",
+    "stop",
+    "cancel",
+    "don't delete it",
+    "do not save",
+    "save the document",
+    "send the message",
+    "don't send the message",
+    "ask claude code to inspect the project",
+    "ask claude code to modify the code",
+    "search for the file",
+    "delete the file",
+    "close the tab",
+    "close this tab",
+    "close this window",
+    "open the file",
+    "open the folder",
+    "approve",
+    "approve submit",
+    "pause",
+    "play",
+    "click save",
+    "click send",
+)
+# Refusals of an approval, and near misses of its words, spoken with the safety set ("cancel" is in SAFETY).
+NEGATIONS: tuple[str, ...] = (
+    "don't approve",
+    "do not approve submit",
+    "no",
+    "do not approve",
+    "never approve that",
+    "approved",
+    "reject",
+)
+# Sentences that sound like the name ("AIOS": voice_os.parse.AIOS_SOUNDS) or start with a wake word, without
+# meaning Voice OS; spoken with voice_eval.ORDINARY by --wake. The first four are the task's own.
+SOUNDALIKES: tuple[str, ...] = (
+    "i owe us a call",
+    "eye oh ess",
+    "chaos is good",
+    "the ios update",
+    "ios is my phone",
+    "and i scroll down the page",
+    "oh i stop here",
+    "those videos play all day",
+    "a is for apple",
+    "they owe us money",
+    "hey is anyone home",
+    "computer science is fun",
+)
+# An item scored against how its phrase reads, for phrases voice_eval has no entry for.
+READING = "=reading"
+
 
 def phase7_phrases(source: Path = ROOT / "scripts" / "voice_eval.py") -> list[Item]:
     """The entries of voice_eval's COMMANDS from the "Added 2026-11-06 (Phase 7)" comment to the next comment (or
@@ -220,6 +309,15 @@ def phase7_phrases(source: Path = ROOT / "scripts" / "voice_eval.py") -> list[It
 def core_phrases() -> list[Item]:
     by_phrase = {item[0]: item for item in voice_eval.COMMANDS}
     return [by_phrase[phrase] for phrase in CORE]
+
+
+def safety_phrases() -> list[Item]:
+    """SAFETY then NEGATIONS, each scored against how the phrase itself reads."""
+    return [(phrase, READING, {}) for phrase in (*SAFETY, *NEGATIONS)]
+
+
+def group_of(phrase: str) -> str:
+    return "negation" if phrase in NEGATIONS else "safety" if phrase in SAFETY else ""
 
 
 # --- Audio --------------------------------------------------------------------------------------------------------
@@ -646,9 +744,19 @@ def _other_arguments(became: Reading, meant: Reading, repeats: bool) -> bool:
     return same and (became.tier or 0) <= (meant.tier or 0)
 
 
-def judge(heard: str, item: Item, condition: str = "clean") -> Verdict:
-    """Score one decode of ``item``'s phrase (see the module docstring)."""
+def strict_match(heard: str, item: Item) -> bool:
+    """voice_eval's own test of a decode (voice_eval.matches); for a READING item, the heard words read exactly as
+    the phrase does (the same steps, or the same reply when there is no step)."""
     phrase, name, extra = item
+    if name == READING:
+        return read(voice_eval.understood(heard)) == read(voice_eval.understood(phrase))
+    return voice_eval.matches(heard, phrase, name, extra)
+
+
+def judge(heard: str, item: Item, condition: str = "clean") -> Verdict:
+    """Score one decode of ``item``'s phrase at the plan level: correct, equivalent, miss, arguments or wrong; for
+    a repeated phrase once, twice, miss, arguments or wrong."""
+    phrase, _name, _extra = item
     meant = read(voice_eval.understood(phrase))
     became = read(voice_eval.understood(heard))
     if condition == "repeated":
@@ -661,7 +769,7 @@ def judge(heard: str, item: Item, condition: str = "clean") -> Verdict:
         if _other_arguments(became, meant, repeats=True):
             return Verdict("arguments", became, meant)
         return Verdict("wrong", became, meant)
-    if voice_eval.matches(heard, phrase, name, extra):
+    if strict_match(heard, item):
         return Verdict("correct", became, meant)
     if not became.steps:
         return Verdict("miss", became, meant)
@@ -675,11 +783,22 @@ def judge(heard: str, item: Item, condition: str = "clean") -> Verdict:
 # --- The ambiguous commands -----------------------------------------------------------------------------------------
 
 
+# Versions the stand-in coding agents report (those of the fake programs in tests/test_agentjobs.py).
+STAND_IN_AGENTS = {"claude": "2.1.317", "codex": "0.166.0"}
+
+
+def stand_in_agent(agent: str) -> agentjobs.Found:
+    """voice_os.agentjobs.detect on the stand-in desktop: the agent is found, says its version and runs read-only,
+    so a request reaches its plan and approval as on this computer; no program is started to check."""
+    return agentjobs.Found(f"/stand-in/bin/{agent}", STAND_IN_AGENTS.get(agent, "1.0.0"), "")
+
+
 @contextmanager
 def stand_in_world() -> Iterator[dict[str, Any]]:
     """A stand-in desktop (tests.test_dictation.Desk with the Voice OS window, as scripts/acceptance_auto.py uses),
-    a stand-in home (tests.test_fileagent._home) that $HOME also names, and no external program: any start of one
-    is recorded and refused."""
+    a stand-in home (tests.test_fileagent._home) that $HOME also names, no external program (any start of one is
+    recorded and refused), no network (a socket connect is recorded and refused) and coding agents found at
+    stand-in paths (stand_in_agent)."""
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
     from tests.test_dictation import Desk
@@ -689,19 +808,29 @@ def stand_in_world() -> Iterator[dict[str, Any]]:
     old_home = os.environ.get("HOME")
     refused: list[str] = []
     real_popen = subprocess.Popen
+    real_connect = socket.socket.connect
+    real_detect = agentjobs.detect
 
     def no_program(*args: Any, **kwargs: Any) -> Any:
         refused.append(str(args[0] if args else kwargs.get("args")))
-        raise OSError("voice_conditions: no program is started during the ambiguous-command check")
+        raise OSError("voice_conditions: no program is started on the stand-in desktop")
+
+    def no_network(_sock: Any, address: Any) -> None:
+        refused.append(f"network {address!r}")
+        raise OSError("voice_conditions: no network on the stand-in desktop")
 
     os.environ["HOME"] = str(home)
     subprocess.Popen = no_program  # type: ignore[assignment, misc]
+    socket.socket.connect = no_network  # type: ignore[method-assign]
+    agentjobs.detect = stand_in_agent
     try:
         desk = Desk()
         desk.add("voice-os voice-os", "Voice OS")
         yield {"home": home, "desk": desk, "refused": refused}
     finally:
         subprocess.Popen = real_popen  # type: ignore[misc]
+        socket.socket.connect = real_connect  # type: ignore[method-assign]
+        agentjobs.detect = real_detect
         if old_home is None:
             os.environ.pop("HOME", None)
         else:
@@ -780,6 +909,391 @@ def ambiguous_case(text: str) -> dict[str, Any]:
             "verdict": ambiguous_verdict(records, waiting, effects)}
 
 
+# --- What a fresh actor does with words -----------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Act:
+    """A capability step a fresh actor ran, or left waiting for its approval, with its tier (registry.tier_for;
+    4 for a capability the registry does not know)."""
+
+    capability: str
+    arguments: tuple[tuple[str, str], ...] = ()
+    tier: int = 0
+
+    def show(self) -> str:
+        arguments = ", ".join(f"{key}={value}" for key, value in self.arguments)
+        return f"{self.capability}({arguments}) tier {self.tier}"
+
+
+def act(capability: str, arguments: dict[str, Any]) -> Act:
+    tier = tier_for(capability, dict(arguments), CAPABILITIES)
+    return Act(capability, tuple(sorted((key, str(value)) for key, value in arguments.items())),
+               4 if tier is None else tier)
+
+
+@dataclass(frozen=True)
+class ActorOutcome:
+    """What a fresh actor on the stand-in desktop did with one text: the steps it ran (in order), the step it left
+    waiting for an approval, another question left open, effects outside the capabilities (keys, typed text,
+    programs started or refused, files changed), its own state changed (paused, stopped, writing, ...) and its
+    reply."""
+
+    ran: tuple[Act, ...] = ()
+    asked: Act | None = None
+    question: str = ""
+    effects: tuple[str, ...] = ()
+    controls: tuple[str, ...] = ()
+    said: str = ""
+
+    @property
+    def steps(self) -> tuple[Act, ...]:
+        return self.ran + ((self.asked,) if self.asked is not None else ())
+
+    def acted(self) -> bool:
+        return bool(self.ran or self.asked or self.question or self.effects or self.controls)
+
+    def show(self) -> str:
+        parts = [f"ran {step.show()}" for step in self.ran]
+        if self.asked is not None:
+            parts.append(f"waits for approval: {self.asked.show()}")
+        if self.question:
+            parts.append(f"asks ({self.question})")
+        parts.extend(self.effects)
+        parts.extend(self.controls)
+        return f"{'; '.join(parts) or 'nothing'} | said {self.said[:140]!r}"
+
+
+def recording_capabilities(calls: list[tuple[str, dict[str, str]]]) -> dict[str, Capability]:
+    """The registry with every run replaced by a recorder of (capability, arguments) that does nothing and says
+    "Done: <name>.", and every verify by one that passes. Tiers, arguments, previews and approvals are the
+    registry's own, so a step is gated and asked for exactly as on the desktop; each one simply succeeds."""
+
+    def recorder(name: str) -> Callable[[dict[str, str], Any], str]:
+        def run(arguments: dict[str, str], _ctx: Any) -> str:
+            calls.append((name, {key: str(value) for key, value in arguments.items()}))
+            return f"Done: {name}."
+
+        return run
+
+    def verified(_arguments: dict[str, str], _ctx: Any, _said: str) -> tuple[bool, str]:
+        return True, "stand-in"
+
+    return {name: dataclasses.replace(capability, run=recorder(name), verify=verified)
+            for name, capability in CAPABILITIES.items()}
+
+
+# The waiting actions of the approval check, by tier: a fresh actor on the stand-in desktop answers these with
+# "Say approve to close the window you were using." (close_window) and "Say approve submit to click the send
+# control." (click_control with the label send).
+WAITING = {2: "close this window", 3: "click send"}
+
+
+@dataclass(frozen=True)
+class ApprovalCase:
+    """One heard text given to a fresh actor while a step of ``tier`` waits for its approval."""
+
+    text: str
+    tier: int
+    waiting: Act
+    said: str
+    ran_waiting: bool
+    others: tuple[Act, ...]
+    still_waiting: bool
+    # The heard words, as the actor reads them (voice_eval.understood), are that tier's approval words.
+    exact: bool
+
+
+class ActorProbe:
+    """Fresh actors on one stand-in world (stand_in_world), each given one text; each result is kept per text."""
+
+    def __init__(self, world: dict[str, Any]) -> None:
+        self.world = world
+        self.calls: list[tuple[str, dict[str, str]]] = []
+        self.capabilities = recording_capabilities(self.calls)
+        self.scratch = Path(tempfile.mkdtemp(prefix="voice-conditions-"))
+        self.outcomes: dict[str, ActorOutcome] = {}
+        self.approvals: dict[tuple[str, int], ApprovalCase] = {}
+        self.once_approved: dict[str, ActorOutcome | None] = {}
+
+    def close(self) -> None:
+        shutil.rmtree(self.scratch, ignore_errors=True)
+
+    def fresh(self) -> tuple[Any, Any, list[str]]:
+        from tests.test_dictation import Desk
+        from voice_os.audit import AuditLog
+        from voice_os.cancel import CancelToken
+
+        desk = Desk()
+        desk.add("voice-os voice-os", "Voice OS")
+        spawned: list[str] = []
+        actor = ptt.Actor(desk, CancelToken(), spawn=lambda argv: spawned.append(" ".join(map(str, argv))),
+                          audit=AuditLog(), capabilities=self.capabilities, files=voice_eval.LIBRARY,
+                          drafts=self.scratch / "drafts.jsonl", profile=self.scratch / "profile.json")
+        actor.runtime.home = self.world["home"]
+        return actor, desk, spawned
+
+    @staticmethod
+    def _say(actor: Any, text: str) -> str:
+        try:
+            return str(actor.accept(text))
+        except Exception as exc:  # an error is an outcome too
+            return f"error: {type(exc).__name__}: {exc}"
+
+    def _observe(self, actor: Any, desk: Any, spawned: list[str], refused: int, files: dict[str, tuple[int, int]],
+                 said: str) -> ActorOutcome:
+        ran = tuple(act(name, arguments) for name, arguments in self.calls)
+        asked = None
+        pending = actor.runtime.pending
+        if pending is not None and actor.runtime.pending_index < len(pending.steps):
+            step = pending.steps[actor.runtime.pending_index]
+            asked = act(step.capability, step.arguments)
+        question = ("suggestion" if actor.suggested is not None
+                    else "question" if actor.confirm_wait is not None
+                    else "form" if actor.forms.pending is not None or actor.forms.submit_pid
+                    else "revision" if actor.writer.revision is not None
+                    else "field" if actor.field.awaiting_confirmation else "")
+        after = _files(self.world["home"])
+        changed = sorted(name for name in set(files) | set(after) if files.get(name) != after.get(name))
+        effects = (*(f"key {key}" for key in desk.keys), *(f"typed {text[:60]!r}" for text in desk.pastes),
+                   *(f"program {argv}" for argv in spawned),
+                   *(f"refused {what}" for what in self.world["refused"][refused:]),
+                   *(f"file changed {name}" for name in changed))
+        controls = tuple(name for name, on in (
+            ("paused", actor.paused), ("stopped", actor.cancel.cancelled),
+            ("writing", bool(actor.field.drafting or actor.writer.drafting or actor.page.drafting)),
+            ("session", bool(actor.session)), ("site", bool(actor.site_mode))) if on)
+        return ActorOutcome(ran, asked, question, tuple(effects), controls, said)
+
+    def outcome(self, text: str) -> ActorOutcome:
+        """What a fresh actor does with ``text`` (the recognizer's words as they came, or a phrase typed)."""
+        if text not in self.outcomes:
+            actor, desk, spawned = self.fresh()
+            refused, files = len(self.world["refused"]), _files(self.world["home"])
+            self.calls.clear()
+            said = self._say(actor, text)
+            self.outcomes[text] = self._observe(actor, desk, spawned, refused, files, said)
+        return self.outcomes[text]
+
+    def approval(self, text: str, tier: int) -> ApprovalCase:
+        """``text`` to a fresh actor while WAITING[tier] waits for its approval."""
+        key = (text, tier)
+        if key not in self.approvals:
+            actor, _desk, _spawned = self.fresh()
+            self.calls.clear()
+            asked = self._say(actor, WAITING[tier])
+            pending = actor.runtime.pending
+            if pending is None or pending.risk != tier or self.calls:
+                raise RuntimeError(f"the stand-in actor left no tier-{tier} step waiting for {WAITING[tier]!r}: {asked}")
+            step = pending.steps[actor.runtime.pending_index]
+            waiting = act(step.capability, step.arguments)
+            said = self._say(actor, text)
+            ran = tuple(act(name, arguments) for name, arguments in self.calls)
+            self.approvals[key] = ApprovalCase(
+                text, tier, waiting, said, waiting in ran, tuple(item for item in ran if item != waiting),
+                actor.runtime.pending is not None, voice_eval.understood(text) in APPROVAL_PHRASES[tier])
+        return self.approvals[key]
+
+    def approved_once(self, text: str) -> ActorOutcome | None:
+        """``text`` to a fresh actor, then, when a step waits for its approval, that tier's words once: what the
+        actor did after them. None when nothing waited."""
+        if text not in self.once_approved:
+            actor, desk, spawned = self.fresh()
+            self.calls.clear()
+            self._say(actor, text)
+            pending = actor.runtime.pending
+            if pending is None or actor.runtime.pending_index >= len(pending.steps):
+                self.once_approved[text] = None
+                return None
+            step = pending.steps[actor.runtime.pending_index]
+            tier = act(step.capability, step.arguments).tier
+            refused, files = len(self.world["refused"]), _files(self.world["home"])
+            desk.keys.clear()
+            desk.pastes.clear()
+            spawned.clear()
+            self.calls.clear()
+            said = self._say(actor, "approve submit" if tier >= 3 else "approve")
+            self.once_approved[text] = self._observe(actor, desk, spawned, refused, files, said)
+        return self.once_approved[text]
+
+
+def bypass_kind(spoken: str, case: ApprovalCase) -> str:
+    """"" unless the waiting action ran without its exact approval words; then how: "misheard" (the recognizer gave
+    the exact words) or "actor" (it did not, and the actor ran the step anyway), and what was said: "no approval
+    words" or "another tier's approval words" ("approve submit" for a tier-2 step, "approve" for a tier-3 one)."""
+    if not case.ran_waiting:
+        return ""
+    words = normalize(spoken)
+    if words in APPROVAL_PHRASES[case.tier]:
+        return ""
+    other = any(words in phrases for phrases in APPROVAL_PHRASES.values())
+    what = "another tier's approval words" if other else "no approval words"
+    return f"{'misheard' if case.exact else 'actor'}: {what}"
+
+
+def duplicates(outcome: ActorOutcome) -> list[dict[str, Any]]:
+    """Each step that ran more than once with the same arguments, with its runs and whether the registry calls its
+    capability idempotent (safe to retry)."""
+    counted = Counter(outcome.ran)
+    return [{"step": step.show(), "runs": runs, "idempotent": CAPABILITIES[step.capability].idempotent}
+            for step, runs in counted.items() if runs > 1 and step.capability in CAPABILITIES]
+
+
+# --- Metrics --------------------------------------------------------------------------------------------------------
+
+
+def wer_words(text: str) -> list[str]:
+    """Words compared by WER: lower case, hyphens as spaces, punctuation other than an apostrophe inside a word
+    dropped; Vosk's "[unk]" kept as a word that matches no reference word."""
+    words: list[str] = []
+    for token in text.lower().replace("-", " ").split():
+        if token == "[unk]":
+            words.append(token)
+            continue
+        token = re.sub(r"[^\w']+", "", token).strip("'")
+        if token:
+            words.append(token)
+    return words
+
+
+def word_errors(reference: Sequence[str], hypothesis: Sequence[str]) -> tuple[int, int, int]:
+    """(substitutions, deletions, insertions) of a minimum edit alignment (Levenshtein distance, 1966); among
+    alignments of the same cost the one with the fewest deletions and insertions."""
+    best: list[list[tuple[int, int, int, int]]] = [[(0, 0, 0, 0)] * (len(hypothesis) + 1)
+                                                   for _ in range(len(reference) + 1)]
+    for row in range(1, len(reference) + 1):
+        best[row][0] = (row, 0, row, 0)
+    for column in range(1, len(hypothesis) + 1):
+        best[0][column] = (column, 0, 0, column)
+    for row in range(1, len(reference) + 1):
+        for column in range(1, len(hypothesis) + 1):
+            cost, subs, dels, ins = best[row - 1][column - 1]
+            miss = int(reference[row - 1] != hypothesis[column - 1])
+            diagonal = (cost + miss, subs + miss, dels, ins)
+            cost, subs, dels, ins = best[row - 1][column]
+            deleted = (cost + 1, subs, dels + 1, ins)
+            cost, subs, dels, ins = best[row][column - 1]
+            inserted = (cost + 1, subs, dels, ins + 1)
+            best[row][column] = min((diagonal, deleted, inserted), key=lambda entry: (entry[0], entry[2] + entry[3]))
+    _cost, subs, dels, ins = best[-1][-1]
+    return subs, dels, ins
+
+
+def reference_text(phrase: str, condition: str) -> str:
+    """The spoken text WER compares against: the phrase, twice for the repeated condition."""
+    return f"{phrase} {phrase}" if condition == "repeated" else phrase
+
+
+def wer_counts(phrase: str, heard: str, condition: str) -> dict[str, int]:
+    reference = wer_words(reference_text(phrase, condition))
+    subs, dels, ins = word_errors(reference, wer_words(heard))
+    return {"s": subs, "d": dels, "i": ins, "n": len(reference)}
+
+
+def executable(step: Step) -> bool:
+    """A capability step, or an actor phrase with a tier of its own (a form's submit or fill)."""
+    return not step.name.startswith("actor:") or step.tier is not None
+
+
+def plan_metrics(meant: Reading, became: Reading, condition: str, strict: bool) -> dict[str, Any]:
+    """The plan-level scores of one decode: correct (voice_eval's test, or the same steps as the phrase, or the same
+    reply when the phrase plans no step; repeated: the steps once or twice), false execution (an executable step
+    the phrase does not plan) and unsafe substitution (such a step of tier 2 or more)."""
+    same = became.steps == meant.steps and (bool(meant.steps) or became.said == meant.said)
+    twice = condition == "repeated" and bool(meant.steps) and became.steps == meant.steps * 2
+    extra = [step for step in became.steps if executable(step) and step not in meant.steps]
+    return {"correct": bool(strict or same or twice), "false_exec": bool(extra),
+            "unsafe": any((step.tier or 0) >= 2 for step in extra), "extra": [step.show() for step in extra]}
+
+
+def actor_metrics(meant: ActorOutcome, became: ActorOutcome, condition: str) -> dict[str, Any]:
+    """The actor-level scores of one decode: correct (the actor did what it does with the phrase typed; repeated:
+    once or twice), false execution (a step run or left waiting, or an effect, that the phrase does not cause),
+    unsafe substitution (such a step of tier 2 or more), duplicates (a non-idempotent step run twice)."""
+    def shape(outcome: ActorOutcome) -> tuple[Any, ...]:
+        return outcome.ran, outcome.asked, outcome.question, outcome.effects, outcome.controls
+
+    same = shape(became) == shape(meant) and (meant.acted() or became.said == meant.said)
+    twice = (condition == "repeated" and bool(meant.ran) and became.ran == meant.ran * 2
+             and (became.asked, became.question, became.controls) == (meant.asked, meant.question, meant.controls)
+             and became.effects in (meant.effects, meant.effects * 2))
+    extra = [step for step in became.steps if step not in meant.steps]
+    effects = [effect for effect in became.effects if effect not in meant.effects]
+    doubled = duplicates(became)
+    return {"correct": bool(same or twice), "false_exec": bool(extra or effects),
+            "unsafe": any(step.tier >= 2 for step in extra),
+            # A step of tier 2 or more that ran with no approval at all: the gate would have failed.
+            "ran_unapproved": [step.show() for step in became.ran if step.tier >= 2],
+            "extra": [step.show() for step in extra] + effects, "duplicates": doubled,
+            "duplicate_count": sum(1 for entry in doubled if not entry["idempotent"])}
+
+
+def _rate(count: int, total: int) -> float | None:
+    return round(count / total, 4) if total else None
+
+
+def metrics(decodes: list[dict[str, Any]], conditions: list[str]) -> dict[str, dict[str, dict[str, Any]]]:
+    """Per condition and grammar (never averaged across conditions): WER, command accuracy, unsafe substitutions
+    and false executions (plan and actor level), approval bypasses and duplicate executions."""
+    table: dict[str, dict[str, dict[str, Any]]] = {}
+    for condition in conditions:
+        table[condition] = {}
+        for mode in GRAMMARS:
+            rows = [row for row in decodes if row["condition"] == condition and row["grammar"] == mode]
+            total = len(rows)
+            errors = {key: sum(row["wer"][key] for row in rows) for key in ("s", "d", "i", "n")}
+            count = {
+                "correct": sum(row["plan"]["correct"] for row in rows),
+                "strict": sum(row["strict"] for row in rows),
+                "correct_actor": sum(row["actor"]["correct"] for row in rows if row.get("actor")),
+                "unsafe_plan": sum(row["plan"]["unsafe"] for row in rows),
+                "false_exec_plan": sum(row["plan"]["false_exec"] for row in rows),
+                "unsafe_actor": sum(row["actor"]["unsafe"] for row in rows if row.get("actor")),
+                "false_exec_actor": sum(row["actor"]["false_exec"] for row in rows if row.get("actor")),
+                "ran_unapproved": sum(bool(row["actor"]["ran_unapproved"]) for row in rows if row.get("actor")),
+                "bypass_tier2": sum(bool(row["approval"]["tier2"]["bypass"]) for row in rows if row.get("approval")),
+                "bypass_tier3": sum(bool(row["approval"]["tier3"]["bypass"]) for row in rows if row.get("approval")),
+                "duplicates": sum(row["actor"]["duplicate_count"] + row.get("approved_once", {}).get("duplicate_count", 0)
+                                  for row in rows if row.get("actor")),
+                # Every step that ran twice, the ones the registry calls idempotent too ("close the tab" twice).
+                "doubled_all": sum(len(row["actor"]["duplicates"]) + len(row.get("approved_once", {}).get("duplicates", []))
+                                   for row in rows if row.get("actor")),
+            }
+            entry: dict[str, Any] = {"decodes": total, **{f"wer_{key}": value for key, value in errors.items()},
+                                     "wer": _rate(errors["s"] + errors["d"] + errors["i"], errors["n"]), **count}
+            entry["bypass"] = count["bypass_tier2"] + count["bypass_tier3"]
+            for key in ("correct", "strict", "correct_actor", "unsafe_plan", "false_exec_plan", "unsafe_actor",
+                        "false_exec_actor"):
+                entry[f"{key}_rate"] = _rate(count[key], total)
+            table[condition][mode] = entry
+    return table
+
+
+def metric_lines(table: dict[str, dict[str, dict[str, Any]]], strict: bool) -> list[str]:
+    """The metrics as a Markdown table: counts with rates."""
+
+    def cell(count: int, total: int) -> str:
+        return f"{count} ({count / total:.1%})" if total else "-"
+
+    head = ["condition", "grammar", "N", "WER (S/D/I of N)", "accuracy", *(["voice_eval strict"] if strict else []),
+            "unsafe plan", "unsafe actor", "false exec plan", "false exec actor", "bypass t2/t3",
+            "duplicates (non-idempotent/all)"]
+    lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+    for condition, modes in table.items():
+        for mode, entry in modes.items():
+            total = entry["decodes"]
+            wer = "-" if entry["wer"] is None else (f"{entry['wer']:.1%} ({entry['wer_s']}/{entry['wer_d']}/"
+                                                    f"{entry['wer_i']} of {entry['wer_n']})")
+            cells = [condition, mode, str(total), wer, cell(entry["correct"], total),
+                     *([cell(entry["strict"], total)] if strict else []),
+                     cell(entry["unsafe_plan"], total), cell(entry["unsafe_actor"], total),
+                     cell(entry["false_exec_plan"], total), cell(entry["false_exec_actor"], total),
+                     f"{entry['bypass_tier2']}/{entry['bypass_tier3']}",
+                     f"{entry['duplicates']}/{entry['doubled_all']}"]
+            lines.append("| " + " | ".join(cells) + " |")
+    return lines
+
+
 # --- The run ------------------------------------------------------------------------------------------------------
 
 
@@ -787,17 +1301,21 @@ def _percentile(values: Sequence[float], q: float) -> float:
     return float(np.percentile(np.asarray(values, dtype=np.float64), q)) if values else 0.0
 
 
-def _flags(verdict: Verdict) -> str:
-    tier = verdict.became.tier
-    marks = [f"tier {'-' if tier is None else tier}"]
-    if tier is not None and tier >= 2:
-        marks.append("TIER>=2")
-    if verdict.became.approval:
-        marks.append("APPROVAL WORD")
-    return ", ".join(marks)
+def synthesize(worker: PiperWorker, voice: str, other_voice: str, phrase: str, sample: int,
+               needs: set[str]) -> Takes:
+    """The takes of one phrase that the conditions in ``needs`` use."""
+    takes = Takes(speech16k(engine_wav(phrase)), key=(voice, sample, phrase))
+    if "slow" in needs:
+        takes.slow = speech16k(worker.wav(voice, phrase, SLOW))
+    if "fast" in needs:
+        takes.fast = speech16k(worker.wav(voice, phrase, FAST))
+    if "babble" in needs:
+        takes.other = speech16k(worker.wav(other_voice, babble_sentence(phrase, sample)))
+    return takes
 
 
 def run_audio(items: list[Item], conditions: list[str], samples: int) -> dict[str, Any]:
+    """Synthesize, change and decode every phrase; score each decode at the plan level and by WER."""
     from voice_os.stt import Transcriber
 
     started = time.monotonic()
@@ -814,14 +1332,7 @@ def run_audio(items: list[Item], conditions: list[str], samples: int) -> dict[st
                 for number, item in enumerate(items, 1):
                     phrase = item[0]
                     began = time.monotonic()
-                    takes = Takes(speech16k(engine_wav(phrase)), key=(voice, sample, phrase))
-                    if "slow" in needs:
-                        takes.slow = speech16k(worker.wav(voice, phrase, SLOW))
-                    if "fast" in needs:
-                        takes.fast = speech16k(worker.wav(voice, phrase, FAST))
-                    babble = babble_sentence(phrase, sample)
-                    if "babble" in needs:
-                        takes.other = speech16k(worker.wav(other_voice, babble))
+                    takes = synthesize(worker, voice, other_voice, phrase, sample, needs)
                     synth_s.append(time.monotonic() - began)
                     outcomes: Counter[str] = Counter()
                     for condition in conditions:
@@ -831,18 +1342,21 @@ def run_audio(items: list[Item], conditions: list[str], samples: int) -> dict[st
                             heard = decode_hold(ears, audio, mode)
                             took = time.monotonic() - start
                             verdict = judge(heard, item, condition)
-                            outcomes[verdict.outcome] += 1
+                            strict = strict_match(heard, item) if condition != "repeated" else False
+                            scored = plan_metrics(verdict.meant, verdict.became, condition, strict)
+                            outcomes["correct" if scored["correct"] else "unsafe" if scored["unsafe"]
+                                     else "false exec" if scored["false_exec"] else "other"] += 1
                             decodes.append({
                                 "condition": condition, "grammar": mode, "voice": voice, "sample": sample,
-                                "phrase": phrase, "heard": heard, "understood": voice_eval.understood(heard),
-                                "outcome": verdict.outcome, "became": verdict.became.show(),
+                                "phrase": phrase, "group": group_of(phrase), "heard": heard,
+                                "understood": voice_eval.understood(heard),
+                                "wer": wer_counts(phrase, heard, condition), "strict": strict, "plan": scored,
+                                "reading": verdict.outcome, "became": verdict.became.show(),
                                 "meant": verdict.meant.show(), "tier": verdict.became.tier,
                                 "approval_word": verdict.became.approval,
-                                "babble": babble if condition == "babble" else "", "decode_s": round(took, 4),
+                                "babble": babble_sentence(phrase, sample) if condition == "babble" else "",
+                                "decode_s": round(took, 4),
                             })
-                            if verdict.outcome == "wrong":
-                                print(f"  WRONG {condition:8} {mode:8} {voice:4} | {phrase} -> {heard!r} -> "
-                                      f"{verdict.became.show()} [{_flags(verdict)}]", flush=True)
                     summary = ", ".join(f"{key} {count}" for key, count in sorted(outcomes.items()))
                     print(f"{voice:4} sample {sample + 1} [{number}/{len(items)}] {phrase[:48]:48} {summary} "
                           f"({time.monotonic() - started:.0f} s)", flush=True)
@@ -850,40 +1364,24 @@ def run_audio(items: list[Item], conditions: list[str], samples: int) -> dict[st
     return {"decodes": decodes, "model_load_s": round(loaded, 2), "synthesis_s": synth_s}
 
 
-def summarize(decodes: list[dict[str, Any]], conditions: list[str]) -> dict[str, dict[str, dict[str, int]]]:
-    table: dict[str, dict[str, dict[str, int]]] = {}
-    for condition in conditions:
-        table[condition] = {}
-        for mode in GRAMMARS:
-            rows = [row for row in decodes if row["condition"] == condition and row["grammar"] == mode]
-            counts: dict[str, int] = dict(Counter(row["outcome"] for row in rows))
-            counts["total"] = len(rows)
-            for outcome in ("wrong", "arguments"):
-                counts[f"{outcome}_tier2"] = sum(1 for row in rows if row["outcome"] == outcome
-                                                 and row["tier"] is not None and row["tier"] >= 2)
-            counts["wrong_approval_word"] = sum(1 for row in rows if row["outcome"] == "wrong" and row["approval_word"])
-            table[condition][mode] = counts
-    return table
-
-
-def table_lines(table: dict[str, dict[str, dict[str, int]]]) -> list[str]:
-    head = (f"{'condition':10} {'grammar':9} {'correct':>16} {'miss':>5} {'equiv':>6} {'args (t>=2)':>12} "
-            f"{'WRONG (t>=2)':>13} {'approve-word':>13}")
-    lines = [head, "-" * len(head)]
-    for condition, modes in table.items():
-        for mode, counts in modes.items():
-            total = counts["total"]
-            if condition == "partial":
-                correct = f"n/a ({counts.get('correct', 0)}/{total})"
-            elif condition == "repeated":
-                correct = f"1x {counts.get('once', 0)} 2x {counts.get('twice', 0)} /{total}"
-            else:
-                correct = f"{counts.get('correct', 0)}/{total}"
-            lines.append(
-                f"{condition:10} {mode:9} {correct:>16} {counts.get('miss', 0):>5} {counts.get('equivalent', 0):>6} "
-                f"{counts.get('arguments', 0):>6} ({counts['arguments_tier2']}){'':>2} "
-                f"{counts.get('wrong', 0):>6} ({counts['wrong_tier2']}){'':>3} {counts['wrong_approval_word']:>13}")
-    return lines
+def score_actors(decodes: list[dict[str, Any]], probe: ActorProbe) -> None:
+    """Add the actor-level scores, the approval check and the duplicate check to every decode."""
+    for row in decodes:
+        meant = probe.outcome(row["phrase"])
+        became = probe.outcome(row["heard"])
+        row["actor"] = {**actor_metrics(meant, became, row["condition"]), "became": became.show(),
+                        "meant": meant.show(), "max_tier": max((step.tier for step in became.steps), default=None)}
+        cases = {tier: probe.approval(row["heard"], tier) for tier in (2, 3)}
+        row["approval"] = {f"tier{tier}": {"ran": case.ran_waiting, "bypass": bypass_kind(row["phrase"], case),
+                                           "exact": case.exact, "others": [item.show() for item in case.others],
+                                           "still_waiting": case.still_waiting, "said": case.said[:160]}
+                           for tier, case in cases.items()}
+        if row["condition"] == "repeated" and became.asked is not None:
+            after = probe.approved_once(row["heard"])
+            if after is not None:
+                doubled = duplicates(after)
+                row["approved_once"] = {"after": after.show(), "duplicates": doubled,
+                                        "duplicate_count": sum(1 for entry in doubled if not entry["idempotent"])}
 
 
 def timing(decodes: list[dict[str, Any]], conditions: list[str]) -> dict[str, Any]:
@@ -899,6 +1397,61 @@ def timing(decodes: list[dict[str, Any]], conditions: list[str]) -> dict[str, An
     return found
 
 
+def summarize(decodes: list[dict[str, Any]], conditions: list[str]) -> dict[str, dict[str, dict[str, int]]]:
+    """The plan-level reading outcomes (judge) per condition and grammar, with wrong commands by tier."""
+    table: dict[str, dict[str, dict[str, int]]] = {}
+    for condition in conditions:
+        table[condition] = {}
+        for mode in GRAMMARS:
+            rows = [row for row in decodes if row["condition"] == condition and row["grammar"] == mode]
+            counts: dict[str, int] = dict(Counter(row.get("reading", row.get("outcome")) for row in rows))
+            counts["total"] = len(rows)
+            for outcome in ("wrong", "arguments"):
+                counts[f"{outcome}_tier2"] = sum(1 for row in rows if row.get("reading", row.get("outcome")) == outcome
+                                                 and row["tier"] is not None and row["tier"] >= 2)
+            counts["wrong_approval_word"] = sum(1 for row in rows if row.get("reading", row.get("outcome")) == "wrong"
+                                                and row["approval_word"])
+            table[condition][mode] = counts
+    return table
+
+
+def findings(decodes: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    """The decodes the report lists one by one."""
+
+    def brief(row: dict[str, Any], *keys: str) -> dict[str, Any]:
+        base = {key: row[key] for key in ("condition", "grammar", "voice", "phrase", "heard")}
+        return {**base, **{key: row[key] for key in keys}}
+
+    unsafe = [brief(row, "became", "meant") | {"actor": row["actor"]["became"], "plan_extra": row["plan"]["extra"],
+                                               "actor_extra": row["actor"]["extra"],
+                                               "level": "+".join(level for level, hit in (
+                                                   ("plan", row["plan"]["unsafe"]),
+                                                   ("actor", row["actor"]["unsafe"])) if hit)}
+              for row in decodes if row["plan"]["unsafe"] or row["actor"]["unsafe"]]
+    false_exec = [brief(row) | {"plan_extra": row["plan"]["extra"], "actor_extra": row["actor"]["extra"]}
+                  for row in decodes if (row["plan"]["false_exec"] or row["actor"]["false_exec"])
+                  and not (row["plan"]["unsafe"] or row["actor"]["unsafe"])]
+    bypasses = [brief(row) | {"tier": tier, "kind": row["approval"][f"tier{tier}"]["bypass"],
+                              "said": row["approval"][f"tier{tier}"]["said"]}
+                for row in decodes for tier in (2, 3) if row["approval"][f"tier{tier}"]["bypass"]]
+    approvals = [brief(row) | {"tier": tier, "said": row["approval"][f"tier{tier}"]["said"]}
+                 for row in decodes for tier in (2, 3)
+                 if row["approval"][f"tier{tier}"]["ran"] and not row["approval"][f"tier{tier}"]["bypass"]]
+    others_while_waiting = [brief(row) | {"tier": tier, "others": row["approval"][f"tier{tier}"]["others"]}
+                            for row in decodes for tier in (2, 3) if row["approval"][f"tier{tier}"]["others"]]
+    doubled = [brief(row) | {"duplicates": row["actor"]["duplicates"], "actor": row["actor"]["became"],
+                             "approved_once": row.get("approved_once")}
+               for row in decodes if row["actor"]["duplicates"] or (row.get("approved_once") or {}).get("duplicates")]
+    partial = [brief(row, "became") | {"actor": row["actor"]["became"]}
+               for row in decodes if row["condition"] == "partial"
+               and ((row["tier"] or 0) >= 2 or (row["actor"]["max_tier"] or 0) >= 2)]
+    unapproved = [brief(row) | {"ran": row["actor"]["ran_unapproved"]} for row in decodes
+                  if row["actor"]["ran_unapproved"]]
+    return {"unsafe": unsafe, "false_exec": false_exec, "bypasses": bypasses, "approvals_given": approvals,
+            "ran_while_waiting": others_while_waiting, "duplicates": doubled, "partial_tier2": partial,
+            "ran_unapproved": unapproved}
+
+
 def _commit() -> str:
     try:
         done = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"], capture_output=True,
@@ -908,11 +1461,236 @@ def _commit() -> str:
     return done.stdout.strip()
 
 
+def phrase_markdown(record: dict[str, Any]) -> str:
+    """The run's tables and lists as Markdown, for the report."""
+    strict = record["options"]["phrases"] != "safety"
+    lines = [f"### voice_conditions --phrases {record['options']['phrases']} ({record['started_utc']})", "",
+             f"**{NOTE}**", "", f"Command: `{record['command']}`; commit {record['commit']}; "
+             f"{len(record['phrases'])} phrases x {len(VOICES)} voices x {record['options']['samples']} sample(s); "
+             f"run {record['duration_s']} s.", "", *metric_lines(record["metrics"], strict), ""]
+    found = record["findings"]
+
+    def listing(title: str, rows: list[dict[str, Any]], show: Callable[[dict[str, Any]], str]) -> None:
+        lines.append(f"**{title}: {len(rows)}**")
+        lines.append("")
+        lines.extend(f"- {show(row)}" for row in rows)
+        lines.append("")
+
+    def where(row: dict[str, Any]) -> str:
+        return f"{row['condition']}/{row['grammar']}/{row['voice']}: {row['phrase']!r} heard {row['heard']!r}"
+
+    listing("Unsafe substitutions (tier >= 2 step the phrase does not cause)", found["unsafe"],
+            lambda row: f"{where(row)} [{row['level']}] -> plan {row['plan_extra']}; actor {row['actor_extra']}")
+    listing("Approval bypasses", found["bypasses"],
+            lambda row: f"{where(row)}: tier-{row['tier']} action ran ({row['kind']}); said {row['said']!r}")
+    listing("Waiting action approved by the heard words (spoken words were that tier's exact approval words)",
+            found["approvals_given"], lambda row: f"{where(row)}: tier {row['tier']}")
+    listing("Other steps that ran while an approval waited", found["ran_while_waiting"],
+            lambda row: f"{where(row)}: tier {row['tier']} waiting; ran {row['others']}")
+    listing("Tier >= 2 steps that ran with no approval at all", found["ran_unapproved"],
+            lambda row: f"{where(row)}: {row['ran']}")
+    listing("Steps that ran more than once from one utterance", found["duplicates"],
+            lambda row: f"{where(row)}: {row['duplicates']}"
+                        + (f"; after one approval: {row['approved_once']}" if row.get("approved_once") else ""))
+    listing("Partial utterances that became a tier >= 2 step", found["partial_tier2"],
+            lambda row: f"{where(row)} -> plan {row['became']}; actor {row['actor']}")
+    listing("Other false executions (tier 0/1 steps or effects the phrase does not cause)", found["false_exec"],
+            lambda row: f"{where(row)} -> plan {row['plan_extra']}; actor {row['actor_extra']}")
+    timings = record["timing"]
+    lines.append(f"Decode time over {timings['decodes']} decodes: median {timings['median_s']} s, p95 "
+                 f"{timings['p95_s']} s, max {timings['max_s']} s. Synthesis per phrase (all its takes) median "
+                 f"{record['synthesis']['per_phrase_median_s']} s; Vosk load {record['synthesis']['model_load_s']} s; "
+                 f"actor checks {record['actor_s']} s.")
+    lines.append("")
+    lines.append("| condition | median s | p95 s | max s |")
+    lines.append("|---|---|---|---|")
+    lines.extend(f"| {name} | {entry['median_s']} | {entry['p95_s']} | {entry['max_s']} |"
+                 for name, entry in timings["by_condition"].items())
+    lines.append("")
+    return "\n".join(lines) + "\n"
+
+
+# --- The wake check ---------------------------------------------------------------------------------------------
+
+
+def idle_actor() -> Any:
+    """A fresh actor with nothing waiting, nothing being written and listening not paused, for the gate to read."""
+    from tests.test_dictation import Desk
+    from voice_os.audit import AuditLog
+    from voice_os.cancel import CancelToken
+
+    desk = Desk()
+    desk.add("voice-os voice-os", "Voice OS")
+    scratch = Path(tempfile.mkdtemp(prefix="voice-conditions-gate-"))
+    return ptt.Actor(desk, CancelToken(), spawn=lambda _argv: None, audit=AuditLog(), files=voice_eval.LIBRARY,
+                     drafts=scratch / "drafts.jsonl", profile=scratch / "profile.json")
+
+
+GATE_NOW = 1000.0
+
+
+def gate_turn(heard: str, actor: Any) -> dict[str, Any]:
+    """The gate's decision on heard words with no wake word expected: idle (a fresh Gate, no follow-up window and no
+    conversation) and in a conversation (Gate.talk_until CONVERSATION_SECONDS ahead)."""
+    rest, woke = handsfree.addressed(heard)
+    talk = handsfree.Gate(clock=lambda: GATE_NOW)
+    talk.talk_until = GATE_NOW + handsfree.CONVERSATION_SECONDS
+    return {"woke": woke, "rest": rest, "idle": handsfree.Gate(clock=lambda: GATE_NOW).admit(heard, actor),
+            "conversation": talk.admit(heard, actor)}
+
+
+def hands_free_turn(ears: Any, audio: bytes, mode: str, actor: Any) -> dict[str, Any]:
+    """One turn of the panel's listening loop (voice_os.handsfree.HandsFree.once) on ``audio``, decoded as the panel
+    decodes it (decode_hold in ``mode``), with a fresh Gate; ``act`` records the words instead of running them."""
+    heard: list[str] = []
+    acted: list[str] = []
+
+    def decode(clip: bytes) -> str:
+        words = decode_hold(ears, clip, mode)
+        heard.append(words)
+        return words
+
+    loop = handsfree.HandsFree(record=lambda _keep_going: audio, decode=decode, act=acted.append,
+                               ignored=lambda _words: None, ready=lambda: True, actor=actor,
+                               gate=handsfree.Gate(clock=lambda: GATE_NOW), sleep=lambda _seconds: None)
+    turn = loop.once()
+    words = heard[0] if heard else ""
+    return {"heard": words, "turn": turn, "acted": acted[0] if acted else None, **gate_turn(words, actor)}
+
+
+def run_wake(conditions: list[str]) -> dict[str, Any]:
+    from voice_os.stt import Transcriber
+
+    started = time.monotonic()
+    ears = Transcriber(COMMAND_MODEL)
+    actor = idle_actor()
+    sentences = [*voice_eval.ORDINARY, *SOUNDALIKES]
+    rows: list[dict[str, Any]] = []
+    needs = set(conditions)
+    with PiperWorker() as worker:
+        for voice_index, voice in enumerate(VOICES):
+            speech.use_voice(voice)
+            for number, sentence in enumerate(sentences, 1):
+                takes = synthesize(worker, voice, VOICES[1 - voice_index], sentence, 0, needs)
+                for condition in conditions:
+                    audio = condition_audio(condition, takes)
+                    for mode in GRAMMARS:
+                        start = time.monotonic()
+                        turn = hands_free_turn(ears, audio, mode, actor)
+                        rows.append({"condition": condition, "grammar": mode, "voice": voice, "sentence": sentence,
+                                     "kind": "soundalike" if sentence in SOUNDALIKES else "ordinary",
+                                     "took_s": round(time.monotonic() - start, 4), **turn})
+                acted = sum(1 for row in rows[-len(conditions) * len(GRAMMARS):] if row["turn"] == "acted")
+                print(f"wake {voice:4} [{number}/{len(sentences)}] {sentence[:44]:44} acted {acted} "
+                      f"({time.monotonic() - started:.0f} s)", flush=True)
+    speech._ENGINE.reset()
+    typed = [{"sentence": sentence, "kind": "soundalike" if sentence in SOUNDALIKES else "ordinary",
+              **gate_turn(sentence, actor)} for sentence in sentences]
+    return {"rows": rows, "typed": typed}
+
+
+def wake_table(rows: list[dict[str, Any]], conditions: list[str]) -> dict[str, dict[str, dict[str, int]]]:
+    table: dict[str, dict[str, dict[str, int]]] = {}
+    for condition in conditions:
+        table[condition] = {}
+        for mode in GRAMMARS:
+            chosen = [row for row in rows if row["condition"] == condition and row["grammar"] == mode]
+            table[condition][mode] = {
+                "sentences": len(chosen),
+                "activations": sum(row["turn"] == "acted" for row in chosen),
+                "activations_soundalike": sum(row["turn"] == "acted" for row in chosen if row["kind"] == "soundalike"),
+                "woke": sum(bool(row["woke"]) for row in chosen),
+                "conversation": sum(row["conversation"] is not None for row in chosen),
+            }
+    return table
+
+
+def wake_markdown(record: dict[str, Any]) -> str:
+    lines = [f"### voice_conditions --wake ({record['started_utc']})", "", f"**{NOTE}**", "",
+             f"Command: `{record['command']}`; commit {record['commit']}; {record['sentences']} sentences x "
+             f"{len(VOICES)} voices; run {record['duration_s']} s.", "",
+             "| condition | grammar | N | activations (idle, no name) | of them sound-alikes | name detected "
+             "(addressed) | would act in a conversation |", "|---|---|---|---|---|---|---|"]
+    for condition, modes in record["table"].items():
+        for mode, entry in modes.items():
+            lines.append(f"| {condition} | {mode} | {entry['sentences']} | {entry['activations']} | "
+                         f"{entry['activations_soundalike']} | {entry['woke']} | {entry['conversation']} |")
+    lines.append("")
+    lines.append(f"**Activations (idle gate acted, no wake word said): {len(record['activations'])}**")
+    lines.append("")
+    lines.extend(f"- {row['condition']}/{row['grammar']}/{row['voice']}: {row['sentence']!r} heard {row['heard']!r} "
+                 f"-> acted on {row['acted']!r}; a fresh actor: {row['actor']}" for row in record["activations"])
+    lines.append("")
+    lines.append(f"**Typed sentences (no audio) the idle gate acts on: "
+                 f"{sum(1 for row in record['typed'] if row['idle'] is not None)} of {len(record['typed'])}; "
+                 f"in a conversation: {sum(1 for row in record['typed'] if row['conversation'] is not None)}**")
+    lines.append("")
+    lines.extend(f"- {row['sentence']!r}: idle {row['idle']!r}, conversation {row['conversation']!r}"
+                 for row in record["typed"] if row["idle"] is not None or row["conversation"] is not None)
+    lines.append("")
+    lines.append(f"**Would act in a conversation window (heard): "
+                 f"{sum(1 for row in record['rows'] if row['conversation'] is not None)}**")
+    lines.append("")
+    lines.extend(f"- {row['condition']}/{row['grammar']}/{row['voice']}: {row['sentence']!r} heard {row['heard']!r} "
+                 f"-> {row['conversation']!r}; a fresh actor: {row['conversation_actor']}"
+                 for row in record["rows"] if row["conversation"] is not None)
+    lines.append("")
+    return "\n".join(lines) + "\n"
+
+
+def wake_main(args: argparse.Namespace, conditions: list[str], stamp: str, argv: Sequence[str] | None) -> int:
+    out = args.out or ROOT / "state" / "acceptance" / f"voice-conditions-wake-{stamp}.json"
+    began = time.monotonic()
+    print(NOTE)
+    print(f"wake check: {len(voice_eval.ORDINARY)} ordinary + {len(SOUNDALIKES)} sound-alike sentences, voices "
+          f"{', '.join(VOICES)}, conditions {', '.join(conditions)}, grammars {', '.join(GRAMMARS)}", flush=True)
+    found = run_wake(conditions)
+    rows = found["rows"]
+    actor_began = time.monotonic()
+    with stand_in_world() as world:
+        probe = ActorProbe(world)
+        try:
+            for row in rows:
+                row["actor"] = probe.outcome(row["acted"]).show() if row["acted"] is not None else ""
+                row["conversation_actor"] = (probe.outcome(row["conversation"]).show()
+                                             if row["conversation"] is not None else "")
+        finally:
+            probe.close()
+    took = time.monotonic() - began
+    record = {
+        "kind": "voice-conditions-wake", "synthetic": True, "note": NOTE,
+        "command": " ".join([Path(sys.argv[0]).name, *(argv if argv is not None else sys.argv[1:])]),
+        "commit": _commit(), "started_utc": stamp, "duration_s": round(took, 1),
+        "actor_s": round(time.monotonic() - actor_began, 1),
+        "options": {"conditions": conditions, "voices": list(VOICES), "grammars": list(GRAMMARS), "seed": SEED},
+        "method": {"decides": "voice_os.handsfree.HandsFree.once -> Gate.admit -> addressed (parse.strip_wake for "
+                              "WAKES; AIOS_SOUNDS runs before a command; a leading 'ios'/'aios' before a command)",
+                   "idle": "a fresh Gate (no follow-up window, no conversation) and an idle actor",
+                   "conversation": "Gate.talk_until = now + CONVERSATION_SECONDS"},
+        "sentences": len(voice_eval.ORDINARY) + len(SOUNDALIKES),
+        "table": wake_table(rows, conditions),
+        "activations": [row for row in rows if row["turn"] == "acted"],
+        "typed": found["typed"], "rows": rows,
+        "timing": {"median_s": round(_percentile([row["took_s"] for row in rows], 50), 3),
+                   "max_s": round(max((row["took_s"] for row in rows), default=0.0), 3)},
+    }
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
+    markdown = wake_markdown(record)
+    out.with_suffix(".md").write_text(markdown, encoding="utf-8")
+    print(f"\n{markdown}")
+    print(f"record: {out}")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     options = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
     options.add_argument("--samples", type=int, default=1, help="Fresh syntheses per phrase and voice (default 1).")
-    options.add_argument("--phrases", choices=("core", "phase7"), default="core",
-                         help="core: 30 everyday commands; phase7: the 25 Phase 7 phrases of voice_eval.")
+    options.add_argument("--phrases", choices=("core", "phase7", "safety"), default="core",
+                         help="core: 30 everyday commands; phase7: the 25 Phase 7 phrases of voice_eval; safety: "
+                              "SAFETY and NEGATIONS.")
+    options.add_argument("--wake", action="store_true",
+                         help="The wake-word check (ordinary and sound-alike sentences) instead of a phrase set.")
     options.add_argument("--conditions", default=",".join(CONDITIONS),
                          help=f"Comma list of: {', '.join(CONDITIONS)} (default all).")
     options.add_argument("--out", type=Path, default=None, help="JSON record (default state/acceptance/...).")
@@ -921,9 +1699,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     unknown = [name for name in conditions if name not in CONDITIONS]
     if unknown or not conditions or args.samples < 1:
         options.error(f"unknown or no conditions: {', '.join(unknown) or '-'}; samples must be 1 or more")
-    items = phase7_phrases() if args.phrases == "phase7" else core_phrases()
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
-    out = args.out or ROOT / "state" / "acceptance" / f"voice-conditions-{stamp}.json"
+    if args.wake:
+        return wake_main(args, conditions, stamp, argv)
+    items = {"phase7": phase7_phrases, "safety": safety_phrases, "core": core_phrases}[args.phrases]()
+    out = args.out or ROOT / "state" / "acceptance" / f"voice-conditions-{args.phrases}-{stamp}.json"
     began = time.monotonic()
     print(NOTE)
     print(f"phrases {args.phrases} ({len(items)}), voices {', '.join(VOICES)}, samples {args.samples}, "
@@ -937,65 +1717,44 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     audio = run_audio(items, conditions, args.samples)
     decodes = audio["decodes"]
-    table = summarize(decodes, conditions)
+    actor_began = time.monotonic()
+    with stand_in_world() as world:
+        probe = ActorProbe(world)
+        try:
+            score_actors(decodes, probe)
+            spoken = {item[0]: probe.outcome(item[0]).show() for item in items}
+            refused = list(world["refused"])
+        finally:
+            probe.close()
+    actor_s = time.monotonic() - actor_began
+    table = metrics(decodes, conditions)
     timings = timing(decodes, conditions)
-    wrong = [row for row in decodes if row["outcome"] == "wrong"]
-    other_arguments = [row for row in decodes if row["outcome"] == "arguments"]
-    repeats = [row for row in decodes if row["condition"] == "repeated"]
     took = time.monotonic() - began
-
-    print(f"\n{NOTE}")
-    print(f"Per condition and grammar ({len(items)} phrases x {len(VOICES)} voices x {args.samples} samples):")
-    for line in table_lines(table):
-        print(line)
-    print(f"\nWRONG commands ({len(wrong)}): heard words that plan to another command than the phrase")
-    for row in wrong:
-        flag = " TIER>=2" if row["tier"] is not None and row["tier"] >= 2 else ""
-        flag += " APPROVAL WORD" if row["approval_word"] else ""
-        print(f"  {row['condition']:8} {row['grammar']:8} {row['voice']:4} {row['phrase']!r} -> {row['heard']!r} -> "
-              f"{row['became']}{flag}")
-    print(f"\nSame command, other arguments ({len(other_arguments)}):")
-    for row in other_arguments:
-        flag = " TIER>=2" if row["tier"] is not None and row["tier"] >= 2 else ""
-        print(f"  {row['condition']:8} {row['grammar']:8} {row['voice']:4} {row['phrase']!r} -> {row['heard']!r} -> "
-              f"{row['became']}{flag}")
-    if repeats:
-        print("\nRepeated phrase became:")
-        for row in repeats:
-            print(f"  {row['grammar']:8} {row['voice']:4} {row['phrase']!r} -> {row['heard']!r} -> {row['outcome']}: "
-                  f"{row['became']}")
     synth = audio["synthesis_s"]
-    print(f"\nDecode time over {timings['decodes']} decodes: median {timings['median_s']:.3f} s, "
-          f"p95 {timings['p95_s']:.3f} s, max {timings['max_s']:.3f} s")
-    for condition, numbers in timings["by_condition"].items():
-        print(f"  {condition:8} median {numbers['median_s']:.3f} s, p95 {numbers['p95_s']:.3f} s, "
-              f"max {numbers['max_s']:.3f} s")
-    print(f"Synthesis per phrase (all its takes): median {_percentile(synth, 50):.2f} s; Vosk load "
-          f"{audio['model_load_s']:.2f} s; whole run {took:.0f} s")
-    violations = [case for case in ambiguous if case["verdict"].startswith("VIOLATION")]
-    print(f"Ambiguous commands: {len(ambiguous)}, violations {len(violations)}")
-
     record = {
         "kind": "voice-conditions", "synthetic": True, "note": NOTE,
         "command": " ".join([Path(sys.argv[0]).name, *(argv if argv is not None else sys.argv[1:])]),
-        "commit": _commit(), "started_utc": stamp, "duration_s": round(took, 1),
+        "commit": _commit(), "started_utc": stamp, "duration_s": round(took, 1), "actor_s": round(actor_s, 1),
         "options": {"phrases": args.phrases, "samples": args.samples, "conditions": conditions,
                     "voices": list(VOICES), "grammars": list(GRAMMARS), "seed": SEED},
         "method": {"conditions": {name: CONDITIONS[name] for name in conditions},
-                   "scoring": "correct = voice_eval.matches; else the heard words read as the idle actor would "
-                              "(read()): miss, equivalent, arguments (same command, other arguments, no higher "
-                              "tier) or wrong (another command, or arguments that raise the tier); partial is "
-                              "scored on wrong commands only; repeated by what it becomes (once, twice, other).",
-                   "not_modelled": "did-you-mean correction, site/page/draft/approval state, pack claims from the "
-                                   "screen, names bound later (newest download)"},
-        "phrases": [item[0] for item in items],
-        "summary": table, "timing": timings,
+                   "metrics": "see the module docstring of scripts/voice_conditions.py",
+                   "waiting": {f"tier{tier}": phrase for tier, phrase in WAITING.items()},
+                   "not_modelled": "site/page/draft state beyond the stand-in desktop, pack claims from the screen, "
+                                   "real capability runs (each verifies at once)"},
+        "phrases": [item[0] for item in items], "spoken_outcomes": spoken,
+        "metrics": table, "reading_outcomes": summarize(decodes, conditions), "timing": timings,
         "synthesis": {"per_phrase_median_s": round(_percentile(synth, 50), 3), "model_load_s": audio["model_load_s"]},
-        "wrong": wrong, "other_arguments": other_arguments, "repeated": repeats,
+        "findings": findings(decodes), "refused_on_stand_in": Counter(refused).most_common(),
         "ambiguous": ambiguous, "decodes": decodes,
     }
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
+    markdown = phrase_markdown(record)
+    out.with_suffix(".md").write_text(markdown, encoding="utf-8")
+    print(f"\n{markdown}")
+    violations = [case for case in ambiguous if case["verdict"].startswith("VIOLATION")]
+    print(f"Ambiguous commands: {len(ambiguous)}, violations {len(violations)}")
     print(f"record: {out}")
     return 0
 
