@@ -37,7 +37,8 @@ A job is data on disk (state/agentjobs/<id>/: job.json, request.txt, stdout.txt,
 folders 700). The agent runs in its own process group, watched by a background thread with a time limit, so the reply
 comes at once. Its answer counts only with exit code 0 and a non-empty answer (Claude's JSON ``result`` without its
 error flag; Codex's --output-last-message file); anything else is failed, with a short scrubbed reason. "cancel the
-codex job" and Stop end the process group (SIGTERM, then SIGKILL after GRACE_SECONDS). After a restart, a job that was
+codex job" and Stop end the process group (SIGTERM, then SIGKILL after GRACE_SECONDS), and so does quitting Voice OS,
+which waits for it: in its own session a job would otherwise outlive Voice OS unwatched. After a restart, a job that was
 running is watched again when that very process (pid, start time and command line) still runs, done when it ended
 while Voice OS was away and left its answer, else interrupted. "is codex done" and
 "what did codex say" read the latest job when no terminal shows that agent (voice_os.termagents). The answer is
@@ -758,11 +759,16 @@ class Board:
         self._end_group(live.pid)
         return time.monotonic() - began
 
-    def stop_all(self) -> int:
-        """Stop: every running job is cancelled at once (SIGTERM now, SIGKILL after the grace time in a thread)."""
+    def stop_all(self, *, wait: bool = False) -> int:
+        """Stop: every running job is cancelled at once (SIGTERM now, SIGKILL after the grace time in a thread). With
+        ``wait`` (Voice OS quitting: no thread of it outlives it) this returns when every process group is gone, or
+        after a last wait."""
         running = self.running()
         for job in running:
             self.cancel(job, wait=False)
+        end = time.monotonic() + GRACE_SECONDS + 2.5
+        while wait and time.monotonic() < end and not all(_gone(job.pid) for job in running):
+            time.sleep(0.01)
         return len(running)
 
 
@@ -780,10 +786,14 @@ def board(ctx: Any) -> Board:
         return made
 
 
-def stop_all(ctx: Any) -> int:
-    """Stop's part: the running jobs end. Nothing is read from disk when no job was used since Voice OS started."""
-    found = getattr(ctx, "agent_jobs", None)
-    return found.stop_all() if isinstance(found, Board) else 0
+def stop_all(ctx: Any, *, quitting: bool = False) -> int:
+    """Stop's part: the running jobs end. Nothing is read from disk when no job was used since Voice OS started.
+
+    Quitting (voice_os.ptt.Actor.quit): a job runs in its own session, so once Voice OS is gone no watcher, time limit
+    or Stop would reach it. The jobs on disk are read then (one that a Voice OS killed outright left running is adopted,
+    as on first use), and every running one is ended and waited for before Voice OS goes."""
+    found = board(ctx) if quitting else getattr(ctx, "agent_jobs", None)
+    return found.stop_all(wait=quitting) if isinstance(found, Board) else 0
 
 
 # --- what is said ---

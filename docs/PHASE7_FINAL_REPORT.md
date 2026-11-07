@@ -22,7 +22,8 @@ live and human-only checks below are pending.
 ## 2. Architecture changes
 
 `docs/ARCHITECTURE.md` §16. No new service, port, dependency or background process: the Bridge listener is the
-existing opt-in one (`./voice-os bridge on`); agent jobs are child processes of Voice OS that Stop ends. New state:
+existing opt-in one (`./voice-os bridge on`); agent jobs are child processes of Voice OS that Stop ends, and quitting
+Voice OS ends them too (they run in their own session; only a Voice OS killed outright leaves one running). New state:
 `state/context.sqlite3`, `state/fileops/`, `state/agentjobs/` (all mode 600, folders 700).
 
 ## 3. Important design decisions

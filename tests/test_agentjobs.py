@@ -666,6 +666,51 @@ class CancelTests(Fixture):
         self.assertLess(time.monotonic() - began, 1.5)
         self.assertEqual(self.finished().state, "cancelled")
 
+    def test_quitting_voice_os_ends_running_jobs_before_it_exits(self):
+        """A job runs in its own session, so once Voice OS is gone no watcher, time limit or Stop reaches it. Every
+        exit (Quit, SIGTERM, SIGHUP and SIGINT all destroy the window) ends the jobs and waits for them first."""
+        from types import SimpleNamespace
+
+        from voice_os import panel
+        from voice_os.cancel import CancelToken
+
+        job, child = self._running()
+        quit_calls: list[bool] = []
+        window = SimpleNamespace(_closed=False, holding=True, cancel=CancelToken(), actor=self.actor,
+                                 _gtk=SimpleNamespace(main_quit=lambda: quit_calls.append(True)))
+        panel.Panel._on_destroy(window)
+        # Nothing is waited for here: the process exits as soon as the main loop has quit.
+        self.assertTrue(_gone(job.pid) and _gone(child), "the job's processes outlive Voice OS")
+        self.assertEqual(quit_calls, [True])
+        saved = json.loads((self.folder / "jobs" / job.id / "job.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["state"], "cancelled")
+
+    def test_quitting_also_ends_a_job_that_a_voice_os_killed_outright_left_running(self):
+        """A job left by a Voice OS that was killed outright is adopted only at the first agent phrase; quitting
+        before any reaches it too."""
+        marker = f"marker-{uuid.uuid4().hex}"
+        code = "import time; time.sleep(60)"
+        # Started by a launcher that exits at once, as a job outlives the Voice OS that started it.
+        launcher = subprocess.run([sys.executable, "-c", "import subprocess, sys; print(subprocess.Popen([sys.executable"
+                                   f", '-c', {code!r}, {marker!r}], start_new_session=True, stdin=subprocess.DEVNULL, "
+                                   "stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).pid)"],
+                                  capture_output=True, text=True, check=True, timeout=30)
+        pid = int(launcher.stdout)
+        try:
+            ticks = agentjobs._ticks(Path("/proc"), pid)[1]
+            Board(agentjobs.JOBS).save(Job("left", "codex", "1", str(self.sim), "Robotics-Sim", "r", pid=pid,
+                                           ticks=ticks, started=time.time(),
+                                           argv=[sys.executable, "-c", code, marker]))
+            self.actor.runtime.agent_jobs = None
+            self.actor.quit()
+            self.assertTrue(_gone(pid), "the job outlives Voice OS")
+            self.assertEqual(Board(agentjobs.JOBS).get("left").state, "cancelled")
+        finally:
+            try:
+                os.kill(pid, 9)
+            except OSError:
+                pass
+
     def test_cancel_with_nothing_running_says_so(self):
         self.assertEqual(self.actor.accept("cancel the claude job"), "No Claude Code job is running.")
 

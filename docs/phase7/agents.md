@@ -89,6 +89,12 @@ interrupted.
 `GRACE_SECONDS` = 0.4 s gets SIGKILL. Stop sends SIGTERM synchronously and escalates in a thread; the spoken cancel
 waits and says how long the group took to go.
 
+Quitting Voice OS ends running jobs the same way: Quit, SIGTERM, SIGHUP and SIGINT all destroy the window, and
+`Panel._on_destroy` calls `Actor.quit` → `agentjobs.stop_all(ctx, quitting=True)`. A job runs in its own session, so
+without this it would outlive Voice OS with no watcher, time limit or Stop. Quitting reads the jobs on disk first, so a
+job that a Voice OS killed outright left running is adopted and ended too, and it waits until every process group is
+gone (at most `GRACE_SECONDS` + 2.5 s) before the main loop quits. Such a job is then cancelled.
+
 Measured (scratchpad script, fake agent with one grandchild, 10 trials each, 2026-11-06): **TERM honoured: median
 31.8 ms, max 41.7 ms; TERM ignored by both processes: median 427 ms, max 437.5 ms** (grace 0.4 s). With the first
 grace of 2.0 s the ignoring case took 2032 ms median, above AGENTS.md's 500 ms target, so the grace was lowered.
@@ -164,7 +170,9 @@ grace of 2.0 s the ignoring case took 2032 ms median, above AGENTS.md's 500 ms t
   interpreter that rewrote its argv would be marked interrupted while still running (it would then run unwatched until
   it ends on its own).
 - `stop_all` acts on jobs of the board in use; after a restart, a job left running is adopted only when the board is
-  first used (any agent phrase), so a Stop before that does not reach it.
+  first used (any agent phrase) or at quit, so a Stop before that does not reach it. Only a Voice OS killed outright
+  (SIGKILL, a crash) leaves a job running: until the next Voice OS adopts it, its time limit is not enforced (adoption
+  at window start is a Phase 8 item).
 - Job folders are never pruned.
 - The agent may read secret files inside the repository (a `.env`) and send them to its provider; the approval says
   the folder, and the spoken answer and failure reasons are scrubbed, but the agent's own reading is not filtered.

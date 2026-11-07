@@ -1285,6 +1285,11 @@ class Panel:
         self._closed = True
         self.holding = False
         self.cancel.cancel()
+        try:
+            # Coding-agent jobs run in their own session: they end now, or they would outlive Voice OS unwatched.
+            self.actor.quit()
+        except Exception as exc:
+            print(f"quit: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
         self._gtk.main_quit()
 
 

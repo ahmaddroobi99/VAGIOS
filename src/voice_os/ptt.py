@@ -1073,6 +1073,14 @@ class Actor:
         self.requirements.clear()
         self.phase = "idle"
 
+    def quit(self) -> int:
+        """Voice OS is ending (Quit, or the window destroyed on SIGTERM, SIGHUP or SIGINT): its coding-agent jobs end
+        with it and are waited for, since a job runs in its own session and nothing of this process (no watcher, time
+        limit or Stop) would reach it afterwards (voice_os.agentjobs.stop_all). How many were running."""
+        from voice_os.agentjobs import stop_all
+
+        return stop_all(self.runtime, quitting=True)
+
     def _run_steps(self, steps: list[str], goal: str = "", source: str = "sentence", task_id: str = "") -> str:
         """Agent mode: several commands from one utterance (or a checked plan), run by the orchestrator.
 
