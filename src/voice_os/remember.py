@@ -1,0 +1,452 @@
+"""What Voice OS remembers, said and forgotten by voice, and "it" after a restart: "what do you remember (about this
+task)", "forget that", "clear this task context", "open it again", "summarize it".
+
+What is remembered is the task context of voice_os.contextstore: the session's notes on its allowlist, written
+through to state/context.sqlite3 by the window. Capabilities, each tier computed here:
+
+- recall_context (0): what is remembered, newest first, from the session and from the file (which items the file
+  holds is read from it), what the session alone holds (options read, what you like, a move to undo), and, for the
+  whole memory, the last actions from the audit log (voice_os.recall). Private: the reply names titles and folders,
+  so the audit log keeps only its length.
+- forget_last (0): the newest remembered item, from the session and the file.
+- clear_task_context (0): the items of this task (contextstore.ContextStore.current_task), from both.
+  "forget the context" (voice_os.fileagent) forgets everything, both too.
+- open_again (1): the page or the file opened last, opened again through the paths that opened it: the page by its
+  remembered address in a new Firefox tab, checked by its title (or, for a page whose title is not the result's, by
+  the address Firefox then shows), as voice_os.pagecontrol opens a result it read from the site; the file through
+  voice_os.fileagent.open_in_editor, checked by a window title. Bound before anything runs: "it" with both a page and
+  a file remembered for this task is asked about, never guessed; nothing remembered, an item that expired, a page
+  whose address was not read or a file that is gone are said, and nothing opens.
+- summarize_it (0): "summarize this page", once the page in front is the page opened last; otherwise it says which
+  page is in front and nothing is read.
+
+Forgetting changes only what Voice OS remembers. The audit log of past actions (state/audit.jsonl) is kept, and the
+replies say so.
+"""
+
+from __future__ import annotations
+
+import time
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from voice_os.contextstore import OPENED_FILE, OPENED_PAGE, RETENTION_SAID
+from voice_os.options import remember_place
+from voice_os.packs import Match, Pack, PackCapability
+
+RECALL = "recall_context"
+FORGET_LAST = "forget_last"
+CLEAR_TASK = "clear_task_context"
+OPEN_AGAIN = "open_again"
+SUMMARIZE_IT = "summarize_it"
+DONE_NOTE = "remember_done"
+# The window title "open it again" took for the page, checked again by verify.
+SHOWN_NOTE = "remember_shown"
+# Seconds for a page opened again to show its title; then, once a title changed, for the right one to settle.
+OPEN_SECONDS = 15.0
+SETTLE_SECONDS = 3.0
+# Past actions said with "what do you remember".
+HISTORY = 2
+KEPT_LOG = "The log of past actions is kept."
+
+_RECALL_ALL = frozenset({"what do you remember", "what are you remembering", "what do you remember so far",
+                         "what have you remembered"})
+_RECALL_TASK = frozenset({"what do you remember about this task", "what do you remember about the task",
+                          "what do you remember for this task", "what do you remember about this"})
+_FORGET_LAST = frozenset({"forget that", "forget that one", "forget the last thing",
+                          "forget the last thing you remembered"})
+_CLEAR_TASK = frozenset({"clear this task context", "clear the task context", "forget this task context",
+                         "forget the task context", "clear the context of this task",
+                         "forget what you remember about this task"})
+_AGAIN = {"open it again": "it", "open that again": "it", "reopen it": "it", "open the page again": "page",
+          "open that page again": "page", "open the web page again": "page", "open the file again": "file",
+          "open that file again": "file"}
+_SUMMARIZE_IT = frozenset({"summarize it", "summarize that", "summarize that page"})
+_OWN = frozenset({RECALL, FORGET_LAST, CLEAR_TASK, "recall_activity"})
+
+
+def match(phrase: str) -> Match:
+    if phrase in _RECALL_ALL:
+        return RECALL, {"scope": "all"}
+    if phrase in _RECALL_TASK:
+        return RECALL, {"scope": "task"}
+    if phrase in _FORGET_LAST:
+        return FORGET_LAST, {}
+    if phrase in _CLEAR_TASK:
+        return CLEAR_TASK, {}
+    if phrase in _AGAIN:
+        return OPEN_AGAIN, {"what": _AGAIN[phrase]}
+    if phrase in _SUMMARIZE_IT:
+        return SUMMARIZE_IT, {}
+    return None
+
+
+def _memory(ctx: Any) -> Any:
+    return getattr(ctx, "memory", None)
+
+
+def _page(notes: dict[str, Any]) -> dict[str, str] | None:
+    page = notes.get(OPENED_PAGE)
+    if isinstance(page, dict) and isinstance(page.get("title"), str) and page["title"]:
+        return {"title": page["title"], "url": str(page.get("url") or "")}
+    return None
+
+
+def _file(notes: dict[str, Any]) -> Path | None:
+    file = notes.get(OPENED_FILE)
+    return Path(file) if isinstance(file, str) and file else None
+
+
+def _short(title: str) -> str:
+    from voice_os.pagecontrol import _short as short
+
+    return short(title)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# What is remembered
+
+
+def _session_only(notes: dict[str, Any]) -> list[str]:
+    """What the session holds that is never kept on disk."""
+    found = []
+    options = notes.get("options")
+    if options is not None and getattr(options, "options", None):
+        found.append(f"the options I read last, from {getattr(options, 'where', 'a list')}")
+    likes = notes.get("likes")
+    if isinstance(likes, str) and likes:
+        found.append(f"what you like: {likes}")
+    if notes.get("moved"):
+        found.append("the last move, which you can undo")
+    return found
+
+
+def _history(ctx: Any) -> list[str]:
+    from voice_os.recall import recent_actions, tail_records
+
+    audit = getattr(ctx, "audit", None)
+    if audit is None:
+        return []
+    records = [record for record in tail_records(audit.path, audit.records) if record.get("capability") not in _OWN]
+    return recent_actions(records, datetime.now().astimezone(), HISTORY)
+
+
+def run_recall_context(arguments: dict[str, str], ctx: Any) -> str:
+    ctx.notes.pop(DONE_NOTE, None)
+    memory = _memory(ctx)
+    if memory is None:
+        return "I keep no memory here."
+    memory.expire(ctx.notes)
+    about_task = arguments["scope"] == "task"
+    entries = memory.ordered(memory.current_task() if about_task else None)
+    on_disk = memory.stored()
+    parts = []
+    for entry in entries:
+        said = entry.said()
+        if not entry.kept:
+            said += " (for this session only: it may hold a secret)"
+        elif entry.item not in on_disk:
+            said += " (for this session only: it could not be written)"
+        parts.append(said)
+    if parts:
+        head = "About this task I remember" if about_task else "I remember"
+        lines = [f"{head}, newest first: {'; '.join(parts)}."]
+        kept = sum(1 for entry in entries if entry.item in on_disk)
+        if kept:
+            them = "them" if kept > 1 else "it"
+            lines.append(f"I keep {them} for {RETENTION_SAID}." if memory.path is not None
+                         else f"The command line keeps {them} until it ends.")
+    else:
+        lines = ["I remember nothing about this task." if about_task else "I remember nothing yet."]
+    extra = _session_only(ctx.notes)
+    if extra:
+        lines.append(f"For this session only: {'; '.join(extra)}.")
+    if not about_task:
+        done = _history(ctx)
+        if done:
+            lines.append("Lately: " + "; ".join(done) + ".")
+    ctx.notes[DONE_NOTE] = f"{len(entries)} remembered, {len(on_disk)} in the file, {len(extra)} for the session only"
+    return " ".join(lines)
+
+
+def verify_done(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
+    done = ctx.notes.get(DONE_NOTE)
+    return (True, done) if isinstance(done, str) else (False, said)
+
+
+def _gone_everywhere(ctx: Any, names: list[str]) -> bool:
+    memory = _memory(ctx)
+    if memory is None:
+        return False
+    on_disk = memory.stored()
+    return not memory.failed and all(name not in memory.entries and name not in on_disk for name in names)
+
+
+def run_forget_last(_arguments: dict[str, str], ctx: Any) -> str:
+    ctx.notes.pop(DONE_NOTE, None)
+    memory = _memory(ctx)
+    newest = None if memory is None else memory.newest()
+    if newest is None:
+        return "I remember nothing, so there is nothing to forget."
+    said = memory.forget([newest.item], ctx.notes)
+    ctx.notes[DONE_NOTE] = newest.item
+    return f"Forgotten: {said[0]}. {KEPT_LOG}"
+
+
+def verify_forget_last(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
+    name = ctx.notes.get(DONE_NOTE)
+    if not isinstance(name, str) or not _gone_everywhere(ctx, [name]):
+        return False, said
+    return True, f"{name} is in neither the session nor the file"
+
+
+def run_clear_task(_arguments: dict[str, str], ctx: Any) -> str:
+    ctx.notes.pop(DONE_NOTE, None)
+    memory = _memory(ctx)
+    if memory is None:
+        return "I keep no memory here."
+    entries = memory.ordered(memory.current_task())
+    if not entries:
+        return "I remember nothing about this task, so there is nothing to clear."
+    said = memory.forget([entry.item for entry in entries], ctx.notes)
+    ctx.notes[DONE_NOTE] = ",".join(entry.item for entry in entries)
+    return f"Cleared what I remembered for this task: {'; '.join(said)}. {KEPT_LOG}"
+
+
+def verify_clear_task(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
+    names = ctx.notes.get(DONE_NOTE)
+    if not isinstance(names, str) or not _gone_everywhere(ctx, names.split(",")):
+        return False, said
+    return True, f"{names} in neither the session nor the file"
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# "open it again", "summarize it"
+
+
+def bind_open_again(arguments: dict[str, str], ctx: Any) -> str:
+    """"it" becomes the page or the file opened last; "" when bound, else what to say (nothing is opened)."""
+    memory = _memory(ctx)
+    if memory is not None:
+        memory.expire(ctx.notes)
+    page, file = _page(ctx.notes), _file(ctx.notes)
+    what = arguments.get("what", "")
+    if what == "it" and page is not None and file is not None:
+        what = _this_tasks(memory)
+        if not what:
+            return (f"Do you mean the page {_short(page['title'])}, or the file {file.name}? Say open the page "
+                    "again, or open the file again.")
+    elif what == "it":
+        what = "page" if page is not None else "file" if file is not None else ""
+    if not what or (what == "page" and page is None) or (what == "file" and file is None):
+        return _missing(memory, what)
+    if what == "page" and page is not None and not page["url"]:
+        return (f"I did not read the address of {_short(page['title'])} when it opened, so I cannot open it "
+                "again. Say read the results, then open it by its number.")
+    if what == "file" and file is not None and not file.is_file():
+        return f"{file.name} is gone, so I did not open it."
+    arguments["what"] = what
+    return ""
+
+
+def _this_tasks(memory: Any) -> str:
+    """With a page and a file remembered: the one of them this task opened, when only one is; else ""."""
+    if memory is None:
+        return ""
+    task = memory.current_task()
+    mine = [name for name in ("page", "file") if name in memory.entries and memory.entries[name].task == task]
+    return mine[0] if len(mine) == 1 else ""
+
+
+def _missing(memory: Any, what: str) -> str:
+    kinds = ("page",) if what == "page" else ("file",) if what == "file" else ("page", "file")
+    expired = [memory.expired[kind] for kind in kinds if memory is not None and kind in memory.expired]
+    if expired:
+        return f"I kept {expired[0]} for {RETENTION_SAID}, and that time is up, so I no longer know it."
+    noun = {"page": "page", "file": "file"}.get(what, "page or file")
+    return f"I remember no {noun} that I opened, so there is nothing to open again."
+
+
+def run_open_again(arguments: dict[str, str], ctx: Any) -> str:
+    ctx.notes.pop(DONE_NOTE, None)
+    ctx.notes.pop(SHOWN_NOTE, None)
+    if arguments["what"] not in {"page", "file"}:
+        # Bound before it runs (bind_open_again); unbound, nothing is guessed.
+        return "Say open the page again, or open the file again."
+    if arguments["what"] == "file":
+        file = _file(ctx.notes)
+        return "I remember no file that I opened." if file is None else _open_file(ctx, file)
+    page = _page(ctx.notes)
+    if page is None or not page["url"]:
+        return "I remember no page address to open again."
+    return _open_page(ctx, page)
+
+
+def _open_file(ctx: Any, file: Path) -> str:
+    from voice_os.fileagent import open_in_editor
+
+    if not file.is_file():
+        return f"{file.name} is gone, so I did not open it."
+    problem = open_in_editor(ctx, file)
+    if problem:
+        return problem
+    remember_place(ctx.notes, file=file)
+    ctx.notes[DONE_NOTE] = f"a window's title names {file.name}"
+    return f"{file.name} is open again."
+
+
+def _is_page(expected: str, title: str, before: str | None) -> bool:
+    """A Firefox window title shows the remembered page: its page name is the page's title (voice_os.pagecontrol
+    same_title), or it changed since before and resembles it as an opened result does. A title that did not change
+    must be the page itself: the results page it came from resembles it too ("kalman filter at DuckDuckGo")."""
+    from voice_os.pagecontrol import opened_result, page_name, same_title
+
+    if not title:
+        return False
+    return same_title(expected, page_name(title)) or (title != before and opened_result(expected, title))
+
+
+def _reported_place(ctx: Any, wid: int, url: str) -> bool:
+    """The Bridge add-on reports this window's page at the remembered address (no key is pressed for it)."""
+    from voice_os.pagecontrol import same_place, source_link
+
+    reported = getattr(getattr(ctx, "screen", None), "page_address", None)
+    if not url or not callable(reported):
+        return False
+    try:
+        link = source_link(str(reported(wid) or ""))
+    except Exception:
+        return False
+    return bool(link) and same_place(url, link)
+
+
+def _open_page(ctx: Any, page: dict[str, str]) -> str:
+    """The page's address in a new Firefox tab, as voice_os.pagecontrol opens a result read from the site, then a
+    Firefox window whose title is the page's; a page that names itself otherwise (a document) by the address shown."""
+    from voice_os.pagecontrol import _firefox_windows, _focus, _title, page_name, read_address, same_place, \
+        target_browser
+    from voice_os.sites import _spawn
+
+    title, url = page["title"], page["url"]
+    desktop = ctx.desktop
+    wid = target_browser(desktop)
+    if wid is None:
+        return "Firefox is not open. Say open firefox, then open it again."
+    windows = [wid, *[other for other in _firefox_windows(desktop) if other != wid]]
+    before = {candidate: _title(desktop, candidate) or "" for candidate in windows}
+    ctx.cancel.check()
+    process = (ctx.spawn or _spawn)(("firefox", "--new-tab", url))
+    if process is not None:
+        ctx.cancel.track(process)
+    end = time.monotonic() + OPEN_SECONDS
+    shown: tuple[int, str] | None = None
+    changed: tuple[int, str] | None = None
+    while time.monotonic() < end and shown is None:
+        ctx.cancel.check()
+        for candidate in [wid, *_firefox_windows(desktop)]:
+            now = _title(desktop, candidate) or ""
+            if now and now != before.get(candidate):
+                if changed is None:
+                    # A title changed: the page has SETTLE_SECONDS to become the remembered one.
+                    end = min(end, time.monotonic() + SETTLE_SECONDS)
+                changed = (candidate, now)
+            if _is_page(title, now, before.get(candidate)):
+                shown = (candidate, now)
+                break
+        else:
+            time.sleep(0.15)
+    if shown is not None:
+        _focus(desktop, shown[0])
+        ctx.notes[DONE_NOTE] = f"a Firefox window shows {page_name(shown[1])}"
+        ctx.notes[SHOWN_NOTE] = shown[1]
+        return f"Opened {_short(page_name(shown[1]))} again."
+    if changed is None:
+        return f"{_short(title)} did not open again."
+    # A document names itself, not the result: the address Firefox shows can still confirm it.
+    _focus(desktop, changed[0])
+    actual, _why = read_address(ctx, changed[0])
+    if actual and same_place(url, actual):
+        ctx.notes[DONE_NOTE] = f"the address {actual} is the remembered one"
+        return f"Opened {_short(title)} again, at {actual}."
+    return f"A different page opened: {_short(page_name(changed[1]))}."
+
+
+def verify_open_again(arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
+    done = ctx.notes.get(DONE_NOTE)
+    if not isinstance(done, str):
+        return False, said
+    if arguments.get("what") == "file":
+        return said.endswith(" is open again."), done
+    if done.startswith("the address"):
+        return said.startswith("Opened "), done
+    page = _page(ctx.notes)
+    shown = ctx.notes.get(SHOWN_NOTE)
+    active = ctx.desktop.active_window()
+    title = "" if active is None else str(active.title or "")
+    # The window in front still shows the title the run took for the page.
+    return page is not None and said.startswith("Opened ") and isinstance(shown, str) and title == shown, title
+
+
+def bind_summarize_it(_arguments: dict[str, str], ctx: Any) -> str:
+    """"it" is the page opened last: summarized only while it is the page in front, by its title or by the address
+    the Bridge add-on reports for it."""
+    from voice_os.pagecontrol import _title, page_name, target_browser
+
+    memory = _memory(ctx)
+    if memory is not None:
+        memory.expire(ctx.notes)
+    page = _page(ctx.notes)
+    if page is None:
+        return ("I remember no page that I opened, so I do not know which page you mean. Say summarize this page "
+                "for the page in front.")
+    wid = target_browser(ctx.desktop)
+    front = (_title(ctx.desktop, wid) or "") if wid is not None else ""
+    if wid is None or not front:
+        return f"Firefox is not open, so {_short(page['title'])} is not in front. Say open it again first."
+    if not _is_page(page["title"], front, front) and not _reported_place(ctx, wid, page["url"]):
+        return (f"The page in front is {_short(page_name(front))}, not {_short(page['title'])}, the page I opened "
+                "last. Say open it again first, or summarize this page.")
+    return ""
+
+
+def run_summarize_it(arguments: dict[str, str], ctx: Any) -> str:
+    from voice_os.codehelp import run_summarize_page
+
+    return run_summarize_page(arguments, ctx)
+
+
+def verify_summarize_it(arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
+    from voice_os.codehelp import verify_summarize_page
+
+    return verify_summarize_page(arguments, ctx, said)
+
+
+PACK = Pack(
+    name="remembered context",
+    capabilities=(
+        PackCapability(RECALL, 0, frozenset({"scope"}), run_recall_context, verify_done,
+                       lambda arguments: set(arguments) == {"scope"} and arguments["scope"] in {"all", "task"},
+                       lambda arguments: ("Say what I remember about this task." if arguments.get("scope") == "task"
+                                          else "Say what I remember."), timeout_s=5.0, private=True),
+        PackCapability(FORGET_LAST, 0, frozenset(), run_forget_last, verify_forget_last, lambda arguments: not arguments,
+                       lambda _arguments: "Forget the last thing I remembered.", timeout_s=5.0, idempotent=False),
+        PackCapability(CLEAR_TASK, 0, frozenset(), run_clear_task, verify_clear_task, lambda arguments: not arguments,
+                       lambda _arguments: "Forget what I remembered for this task.", timeout_s=5.0, idempotent=False),
+        PackCapability(OPEN_AGAIN, 1, frozenset({"what"}), run_open_again, verify_open_again,
+                       lambda arguments: set(arguments) == {"what"} and arguments["what"] in {"it", "page", "file"},
+                       lambda arguments: {"page": "Open the page I opened last again.",
+                                          "file": "Open the file I opened last again."}.get(
+                                              arguments.get("what", ""), "Open what I opened last again."),
+                       timeout_s=25.0, idempotent=False, bind=bind_open_again),
+        PackCapability(SUMMARIZE_IT, 0, frozenset(), run_summarize_it, verify_summarize_it,
+                       lambda arguments: not arguments, lambda _arguments: "Summarize the page I opened last.",
+                       timeout_s=170.0, idempotent=False, private=True, bind=bind_summarize_it),
+    ),
+    match=match,
+    phrases=lambda: ("what do you remember", "what do you remember about this task", "forget that",
+                     "clear this task context", "open it again", "open the page again", "open the file again",
+                     "summarize it"),
+    commands=("what do you remember | what do you remember about this task | forget that | clear this task context | "
+              "open it again | open the page again | open the file again | summarize it"),
+)

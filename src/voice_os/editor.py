@@ -12,6 +12,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
+from voice_os.contextstore import OPENED_FILE
 from voice_os.dictation import plain_title
 from voice_os.files import is_secret
 from voice_os.patches import find_file, spoken_files
@@ -64,6 +65,8 @@ def run_open_file(arguments: dict[str, str], ctx: Any) -> str:
         return f"{relative} is open in VS Code but did not take focus."
     ctx.notes["project"] = root.name
     ctx.notes["open_file"] = path.name
+    # The file last opened, for "open it again" (voice_os.contextstore).
+    ctx.notes[OPENED_FILE] = str(path)
     where = f" at line {line}" if line != "0" else ""
     return f"{relative} is open in VS Code{where}."
 

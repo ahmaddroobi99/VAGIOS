@@ -14,6 +14,7 @@ from voice_os.apps import resolve_app
 from voice_os.approvals import EXPIRED, GONE, PHRASE, Broker, Request
 from voice_os.audit import AuditLog
 from voice_os.commands import RUN_COMMAND, parse_line, spoken_line
+from voice_os.contextstore import ContextStore
 from voice_os.report import PHRASES as REPORT_PHRASES
 from voice_os.cancel import CancelToken, Cancelled
 from voice_os.files import CONFIG, FileIntent, FileLibrary, interpret, load_library
@@ -61,6 +62,7 @@ class Runtime:
         screen: Any = None,
         system: Any = None,
         approvals: Broker | None = None,
+        memory: ContextStore | None = None,
     ) -> None:
         # Real players, volume, screen reading and system figures are passed in by
         # the window and the command line only, so tests never touch this machine.
@@ -70,6 +72,9 @@ class Runtime:
         self.system = system
         # What a capability's run leaves for its own verify, such as a page picture.
         self.notes: dict[str, Any] = {}
+        # The notes that still mean something after a restart, written through after every step
+        # (voice_os.contextstore): on disk for the window, in memory otherwise.
+        self.memory = memory if memory is not None else ContextStore(None)
         # The task whose step is running, and the utterance it came from when one sentence held
         # several commands (set by the actor), so a step can tell what the same command did before.
         self.task_id = ""
@@ -350,6 +355,16 @@ class Runtime:
         return self._run(task, step, "not_required")
 
     def _run(self, task: Task, step: Step, approval: str) -> str:
+        before = self.memory.before(self.notes)
+        said = ""
+        try:
+            said = self._attempts(task, step, approval)
+            return said
+        finally:
+            # What the step left in the notes is remembered, stopped or not (voice_os.contextstore).
+            self.memory.after(step.capability, task.status == "verified", said, self.notes, before)
+
+    def _attempts(self, task: Task, step: Step, approval: str) -> str:
         capability = self.capabilities[step.capability]
         self.task_id = task.id
         attempts = step.retry_limit + 1 if step.idempotent else 1

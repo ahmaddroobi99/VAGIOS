@@ -1,0 +1,282 @@
+"""References that survive a restart (voice_os.remember, voice_os.contextstore): "open the second result", "summarize
+it", "save that summary", then, in a new actor over the same state folder, "what do you remember" and "open it
+again"; asking when "it" is two things; saying so when it is nothing, gone or expired; forgetting for real.
+
+A stand-in Firefox and the Bridge add-on's report (tests.test_bridge_results), a temporary home (tests.test_fileagent)
+and a scripted model. No browser, desktop, network or real home folder; every state folder is temporary.
+"""
+
+from __future__ import annotations
+
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from typing import Any
+
+from tests.test_autonomy import Scripted
+from tests.test_bridge_results import BridgeScreen, ClickDesk, WIKI, _snapshot, results_page
+from tests.test_browse import NOTES
+from tests.test_fileagent import _home
+from voice_os import pagecontrol, remember
+from voice_os.audit import AuditLog
+from voice_os.cancel import CancelToken
+from voice_os.contextstore import OPENED_PAGE, RETENTION_SECONDS, ContextStore
+from voice_os.pagecontrol import web_results_from
+from voice_os.ptt import Actor
+from voice_os.registry import CAPABILITIES, tier_for
+
+WIKI_TITLE = "Kalman filter - Wikipedia — Mozilla Firefox"
+SUMMARY = "It explains how the filter estimates a state from noisy measurements."
+
+
+class PageScreen(BridgeScreen):
+    """The add-on's report and address, and OCR that reads the Wikipedia page's words once it is in front."""
+
+    def words(self, wid: int) -> list[Any]:
+        self.ocr_reads += 1
+        return list(NOTES) if "Wikipedia" in self.desk.title(wid) else []
+
+
+class MemoryTestCase(unittest.TestCase):
+    def setUp(self) -> None:
+        old = pagecontrol.SETTLE_SECONDS, remember.OPEN_SECONDS, remember.SETTLE_SECONDS
+        pagecontrol.SETTLE_SECONDS, remember.OPEN_SECONDS, remember.SETTLE_SECONDS = 0.2, 1.0, 0.2
+        self.addCleanup(self._restore, old)
+        self.state = Path(tempfile.mkdtemp()) / "state"
+        self.home = _home()
+        self.spawned: list[tuple[str, ...]] = []
+
+    @staticmethod
+    def _restore(old: tuple[float, float, float]) -> None:
+        pagecontrol.SETTLE_SECONDS, remember.OPEN_SECONDS, remember.SETTLE_SECONDS = old
+
+    def actor(self, model: Any = None) -> Actor:
+        """A new actor, as after a restart: a fresh Firefox showing the results, the same state folder and home."""
+        desk = ClickDesk()
+        screen = PageScreen(desk)
+        desk.screen = screen
+        places = {result.title: result.screen for result in web_results_from(_snapshot(results_page()))}
+        desk.opens[places["Kalman filter - Wikipedia"]] = (WIKI_TITLE, WIKI)
+
+        def spawn(argv: tuple[str, ...]) -> None:
+            self.spawned.append(tuple(argv))
+            if argv[0] == "firefox":
+                desk._set_title(WIKI_TITLE if argv[-1] == WIKI else "Some other page — Mozilla Firefox")
+                screen.address, screen.page = argv[-1], None
+            else:
+                desk.add("code" if argv[0] == "code" else "evince", f"{Path(argv[-1]).name} - viewer")
+
+        actor = Actor(desk, CancelToken(), spawn=spawn, screen=screen, agent_model=model,
+                      audit=AuditLog(self.state / "audit.jsonl"), tasks=self.state / "tasks.sqlite3",
+                      context=self.state / "context.sqlite3")
+        actor.runtime.home = self.home
+        self.desk = desk
+        self.screen = screen
+        return actor
+
+    def raw(self) -> bytes:
+        return (self.state / "context.sqlite3").read_bytes()
+
+
+class RestartTests(MemoryTestCase):
+    def test_open_summarize_save_then_after_a_restart_remember_and_open_it_again(self):
+        actor = self.actor(Scripted(SUMMARY))
+        self.assertEqual(actor.accept("open the second result"), f"Opened Kalman filter - Wikipedia, at {WIKI}.")
+        self.assertEqual(actor.accept("summarize it"), f"Kalman filter - Wikipedia. {SUMMARY}")
+        self.assertEqual(actor.accept("save that summary"),
+                         "Made the file summary.txt in Documents with 1 summary and its web address.")
+        saved = (self.home / "Documents" / "summary.txt").read_text(encoding="utf-8")
+        # Within the session: "what do you remember" says the three, newest first.
+        said = actor.accept("what do you remember about this task")
+        self.assertEqual(said, "About this task I remember, newest first: the file summary.txt you made in Documents; "
+                               "the summary of Kalman filter - Wikipedia; the page Kalman filter - Wikipedia, at "
+                               "en.wikipedia.org. I keep them for 7 days.")
+
+        again = self.actor()
+        said = again.accept("what do you remember")
+        self.assertTrue(said.startswith(
+            "I remember, newest first: the file summary.txt you made in Documents; the summary of Kalman filter - "
+            "Wikipedia; the page Kalman filter - Wikipedia, at en.wikipedia.org. I keep them for 7 days. Lately: "), said)
+        # The last actions come from the audit log, which is read, not copied.
+        self.assertIn("save the page summaries as a text file called summary", said)
+        # The reply names titles: the audit log keeps only its length.
+        self.assertEqual(again.runtime.audit.records[-1]["outcome"],
+                         f"Said {len(said)} characters; the words are not kept.")
+        self.assertEqual(again.accept("open it again"), "Opened Kalman filter - Wikipedia again.")
+        self.assertEqual(self.spawned[-1], ("firefox", "--new-tab", WIKI))
+        self.assertTrue(again.runtime.audit.records[-1]["verified"])
+        self.assertEqual(again.runtime.audit.records[-1]["tier"], 1)
+        # "save that summary" saves the summary remembered from before the restart, as a new file.
+        self.assertEqual(again.accept("save that summary"),
+                         "Made the file summary-2.txt in Documents with 1 summary and its web address.")
+        self.assertEqual((self.home / "Documents" / "summary-2.txt").read_text(encoding="utf-8"), saved)
+
+    def test_the_folder_and_file_in_use_and_the_file_opened_survive_a_restart(self):
+        actor = self.actor()
+        self.assertTrue(actor.accept("find the latest version of my resume").startswith("The newest is Resume_2026.pdf"))
+        self.assertEqual(actor.accept("open it"), "Resume_2026.pdf is open.")
+        again = self.actor()
+        self.assertEqual(again.accept("open it again"), "Resume_2026.pdf is open again.")
+        self.assertEqual(self.spawned[-1], ("xdg-open", str(self.home / "Downloads" / "Resume_2026.pdf")))
+        self.assertTrue(again.runtime.audit.records[-1]["verified"])
+
+    def test_summarize_it_reads_only_the_page_opened_last_and_says_which_is_in_front(self):
+        actor = self.actor(Scripted(SUMMARY))
+        actor.accept("open the second result")
+        again = self.actor(Scripted(SUMMARY))
+        # The new Firefox shows the results page, not the page opened before the restart: nothing is read.
+        self.assertEqual(again.accept("summarize it"),
+                         "The page in front is kalman filter at DuckDuckGo, not Kalman filter - Wikipedia, the page I "
+                         "opened last. Say open it again first, or summarize this page.")
+        self.assertEqual(self.screen.ocr_reads, 0)
+        again.accept("open it again")
+        self.assertEqual(again.accept("summarize it"), f"Kalman filter - Wikipedia. {SUMMARY}")
+
+
+class ReferenceTests(MemoryTestCase):
+    def test_it_meaning_a_page_and_a_file_is_asked_about_never_guessed(self):
+        actor = self.actor()
+        actor.accept("open the second result")
+        actor.accept("find the latest version of my resume")
+        self.assertEqual(actor.accept("open it"), "Resume_2026.pdf is open.")
+        opened = len(self.spawned)
+        self.assertEqual(actor.accept("open it again"),
+                         "Do you mean the page Kalman filter - Wikipedia, or the file Resume_2026.pdf? Say open the page "
+                         "again, or open the file again.")
+        self.assertEqual(len(self.spawned), opened)
+        self.assertEqual(actor.accept("open the page again"), "Opened Kalman filter - Wikipedia again.")
+        self.assertEqual(actor.accept("open the file again"), "Resume_2026.pdf is open again.")
+        self.assertEqual([argv[0] for argv in self.spawned[opened:]], ["firefox", "xdg-open"])
+
+    def test_nothing_remembered_is_said_and_nothing_opens(self):
+        actor = self.actor()
+        replies = {
+            "open it again": "I remember no page or file that I opened, so there is nothing to open again.",
+            "open the page again": "I remember no page that I opened, so there is nothing to open again.",
+            "open the file again": "I remember no file that I opened, so there is nothing to open again.",
+            "summarize it": "I remember no page that I opened, so I do not know which page you mean. Say summarize "
+                            "this page for the page in front.",
+            "forget that": "I remember nothing, so there is nothing to forget.",
+            "clear this task context": "I remember nothing about this task, so there is nothing to clear.",
+            "what do you remember": "I remember nothing yet.",
+        }
+        for phrase, reply in replies.items():
+            with self.subTest(phrase=phrase):
+                self.assertEqual(actor.accept(phrase), reply)
+        self.assertEqual(self.spawned, [])
+
+    def test_an_expired_page_is_not_opened_after_a_restart_or_in_a_long_session(self):
+        old = ContextStore(self.state / "context.sqlite3", clock=lambda: time.time() - RETENTION_SECONDS - 60)
+        old.sync({OPENED_PAGE: {"title": "Kalman filter - Wikipedia", "url": WIKI}})
+        actor = self.actor()
+        expired = ("I kept the page Kalman filter - Wikipedia, at en.wikipedia.org for 7 days, and that time is up, "
+                   "so I no longer know it.")
+        self.assertEqual(actor.accept("open it again"), expired)
+        self.assertNotIn(b"Kalman", self.raw())
+        # In a session that outlives the week, the page expires there too.
+        actor.accept("open the second result")
+        actor.memory.clock = lambda: time.time() + RETENTION_SECONDS + 1
+        self.assertEqual(actor.accept("open it again"), expired)
+        self.assertNotIn(OPENED_PAGE, actor.runtime.notes)
+        self.assertEqual([argv for argv in self.spawned if argv[0] == "firefox"], [])
+
+    def test_a_file_that_is_gone_or_a_page_without_an_address_is_not_opened(self):
+        actor = self.actor()
+        actor.accept("find the latest version of my resume")
+        actor.accept("open it")
+        (self.home / "Downloads" / "Resume_2026.pdf").unlink()
+        opened = len(self.spawned)
+        self.assertEqual(actor.accept("open the file again"), "Resume_2026.pdf is gone, so I did not open it.")
+        actor.runtime.notes[OPENED_PAGE] = {"title": "Robot kinematics course", "url": ""}
+        self.assertEqual(actor.accept("open the page again"),
+                         "I did not read the address of Robot kinematics course when it opened, so I cannot open it "
+                         "again. Say read the results, then open it by its number.")
+        self.assertEqual(len(self.spawned), opened)
+
+    def test_opening_again_is_tier_1_and_the_rest_tier_0(self):
+        self.assertEqual(tier_for("open_again", {"what": "page"}, CAPABILITIES), 1)
+        for name, arguments in (("recall_context", {"scope": "all"}), ("forget_last", {}),
+                                ("clear_task_context", {}), ("summarize_it", {})):
+            self.assertEqual(tier_for(name, arguments, CAPABILITIES), 0, name)
+
+
+class ForgetTests(MemoryTestCase):
+    def test_forget_that_removes_the_newest_item_from_the_session_and_the_raw_file(self):
+        actor = self.actor()
+        actor.accept("find the latest version of my resume")
+        actor.accept("open the second result")
+        self.assertIn(WIKI.encode(), self.raw())
+        self.assertEqual(actor.accept("forget that"),
+                         "Forgotten: the page Kalman filter - Wikipedia, at en.wikipedia.org. The log of past actions is "
+                         "kept.")
+        self.assertTrue(actor.runtime.audit.records[-1]["verified"])
+        self.assertNotIn(OPENED_PAGE, actor.runtime.notes)
+        self.assertNotIn(WIKI.encode(), self.raw())
+        self.assertNotIn(b"Kalman filter - Wikipedia", self.raw())
+        # The older item stays, here and after a restart.
+        self.assertIn(b"Resume_2026.pdf", self.raw())
+        self.assertEqual(self.actor().accept("open it again"),
+                         "I remember no page or file that I opened, so there is nothing to open again.")
+
+    def test_clear_this_task_context_removes_only_this_tasks_items(self):
+        actor = self.actor()
+        self.assertEqual(actor.accept("create a folder called aios test in my home folder"),
+                         "Made the folder aios-test in your home folder.")
+        # One sentence of two commands is a task of several steps: what its steps leave belongs to that task.
+        said = actor.accept("open the second result and find the latest version of my resume")
+        self.assertTrue(said.startswith("Done, 2 steps."), said)
+        task = actor.memory.entries["page"].task
+        self.assertEqual(actor.tasks.recent(1)[0].task_id, task)
+        self.assertEqual((actor.memory.entries["place"].task, actor.memory.entries["made"].task), (task, ""))
+        self.assertEqual(actor.accept("what do you remember about this task"),
+                         "About this task I remember, newest first: the folder Downloads and the file "
+                         "Resume_2026.pdf in use; the page Kalman filter - Wikipedia, at en.wikipedia.org. I keep "
+                         "them for 7 days. For this session only: the options I read last, from Downloads.")
+        self.assertEqual(actor.accept("clear this task context"),
+                         "Cleared what I remembered for this task: the folder Downloads and the file Resume_2026.pdf "
+                         "in use; the page Kalman filter - Wikipedia, at en.wikipedia.org. The log of past actions is "
+                         "kept.")
+        self.assertTrue(actor.runtime.audit.records[-1]["verified"])
+        self.assertNotIn(b"Resume_2026", self.raw())
+        self.assertNotIn(WIKI.encode(), self.raw())
+        self.assertIn(b"aios-test", self.raw())
+        self.assertEqual(sorted(actor.memory.entries), ["made"])
+        # (The temporary home is not the home folder by name.)
+        self.assertTrue(self.actor().accept("what do you remember").startswith(
+            f"I remember, newest first: the folder aios-test you made in {self.home.name}."))
+
+    def test_forget_the_context_clears_the_file_too(self):
+        actor = self.actor()
+        actor.accept("open the second result")
+        actor.accept("find the latest version of my resume")
+        self.assertEqual(actor.accept("forget the context"),
+                         "Forgotten: the folder, file, options and likes I was keeping for this task, and the pages, "
+                         "summaries and files I remembered. The log of past actions is kept.")
+        self.assertNotIn(WIKI.encode(), self.raw())
+        self.assertNotIn(b"Resume_2026", self.raw())
+        self.assertEqual(self.actor().accept("what do you remember about this task"),
+                         "I remember nothing about this task.")
+
+
+class SecretTests(MemoryTestCase):
+    def test_a_token_in_the_address_and_a_password_in_a_summary_never_reach_the_file(self):
+        actor = self.actor(Scripted("To sign in, the password is hunter2."))
+        # Firefox shows the page with a sign-in token in its address; the remembered address has none.
+        self.desk.opens[next(iter(self.desk.opens))] = (WIKI_TITLE, WIKI + "?token=SECRET123&lang=en")
+        self.assertTrue(actor.accept("open the second result").startswith("Opened Kalman filter - Wikipedia, at "))
+        actor.accept("summarize it")
+        data = self.raw()
+        for secret in (b"SECRET123", b"hunter2", b"token="):
+            with self.subTest(secret=secret):
+                self.assertNotIn(secret, data)
+        self.assertIn(b"lang=en", data)
+        said = actor.accept("what do you remember about this task")
+        self.assertEqual(said, "About this task I remember, newest first: the page summaries (for this session only: "
+                               "it may hold a secret); the page Kalman filter - Wikipedia, at en.wikipedia.org. I keep "
+                               "it for 7 days.")
+        self.assertNotIn("hunter2", said)
+
+
+if __name__ == "__main__":
+    unittest.main()

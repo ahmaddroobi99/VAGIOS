@@ -108,7 +108,8 @@ class FileAgentTests(unittest.TestCase):
         self.assertTrue(actor.accept("show me its python files").startswith("I do not know which folder you mean."))
         actor.accept("which folder has my robotics simulation project")
         self.assertEqual(actor.accept("forget the context"),
-                         "Forgotten: the folder, file, options and likes I was keeping for this task.")
+                         "Forgotten: the folder, file, options and likes I was keeping for this task, and the pages, "
+                         "summaries and files I remembered. The log of past actions is kept.")
         self.assertEqual(place(actor.runtime.notes), (None, None))
 
     def test_walk_skips_hidden_links_and_tool_folders(self):

@@ -69,6 +69,8 @@ class Orchestrator:
         # The request that step asked (Hooks.asked). Only an approve of this request goes on with the task: a newer
         # request supersedes it (voice_os.approvals), and the approve of that one is never this step's.
         self.waiting_request: Any = None
+        # The task whose steps run now (run), so what a step leaves to remember belongs to it (voice_os.contextstore).
+        self.running: StoredTask | None = None
 
     def validate(self, steps: list[str], first: int = 0) -> tuple[list[int], str]:
         """Every step's tier, and why the task may not start ("" when it may). Nothing runs here."""
@@ -94,6 +96,13 @@ class Orchestrator:
 
     def run(self, task: StoredTask, start: int) -> str:
         """Run ``task`` from step ``start``; the spoken summary."""
+        outer, self.running = self.running, task
+        try:
+            return self._run(task, start)
+        finally:
+            self.running = outer
+
+    def _run(self, task: StoredTask, start: int) -> str:
         steps = task.steps
         total = len(steps)
         done: list[str] = []

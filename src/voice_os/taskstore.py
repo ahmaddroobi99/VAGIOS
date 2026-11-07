@@ -5,6 +5,8 @@ ordered steps as you said them (or as a checked plan gave them), where it is
 in the state machine, and for each step whether it was verified. Spoken
 replies, page text and dictated words are not stored. On start, tasks that
 were running or waiting are marked interrupted; nothing is re-run on its own.
+A file SQLite cannot read is set aside as tasks.sqlite3.corrupt-<UTC time>
+(voice_os.paths.set_aside) and an empty one started; ``problem`` says so.
 """
 
 from __future__ import annotations
@@ -16,7 +18,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from voice_os.paths import open_private, private_dir
+from voice_os.paths import open_private, private_dir, set_aside
 
 # The task state machine. "interrupted" is set at start for tasks a crash or exit left open.
 STATUSES = (
@@ -56,19 +58,46 @@ class TaskStore:
     def __init__(self, path: Path | None) -> None:
         self.path = path
         self._memory: sqlite3.Connection | None = None
+        # Said once by the actor: the file could not be read, so it was set aside and an empty one started.
+        self.problem = ""
         if path is not None:
             # Made 600 before SQLite opens it (SQLite would make it 644); its journal takes the same mode.
             os.close(open_private(path, os.O_WRONLY))
-        with self._connect() as db:
-            db.execute(
-                "CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, goal TEXT, source TEXT, status TEXT, "
-                "steps TEXT, step_states TEXT, tiers TEXT, created REAL, updated REAL, screen TEXT)"
-            )
+        try:
+            self._create()
+        except sqlite3.OperationalError:
+            # Locked or not openable is not damage: the error stands, as before.
+            raise
+        except sqlite3.DatabaseError:
+            if path is None:
+                raise
+            # A file SQLite cannot read (not a database, or damaged pages): kept as <name>.corrupt-<UTC time>.
+            aside = set_aside(path)
+            self.problem = (f"I could not read my task history in {path.name}, so I set the file aside as {aside.name} "
+                            "and started an empty one.")
+            os.close(open_private(path, os.O_WRONLY))
+            self._create()
         if path is not None:
             try:
                 os.chmod(path, 0o600)
             except OSError:
                 pass
+
+    def _create(self) -> None:
+        """The table, after SQLite's own check of the file (PRAGMA quick_check) finds it whole."""
+        db = self._connect()
+        try:
+            checked = db.execute("PRAGMA quick_check").fetchone()
+            if not checked or checked[0] != "ok":
+                raise sqlite3.DatabaseError(f"quick_check: {checked}")
+            with db:
+                db.execute(
+                    "CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, goal TEXT, source TEXT, status TEXT, "
+                    "steps TEXT, step_states TEXT, tiers TEXT, created REAL, updated REAL, screen TEXT)"
+                )
+        finally:
+            if self.path is not None:
+                db.close()
 
     def _connect(self) -> sqlite3.Connection:
         if self.path is None:
