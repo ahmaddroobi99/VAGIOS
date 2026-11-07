@@ -1410,3 +1410,35 @@ Found uncommitted near the top of this file in main on 2026-11-06; moved to the 
   double `-q` dropped the summary line); `pytest --co -q` → 1317 tests collected; `mypy --strict src` → no issues in
   104 files; `ruff check src tests` → all checks passed.
 - **Verdict:** PASS for regressions. The new code has no tests yet (next step).
+
+## 2026-11-06 21:15–23:00 MST — Phase 7 on `feat/phase7-bridge-memory` (worktree `.claude/worktrees/phase7`)
+
+- **Bridge results finished** (8f66b96): `pytest tests/test_bridge_results.py` → 10 passed, 16 subtests. **Protocol
+  v2** (acd0894): `tests/test_bridge_protocol.py` 9 passed (10 with the field/tab test, e2678ff); `node --check` on
+  `background.js` and `content.js` → ok.
+- **Verification** (1241e4a): `tests/test_pageverify.py` → 4 passed, 22 subtests.
+- **Simulated 20-trial benchmark** (c0ce2ba): `.venv/bin/python scripts/browser_trials.py --simulated` → 20/20
+  correct, verified success 14/14 of the trials that should succeed, **0 false successes**, fallback 0.2 (the four
+  OCR trials), 0 retries, logic time median 0.006 s / p95 0.306 s / max 0.308 s (fakes, not a browser). **Live
+  benchmark: NOT RUN** (takes the desktop; the Bridge is not paired). `--live` without `--yes-drive-my-desktop`
+  refuses (exit 2), checked.
+- **Phrase corpus:** `tests/fixtures/parse-golden.json` had **678** phrases at e8fc9a3 (the "recorded phrases" are
+  this file, text, not audio); `tests/test_parse_golden.py` + `tests/test_voice_regression.py` → 10 passed. Now
+  **700** (+6 browser, +9 memory, +7 agent jobs, each added with `scripts/parse_golden.py --add`; no recorded entry
+  changed). Synthetic speech (`scripts/voice_eval.py`): not run this session.
+- **Performance** (`scripts/perf_probe.py --runs 5`, both under the shared test lock, 21:3x): main e8fc9a3 → import
+  0.208 s, actor 0.4 ms, plan median 272.6 µs / p95 406.2 µs / max 1209.4 µs over 678 phrases, RSS 36.7 MiB;
+  Phase 7 at that point → 0.197 s, 0.4 ms, 281.2 / 431.6 / 1274.3 µs, 36.9 MiB. The running window (main, pid 3218)
+  RSS 222 MiB after 40 min (`ps -o rss`).
+- **Full suite, three points** (`flock state/pytest.lock .venv/bin/python -m pytest -q -p no:cacheprovider`):
+  before the merges 1345 passed + 1 failed ("go to the search bar" taken by the new field phrase; fixed in 6b19b08,
+  then `tests/test_webplace.py` etc. 37 passed); after merging `feat/p7-memory` and the preview change **1380
+  passed, 3939 subtests, 125.4 s**; after merging `feat/p7-agents` **1413 passed, 4570 subtests, 132.8 s**, 1 GLib
+  deprecation warning (pre-existing). `mypy --strict src` → no issues (107 files); `ruff check src tests` → clean.
+- **Agents' own runs** (their reports in `state/backups/2026-11-06-phase7/`): memory 48 targeted + full 1362
+  passed; write-through 5.85 ms median on ext4 for one changed item. Agent jobs 33 tests / 622 subtests; cancel
+  median 31.8 ms (child exits on SIGTERM), 427 ms (ignores it). Read-only flags confirmed present in `claude --help`
+  (2.1.317) and `codex exec --help` (0.166.0) by me after the merge.
+- **MANUAL-PENDING:** everything in `docs/PHASE7_MICROPHONE_ACCEPTANCE.md`; live Bridge (after pairing); a live
+  agent job (calls the agents' APIs; needs Ahmad's word); the live checks in `docs/phase7/memory.md` and
+  `docs/phase7/agents.md`.

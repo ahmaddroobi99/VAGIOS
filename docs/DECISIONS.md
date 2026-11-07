@@ -1045,3 +1045,46 @@ SPEC milestone M6 is a different thing (`docs/SPEC.md` §13).
   `state/backups/2026-11-06-phase7/`.
 - **Evidence:** the uncommitted Bridge work passes as it stands: pytest exit 0, 1317 tests collected (none of them yet
   for the new code); `mypy --strict src` clean (104 files); `ruff check src tests` clean.
+
+## 2026-11-06 — Phase 7: browser, memory, agent jobs, preview before approval (`feat/phase7-bridge-memory`)
+
+Details, alternatives and measurements per area: `docs/phase7/browser.md`, `docs/phase7/memory.md`,
+`docs/phase7/agents.md`. The decisions that change behaviour:
+
+- **Bridge protocol v2, add-on 0.2.0, no new permissions.** Tab facts (id, window, index, count, loading, last
+  places without query/fragment), reports from the tab list for pages the content script cannot read (Firefox's PDF
+  viewer), and a `text` request (headings, main text). The add-on still never clicks or types; clicks stay with
+  Voice OS (tiers on the spoken words, controls re-read before the click). *Alternative:* add-on-side clicks by
+  element id. *Reason:* keeps the one place where tiers are enforced; the coordinates come from the page's own
+  layout. Link destinations are verification hints only, never navigation targets.
+- **Multi-signal verification of a web pick** (`voice_os.pageverify`): address (exact or shown, with redirect
+  history), title, tab, content → SUCCESS / FAILURE / UNCERTAIN with every signal in the audit evidence. A matching
+  title at another address, or the right address in another tab, is UNCERTAIN and said to be unconfirmed.
+  *Alternative:* keep title-first. *Reason:* the brief's "no false-positive success"; a copied title (mirror, ad)
+  passed before.
+- **Observable fallback.** Click and read evidence names the source (browser bridge, accessibility, OCR) and why the
+  add-on was not used.
+- **"find the search box", "select the X tab", "read this article".** A field named by what it is clicks only into a
+  text field; "go to the … bar" keeps its older meaning (a bar of Firefox or VS Code).
+- **Preview before approval; `save_summary_file` tier 1 → 2.** A capability may preview its step
+  (`registry.Capability.preview`); the runtime says the preview before "Say approve to …" and asks nothing when
+  there is nothing to do. Saving summaries now says what the new file will hold, then waits for "approve" — also
+  inside a plan. *Alternative:* keep tier 1 (a new file, never overwrites). *Reason:* the Phase 7 brief's pipeline
+  "file preview → approval → file writing"; one more word ("approve") per save. Tests changed on purpose:
+  test_makefiles, test_sourcelinks, test_remember (each save now has its approve).
+- **Research of N papers by recipe** (`recipes._papers`): one search, N verified picks each summarized, one summary
+  file after approval. **One retry after a 2 s wait**, Stop during the wait ends the run.
+- **Persistent task context** (`contextstore`, `remember`; Stage 3 agent): `state/context.sqlite3` (600,
+  secure_delete), allowlisted items only, one sanitizer, 7-day expiry, "what do you remember", "forget that",
+  "clear this task context", "open it again", "summarize it". A corrupt state database is set aside
+  (`<name>.corrupt-<UTC>`) instead of failing at start. The audit log is never rewritten by a forget.
+- **Claude Code / Codex as read-only jobs** (`agentjobs`; Stage 7 agent): used only when no terminal runs that agent
+  (the Phase 6 paste path is unchanged). Starting a job is tier 3 ("approve submit"). Claude: `-p --permission-mode
+  plan --tools Glob,Grep,Read --restricted --strict-mcp-config --permission-prompts none --no-session-persistence
+  --disable-slash-commands`; Codex: `exec --sandbox read-only --ephemeral --ignore-user-config --ignore-rules`.
+  `--restricted` because `-p` skips the trust dialog, so a repository's own Claude Code settings hooks would run;
+  Codex's user config is ignored because its MCP servers run outside the sandbox. Request on stdin; minimal
+  environment (no Voice OS keys); `unsafe()` refuses any argument list that could write, just before every start.
+  Stop also ends running jobs (grace 0.4 s: measured median 427 ms for a child that ignores SIGTERM). *Not verified
+  live* (a real run calls the agents' APIs and needs Ahmad's word).
+- **Not done here:** live Bridge trials (needs pairing), live agent jobs, microphone tests — all MANUAL-PENDING.
