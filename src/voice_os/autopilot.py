@@ -111,6 +111,8 @@ class Hooks:
     """What the autopilot needs from the actor; tests pass plain functions."""
 
     plan: Callable[[str], Any]
+    # One round through the orchestrator: what it said and the round's final status in the task store
+    # ("interrupted" when the person paused and the round held before a step that then never started).
     run_round: Callable[[str, list[str], list[int], str], tuple[str, str]]
     observe: Callable[[], str]
     cancelled: Callable[[], bool]
@@ -159,6 +161,9 @@ class Session:
     refused: list[str] = field(default_factory=list)
     # When the plan started (wall clock), for the elapsed time the window shows; not kept on disk.
     started: float = 0.0
+    # The round in flight as it runs: each of its steps' states as the orchestrator writes them (Autopilot.track), for
+    # the window and "what are you doing". Done and failed take the round in only with its outcome (_absorb).
+    live: dict[str, str] = field(default_factory=dict)
 
     def note(self, step_id: str, event: str) -> None:
         self.history.append((step_id, event))
@@ -312,6 +317,15 @@ def _part_done(session: Session, number: int) -> bool:
     return _steps_done(session, number) and not _short_of(session, number)
 
 
+def _shown(session: Session) -> tuple[set[str], set[str]]:
+    """The steps shown as done and as failed: the plan's record and, while a round is in flight, what its steps
+    reached in the task store (Session.live, Autopilot.track)."""
+    live = session.live if session.inflight is not None else {}
+    done = set(session.done) | {step_id for step_id, state in live.items() if state == "verified"}
+    failed = set(session.failed) | {step_id for step_id, state in live.items() if state == "failed"}
+    return done, failed
+
+
 class Autopilot:
     def __init__(self, model: Any, hooks: Hooks) -> None:
         self.model = model
@@ -417,6 +431,22 @@ class Autopilot:
             return None
         session.state = "paused"
         return session
+
+    def kept(self) -> tuple[str, float] | None:
+        """The plan kept on disk that "continue the plan" would go on with: its task id and when its file was last
+        written (wall clock); None when there is none. Only the file's own fields are read here; every step is checked
+        again when the plan is restored (restore)."""
+        path = self.store
+        if path is None:
+            return None
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            saved = path.stat().st_mtime
+        except (OSError, ValueError):
+            return None
+        if not isinstance(data, dict) or data.get("format") != FORMAT or data.get("state") not in KEPT:
+            return None
+        return str(data.get("task_id", "")), saved
 
     def _restored_steps(self, raw: Any, part_count: int) -> list[PlanStep] | None:
         """The saved steps checked one by one as a new plan's are, keeping their ids and needs exactly (a
@@ -529,16 +559,35 @@ class Autopilot:
         session.state = "running"
         return self._run(session)
 
+    def track(self, run_id: str, index: int, state: str) -> None:
+        """A step of the round in flight changed state in the task store (voice_os.orchestrator, Hooks.marked).
+
+        The plan's position follows the step that runs or waits, and its live mark what the step reached, so the
+        window, the orb and "what are you doing" name the step in hand and count what is verified, not the round's
+        first step. Only what is shown changes: done, failed and the plan file take the round in with its outcome
+        (_absorb), and a restart looks the round up in the task store (_reconcile).
+        """
+        session = self.last
+        if session is None or session.inflight is None:
+            return
+        flight, first, ids = session.inflight
+        if run_id != flight or not 0 <= index < len(ids):
+            return
+        session.live[ids[index]] = state
+        if state in {"running", "pending"}:
+            session.position = first + index
+
     def progress(self) -> str:
         """The current or last plan, one mark a step, for the window: done, running, failed, skipped, to do."""
         session = self.last
         if session is None or session.plan is None:
             return ""
+        done, failed = _shown(session)
         marks = []
         for step in session.plan.steps:
-            if step.id in session.done:
+            if step.id in done:
                 mark = "done"
-            elif step.id in session.failed:
+            elif step.id in failed:
                 mark = "failed"
             elif step.id in session.blocked:
                 mark = "skipped"
@@ -558,10 +607,11 @@ class Autopilot:
         elapsed = int(max(0.0, (now if now is not None else time.time()) - session.started)) if session.started else 0
         lines = [f"Task: {' '.join(session.goal.split())[:90]}",
                  f"Status: {session.state.upper()}, {elapsed // 60:02d}:{elapsed % 60:02d}"]
+        done, failed = _shown(session)
         for index, step in enumerate(session.plan.steps):
-            if step.id in session.done:
+            if step.id in done:
                 mark = "✓"
-            elif step.id in session.failed:
+            elif step.id in failed:
                 mark = "✗"
             elif step.id in session.blocked:
                 mark = "–"
@@ -586,8 +636,9 @@ class Autopilot:
         step = steps[number]
         waits = {"waiting": " Waiting for your approval.", "paused": " Paused: say continue the plan.",
                  "recovering": " Recovering from a failed step."}
+        done, _failed = _shown(session)
         return (f"Working on: {' '.join(session.goal.split())[:120]}. Step {number + 1} of {len(steps)}: "
-                f"{step.phrase or step.text}.{waits.get(session.state, '')} {len(session.done)} done so far.")
+                f"{step.phrase or step.text}.{waits.get(session.state, '')} {len(done)} done so far.")
 
     def _check(self, item: Any) -> Checked | str:
         return check_step(item, self.hooks.plan)
@@ -668,12 +719,7 @@ class Autopilot:
                 self.save(session)
                 return "Stopped. Autopilot ended."
             if self.hooks.paused():
-                session.state = "paused"
-                self.held = session
-                self.save(session)
-                done = len(session.done)
-                return (f"Paused the plan after {done} of {len(plan.steps)} steps. Resume listening, then say "
-                        "continue the plan, or stop.")
+                return self._hold(session)
             step = plan.steps[session.position]
             if step.id in session.blocked or step.id in session.failed:
                 session.position += 1
@@ -696,6 +742,7 @@ class Autopilot:
             # On disk before the round's first step runs: after a crash its steps are looked up, never re-run blind.
             session.state = "running"
             session.inflight = (run_id, first, tuple(item.id for item in segment))
+            session.live = {}
             self.save(session)
             said, status = self.hooks.run_round(session.goal, [item.phrase for item in segment],
                                                 [item.tier for item in segment], run_id)
@@ -717,6 +764,8 @@ class Autopilot:
                 states: list[str]) -> str | None:
         """Record what a run did, move on, and recover from a failed step; a reply when the run must end."""
         session.results.append(said)
+        # The round's outcome is taken in now: what is shown comes from done and failed again.
+        session.live = {}
         if status == "cancelled" or self.hooks.cancelled():
             # Stopped, or a dry run that previewed its steps: the plan ends here and is not kept.
             session.inflight = None
@@ -750,11 +799,26 @@ class Autopilot:
         step = segment[failed_at]
         session.position = first + failed_at
         state = states[failed_at] if failed_at < len(states) else "pending"
+        if status == "interrupted" and state == "pending":
+            # The person paused while the round ran: it held before this step, which never started
+            # (voice_os.orchestrator, Hooks.paused). Nothing failed, so there is no retry and no replan: the plan holds.
+            session.inflight = None
+            return self._hold(session)
         # The round stays "in flight" on disk while recovery asks the model: a crash then still finds its record.
         stop = self._recover(session, step, state, said)
         if stop is None:
             self._settled(session)
         return stop
+
+    def _hold(self, session: Session) -> str:
+        """Pause: the plan holds before its next step, kept on disk, until "continue the plan" runs the rest."""
+        plan = session.plan
+        assert plan is not None
+        session.state = "paused"
+        self.held = session
+        self.save(session)
+        return (f"Paused the plan after {len(session.done)} of {len(plan.steps)} steps. Resume listening, then say "
+                "continue the plan, or stop.")
 
     def _settled(self, session: Session) -> None:
         """A round's outcome is taken in: on disk, so a restart goes on from here."""

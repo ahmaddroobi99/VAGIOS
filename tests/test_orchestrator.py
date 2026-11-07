@@ -104,6 +104,28 @@ class OrchestratorTests(unittest.TestCase):
         self.assertEqual(store.recent(1)[0].status, "cancelled")
 
 
+class PauseTests(unittest.TestCase):
+    def test_pause_holds_the_task_before_its_next_step_which_neither_runs_nor_fails(self):
+        run, store, paused = Run(), TaskStore(None), [False]
+
+        def run_then_pause(step: str) -> tuple[str, list[dict]]:
+            said = run(step)
+            paused[0] = True  # the window's Pause, pressed while the first step ran
+            return said
+
+        hooks = run.hooks()
+        hooks.run, hooks.paused = run_then_pause, lambda: paused[0]
+        said = Orchestrator(hooks, store).start("the demo", STEPS[:3])
+        # Before this fix the next steps ran anyway; through the actor each was refused ("Voice OS is paused.") and
+        # recorded failed.
+        self.assertEqual(run.ran, STEPS[:1])
+        self.assertEqual(said, "Did open firefox. Paused before step 2 of 3, open git hub. Resume listening, then say "
+                               "resume the task.")
+        task = store.recent(1)[0]
+        self.assertEqual((task.status, task.step_states), ("interrupted", ["verified", "pending", "pending"]))
+        self.assertEqual(store.resumable().next_index(), 1)
+
+
 class DryRunTests(unittest.TestCase):
     def test_a_dry_run_previews_every_step_and_runs_none(self):
         def preview(step):

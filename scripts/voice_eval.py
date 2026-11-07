@@ -138,6 +138,17 @@ COMMANDS: list[tuple[str, str, dict[str, str]]] = [
     ("what can i say", "", {}),
     ("help with code", "", {}),
     ("list every command", "", {}),
+    # Added 2026-11-07 (Phase 7 review): what a plan, a task and the window tell the person to say about them.
+    ("continue the plan", "", {}),
+    ("resume the plan", "", {}),
+    ("resume the task", "", {}),
+    ("cancel the task", "", {}),
+    ("task history", "", {}),
+    ("show my tasks", "", {}),
+    ("what went wrong", "", {}),
+    ("what is the plan", "", {}),
+    ("what are you doing", "", {}),
+    ("forget my task history", "", {}),
     # Added 2026-11-01: research sites, desktop folders and coding agents; "target" is the page opened.
     ("open nvidia blog", "open_site", {"target": "nvidia_blog"}),
     ("search deep mind for robot learning", "search_research", {"site": "deepmind", "query": "robot learning"}),

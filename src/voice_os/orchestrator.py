@@ -10,7 +10,10 @@ The task moves created → planned → running → verifying → completed, or t
 awaiting_approval, failed or cancelled, and every move is written to the
 task store first, so a crash leaves an interrupted task, not a guess. The
 run ends at the first step that fails, cannot be confirmed, waits for
-approval, starts dictation, or is stopped. A step that may have happened
+approval, starts dictation, or is stopped. When the person has paused (the
+window's Pause), it holds before the next step: that step does not run and
+is not failed, and the task is left interrupted, so "resume the task" (or a
+plan's "continue the plan") goes on from it. A step that may have happened
 unconfirmed is never repeated. Limits: MAX_STEPS steps, MAX_SECONDS in all,
 and no command more than MAX_REPEATS times in one task.
 """
@@ -46,6 +49,11 @@ class Hooks:
     check: Callable[[str], tuple[int, str]] = lambda _step: (0, "")
     # The approval request that waits now (voice_os.approvals.Broker.current), asked when a step starts waiting.
     asked: Callable[[], Any] = lambda: None
+    # True while the person has paused (the window's Pause): the task holds before its next step.
+    paused: Callable[[], bool] = lambda: False
+    # A step's state was just written to the task store (the task, the step's index, the state): what shows a task's
+    # progress (the autopilot's checklist, "what are you doing") follows the step in hand.
+    marked: Callable[[StoredTask, int, str], None] = lambda _task, _index, _state: None
 
 
 def check_limits(steps: list[str]) -> str:
@@ -116,14 +124,22 @@ class Orchestrator:
             if self.clock() - began > MAX_SECONDS:
                 self.store.move(task, "failed", self.hooks.screen())
                 return f"I stopped before step {index + 1}: the task ran longer than {int(MAX_SECONDS // 60)} minutes.{rest}"
+            if self.hooks.paused():
+                # Held, not failed: this step never started, so it stays pending and the task can go on from it.
+                self.store.move(task, "interrupted", self.hooks.screen())
+                if task.source == "autopilot":
+                    # A plan's round: the plan's own account says where the plan holds (voice_os.autopilot).
+                    return " ".join(done)
+                return " ".join([*done, f"Paused before step {index + 1} of {total}, {step}. Resume listening, then "
+                                        "say resume the task."])
             self.hooks.announce(f"Step {index + 1} of {total}: {step}.")
             self.store.move(task, "running")
-            self.store.mark_step(task, index, "running")
+            self._mark(task, index, "running")
             said, records = self.hooks.run(step)
             self.store.move(task, "verifying")
             if records and all(record.get("evidence") == "dry run" for record in records):
                 # A dry run previews every step and runs none of them.
-                self.store.mark_step(task, index, "skipped")
+                self._mark(task, index, "skipped")
                 done.append(said)
                 previewed = True
                 continue
@@ -133,18 +149,18 @@ class Orchestrator:
                 self.store.move(task, "failed", self.hooks.screen())
                 return f"Step {index + 1}, {step}: {said} I could not confirm it, so I stopped and will not repeat it.{rest}"
             if self.hooks.cancelled() or said == "Stopped." or result.outcome is Outcome.CANCELLED:
-                self.store.mark_step(task, index, "failed")
+                self._mark(task, index, "failed")
                 self.store.move(task, "cancelled", self.hooks.screen())
                 return f"Stopped after {len(done) + start} of {total} steps."
             if self.hooks.waiting() or result.outcome is Outcome.WAITING:
-                self.store.mark_step(task, index, "pending")
+                self._mark(task, index, "pending")
                 self.store.move(task, "awaiting_approval", self.hooks.screen())
                 self.waiting_task, self.waiting_index, self.waiting_request = task, index, self.hooks.asked()
                 asked = f"{said} After that, I continue with: {', '.join(left)}." if left else said
                 # What the steps before the question found is said too: a grep's result must not vanish behind it.
                 return " ".join([*done, asked])
             if result.outcome in {Outcome.FAILED, Outcome.BLOCKED}:
-                self.store.mark_step(task, index, "failed")
+                self._mark(task, index, "failed")
                 self.store.move(task, "failed", self.hooks.screen())
                 # A step that failed (not one refused) can be tried again once the cause is fixed; the stored task
                 # resumes from it after the usual checks and a fresh approve ("resume the task", ptt._offer_resume).
@@ -152,16 +168,16 @@ class Orchestrator:
                          if left and result.outcome is Outcome.FAILED else "")
                 return f"Step {index + 1}, {step}: {said}{rest}{retry}"
             if left and self.hooks.drafting():
-                self.store.mark_step(task, index, "verified")
+                self._mark(task, index, "verified")
                 self.store.move(task, "completed", self.hooks.screen())
                 return f"{said} Dictation is on, so I did not run: {', '.join(left)}."
             if not records:
                 # Nothing was recorded, so nothing proves the step happened: never reported as done.
-                self.store.mark_step(task, index, "failed")
+                self._mark(task, index, "failed")
                 self.store.move(task, "failed", self.hooks.screen())
                 stopped = ", so I stopped" if left else ""
                 return f"Step {index + 1}, {step}: {said} I could not check it{stopped}.{rest}"
-            self.store.mark_step(task, index, "verified")
+            self._mark(task, index, "verified")
             done.append(said)
         if previewed:
             self.store.move(task, "cancelled", self.hooks.screen())
@@ -171,6 +187,11 @@ class Orchestrator:
             return f"Done, the last {total - start} of {total} steps. " + " ".join(done)
         return f"Done, {total} steps. " + " ".join(done)
 
+    def _mark(self, task: StoredTask, index: int, state: str) -> None:
+        """A step's state: in the task store first, then to whoever shows the task's progress (Hooks.marked)."""
+        self.store.mark_step(task, index, state)
+        self.hooks.marked(task, index, state)
+
     def approving(self) -> None:
         """The waiting step's approve is about to be tried, and its action may run now. It is marked running first,
         as run() marks every step before it runs: a crash while it runs then leaves it as may have happened, so a
@@ -178,7 +199,7 @@ class Orchestrator:
         task, index = self.waiting_task, self.waiting_index
         if task is None:
             return
-        self.store.mark_step(task, index, "running")
+        self._mark(task, index, "running")
         self.store.move(task, "running")
 
     def still_waiting(self) -> None:
@@ -186,7 +207,7 @@ class Orchestrator:
         task, index = self.waiting_task, self.waiting_index
         if task is None:
             return
-        self.store.mark_step(task, index, "pending")
+        self._mark(task, index, "pending")
         self.store.move(task, "awaiting_approval")
 
     def after_approval(self, records: list[dict[str, Any]], said: str) -> str:
@@ -197,7 +218,7 @@ class Orchestrator:
         self.waiting_task, self.waiting_request = None, None
         result = result_from_records(records, said)
         if result.outcome is Outcome.SUCCEEDED:
-            self.store.mark_step(task, index, "verified")
+            self._mark(task, index, "verified")
             if index + 1 >= len(task.steps):
                 self.store.move(task, "completed", self.hooks.screen())
                 return ""
@@ -207,7 +228,7 @@ class Orchestrator:
             return ""
         # It ran but could not be confirmed, so it may have happened: left "running", as run() leaves such a step, so
         # a resume warns first and the autopilot never repeats it. Recorded as failed, it was offered again as new.
-        self.store.mark_step(task, index, "running" if records and result.outcome is Outcome.UNKNOWN else "failed")
+        self._mark(task, index, "running" if records and result.outcome is Outcome.UNKNOWN else "failed")
         self.store.move(task, "failed", self.hooks.screen())
         left = task.steps[index + 1 :]
         return f"I did not run: {', '.join(left)}." if left else ""
@@ -223,10 +244,10 @@ class Orchestrator:
         self.waiting_task, self.waiting_request = None, None
         left = task.steps[index + 1 :]
         if not granted:
-            self.store.mark_step(task, index, "skipped")
+            self._mark(task, index, "skipped")
             self.store.move(task, "cancelled", self.hooks.screen())
             return f"I did not run: {', '.join(left)}." if left else ""
-        self.store.mark_step(task, index, "verified")
+        self._mark(task, index, "verified")
         if not left:
             self.store.move(task, "completed", self.hooks.screen())
             return ""
@@ -245,7 +266,7 @@ class Orchestrator:
         if task is None:
             return ""
         self.waiting_task, self.waiting_request = None, None
-        self.store.mark_step(task, index, "skipped")
+        self._mark(task, index, "skipped")
         self.store.move(task, "cancelled", self.hooks.screen())
         left = task.steps[index + 1 :]
         return f"I did not run: {', '.join(left)}." if left else ""
