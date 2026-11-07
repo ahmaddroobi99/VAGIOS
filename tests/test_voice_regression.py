@@ -34,6 +34,8 @@ PHRASES: dict[str, tuple[str, dict[str, str]]] = {
     "open the file again": ("open_again", {"what": "file"}),
     "summarize it": ("summarize_it", {}),
     "save that summary": ("save_summary_file", {"name": "summary", "where": "documents"}),
+    "cancel the codex job": ("cancel_agent_job", {"agent": "codex"}),
+    "cancel the claude job": ("cancel_agent_job", {"agent": "claude"}),
 }
 ACTOR_PHRASES = ("stop", "approve", "approve submit", "model status")
 

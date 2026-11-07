@@ -94,6 +94,32 @@
   "kind": "dictation",
   "text": "approve submit"
  },
+ "ask claude code to explain the failing tests": {
+  "extra": {
+   "agent": "claude",
+   "request": "explain the failing tests"
+  },
+  "kind": "action",
+  "name": "start_agent_job",
+  "text": "ask claude code to explain the failing tests"
+ },
+ "ask claude to explain the architecture": {
+  "extra": {
+   "project": "this"
+  },
+  "kind": "action",
+  "name": "explain_with_claude",
+  "text": "ask claude to explain the architecture"
+ },
+ "ask codex to inspect my robotics repository and explain the failing tests": {
+  "extra": {
+   "agent": "codex",
+   "request": "inspect my robotics repository and explain the failing tests"
+  },
+  "kind": "action",
+  "name": "start_agent_job",
+  "text": "ask codex to inspect my robotics repository and explain the failing tests"
+ },
  "calendar week": {
   "extra": {
    "section": "week"
@@ -246,6 +272,22 @@
  "cancel everything": {
   "kind": "dictation",
   "text": "cancel everything"
+ },
+ "cancel the claude job": {
+  "extra": {
+   "agent": "claude"
+  },
+  "kind": "action",
+  "name": "cancel_agent_job",
+  "text": "cancel the claude job"
+ },
+ "cancel the codex job": {
+  "extra": {
+   "agent": "codex"
+  },
+  "kind": "action",
+  "name": "cancel_agent_job",
+  "text": "cancel the codex job"
  },
  "cancel the task": {
   "kind": "dictation",
@@ -4311,6 +4353,22 @@
  "stop a i o s": {
   "kind": "control",
   "name": "stop"
+ },
+ "stop claude code": {
+  "extra": {
+   "agent": "claude"
+  },
+  "kind": "action",
+  "name": "cancel_agent_job",
+  "text": "stop claude code"
+ },
+ "stop codex": {
+  "extra": {
+   "agent": "codex"
+  },
+  "kind": "action",
+  "name": "cancel_agent_job",
+  "text": "stop codex"
  },
  "stop the video": {
   "extra": {
