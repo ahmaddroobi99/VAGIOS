@@ -358,10 +358,10 @@ def find_web_results(words: Sequence[Word]) -> list[Result]:
 _SEARCH_HOSTS = ("duckduckgo.com", "duck.com", "duck.ai", "bing.com", "google.com")
 
 
-def web_results_from(snapshot: Any) -> list[Result]:
-    """Search results from the bridge add-on's report of a results page: links that leave the search site, named
-    like a title (not an address), one per destination (its longest name), top to bottom. Exact, with no OCR."""
-    best: dict[str, tuple[Any, str]] = {}
+def _title_links(snapshot: Any) -> list[tuple[Any, str, str]]:
+    """The links of the add-on's report that can be results, as (element, destination, name): links that leave the
+    search site, named like a title (not an address), in the report's order."""
+    found: list[tuple[Any, str, str]] = []
     for item in getattr(snapshot, "elements", ()):
         href = str(getattr(item, "href", "") or "")
         name = " ".join(str(getattr(item, "name", "")).split())
@@ -373,6 +373,29 @@ def web_results_from(snapshot: Any) -> list[Result]:
         # The address line of a result is a link too ("kalmanfilter.net › default.aspx"): not a title.
         if "›" in name or "»" in name or name.casefold().startswith(("http", "www.")) or (" " not in name and "." in name):
             continue
+        found.append((item, href, name))
+    return found
+
+
+def indistinct_results(snapshot: Any) -> bool:
+    """The add-on's report cannot tell some results apart: links named as different titles lead to one destination.
+    It sends a link's scheme, host and path only (never the query), so two videos both lead to youtube.com/watch,
+    and a list of one result per destination would drop one of them. A name within the other ("Wikipedia" and
+    "Kalman filter - Wikipedia", or a thumbnail named as its title) is the same result."""
+    names: dict[str, list[set[str]]] = {}
+    for _item, href, name in _title_links(snapshot):
+        words = _tokens(name)
+        if any(not (words <= other or other <= words) for other in names.get(href, [])):
+            return True
+        names.setdefault(href, []).append(words)
+    return False
+
+
+def web_results_from(snapshot: Any) -> list[Result]:
+    """Search results from the bridge add-on's report of a results page: links that leave the search site, named
+    like a title (not an address), one per destination (its longest name), top to bottom. Exact, with no OCR."""
+    best: dict[str, tuple[Any, str]] = {}
+    for item, href, name in _title_links(snapshot):
         kept = best.get(href)
         if kept is None or len(name) > len(kept[1]):
             best[href] = (item, name)
@@ -401,6 +424,10 @@ def _bridge_snapshot(ctx: Any, wid: int) -> Any:
 def _bridge_read(ctx: Any, wid: int) -> list[Result] | None:
     snapshot = _bridge_snapshot(ctx, wid)
     if snapshot is None or "duckduckgo" not in str(getattr(snapshot, "url", "")):
+        return None
+    if indistinct_results(snapshot):
+        # Its list would hold fewer results than the screen shows, numbered otherwise: the screen is read instead,
+        # as without the add-on (and a result read from it before is not clicked by the add-on's place).
         return None
     tab = getattr(snapshot, "tab", None)
     # The tab's places as listed now: read just before a click (_bridge_target), they mark where its redirect starts.
