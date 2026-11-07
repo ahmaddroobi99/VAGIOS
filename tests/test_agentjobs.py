@@ -565,6 +565,38 @@ class JobTests(Fixture):
                          "The Claude Code job on Robotics-Sim was interrupted when Voice OS stopped, so it has no "
                          "answer. Ask again.")
 
+    def test_a_job_that_finished_while_voice_os_was_away_keeps_its_answer_after_a_restart(self):
+        """A job outlives Voice OS (its own session): one that ended while Voice OS was down, leaving its answer, is
+        done after the restart, not interrupted; one that left no answer is interrupted."""
+        jobs = self.folder / "away"
+        ended = subprocess.Popen([sys.executable, "-c", "pass"])
+        ended.wait()
+        before = Board(jobs)
+        made = {name: Job(f"20261106-10101{number}-{agent}-{name}", agent, "1", str(self.sim), "Robotics-Sim", "r",
+                          pid=ended.pid, started=time.time() - 60 + number, argv=[agent, "exec"])
+                for number, (name, agent) in enumerate((("quiet", "claude"), ("codex", "codex"), ("claude", "claude")))}
+        for job in made.values():
+            before.save(job)
+        # Codex's --output-last-message file, and Claude's JSON result on its standard output.
+        (jobs / made["codex"].id / "answer.txt").write_text(ANSWER, encoding="utf-8")
+        (jobs / made["claude"].id / "stdout.txt").write_text(json.dumps(
+            {"type": "result", "subtype": "success", "is_error": False, "result": ANSWER}), encoding="utf-8")
+        self.actor.runtime.agent_jobs = restarted = Board(jobs)
+        self.boards.append(restarted)
+        for agent, label in (("codex", "Codex"), ("claude", "Claude Code")):
+            with self.subTest(agent=agent):
+                self.assertEqual(self.actor.accept(f"what did {agent} say"),
+                                 f"{label} answered about Robotics-Sim: {ANSWER} The full answer is in "
+                                 f"{jobs / made[agent].id / 'answer.txt'}.")
+        saved = {job.id: (job.state, job.output) for job in Board(jobs).jobs()}
+        self.assertEqual(saved, {made["quiet"].id: ("interrupted", ""),
+                                 made["codex"].id: ("done", str(jobs / made["codex"].id / "answer.txt")),
+                                 made["claude"].id: ("done", str(jobs / made["claude"].id / "answer.txt"))})
+        self.assertEqual(restarted.recovered, 3)
+        restarted.save(Job("z-later", "claude", "1", str(self.sim), "Robotics-Sim", "r", pid=ended.pid,
+                           started=time.time(), argv=["claude", "-p"]))
+        self.assertEqual(Board(jobs).get("z-later").state, "interrupted")
+
     def test_a_corrupt_job_file_is_skipped(self):
         broken = self.folder / "jobs" / "broken"
         broken.mkdir(parents=True)

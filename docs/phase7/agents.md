@@ -78,8 +78,9 @@ interrupted.
   llm.scrub, ≤ 200 chars>`, `its output was not the JSON it promises`, `it gave an empty answer`, `it gave no answer`,
   `it ran longer than 20 minutes, so I stopped it`.
 - After a restart (`Board.recover`, on first use): a running job whose pid still has the recorded start time
-  (/proc stat field 22) and command line tail is watched again (end seen in /proc, exit code unknown); any other running
-  job becomes interrupted.
+  (/proc stat field 22) and command line tail is watched again (end seen in /proc, exit code unknown). Any other
+  running job ended while Voice OS was away (a job runs in its own session and outlives Voice OS): it is done when it
+  left its answer (judged as above with the exit code unknown), else interrupted.
 
 ## Cancellation
 

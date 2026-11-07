@@ -38,7 +38,8 @@ folders 700). The agent runs in its own process group, watched by a background t
 comes at once. Its answer counts only with exit code 0 and a non-empty answer (Claude's JSON ``result`` without its
 error flag; Codex's --output-last-message file); anything else is failed, with a short scrubbed reason. "cancel the
 codex job" and Stop end the process group (SIGTERM, then SIGKILL after GRACE_SECONDS). After a restart, a job that was
-running is interrupted, unless that very process (pid, start time and command line) still runs. "is codex done" and
+running is watched again when that very process (pid, start time and command line) still runs, done when it ended
+while Voice OS was away and left its answer, else interrupted. "is codex done" and
 "what did codex say" read the latest job when no terminal shows that agent (voice_os.termagents). The answer is
 untrusted data: its first SPOKEN_CHARS characters are read out, scrubbed, with where the whole answer is saved; it is
 never planned, typed or run.
@@ -626,9 +627,10 @@ class Board:
 
     # Restart.
     def recover(self) -> int:
-        """Jobs that were running when Voice OS stopped: still watched when that very process runs on, else marked
-        interrupted. How many were marked."""
-        marked = 0
+        """Jobs that were running when Voice OS stopped: still watched when that very process runs on; done when it
+        ended while Voice OS was away and left its answer (a job runs in its own session and outlives Voice OS), else
+        marked interrupted. How many were settled, done or interrupted."""
+        settled = 0
         for job in self._on_disk():
             if job.state != RUNNING:
                 continue
@@ -638,11 +640,15 @@ class Board:
                 threading.Thread(target=self._watch_adopted, args=(job,), daemon=True,
                                  name=f"agent-job-{job.id}").start()
                 continue
-            job.state, job.ended = INTERRUPTED, time.time()
-            job.error = "Voice OS stopped while it ran"
+            folder = self.folder / job.id
+            if judge(job, folder, None)[0] == DONE:
+                job.state, job.error, job.output = DONE, "", str(folder / "answer.txt")
+            else:
+                job.state, job.error = INTERRUPTED, "Voice OS stopped while it ran"
+            job.ended = time.time()
             self.save(job)
-            marked += 1
-        return marked
+            settled += 1
+        return settled
 
     # Start.
     def start(self, job: Job, argv: list[str], environment: dict[str, str], request: str) -> str:
