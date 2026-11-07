@@ -247,7 +247,14 @@ def run_agent_answer(arguments: dict[str, str], ctx: Any) -> str:
     # A test gives the runtime its own /proc, as process control's tests do (voice_os.procctl).
     windows = agent_windows(ctx.desktop, reader, agent, Path(getattr(ctx, "proc", None) or "/proc"))
     if not windows:
-        return f"{label} is not running in a terminal I can see."
+        # No terminal shows the agent: its latest read-only job answers, when it has one (voice_os.agentjobs).
+        from voice_os.agentjobs import job_answer
+
+        answer = job_answer(agent, ctx)
+        if answer:
+            ctx.notes[DONE_NOTE] = f"read {label}'s latest job"
+            return answer
+        return f"{label} is not running in a terminal I can see, and has no job."
     wid, seen = windows[0]
     screen = reader(wid) if reader is not None else None
     if screen is None:

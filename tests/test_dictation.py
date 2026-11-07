@@ -8,9 +8,11 @@ they do on a real field. Nothing here touches the real desktop.
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from voice_os.audit import AuditLog
 from voice_os.cancel import CancelToken
@@ -928,7 +930,16 @@ class AskAgentTests(unittest.TestCase):
         desk.screen.mode = "busy"
         self.assertTrue(actor.accept("ask claude code to run the tests").startswith("Claude Code is working."))
         actor.field.proc = _proc({5000: ("zsh", 4242, 5000, 5000, ("zsh",))})
-        self.assertTrue(actor.accept("ask codex to run the tests").startswith("Codex is not running in a terminal."))
+        # With no Codex in a terminal the request becomes a read-only Codex job after approve submit (Phase 7,
+        # voice_os.agentjobs; tests/test_agentjobs.py); with no codex program on the PATH, nothing at all. Before
+        # Phase 7 this said "Codex is not running in a terminal."
+        from voice_os.agentjobs import Board
+
+        actor.runtime.agent_jobs = Board(Path(tempfile.mkdtemp()) / "jobs")
+        with mock.patch.dict(os.environ, {"PATH": tempfile.mkdtemp()}):
+            said = actor.accept("ask codex to run the tests")
+        self.assertEqual(said, "Codex is not installed: there is no codex program on your PATH, so I started nothing.")
+        self.assertIsNone(actor.runtime.pending)
         self.assertNotIn("ctrl+shift+v", desk.keys)
 
     def test_what_did_claude_say_reads_its_last_answer_from_the_screen(self):
