@@ -228,6 +228,14 @@ def accessible_places(controls: list[Control], label: str) -> list[Place]:
     return sorted(exact or partial, key=lambda item: (item.word.top, item.word.left))
 
 
+def _source(screen: Any) -> tuple[str, str]:
+    """Which source named the controls just read, as evidence: "the browser bridge" or "accessibility"; and why the
+    bridge add-on was not used for a Firefox page ("" when it was, or there is none)."""
+    source = str(getattr(screen, "last_source", "") or "")
+    problem = str(getattr(screen, "last_problem", "") or "")
+    return ("the browser bridge" if source == "browser bridge" else "accessibility"), problem
+
+
 def _accessible(screen: Any, wid: int) -> list[Control]:
     reader = getattr(screen, "accessible_controls", None)
     if reader is None:
@@ -322,6 +330,7 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
     ctx.cancel.check()
     bounds = {target.wid: desktop.geometry(target.wid)}
     accessible = _accessible(ctx.screen, target.wid)
+    named_by, bridge_problem = _source(ctx.screen)
     ctx.cancel.check()
     # Open menu matches win: activating a toolbar behind a menu just closes it.
     places: list[Place] = []
@@ -399,7 +408,8 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
         ctx.cancel.check()
     ctx.cancel.check()
     ctx.notes["click"] = reason or "nothing changed after click"
-    ctx.notes["click_via"] = f"{chosen.role} by accessibility" if chosen.role else via
+    ctx.notes["click_via"] = (f"{chosen.role} by {named_by}" if chosen.role else via) + (
+        f" (browser bridge not used: {bridge_problem})" if bridge_problem else "")
     if not reason:
         return f"I clicked {label} in {target.label}, but nothing visible changed. Check it before trying again."
     return f"Clicked {label} in {target.label}."
