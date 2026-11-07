@@ -140,6 +140,15 @@ class RecipeTests(unittest.TestCase):
             ["which folder has my robotics project", "what technologies does it use",
              "search the web for its documentation", "open the one about official documentation", "summarize this page",
              "save the summary to a text file called robotics notes"],
+        "Research the latest robotics simulation methods, summarize three useful papers, and save the results in my "
+        "notes.":
+            ["search the web for robotics simulation methods papers", "open the first result", "summarize this page",
+             "open the second result", "summarize this page", "open the third result", "summarize this page",
+             "save the summaries to a text file called robotics simulation methods notes"],
+        "research kalman filters and summarize two articles then save them in my notes":
+            ["search the web for kalman filters", "open the first result", "summarize this page",
+             "open the second result", "summarize this page",
+             "save the summaries to a text file called kalman filters notes"],
     }
 
     def test_known_goals_become_plans_of_known_commands_that_pass_the_planners_checks(self):

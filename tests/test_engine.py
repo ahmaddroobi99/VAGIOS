@@ -7,6 +7,7 @@ task store does ("verified", "failed", "running" for an unknown outcome, "pendin
 from __future__ import annotations
 
 import json
+import time
 import os
 import stat
 import tempfile
@@ -109,6 +110,31 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(runs.calls, [["open you tube", "search you tube for kalman filter tutorials", "play the second video"],
                                       ["open you tube", "search you tube for kalman filter tutorials", "play the second video"]])
         self.assertTrue(said.endswith("checked: 2 parts, 3 steps."), said)
+
+    def test_the_one_retry_waits_first_and_stop_during_the_wait_ends_the_run(self):
+        from voice_os import autopilot
+
+        old = autopilot.RETRY_WAIT_SECONDS
+        autopilot.RETRY_WAIT_SECONDS = 0.3
+        self.addCleanup(setattr, autopilot, "RETRY_WAIT_SECONDS", old)
+        runs = Runs({"open you tube": ["fail:YouTube did not open.", "ok"]})
+        start = time.monotonic()
+        Autopilot(Scripted(FULL), runs.hooks()).start(GOAL)
+        self.assertGreaterEqual(time.monotonic() - start, 0.3)
+        self.assertEqual(len(runs.calls), 2)
+        runs = Runs({"open you tube": ["fail:YouTube did not open.", "ok"]})
+        hooks = runs.hooks()
+        waits: list[int] = []
+
+        def cancelled() -> bool:
+            # Stop is said while the retry waits.
+            waits.append(1)
+            return len(runs.calls) >= 1 and len(waits) > 3
+
+        hooks.cancelled = cancelled
+        said = Autopilot(Scripted(FULL), hooks).start(GOAL)
+        self.assertEqual(len(runs.calls), 1)
+        self.assertIn("Stopped before trying it again.", said)
 
     def test_a_failure_that_will_not_pass_by_itself_is_replanned_for_the_parts_not_done(self):
         runs = Runs({"play the second video": ["fail:There are no results on this page to pick from."]})
