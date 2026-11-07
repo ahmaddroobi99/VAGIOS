@@ -17,6 +17,7 @@ from voice_os.autopilot import Autopilot, Hooks as AutopilotHooks, explicit_goal
 from voice_os.awareness import open_windows
 from voice_os.report import is_cloud, load_settings as agent_settings
 from voice_os.cancel import CancelToken
+from voice_os.contextstore import ContextStore
 from voice_os.choose import liked
 from voice_os.recipes import recipe
 from voice_os.dictation import FieldDictation, Target, describe, window_in_use
@@ -216,6 +217,7 @@ class Actor:
         agent_model: Any = None,
         tasks: Path | None = None,
         approvals_log: Path | None = None,
+        context: Path | None = None,
     ) -> None:
         self.resume_draft = ResumeDraft(profile or STATE / "profile.json", STATE / "resume-drafts")
         self.desktop = desktop
@@ -259,9 +261,13 @@ class Actor:
             # A coding agent's box in a terminal is proved on the terminal's screen (voice_os.termagents).
             terminal_text=getattr(screen, "terminal_text", None),
         )
+        # What still means something after a restart ("it", the page opened, the summary): on disk for the window
+        # (state/context.sqlite3), in memory otherwise; tagged with the task of several steps in progress.
+        self.memory = ContextStore(context, task=self._context_task)
         self.runtime = Runtime(
             desktop,
             cancel,
+            memory=self.memory,
             audit=audit,
             dry_run=dry_run,
             read_only=read_only,
@@ -297,6 +303,9 @@ class Actor:
         # Tasks of several steps, on disk for the window (state/tasks.sqlite3), in memory otherwise.
         self.tasks = TaskStore(tasks)
         self.interrupted_at_start = self.tasks.interrupt_open() if tasks is not None else 0
+        self.memory.restore(self.runtime.notes)
+        # Said once, before the first reply: a state file that could not be read was set aside.
+        self.notice = " ".join(problem for problem in (self.tasks.problem, self.memory.problem) if problem)
         self.orchestrator = Orchestrator(
             Hooks(
                 run=self._run_one,
@@ -353,6 +362,23 @@ class Actor:
         self.field.cancel = cancel
 
     def accept(self, transcript: str | None, *, microphone_open: bool = True) -> str:
+        said = self._accept(transcript, microphone_open=microphone_open)
+        if self.notice:
+            notice, self.notice = self.notice, ""
+            said = self._say(f"{notice} {said}".strip())
+        return said
+
+    def _context_task(self) -> str:
+        """The task what is remembered now belongs to: the task of several steps running or waiting, an autopilot
+        plan for all its rounds ("<plan>-<n>"); "" for single commands."""
+        orchestrator = getattr(self, "orchestrator", None)
+        task = None if orchestrator is None else (orchestrator.running or orchestrator.waiting_task)
+        if task is None:
+            return ""
+        plan, _dash, number = str(task.task_id).rpartition("-")
+        return plan if task.source == "autopilot" and plan and number.isdigit() else str(task.task_id)
+
+    def _accept(self, transcript: str | None, *, microphone_open: bool = True) -> str:
         if not microphone_open:
             return self._say("No microphone is available.")
         if self.cancel.cancelled:
