@@ -228,6 +228,14 @@ def accessible_places(controls: list[Control], label: str) -> list[Place]:
     return sorted(exact or partial, key=lambda item: (item.word.top, item.word.left))
 
 
+def _source(screen: Any) -> tuple[str, str]:
+    """Which source named the controls just read, as evidence: "the browser bridge" or "accessibility"; and why the
+    bridge add-on was not used for a Firefox page ("" when it was, or there is none)."""
+    source = str(getattr(screen, "last_source", "") or "")
+    problem = str(getattr(screen, "last_problem", "") or "")
+    return ("the browser bridge" if source == "browser bridge" else "accessibility"), problem
+
+
 def _accessible(screen: Any, wid: int) -> list[Control]:
     reader = getattr(screen, "accessible_controls", None)
     if reader is None:
@@ -299,6 +307,21 @@ def _which(places: list[Place], label: str) -> str:
     return f"I see {len(places)} places that say {label}. Say click the first {label}, or the second."
 
 
+# "find the search box": the label's last word says the control is a text field; the rest names it.
+_FIELD_WORDS = frozenset({"box", "field", "bar"})
+# Text fields as the bridge add-on and the accessibility tree name their roles.
+_TEXT_ROLES = frozenset({"textbox", "searchbox", "combobox", "text", "entry", "combo box"})
+
+
+def field_places(controls: list[Control], label: str) -> list[Place]:
+    """For a label such as "search box": the text fields named by the words before "box" (a "Search" button is not
+    one); [] when the label does not end with a field word or no field matches."""
+    words = label.split()
+    if len(words) < 2 or words[-1] not in _FIELD_WORDS:
+        return []
+    return [place for place in accessible_places(controls, " ".join(words[:-1])) if place.role in _TEXT_ROLES]
+
+
 def run_click(arguments: dict[str, str], ctx: Any) -> str:
     label = arguments["label"]
     index = arguments["index"]
@@ -322,6 +345,7 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
     ctx.cancel.check()
     bounds = {target.wid: desktop.geometry(target.wid)}
     accessible = _accessible(ctx.screen, target.wid)
+    named_by, bridge_problem = _source(ctx.screen)
     ctx.cancel.check()
     # Open menu matches win: activating a toolbar behind a menu just closes it.
     places: list[Place] = []
@@ -331,6 +355,10 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
         bounds[popup] = desktop.geometry(popup)
         places.extend(_found(popup, ctx.screen.control_words(popup), label))
     ctx.cancel.check()
+    if not places:
+        # A field by what it is ("search box"): text fields only, before any control that just says the words.
+        places = field_places(accessible, label)
+        via = "accessibility"
     if not places:
         # For the window itself, accessibility names icon buttons that OCR cannot read.
         places = accessible_places(accessible, label)
@@ -371,7 +399,8 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
     if chosen.role:
         # Absolute accessible coordinates are stale if the control moves or its
         # action/name changes. Do not fall back to a different OCR target here.
-        current = accessible_places(_accessible(ctx.screen, target.wid), label)
+        again = _accessible(ctx.screen, target.wid)
+        current = field_places(again, label) + accessible_places(again, label)
         ctx.cancel.check()
         if chosen not in current:
             return "The control changed, so I did not click."
@@ -399,7 +428,8 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
         ctx.cancel.check()
     ctx.cancel.check()
     ctx.notes["click"] = reason or "nothing changed after click"
-    ctx.notes["click_via"] = f"{chosen.role} by accessibility" if chosen.role else via
+    ctx.notes["click_via"] = (f"{chosen.role} by {named_by}" if chosen.role else via) + (
+        f" (browser bridge not used: {bridge_problem})" if bridge_problem else "")
     if not reason:
         return f"I clicked {label} in {target.label}, but nothing visible changed. Check it before trying again."
     return f"Clicked {label} in {target.label}."

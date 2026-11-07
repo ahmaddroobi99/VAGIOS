@@ -311,6 +311,7 @@ hands-free mode these words need no name while something waits.
 | `press the delete key`, `press alt f four` | `submit the form` while dictating in a field on a Firefox page |
 | `double click`, `click anyway`, `lock the screen` | |
 | `move my newest download to my documents folder` | |
+| `organize my robotics notes`, `move these documents into a folder called reports`, `rename these files consistently`, `put everything back` (the approval names the plan; see "Organizing and renaming files") | |
 | Voice OS's own questions: resume a task, continue a plan after a crash, run a model's plan, forget task history, fix the failing tests | |
 
 **Why.** The tier comes from the code (the registry and the command's arguments), never from a model or a page.
@@ -794,6 +795,28 @@ goes on from the last checked step and asks first about any step that may have h
 | `open it`, `open it in vs code`, `explain it` | Text and code open in VS Code, documents in their viewer; scripts are never run, launchers never opened; explain works for files in your approved projects |
 | `forget the context` | The folder, file, options and likes kept for the task are cleared |
 
+### Organizing and renaming files (Phase 7)
+
+Nothing changes before you hear the plan and say `approve`. The reply says what would change and where the full list
+is, for example: "Say approve to move 6 files into Documents/Robotics, a new folder. 1 skipped: name taken. The full
+list is in state/fileops/plan-3f9a2c1b4d5e.txt." A plan not approved within two minutes is made again.
+
+| Say | What happens |
+|---|---|
+| `organize my robotics notes` (also `documents`, `pictures`, `pdf files`, `files`) | Visible files below your home folder whose names hold the words go into `Documents/Robotics`, made when missing |
+| `move these documents into a folder called reports` | "These" are the files just listed (`show me the pdf files in downloads`), or the files in the folder in use; they go into a folder of that name beside them. With nothing to point at, Voice OS asks which files |
+| `move the pdf files in downloads into a folder called invoices` | The same, for the files directly in a folder you name |
+| `rename these files consistently`, `rename the files in documents consistently` | Lower-case words joined by hyphens, a leading date first as 2024-03-05, the extension kept: "Lab Report (Final).TXT" becomes lab-report-final.txt |
+| `put everything back`, `undo the file changes`, or `undo that` right after a change | The newest change is put back, newest file first; the reply says which change. Say it again for the change before |
+| `what did you do with my files` | The last change, how far it got, whether it was put back, and its journal |
+
+Never moved or renamed: hidden files and folders, secret-looking files (keys, password stores), Voice OS's own files,
+files inside a project (a folder with `.git`), links, files still downloading, and `~/Documents/robotics-notes*.txt`.
+Nothing is ever deleted or written over: a file whose new name is taken is skipped and listed. A file is never copied
+to another disk. Two files with the same content are reported, and both are kept. If Voice OS stops part way, the
+next file command says how far it got, and `put everything back` undoes what was done. Each change is kept in
+`state/fileops/` (private to your account).
+
 ### Writing at the cursor
 
 `write a python function that calculates the determinant of a matrix`, `write a short explanation of sensor fusion
@@ -806,6 +829,24 @@ that word to …`.
 `ask claude code to inspect the current project` (or `ask codex to …`): the terminal where it waits at its prompt
 comes to the front and gets the request, proved on its screen; `send it` waits for `approve submit`. `what did claude
 say` reads its last answer from the screen (nothing is logged or sent). "it" in the request names the file in use.
+
+With no terminal running that agent (Phase 7), `ask codex to inspect my robotics repository and explain the failing
+tests` becomes a read-only job: Voice OS says which agent and version, which folder, that it can only read, and the
+request as it will be sent, and starts it after `approve submit`. `is codex done`, `what did codex say` answer from the
+job; `cancel the codex job` (or Stop) ends it. Its answer is read out and kept in `state/agentjobs/`, never followed.
+
+### Pages by the Bridge add-on, and what Voice OS remembers (Phase 7)
+
+- With the Bridge add-on paired (`browser-extension/voice-os-bridge/README.md`), results, buttons and fields come from
+  the page itself: `open the second result` clicks the exact link and says where it landed ("Opened …, at <address>");
+  a page whose address is not the result's is said to be unconfirmed, never opened. `find the search box`, `select
+  the documentation tab`, `read this article` also work. Without the add-on, the screen is read as before.
+- `save the summaries to a text file called …` now says what the file will hold, then waits for `approve`.
+- `research <topic>, summarize three useful papers, and save the results in my notes` searches, opens and summarizes
+  the first three results one by one, and saves them after your approve.
+- `what do you remember (about this task)`, `forget that`, `clear this task context`, `open it again`, `summarize it`:
+  the folder, file, results, page and summaries of your task are kept for 7 days in `state/context.sqlite3`, also
+  after a restart; never passwords, tokens or private addresses.
 
 ### Talking to Claude Code or Codex in a terminal
 

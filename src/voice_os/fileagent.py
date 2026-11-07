@@ -8,7 +8,8 @@ are read or opened: never hidden folders, links, or tool folders (caches, virtua
 
 What was last found is kept as the place in use (voice_os.options.remember_place): "it", "that folder" and "there"
 mean it, so "find my robotics simulation project", then "show me its python files", then "find the main python
-file", then "explain it" and "ask claude to improve it" follow one thread. "forget the context" clears it.
+file", then "explain it" and "ask claude to improve it" follow one thread. It is remembered across a restart
+(voice_os.contextstore); "forget the context" clears it there too.
 
 Capabilities, all tier 0 except opening:
 
@@ -29,6 +30,7 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
+from voice_os.contextstore import OPENED_FILE
 from voice_os.options import (
     KIND_HOMEFILE, Option, OptionSet, forget_place, place, plain_want, remember_place,
 )
@@ -574,6 +576,8 @@ def open_in_editor(ctx: Any, path: Path) -> str:
             try:
                 if path.name in str(ctx.desktop.title(wid) or ""):
                     ctx.notes[DONE_NOTE] = f"a window's title names {path.name}"
+                    # The file last opened, for "open it again" (voice_os.contextstore).
+                    ctx.notes[OPENED_FILE] = str(path)
                     return ""
             except Exception:
                 continue
@@ -591,11 +595,17 @@ def run_open_file_here(_arguments: dict[str, str], ctx: Any) -> str:
 
 
 def run_forget_context(_arguments: dict[str, str], ctx: Any) -> str:
+    """Everything kept about the work in hand: the session's options and likes, and every remembered item, in the
+    session and in state/context.sqlite3 (voice_os.contextstore). The audit log of past actions is kept."""
     forget_place(ctx.notes)
     for key in (NOTE, CHOICE, "likes", "choice_why", "results", "options_said"):
         ctx.notes.pop(key, None)
+    memory = getattr(ctx, "memory", None)
+    if memory is not None:
+        memory.forget_all(ctx.notes)
     ctx.notes[DONE_NOTE] = "context cleared"
-    return "Forgotten: the folder, file, options and likes I was keeping for this task."
+    return ("Forgotten: the folder, file, options and likes I was keeping for this task, and the pages, summaries "
+            "and files I remembered. The log of past actions is kept.")
 
 
 def claim(phrase: str, ctx: Any) -> tuple[str, dict[str, str]] | None:

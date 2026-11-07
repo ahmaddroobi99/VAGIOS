@@ -14,7 +14,12 @@ Goals recognized:
   "approve" (installed after "approve submit" first, for a new one);
 - a web pick: "search for kalman filter tutorials and open the most relevant introductory result";
 - a project's files: "find my robotics simulation project and show its python files";
-- research notes: "find my robotics project, search for relevant documentation and save a summary".
+- research notes: "find my robotics project, search for relevant documentation and save a summary";
+- papers read and kept (Phase 7): "research the latest robotics simulation methods, summarize three useful papers,
+  and save the results in my notes": one search, then each of the first N results opened and summarized in turn
+  (each pick verified by voice_os.pageverify; the results page is gone back to between them), and the summaries
+  saved as one new text file in Documents. Writing the file waits for "approve" after a preview of what it will
+  hold (save_summary_file is tier 2).
 """
 
 from __future__ import annotations
@@ -48,6 +53,18 @@ _RESEARCH = re.compile(
     r"^(?:please )?(?:find|open|locate) (?:my |the )?(?P<project>[a-z0-9 ._'-]{2,60}?) (?:project|folder)"
     r",? (?:and |then )*search(?: the web)? for (?:relevant |related |the )?(?P<what>[a-z0-9 ._'-]{2,60}?)"
     r",? (?:and |then )*(?:save|write|keep) (?:a |the )?(?:summary|notes|summaries)$")
+
+_COUNTS = {"two": 2, "three": 3, "four": 4, "five": 5, "2": 2, "3": 3, "4": 4, "5": 5}
+_PAPERS = re.compile(
+    r"^(?:please )?(?:research|look into|find out about|read up on) (?P<topic>[a-z0-9 .'+-]{3,80}?),? (?:and |then )*"
+    r"(?:summarize|summarise|read and summarize) (?:the )?(?:(?:top|first|best) )?(?P<count>two|three|four|five|[2-5]) "
+    r"(?:(?:useful|good|relevant|important|recent|key|interesting|helpful) )*"
+    r"(?P<kind>papers|articles|sources|results|pages),? (?:and |then )*"
+    r"(?:save|write|put|keep|store) (?:the |them|those|it)?\s?(?:results?|summaries|summary|notes|findings)?\s?"
+    r"(?:in|into|to|as) (?:my |the |a )?(?:notes|research notes|notes file|documents)$")
+# Words of a topic that say when, not what: left out of the search and the file's name.
+_WHEN = frozenset({"the", "latest", "newest", "recent", "current", "modern", "new", "state", "of", "art", "today's",
+                   "todays", "best"})
 
 
 def _clean(text: str) -> str:
@@ -136,10 +153,31 @@ def _research(goal: str, text: str) -> dict[str, Any] | None:
                               "documentation result for that, and save a summary in Documents.")
 
 
+def _papers(goal: str, text: str) -> dict[str, Any] | None:
+    found = _PAPERS.match(text)
+    if found is None:
+        return None
+    count = _COUNTS[found.group("count")]
+    words = found.group("topic").split()
+    subject = " ".join(word for word in words if word not in _WHEN) or " ".join(words)
+    kind = found.group("kind")
+    query = f"{subject} papers" if kind == "papers" and "paper" not in subject else subject
+    name = " ".join(f"{subject} notes".split()[:8])[:60].strip()
+    steps: list[tuple[str, list[str]]] = [(f"search the web for {query}", [])]
+    ordinals = ("first", "second", "third", "fourth", "fifth")
+    for number in range(count):
+        before = f"s{len(steps)}"
+        steps.append((f"open the {ordinals[number]} result", [before]))
+        steps.append(("summarize this page", [f"s{len(steps)}"]))
+    steps.append((f"save the summaries to a text file called {name}", [f"s{len(steps)}"]))
+    return _plan(goal, steps, f"I will search for {query}, open and summarize the first {count} results one by one, "
+                              f"and save the {count} summaries in Documents as {name} after you approve.")
+
+
 def recipe(goal: str) -> dict[str, Any] | None:
     """A plan for ``goal`` as a model would write it, when a recipe knows this kind of goal; else None."""
     text = _clean(goal)
-    for make in (_research, _project_files, _web_pick, _theme):
+    for make in (_papers, _research, _project_files, _web_pick, _theme):
         made = make(goal, text)
         if made is not None:
             return made

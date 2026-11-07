@@ -198,7 +198,7 @@ class ClickTests(unittest.TestCase):
         said = self.actor.accept("click star this repository")
         self.assertEqual(said, "Clicked star this repository in Firefox.")
         self.assertEqual(self.desk.clicks, [(525, 135)])
-        self.assertEqual(self.actor.runtime.notes["click_via"], "push button by accessibility")
+        self.assertEqual(self.actor.runtime.notes["click_via"], "push button by the browser bridge")
 
     def test_a_control_that_moved_before_the_click_is_not_clicked(self):
         moved = {**PAGE["elements"][0], "y": 200}

@@ -17,6 +17,7 @@ from voice_os.autopilot import Autopilot, Hooks as AutopilotHooks, explicit_goal
 from voice_os.awareness import open_windows
 from voice_os.report import is_cloud, load_settings as agent_settings
 from voice_os.cancel import CancelToken
+from voice_os.contextstore import ContextStore
 from voice_os.choose import liked
 from voice_os.recipes import recipe
 from voice_os.dictation import FieldDictation, Target, describe, window_in_use
@@ -32,7 +33,7 @@ from voice_os.apps import resolve_app
 from voice_os.appcatalog import NO_SUCH_APP
 from voice_os.agents import agent_named
 from voice_os.controls import control_command
-from voice_os.parse import AIOS_SOUNDS, parse, strip_aios
+from voice_os.parse import AIOS_SOUNDS, agent_slip, parse, strip_aios
 from voice_os.sites import SITES, PageDraft, has_text_field, help_speech, help_topic, site_followup
 from voice_os.speech import use_voice
 from voice_os.text import normalize
@@ -216,6 +217,7 @@ class Actor:
         agent_model: Any = None,
         tasks: Path | None = None,
         approvals_log: Path | None = None,
+        context: Path | None = None,
     ) -> None:
         self.resume_draft = ResumeDraft(profile or STATE / "profile.json", STATE / "resume-drafts")
         self.desktop = desktop
@@ -259,9 +261,13 @@ class Actor:
             # A coding agent's box in a terminal is proved on the terminal's screen (voice_os.termagents).
             terminal_text=getattr(screen, "terminal_text", None),
         )
+        # What still means something after a restart ("it", the page opened, the summary): on disk for the window
+        # (state/context.sqlite3), in memory otherwise; tagged with the task of several steps in progress.
+        self.memory = ContextStore(context, task=self._context_task)
         self.runtime = Runtime(
             desktop,
             cancel,
+            memory=self.memory,
             audit=audit,
             dry_run=dry_run,
             read_only=read_only,
@@ -297,6 +303,9 @@ class Actor:
         # Tasks of several steps, on disk for the window (state/tasks.sqlite3), in memory otherwise.
         self.tasks = TaskStore(tasks)
         self.interrupted_at_start = self.tasks.interrupt_open() if tasks is not None else 0
+        self.memory.restore(self.runtime.notes)
+        # Said once, before the first reply: a state file that could not be read was set aside.
+        self.notice = " ".join(problem for problem in (self.tasks.problem, self.memory.problem) if problem)
         self.orchestrator = Orchestrator(
             Hooks(
                 run=self._run_one,
@@ -353,6 +362,23 @@ class Actor:
         self.field.cancel = cancel
 
     def accept(self, transcript: str | None, *, microphone_open: bool = True) -> str:
+        said = self._accept(transcript, microphone_open=microphone_open)
+        if self.notice:
+            notice, self.notice = self.notice, ""
+            said = self._say(f"{notice} {said}".strip())
+        return said
+
+    def _context_task(self) -> str:
+        """The task what is remembered now belongs to: the task of several steps running or waiting, an autopilot
+        plan for all its rounds ("<plan>-<n>"); "" for single commands."""
+        orchestrator = getattr(self, "orchestrator", None)
+        task = None if orchestrator is None else (orchestrator.running or orchestrator.waiting_task)
+        if task is None:
+            return ""
+        plan, _dash, number = str(task.task_id).rpartition("-")
+        return plan if task.source == "autopilot" and plan and number.isdigit() else str(task.task_id)
+
+    def _accept(self, transcript: str | None, *, microphone_open: bool = True) -> str:
         if not microphone_open:
             return self._say("No microphone is available.")
         if self.cancel.cancelled:
@@ -590,6 +616,11 @@ class Actor:
         if text in _READ:
             return self._logged(self.writer.read_back())
         if text in _SCRATCH:
+            from voice_os.fileops import undo_meant
+
+            if text == "undo that" and not self.writer.chunks and undo_meant(self.runtime):
+                # Right after a file change, "undo that" puts it back (voice_os.fileops), after its own approve.
+                return self._say(self.runtime.command("put everything back"))
             return self._logged(self.writer.scratch())
         start = _START_IN.match(text)
         if text in _START or start:
@@ -602,10 +633,10 @@ class Actor:
             said = self._say(self.runtime.command(text))
             self._note_site(said, text)
             return said
-        asked = ASK_AGENT.match(text)
+        asked = ASK_AGENT.match(text) or ASK_AGENT.match(agent_slip(text))
         # Words said while writing in Mousepad or on a page are the text being written, never a request.
         if asked and not self.page.drafting and not self.writer.drafting:
-            agent_said = self._ask_agent(asked.group("agent"), asked.group("request"))
+            agent_said = self._ask_agent(asked.group("agent"), asked.group("request"), text)
             if agent_said is not None:
                 return agent_said
         into = WRITE_INTO.match(text)
@@ -776,11 +807,12 @@ class Actor:
         started = self.field.start_agent(describe(self.desktop, active.id), label, vouched=vouched)
         return f"{said} {self._logged(started)}"
 
-    def _ask_agent(self, said_agent: str, request: str) -> str | None:
+    def _ask_agent(self, said_agent: str, request: str, text: str = "") -> str | None:
         """Type a request into Claude Code's or Codex's box in a terminal: the terminal where that agent waits at its
         prompt (the one in use first) comes to the front, the box is proved by the marker, the words are read back on
-        its screen, and dictation stays on so "send it" waits for approve submit. None when "ask claude" finds no
-        agent in a terminal: those words keep their older meaning (explain with the Claude API)."""
+        its screen, and dictation stays on so "send it" waits for approve submit. With no agent in a terminal, the
+        agent's own command line answers read-only, as a job, after approve submit (voice_os.agentjobs); None when the
+        words keep an older meaning ("ask claude to explain the architecture": explain with the Claude API)."""
         from voice_os import termagents
         from voice_os.options import place
 
@@ -789,10 +821,13 @@ class Actor:
         reader = getattr(self.runtime.screen, "terminal_text", None) if self.runtime.screen is not None else None
         windows = termagents.agent_windows(self.desktop, reader, agent, self.field.proc)
         if not windows:
-            if said_agent == "claude":
+            from voice_os.agentjobs import START
+
+            phrase = text or f"ask {said_agent} to {request}"
+            older = control_command(phrase)
+            if older is None or older.capability != START:
                 return None
-            return self._say(f"{label} is not running in a terminal. Open a terminal, start {agent} in your project, "
-                             "then ask again.")
+            return self._say(self.runtime.command(phrase))
         ready = [wid for wid, seen in windows if seen == termagents.PROMPT]
         if not ready:
             return self._say(termagents.said(windows[0][1], agent))
@@ -1018,6 +1053,10 @@ class Actor:
         self.suggested = None
         self.orchestrator.stop_waiting()
         self.cancel.cancel()
+        # Coding-agent jobs end too (voice_os.agentjobs): SIGTERM to each process group now, SIGKILL after a grace.
+        from voice_os.agentjobs import stop_all
+
+        stop_all(self.runtime)
         release = getattr(self.desktop, "release_modifiers", None)
         if callable(release):
             try:

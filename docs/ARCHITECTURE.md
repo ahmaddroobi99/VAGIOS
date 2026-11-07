@@ -561,3 +561,27 @@ flowchart TD
 - **Status (I).** `Autopilot.board()` is the window's checklist (task, state, elapsed time, a mark per step, what it
   waits for); `what are you doing` speaks it.
 
+
+## 16. Phase 7: structured pages, verified navigation, memory, reversible files, agent jobs
+
+Design notes per area: `docs/phase7/browser.md`, `memory.md`, `fileops.md`, `agents.md`; the report:
+`docs/PHASE7_FINAL_REPORT.md`.
+
+- **Browser.** `bridge.BridgedScreen` answers page questions from the paired add-on (protocol v2: controls, tab facts,
+  tab-list reports for PDFs, page text) and falls back to the accessibility tree, then OCR; `last_source` /
+  `last_problem` make the fallback observable. Web results come from the add-on's exact links when it reports the
+  page. `pageverify.judge` decides every web pick from several signals (address, redirect history, title, tab,
+  content) as SUCCESS, FAILURE or UNCERTAIN.
+- **Approvals.** `registry.Capability.preview` lets a step say what it will do before "Say approve to …"; the runtime
+  asks nothing when the preview says nothing would be done. `save_summary_file` is tier 2 and uses it.
+- **Context.** `contextstore` keeps allowlisted, sanitized items of the session's notes in `state/context.sqlite3`
+  (write-through after each step, restored by the window at start, 7-day expiry, secure delete); `remember` is the
+  pack that answers and forgets. Execution history stays in `state/audit.jsonl`.
+- **Files.** `fileplan` (plan as data: scope, protection, collisions, duplicates, rename scheme), `filejournal`
+  (write-ahead JSONL per batch, `renameat2(RENAME_NOREPLACE)` between O_NOFOLLOW directory descriptors, verify,
+  undo, crash recovery), `fileops` (the pack: plan in `bind`, approval bound to the plan's digest).
+- **Agent jobs.** `agentjobs` runs `claude -p` / `codex exec` read-only (flags checked by `unsafe()` before every
+  start), tier 3, one job per agent, persisted in `state/agentjobs/`, stopped by Stop. The Phase 6 terminal paste
+  path is used whenever a terminal runs that agent.
+- **Orchestration.** The autopilot is unchanged in shape; recipes add "research N papers"; the one retry of a step
+  that failed in passing waits 2 s (cancellable).

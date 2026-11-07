@@ -75,6 +75,10 @@ from voice_os.paths import write_private
 MAX_TOTAL_STEPS = 30
 HISTORY = 200
 MAX_REPLANS = 2
+# Before the one retry of a step that failed in passing (a page that did not open, a window not yet in front): a
+# short wait, so the retry does not meet the same moment (bounded: one retry, this long, then a replan or a stop).
+# The wait ends at once when Stop is said.
+RETRY_WAIT_SECONDS = 2.0
 MAX_DECIDES = 4
 MAX_PLAN_TRIES = 2
 # The orchestrator runs at most this many steps as one task.
@@ -773,6 +777,9 @@ class Autopilot:
         if step.id not in session.retried and step.idempotent and step.tier <= 1 and _PASSING.search(said):
             session.retried.add(step.id)
             self.hooks.announce(f"Trying {step.phrase} once more.")
+            session.note(step.id, f"retry after {RETRY_WAIT_SECONDS:g} s")
+            if not self._wait(RETRY_WAIT_SECONDS):
+                return self._finish(session, f"{said} Stopped before trying it again.")
             return None
         # A plan continued after a restart may have no model to replan with: then the step is failed.
         if session.replans < MAX_REPLANS and not self.ready():
@@ -787,6 +794,15 @@ class Autopilot:
         session.blocked |= depends_on(plan.steps, step.id)
         session.position += 1
         return None
+
+    def _wait(self, seconds: float) -> bool:
+        """Wait ``seconds`` in small slices; False as soon as the run is cancelled."""
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            if self.hooks.cancelled():
+                return False
+            time.sleep(min(0.05, max(0.0, end - time.monotonic())))
+        return not self.hooks.cancelled()
 
     def _replan(self, session: Session, failed: PlanStep | None, said: str,
                 required: list[int] | None = None) -> list[PlanStep] | str:

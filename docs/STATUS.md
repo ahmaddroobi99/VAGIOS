@@ -1,39 +1,43 @@
 # Status
 
-**Updated:** 2026-11-03 22:25 MST. **Phase 6** (autonomous desktop intelligence, reasoning, cross-application
-orchestration) is built on `feat/phase6-orchestration` (worktree `.claude/worktrees/phase6`, on main 542dd22).
-Merged into `main` locally after validation; **not pushed** (Ahmad's explicit word is needed for that).
+**Updated:** 2026-11-07 00:30 MST. **Phase 7 is built as a local release candidate** on `feat/phase7-bridge-memory`
+(worktree `.claude/worktrees/phase7`, from main e8fc9a3). **Not merged into main, not pushed. Not accepted:** the
+live and microphone checks below are Ahmad's. Report: `docs/PHASE7_FINAL_REPORT.md`.
 
 ## Resume here
 
-- Phase 6 brief: Ahmad, 2026-11-03 evening. Audit result: the orchestrator existed (autopilot); Phase 6 taught it.
-- Built (TESTLOG and DECISIONS, 2026-11-03 Phase 6):
-  - `recipes.py`: goals planned without a model (theme by preference; most relevant result; project files; research
-    notes with the project's own technologies); the actor tries them first, never for a plan's own steps.
-  - `fileagent.py`: files by kind, main file, newest version, project by code content, what a project uses, its
-    documentation, open/explain it, forget the context; `options.place` carries "it" between commands.
-  - Writing at the cursor (`write a python function …`), asking a terminal agent (`ask claude code to …`,
-    `what did claude say`), `replace the last sentence with …`.
-  - Themes: all 31 installed themes (manifests), filtered into the picker to be pressed; `what theme am i using`.
-  - Browser: one OCR read per pick, moved results found, documents said unconfirmed.
-  - Status: the window's checklist (task, state, elapsed, marks); `what are you doing`.
-- Evidence: full pytest 1317 passed, 3793 subtests; mypy clean (104 files); Ruff clean. Live typed PASS: Tests A, C,
-  D, E, F, G (command line); B passed by recovery; perf: pick-by-meaning median 14.4 s (was 28.1 s).
-- MANUAL-PENDING (Ahmad): Test I, everything by microphone; "install it"; "send it" to a terminal agent.
+- Automated gates PASS (TESTLOG 2026-11-06 23:00–00:30): full suite 1470 passed / 4620 subtests; mypy strict clean
+  (111 files); ruff clean; simulated 20-trial benchmark 0 false successes; end-to-end goal on stand-ins.
+- Built: Bridge protocol v2 + results from the add-on; `pageverify`; "find the search box", "select the X tab", "read
+  this article"; persistent context (`contextstore`, `remember`); safe file operations (`fileplan`, `filejournal`,
+  `fileops`); read-only agent jobs (`agentjobs`); preview before approval (`save_summary_file` tier 2); papers recipe;
+  retry wait. Design per area: `docs/phase7/*.md`.
+- The three stage branches (`feat/p7-memory`, `feat/p7-files`, `feat/p7-agents`, worktrees p7-*) are merged into this
+  branch; deleting them needs Ahmad's word.
+- Checkpoints: `refs/checkpoints/phase7-wip-2026-11-06`, `refs/checkpoints/main-docs-2026-11-04`,
+  `state/backups/2026-11-06-phase7/` (inventory, agents' reports, eval and perf records).
+- **Next:** wait for Ahmad: pairing and live checks, then his word on merging into main.
 
 ## Ahmad's decisions waiting
 
-1. Push `main` to GitHub? (merged locally only)
-2. `cloud_choice_text yes`? Better picks; folder and option names would go to the cloud model.
-3. Pair the Firefox Bridge add-on (`./voice-os bridge pair`)? Structured page data instead of OCR: faster, exact.
-4. Five test files from Test F in ~/Documents (`robotics-notes*.txt`): keep or delete.
+1. Pair the Firefox Bridge (`./voice-os bridge on`, `./voice-os bridge pair`, load add-on 0.2.0), then P7-1–4 and
+   `scripts/browser_trials.py --live --yes-drive-my-desktop` (takes the desktop about 6 minutes).
+2. One live agent job ("ask codex to …" with no Codex terminal): sends a request to the agent's service.
+3. Merge `feat/phase7-bridge-memory` into `main`; separately, push `main` (Phase 6 is also unpushed).
+4. `cloud_choice_text yes`? (unchanged from Phase 6)
+5. Five Phase 6 test files `~/Documents/robotics-notes*.txt`: keep or delete. Phase 7 protects them.
+6. Delete old worktrees and branches (SYSTEM_DESIGN_HANDOFF §11 H1, plus the three Phase 7 stage branches).
+
+## MANUAL-PENDING (Ahmad)
+
+- `docs/PHASE7_MICROPHONE_ACCEPTANCE.md`: MIC-06–12, Test I, P7-1–4.
+- Live steps in `docs/phase7/memory.md`, `docs/phase7/fileops.md` (scratch folder), `docs/phase7/agents.md`.
+- Phase 6 "install it"; "send it" to a terminal agent.
 
 ## Running app
 
-Voice OS runs from main (restarted by the agent after the merge; `vscode` AppArmor label: media checks need a start
-from the menu).
+Voice OS runs from main (pid 3218, the Phase 6 build); Phase 7 is not running anywhere.
 
 ## Older open items (unchanged)
 
-- Microphone acceptance MIC-06–12; earlyoom avoid list (SECURITY_REVIEW §4); merged branches and worktrees to
-  delete (docs/SYSTEM_DESIGN_HANDOFF.md §11 H1); `feat/copilot-handoff-completion` left for review.
+- earlyoom avoid list (SECURITY_REVIEW §4); `feat/copilot-handoff-completion` left for review.

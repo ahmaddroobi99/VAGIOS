@@ -75,7 +75,8 @@ from voice_os.agents import AGENTS, run_open_agent, verify_open_agent
 from voice_os import packs
 from voice_os.research import run_search_research, verify_search_research
 from voice_os.research import search_target as research_target
-from voice_os.makefiles import run_create_file, run_create_folder, run_save_summary, verify_made
+from voice_os.makefiles import (preview_save_summary, run_create_file, run_create_folder, run_save_summary,
+                                verify_made)
 from voice_os.organize import DESTINATIONS, plain_name, run_move_back, run_move_download, verify_move, verify_move_back
 from voice_os.projectreport import run_project_summary, verify_project_summary
 from voice_os.homefiles import run_find_home_file, run_recent_downloads, verify_find_home_file, verify_recent_downloads
@@ -156,6 +157,9 @@ class Capability:
     arguments: frozenset[str]
     run: Callable[[dict[str, str], Any], str]
     verify: Callable[[dict[str, str], Any, str], tuple[bool, str]]
+    # What the step will do, shown before its approval is asked (Phase 7: a preview before writing a file):
+    # (sentence, ready). Not ready: nothing would be done, so the approval is not asked and the sentence is said.
+    preview: Callable[[dict[str, str], Any], tuple[str, bool]] | None = None
 
 
 def validate(capability: Capability, arguments: dict[str, Any]) -> str | None:
@@ -875,8 +879,9 @@ CAPABILITIES: dict[str, Capability] = {
     controls.OPEN_AGENT: _spec(controls.OPEN_AGENT, 1, frozenset({"agent"}), run_open_agent, verify_open_agent,
                                20.0, 0, idempotent=False),
     # New folders and text files only, never over anything (voice_os.makefiles); checked on disk afterwards.
-    controls.SAVE_SUMMARY: _spec(controls.SAVE_SUMMARY, 1, frozenset({"name", "where"}), run_save_summary, verify_made,
-                                 5.0, 0, idempotent=False),
+    # Tier 2 since Phase 7: writing what was gathered waits for "approve" after a preview of what the file will hold.
+    controls.SAVE_SUMMARY: replace(_spec(controls.SAVE_SUMMARY, 2, frozenset({"name", "where"}), run_save_summary,
+                                         verify_made, 5.0, 0, idempotent=False), preview=preview_save_summary),
     controls.CREATE_FOLDER: _spec(controls.CREATE_FOLDER, 1, frozenset({"name", "where"}), run_create_folder, verify_made,
                                   5.0, 0, idempotent=False),
     controls.CREATE_FILE: _spec(controls.CREATE_FILE, 1, frozenset({"name", "where", "text"}), run_create_file, verify_made,

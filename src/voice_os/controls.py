@@ -286,7 +286,8 @@ _SYSTEM = {
 SYSTEM_TOPICS = frozenset(_SYSTEM.values())
 
 _READ_PAGE = frozenset(
-    {"read this page", "read the page", "read the current page", "read me the page", "read me this page"}
+    {"read this page", "read the page", "read the current page", "read me the page", "read me this page",
+     "read this article", "read the article", "read me this article", "read me the article"}
 )
 _RECALL = frozenset(
     {
@@ -395,6 +396,10 @@ _CREATE_FILE = re.compile(r"^(?:create|make) (?:me )?(?:a )?(?:new )?(?:empty )?
 _SAVE_SUMMARY = re.compile(r"^save (?:the |that |this |my )?(?:summary|summaries|report|findings) (?:to|as|in|into) (?:a )?(?:new )?"
                            r"(?:text )?file(?: (?:called|named) (?P<name>[a-z0-9][a-z0-9 ._-]{0,60}?))?"
                            r"(?: (?:in|inside) " + _PLACE + r")?$")
+# "save that summary": the same new file, named summary, in Documents unless a folder is said. Not "save the report",
+# which saves the report under state/reports (voice_os.report).
+_SAVE_SUMMARY_SHORT = re.compile(r"^save (?:the |that |this |my )?(?:summary|summaries|findings)"
+                                 r"(?: (?:in|inside|to|into) " + _PLACE + r")?$")
 # The folder of the file "where is the file …" just found.
 _FOUND_FOLDER = frozenset({"open that folder", "open the folder", "show that folder", "open the folder it is in",
                            "show me where it is", "open its folder"})
@@ -449,6 +454,12 @@ _CLICK = re.compile(
     r"^(?:click|press|tap|hit)(?: on)? (?:the )?(?:(?P<ord>first|second|third|fourth|fifth|last) )?"
     r"(?P<label>[a-z0-9][a-z0-9 .'-]{0,39}?)(?: button| link| tab| item| option| icon| box| menu)?$"
 )
+# A page's field or tab by what it is (Phase 7): "find the search box" clicks into the search field (a text box,
+# never a button of the same name), "select the documentation tab" presses the page's tab. Both are clicks, with the
+# click's checks and tiers (voice_os.clicks).
+_FOCUS_FIELD = re.compile(r"^(?P<verb>find|go to|focus|focus on|click in|click into|put the cursor in|move to) "
+                          r"(?:the )?(?P<label>[a-z0-9][a-z0-9 .'-]{0,29}?) (?P<field>box|field|bar)$")
+_SELECT_TAB = re.compile(r"^(?:select|choose) (?:the )?(?P<label>[a-z0-9][a-z0-9 .'-]{0,39}?) tab$")
 _SCREEN = frozenset(
     {
         "what is on my screen", "what is on the screen", "what am i looking at", "what do you see",
@@ -711,6 +722,14 @@ def control_command(norm: str) -> Control | None:
     window = _window(phrase)
     if window is not None:
         return window
+    found = _FOCUS_FIELD.match(phrase)
+    # "go to the search bar" keeps its older meaning: a bar of Firefox or VS Code itself, not a page's field.
+    if (found and found.group("label") not in {"address", "url", "location", "tab", "task", "status", "menu"}
+            and not (found.group("verb") == "go to" and found.group("field") == "bar")):
+        return Control(CLICK, {"label": f"{found.group('label')} {found.group('field')}", "index": "only"})
+    found = _SELECT_TAB.match(phrase)
+    if found and found.group("label") not in {"next", "previous", "last", "new", "other", "closed"}:
+        return Control(CLICK, {"label": found.group("label"), "index": "only"})
     click = _click(phrase)
     if click is not None:
         return click
@@ -727,9 +746,10 @@ def control_command(norm: str) -> Control | None:
         return Control(OPEN_FOLDER, {"folder": "found"})
     if phrase in _RECENT_DOWNLOADS:
         return Control(RECENT_DOWNLOADS, {})
-    found = _SAVE_SUMMARY.match(phrase)
+    found = _SAVE_SUMMARY.match(phrase) or _SAVE_SUMMARY_SHORT.match(phrase)
     if found:
-        return Control(SAVE_SUMMARY, {"name": found.group("name") or "summary", "where": found.group("where") or "documents"})
+        named = found.groupdict().get("name")
+        return Control(SAVE_SUMMARY, {"name": named or "summary", "where": found.group("where") or "documents"})
     found = _CREATE_FOLDER.match(phrase)
     if found:
         return Control(CREATE_FOLDER, {"name": found.group("name"), "where": found.group("where") or "home"})
@@ -1238,6 +1258,7 @@ _GRAMMAR = (
     "create a text file inside it",
     "why did the tests fail",
     "summarize this page",
+    "save that summary",
     "explain this file",
     "open the file menu",
     "open the edit menu",
@@ -1304,6 +1325,12 @@ _GRAMMAR = (
     "play one of the videos",
     "read the results",
     "read this page",
+    "read this article",
+    "find the search box",
+    "click in the search box",
+    "go to the search field",
+    "select the documentation tab",
+    "select the installation tab",
     "read the selection",
     "open its read me",
     "open the repository",

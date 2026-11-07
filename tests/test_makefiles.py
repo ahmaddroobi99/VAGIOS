@@ -100,6 +100,12 @@ class SaveSummaryTests(unittest.TestCase):
         actor.runtime.notes["reports"] = [("Page one", "First finding.", "https://example.org/one"),
                                           ("Page two", "Second finding.", "https://example.org/two?q=robots")]
         said = actor.accept("save the summary to a text file called robotics findings")
+        # Phase 7: the file is previewed and written only after "approve" (save_summary_file is tier 2).
+        self.assertEqual(said, "The new file robotics findings in your documents folder will hold 2 summaries (Page one; "
+                               "Page two), about 4 words; nothing is overwritten. Say approve to Save the page summaries "
+                               "as a text file called robotics findings in your documents folder.")
+        self.assertFalse((home / "Documents" / "robotics-findings.txt").exists())
+        said = actor.accept("approve")
         self.assertEqual(said, "Made the file robotics-findings.txt in Documents with 2 summaries and their web addresses.")
         saved = home / "Documents" / "robotics-findings.txt"
         first = ("Page one\nhttps://example.org/one\nFirst finding.\n\n"
@@ -110,7 +116,9 @@ class SaveSummaryTests(unittest.TestCase):
         # Saved again: a new file with the next free number; the first is left as it was. An address that was not
         # read is said and written as not read, never made up.
         actor.runtime.notes["reports"].append(("Page three", "Third finding.", ""))
-        self.assertEqual(actor.accept("save the summary to a text file called robotics findings"),
+        self.assertTrue(actor.accept("save the summary to a text file called robotics findings").startswith(
+            "The new file robotics findings in your documents folder will hold 3 summaries"))
+        self.assertEqual(actor.accept("approve"),
                          "Made the file robotics-findings-2.txt in Documents with 3 summaries. The web address of 1 "
                          "could not be read, so the file does not have it.")
         self.assertEqual(saved.read_text(), first)

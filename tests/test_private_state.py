@@ -11,11 +11,13 @@ import sqlite3
 import stat
 import tempfile
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from voice_os.paths import append_private, open_private, private_dir, write_private
+from voice_os.paths import append_private, open_private, private_dir, set_aside, write_private
+from voice_os.taskstore import TaskStore
 
 
 def _mode(path: Path) -> int:
@@ -241,6 +243,39 @@ class WriterTests(unittest.TestCase):
         AuditLog(log).append({"capability": "list_windows", "verified": True})
         self.assertEqual((_mode(self.state), _mode(log)), (0o755, 0o664))
         self.assertIn("list_windows", log.read_text(encoding="utf-8"))
+
+
+class SetAsideTests(unittest.TestCase):
+    """A state file SQLite cannot read is kept for a look later, privately, and an empty one is started."""
+
+    def setUp(self) -> None:
+        self.state = Path(tempfile.mkdtemp()) / "state"
+        self.state.mkdir(mode=0o700)
+
+    def test_set_aside_moves_the_journal_too_keeps_it_private_and_never_overwrites(self):
+        (self.state / "x.sqlite3").write_bytes(b"one")
+        (self.state / "x.sqlite3-journal").write_bytes(b"journal")
+        os.chmod(self.state / "x.sqlite3", 0o644)
+        moment = datetime(2026, 11, 6, 21, 0, tzinfo=timezone.utc)
+        first = set_aside(self.state / "x.sqlite3", moment)
+        (self.state / "x.sqlite3").write_bytes(b"two")
+        second = set_aside(self.state / "x.sqlite3", moment)
+        self.assertEqual((first.name, second.name), ("x.sqlite3.corrupt-20261106T210000Z",
+                                                     "x.sqlite3.corrupt-20261106T210000Z-2"))
+        self.assertEqual((first.read_bytes(), second.read_bytes()), (b"one", b"two"))
+        journal = self.state / "x.sqlite3.corrupt-20261106T210000Z-journal"
+        self.assertEqual(journal.read_bytes(), b"journal")
+        self.assertEqual((_mode(first), _mode(second), _mode(journal)), (0o600, 0o600, 0o600))
+        self.assertFalse((self.state / "x.sqlite3-journal").exists())
+
+    def test_a_garbage_task_store_is_set_aside_and_an_empty_one_started(self):
+        tasks = self.state / "tasks.sqlite3"
+        tasks.write_bytes(b"\x00garbage" * 512)
+        store = TaskStore(tasks)
+        self.assertIn("set the file aside as tasks.sqlite3.corrupt-", store.problem)
+        self.assertEqual(store.count(), 0)
+        store.create("t1", "goal", ["open firefox"], [1], "sentence")
+        self.assertEqual(TaskStore(tasks).count(), 1)
 
 
 if __name__ == "__main__":

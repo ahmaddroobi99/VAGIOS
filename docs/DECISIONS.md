@@ -1003,3 +1003,98 @@ later to the desktop, folders and subfolders, the terminal and its agents, and t
 - **Status (I).** The window's task line is a checklist with state and elapsed time; "what are you doing" says it.
 - **Not done here:** typing into the terminal's shell (refused by design), DOM reading (needs the Bridge), bulk file
   organization with preview and rollback (move_download / move back is the only move), microphone runs.
+
+## 2026-11-04 — Two entries moved here from main's working tree (written 11:27 by another agent; kept verbatim)
+
+These two entries were found uncommitted in `/home/ahmad/Desktop/OS` (main), inserted near the top of this
+append-only file. They are moved to the end unchanged. Where they say "M6", read Phase 6 (local main e8fc9a3): the
+SPEC milestone M6 is a different thing (`docs/SPEC.md` §13).
+
+### 2026-11-04 — Hold at the approved M6 gate
+
+- **Decision:** Keep the repo at the approved M6 state and do not start M7 or broaden scope until Ahmad gives explicit approval.
+- **Alternatives:** Begin the next milestone immediately, widen the task beyond the approved scope, or make speculative edits before the gate is reopened.
+- **Reason:** The current baseline is already green and matches the approved M6 implementation; broadening scope would violate the milestone gate and the repo’s process rules.
+- **Evidence:** `.venv/bin/python -m pytest -q` returned `1317 passed, 1 warning, 3793 subtests passed in 121.09s` from the current repo state.
+
+### 2026-11-04 — Resume on the merged main branch and verify before the next gate
+
+- **Decision:** Keep the project on the merged local Phase 6 state and run a fresh verification pass before moving to
+  another milestone or publishing anything.
+- **Alternatives:** Assume the last merge is final without re-running the suite, or begin another milestone without a
+  gate and without evidence.
+- **Reason:** The repo had already passed the merge gate, but the next step still needs explicit approval and fresh
+  evidence.
+- **Evidence:** `.venv/bin/python -m pytest -q` returned **1317 passed, 1 warning, 3793 subtests passed in 114.90s**.
+
+## 2026-11-06 — Phase 7 resumed on `feat/phase7-bridge-memory`; state files repaired
+
+- **Decision:** Continue Phase 7 (Ahmad's briefs of 2026-11-04 and 2026-11-06; he approved steps 1–2 and the brief
+  authorizes local development and local commits on the Phase 7 branch) in the existing worktree
+  `.claude/worktrees/phase7`. Repair the state files there: STATUS.md gets back the "resume here" section and Ahmad's
+  pending decisions that the 2026-11-04 rewrite dropped; the two misplaced entries above and the 11-04 TESTLOG entry
+  move to the end; CLAUDE.md stops saying M5. Main's working tree is restored to its committed docs, since their
+  only new content (the 11-04 test run) now lives here.
+- **Alternatives:** Leave main's uncommitted docs as they were (the Phase 7 merge would later meet local changes to
+  the same files); commit the repair on `main` directly (merging and committing on main need Ahmad's word); start
+  Phase 7 on a fresh branch (would discard the interrupted Bridge work).
+- **Reason:** A new session must resume from the state files alone (AGENTS.md §2); the rewrite left no path back to
+  the Phase 7 work or to Ahmad's open decisions.
+- **Checkpoints before any change:** `refs/checkpoints/phase7-wip-2026-11-06` (9ac0511, the uncommitted Bridge work)
+  and `refs/checkpoints/main-docs-2026-11-04` (00856dd, main's uncommitted docs), with patch files and copies in
+  `state/backups/2026-11-06-phase7/`.
+- **Evidence:** the uncommitted Bridge work passes as it stands: pytest exit 0, 1317 tests collected (none of them yet
+  for the new code); `mypy --strict src` clean (104 files); `ruff check src tests` clean.
+
+## 2026-11-06 — Phase 7: browser, memory, agent jobs, preview before approval (`feat/phase7-bridge-memory`)
+
+Details, alternatives and measurements per area: `docs/phase7/browser.md`, `docs/phase7/memory.md`,
+`docs/phase7/agents.md`. The decisions that change behaviour:
+
+- **Bridge protocol v2, add-on 0.2.0, no new permissions.** Tab facts (id, window, index, count, loading, last
+  places without query/fragment), reports from the tab list for pages the content script cannot read (Firefox's PDF
+  viewer), and a `text` request (headings, main text). The add-on still never clicks or types; clicks stay with
+  Voice OS (tiers on the spoken words, controls re-read before the click). *Alternative:* add-on-side clicks by
+  element id. *Reason:* keeps the one place where tiers are enforced; the coordinates come from the page's own
+  layout. Link destinations are verification hints only, never navigation targets.
+- **Multi-signal verification of a web pick** (`voice_os.pageverify`): address (exact or shown, with redirect
+  history), title, tab, content → SUCCESS / FAILURE / UNCERTAIN with every signal in the audit evidence. A matching
+  title at another address, or the right address in another tab, is UNCERTAIN and said to be unconfirmed.
+  *Alternative:* keep title-first. *Reason:* the brief's "no false-positive success"; a copied title (mirror, ad)
+  passed before.
+- **Observable fallback.** Click and read evidence names the source (browser bridge, accessibility, OCR) and why the
+  add-on was not used.
+- **"find the search box", "select the X tab", "read this article".** A field named by what it is clicks only into a
+  text field; "go to the … bar" keeps its older meaning (a bar of Firefox or VS Code).
+- **Preview before approval; `save_summary_file` tier 1 → 2.** A capability may preview its step
+  (`registry.Capability.preview`); the runtime says the preview before "Say approve to …" and asks nothing when
+  there is nothing to do. Saving summaries now says what the new file will hold, then waits for "approve" — also
+  inside a plan. *Alternative:* keep tier 1 (a new file, never overwrites). *Reason:* the Phase 7 brief's pipeline
+  "file preview → approval → file writing"; one more word ("approve") per save. Tests changed on purpose:
+  test_makefiles, test_sourcelinks, test_remember (each save now has its approve).
+- **Research of N papers by recipe** (`recipes._papers`): one search, N verified picks each summarized, one summary
+  file after approval. **One retry after a 2 s wait**, Stop during the wait ends the run.
+- **Persistent task context** (`contextstore`, `remember`; Stage 3 agent): `state/context.sqlite3` (600,
+  secure_delete), allowlisted items only, one sanitizer, 7-day expiry, "what do you remember", "forget that",
+  "clear this task context", "open it again", "summarize it". A corrupt state database is set aside
+  (`<name>.corrupt-<UTC>`) instead of failing at start. The audit log is never rewritten by a forget.
+- **Claude Code / Codex as read-only jobs** (`agentjobs`; Stage 7 agent): used only when no terminal runs that agent
+  (the Phase 6 paste path is unchanged). Starting a job is tier 3 ("approve submit"). Claude: `-p --permission-mode
+  plan --tools Glob,Grep,Read --restricted --strict-mcp-config --permission-prompts none --no-session-persistence
+  --disable-slash-commands`; Codex: `exec --sandbox read-only --ephemeral --ignore-user-config --ignore-rules`.
+  `--restricted` because `-p` skips the trust dialog, so a repository's own Claude Code settings hooks would run;
+  Codex's user config is ignored because its MCP servers run outside the sandbox. Request on stdin; minimal
+  environment (no Voice OS keys); `unsafe()` refuses any argument list that could write, just before every start.
+  Stop also ends running jobs (grace 0.4 s: measured median 427 ms for a child that ignores SIGTERM). *Not verified
+  live* (a real run calls the agents' APIs and needs Ahmad's word).
+- **Not done here:** live Bridge trials (needs pairing), live agent jobs, microphone tests — all MANUAL-PENDING.
+
+## 2026-11-06 22:26 MST — main and the Phase 7 branch on GitHub; Phase 7 left unmerged as PR #6
+
+- **Decision:** Push `main` (Phase 6, e8fc9a3) and the Phase 7 branch, and open pull request #6 into `main`, unmerged.
+- **Alternatives:** merge Phase 7 into main and push; push main only; nothing (offered to Ahmad as a multiple choice).
+- **Reason:** Ahmad's choice ("push main + Phase 7 as PR"). Phase 7's live browser and microphone checks are pending,
+  so it stays reviewable but out of main.
+- **Evidence:** reflog `origin/main@{2026-11-06 22:26:24}: update by push`; PR #6 created 22:26:53 MST.
+- **Since then:** the next directive (2026-11-06, Phase 7 closure) withholds pushing; later commits stay local until
+  Ahmad says otherwise.

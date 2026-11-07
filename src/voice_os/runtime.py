@@ -14,6 +14,7 @@ from voice_os.apps import resolve_app
 from voice_os.approvals import EXPIRED, GONE, PHRASE, Broker, Request
 from voice_os.audit import AuditLog
 from voice_os.commands import RUN_COMMAND, parse_line, spoken_line
+from voice_os.contextstore import ContextStore
 from voice_os.report import PHRASES as REPORT_PHRASES
 from voice_os.cancel import CancelToken, Cancelled
 from voice_os.files import CONFIG, FileIntent, FileLibrary, interpret, load_library
@@ -61,6 +62,7 @@ class Runtime:
         screen: Any = None,
         system: Any = None,
         approvals: Broker | None = None,
+        memory: ContextStore | None = None,
     ) -> None:
         # Real players, volume, screen reading and system figures are passed in by
         # the window and the command line only, so tests never touch this machine.
@@ -70,6 +72,9 @@ class Runtime:
         self.system = system
         # What a capability's run leaves for its own verify, such as a page picture.
         self.notes: dict[str, Any] = {}
+        # The notes that still mean something after a restart, written through after every step
+        # (voice_os.contextstore): on disk for the window, in memory otherwise.
+        self.memory = memory if memory is not None else ContextStore(None)
         # The task whose step is running, and the utterance it came from when one sentence held
         # several commands (set by the actor), so a step can tell what the same command did before.
         self.task_id = ""
@@ -331,6 +336,12 @@ class Runtime:
             if leased:
                 return self._run(task, step, f"lease {leased}")
         if decision in {"confirm", "confirm_echo"}:
+            shown, ready = self._preview(step)
+            if not ready:
+                # Nothing would be done ("save the summaries" with none gathered): no approval is asked for it.
+                task.status = "failed"
+                self._log(task, step, approval="not_required", outcome=shown, verified=False, evidence="nothing to do")
+                return shown
             # Asked first: a request that waited before is superseded and its owner forgets it.
             ticket = self.approvals.ask(
                 "runtime", capability=step.capability, arguments=step.arguments, tier=tier, summary=task.goal,
@@ -343,13 +354,39 @@ class Runtime:
             self.pending_until = ticket.deadline
             self.pending_mode = "echo" if decision == "confirm_echo" else "approve"
             self.pending_echo = "approve submit"
-            said = f"Say {self.pending_echo} to {task.goal}." if decision == "confirm_echo" else f"Say approve to {task.goal}."
+            goal = task.goal.rstrip(".")
+            said = f"Say {self.pending_echo} to {goal}." if decision == "confirm_echo" else f"Say approve to {goal}."
+            if shown:
+                # The preview before the request: what will be written, then the words that approve it.
+                said = f"{shown} {said}"
             self.plan_text = describe(task)
             self._log(task, step, approval="pending", outcome=said, verified=False, evidence="waiting")
             return said
         return self._run(task, step, "not_required")
 
+    def _preview(self, step: Step) -> tuple[str, bool]:
+        """The capability's preview of this step, said before its approval; ("", True) when it has none."""
+        capability = self.capabilities.get(step.capability)
+        preview = getattr(capability, "preview", None)
+        if preview is None:
+            return "", True
+        try:
+            shown, ready = preview(step.arguments, self)
+        except Exception:
+            return "", True
+        return str(shown), bool(ready)
+
     def _run(self, task: Task, step: Step, approval: str) -> str:
+        before = self.memory.before(self.notes)
+        said = ""
+        try:
+            said = self._attempts(task, step, approval)
+            return said
+        finally:
+            # What the step left in the notes is remembered, stopped or not (voice_os.contextstore).
+            self.memory.after(step.capability, task.status == "verified", said, self.notes, before)
+
+    def _attempts(self, task: Task, step: Step, approval: str) -> str:
         capability = self.capabilities[step.capability]
         self.task_id = task.id
         attempts = step.retry_limit + 1 if step.idempotent else 1

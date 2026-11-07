@@ -46,6 +46,11 @@ POLL_SECONDS = 20.0
 CONNECTED_SECONDS = 45.0
 ROLES = frozenset({"button", "link", "textbox", "searchbox", "checkbox", "radio", "combobox", "menuitem", "tab",
                    "option", "switch"})
+# What Voice OS may ask the add-on for: the page's controls, or its readable text (with the controls).
+KINDS = frozenset({"snapshot", "text"})
+MAX_HEADINGS = 200
+MAX_PAGE_TEXT = 40000
+MAX_HISTORY = 6
 
 
 @dataclass(frozen=True)
@@ -57,11 +62,44 @@ class Element:
     width: float
     height: float
     disabled: bool
+    # Where a link leads: scheme, host and path, as the add-on reports them; "" for other controls.
+    href: str = ""
+
+
+@dataclass(frozen=True)
+class Tab:
+    """Which tab the add-on reported, from Firefox's own tab list: its id (stable while it is open), its window, its
+    place among that window's ``count`` tabs, whether it is still loading, and where it has been lately (scheme,
+    host and path, oldest first), so a redirect can be told from a wrong page."""
+
+    id: int
+    window_id: int
+    index: int
+    count: int
+    loading: bool
+    history: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Heading:
+    """A heading of the page's text: its level (1–6), words, and top edge in CSS pixels of the visible page (negative
+    above the view); ``visible`` when some of it is in view."""
+
+    level: int
+    name: str
+    y: float
+    visible: bool
 
 
 @dataclass(frozen=True)
 class Snapshot:
-    """One tab's controls as the add-on saw them; coordinates in CSS pixels of the visible page."""
+    """One tab's controls as the add-on saw them; coordinates in CSS pixels of the visible page.
+
+    ``reader`` is "page" when the page itself answered, "tab" when only Firefox's tab list did (a PDF in Firefox's
+    viewer, a page still loading): then there are no controls, and the place is the window's corner. ``headings``,
+    ``text`` and ``view_height`` come only with a text report (kind "text"). The page's ``url`` is its whole address,
+    used to check where Firefox is; anything said or saved goes through voice_os.pagecontrol.source_link first.
+    """
 
     url: str
     title: str
@@ -69,6 +107,55 @@ class Snapshot:
     screen_y: float
     ratio: float
     elements: tuple[Element, ...]
+    tab: Tab | None = None
+    reader: str = "page"
+    headings: tuple[Heading, ...] = ()
+    text: str = ""
+    view_height: float = 0.0
+
+
+def _plain_place(value: Any) -> bool:
+    """A link destination or history entry as the add-on sends them: a web or file address, no query, no fragment."""
+    return (isinstance(value, str) and 0 < len(value) <= MAX_TEXT
+            and value.startswith(("https://", "http://", "file://")) and not any(mark in value for mark in "?# \t\n"))
+
+
+def _integer(value: Any, low: int, high: int) -> int | None:
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    return value if low <= value <= high else None
+
+
+def parse_tab(data: Any) -> Tab | str:
+    """The add-on's facts about the reported tab, checked; or why they were refused."""
+    if not isinstance(data, dict):
+        return "the tab facts were not an object"
+    tab_id, window_id = _integer(data.get("id"), 0, 2**31), _integer(data.get("window_id"), -1, 2**31)
+    index, count = _integer(data.get("index"), 0, 10000), _integer(data.get("count"), 1, 10000)
+    status, history = data.get("status"), data.get("history", [])
+    if tab_id is None or window_id is None or index is None or count is None or index >= count:
+        return "the tab facts were missing or out of range"
+    if status not in {"loading", "complete"}:
+        return "the tab's state was not loading or complete"
+    if not isinstance(history, list) or len(history) > MAX_HISTORY or not all(_plain_place(item) for item in history):
+        return "the tab's history was not a short list of plain addresses"
+    return Tab(tab_id, window_id, index, count, status == "loading", tuple(str(item) for item in history))
+
+
+def _headings(raw: Any) -> tuple[Heading, ...] | str:
+    if not isinstance(raw, list) or len(raw) > MAX_HEADINGS:
+        return "the report's headings were not a short list"
+    found: list[Heading] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            return "a heading in the report was not an object"
+        level, name = _integer(item.get("level"), 1, 6), _text(item.get("name"), MAX_NAME)
+        y, visible = _number(item.get("y"), -10_000_000, 10_000_000), item.get("visible")
+        if level is None or name is None or y is None or not isinstance(visible, bool):
+            return "a heading in the report had a field missing, of the wrong kind or out of range"
+        if name:
+            found.append(Heading(level, name, y, visible))
+    return tuple(found)
 
 
 def _number(value: Any, low: float, high: float) -> float | None:
@@ -108,10 +195,36 @@ def parse_snapshot(data: Any) -> Snapshot | str:
         if role not in ROLES or name is None or None in box or not isinstance(disabled, bool):
             return "a control in the report had a field missing, of the wrong kind or out of range"
         x, y, width, height = (float(value) for value in box if value is not None)
+        href = item.get("href", "")
+        if not isinstance(href, str) or len(href) > MAX_TEXT or (href and (
+                not href.startswith(("https://", "http://")) or any(mark in href for mark in "?# \t\n"))):
+            return "a link in the report had a destination that is not a plain web address"
         if width <= 0 or height <= 0:
             continue
-        elements.append(Element(str(role), name, x, y, width, height, disabled))
-    return Snapshot(url, title, screen_x, screen_y, ratio, tuple(elements))
+        elements.append(Element(str(role), name, x, y, width, height, disabled, href))
+    tab: Tab | None = None
+    if data.get("tab") is not None:
+        checked = parse_tab(data.get("tab"))
+        if isinstance(checked, str):
+            return checked
+        tab = checked
+    reader = data.get("reader", "page")
+    if reader not in {"page", "tab"} or (reader == "tab" and elements):
+        return "the report said it came from neither the page nor the tab list"
+    headings: tuple[Heading, ...] = ()
+    if "headings" in data:
+        parsed = _headings(data.get("headings"))
+        if isinstance(parsed, str):
+            return parsed
+        headings = parsed
+    text = data.get("text", "")
+    if not isinstance(text, str) or len(text) > MAX_PAGE_TEXT:
+        return "the report's page text was not text, or too long"
+    view_height = _number(data.get("view_height", 0), 0, 100000)
+    if view_height is None:
+        return "the report's view height was out of range"
+    return Snapshot(url, title, screen_x, screen_y, ratio, tuple(elements), tab, str(reader), headings,
+                    text.strip(), view_height)
 
 
 def controls_from(snapshot: Snapshot) -> list[Control]:
@@ -164,6 +277,7 @@ class BrowserBridge:
         self.last_seen = -1e9
         self._lock = threading.Condition()
         self._asked: list[str] = []
+        self._kinds: dict[str, str] = {}
         self._results: dict[str, Snapshot | str] = {}
         self._open: set[str] = set()
         self._server: ThreadingHTTPServer | None = None
@@ -198,13 +312,17 @@ class BrowserBridge:
     def connected(self) -> bool:
         return self.clock() - self.last_seen < CONNECTED_SECONDS
 
-    def snapshot(self, timeout: float = 2.0) -> Snapshot | str:
-        """The active tab's controls, or why there are none (not connected, timed out, refused report)."""
+    def snapshot(self, timeout: float = 2.0, kind: str = "snapshot") -> Snapshot | str:
+        """The active tab's controls (``kind`` "snapshot"), or its readable text with them ("text"); or why there
+        are none (not connected, timed out, refused report)."""
+        if kind not in KINDS:
+            raise ValueError(f"unknown request kind {kind!r}")
         if not self.connected:
             return "The browser bridge add-on is not connected."
         request = uuid.uuid4().hex
         with self._lock:
             self._asked.append(request)
+            self._kinds[request] = kind
             self._open.add(request)
             self._lock.notify_all()
             end = time.monotonic() + timeout
@@ -212,11 +330,13 @@ class BrowserBridge:
                 left = end - time.monotonic()
                 if left <= 0:
                     self._open.discard(request)
+                    self._kinds.pop(request, None)
                     if request in self._asked:
                         self._asked.remove(request)
                     return "The browser bridge add-on did not answer in time."
                 self._lock.wait(left)
             self._open.discard(request)
+            self._kinds.pop(request, None)
             return self._results.pop(request)
 
     def _allowed(self, handler: BaseHTTPRequestHandler) -> bool:
@@ -250,9 +370,10 @@ class BrowserBridge:
                 while not self._asked and time.monotonic() < end:
                     self._lock.wait(end - time.monotonic())
                 request = self._asked.pop(0) if self._asked else ""
+                kind = self._kinds.get(request, "snapshot")
             self.last_seen = self.clock()
             if request:
-                self._reply(handler, 200, {"id": request, "kind": "snapshot"})
+                self._reply(handler, 200, {"id": request, "kind": kind})
             else:
                 self._reply(handler, 204)
             return
@@ -295,12 +416,19 @@ def start(token_file: Path = TOKEN_FILE, port: int = PORT) -> BrowserBridge | st
 
 
 class BridgedScreen:
-    """A Screen whose accessible controls come from the add-on for Firefox pages; everything else is delegated."""
+    """A Screen whose accessible controls come from the add-on for Firefox pages; everything else is delegated.
+
+    Which source answered is kept, observable: ``last_source`` is "browser bridge" or "accessibility tree", and
+    ``last_problem`` why the add-on was not used for the last request ("" when it was, or the window is not
+    Firefox). The click path reports them with its evidence (voice_os.clicks.verify_click).
+    """
 
     def __init__(self, screen: Any, bridge: BrowserBridge, desktop: Any) -> None:
         self._screen = screen
         self.bridge = bridge
         self.desktop = desktop
+        self.last_source = ""
+        self.last_problem = ""
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._screen, name)
@@ -308,35 +436,66 @@ class BridgedScreen:
     def accessible_controls(self, wid: int, wait: float = 2.0) -> list[Any]:
         controls = self.page_controls(wid)
         if controls is not None:
+            self.last_source = "browser bridge"
             return controls
+        self.last_source = "accessibility tree"
         return list(self._screen.accessible_controls(wid, wait))
 
     def page_controls(self, wid: int) -> list[Control] | None:
-        """The page's controls when ``wid`` is the Firefox window the add-on reported; None otherwise."""
+        """The page's controls when ``wid`` is the Firefox window the add-on reported; None otherwise (also when only
+        the tab list answered, as for a PDF: the accessibility tree is tried then)."""
         found = self._snapshot(wid)
-        return None if found is None else controls_from(found)
+        if found is None or found.reader != "page":
+            return None
+        return controls_from(found)
+
+    def page_snapshot(self, wid: int) -> Snapshot | None:
+        """The add-on's report of the page in Firefox window ``wid``: its address, title and controls; None when the
+        add-on does not report this window's page now."""
+        return self._snapshot(wid)
+
+    def page_text(self, wid: int) -> Snapshot | None:
+        """The add-on's text report of the page in Firefox window ``wid`` (headings and the main text, with the
+        controls); None when the add-on does not report this window's page, or the page gave no text."""
+        found = self._snapshot(wid, "text")
+        if found is not None and found.reader == "page" and (found.text or found.headings):
+            return found
+        if found is not None:
+            self.last_problem = "the page gave the add-on no text"
+        return None
 
     def page_address(self, wid: int) -> str | None:
         """The address of the page the add-on reported for window ``wid`` (a saved summary's source); None otherwise."""
         found = self._snapshot(wid)
         return None if found is None else found.url
 
-    def _snapshot(self, wid: int) -> Snapshot | None:
+    def _snapshot(self, wid: int, kind: str = "snapshot") -> Snapshot | None:
         """The add-on's report when it is about the page in Firefox window ``wid``: its title and its place match."""
         from voice_os.dictation import classify
 
+        self.last_problem = ""
         try:
-            if classify(self.desktop.wm_class(wid))[0] != "browser" or not self.bridge.connected:
+            if classify(self.desktop.wm_class(wid))[0] != "browser":
+                return None
+            if not self.bridge.connected:
+                self.last_problem = "the add-on is not connected"
                 return None
             title = str(self.desktop.title(wid) or "")
             left, top, width, height = self.desktop.geometry(wid)
         except Exception:
+            self.last_problem = "the Firefox window could not be read"
             return None
-        found = self.bridge.snapshot()
-        if isinstance(found, str) or not found.title or not title.startswith(found.title):
+        # The controls are asked for as in the first protocol; only a text report names its kind.
+        found = self.bridge.snapshot() if kind == "snapshot" else self.bridge.snapshot(kind=kind)
+        if isinstance(found, str):
+            self.last_problem = found.rstrip(".").replace("The browser bridge add-on", "the add-on")
+            return None
+        if not found.title or not title.startswith(found.title):
+            self.last_problem = "the add-on reported another tab or window"
             return None
         x, y = found.screen_x * found.ratio, found.screen_y * found.ratio
         # The page must sit inside this window: a report from another Firefox window is not used.
         if not (left <= x <= left + width and top <= y <= top + height):
+            self.last_problem = "the add-on reported a page in another window"
             return None
         return found

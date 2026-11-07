@@ -1392,3 +1392,111 @@ long-lived real actor (the window's), no speech, no microphone; records in state
 - **Test I (microphone): MANUAL-PENDING** for Ahmad (Tests A–F by voice).
 - **PASS:** full pytest **1317 passed, 3793 subtests, 113.1 s**; mypy clean (104 files); Ruff clean; 678 recorded
   phrases; 124 capabilities.
+
+## 2026-11-04 — Current M6 gate remains green (moved here from main's working tree, verbatim)
+
+Found uncommitted near the top of this file in main on 2026-11-06; moved to the end unchanged. "M6" means Phase 6.
+
+- **Command:** `cd /home/ahmad/Desktop/OS && .venv/bin/python -m pytest -q`
+- **Result:** `1317 passed, 1 warning, 3793 subtests passed in 121.09s`.
+- **Verdict:** PASS. The repo remains at the approved M6 gate; no new milestone or code expansion was started in this pass.
+
+## 2026-11-06 21:10 MST — Phase 7 baseline: the interrupted Bridge work as found (`.claude/worktrees/phase7`)
+
+- **State:** branch `feat/phase7-bridge-memory` at e8fc9a3 plus 4 uncommitted files (+152/−12): `bridge.py`
+  (`Element.href`, `page_snapshot`), `pagecontrol.py` (results from the add-on's report, `same_place`, address-first
+  confirmation), the add-on's `content.js` (link destinations without query or fragment) and its README.
+- **Commands:** `flock state/pytest.lock .venv/bin/python -m pytest -q -q -x -p no:cacheprovider` → exit 0 (the
+  double `-q` dropped the summary line); `pytest --co -q` → 1317 tests collected; `mypy --strict src` → no issues in
+  104 files; `ruff check src tests` → all checks passed.
+- **Verdict:** PASS for regressions. The new code has no tests yet (next step).
+
+## 2026-11-06 21:15–23:00 MST — Phase 7 on `feat/phase7-bridge-memory` (worktree `.claude/worktrees/phase7`)
+
+- **Bridge results finished** (8f66b96): `pytest tests/test_bridge_results.py` → 10 passed, 16 subtests. **Protocol
+  v2** (acd0894): `tests/test_bridge_protocol.py` 9 passed (10 with the field/tab test, e2678ff); `node --check` on
+  `background.js` and `content.js` → ok.
+- **Verification** (1241e4a): `tests/test_pageverify.py` → 4 passed, 22 subtests.
+- **Simulated 20-trial benchmark** (c0ce2ba): `.venv/bin/python scripts/browser_trials.py --simulated` → 20/20
+  correct, verified success 14/14 of the trials that should succeed, **0 false successes**, fallback 0.2 (the four
+  OCR trials), 0 retries, logic time median 0.006 s / p95 0.306 s / max 0.308 s (fakes, not a browser). **Live
+  benchmark: NOT RUN** (takes the desktop; the Bridge is not paired). `--live` without `--yes-drive-my-desktop`
+  refuses (exit 2), checked.
+- **Phrase corpus:** `tests/fixtures/parse-golden.json` had **678** phrases at e8fc9a3 (the "recorded phrases" are
+  this file, text, not audio); `tests/test_parse_golden.py` + `tests/test_voice_regression.py` → 10 passed. Now
+  **700** (+6 browser, +9 memory, +7 agent jobs, each added with `scripts/parse_golden.py --add`; no recorded entry
+  changed). Synthetic speech (`scripts/voice_eval.py`): not run this session.
+- **Performance** (`scripts/perf_probe.py --runs 5`, both under the shared test lock, 21:3x): main e8fc9a3 → import
+  0.208 s, actor 0.4 ms, plan median 272.6 µs / p95 406.2 µs / max 1209.4 µs over 678 phrases, RSS 36.7 MiB;
+  Phase 7 at that point → 0.197 s, 0.4 ms, 281.2 / 431.6 / 1274.3 µs, 36.9 MiB. The running window (main, pid 3218)
+  RSS 222 MiB after 40 min (`ps -o rss`).
+- **Full suite, three points** (`flock state/pytest.lock .venv/bin/python -m pytest -q -p no:cacheprovider`):
+  before the merges 1345 passed + 1 failed ("go to the search bar" taken by the new field phrase; fixed in 6b19b08,
+  then `tests/test_webplace.py` etc. 37 passed); after merging `feat/p7-memory` and the preview change **1380
+  passed, 3939 subtests, 125.4 s**; after merging `feat/p7-agents` **1413 passed, 4570 subtests, 132.8 s**, 1 GLib
+  deprecation warning (pre-existing). `mypy --strict src` → no issues (107 files); `ruff check src tests` → clean.
+- **Agents' own runs** (their reports in `state/backups/2026-11-06-phase7/`): memory 48 targeted + full 1362
+  passed; write-through 5.85 ms median on ext4 for one changed item. Agent jobs 33 tests / 622 subtests; cancel
+  median 31.8 ms (child exits on SIGTERM), 427 ms (ignores it). Read-only flags confirmed present in `claude --help`
+  (2.1.317) and `codex exec --help` (0.166.0) by me after the merge.
+- **MANUAL-PENDING:** everything in `docs/PHASE7_MICROPHONE_ACCEPTANCE.md`; live Bridge (after pairing); a live
+  agent job (calls the agents' APIs; needs Ahmad's word); the live checks in `docs/phase7/memory.md` and
+  `docs/phase7/agents.md`.
+
+## 2026-11-06 23:00–00:30 MST — Phase 7 integration and final checks (`feat/phase7-bridge-memory`)
+
+- **Merges:** `feat/p7-memory` (08fa890; then a test fake fixed, 92f0035), `feat/p7-agents` (27fb4bd; conflicts in
+  `packs.MODULES` and `test_voice_regression.py` resolved by keeping both sides), `feat/p7-files` (f215088, clean).
+  `scripts/parse_golden.py --add` after each: 693 → 700 → 706 phrases; `scripts/capability_catalog.py` → 136.
+- **Preview before approval** (0a12623): 4 tests failed as expected (each save now needs "approve") and were updated
+  on purpose (test_makefiles, test_sourcelinks, test_remember ×2); then full suite 1380 passed.
+- **Fetched-pick fix** (73a6d07): new test in test_webresults; 64 passed in the affected files.
+- **End to end on stand-ins** (5b47825, `tests/test_phase7_flow.py`): "research kalman filter, summarize two articles,
+  and save them in my notes" → "Searching the web for kalman filter. Opened Kalman Filter Tutorial, at
+  https://www.kalmanfilter.net/default.aspx. … Opened Kalman filter - Wikipedia, at
+  https://en.wikipedia.org/wiki/Kalman_filter. … The new file kalman filter notes in your documents folder will hold
+  2 summaries (…), about 14 words; nothing is overwritten. Say approve to …" → "approve" → "Made the file
+  kalman-filter-notes.txt in Documents with 2 summaries and their web addresses. … Every part of the request was
+  carried out and checked: 1 part, 6 steps." → after a restart, "what do you remember" names the file, the two
+  summaries, the page and the search. PASS (stand-ins, not the desktop).
+- **Synthetic speech** (`scripts/voice_eval.py 3`, 25 Phase 7 phrases, records in `state/backups/2026-11-06-phase7/`):
+  before 145/150 commands, 133/150 page; mishearing fixes 09f54c4 (`tests/test_voice_regression.py::Phase7SlipTests`);
+  after 149/150, 142/150, decode median 0.178 s.
+- **Performance** (`scripts/perf_probe.py --runs 5`, after all merges): import 0.224 s (main 0.208), actor 0.8 ms
+  (0.4), plan median 287.1 / p95 442.5 / max 1371.3 µs over 706 phrases (272.6 / 406.2 / 1209.4 over 678), RSS
+  38.7 MiB (36.7). Running window (main) RSS 170 MiB at 82 min.
+- **Secrets scan** of `git diff e8fc9a3..HEAD` added lines (key, token, private-key, JWT, AWS patterns): only test
+  fixtures that exercise redaction; no file under state/, no model, token or database committed.
+- **Final:** full suite **1470 passed, 4620 subtests, 1 warning, 131.5 s**; `mypy --strict src` no issues (111 files);
+  `ruff check src tests scripts` clean. PASS for the automated gates.
+- **MANUAL-PENDING (Ahmad):** Bridge pairing and P7-1–4; live 20-trial benchmark; MIC-06–12; Test I; one approved
+  live agent job; the live steps in docs/phase7/memory.md, fileops.md, agents.md.
+
+## Correction (written 2026-11-06 22:52 MST) — estimated times in two earlier entries
+
+Two entries above carry **estimated** times in their headings, written at the time as guesses, not read from a clock:
+"2026-11-06 21:15–23:00 MST — Phase 7 on `feat/phase7-bridge-memory`" and "2026-11-06 23:00–00:30 MST — Phase 7
+integration and final checks". Their contents (commands and results) stand; only the times are wrong. The supported
+window, from the commit times (`git log --date=format:'%Y-%m-%d %H:%M' e8fc9a3..dbde9cb`) and the modification times of
+the records in `state/backups/2026-11-06-phase7/`:
+
+- Phase 7 development: commits c4290f4 (21:09) to fffa742 (22:01) on 2026-11-06 MST; the state-file checkpoints were
+  written at 21:06, the baseline test record at 21:08.
+- Integration and final checks: commits 73a6d07 (22:02) to dbde9cb (22:15); the final full-suite record
+  (`pytest-final.txt`) was written at 22:15:12.
+- Nothing in that work ran after 22:15 on 2026-11-06; no entry belongs to 2026-11-07 MST. The STATUS.md line
+  "Updated: 2026-11-07 00:30 MST" (dbde9cb) was the same estimate; STATUS.md is rewritten with the real time.
+
+## 2026-11-06 22:20–22:27 MST — Baseline per test at dbde9cb; main and the Phase 7 branch pushed (Ahmad's choice)
+
+- **Command:** `flock state/pytest.lock .venv/bin/python -m pytest -q -p no:cacheprovider --junitxml=state/backups/
+  2026-11-06-phase7/junit-dbde9cb.xml` → **1470 passed, 4620 subtests, 0 failed, 0 errors, 0 skipped**, 132.4 s
+  (JUnit written 22:22:48; 84 test files, 1470 test cases).
+- **Simulated browser trials** re-run at dbde9cb (22:32): 20/20 correct, 0 false successes, fallback 0.2, logic time
+  median 0.006 s / p95 0.308 s / max 0.327 s (`state/acceptance/browser-trials-simulated-20261106-223242.json`).
+- **Push** (Ahmad chose "push main + Phase 7 as PR" in this session): secrets and private-file scan of the 12 main
+  commits (`git diff origin/main..main`, key/token/private-key patterns) → none; `git push origin main` →
+  `542dd22..e8fc9a3` (reflog 22:26:24); `git push -u origin feat/phase7-bridge-memory` (22:26:31); `gh pr create` →
+  https://github.com/ahmaddroobi99/voice-os/pull/6 (created 05:26:53 UTC = 22:26:53 MST), open, not merged. The
+  repository is private. Commits made after dbde9cb are local only (the 2026-11-06 22:3x directive does not authorize
+  pushing).
