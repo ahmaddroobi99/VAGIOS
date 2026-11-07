@@ -128,9 +128,17 @@ def verify_made(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, 
 
 
 def _gathered(ctx: Any) -> list[tuple[str, str, str]]:
-    from voice_os.report import report_entries
+    """The summaries "save the summaries" writes. Inside a task (an autopilot plan, a task of several steps) only the
+    ones that task made (voice_os.report.add_to_report notes the task), so a new research goal never saves those of
+    an earlier goal, kept in the session or remembered from before a restart. A single command, or a task that made
+    none of its own, takes every kept summary."""
+    from voice_os.report import report_entries, report_task, task_now
 
-    reports = report_entries(ctx.notes.get("reports"))
+    kept = ctx.notes.get("reports")
+    kept = kept if isinstance(kept, (list, tuple)) else []
+    task = task_now(ctx)
+    own = [entry for entry in kept if task and report_task(entry) == task]
+    reports = report_entries(own or kept)
     last = ctx.notes.get("summary")
     if not reports and isinstance(last, str) and last:
         reports = [("Summary", last, str(ctx.notes.get("summary_url") or ""))]

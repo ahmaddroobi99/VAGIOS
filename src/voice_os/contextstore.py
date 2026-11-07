@@ -245,7 +245,12 @@ def _clean_summaries(raw: dict[str, Any]) -> dict[str, Any] | None:
             name, text = clean_text(entry[0]), clean_text(entry[1], MAX_SUMMARY)
             # A summary that cannot be kept is left out whole; the others stand on their own.
             if name and text:
-                entries.append([name, text, clean_link(entry[2]) if len(entry) > 2 else ""])
+                kept_entry = [name, text, clean_link(entry[2]) if len(entry) > 2 else ""]
+                # The task (plan) it was made in, an id (voice_os.report.add_to_report): a plan continued after a
+                # restart still saves its own summaries only.
+                if len(entry) > 3 and isinstance(entry[3], str) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", entry[3]):
+                    kept_entry.append(entry[3])
+                entries.append(kept_entry)
         if entries:
             kept["reports"] = entries
     return kept or None
@@ -257,7 +262,7 @@ def _load_summaries(values: dict[str, Any]) -> dict[str, Any]:
         loaded["summary"] = str(values["summary"])
         loaded["summary_url"] = str(values.get("summary_url") or "")
     if "reports" in values:
-        loaded["reports"] = [(str(name), str(text), str(url)) for name, text, url in values["reports"]]
+        loaded["reports"] = [tuple(str(part) for part in entry[:4]) for entry in values["reports"]]
     return loaded
 
 

@@ -125,3 +125,69 @@ class SaveSummaryTests(unittest.TestCase):
         self.assertTrue((home / "Documents" / "robotics-findings-2.txt").read_text().endswith(
             "Page three\n(web address not read)\nThird finding.\n"))
         self.assertTrue(actor.runtime.audit.records[-1]["verified"])
+
+
+class GoalScopeTests(unittest.TestCase):
+    """A task (an autopilot plan, a task of several steps) saves the summaries it made, never an earlier goal's
+    (audit: summaries-accumulate-across-goals)."""
+
+    def setUp(self):
+        self.home = Path(tempfile.mkdtemp())
+        (self.home / "Documents").mkdir()
+        self.actor = _actor(Desk())
+        self.actor.runtime.home = self.home
+
+    def test_a_second_goal_in_the_same_session_saves_only_its_own_summaries(self):
+        from voice_os.report import add_to_report
+
+        notes = self.actor.runtime.notes
+        add_to_report(notes, "Page one", "First finding.", "https://example.org/one", "plan1")
+        add_to_report(notes, "Page two", "Second finding.", "https://example.org/two", "plan1")
+        add_to_report(notes, "Page three", "Third finding.", "https://example.org/three", "plan2")
+        self.actor.runtime.memory.task_source = lambda: "plan2"
+        said = self.actor.accept("save the summary to a text file called robotics findings")
+        self.assertIn("will hold 1 summary (Page three), about 2 words", said)
+        self.actor.accept("approve")
+        self.assertEqual((self.home / "Documents" / "robotics-findings.txt").read_text(),
+                         "Page three\nhttps://example.org/three\nThird finding.\n")
+        # The report itself keeps all three, for "read the report".
+        self.assertTrue(self.actor.accept("read the report").startswith("Report of 3 pages."))
+
+    def test_a_plan_continued_after_a_restart_still_knows_its_own_summaries(self):
+        from types import SimpleNamespace
+
+        from voice_os.contextstore import ContextStore
+        from voice_os.makefiles import preview_save_summary
+        from voice_os.report import add_to_report
+
+        path = Path(tempfile.mkdtemp()) / "context.sqlite3"
+        notes: dict[str, object] = {}
+        add_to_report(notes, "Old page", "An older finding.", "https://example.org/old")
+        add_to_report(notes, "Page one", "First finding.", "https://example.org/one", "plan1")
+        add_to_report(notes, "Page two", "Second finding.", "https://example.org/two", "plan2")
+        ContextStore(path, task=lambda: "plan2").sync(notes)
+        restored: dict[str, object] = {}
+        ContextStore(path).restore(restored)
+        self.assertEqual(restored["reports"], notes["reports"])
+        ctx = SimpleNamespace(notes=restored, home=self.home,
+                              memory=SimpleNamespace(current_task=lambda active_only=False: "plan2"))
+        said, ready = preview_save_summary({"name": "notes", "where": "documents"}, ctx)
+        self.assertTrue(ready)
+        self.assertIn("will hold 1 summary (Page two)", said)
+
+    def test_the_same_page_summarized_again_in_one_task_is_kept_once(self):
+        from voice_os.report import add_to_report, report_entries
+
+        notes: dict[str, object] = {}
+        add_to_report(notes, "Page one", "First try.", "https://example.org/one", "plan1")
+        add_to_report(notes, "Page one", "Once more, after a restart.", "https://example.org/one", "plan1")
+        add_to_report(notes, "Page one", "Another goal's summary.", "https://example.org/one", "plan2")
+        add_to_report(notes, "Page one", "A single command's.", "https://example.org/one")
+        # Two pages whose addresses were not read may be different pages: both are kept.
+        add_to_report(notes, "this page", "One page.", "", "plan1")
+        add_to_report(notes, "this page", "Another page.", "", "plan1")
+        self.assertEqual(report_entries(notes["reports"]),
+                         [("Page one", "Once more, after a restart.", "https://example.org/one"),
+                          ("Page one", "Another goal's summary.", "https://example.org/one"),
+                          ("Page one", "A single command's.", "https://example.org/one"),
+                          ("this page", "One page.", ""), ("this page", "Another page.", "")])
