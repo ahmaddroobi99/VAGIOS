@@ -11,6 +11,8 @@ in config/agent.txt, one "<name> <value>" per line:
     cloud_page_text yes        page text for "summarize this page"
     cloud_command_output yes   scrubbed output of allowlisted developer commands, for the autopilot
     cloud_screen_text no       OCR text of the front window, for the autopilot (titles are always shared)
+    cloud_choice_text no       the options a list shows ("choose for me": names and descriptions), for picking one;
+                               when no, only your own words about what you like go to the model (voice_os.options)
     cloud_files yes            project files for explanations, code changes and new tests
     providers openrouter groq gemini devdigest cerebras openrouter-free   ("providers local": the local model only)
     route plan groq gemini     one kind of request (plan, check, summary, code) asks these providers in this order
@@ -48,6 +50,8 @@ class AgentSettings:
     cloud_page_text: bool = True
     cloud_command_output: bool = True
     cloud_screen_text: bool = False
+    # The items of the list "choose for me" picks from (extension names and descriptions, theme names)?
+    cloud_choice_text: bool = False
     # Project files (explanations, code changes, tests written): may they go to a cloud model?
     cloud_files: bool = True
     providers: tuple[str, ...] = ("openrouter", "groq", "gemini", "devdigest", "cerebras", "openrouter-free")
@@ -82,6 +86,7 @@ def load_settings(path: Path = AGENT_FILE) -> AgentSettings:
         cloud_page_text=flag("cloud_page_text", base.cloud_page_text),
         cloud_command_output=flag("cloud_command_output", base.cloud_command_output),
         cloud_screen_text=flag("cloud_screen_text", base.cloud_screen_text),
+        cloud_choice_text=flag("cloud_choice_text", base.cloud_choice_text),
         cloud_files=flag("cloud_files", base.cloud_files),
         providers=tuple(values.get("providers", list(base.providers))),
         routes=tuple((purpose, routes[purpose]) for purpose in PURPOSES if purpose in routes),
@@ -96,10 +101,47 @@ def is_cloud(model: Any) -> bool:
     return type(model).__name__ in {"CloudModel", "Assistant"}
 
 
-def add_to_report(notes: dict[str, Any], name: str, summary: str, url: str = "") -> None:
+def task_now(ctx: Any) -> str:
+    """The task a summary made now belongs to: the autopilot plan or the task of several steps in progress
+    (voice_os.contextstore.ContextStore.current_task, which the actor feeds); "" for a single command."""
+    memory = getattr(ctx, "memory", None)
+    try:
+        return str(memory.current_task(active_only=True) or "") if memory is not None else ""
+    except Exception:
+        return ""
+
+
+def add_to_report(notes: dict[str, Any], name: str, summary: str, url: str = "", task: str = "") -> None:
     """Keep a page summary, with the page's web address when it was read ("" otherwise), for "read the report",
-    "save the report" and "save the summary to a text file"."""
-    notes.setdefault("reports", []).append((name, summary, url))
+    "save the report" and "save the summary to a text file". Made inside a task (task_now), it carries that task, so
+    the task saves its own summaries only (voice_os.makefiles); the same page (its name and address) summarized again
+    in the same task, as a step run again after a restart is, replaces its older summary there instead of being kept
+    twice. Pages whose address was not read are never taken for one another."""
+    reports = notes.setdefault("reports", [])
+    if not task:
+        reports.append((name, summary, url))
+        return
+    reports[:] = [entry for entry in reports if not (url and _same_page(entry, task, name, url))]
+    reports.append((name, summary, url, task))
+
+
+def _same_page(entry: Any, task: str, name: str, url: str) -> bool:
+    found = report_entries([entry])
+    return report_task(entry) == task and bool(found) and (found[0][0], found[0][2]) == (name, url)
+
+
+def report_task(entry: Any) -> str:
+    """The task a kept summary was made in ("" for a single command, or one kept before tasks were noted)."""
+    if isinstance(entry, (tuple, list)) and len(entry) > 3 and isinstance(entry[3], str):
+        return entry[3]
+    return ""
+    "save the report" and "save the summary to a text file". A page summarized again (the same name and address)
+    keeps only its new summary, as the newest."""
+    reports = notes.setdefault("reports", [])
+    if url:
+        reports[:] = [entry for entry in reports
+                      if not (isinstance(entry, (tuple, list)) and len(entry) > 2 and (entry[0], entry[2]) == (name, url))]
+    reports.append((name, summary, url))
 
 
 def report_entries(reports: Any) -> list[tuple[str, str, str]]:

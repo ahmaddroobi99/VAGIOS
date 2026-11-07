@@ -502,8 +502,10 @@ class DownloadTests(unittest.TestCase):
 
     def test_add_to_firefox_installs_an_add_on_so_it_waits_for_approve_submit(self):
         self.assertEqual(tier_for_label("add to firefox"), 3)
-        for label in ("add", "add to cart", "add a comment", "firefox"):
+        for label in ("add", "add to cart", "firefox"):
             self.assertEqual(tier_for_label(label), 1, label)
+        # Not for its "add": a label with "comment" waits for approve submit, since GitHub's Comment button posts.
+        self.assertEqual(tier_for_label("add a comment"), 3)
         # The add-on page's button: it installs into this Firefox profile, as "install" does.
         button = [_word("Add", 400, 500, 1), _word("to", 435, 500, 1), _word("Firefox", 460, 500, 1)]
         desk, _wid, actor = _setup(button, cls="navigator firefox_firefox", title="uBlock Origin - Mozilla Firefox")

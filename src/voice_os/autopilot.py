@@ -46,6 +46,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import uuid
 from pathlib import Path
 from collections.abc import Callable
@@ -74,6 +75,10 @@ from voice_os.paths import write_private
 MAX_TOTAL_STEPS = 30
 HISTORY = 200
 MAX_REPLANS = 2
+# Before the one retry of a step that failed in passing (a page that did not open, a window not yet in front): a
+# short wait, so the retry does not meet the same moment (bounded: one retry, this long, then a replan or a stop).
+# The wait ends at once when Stop is said.
+RETRY_WAIT_SECONDS = 2.0
 MAX_DECIDES = 4
 MAX_PLAN_TRIES = 2
 # The orchestrator runs at most this many steps as one task.
@@ -152,6 +157,8 @@ class Session:
     unknown: list[str] = field(default_factory=list)
     # The step whose approve (or question) the person refused, which ended the plan.
     refused: list[str] = field(default_factory=list)
+    # When the plan started (wall clock), for the elapsed time the window shows; not kept on disk.
+    started: float = 0.0
 
     def note(self, step_id: str, event: str) -> None:
         self.history.append((step_id, event))
@@ -247,7 +254,14 @@ def _progress(session: Session) -> list[str]:
     lines = ["Parts of the request:"]
     for number, part in enumerate(plan.parts, 1):
         lines.append(f"{number}. {part} ({'done' if _part_done(session, number) else 'not done'})")
-    done = [step.phrase or step.text for step in plan.steps if step.id in session.done]
+    from voice_os.packs import private
+
+    # A private step's words stay on this computer (its reply names folders, files or what a screen shows): the
+    # check is told it was checked here, so it does not refute a part for lack of what it may not see (live Test F,
+    # 2026-11-03, refuted "find my robotics project" that way).
+    done = [(step.phrase or step.text) + (" (checked on this computer; details private)"
+                                          if private(step.capability) else "")
+            for step in plan.steps if step.id in session.done]
     lines.append("Steps done and checked: " + ("; ".join(done) if done else "none"))
     if session.results:
         # The latest replies count most: cutting their end hid "Made the file …" from the final check (live,
@@ -535,6 +549,46 @@ class Autopilot:
             marks.append(f"{step.phrase or step.text} ({mark})")
         return f"Autopilot, {session.state}: " + "; ".join(marks)
 
+    def board(self, now: float | None = None) -> str:
+        """The plan as a checklist for the window (Phase 6, Workstream I): the task, its state and time, each step
+        with a mark ([✓] done, [✗] failed, [–] skipped, [▶] now, [ ] to do), and what it is waiting for."""
+        session = self.last
+        if session is None or session.plan is None:
+            return ""
+        elapsed = int(max(0.0, (now if now is not None else time.time()) - session.started)) if session.started else 0
+        lines = [f"Task: {' '.join(session.goal.split())[:90]}",
+                 f"Status: {session.state.upper()}, {elapsed // 60:02d}:{elapsed % 60:02d}"]
+        for index, step in enumerate(session.plan.steps):
+            if step.id in session.done:
+                mark = "✓"
+            elif step.id in session.failed:
+                mark = "✗"
+            elif step.id in session.blocked:
+                mark = "–"
+            elif index == session.position and session.state in {"running", "waiting", "paused", "recovering"}:
+                mark = "▶"
+            else:
+                mark = " "
+            lines.append(f"[{mark}] {step.phrase or step.text}")
+        waits = {"waiting": "your approval", "paused": "continue the plan", "recovering": "a retry or a new plan"}
+        if session.state in waits:
+            lines.append(f"Now: waiting for {waits[session.state]}")
+        return "\n".join(lines)
+
+    def spoken_status(self) -> str:
+        """One sentence on the plan in progress, for "what are you doing"; "" when none is."""
+        session = self.last
+        if session is None or session.plan is None or session.state not in {"running", "waiting", "paused",
+                                                                              "recovering"}:
+            return ""
+        steps = session.plan.steps
+        number = min(session.position, len(steps) - 1)
+        step = steps[number]
+        waits = {"waiting": " Waiting for your approval.", "paused": " Paused: say continue the plan.",
+                 "recovering": " Recovering from a failed step."}
+        return (f"Working on: {' '.join(session.goal.split())[:120]}. Step {number + 1} of {len(steps)}: "
+                f"{step.phrase or step.text}.{waits.get(session.state, '')} {len(session.done)} done so far.")
+
     def _check(self, item: Any) -> Checked | str:
         return check_step(item, self.hooks.plan)
 
@@ -544,6 +598,14 @@ class Autopilot:
         """A complete, checked plan for ``goal``, or the reason there is none (nothing runs here)."""
         problems: list[str] = []
         task_id = task_id or uuid.uuid4().hex[:12]
+        # A goal a recipe knows is planned here, without a model, and checked like a model's plan (voice_os.recipes).
+        from voice_os.recipes import recipe
+
+        made = recipe(goal)
+        if made is not None:
+            plan, _problems = build_plan(made, goal, self._check, task_id)
+            if plan is not None:
+                return plan
         observation = self.hooks.observe()
         for _try in range(MAX_PLAN_TRIES):
             answer = for_purpose(self.model, "plan").ask(plan_prompt(goal, observation, problems), system=PLAN_SYSTEM)
@@ -562,7 +624,7 @@ class Autopilot:
         problem = self.ready()
         if problem:
             return f"Autopilot is unavailable: {problem} Fixed commands still work."
-        session = Session(goal=" ".join(goal.split())[:300], task_id=uuid.uuid4().hex[:12])
+        session = Session(goal=" ".join(goal.split())[:300], task_id=uuid.uuid4().hex[:12], started=time.time())
         self.last = session
         plan = self.plan(session.goal, session.task_id)
         if isinstance(plan, str):
@@ -715,6 +777,9 @@ class Autopilot:
         if step.id not in session.retried and step.idempotent and step.tier <= 1 and _PASSING.search(said):
             session.retried.add(step.id)
             self.hooks.announce(f"Trying {step.phrase} once more.")
+            session.note(step.id, f"retry after {RETRY_WAIT_SECONDS:g} s")
+            if not self._wait(RETRY_WAIT_SECONDS):
+                return self._finish(session, f"{said} Stopped before trying it again.")
             return None
         # A plan continued after a restart may have no model to replan with: then the step is failed.
         if session.replans < MAX_REPLANS and not self.ready():
@@ -729,6 +794,15 @@ class Autopilot:
         session.blocked |= depends_on(plan.steps, step.id)
         session.position += 1
         return None
+
+    def _wait(self, seconds: float) -> bool:
+        """Wait ``seconds`` in small slices; False as soon as the run is cancelled."""
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            if self.hooks.cancelled():
+                return False
+            time.sleep(min(0.05, max(0.0, end - time.monotonic())))
+        return not self.hooks.cancelled()
 
     def _replan(self, session: Session, failed: PlanStep | None, said: str,
                 required: list[int] | None = None) -> list[PlanStep] | str:

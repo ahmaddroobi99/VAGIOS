@@ -1014,3 +1014,196 @@ dependencies in the venv, and no installs/models/pushes/sudo. Work is on `feat/a
 - **Decision:** fix them on two branches (hands-free gate; meanings, the cli "in <project>" form and the sentence
   splitter), each with a skeptic that reproduces the findings before and after, then merge into
   integrate/fixes-2026-11-03. The decisions each fix made are appended when they land.
+## 2026-11-03 — The reasoning layer, first slices: choose in VS Code, folders by meaning, dictation into any text box
+
+Ahmad asked (by voice, 2026-11-03 evening) for dictation into any text field, search and browsing by voice, and an
+interactive pick in VS Code ("browse extensions", "search themes", then his preferred theme picks one), generalized
+later to the desktop, folders and subfolders, the terminal and its agents, and the browser. Built on
+`feat/reasoning-layer` (worktree `.claude/worktrees/reasoning`); not merged.
+
+- **Options come from the accessibility tree, not OCR.** VS Code has run with `--force-renderer-accessibility` since
+  its restart at 18:39 (argv.json). Its extensions list names each item "Name, version, [Verified ]Publisher P,
+  description , Rated R out of 5 stars by N users"; tabs, items and buttons have a `click` action that works with
+  VS Code behind another window (probe, 2026-11-03 18:5x). Alternatives: OCR (layout-dependent, no ratings),
+  VS Code's marketplace API (a new external API, a gate). Rejected for now.
+- **Pressing is by exact (role, name) path through accessibility, and only actions named click/press/activate**
+  (`a11y.press_in`). Every acting step is bound before its tier and approval to the exact item read (its name, list
+  and window), and re-reads the list before pressing; a changed list presses nothing.
+- **Tiers:** read and choose 0; search the extensions 1; open an extension's page or a folder 1, another program's
+  list item 2 raised to 3 by its words (as a click); install an extension 3 (it downloads and runs marketplace code,
+  as a download click is 3); make a color theme VS Code's 2 (a setting, reversible). Quick-pick items are commands
+  and are never pressed by voice.
+- **Typing outside dictation, narrowly:** `search_here` types into VS Code's extensions search box only after
+  accessibility shows an editable box that is not a terminal, just above the extensions list; it reads the words
+  back (Ctrl+A, Ctrl+Insert, clipboard restored) and never presses Enter. Show Extensions (Ctrl+Shift+X) is pressed
+  only when the box lacks the keyboard: from inside the view it sends the keyboard to the editor (seen live).
+- **Privacy: a new switch, `cloud_choice_text`, default no.** Option names and descriptions are screen text (and
+  folder names are personal), and `cloud_screen_text` is off. With it off, a cloud model gets only the person's own
+  words and returns words to look for (TERMS_SYSTEM); the options are scored on this computer (term matching with
+  a small synonym table, stars and number of ratings as tie-breaks). On, or with a local model, the model reads the
+  options inside `<options>` as data (CHOOSE_SYSTEM) and must answer a listed number. Turning it on is Ahmad's call.
+- **"I like …" is heard by the actor, in full words.** Lead words ("i", "like", "want") are stripped before packs
+  match (`controls._strip`), so the actor asks `choose.liked` first, and only while there is something to choose
+  from (options read within 10 minutes in the window in use, or VS Code's extensions list or a quick pick showing).
+  Otherwise the words keep their older meaning.
+- **Claims now apply to words that planned to no task or to a refusal** (`Runtime._claimed_alone`): "search python"
+  planned to "Name the project." before; with the extensions list showing it searches the extensions. Packs that
+  claim nothing leave such replies unchanged. Changed meanings, on purpose: "open it" and "open that one" open the
+  last choice (were `open_app` "it"); "read the options" with a list showing reads it (was browser results).
+- **Dictation into any text box:** `code_place` now says "field" for any editable entry that is not the editor or
+  the terminal, in VS Code and in other programs; the marker read-back still proves the box. A list or button with
+  the keyboard is refused, the terminal stops dictation.
+- **Folders by meaning** (`folderpick.py`): the desktop, the home folder and one level inside, never hidden folders,
+  links or tool folders, at most 400; each described by where it is and up to 10 names inside it. Only folders inside
+  home open, in Thunar, checked by the window title.
+- **Not built yet, on purpose:** the terminal and its agents (dictation into a terminal is refused by design; a
+  terminal agent's prompt would need a rule change, Ahmad's call), and the browser's results by meaning (the next
+  slice, on the same `options.choose`).
+
+## 2026-11-03 — Approved ("approve everything"): merge, terminal agents, results by meaning, folders in the window
+
+- **Landed:** `feat/reasoning-layer` merged into main (834054e) and pushed; Voice OS restarted from main at 20:21.
+- **Refused by this agent's permission system, left to Ahmad:** turning on `cloud_choice_text` (data sharing) and a
+  live install of a marketplace extension (outside code). Neither was worked around.
+- **Terminal agents** (`termagents.py`): an exception to "terminals are never a dictation target", for Xfce Terminal
+  only, while `claude` or `codex` is in the foreground (the terminal's child's tpgid group, /proc; the agent may be
+  the terminal's own child, as with `-x claude`) and the VTE screen read through accessibility shows its box ("❯ ",
+  Claude Code 2.1.317, read live) and no question or work markers. Paste is Ctrl+Shift+V (one bracketed paste,
+  no key inside acts); each paste is read back on the screen; Enter only after approve submit, re-checked first;
+  words starting with ! / # @ ? are refused; edits are refused. Alternative rejected: typing key by key (a "!"
+  or "?" would switch the agent's mode as a key).
+- **Search results by meaning:** the results "read the results" reads become options; titles are page text, so
+  `cloud_page_text` (on) lets the model read them, as for summaries. "open it" re-reads the results and opens that
+  number only if its title is still the same (Ratcliff/Obershelp similarity ≥ 0.85, so one OCR misread letter
+  passes). "open the one about …" picks and opens at once where opening is tier 1.
+- **Folders in the file manager window:** Thunar's compact view gives its items no accessibility, so the folders come
+  from the disk, and the folder shown from its location box (Ctrl+L: an editable text holding the whole path); a
+  move sets that box's text and uses GTK's own "activate" action (Enter). Only visible folders inside home.
+- **Live bugs found and fixed today:** Show Extensions toggles focus away from the extensions view; VS Code's quick
+  picks are list boxes named by their title and pressed by "select"; choosing VS Code's default theme removes the
+  setting; Claude Code 2.1's prompt is "❯", not ">".
+
+## 2026-11-03 — Phase 6: goals understood, planned and carried out across applications (`feat/phase6-orchestration`)
+
+- **Audit first.** The orchestrator the brief describes existed (autopilot: plan → rounds → verify → replan / decide →
+  final check; persistent, crash-safe). Phase 6 extended it: what was missing was what the planner knew and could do.
+- **Recipes before the model (Workstreams A, C).** Common goals (a theme by preference, the most relevant search
+  result, a project's files, research notes) become plans without a model call, in the model's own JSON, checked by
+  the same `build_plan`. Alternatives: a better prompt alone (the live dry-runs planned YouTube steps for a theme
+  goal), an intent classifier model (another call, another failure mode). Recipes are tried before older first-word
+  readings ("find my … project" was a file search; after a web search, the site mode split goals into steps) and
+  never for a plan's own steps (a theme step started a new theme plan: infinite recursion, found live).
+- **Writing at the cursor (B)** reuses field dictation's proof and read-back; code comes from the "code" route,
+  without fences, and is never run or saved. **Asking an agent (E)** reuses the terminal path; the answer is read
+  from the screen locally. **Files (D)** are read-only; opening is limited to text and code (VS Code) and documents and
+  pictures (their viewer); a launcher or binary is never opened.
+- **Context (G).** One "place" (folder, file) in the session's notes, set by whatever found or opened it; "forget
+  the context" clears it. Not written to disk: task continuity across restarts is the autopilot's plan file.
+- **Theme options from manifests.** The picker gives accessibility only the ~14 rows it draws; the 31 installed
+  themes come from VS Code's extension manifests; a theme not drawn is typed into the picker's own filter (its name
+  only, no Enter) and pressed by name. Choosing the theme in use changes nothing; a default theme is checked by
+  the setting VS Code removes.
+- **Scoring by idea.** Synonyms of one idea count once ("dark" and "darker" had tied "night" and "blue").
+- **Browser (F).** Snap Firefox 159 is still not in the accessibility tree; OCR stays the reader until the Bridge
+  add-on is paired (Ahmad's step). A pick carries the title it expects (one OCR read instead of two), finds it when
+  it moved, accepts a reading that took in the snippet, and says a document's own title cannot confirm the pick.
+- **Final check and privacy.** Private steps are listed as "checked on this computer; details private" so the
+  check does not refute a part for details it may not see (live Test F). `cloud_choice_text` stays off.
+- **Status (I).** The window's task line is a checklist with state and elapsed time; "what are you doing" says it.
+- **Not done here:** typing into the terminal's shell (refused by design), DOM reading (needs the Bridge), bulk file
+  organization with preview and rollback (move_download / move back is the only move), microphone runs.
+
+## 2026-11-04 — Two entries moved here from main's working tree (written 11:27 by another agent; kept verbatim)
+
+These two entries were found uncommitted in `/home/ahmad/Desktop/OS` (main), inserted near the top of this
+append-only file. They are moved to the end unchanged. Where they say "M6", read Phase 6 (local main e8fc9a3): the
+SPEC milestone M6 is a different thing (`docs/SPEC.md` §13).
+
+### 2026-11-04 — Hold at the approved M6 gate
+
+- **Decision:** Keep the repo at the approved M6 state and do not start M7 or broaden scope until Ahmad gives explicit approval.
+- **Alternatives:** Begin the next milestone immediately, widen the task beyond the approved scope, or make speculative edits before the gate is reopened.
+- **Reason:** The current baseline is already green and matches the approved M6 implementation; broadening scope would violate the milestone gate and the repo’s process rules.
+- **Evidence:** `.venv/bin/python -m pytest -q` returned `1317 passed, 1 warning, 3793 subtests passed in 121.09s` from the current repo state.
+
+### 2026-11-04 — Resume on the merged main branch and verify before the next gate
+
+- **Decision:** Keep the project on the merged local Phase 6 state and run a fresh verification pass before moving to
+  another milestone or publishing anything.
+- **Alternatives:** Assume the last merge is final without re-running the suite, or begin another milestone without a
+  gate and without evidence.
+- **Reason:** The repo had already passed the merge gate, but the next step still needs explicit approval and fresh
+  evidence.
+- **Evidence:** `.venv/bin/python -m pytest -q` returned **1317 passed, 1 warning, 3793 subtests passed in 114.90s**.
+
+## 2026-11-06 — Phase 7 resumed on `feat/phase7-bridge-memory`; state files repaired
+
+- **Decision:** Continue Phase 7 (Ahmad's briefs of 2026-11-04 and 2026-11-06; he approved steps 1–2 and the brief
+  authorizes local development and local commits on the Phase 7 branch) in the existing worktree
+  `.claude/worktrees/phase7`. Repair the state files there: STATUS.md gets back the "resume here" section and Ahmad's
+  pending decisions that the 2026-11-04 rewrite dropped; the two misplaced entries above and the 11-04 TESTLOG entry
+  move to the end; CLAUDE.md stops saying M5. Main's working tree is restored to its committed docs, since their
+  only new content (the 11-04 test run) now lives here.
+- **Alternatives:** Leave main's uncommitted docs as they were (the Phase 7 merge would later meet local changes to
+  the same files); commit the repair on `main` directly (merging and committing on main need Ahmad's word); start
+  Phase 7 on a fresh branch (would discard the interrupted Bridge work).
+- **Reason:** A new session must resume from the state files alone (AGENTS.md §2); the rewrite left no path back to
+  the Phase 7 work or to Ahmad's open decisions.
+- **Checkpoints before any change:** `refs/checkpoints/phase7-wip-2026-11-06` (9ac0511, the uncommitted Bridge work)
+  and `refs/checkpoints/main-docs-2026-11-04` (00856dd, main's uncommitted docs), with patch files and copies in
+  `state/backups/2026-11-06-phase7/`.
+- **Evidence:** the uncommitted Bridge work passes as it stands: pytest exit 0, 1317 tests collected (none of them yet
+  for the new code); `mypy --strict src` clean (104 files); `ruff check src tests` clean.
+
+## 2026-11-06 — Phase 7: browser, memory, agent jobs, preview before approval (`feat/phase7-bridge-memory`)
+
+Details, alternatives and measurements per area: `docs/phase7/browser.md`, `docs/phase7/memory.md`,
+`docs/phase7/agents.md`. The decisions that change behaviour:
+
+- **Bridge protocol v2, add-on 0.2.0, no new permissions.** Tab facts (id, window, index, count, loading, last
+  places without query/fragment), reports from the tab list for pages the content script cannot read (Firefox's PDF
+  viewer), and a `text` request (headings, main text). The add-on still never clicks or types; clicks stay with
+  Voice OS (tiers on the spoken words, controls re-read before the click). *Alternative:* add-on-side clicks by
+  element id. *Reason:* keeps the one place where tiers are enforced; the coordinates come from the page's own
+  layout. Link destinations are verification hints only, never navigation targets.
+- **Multi-signal verification of a web pick** (`voice_os.pageverify`): address (exact or shown, with redirect
+  history), title, tab, content → SUCCESS / FAILURE / UNCERTAIN with every signal in the audit evidence. A matching
+  title at another address, or the right address in another tab, is UNCERTAIN and said to be unconfirmed.
+  *Alternative:* keep title-first. *Reason:* the brief's "no false-positive success"; a copied title (mirror, ad)
+  passed before.
+- **Observable fallback.** Click and read evidence names the source (browser bridge, accessibility, OCR) and why the
+  add-on was not used.
+- **"find the search box", "select the X tab", "read this article".** A field named by what it is clicks only into a
+  text field; "go to the … bar" keeps its older meaning (a bar of Firefox or VS Code).
+- **Preview before approval; `save_summary_file` tier 1 → 2.** A capability may preview its step
+  (`registry.Capability.preview`); the runtime says the preview before "Say approve to …" and asks nothing when
+  there is nothing to do. Saving summaries now says what the new file will hold, then waits for "approve" — also
+  inside a plan. *Alternative:* keep tier 1 (a new file, never overwrites). *Reason:* the Phase 7 brief's pipeline
+  "file preview → approval → file writing"; one more word ("approve") per save. Tests changed on purpose:
+  test_makefiles, test_sourcelinks, test_remember (each save now has its approve).
+- **Research of N papers by recipe** (`recipes._papers`): one search, N verified picks each summarized, one summary
+  file after approval. **One retry after a 2 s wait**, Stop during the wait ends the run.
+- **Persistent task context** (`contextstore`, `remember`; Stage 3 agent): `state/context.sqlite3` (600,
+  secure_delete), allowlisted items only, one sanitizer, 7-day expiry, "what do you remember", "forget that",
+  "clear this task context", "open it again", "summarize it". A corrupt state database is set aside
+  (`<name>.corrupt-<UTC>`) instead of failing at start. The audit log is never rewritten by a forget.
+- **Claude Code / Codex as read-only jobs** (`agentjobs`; Stage 7 agent): used only when no terminal runs that agent
+  (the Phase 6 paste path is unchanged). Starting a job is tier 3 ("approve submit"). Claude: `-p --permission-mode
+  plan --tools Glob,Grep,Read --restricted --strict-mcp-config --permission-prompts none --no-session-persistence
+  --disable-slash-commands`; Codex: `exec --sandbox read-only --ephemeral --ignore-user-config --ignore-rules`.
+  `--restricted` because `-p` skips the trust dialog, so a repository's own Claude Code settings hooks would run;
+  Codex's user config is ignored because its MCP servers run outside the sandbox. Request on stdin; minimal
+  environment (no Voice OS keys); `unsafe()` refuses any argument list that could write, just before every start.
+  Stop also ends running jobs (grace 0.4 s: measured median 427 ms for a child that ignores SIGTERM). *Not verified
+  live* (a real run calls the agents' APIs and needs Ahmad's word).
+- **Not done here:** live Bridge trials (needs pairing), live agent jobs, microphone tests — all MANUAL-PENDING.
+
+## 2026-11-06 22:26 MST — main and the Phase 7 branch on GitHub; Phase 7 left unmerged as PR #6
+
+- **Decision:** Push `main` (Phase 6, e8fc9a3) and the Phase 7 branch, and open pull request #6 into `main`, unmerged.
+- **Alternatives:** merge Phase 7 into main and push; push main only; nothing (offered to Ahmad as a multiple choice).
+- **Reason:** Ahmad's choice ("push main + Phase 7 as PR"). Phase 7's live browser and microphone checks are pending,
+  so it stays reviewable but out of main.
+- **Evidence:** reflog `origin/main@{2026-11-06 22:26:24}: update by push`; PR #6 created 22:26:53 MST.
+- **Since then:** the next directive (2026-11-06, Phase 7 closure) withholds pushing; later commits stay local until
+  Ahmad says otherwise.

@@ -2,8 +2,9 @@
 
 Snap Firefox is outside the desktop accessibility tree, so on web pages Voice
 OS reads words off the screen and cannot name icon buttons. This add-on tells
-Voice OS which buttons, links and fields the active tab has: role, accessible
-name and box. It reads only. It never clicks, types, or sends field values,
+Voice OS which buttons, links and fields the active tab has (role, accessible
+name and box), its headings and main text when asked ("read this page"), and for a link where it leads (scheme, host and path; never its
+query or fragment, so tokens in addresses stay on the page). It reads only. It never clicks, types, or sends field values,
 and it skips password fields. Clicking stays with Voice OS, which checks the
 words you said against its tiers (send, delete, merge… need "approve submit")
 and re-reads the page's controls just before it clicks.
@@ -24,8 +25,15 @@ a separate decision. `./voice-os bridge off` stops the listener at the next star
 
 ## Protocol (127.0.0.1 only)
 
-- `GET /v1/poll` (long poll, 20 s) → `{"id", "kind": "snapshot"}` or 204.
-- `POST /v1/result` `{"id", "snapshot": {url, title, screen_x, screen_y, ratio, elements[]}}`.
+- `GET /v1/poll` (long poll, 20 s) → `{"id", "kind"}` or 204. `kind` is `snapshot` (the controls) or `text`
+  (the controls plus the page's headings and main text, for "read this page"). Nothing else is ever asked.
+- `POST /v1/result` `{"id", "snapshot": {url, title, screen_x, screen_y, ratio, elements[], tab, reader,
+  headings[], text, view_height}}`. `tab` is Firefox's own fact about the tab (id, window, index, count,
+  loading or complete, and the last few places it went: scheme, host and path only, kept in memory by the
+  add-on, so Voice OS can tell a redirect from a wrong page). `reader` is `tab` when the page itself could not
+  answer (Firefox's PDF viewer, a page still loading): then only the address and title are sent, no controls.
+- Link destinations (`href`) and history entries never carry a query or fragment; they only help Voice OS check
+  where a click led. Voice OS never navigates to them: a click goes to the page's own link.
 - Every request needs `Authorization: Bearer <token>` and a loopback `Host`; any
   web-page `Origin` is refused. Reports over 512 kB, 400 controls, unknown roles
   or out-of-range numbers are refused whole (`voice_os.bridge.parse_snapshot`).

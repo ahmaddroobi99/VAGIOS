@@ -20,32 +20,57 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | Capability | Base tier | Repeat-safe | Timeout | Arguments | Pack | Example phrases (tier) |
 |---|---|---|---|---|---|---|
 | `app_status` | 0 | yes | 13 s | app | process control | is firefox responding (0); is mousepad responding (0); is vs code responding (0) |
+136 capabilities, 61 of them from capability packs.
+
+| Capability | Base tier | Repeat-safe | Timeout | Arguments | Pack | Example phrases (tier) |
+|---|---|---|---|---|---|---|
+| `agent_answer` | 0 | yes | 8 s | agent | coding agents in a terminal | is claude done (0); what did claude say (0); what did codex say (0) |
+| `app_status` | 0 | yes | 13 s | app | process control | is firefox responding (0); is mousepad responding (0); is vs code responding (0) |
+| `choose_option` | 0 | yes | 60 s | want | choose in apps | choose for me (0); prefer light themes (0); pick the best one for me (0); which one is about robots (0) |
+| `clear_task_context` | 0 | no | 5 s | none | remembered context | clear this task context (0) |
 | `cli_answer` | 0 | yes | 40 s | line, project | plain words to command lines | how long has the computer been on (0); list the files here (0); list the processes (0); show disk usage (0) |
 | `discard_change` | 0 | yes | 5 s | none |  | discard the change (0) |
 | `explain_failures` | 0 | no | 170 s | none |  | why did the tests fail (0) |
 | `explain_file` | 0 | no | 170 s | file, project |  | explain this file (0) |
 | `explain_project` | 0 | yes | 5 s | project |  | no recorded phrase |
+| `file_changes` | 0 | yes | 10 s | none | file changes | what did you do with my files (0) |
+| `find_folder` | 0 | yes | 60 s | want | folders by meaning | where do i keep my notes (0); which folder has my projects (0) |
 | `find_home_file` | 0 | yes | 15 s | file |  | where is the file read me dot md (0) |
+| `find_in_files` | 0 | yes | 30 s | words | files by meaning | which project contains my lidar code (0) |
+| `forget_context` | 0 | yes | 5 s | none | files by meaning | forget the context (0) |
+| `forget_last` | 0 | no | 5 s | none | remembered context | forget that (0) |
 | `hide_details` | 0 | yes | 5 s | none | details window | hide the details (0) |
 | `hide_hints` | 0 | yes | 5 s | none | numbers on the screen | hide numbers (0) |
 | `inspect_active_window` | 0 | yes | 2 s | none |  | read the screen (0) |
+| `latest_file` | 0 | yes | 20 s | words | files by meaning | find the latest version of my thesis (0) |
 | `list_controls` | 0 | yes | 8 s | none |  | what can i click (0) |
 | `list_desktop` | 0 | yes | 5 s | none | desktop folders | what folders are on my desktop (0); what is on my desktop (0) |
 | `list_first_results` | 0 | yes | 30 s | count | results by count | read the first five results (0); read the first three results (0) |
 | `list_key_actions` | 0 | yes | 5 s | page | keys and pointer | what can i do here (0) |
 | `list_results` | 0 | yes | 20 s | none |  | read the results (0); what are the results (0) |
+| `list_files` | 0 | yes | 15 s | kind, where | files by meaning | show me its python files (0); show me the python files in it (0) |
+| `list_first_results` | 0 | yes | 30 s | count | results by count | read the first five results (0); read the first three results (0) |
+| `list_here` | 0 | yes | 10 s | none | folders by meaning | what folders are here (0) |
+| `list_key_actions` | 0 | yes | 5 s | page | keys and pointer | what can i do here (0) |
+| `list_results` | 0 | yes | 20 s | none |  | read the options (0); read the results (0); what are the results (0) |
+| `list_subfolders` | 0 | yes | 10 s | name | folders by meaning | what is inside lab projects (0) |
 | `list_windows` | 0 | yes | 10 s | none |  | what windows are open (0) |
+| `main_file` | 0 | yes | 15 s | kind | files by meaning | find the main python file (0) |
 | `media_status` | 0 | yes | 4 s | none |  | what is playing (0) |
 | `plan_change` | 0 | yes | 2 s | project, topic |  | no recorded phrase |
 | `project_changes` | 0 | yes | 25 s | project |  | what changed in the project (0) |
+| `project_tech` | 0 | yes | 15 s | none | files by meaning | what technologies does it use (0) |
 | `read_document` | 0 | yes | 5 s | path, project |  | no recorded phrase |
 | `read_explorer` | 0 | yes | 30 s | none | where am i | read the explorer (0) |
 | `read_page` | 0 | yes | 20 s | none |  | read this page (0) |
+| `read_options` | 0 | yes | 12 s | start | choose in apps | read more options (0); what are my options (0) |
+| `read_page` | 0 | yes | 20 s | none |  | read this article (0); read this page (0) |
 | `read_report` | 0 | yes | 3 s | none |  | no recorded phrase |
 | `read_selection` | 0 | yes | 4 s | none |  | read the selection (0) |
 | `read_status_bar` | 0 | yes | 30 s | none | where am i | read the status bar (0) |
 | `read_window_tabs` | 0 | yes | 30 s | none | where am i | read the tabs (0) |
 | `recall_activity` | 0 | yes | 4 s | none |  | what was i doing (0) |
+| `recall_context` | 0 | yes | 5 s | scope | remembered context | what do you remember (0); what do you remember about this task (0) |
 | `recent_downloads` | 0 | yes | 10 s | none |  | what did i download (0) |
 | `run_command` | 0 | no | 920 s | line, project |  | no recorded phrase |
 | `screen_report` | 0 | yes | 40 s | none |  | what is on my screen (0) |
@@ -53,11 +78,14 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `show_change` | 0 | yes | 5 s | none |  | show the change (0) |
 | `show_details` | 0 | yes | 5 s | none | details window | open details (0); open the details (0); open the details window (0); show the details (0) |
 | `show_hints` | 0 | yes | 45 s | none | numbers on the screen | show numbers (0) |
+| `summarize_it` | 0 | no | 170 s | none | remembered context | summarize it (0) |
 | `summarize_page` | 0 | no | 170 s | none |  | summarize this page (0) |
 | `system_status` | 0 | yes | 6 s | topic |  | disk space (0); how much disk space do i have (0); memory usage (0); what is using my memory (0) |
 | `test_results` | 0 | yes | 5 s | none |  | explain the test results (0); what failed (0); which tests failed (0) |
+| `theme_status` | 0 | yes | 5 s | none | choose in apps | what theme am i using (0) |
 | `volume_status` | 0 | yes | 3 s | none |  | what is the volume (0) |
 | `where_am_i` | 0 | yes | 30 s | none | where am i | describe this window (0); where am i (0) |
+| `cancel_agent_job` | 1 | no | 10 s | agent | coding agents as read-only jobs | cancel the claude job (1); cancel the codex job (1); stop claude code (1); stop codex (1) |
 | `click_control` | 1 | no | 45 s | index, label |  | click save (1); click accept (3); click back (1); click cancel (1) |
 | `click_hint` | 1 | no | 50 s | label, number, place, window | numbers on the screen | click twelve (1) |
 | `click_pointer` | 1 | no | 60 s | button, mode | keys and pointer | click here (1); double click (2); right click (1) |
@@ -76,15 +104,21 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `menu_key` | 1 | no | 6 s | action, menu |  | open the edit menu (1); close the menu (1); next menu (1); open the file menu (1) |
 | `move_pointer` | 1 | yes | 5 s | of, place | keys and pointer | move the mouse to the center (1) |
 | `nudge_pointer` | 1 | yes | 5 s | direction, steps | keys and pointer | no recorded phrase |
+| `open_again` | 1 | no | 25 s | what | remembered context | open it again (1); open the file again (1); open the page again (1) |
+| `open_best` | 1 | no | 90 s | want | choose in apps | open the one about robots (1); play the one about robots (1) |
 | `open_coding_agent` | 1 | no | 20 s | agent |  | open claude code (1); open copilot chat (1) |
 | `open_desktop_folder` | 1 | no | 15 s | name | desktop folders | open the lab projects folder on my desktop (1) |
 | `open_file` | 1 | no | 40 s | file, line, project |  | open the file read me dot md (1) |
+| `open_file_here` | 1 | yes | 20 s | none | files by meaning | no recorded phrase |
 | `open_folder` | 1 | no | 15 s | folder |  | open my documents folder (1); open my downloads folder (1); open that folder (1) |
+| `open_folder_for` | 1 | yes | 70 s | want | folders by meaning | open the folder for my projects (1) |
+| `open_here` | 1 | yes | 15 s | name | folders by meaning | go into projects (1) |
 | `open_installed_app` | 1 | no | 40 s | name | installed apps | open the calculator (1) |
 | `open_library` | 1 | yes | 22 s | page |  | my playlist (1); my playlists (1); my subscriptions (1); watch later (1) |
+| `open_option` | 1 | yes | 15 s | kind, name, option, window | choose in apps | open it (1) |
 | `open_own_repositories` | 1 | yes | 25 s | none |  | my repositories (1); open my repositories (1) |
 | `open_own_repository` | 1 | yes | 50 s | name |  | find my classroom os repository (1); open my classroom os repository (1) |
-| `open_project` | 1 | yes | 40 s | project |  | open classroom os in vs code (1) |
+| `open_project` | 1 | yes | 40 s | project |  | open classroom os in vs code (1); open it in vs code (1) |
 | `open_readme` | 1 | yes | 30 s | none |  | open its read me (1) |
 | `open_repository` | 1 | yes | 30 s | name |  | open the repository (1) |
 | `open_section` | 1 | yes | 22 s | section, site |  | calendar week (1); drive trash (1); git hub notifications (1); gmail compose (1) |
@@ -100,7 +134,10 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `save_report` | 1 | no | 5 s | none |  | no recorded phrase |
 | `save_summary_file` | 1 | no | 5 s | name, where |  | no recorded phrase |
 | `scroll_pointer` | 1 | no | 30 s | direction, times | keys and pointer | scroll down five times (1) |
+| `scroll_pointer` | 1 | no | 30 s | direction, times | keys and pointer | scroll down five times (1) |
+| `search_docs` | 1 | yes | 30 s | none | files by meaning | search the web for its documentation (1) |
 | `search_github` | 1 | yes | 22 s | kind, query |  | no recorded phrase |
+| `search_here` | 1 | yes | 30 s | text, where | choose in apps | find a dark theme (1); search for dark themes (1); search for themes (1); search the extensions for themes (1) |
 | `search_maps` | 1 | yes | 22 s | query |  | no recorded phrase |
 | `search_research` | 1 | yes | 22 s | query, site |  | search deep mind for robot learning (1) |
 | `search_site` | 1 | yes | 22 s | kind, query, site |  | search you tube for kalman filter tutorials (1) |
@@ -117,7 +154,21 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `move_download` | 2 | no | 10 s | file, to |  | move my newest download to my documents folder (2) |
 | `restart_app` | 2 | no | 50 s | app | process control | restart firefox (2); restart mousepad (2) |
 | `run_tests` | 2 | no | 620 s | project |  | run its tests (2); run the tests (2) |
+| `explain_with_claude` | 2 | yes | 130 s | project |  | ask claude to explain the architecture (2) |
+| `force_stop_app` | 2 | no | 13 s | app | process control | force quit firefox (2); force quit mousepad (2) |
+| `move_back` | 2 | no | 10 s | none |  | move it back (2) |
+| `move_download` | 2 | no | 10 s | file, to |  | move my newest download to my documents folder (2) |
+| `move_files` | 2 | no | 120 s | digest, folder, kind, plan, where | file changes | move these documents into a folder called reports (2) |
+| `organize_files` | 2 | no | 120 s | digest, kind, plan, words | file changes | organize my robotics notes (2) |
+| `rename_files` | 2 | no | 120 s | digest, kind, plan, where | file changes | rename these files consistently (2) |
+| `restart_app` | 2 | no | 50 s | app | process control | restart firefox (2); restart mousepad (2) |
+| `run_tests` | 2 | no | 620 s | project |  | run its tests (2); run the tests (2) |
+| `save_summary_file` | 2 | no | 5 s | name, where |  | save that summary (2) |
 | `stop_app` | 2 | no | 15 s | app | process control | quit firefox (2); quit mousepad (2) |
 | `undo_change` | 2 | no | 10 s | none |  | undo the change (2) |
+| `undo_files` | 2 | no | 120 s | digest, plan | file changes | put everything back (2); undo the file changes (2) |
+| `use_option` | 2 | yes | 25 s | kind, name, option, window | choose in apps | set it as my theme (2); use it (2); use that theme (2) |
+| `install_option` | 3 | no | 90 s | kind, name, option, window | choose in apps | install it (3) |
 | `send_message` | 3 | no | 8 s | none |  | no recorded phrase |
+| `start_agent_job` | 3 | no | 20 s | agent, digest, name, repo, request, tests, version | coding agents as read-only jobs | ask claude code to explain the failing tests (3); ask codex to inspect my robotics repository and explain the failing tests (3) |
 | `submit_form` | 3 | no | 12 s | none |  | no recorded phrase |

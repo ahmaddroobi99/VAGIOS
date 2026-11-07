@@ -1,0 +1,804 @@
+"""What Voice OS remembers about the work in hand, kept on disk so "it", "that summary" and "open it again" mean the
+same thing after a restart.
+
+Three kinds of memory, kept apart:
+
+- Session memory: ``Runtime.notes``, in memory, as before. Capabilities leave what they found there.
+- Task context (this module): the notes on an allowlist (ITEMS) that still mean something after a restart: the folder
+  and file in use, the last web search and its result titles, the page and the file last opened, the page summaries,
+  and the file or folder last made. After every step the runtime runs, each item whose notes changed is cleaned by
+  one sanitizer and written through to ``state/context.sqlite3`` with the task it belongs to, when it was remembered
+  and when it expires (RETENTION_SECONDS after its last change). The window restores them at start (a search made
+  before the restart only as information, which never chooses a pick); the command line keeps them in memory, as it
+  keeps tasks.
+- Execution history: ``state/audit.jsonl`` (voice_os.audit, voice_os.recall). It is read, never copied here.
+
+Never kept: window ids, the undo of a file move (the file operations keep their own journal), page text, dictated
+words, and anything that looks secret. The sanitizer (clean_text, clean_path, clean_link) refuses text with a key,
+token, password, cookie, secret environment variable, private key or credential-bearing address in it (the patterns
+of voice_os.llm.scrub and _SECRET_VALUE below), keeps a web address only as voice_os.pagecontrol.source_link
+rewrites it (no user name or password, no private query values) and refuses a path that voice_os.files.is_secret
+flags in any part, or that passes through a hidden folder. An item the sanitizer refuses stays in the session only
+and is deleted from the file, so an older value of it never lingers there.
+
+The file is mode 600 in a 700 folder (voice_os.paths), opened with ``PRAGMA secure_delete=ON`` so a forgotten value
+is overwritten with zeros in the file, not only unlinked from its table, carries a schema version
+(``PRAGMA user_version``), and changes in one short transaction per step. A file SQLite cannot read, or whose
+version is unknown, is renamed ``context.sqlite3.corrupt-<UTC time>`` (voice_os.paths.set_aside) and an empty one
+started; ``problem`` says so, and the actor says it once.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import re
+import sqlite3
+import time
+import urllib.parse
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from voice_os.paths import open_private, private_dir, set_aside
+
+# How long a remembered item is kept after its last change. A week covers "yesterday's task" and the weekend.
+RETENTION_SECONDS = 7 * 24 * 3600.0
+RETENTION_SAID = "7 days"
+SCHEMA = 1
+# Notes this module adds: the page and the file last opened, for "open it again".
+OPENED_PAGE = "opened_page"
+OPENED_FILE = "opened_file"
+MAX_TEXT = 300
+MAX_SUMMARY = 6000
+MAX_PATH = 1024
+MAX_TITLES = 20
+MAX_REPORTS = 20
+# Steps that open a search result: a page whose title (and, when read, address) the step confirmed.
+PAGE_PICKS = frozenset({"pick_result", "open_option"})
+
+# Shapes of secrets beyond voice_os.llm.scrub's key shapes: a named secret with a value ("password: …", "token is
+# …"), a cookie or bearer header, a user name and password inside an address, a private key block, a JSON web token,
+# and cloud and chat tokens by their prefixes.
+_SECRET_VALUE = re.compile(
+    r"\b(?:pass(?:word|wd|phrase)?|pwd|secret|tokens?|api[_ -]?keys?|access[_ -]?keys?|private[_ -]?keys?|"
+    r"client[_ -]?secret|auth(?:orization)?|bearer|cookies?|session[_ -]?(?:id|key|token))\b\s*(?:[:=]|\bis\b)\s*\S+"
+    r"|\b(?:set-)?cookie\s*:|\bbearer\s+[A-Za-z0-9._~+/=-]{12,}"
+    r"|[a-z][a-z0-9+.-]*://[^\s/@]*:[^\s/@]*@"
+    r"|-----BEGIN [A-Z ]*PRIVATE KEY-----"
+    r"|\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\."
+    r"|\b(?:AKIA[0-9A-Z]{16}|github_pat_[A-Za-z0-9_]{20,}|gh[opsu]_[A-Za-z0-9]{20,}|xox[abprs]-[A-Za-z0-9-]{10,})",
+    re.IGNORECASE,
+)
+# An environment variable that names a secret, with its value: "AWS_SECRET_ACCESS_KEY=…", "GITHUB_TOKEN = …".
+_SECRET_ENV = re.compile(r"\b[A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD|COOKIE|CREDENTIALS?)[A-Z0-9_]*"
+                         r"\s*=\s*\S+")
+
+
+def clean_text(value: Any, limit: int = MAX_TEXT) -> str:
+    """``value`` as text fit to keep on disk, or "" when it must not be kept: not text, empty, longer than ``limit``
+    (refused, never cut), with control characters, or with anything shaped like a secret. voice_os.llm.scrub must
+    leave it unchanged: text it would scrub held a key."""
+    from voice_os.llm import scrub
+
+    if not isinstance(value, str):
+        return ""
+    text = value.strip()
+    if not text or len(text) > limit or any(ord(char) < 32 and char not in "\n\t" for char in text):
+        return ""
+    if scrub(text) != text or _SECRET_VALUE.search(text) or _SECRET_ENV.search(text):
+        return ""
+    return text
+
+
+def clean_link(value: Any) -> str:
+    """A web address as voice_os.pagecontrol.source_link keeps one (http or https, no user name or password, no
+    query value whose name looks private), and clean of secrets; "" when there is no such address."""
+    from voice_os.pagecontrol import source_link
+
+    if not isinstance(value, str):
+        return ""
+    link = source_link(value)
+    return link if link and clean_text(link, 2048) == link else ""
+
+
+def clean_path(value: Any) -> str:
+    """An absolute path fit to keep: no part of it is hidden or flagged by voice_os.files.is_secret, and its text is
+    clean (clean_text); "" otherwise."""
+    from voice_os.files import is_secret
+
+    if not isinstance(value, str) or clean_text(value, MAX_PATH) != value:
+        return ""
+    path = Path(value)
+    if not path.is_absolute() or ".." in path.parts:
+        return ""
+    for part in path.parts[1:]:
+        if part.startswith(".") or is_secret(Path(part)):
+            return ""
+    return value
+
+
+def _host(link: str) -> str:
+    try:
+        host = urllib.parse.urlsplit(link).hostname or ""
+    except ValueError:
+        return ""
+    return host.removeprefix("www.")
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# The allowlist. Each item covers one or more note keys: clean() turns what the session holds into what may be kept
+# (JSON values) or None for nothing; load() turns kept values back into notes; said() says them.
+
+
+def _clean_place(raw: dict[str, Any]) -> dict[str, Any] | None:
+    current = raw.get("place")
+    if not isinstance(current, dict):
+        return None
+    kept = {key: clean_path(current.get(key)) for key in ("folder", "file")}
+    kept = {key: value for key, value in kept.items() if value}
+    return {"place": kept} if kept else None
+
+
+def _load_place(values: dict[str, Any]) -> dict[str, Any]:
+    return {"place": {key: str(value) for key, value in dict(values["place"]).items()}}
+
+
+def _said_place(values: dict[str, Any]) -> str:
+    current = values["place"]
+    folder = f"the folder {Path(current['folder']).name}" if current.get("folder") else ""
+    file = f"the file {Path(current['file']).name}" if current.get("file") else ""
+    return " and ".join(part for part in (folder, file) if part) + " in use"
+
+
+def _clean_search(raw: dict[str, Any]) -> dict[str, Any] | None:
+    kept: dict[str, Any] = {}
+    last = raw.get("last_search")
+    if isinstance(last, (tuple, list)) and len(last) == 2 and isinstance(last[0], str):
+        query = clean_text(last[1])
+        if re.fullmatch(r"[a-z]{2,20}", last[0]) and query:
+            kept["last_search"] = [last[0], query]
+    titles = raw.get("results")
+    if isinstance(titles, list) and 0 < len(titles) <= MAX_TITLES:
+        cleaned = [clean_text(title) for title in titles]
+        # One title that cannot be kept drops the list: numbers said with it would shift.
+        if all(cleaned):
+            kept["results"] = cleaned
+    return kept or None
+
+
+def _load_search(values: dict[str, Any]) -> dict[str, Any]:
+    # The search itself is not put back in the session: a search from before a restart is information only, said by
+    # "what do you remember" from what the file keeps. In the session, "last_search" lets voice_os.pagecontrol fetch
+    # that query's results from the site and open one of them whatever Firefox shows, so only a search made in this
+    # run may set it (the result titles too are information only: a pick reads the page again).
+    loaded: dict[str, Any] = {}
+    if "results" in values:
+        loaded["results"] = [str(title) for title in values["results"]]
+    return loaded
+
+
+def _said_search(values: dict[str, Any]) -> str:
+    parts = []
+    if "last_search" in values:
+        site, query = values["last_search"]
+        where = {"web": "web", "youtube": "YouTube"}.get(site, site)
+        parts.append(f"your {where} search for {query}")
+    titles = values.get("results") or []
+    if titles:
+        parts.append(f"{len(titles)} result{'s' if len(titles) != 1 else ''} read, the first {titles[0]}")
+    return ", with ".join(parts)
+
+
+def _clean_page(raw: dict[str, Any]) -> dict[str, Any] | None:
+    page = raw.get(OPENED_PAGE)
+    if not isinstance(page, dict):
+        return None
+    title, link = clean_text(page.get("title")), clean_link(page.get("url"))
+    # Without its address a page cannot be opened again after a restart, so nothing of it is kept.
+    return {OPENED_PAGE: {"title": title, "url": link}} if title and link else None
+
+
+def _load_page(values: dict[str, Any]) -> dict[str, Any]:
+    page = values[OPENED_PAGE]
+    return {OPENED_PAGE: {"title": str(page["title"]), "url": str(page["url"])}}
+
+
+def _said_page(values: dict[str, Any]) -> str:
+    page = values[OPENED_PAGE]
+    host = _host(page["url"])
+    return f"the page {page['title']}" + (f", at {host}" if host else "")
+
+
+def _clean_file(raw: dict[str, Any]) -> dict[str, Any] | None:
+    path = clean_path(raw.get(OPENED_FILE))
+    return {OPENED_FILE: path} if path else None
+
+
+def _load_file(values: dict[str, Any]) -> dict[str, Any]:
+    return {OPENED_FILE: str(values[OPENED_FILE])}
+
+
+def _folder_said(path: Path) -> str:
+    """Where a file or folder is, as said: its folder's name, or "your home folder"."""
+    return "your home folder" if path.parent == Path.home() or not path.parent.name else path.parent.name
+
+
+def _said_file(values: dict[str, Any]) -> str:
+    path = Path(values[OPENED_FILE])
+    return f"the file {path.name} you opened, in {_folder_said(path)}"
+
+
+def _clean_summaries(raw: dict[str, Any]) -> dict[str, Any] | None:
+    kept: dict[str, Any] = {}
+    summary = clean_text(raw.get("summary"), MAX_SUMMARY)
+    if summary:
+        kept["summary"] = summary
+        link = clean_link(raw.get("summary_url"))
+        if link:
+            kept["summary_url"] = link
+    reports = raw.get("reports")
+    if isinstance(reports, list):
+        entries = []
+        for entry in reports[-MAX_REPORTS:]:
+            if not isinstance(entry, (tuple, list)) or len(entry) < 2:
+                continue
+            name, text = clean_text(entry[0]), clean_text(entry[1], MAX_SUMMARY)
+            # A summary that cannot be kept is left out whole; the others stand on their own.
+            if name and text:
+                kept_entry = [name, text, clean_link(entry[2]) if len(entry) > 2 else ""]
+                # The task (plan) it was made in, an id (voice_os.report.add_to_report): a plan continued after a
+                # restart still saves its own summaries only.
+                if len(entry) > 3 and isinstance(entry[3], str) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", entry[3]):
+                    kept_entry.append(entry[3])
+                entries.append(kept_entry)
+        if entries:
+            kept["reports"] = entries
+    return kept or None
+
+
+def _load_summaries(values: dict[str, Any]) -> dict[str, Any]:
+    loaded: dict[str, Any] = {}
+    if "summary" in values:
+        loaded["summary"] = str(values["summary"])
+        loaded["summary_url"] = str(values.get("summary_url") or "")
+    if "reports" in values:
+        loaded["reports"] = [tuple(str(part) for part in entry[:4]) for entry in values["reports"]]
+    return loaded
+
+
+def _said_summaries(values: dict[str, Any]) -> str:
+    reports = values.get("reports") or []
+    if len(reports) > 1:
+        return f"{len(reports)} page summaries, the last of {reports[-1][0]}"
+    if reports:
+        return f"the summary of {reports[-1][0]}"
+    host = _host(str(values.get("summary_url") or ""))
+    return "a page summary" + (f" of {host}" if host else "")
+
+
+def _clean_made(raw: dict[str, Any]) -> dict[str, Any] | None:
+    kept: dict[str, Any] = {}
+    made = raw.get("made")
+    if isinstance(made, (tuple, list)) and len(made) >= 2 and made[0] in {"file", "folder"}:
+        path = clean_path(made[1])
+        # The text written into a file is on disk in that file; it is not copied here.
+        if path:
+            kept["made"] = [made[0], path]
+    folder = clean_path(raw.get("made_folder"))
+    if folder:
+        kept["made_folder"] = folder
+    return kept or None
+
+
+def _load_made(values: dict[str, Any]) -> dict[str, Any]:
+    loaded: dict[str, Any] = {}
+    if "made" in values:
+        kind, path = values["made"]
+        loaded["made"] = (str(kind), str(path), "")
+    if "made_folder" in values:
+        loaded["made_folder"] = str(values["made_folder"])
+    return loaded
+
+
+def _said_made(values: dict[str, Any]) -> str:
+    if "made" in values:
+        kind, raw = values["made"]
+        path = Path(raw)
+        return f"the {kind} {path.name} you made in {_folder_said(path)}"
+    return f"the folder {Path(values['made_folder']).name} you made"
+
+
+@dataclass(frozen=True)
+class Item:
+    name: str
+    keys: tuple[str, ...]
+    clean: Callable[[dict[str, Any]], dict[str, Any] | None]
+    load: Callable[[dict[str, Any]], dict[str, Any]]
+    said: Callable[[dict[str, Any]], str]
+    # What it is, said when its values may not be spoken or kept: "the page summaries".
+    label: str
+
+
+ITEMS: tuple[Item, ...] = (
+    Item("place", ("place",), _clean_place, _load_place, _said_place, "the folder and file in use"),
+    Item("search", ("last_search", "results"), _clean_search, _load_search, _said_search,
+         "the last search and its results"),
+    Item("page", (OPENED_PAGE,), _clean_page, _load_page, _said_page, "the page I opened last"),
+    Item("file", (OPENED_FILE,), _clean_file, _load_file, _said_file, "the file I opened last"),
+    Item("summaries", ("summary", "summary_url", "reports"), _clean_summaries, _load_summaries, _said_summaries,
+         "the page summaries"),
+    Item("made", ("made", "made_folder"), _clean_made, _load_made, _said_made, "the file or folder I made last"),
+)
+BY_NAME = {item.name: item for item in ITEMS}
+NOTE_KEYS = frozenset(key for item in ITEMS for key in item.keys)
+
+
+def _raw(item: Item, notes: dict[str, Any]) -> dict[str, Any]:
+    return {key: notes[key] for key in item.keys if notes.get(key) not in (None, "", [], {}, ())}
+
+
+def _mark(raw: dict[str, Any]) -> str:
+    """What a change is told by: the session's values as written; "" for none."""
+    return repr(raw) if raw else ""
+
+
+def _path_key(value: Any) -> str:
+    """A file or folder as compared: its path written one way; "" for anything that is not one."""
+    return str(Path(value)) if isinstance(value, str) and value else ""
+
+
+def named_paths(name: str, notes: dict[str, Any]) -> set[str]:
+    """The files and folders an item names in the session: the folder and file in use, the file opened last, the file
+    or folder made last. A page, a search and the summaries name none."""
+    found: set[str] = set()
+    if name == "place" and isinstance(notes.get("place"), dict):
+        found.update(_path_key(notes["place"].get(key)) for key in ("folder", "file"))
+    elif name == "file":
+        found.add(_path_key(notes.get(OPENED_FILE)))
+    elif name == "made":
+        made = notes.get("made")
+        if isinstance(made, (tuple, list)) and len(made) >= 2:
+            found.add(_path_key(made[1]))
+        found.add(_path_key(notes.get("made_folder")))
+    return found - {""}
+
+
+def opened_page(capability: str, verified: bool, said: str, notes: dict[str, Any],
+                before: dict[str, Any]) -> dict[str, str] | None:
+    """The page a verified pick of a search result just opened (voice_os.pagecontrol): its title, and its address when
+    the pick confirmed one (``pick_address``) or opened it from the site's own result (``pick_url`` with the fetched
+    result it came from); None when the step opened no page. A GitHub repository pick and a pressed list item are not
+    pages."""
+    if not verified or capability not in PAGE_PICKS or not said.startswith(("Opened ", "Playing ")):
+        return None
+    if capability == "pick_result" and notes.get("pick_kind") == "repository":
+        return None
+    title = notes.get("pick")
+    if not isinstance(title, str) or not title.strip():
+        return None
+    # open_option sets the pick only when it opened a search result.
+    if capability == "open_option" and title == before.get("pick"):
+        return None
+    # A pick drops pick_address first and sets it only when the address confirmed the page: present, it is this one's.
+    address = notes.get("pick_address")
+    url = address if isinstance(address, str) else ""
+    if not url:
+        link, fetched = notes.get("pick_url"), notes.get("fetched")
+        if (isinstance(link, str) and isinstance(fetched, tuple) and len(fetched) == 2
+                and any(getattr(result, "url", None) == link and getattr(result, "title", None) == title
+                        for result in fetched[1])):
+            url = link
+    return {"title": title, "url": url}
+
+
+@dataclass
+class Entry:
+    item: str
+    task: str
+    created: float
+    updated: float
+    expires: float
+    # The cleaned values kept on disk; None when the sanitizer refused them (kept in the session only).
+    values: dict[str, Any] | None
+    order: int
+
+    @property
+    def kept(self) -> bool:
+        return self.values is not None
+
+    def said(self) -> str:
+        if self.values is None:
+            return BY_NAME[self.item].label
+        return BY_NAME[self.item].said(self.values)
+
+
+_CREATE = ("CREATE TABLE items (item TEXT PRIMARY KEY, task TEXT NOT NULL, value TEXT NOT NULL, created REAL NOT NULL, "
+           "updated REAL NOT NULL, expires REAL NOT NULL)")
+
+
+class ContextStore:
+    """The task context, in ``path`` (state/context.sqlite3, for the window) or in memory (``path`` None)."""
+
+    def __init__(self, path: Path | None, *, clock: Callable[[], float] = time.time,
+                 task: Callable[[], str] | None = None, retention: float = RETENTION_SECONDS) -> None:
+        self.path = path
+        self.clock = clock
+        # The task in progress: the id of a task of several steps or an autopilot plan, "" for single commands.
+        self.task_source: Callable[[], str] = task or (lambda: "")
+        self.retention = retention
+        # Said once by the actor: the file could not be read and was set aside.
+        self.problem = ""
+        # The last write that failed ("" when none): what is remembered is then in the session only.
+        self.failed = ""
+        self.entries: dict[str, Entry] = {}
+        # Items that expired, by what they were, for "open it again" after a week.
+        self.expired: dict[str, str] = {}
+        self._seen: dict[str, str] = {}
+        self._order = 0
+        self._memory: sqlite3.Connection | None = None
+        self._open()
+
+    # -- the file ---------------------------------------------------------------------------------------------------
+
+    def _connect(self) -> sqlite3.Connection:
+        if self.path is None:
+            if self._memory is None:
+                self._memory = sqlite3.connect(":memory:", check_same_thread=False)
+                self._memory.execute("PRAGMA secure_delete=ON")
+            return self._memory
+        private_dir(self.path.parent)
+        db = sqlite3.connect(self.path, timeout=5)
+        # Per connection: a deleted or replaced row's bytes are overwritten with zeros in the file.
+        db.execute("PRAGMA secure_delete=ON")
+        return db
+
+    @contextlib.contextmanager
+    def _db(self) -> Iterator[sqlite3.Connection]:
+        """One short transaction: committed when the block ends, rolled back if it raises."""
+        db = self._connect()
+        try:
+            with db:
+                yield db
+        finally:
+            if self.path is not None:
+                db.close()
+
+    def _open(self) -> None:
+        if self.path is not None:
+            # Made 600 before SQLite opens it (SQLite would make it 644); its journal takes the same mode.
+            os.close(open_private(self.path, os.O_WRONLY))
+        try:
+            rows = self._read()
+        except sqlite3.OperationalError as error:
+            if self.path is None:
+                raise
+            # Locked, or not openable: that is not a damaged file, so it is left as it is, and this session remembers
+            # in memory only.
+            self.problem = (f"I could not open {self.path.name} ({error}), so what I remember now is kept for this "
+                            "session only.")
+            self.path = None
+            rows = self._read()
+        except sqlite3.DatabaseError:
+            if self.path is None:
+                raise
+            aside = set_aside(self.path)
+            self.problem = (f"I could not read what I remembered in {self.path.name}, so I set the file aside as "
+                            f"{aside.name} and started with nothing remembered.")
+            os.close(open_private(self.path, os.O_WRONLY))
+            rows = self._read()
+        for item, task, value, created, updated, expires in rows:
+            self._take(item, task, value, created, updated, expires)
+
+    def _read(self) -> list[tuple[str, str, str, float, float, float]]:
+        """The rows that have not expired, after checking the file; expired rows are deleted first."""
+        with self._db() as db:
+            checked = db.execute("PRAGMA quick_check").fetchone()
+            if not checked or checked[0] != "ok":
+                raise sqlite3.DatabaseError(f"quick_check: {checked}")
+            version = int(db.execute("PRAGMA user_version").fetchone()[0])
+            tables = {str(row[0]) for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            if version == 0 and not tables:
+                db.execute(_CREATE)
+                db.execute(f"PRAGMA user_version = {SCHEMA}")
+            elif version != SCHEMA or "items" not in tables:
+                raise sqlite3.DatabaseError(f"unknown schema {version}")
+            now = self.clock()
+            for item, value in db.execute("SELECT item, value FROM items WHERE expires <= ?", (now,)).fetchall():
+                self.expired[str(item)] = self._said_raw(str(item), str(value))
+            db.execute("DELETE FROM items WHERE expires <= ?", (now,))
+            return [(str(row[0]), str(row[1]), str(row[2]), float(row[3]), float(row[4]), float(row[5]))
+                    for row in db.execute("SELECT item, task, value, created, updated, expires FROM items "
+                                          "ORDER BY updated").fetchall()]
+
+    def _said_raw(self, name: str, value: str) -> str:
+        item = BY_NAME.get(name)
+        if item is None:
+            return ""
+        try:
+            values = item.clean(json.loads(value))
+        except (ValueError, TypeError, KeyError):
+            values = None
+        return item.said(values) if values is not None else item.label
+
+    def _take(self, name: str, task: str, value: str, created: float, updated: float, expires: float) -> None:
+        """One row read at start: cleaned again (a row that no longer passes is deleted, one that changed is written
+        back cleaned), then held as remembered."""
+        item = BY_NAME.get(name)
+        try:
+            stored = json.loads(value)
+            values = item.clean(stored) if item is not None and isinstance(stored, dict) else None
+        except (ValueError, TypeError, KeyError):
+            values = None
+        if item is None or values is None:
+            self._apply([], [name])
+            return
+        self._order += 1
+        entry = Entry(name, task, created, updated, expires, values, self._order)
+        self.entries[name] = entry
+        if values != stored:
+            self._apply([entry], [])
+
+    def _apply(self, writes: list[Entry], deletes: list[str]) -> None:
+        """Write and delete rows in one transaction. A failure keeps the session as it is and says why later."""
+        if not writes and not deletes:
+            return
+        try:
+            with self._db() as db:
+                for name in deletes:
+                    db.execute("DELETE FROM items WHERE item = ?", (name,))
+                for entry in writes:
+                    db.execute("INSERT OR REPLACE INTO items VALUES (?, ?, ?, ?, ?, ?)",
+                               (entry.item, entry.task, json.dumps(entry.values, sort_keys=True), entry.created,
+                                entry.updated, entry.expires))
+            self.failed = ""
+        except (sqlite3.Error, OSError) as error:
+            self.failed = f"{type(error).__name__}: {error}"[:200]
+
+    def stored(self) -> dict[str, tuple[str, dict[str, Any]]]:
+        """What the file holds now, by item: (task, values). Read from the file itself, for "what do you remember"."""
+        try:
+            with self._db() as db:
+                rows = db.execute("SELECT item, task, value FROM items").fetchall()
+        except (sqlite3.Error, OSError) as error:
+            self.failed = f"{type(error).__name__}: {error}"[:200]
+            return {}
+        found: dict[str, tuple[str, dict[str, Any]]] = {}
+        for name, task, value in rows:
+            try:
+                values = json.loads(value)
+            except ValueError:
+                continue
+            if isinstance(values, dict):
+                found[str(name)] = (str(task), values)
+        return found
+
+    # -- the session ------------------------------------------------------------------------------------------------
+
+    def restore(self, notes: dict[str, Any]) -> int:
+        """Put what the file kept back into the session's notes; how many items."""
+        for entry in self.entries.values():
+            if entry.values is not None:
+                item = BY_NAME[entry.item]
+                notes.update(item.load(entry.values))
+                self._seen[entry.item] = _mark(_raw(item, notes))
+        return sum(1 for entry in self.entries.values() if entry.kept)
+
+    def before(self, notes: dict[str, Any]) -> dict[str, Any]:
+        """What a step is compared with afterwards (opened_page)."""
+        return {"pick": notes.get("pick")}
+
+    def after(self, capability: str, verified: bool, said: str, notes: dict[str, Any], before: dict[str, Any]) -> None:
+        """After a step: the page it opened is noted, then every changed item is written through. Never raises: what
+        cannot be remembered on disk stays in the session, and ``failed`` says why."""
+        try:
+            page = opened_page(capability, verified, said, notes, before)
+            if page is not None:
+                notes[OPENED_PAGE] = page
+            self.sync(notes)
+        except Exception as error:  # the step's own result must reach the person whatever happens here
+            self.failed = f"{type(error).__name__}: {error}"[:200]
+
+    def sync(self, notes: dict[str, Any]) -> int:
+        """Write through every item whose notes changed since they were last seen; how many changed."""
+        now = self.clock()
+        self.expire(notes, now)
+        writes: list[Entry] = []
+        deletes: list[str] = []
+        task: str | None = None
+        for item in ITEMS:
+            raw = _raw(item, notes)
+            mark = _mark(raw)
+            if mark == self._seen.get(item.name, ""):
+                continue
+            self._seen[item.name] = mark
+            if not raw:
+                # The session let it go: so does the file.
+                if self.entries.pop(item.name, None) is not None:
+                    deletes.append(item.name)
+                continue
+            if task is None:
+                task = self.current_task(active_only=True)
+            values = item.clean(raw)
+            old = self.entries.get(item.name)
+            created = old.created if old is not None and old.task == task else now
+            self._order += 1
+            entry = Entry(item.name, task, created, now, now + self.retention, values, self._order)
+            self.entries[item.name] = entry
+            self.expired.pop(item.name, None)
+            if values is None:
+                deletes.append(item.name)
+            else:
+                writes.append(entry)
+        self._apply(writes, deletes)
+        return len(writes) + len(deletes)
+
+    def expire(self, notes: dict[str, Any], now: float | None = None) -> list[str]:
+        """Items whose time is up leave the session and the file; their names."""
+        moment = self.clock() if now is None else now
+        gone = [entry for entry in self.entries.values() if entry.expires <= moment]
+        for entry in gone:
+            self.expired[entry.item] = entry.said()
+        self._drop([entry.item for entry in gone], notes)
+        return [entry.item for entry in gone]
+
+    def _let_go(self, names: list[str], notes: dict[str, Any]) -> None:
+        """These items leave the session's notes and what is remembered (the file is changed by the caller)."""
+        for name in names:
+            for key in BY_NAME[name].keys:
+                notes.pop(key, None)
+            self.entries.pop(name, None)
+            self._seen[name] = ""
+
+    def _drop(self, names: list[str], notes: dict[str, Any]) -> None:
+        self._let_go(names, notes)
+        self._apply([], names)
+
+    def _rewritten(self, names: list[str], notes: dict[str, Any]) -> tuple[list[Entry], list[str]]:
+        """The rows to write and delete for what the session now holds of these items, after something was taken out
+        of them: each keeps its task and times (nothing is remembered anew), and one left empty is let go."""
+        writes: list[Entry] = []
+        deletes: list[str] = []
+        for name in dict.fromkeys(names):
+            item, entry = BY_NAME[name], self.entries.get(name)
+            if entry is None:
+                # Not written through yet: the step's own sync writes what is left.
+                continue
+            raw = _raw(item, notes)
+            self._seen[name] = _mark(raw)
+            entry.values = item.clean(raw) if raw else None
+            if not raw:
+                self.entries.pop(name, None)
+            if entry.values is None:
+                deletes.append(name)
+            else:
+                writes.append(entry)
+        return writes, deletes
+
+    def _unname(self, paths: set[str], notes: dict[str, Any]) -> tuple[list[str], list[Entry], list[str]]:
+        """These files and folders taken out of every item that still names one (the folder or file in use, the file
+        opened, the file or folder made): what was taken, as said, and the rows to write and delete. What is left of
+        an item keeps its task and times: nothing is remembered anew."""
+        taken: list[str] = []
+        changed: list[str] = []
+        current = notes.get("place")
+        if isinstance(current, dict):
+            kept = dict(current)
+            for key, role in (("file", "the file in use"), ("folder", "the folder in use")):
+                if _path_key(kept.get(key)) in paths:
+                    taken.append(f"{Path(str(kept.pop(key))).name} as {role}")
+            if kept != current:
+                if kept:
+                    notes["place"] = kept
+                else:
+                    notes.pop("place", None)
+                changed.append("place")
+        if _path_key(notes.get(OPENED_FILE)) in paths:
+            taken.append(f"{Path(str(notes.pop(OPENED_FILE))).name} as the file I opened")
+            changed.append("file")
+        made = notes.get("made")
+        made_path = _path_key(made[1]) if isinstance(made, (tuple, list)) and len(made) >= 2 else ""
+        if made_path in paths and isinstance(made, (tuple, list)):
+            notes.pop("made", None)
+            taken.append(f"{Path(made_path).name} as the {made[0]} you made")
+            changed.append("made")
+        folder = _path_key(notes.get("made_folder"))
+        if folder in paths:
+            notes.pop("made_folder", None)
+            if folder != made_path:
+                taken.append(f"{Path(folder).name} as the folder you made")
+            changed.append("made")
+        writes, deletes = self._rewritten(changed, notes)
+        return taken, writes, deletes
+
+    def forget(self, names: list[str], notes: dict[str, Any]) -> list[str]:
+        """Forget these items in the session and in the file, in one transaction; what they were, as said. A file or
+        folder one of them names is forgotten with it wherever another item names it too (the file opened is also the
+        file in use): said after them, as "also …"."""
+        said = [self.entries[name].said() for name in names if name in self.entries]
+        known = [name for name in names if name in BY_NAME]
+        paths = {path for name in known for path in named_paths(name, notes)}
+        self._let_go(known, notes)
+        taken, writes, deletes = self._unname(paths, notes) if paths else ([], [], [])
+        self._apply(writes, [*known, *deletes])
+        return said + [f"also {part}" for part in taken]
+
+    def forget_summary(self, notes: dict[str, Any]) -> list[str]:
+        """The newest page summary only, in the session and in the file: the summary said last when the report does
+        not hold it (key sentences, said without a model), else the report's last entry, with the summary said last
+        when it is that entry's. The rest of the report stays, with its task and times. What was forgotten, as said."""
+        if "summaries" not in self.entries:
+            return []
+        summary = notes.get("summary")
+        reports = list(notes["reports"]) if isinstance(notes.get("reports"), list) else []
+        last = reports[-1] if reports and isinstance(reports[-1], (tuple, list)) and len(reports[-1]) >= 2 else None
+        part: dict[str, Any]
+        if summary and (last is None or summary != last[1]):
+            part = {"summary": summary, "summary_url": notes.get("summary_url")}
+        elif last is not None:
+            part = {"reports": [last]}
+            reports.pop()
+            if reports:
+                notes["reports"] = reports
+            else:
+                notes.pop("reports", None)
+        else:
+            return self.forget(["summaries"], notes)
+        # The summary said last goes with it: its own, or the entry's.
+        notes.pop("summary", None)
+        notes.pop("summary_url", None)
+        kept = _clean_summaries(part)
+        writes, deletes = self._rewritten(["summaries"], notes)
+        self._apply(writes, deletes)
+        return [_said_summaries(kept) if kept else "the last page summary"]
+
+    def written(self, name: str, notes: dict[str, Any]) -> bool:
+        """The file holds exactly what may be kept of what the session holds for this item (no row when that is
+        nothing), read from the file itself, and no write failed."""
+        item = BY_NAME[name]
+        raw = _raw(item, notes)
+        values = item.clean(raw) if raw else None
+        held = self.stored().get(name)
+        expected = None if values is None else json.loads(json.dumps(values, sort_keys=True))
+        return not self.failed and (held[1] if held is not None else None) == expected
+
+    def forget_all(self, notes: dict[str, Any]) -> list[str]:
+        """Forget every item, in the session and in the file (rows of any item, known or not)."""
+        said = [entry.said() for entry in self.ordered()]
+        names = [item.name for item in ITEMS]
+        for name in names:
+            for key in BY_NAME[name].keys:
+                notes.pop(key, None)
+            self._seen[name] = ""
+        self.entries.clear()
+        try:
+            with self._db() as db:
+                db.execute("DELETE FROM items")
+            self.failed = ""
+        except (sqlite3.Error, OSError) as error:
+            self.failed = f"{type(error).__name__}: {error}"[:200]
+        return said
+
+    # -- questions --------------------------------------------------------------------------------------------------
+
+    def ordered(self, task: str | None = None) -> list[Entry]:
+        """What is remembered, newest first; only the items of ``task`` when one is given."""
+        found = [entry for entry in self.entries.values() if task is None or entry.task == task]
+        return sorted(found, key=lambda entry: (entry.updated, entry.order), reverse=True)
+
+    def newest(self) -> Entry | None:
+        found = self.ordered()
+        return found[0] if found else None
+
+    def current_task(self, *, active_only: bool = False) -> str:
+        """"This task": the task of several steps or plan in progress; with none, the task of the newest item."""
+        try:
+            active = str(self.task_source() or "")
+        except Exception:
+            active = ""
+        if active or active_only:
+            return active
+        newest = self.newest()
+        return newest.task if newest is not None else ""

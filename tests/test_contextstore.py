@@ -1,0 +1,491 @@
+"""The task context on disk (voice_os.contextstore): what is kept, what never is, how long, and a damaged file.
+
+Every test works in its own temporary folder with its own clock; nothing touches the repository's state/. Forgotten
+and refused values are looked for in the raw bytes of the file, not only through SQLite.
+"""
+
+from __future__ import annotations
+
+import os
+import sqlite3
+import stat
+import statistics
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from tests.test_fileagent import _home
+from tests.test_m1 import Desk
+from voice_os.audit import AuditLog
+from voice_os.cancel import CancelToken
+from voice_os.contextstore import (
+    OPENED_FILE, OPENED_PAGE, RETENTION_SECONDS, ContextStore, clean_link, clean_path, clean_text, opened_page,
+)
+from voice_os.options import place
+from voice_os.ptt import Actor
+
+WIKI = "https://en.wikipedia.org/wiki/Kalman_filter"
+
+
+class Clock:
+    def __init__(self, now: float = 1_800_000_000.0) -> None:
+        self.now = now
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def _mode(path: Path) -> int:
+    return stat.S_IMODE(path.stat().st_mode)
+
+
+class Base(unittest.TestCase):
+    def setUp(self) -> None:
+        self.base = Path(tempfile.mkdtemp())
+        self.state = self.base / "state"
+        self.path = self.state / "context.sqlite3"
+        self.clock = Clock()
+
+    def store(self, task: str = "") -> ContextStore:
+        return ContextStore(self.path, clock=self.clock, task=lambda: task)
+
+    def raw(self) -> bytes:
+        """The file's bytes, with any journal beside it: nothing forgotten may be in either."""
+        data = self.path.read_bytes()
+        for suffix in ("-journal", "-wal"):
+            side = self.path.with_name(self.path.name + suffix)
+            if side.exists():
+                data += side.read_bytes()
+        return data
+
+
+class SanitizerTests(unittest.TestCase):
+    def test_text_with_a_secret_shape_is_refused_and_plain_text_kept(self):
+        for secret in ("password: hunter2", "my token is abc123", "api_key=sk-abcdefghijklmnopqrstuv",
+                       "export GITHUB_TOKEN=ghp_abcdefghijklmnopqrstuvwxyz123456", "Cookie: sessionid=abc",
+                       "Authorization: Bearer abcdefghijklmnopqrstuv", "AWS_SECRET_ACCESS_KEY = wJalrXUtnFEMI",
+                       "-----BEGIN OPENSSH PRIVATE KEY-----", "see https://ahmad:pw@example.org/x",
+                       "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.sig", "AKIAABCDEFGHIJKLMNOP"):
+            with self.subTest(secret=secret):
+                self.assertEqual(clean_text(secret), "")
+        self.assertEqual(clean_text("Kalman filter - Wikipedia"), "Kalman filter - Wikipedia")
+        # Longer than allowed is refused, never cut.
+        self.assertEqual(clean_text("x" * 301), "")
+        self.assertEqual(clean_text("bell\x07"), "")
+
+    def test_an_address_keeps_no_credentials_or_private_query_values(self):
+        self.assertEqual(clean_link("https://ahmad:pw@example.org/a?token=SECRET123&q=x"), "https://example.org/a?q=x")
+        self.assertEqual(clean_link("javascript:alert(1)"), "")
+        self.assertEqual(clean_link("https://example.org/a?q=password:hunter2"), "")
+        self.assertEqual(clean_link(WIKI), WIKI)
+
+    def test_paths_through_hidden_or_secret_looking_parts_are_refused(self):
+        for path in ("/home/a/.ssh/id_rsa", "/home/a/secrets/plan.txt", "/home/a/Documents/passwords.txt",
+                     "/home/a/project/.env", "relative/notes.txt", "/home/a/../etc/passwd", "/home/a/server.pem"):
+            with self.subTest(path=path):
+                self.assertEqual(clean_path(path), "")
+        self.assertEqual(clean_path("/home/a/Documents/notes.txt"), "/home/a/Documents/notes.txt")
+
+
+class StoreTests(Base):
+    def test_the_file_and_its_folder_are_private_and_versioned(self):
+        self.store()
+        self.assertEqual((_mode(self.state), _mode(self.path)), (0o700, 0o600))
+        with sqlite3.connect(self.path) as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 1)
+
+    def test_an_item_written_through_comes_back_after_a_restart_in_its_shape(self):
+        notes: dict[str, object] = {
+            "place": {"folder": "/home/a/Projects/Sim", "file": "/home/a/Projects/Sim/main.py"},
+            "last_search": ("web", "kalman filter"), "results": ["Kalman Filter Tutorial", "Kalman filter - Wikipedia"],
+            OPENED_PAGE: {"title": "Kalman filter - Wikipedia", "url": WIKI},
+            OPENED_FILE: "/home/a/Documents/notes.txt",
+            "summary": "It explains the filter.", "summary_url": WIKI,
+            "reports": [("Kalman filter - Wikipedia", "It explains the filter.", WIKI)],
+            "made": ("file", "/home/a/Documents/summary.txt", "the text"), "made_folder": "/home/a/aios-test",
+            # Never kept: a window id, and the undo of a file move.
+            "web_pick": (42, "Kalman filter - Wikipedia", 0), "moved": ("/a", "/b", 1, 2),
+        }
+        store = self.store()
+        self.assertEqual(store.sync(notes), 6)
+        # Nothing changed: nothing is written again.
+        self.assertEqual(store.sync(notes), 0)
+        restored: dict[str, object] = {}
+        again = self.store()
+        self.assertEqual(again.restore(restored), 6)
+        # The search is information only after a restart: kept and said, never back in the session, where it would
+        # choose a pick (RestoredSearchTests).
+        expected = {key: value for key, value in notes.items() if key not in {"web_pick", "moved", "last_search"}}
+        # The text written into a made file is in that file, not here.
+        expected["made"] = ("file", "/home/a/Documents/summary.txt", "")
+        self.assertEqual(restored, expected)
+        self.assertEqual(again.entries["search"].said(),
+                         "your web search for kalman filter, with 2 results read, the first Kalman Filter Tutorial")
+        self.assertEqual(again.sync(restored), 0)
+        self.assertIn(b"kalman filter", self.raw())
+        self.assertNotIn(b"the text", self.raw())
+
+    def test_a_key_the_session_drops_is_deleted_from_the_file(self):
+        notes: dict[str, object] = {"summary": "It explains the filter.", "summary_url": WIKI}
+        store = self.store()
+        store.sync(notes)
+        notes.pop("summary")
+        notes.pop("summary_url")
+        store.sync(notes)
+        self.assertEqual(self.store().entries, {})
+        self.assertNotIn(b"It explains the filter", self.raw())
+
+    def test_secrets_never_reach_the_file_and_stay_in_the_session_only(self):
+        notes: dict[str, object] = {
+            OPENED_PAGE: {"title": "Account settings", "url": "https://ahmad:pw@example.org/a?token=SECRET123&q=x"},
+            "summary": "Your password is hunter2 and the key is fine.",
+            "results": ["How to reset", "password: correcthorsebattery"],
+            "place": {"folder": "/home/a/.ssh", "file": "/home/a/.ssh/id_rsa"},
+            OPENED_FILE: "/home/a/Documents/passwords.txt",
+            "made_folder": "/home/a/secrets",
+        }
+        store = self.store()
+        store.sync(notes)
+        data = self.raw()
+        for secret in (b"SECRET123", b"pw@", b"hunter2", b"correcthorsebattery", b"id_rsa", b".ssh",
+                       b"passwords.txt", b"secrets"):
+            with self.subTest(secret=secret):
+                self.assertNotIn(secret, data)
+        # The page is kept without its user name, password and token.
+        self.assertIn(b"https://example.org/a?q=x", data)
+        # What was refused is still remembered in this session, and known as not kept.
+        self.assertEqual(notes["summary"], "Your password is hunter2 and the key is fine.")
+        self.assertEqual({name for name, entry in store.entries.items() if not entry.kept},
+                         {"summaries", "search", "place", "file", "made"})
+        self.assertEqual(store.entries["summaries"].said(), "the page summaries")
+
+    def test_a_refused_new_value_deletes_the_older_kept_one(self):
+        notes: dict[str, object] = {"summary": "It explains the filter."}
+        store = self.store()
+        store.sync(notes)
+        notes["summary"] = "The secret: swordfish"
+        store.sync(notes)
+        data = self.raw()
+        self.assertNotIn(b"It explains the filter", data)
+        self.assertNotIn(b"swordfish", data)
+
+
+class ForgetTests(Base):
+    def test_forgotten_items_are_gone_from_the_session_and_the_raw_file(self):
+        notes: dict[str, object] = {OPENED_PAGE: {"title": "Kalman filter - Wikipedia", "url": WIKI},
+                                    "summary": "It explains the filter.", "summary_url": WIKI}
+        store = self.store()
+        store.sync(notes)
+        self.assertIn(WIKI.encode(), self.raw())
+        self.assertEqual(store.forget(["page"], notes), ["the page Kalman filter - Wikipedia, at en.wikipedia.org"])
+        self.assertNotIn(OPENED_PAGE, notes)
+        self.assertNotIn(b"Kalman filter - Wikipedia", self.raw())
+        store.forget_all(notes)
+        self.assertEqual(notes, {})
+        self.assertNotIn(WIKI.encode(), self.raw())
+        self.assertNotIn(b"It explains the filter", self.raw())
+        self.assertFalse(self.path.with_name("context.sqlite3-journal").exists())
+
+    def test_a_forgotten_file_leaves_every_item_that_names_it_and_what_is_left_keeps_its_place(self):
+        page = {"title": "Kalman filter - Wikipedia", "url": WIKI}
+        notes: dict[str, object] = {"place": {"folder": "/home/a/Documents", "file": "/home/a/Documents/summary.txt"},
+                                    "made": ("file", "/home/a/Documents/summary.txt", "the text")}
+        store = self.store()
+        store.sync(notes)
+        self.clock.now += 5
+        notes[OPENED_PAGE] = page
+        store.sync(notes)
+        self.clock.now += 5
+        notes[OPENED_FILE] = "/home/a/Documents/summary.txt"
+        store.sync(notes)
+        self.clock.now += 5
+        self.assertEqual(store.forget(["file"], notes),
+                         ["the file summary.txt you opened, in Documents", "also summary.txt as the file in use",
+                          "also summary.txt as the file you made"])
+        self.assertEqual(notes, {"place": {"folder": "/home/a/Documents"}, OPENED_PAGE: page})
+        self.assertNotIn(b"summary.txt", self.raw())
+        # What is left of the folder in use is not remembered anew: the page is still the newest item.
+        self.assertEqual([entry.item for entry in store.ordered()], ["page", "place"])
+        restored: dict[str, object] = {}
+        self.assertEqual(self.store().restore(restored), 2)
+        self.assertEqual(restored, notes)
+
+    def test_forgetting_a_summary_takes_only_the_newest_one(self):
+        first = ("Kalman Filter Tutorial", "Summary of the tutorial.", "https://example.org/tutorial")
+        notes: dict[str, object] = {"reports": [first, ("Kalman filter - Wikipedia", "Summary of the article.", WIKI)],
+                                    "summary": "Key sentences of a blog.", "summary_url": "https://blog.example.org/k"}
+        store = self.store()
+        store.sync(notes)
+        # Key sentences, said without a model, are newer than the report and not in it: only they go.
+        self.assertEqual(store.forget_summary(notes), ["a page summary of blog.example.org"])
+        self.assertNotIn(b"Key sentences", self.raw())
+        self.assertTrue(store.written("summaries", notes))
+        # Then the report's last entry, and the rest stays.
+        self.assertEqual(store.forget_summary(notes), ["the summary of Kalman filter - Wikipedia"])
+        self.assertEqual(notes, {"reports": [first]})
+        self.assertNotIn(b"Summary of the article", self.raw())
+        self.assertTrue(store.written("summaries", notes))
+        self.assertEqual(self.store().entries["summaries"].said(), "the summary of Kalman Filter Tutorial")
+        self.assertEqual(store.forget_summary(notes), ["the summary of Kalman Filter Tutorial"])
+        self.assertEqual((notes, store.entries, store.stored()), ({}, {}, {}))
+
+    def test_items_carry_the_task_in_progress_and_this_task_is_the_newest_items_with_none(self):
+        task = {"id": "plan-1"}
+        store = ContextStore(self.path, clock=self.clock, task=lambda: task["id"])
+        notes: dict[str, object] = {"made_folder": "/home/a/aios-test"}
+        store.sync(notes)
+        task["id"] = ""
+        self.clock.now += 5
+        notes[OPENED_FILE] = "/home/a/Documents/notes.txt"
+        store.sync(notes)
+        self.assertEqual((store.entries["made"].task, store.entries["file"].task), ("plan-1", ""))
+        self.assertEqual(store.current_task(), "")
+        self.assertEqual([entry.item for entry in store.ordered("plan-1")], ["made"])
+        task["id"] = "plan-1"
+        self.assertEqual(store.current_task(), "plan-1")
+
+
+class ExpiryTests(Base):
+    def test_items_older_than_the_retention_are_purged_on_load_and_named_as_expired(self):
+        notes: dict[str, object] = {OPENED_PAGE: {"title": "Kalman filter - Wikipedia", "url": WIKI}}
+        self.store().sync(notes)
+        self.clock.now += RETENTION_SECONDS + 1
+        store = self.store()
+        self.assertEqual(store.entries, {})
+        self.assertEqual(store.expired, {"page": "the page Kalman filter - Wikipedia, at en.wikipedia.org"})
+        self.assertNotIn(b"Kalman filter", self.raw())
+
+    def test_an_item_that_expires_while_running_leaves_the_session_too(self):
+        notes: dict[str, object] = {OPENED_FILE: "/home/a/Documents/notes.txt"}
+        store = self.store()
+        store.sync(notes)
+        self.clock.now += RETENTION_SECONDS
+        self.assertEqual(store.expire(notes), ["file"])
+        self.assertEqual(notes, {})
+        self.assertNotIn(b"notes.txt", self.raw())
+
+
+class DamageTests(Base):
+    def test_a_garbage_file_is_set_aside_privately_and_an_empty_store_started(self):
+        self.state.mkdir(mode=0o700)
+        self.path.write_bytes(os.urandom(4096))
+        os.chmod(self.path, 0o644)
+        store = self.store()
+        aside = [path for path in self.state.iterdir() if path.name.startswith("context.sqlite3.corrupt-")]
+        self.assertEqual(len(aside), 1)
+        self.assertRegex(aside[0].name, r"^context\.sqlite3\.corrupt-\d{8}T\d{6}Z$")
+        self.assertEqual(_mode(aside[0]), 0o600)
+        self.assertIn("set the file aside as " + aside[0].name, store.problem)
+        self.assertEqual(store.entries, {})
+        # The new store works.
+        notes: dict[str, object] = {OPENED_FILE: "/home/a/Documents/notes.txt"}
+        store.sync(notes)
+        self.assertEqual(self.store().restore({}), 1)
+        self.assertEqual(self.store().problem, "")
+
+    def test_a_file_of_another_schema_is_set_aside_and_a_bad_row_dropped(self):
+        self.state.mkdir(mode=0o700)
+        with sqlite3.connect(self.path) as db:
+            db.execute("CREATE TABLE other (x)")
+        self.assertIn("set the file aside", self.store().problem)
+        store = self.store()
+        with sqlite3.connect(self.path) as db:
+            db.execute("INSERT INTO items VALUES ('page', '', 'not json', 1, ?, ?)",
+                       (self.clock.now, self.clock.now + 60))
+            db.execute("INSERT INTO items VALUES ('nonsense', '', '{}', 1, ?, ?)", (self.clock.now, self.clock.now + 60))
+        store = self.store()
+        self.assertEqual((store.entries, store.problem), ({}, ""))
+        with sqlite3.connect(self.path) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM items").fetchone()[0], 0)
+
+
+class SaidTests(unittest.TestCase):
+    def test_items_are_said_by_name_and_place_never_by_their_text(self):
+        from voice_os.contextstore import BY_NAME
+
+        home = Path.home()
+        self.assertEqual(BY_NAME["made"].said({"made": ["folder", str(home / "aios-test")]}),
+                         "the folder aios-test you made in your home folder")
+        self.assertEqual(BY_NAME["file"].said({OPENED_FILE: str(home / "Documents" / "notes.txt")}),
+                         "the file notes.txt you opened, in Documents")
+        self.assertEqual(BY_NAME["summaries"].said({"summary": "It explains the filter.", "summary_url": WIKI}),
+                         "a page summary of en.wikipedia.org")
+        self.assertEqual(BY_NAME["search"].said({"last_search": ["youtube", "kalman filter"], "results": ["A", "B"]}),
+                         "your YouTube search for kalman filter, with 2 results read, the first A")
+
+
+class OpenedPageTests(unittest.TestCase):
+    def test_only_a_verified_pick_of_a_result_is_a_page_with_its_confirmed_address(self):
+        notes: dict[str, object] = {"pick": "Kalman filter - Wikipedia", "pick_address": WIKI, "pick_kind": "video"}
+        page = opened_page("pick_result", True, f"Opened Kalman filter - Wikipedia, at {WIKI}.", notes, {})
+        self.assertEqual(page, {"title": "Kalman filter - Wikipedia", "url": WIKI})
+        self.assertIsNone(opened_page("pick_result", False, "Opened x.", notes, {}))
+        self.assertIsNone(opened_page("pick_result", True, "A different page opened: Ads.", notes, {}))
+        self.assertIsNone(opened_page("pick_result", True, "Opened x.", {**notes, "pick_kind": "repository"}, {}))
+        # A list item pressed by open_option leaves the earlier pick as it was: no page.
+        self.assertIsNone(opened_page("open_option", True, "Opened Dark Theme.", notes,
+                                      {"pick": "Kalman filter - Wikipedia"}))
+
+    def test_a_site_result_address_counts_only_with_the_fetched_result_it_came_from(self):
+        class Found:
+            title, url = "Robot kinematics course", "https://www.youtube.com/watch?v=abc"
+
+        notes: dict[str, object] = {"pick": Found.title, "pick_url": Found.url, "fetched": (("youtube", "q"), (Found,))}
+        self.assertEqual(opened_page("pick_result", True, "Playing Robot kinematics course.", notes, {}),
+                         {"title": Found.title, "url": Found.url})
+        stale = {"pick": "Another video", "pick_url": Found.url, "fetched": (("youtube", "q"), (Found,))}
+        self.assertEqual(opened_page("pick_result", True, "Playing Another video.", stale, {}),
+                         {"title": "Another video", "url": ""})
+
+
+class ActorTests(unittest.TestCase):
+    """The window's actor over a state folder: what it remembers comes back in a new actor, as after a restart."""
+
+    def setUp(self) -> None:
+        self.state = Path(tempfile.mkdtemp()) / "state"
+        self.home = _home()
+        self.spawned: list[tuple[str, ...]] = []
+
+    def actor(self) -> Actor:
+        desk = Desk()
+
+        def spawn(argv: tuple[str, ...]) -> None:
+            self.spawned.append(tuple(argv))
+            desk.add("code", f"{Path(argv[-1]).name} - Visual Studio Code")
+
+        actor = Actor(desk, CancelToken(), spawn=spawn, audit=AuditLog(self.state / "audit.jsonl"),
+                      tasks=self.state / "tasks.sqlite3", context=self.state / "context.sqlite3")
+        actor.runtime.home = self.home
+        return actor
+
+    def test_the_file_in_use_comes_back_after_a_restart(self):
+        sim = self.home / "Desktop" / "Projects" / "Robotics-Sim"
+        actor = self.actor()
+        actor.accept("which folder has my robotics simulation project")
+        self.assertTrue(actor.accept("find the main python file").startswith("The main python file of Robotics-Sim"))
+        again = self.actor()
+        self.assertEqual(place(again.runtime.notes), (sim, sim / "src" / "sim" / "cli.py"))
+        self.assertEqual(again.accept("open it in vs code"), "cli.py is open.")
+        self.assertEqual(self.spawned, [("code", "--reuse-window", str(sim / "src" / "sim" / "cli.py"))])
+        self.assertEqual(again.runtime.notes[OPENED_FILE], str(sim / "src" / "sim" / "cli.py"))
+        self.assertIn(b"cli.py", (self.state / "context.sqlite3").read_bytes())
+
+    def test_forget_the_context_clears_the_file_too(self):
+        actor = self.actor()
+        actor.accept("which folder has my robotics simulation project")
+        actor.accept("find the main python file")
+        actor.accept("forget the context")
+        self.assertNotIn(b"Robotics-Sim", (self.state / "context.sqlite3").read_bytes())
+        again = self.actor()
+        self.assertEqual(place(again.runtime.notes), (None, None))
+        # With no file in use, "open it in vs code" is not about a file any more, and nothing opens.
+        self.assertNotIn("cli.py", again.accept("open it in vs code"))
+        self.assertEqual(self.spawned, [])
+
+    def test_garbage_state_files_are_set_aside_said_once_and_the_actor_starts(self):
+        self.state.mkdir(mode=0o700)
+        for name in ("context.sqlite3", "tasks.sqlite3"):
+            (self.state / name).write_bytes(os.urandom(2048))
+        actor = self.actor()
+        aside = sorted(path for path in self.state.iterdir() if ".corrupt-" in path.name)
+        self.assertEqual([path.name.split(".corrupt-")[0] for path in aside], ["context.sqlite3", "tasks.sqlite3"])
+        self.assertEqual([_mode(path) for path in aside], [0o600, 0o600])
+        first = actor.accept("what was i doing")
+        self.assertTrue(first.startswith("I could not read my task history in tasks.sqlite3, so I set the file aside "
+                                         "as tasks.sqlite3.corrupt-"), first)
+        self.assertIn("I could not read what I remembered in context.sqlite3, so I set the file aside as "
+                      "context.sqlite3.corrupt-", first)
+        self.assertTrue(first.endswith("I have no finished actions on record."), first)
+        self.assertEqual(actor.accept("what was i doing"), "I have no finished actions on record.")
+        # Remembering works again at once, and across the next restart.
+        actor.accept("which folder has my robotics simulation project")
+        self.assertIn("Robotics-Sim", str(place(self.actor().runtime.notes)[0]))
+
+
+class RestoredSearchTests(unittest.TestCase):
+    """A search remembered from an earlier run is information only (docs/phase7/memory.md): after a restart it never
+    chooses what "play the second video" or "read the results" opens, whatever Firefox shows; the page in front is
+    read instead."""
+
+    TITLES = {"https://www.youtube.com/watch?v=BBBBBBBBBBB": "Robot kinematics course - YouTube",
+              "https://www.youtube.com/watch?v=AAAAAAAAAAA": "Isaac Sim full guide - YouTube"}
+
+    def setUp(self) -> None:
+        from voice_os import pagecontrol
+
+        old = pagecontrol.PICK_SECONDS
+        pagecontrol.PICK_SECONDS = 0.3
+        self.addCleanup(setattr, pagecontrol, "PICK_SECONDS", old)
+        self.state = Path(tempfile.mkdtemp()) / "state"
+        self.asked: list[str] = []
+        self.opened: list[tuple[str, ...]] = []
+
+    def actor(self, front: str) -> Actor:
+        from tests.test_browse import BrowserDesk, BrowserScreen
+        from tests.test_webresults import YT_PAGE
+
+        desk = BrowserDesk([front])
+
+        def spawn(argv: tuple[str, ...]) -> None:
+            self.opened.append(tuple(argv))
+            desk._show(self.TITLES.get(argv[-1], "Something else - YouTube"))
+
+        def fetch(url: str) -> str:
+            self.asked.append(url)
+            return YT_PAGE
+
+        actor = Actor(desk, CancelToken(), screen=BrowserScreen(desk, {}), spawn=spawn,
+                      audit=AuditLog(self.state / "audit.jsonl"), tasks=self.state / "tasks.sqlite3",
+                      context=self.state / "context.sqlite3")
+        actor.runtime.fetch = fetch
+        return actor
+
+    def test_a_youtube_search_from_before_a_restart_never_chooses_the_video_or_the_list(self):
+        first = self.actor("robot sim - YouTube")
+        first.runtime.notes["last_search"] = ("youtube", "robot sim")
+        # In the run that searched, the site's own results choose (and the search is written through).
+        self.assertEqual(first.accept("list the results"), "I can see 2 videos. 1: Isaac Sim full guide. 2: Robot "
+                                                           "kinematics course. Say open the first one, or another number.")
+        self.assertEqual(self.asked, ["https://www.youtube.com/results?search_query=robot+sim"])
+        # A restart; the person then searched YouTube by hand for something else.
+        again = self.actor("cooking pasta - YouTube")
+        said = again.accept("play the second video")
+        self.assertNotIn("Robot kinematics", said)
+        self.assertEqual(self.opened, [])
+        listed = again.accept("list the results")
+        self.assertNotIn("Robot kinematics", listed)
+        # The old query was never asked of the site again.
+        self.assertEqual(self.asked, ["https://www.youtube.com/results?search_query=robot+sim"])
+        self.assertFalse(any(record.get("verified") and record.get("capability") == "pick_result"
+                             for record in again.runtime.audit.records))
+        # It is still remembered, as information.
+        self.assertIn("your YouTube search for robot sim", again.accept("what do you remember"))
+
+
+class CostTests(Base):
+    def test_write_through_of_a_changed_item_is_cheap(self):
+        """Measured, not assumed: the median of 40 syncs that each change one item, and of 40 that change none."""
+        store = self.store()
+        notes: dict[str, object] = {"place": {"folder": "/home/a/Projects/Sim"},
+                                    "results": [f"Result number {n}" for n in range(10)],
+                                    "summary": "word " * 120}
+        store.sync(notes)
+        changed, unchanged = [], []
+        for number in range(40):
+            notes[OPENED_FILE] = f"/home/a/Documents/notes-{number}.txt"
+            start = time.perf_counter()
+            store.sync(notes)
+            changed.append(time.perf_counter() - start)
+            start = time.perf_counter()
+            store.sync(notes)
+            unchanged.append(time.perf_counter() - start)
+        self.changed_ms = statistics.median(changed) * 1000
+        self.unchanged_ms = statistics.median(unchanged) * 1000
+        # Bounds far above what was measured (docs/phase7/memory.md), so a slow disk does not fail the test.
+        self.assertLess(self.changed_ms, 100.0)
+        self.assertLess(self.unchanged_ms, 5.0)
+
+
+if __name__ == "__main__":
+    unittest.main()

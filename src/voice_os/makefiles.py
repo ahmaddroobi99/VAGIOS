@@ -6,11 +6,13 @@ Tier 1, because nothing that exists is changed: a folder is made only where none
 one of the folders voice_os.folders names, or "it", the folder made just before in this session. Names are
 plain words (spoken "dash", "underscore" and "dot" become - _ .), joined with "-", never hidden, never a path.
 Verified by what is on disk afterwards: the folder exists as a directory; the file exists with exactly the
-bytes written.
+bytes written. A file whose text cannot be written (a full disk) is removed again, and why is kept for the check and
+the audit log (WRITE_PROBLEM): the kind of error and its errno name, never a path.
 """
 
 from __future__ import annotations
 
+import errno
 import os
 import re
 from pathlib import Path
@@ -21,6 +23,9 @@ from voice_os.folders import FOLDERS
 
 MAX_NAME = 64
 MAX_TEXT = 2000
+# Why the last file could not be written, for verify_made and so the audit log ("write failed: OSError ENOSPC, file
+# removed"). A note of this session only (voice_os.contextstore does not keep it).
+WRITE_PROBLEM = "write_problem"
 # The line written in a saved summary where the page's web address could not be read.
 NO_ADDRESS = "(web address not read)"
 _SPOKEN = (("dash", "-"), ("underscore", "_"), ("dot", "."))
@@ -57,8 +62,56 @@ def _place(where: str, ctx: Any) -> tuple[Path | None, str]:
     return (path, "") if path.is_dir() else (None, f"You have no {where} folder.")
 
 
+def _write_new(target: Path, data: bytes) -> tuple[OSError | None, bool]:
+    """Make ``target`` (O_CREAT|O_EXCL|O_NOFOLLOW, mode 600) and write ``data`` through that one descriptor, flushed
+    to disk: (None, False) when it is written. When the write fails, the file this call made is removed again, so a
+    full disk never leaves an empty or half-written file: (the error, True), or (the error, False) when it could not
+    be removed or the name is no longer that file. The open's own errors (FileExistsError first) are raised."""
+    fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    made = os.fstat(fd)
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+    except OSError as failed:
+        try:
+            now = os.lstat(target)
+            if (now.st_dev, now.st_ino) != (made.st_dev, made.st_ino):
+                return failed, False
+            os.unlink(target)
+        except OSError:
+            return failed, False
+        return failed, True
+    return None, False
+
+
+def _write_failed(name: str, place: Path, failed: OSError, removed: bool, ctx: Any) -> str:
+    """What is said, and kept for the check, when a new file's text could not be written."""
+    code = errno.errorcode.get(failed.errno, f"errno {failed.errno}") if failed.errno is not None else "no errno"
+    ctx.notes[WRITE_PROBLEM] = f"write failed: {type(failed).__name__} {code}, file {'removed' if removed else 'left'}"
+    why = failed.strerror or "the write failed"
+    if removed:
+        return f"I could not write {name}: {why}. I removed the unfinished file, so nothing was saved."
+    return (f"I could not write {name}: {why}, and I could not remove the unfinished file from "
+            f"{place.name or 'your home folder'}, so it may be empty or cut short.")
+
+
+def _file_name(words: str) -> str:
+    """The file a spoken name makes: plain words joined with "-", ".txt" added when there is no extension; "" when the
+    words make no plain name."""
+    name = spoken_name(words)
+    if name.endswith("-txt"):
+        # "robotics summary txt" (the live planner, 2026-11-01) is robotics-summary.txt.
+        name = name[:-4]
+    if name and "." not in name:
+        name += ".txt"
+    return name
+
+
 def run_create_folder(arguments: dict[str, str], ctx: Any) -> str:
     ctx.notes.pop("made", None)
+    ctx.notes.pop(WRITE_PROBLEM, None)
     name = spoken_name(arguments["name"])
     if not name:
         return "Say a plain name for the folder: letters, numbers, dash or underscore."
@@ -81,12 +134,8 @@ def run_create_folder(arguments: dict[str, str], ctx: Any) -> str:
 
 def run_create_file(arguments: dict[str, str], ctx: Any) -> str:
     ctx.notes.pop("made", None)
-    name = spoken_name(arguments["name"])
-    if name.endswith("-txt"):
-        # "robotics summary txt" (the live planner, 2026-11-01) is robotics-summary.txt.
-        name = name[:-4]
-    if name and "." not in name:
-        name += ".txt"
+    ctx.notes.pop(WRITE_PROBLEM, None)
+    name = _file_name(arguments["name"])
     if not name:
         return "Say a plain name for the file: letters, numbers, dash or underscore."
     # "-" is "no text" (an argument may not be empty): the file is made empty.
@@ -99,13 +148,13 @@ def run_create_file(arguments: dict[str, str], ctx: Any) -> str:
     target = place / name
     ctx.cancel.check()
     try:
-        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        failed, removed = _write_new(target, data)
     except FileExistsError:
         return f"There is already a file called {name} there, so I changed nothing."
     except OSError as error:
         return f"I could not make the file: {error.strerror or error}."
-    with os.fdopen(fd, "wb") as handle:
-        handle.write(data)
+    if failed is not None:
+        return _write_failed(name, place, failed, removed, ctx)
     ctx.notes["made"] = ("file", str(target), data.decode("utf-8"))
     what = f" with {len(text.split())} words" if text else ", empty"
     return f"Made the file {name} in {place.name or 'your home folder'}{what}."
@@ -114,7 +163,8 @@ def run_create_file(arguments: dict[str, str], ctx: Any) -> str:
 def verify_made(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     made = ctx.notes.get("made")
     if not isinstance(made, tuple):
-        return False, "nothing made"
+        problem = ctx.notes.get(WRITE_PROBLEM)
+        return False, problem if isinstance(problem, str) and problem else "nothing made"
     kind, raw, content = made
     path = Path(raw)
     if kind == "folder":
@@ -127,38 +177,76 @@ def verify_made(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, 
     return same and said.startswith("Made the file"), f"file bytes {'match' if same else 'differ'}"
 
 
+def _gathered(ctx: Any) -> list[tuple[str, str, str]]:
+    """The summaries "save the summaries" writes. Inside a task (an autopilot plan, a task of several steps) only the
+    ones that task made (voice_os.report.add_to_report notes the task), so a new research goal never saves those of
+    an earlier goal, kept in the session or remembered from before a restart. A single command, or a task that made
+    none of its own, takes every kept summary."""
+    from voice_os.report import report_entries, report_task, task_now
+
+    kept = ctx.notes.get("reports")
+    kept = kept if isinstance(kept, (list, tuple)) else []
+    task = task_now(ctx)
+    own = [entry for entry in kept if task and report_task(entry) == task]
+    reports = report_entries(own or kept)
+    last = ctx.notes.get("summary")
+    if not reports and isinstance(last, str) and last:
+        reports = [("Summary", last, str(ctx.notes.get("summary_url") or ""))]
+    return reports
+
+
+def preview_save_summary(arguments: dict[str, str], ctx: Any) -> tuple[str, bool]:
+    """What "save the summaries" will write, said before its approval: how many summaries, of which pages, how many
+    words, and where; (sentence, False) when there is nothing to save, so no approval is asked."""
+    reports = _gathered(ctx)
+    if not reports:
+        return "There is no summary yet. Open a page and say summarize this page first.", False
+    count = len(reports)
+    words = sum(len(summary.split()) for _name, summary, _url in reports)
+    names = "; ".join(" ".join(str(name).split())[:60] for name, _summary, _url in reports[:5])
+    more = f" and {count - 5} more" if count > 5 else ""
+    where = arguments.get("where", "documents")
+    return (f"The new file {arguments.get('name', 'summary')} in your {where} folder will hold {count} "
+            f"summar{'ies' if count != 1 else 'y'} ({names}{more}), about {words} words; nothing is overwritten.",
+            True)
+
+
 def run_save_summary(arguments: dict[str, str], ctx: Any) -> str:
     """The page summaries of this session ("summarize this page") saved as a new text file in a home folder.
 
     One block per page: its title, its web address, its summary. An address that could not be read when the page
     was summarized (voice_os.pagecontrol.read_address) is written as NO_ADDRESS and said, never made up.
     """
-    from voice_os.report import report_entries
-
-    reports = report_entries(ctx.notes.get("reports"))
-    last = ctx.notes.get("summary")
-    if not reports and isinstance(last, str) and last:
-        reports = [("Summary", last, str(ctx.notes.get("summary_url") or ""))]
+    ctx.notes.pop("made", None)
+    ctx.notes.pop(WRITE_PROBLEM, None)
+    reports = _gathered(ctx)
     if not reports:
-        ctx.notes.pop("made", None)
         return "There is no summary yet. Open a page and say summarize this page first."
     missing = sum(1 for _name, _summary, url in reports if not url)
     text = "\n\n".join(f"{name}\n{url or NO_ADDRESS}\n{summary}" for name, summary, url in reports)[:MAX_TEXT * 10]
-    made = run_create_file({"name": arguments["name"], "where": arguments["where"], "text": "-"}, ctx)
-    # A name already taken (the same research saved again) gets the next free number: never overwritten.
-    for number in range(2, 10):
-        if ctx.notes.get("made") or not made.startswith("There is already"):
-            break
-        made = run_create_file({"name": f"{arguments['name']} {number}", "where": arguments["where"], "text": "-"}, ctx)
-    record = ctx.notes.get("made")
-    if not isinstance(record, tuple):
-        return made
-    path = Path(record[1])
     data = (text + "\n").encode("utf-8")
-    # The file was just made empty by this step (O_EXCL); its content is written through the same descriptor rules.
-    fd = os.open(path, os.O_WRONLY | os.O_TRUNC | os.O_NOFOLLOW)
-    with os.fdopen(fd, "wb") as handle:
-        handle.write(data)
+    place, problem = _place(arguments["where"], ctx)
+    if place is None:
+        return problem
+    ctx.cancel.check()
+    # One open makes the file and writes its text (O_EXCL, never over anything). A name already taken (the same
+    # research saved again) gets the next free number.
+    for number in range(1, 10):
+        name = _file_name(arguments["name"] if number == 1 else f"{arguments['name']} {number}")
+        if not name:
+            return "Say a plain name for the file: letters, numbers, dash or underscore."
+        try:
+            failed, removed = _write_new(place / name, data)
+        except FileExistsError:
+            continue
+        except OSError as error:
+            return f"I could not make the file: {error.strerror or error}."
+        if failed is not None:
+            return _write_failed(name, place, failed, removed, ctx)
+        break
+    else:
+        return f"There is already a file called {name} there, so I changed nothing."
+    path = place / name
     ctx.notes["made"] = ("file", str(path), data.decode("utf-8"))
     count = len(reports)
     made = f"Made the file {path.name} in {path.parent.name} with {count} summar{'ies' if count != 1 else 'y'}"

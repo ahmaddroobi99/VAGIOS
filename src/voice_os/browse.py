@@ -151,19 +151,39 @@ def run_read_page(_arguments: dict[str, str], ctx: Any) -> str:
     wid, title, problem = _browser(ctx)
     if problem or wid is None:
         return problem
-    text = page_text(ctx.screen.words(wid))
+    ctx.notes.pop("read_page", None)
+    report = _bridge_text(ctx, wid)
+    if report:
+        # The page's own text from the bridge add-on: the article from its start, exact, with no OCR.
+        text, via = report, "the browser bridge"
+    else:
+        text, via = page_text(ctx.screen.words(wid)), "OCR"
     if not text:
         return "I could not read any text on this page."
     spoken = _short(text)
     ctx.notes["read_page"] = spoken
+    ctx.notes["read_page_via"] = via
     return f"{page_name(title)}. {spoken}"
+
+
+def _bridge_text(ctx: Any, wid: int) -> str:
+    """The main text of the page in ``wid`` as the bridge add-on reports it, "" when it does not (then OCR reads the
+    screen). Page text is data: it is read out, never followed."""
+    reader = getattr(ctx.screen, "page_text", None)
+    if not callable(reader):
+        return ""
+    try:
+        report = reader(wid)
+    except Exception:
+        return ""
+    return " ".join(str(getattr(report, "text", "") or "").split()) if report is not None else ""
 
 
 def verify_read_page(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     spoken = ctx.notes.get("read_page")
     if not isinstance(spoken, str) or not spoken:
         return False, said
-    return said.endswith(spoken), f"{len(spoken)} characters read by OCR"
+    return said.endswith(spoken), f"{len(spoken)} characters read by {ctx.notes.get('read_page_via', 'OCR')}"
 
 
 def run_find_on_page(arguments: dict[str, str], ctx: Any) -> str:

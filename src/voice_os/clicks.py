@@ -6,7 +6,7 @@ buttons read cleanly, and so is any menu or list it has open (those are
 separate windows, and their items win over the window's own words); each
 screenshot is deleted as soon as it is read. The spoken label must match
 exactly one place, or a spoken ordinal picks one, top to bottom. Labels that send, buy, delete,
-install, publish or download make the click tier 3, so it waits for "approve submit"
+install, publish, download, commit or push make the click tier 3, so it waits for "approve submit"
 (the tier is computed here from the label, never from page text). A label
 that is only part of a longer one with such a word ("save" in "Save and
 Send", "Save File", "add" in "Add to Firefox") is not clicked: the whole label has to be said, so the approval
@@ -37,17 +37,25 @@ ORDINALS = {"first": "1", "second": "2", "third": "3", "fourth": "4", "fifth": "
 # A label with one of these words sends, pays, deletes, installs, publishes or downloads something.
 # A download is tier 3, like install (WEB-011): the label cannot tell a file from an installer or a paid item, and
 # the click lets a site write onto this computer, so it is never pressed without "approve submit".
+# Git and publishing controls too: VS Code's "Sync Changes" and "Push" push commits, "Commit" records one (on
+# GitHub's web editor, on the remote branch), GitHub's "Comment" posts in public and "Fork" makes a public copy, and
+# "Replace" or "Overwrite" changes files. The command path refuses git commit and git push outright (commands.py);
+# their buttons must not be the way around it at tier 1.
 CONSEQUENTIAL = frozenset(
     {
         "send", "submit", "buy", "purchase", "pay", "order", "checkout", "delete", "remove", "erase",
         "discard", "publish", "post", "install", "uninstall", "confirm", "transfer", "merge", "deploy",
         "share", "subscribe", "unsubscribe", "donate", "reset", "empty", "trash", "agree", "accept",
         "allow", "authorize", "grant", "approve", "apply", "upload", "tweet", "reply", "download",
+        "commit", "push", "sync", "comment", "fork", "replace", "overwrite",
     }
 )
 # Labels of several words that do the same although none of their words does alone: Firefox's "Save File" downloads,
-# and an add-on page's "Add to Firefox" installs into this profile (a plain "save" or "add" stays an ordinary click).
-CONSEQUENTIAL_PHRASES = frozenset({("save", "file"), ("add", "to", "firefox")})
+# an add-on page's "Add to Firefox" installs into this profile (a plain "save" or "add" stays an ordinary click), and
+# GitHub's "Create pull request" (draft or not), "Create repository" and "Create issue" publish (a plain "create" and
+# the "Pull requests" tab stay ordinary clicks).
+CONSEQUENTIAL_PHRASES = frozenset({("save", "file"), ("add", "to", "firefox"), ("pull", "request"),
+                                   ("create", "repository"), ("create", "issue")})
 # Keys are pressed, not clicked; Enter is never pressed by voice.
 KEY_LABELS = frozenset({"enter", "return", "escape", "tab", "space", "backspace"})
 PRONOUNS = frozenset({"it", "that", "this", "there", "here"})
@@ -64,7 +72,7 @@ def consequential(words: list[str]) -> set[str]:
 
 
 def tier_for_label(label: str) -> int:
-    """1 for an ordinary control, 3 for one whose words send, pay, delete, install, publish or download."""
+    """1 for an ordinary control, 3 for one whose words send, pay, delete, install, publish, download, commit or push."""
     return 3 if consequential(label.split()) else 1
 
 
@@ -228,6 +236,14 @@ def accessible_places(controls: list[Control], label: str) -> list[Place]:
     return sorted(exact or partial, key=lambda item: (item.word.top, item.word.left))
 
 
+def _source(screen: Any) -> tuple[str, str]:
+    """Which source named the controls just read, as evidence: "the browser bridge" or "accessibility"; and why the
+    bridge add-on was not used for a Firefox page ("" when it was, or there is none)."""
+    source = str(getattr(screen, "last_source", "") or "")
+    problem = str(getattr(screen, "last_problem", "") or "")
+    return ("the browser bridge" if source == "browser bridge" else "accessibility"), problem
+
+
 def _accessible(screen: Any, wid: int) -> list[Control]:
     reader = getattr(screen, "accessible_controls", None)
     if reader is None:
@@ -299,6 +315,21 @@ def _which(places: list[Place], label: str) -> str:
     return f"I see {len(places)} places that say {label}. Say click the first {label}, or the second."
 
 
+# "find the search box": the label's last word says the control is a text field; the rest names it.
+_FIELD_WORDS = frozenset({"box", "field", "bar"})
+# Text fields as the bridge add-on and the accessibility tree name their roles.
+_TEXT_ROLES = frozenset({"textbox", "searchbox", "combobox", "text", "entry", "combo box"})
+
+
+def field_places(controls: list[Control], label: str) -> list[Place]:
+    """For a label such as "search box": the text fields named by the words before "box" (a "Search" button is not
+    one); [] when the label does not end with a field word or no field matches."""
+    words = label.split()
+    if len(words) < 2 or words[-1] not in _FIELD_WORDS:
+        return []
+    return [place for place in accessible_places(controls, " ".join(words[:-1])) if place.role in _TEXT_ROLES]
+
+
 def run_click(arguments: dict[str, str], ctx: Any) -> str:
     label = arguments["label"]
     index = arguments["index"]
@@ -322,6 +353,7 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
     ctx.cancel.check()
     bounds = {target.wid: desktop.geometry(target.wid)}
     accessible = _accessible(ctx.screen, target.wid)
+    named_by, bridge_problem = _source(ctx.screen)
     ctx.cancel.check()
     # Open menu matches win: activating a toolbar behind a menu just closes it.
     places: list[Place] = []
@@ -331,6 +363,10 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
         bounds[popup] = desktop.geometry(popup)
         places.extend(_found(popup, ctx.screen.control_words(popup), label))
     ctx.cancel.check()
+    if not places:
+        # A field by what it is ("search box"): text fields only, before any control that just says the words.
+        places = field_places(accessible, label)
+        via = "accessibility"
     if not places:
         # For the window itself, accessibility names icon buttons that OCR cannot read.
         places = accessible_places(accessible, label)
@@ -371,7 +407,8 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
     if chosen.role:
         # Absolute accessible coordinates are stale if the control moves or its
         # action/name changes. Do not fall back to a different OCR target here.
-        current = accessible_places(_accessible(ctx.screen, target.wid), label)
+        again = _accessible(ctx.screen, target.wid)
+        current = field_places(again, label) + accessible_places(again, label)
         ctx.cancel.check()
         if chosen not in current:
             return "The control changed, so I did not click."
@@ -399,7 +436,8 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
         ctx.cancel.check()
     ctx.cancel.check()
     ctx.notes["click"] = reason or "nothing changed after click"
-    ctx.notes["click_via"] = f"{chosen.role} by accessibility" if chosen.role else via
+    ctx.notes["click_via"] = (f"{chosen.role} by {named_by}" if chosen.role else via) + (
+        f" (browser bridge not used: {bridge_problem})" if bridge_problem else "")
     if not reason:
         return f"I clicked {label} in {target.label}, but nothing visible changed. Check it before trying again."
     return f"Clicked {label} in {target.label}."

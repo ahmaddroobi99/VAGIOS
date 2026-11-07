@@ -311,6 +311,7 @@ hands-free mode these words need no name while something waits.
 | `press the delete key`, `press alt f four` | `submit the form` while dictating in a field on a Firefox page |
 | `double click`, `click anyway`, `lock the screen` | |
 | `move my newest download to my documents folder` | |
+| `organize my robotics notes`, `move these documents into a folder called reports`, `rename these files consistently`, `put everything back` (the approval names the plan; see "Organizing and renaming files") | |
 | Voice OS's own questions: resume a task, continue a plan after a crash, run a model's plan, forget task history, fix the failing tests | |
 
 **Why.** The tier comes from the code (the registry and the command's arguments), never from a model or a page.
@@ -486,7 +487,8 @@ Known limits:
   `config/cloud-models.txt` names the model for each provider. The local model is always last; `providers local`
   keeps everything on this computer. A provider that answered "no credit" is skipped for 10 minutes.
 - What may leave the computer is set in `config/agent.txt`: `cloud_page_text`, `cloud_command_output`,
-  `cloud_screen_text` and `cloud_files`. Secret-looking lines are withheld first.
+  `cloud_screen_text`, `cloud_choice_text` (the options "choose for me" picks from; off) and `cloud_files`.
+  Secret-looking lines are withheld first.
 - Each cloud request adds one line to `state/logs/model-usage.jsonl`: provider, model, purpose, seconds, tokens
   and the reported cost; never the prompt or the answer.
 - With no model ready, the fixed commands still work. Plans say "Complex task planning is unavailable: … Fixed
@@ -734,6 +736,134 @@ After a web search or a YouTube search:
 | `open the third result` (also `play the second video`) | Opens that result and checks the page title. | nothing |
 
 After `open lichess` found no matching result, `open the second result` works on that search too.
+
+### Choose for me: VS Code and your folders
+
+Voice OS reads the list a window shows through accessibility, numbers it, and picks the item that fits what you
+like. Picking only says which one and why; opening, installing or using it is your next sentence. Built on
+2026-11-03 (`feat/reasoning-layer`); typed live in VS Code, not yet by voice.
+
+| Say | What happens | Waits for |
+|---|---|---|
+| `browse extensions` (also `open extensions`, `go to extensions`, `show the extensions`) | VS Code's extensions view opens, with the keyboard in its search box. | nothing |
+| `search themes` (also `search for dark themes`, `find a python extension`, `search the extensions for git`) | The words go into the extensions search box after accessibility shows the keyboard is there; they are read back with Ctrl+A, Ctrl+Insert (your clipboard is put back), and the first three results are read. Enter is never pressed. While the extensions list shows, any `search …` searches it. | nothing |
+| `what are my options` (also `read the options`, `read the extensions`; `read more options`) | The list in front, numbered: VS Code's quick pick if one is open, else its extensions list, else the list that has the keyboard. | nothing |
+| `i like dark themes with blue colors` (also `i prefer …`, `my favorite theme is …`, `pick a dark theme for me`, `something calm`) | Picks one and says why. `choose for me` uses what you said last, or asks. | nothing |
+| `open it` (also `open the second one`, `open number two`) | Opens the pick (an extension's page), pressed through accessibility; checked by the editor's title. | nothing |
+| `install it` (also `install number two`) | Presses that extension's Install button, then waits until VS Code shows it installed. A question VS Code asks (trust the publisher) is yours to answer. | `approve submit` |
+| `use it` (also `set it as my theme`, `use that theme`) | Makes the chosen color theme VS Code's theme, checked in its `settings.json`. To go back: `change the color theme`, then pick the old one. | `approve` |
+| `change the color theme` | Opens VS Code's color theme picker; then `read the options` or `i like …`. | nothing |
+| `which folder has my robotics work` (also `where do i keep my resume`, `find the folder for my photos`) | The folder that fits, from your desktop and home folders and one level inside them; then `open it`. | nothing |
+| `open the folder for my thesis` | The same pick, opened in the file manager at once. | nothing |
+| `what is inside projects` (also `list the subfolders of documents`) | The folders inside it, numbered; then `open the second one`. | nothing |
+| `what folders are here` (in the file manager) | The folders inside the folder the file manager shows, numbered. | nothing |
+| `go into robotics sim` (also `open the src folder here`, `open robotics sim` while that folder shows; `open number two` after the list) | The same file manager window moves into that folder; checked by its title. `go up a folder` and `go back a folder` go back. | nothing |
+| `which one is about beginners` (also `i want the one that explains …`), on a DuckDuckGo or YouTube results page | Reads the results, picks one and says why; then `open it`. | nothing |
+| `open the one about kalman filters` (also `play the video about …`) | Picks the result, VS Code extension, file or folder that fits and opens it at once. | nothing |
+
+What leaves the computer: with a cloud model, only your own words about what you like are sent, and the list is
+matched on this computer. `cloud_choice_text yes` in `config/agent.txt` also sends the names and descriptions of
+the options (extension names, folder names) so the model can use what it knows about them. A quick pick's commands
+(the command palette) are read but never pressed by voice.
+
+### Whole goals in one sentence (Phase 6)
+
+Say the outcome you want; Voice OS plans the steps, runs each with its own check and tier, asks before anything
+that changes a setting, installs or sends, and says whether every part was done.
+
+| Say | The plan | Waits for |
+|---|---|---|
+| `find a dark blue theme, compare the options, and apply the selected theme` (also `I want VS Code to look more modern; I prefer dark blue themes`) | color themes (all installed ones, not only those drawn), the best for your words, then use it | `approve` |
+| `install a new dark theme for vs code` | the marketplace, a pick, install it, use it | `approve submit`, then `approve` |
+| `search for kalman filter tutorials and open the most relevant introductory result` | search, then open the result that fits | nothing |
+| `find my robotics simulation project and show its python files` | the folder by meaning, then its files | nothing |
+| `find my robotics project, search for relevant documentation, and save a summary` | the folder, what it is built with, a search for that documentation, the most official result, a summary, a new file in Documents | nothing |
+| `what are you doing` | the plan in progress: its step, what it waits for | nothing |
+
+The details window shows the plan as a checklist with its state and elapsed time. `continue the plan` after a restart
+goes on from the last checked step and asks first about any step that may have happened.
+
+### Files by meaning, and what you are working on
+
+| Say | What happens |
+|---|---|
+| `show me its python files` (also `the markdown files in it`, `the files in robotics sim`) | The files of that kind under the folder in use, nearest first, numbered; `open number two` opens one |
+| `find the main python file` | pyproject's script entry, else `__main__.py`, `main.py`, `app.py` … nearest the top |
+| `find the latest version of my thesis` | The newest file with those words in its name; documents before code |
+| `which project contains my lidar processing code` | The project whose code mentions the words most (file names count most) |
+| `what technologies does it use` | What the project is built with, from its marker files |
+| `open it`, `open it in vs code`, `explain it` | Text and code open in VS Code, documents in their viewer; scripts are never run, launchers never opened; explain works for files in your approved projects |
+| `forget the context` | The folder, file, options and likes kept for the task are cleared |
+
+### Organizing and renaming files (Phase 7)
+
+Nothing changes before you hear the plan and say `approve`. The reply says what would change and where the full list
+is, for example: "Say approve to move 6 files into Documents/Robotics, a new folder. 1 skipped: name taken. The full
+list is in state/fileops/plan-3f9a2c1b4d5e.txt." A plan not approved within two minutes is made again.
+
+| Say | What happens |
+|---|---|
+| `organize my robotics notes` (also `documents`, `pictures`, `pdf files`, `files`) | Visible files below your home folder whose names hold the words go into `Documents/Robotics`, made when missing |
+| `move these documents into a folder called reports` | "These" are the files just listed (`show me the pdf files in downloads`), or the files in the folder in use; they go into a folder of that name beside them. With nothing to point at, Voice OS asks which files |
+| `move the pdf files in downloads into a folder called invoices` | The same, for the files directly in a folder you name |
+| `rename these files consistently`, `rename the files in documents consistently` | Lower-case words joined by hyphens, a leading date first as 2024-03-05, the extension kept: "Lab Report (Final).TXT" becomes lab-report-final.txt |
+| `put everything back`, `undo the file changes`, or `undo that` right after a change | The newest change is put back, newest file first; the reply says which change. Say it again for the change before |
+| `what did you do with my files` | The last change, how far it got, whether it was put back, and its journal |
+
+Never moved or renamed: hidden files and folders, secret-looking files (keys, password stores), Voice OS's own files,
+files inside a project (a folder with `.git`), links, files still downloading, and `~/Documents/robotics-notes*.txt`.
+Nothing is ever deleted or written over: a file whose new name is taken is skipped and listed. A file is never copied
+to another disk. Two files with the same content are reported, and both are kept. If Voice OS stops part way, the
+next file command says how far it got, and `put everything back` undoes what was done. Each change is kept in
+`state/fileops/` (private to your account).
+
+### Writing at the cursor
+
+`write a python function that calculates the determinant of a matrix`, `write a short explanation of sensor fusion
+into the currently focused editor`: a model writes it; it goes where the cursor is, after the read-back marker proves a
+text box, and is read back. Code is never run or saved. In dictation: `replace the last sentence with …`, `correct
+that word to …`.
+
+### Asking a coding agent
+
+`ask claude code to inspect the current project` (or `ask codex to …`): the terminal where it waits at its prompt
+comes to the front and gets the request, proved on its screen; `send it` waits for `approve submit`. `what did claude
+say` reads its last answer from the screen (nothing is logged or sent). "it" in the request names the file in use.
+
+With no terminal running that agent (Phase 7), `ask codex to inspect my robotics repository and explain the failing
+tests` becomes a read-only job: Voice OS says which agent and version, which folder, that it can only read, and the
+request as it will be sent, and starts it after `approve submit`. `is codex done`, `what did codex say` answer from the
+job; `cancel the codex job` (or Stop) ends it. Its answer is read out and kept in `state/agentjobs/`, never followed.
+
+### Pages by the Bridge add-on, and what Voice OS remembers (Phase 7)
+
+- With the Bridge add-on paired (`browser-extension/voice-os-bridge/README.md`), results, buttons and fields come from
+  the page itself: `open the second result` clicks the exact link and says where it landed ("Opened …, at <address>");
+  a page whose address is not the result's is said to be unconfirmed, never opened. `find the search box`, `select
+  the documentation tab`, `read this article` also work. Without the add-on, the screen is read as before.
+- `save the summaries to a text file called …` now says what the file will hold, then waits for `approve`.
+- `research <topic>, summarize three useful papers, and save the results in my notes` searches, opens and summarizes
+  the first three results one by one, and saves them after your approve.
+- `what do you remember (about this task)`, `forget that`, `clear this task context`, `open it again`, `summarize it`:
+  the folder, file, results, page and summaries of your task are kept for 7 days in `state/context.sqlite3`, also
+  after a restart; never passwords, tokens or private addresses.
+
+### Talking to Claude Code or Codex in a terminal
+
+In Xfce Terminal running `claude` or `codex`, `start dictation` types into the agent's message box. It does so only
+while the program in front of the terminal's shell is that agent and its screen shows the message box: nothing is
+typed while the agent asks a question ("Do you want to proceed? 1. Yes …") or works ("esc to interrupt"), and words
+starting with ! / # @ or ? are refused (they would run a command or open a picker there). Each phrase is read back
+on the screen. `send it` waits for `approve submit`, then presses Enter once. Editing commands are refused in the
+terminal: say `stop dictation` and fix the words yourself. Live on 2026-11-03 with Claude Code 2.1.317 (nothing
+sent).
+
+### Dictation into any text box
+
+`start dictation` now writes into any text box that has the keyboard, not only files: VS Code's search view, its
+extensions search box, a coding agent's message box, and the text boxes of other programs (Thunar's location bar,
+for example). Accessibility must show an editable box that is not a terminal, and the marker read-back proves it
+before anything is typed. A list or a button with the keyboard is still refused, and the terminal stops dictation.
 
 ### Plans and models
 

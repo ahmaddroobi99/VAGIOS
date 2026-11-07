@@ -206,6 +206,7 @@ def build_actor(
     spawn: Any = None,
 ) -> Any:
     """The actor the window uses, on the real desktop unless ``desktop`` is given, for typed phrases and scripts."""
+    from voice_os.a11y import focused_in
     from voice_os.cancel import CancelToken
     from voice_os.desktop import Desktop
     from voice_os.assistant import Assistant
@@ -238,6 +239,8 @@ def build_actor(
         volume=Volume() if real else None,
         screen=Screen(screen_desktop) if real else None,
         system=SystemInfo() if real else None,
+        # As the window: what has the keyboard in VS Code or another program, for dictation into its text boxes.
+        code_focus=focused_in if real else None,
         assistant=Assistant() if real else None,
         # One model chain (config/agent.txt); project files reach it only while cloud_files allows.
         local_model=files_model(brain) if brain is not None else None,

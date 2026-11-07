@@ -1317,3 +1317,238 @@ long-lived real actor (the window's), no speech, no microphone; records in state
   files`; `All checks passed!`; `docs/CAPABILITIES.md is out of date: run scripts/capability_catalog.py`; golden 638.
 - **Verdict:** PASS for the code on main. The catalog is regenerated on integrate/fixes-2026-11-03, where the fixes
   land.
+## 2026-11-03 18:50–19:35 MST — Reasoning layer, first slices (`feat/reasoning-layer`, worktree `.claude/worktrees/reasoning`)
+
+- **App started for Ahmad** from main (9c975f5): `setsid -f ./voice-os`, pid 134418, window "Voice OS" (wmctrl
+  0x04000003), panel.log "2026-11-03T18:50:22 Voice OS started". `./voice-os check`: microphones, Vosk models,
+  Piper, accessibility, GTK, model chain all present. Started from VS Code's terminal, so it carries the `vscode`
+  AppArmor label (media checks blocked, as known).
+- **Probes, read-only unless said (VS Code 1.143, pid 132423, restarted 18:39 with --force-renderer-accessibility):**
+  - its tree answers: 639 showing nodes in 0.38 s; activity bar tabs, explorer tree items with paths;
+  - `click` on the "Extensions (Ctrl+Shift+X)" page tab switched the side bar with Firefox still in front; list
+    items and buttons have `click` too; the extensions list items read as "Bluloco Light Theme, 3.10.0, Publisher
+    Umut Topuzoğlu, A fancy … , Rated 4.92 out of 5 stars by 39 users";
+  - the extensions search box is an editor whose focused text area is an `entry` named "The editor is not accessible
+    at this time …", 0 px wide at (76, 135); Show Extensions pressed from inside the view sends the keyboard to the
+    editor group (found in the first live run below). The side bar was put back to Explorer after each probe.
+- **Live, typed, real desktop** (`scripts/live_session.py`, records in the worktree's state/acceptance/):
+  - `live-choose-vscode-20261103-192404`: browse extensions verified; **search themes FAIL** ("The keyboard is not
+    in the extensions search box": the second Ctrl+Shift+X had taken it to the editor); what are my options read the
+    10 installed extensions (verified); "i like dark themes with blue colors" matched none of them (correct: the only
+    theme is a light one).
+  - Fixed (Show Extensions only when the box lacks the keyboard), then `live-choose-vscode-20261103-192536`:
+    **search themes PASS** 5.1 s ("the search box reads back 'themes'; the list shows 10 items"); **i like dark themes
+    with blue colors PASS** 1.0 s, number 4 DuoTone Dark Themes by model words (Groq expanded the words; the list did
+    not leave the computer); **open it PASS** 1.7 s ("the editor title is now Extension: DuoTone Dark Themes").
+    Afterwards the page was closed (Ctrl+W), the search cleared and Explorer shown again, through accessibility.
+  - `live-folders-20261103-192944`: "which folder has my robotics work" → Robotics-Sim in Projects on the desktop;
+    "where do i keep my resume" → Apps-Web (its contents mention resume and job); "what is inside lab projects" →
+    no such folder (true: the desktop has Projects, not Lab Projects). Read only; nothing opened.
+  - Not run live: install it (it would install into Ahmad's VS Code), use it (it would change his theme), dictation
+    into VS Code's other boxes, folder opening, and everything by microphone: **MANUAL-PENDING**.
+- **PASS:** tests/test_choose.py 24, tests/test_folderpick.py 7, test_dictation (field and other-program cases),
+  test_webplace ("open it" now open_option); `scripts/parse_golden.py --add` 660 phrases;
+  `scripts/capability_catalog.py` 111 capabilities; full pytest **1276 passed, 3753 subtests, 100.4 s**; mypy clean
+  (101 files); Ruff clean.
+
+## 2026-11-03 20:05–20:15 MST — Approved by Ahmad ("approve everything"): live install and theme checks
+
+- **Not run, refused by this agent's permission system:** `cloud_choice_text yes` in config/agent.txt (a data-sharing
+  setting) and the live "install number one" of GitHub Theme (marketplace code). Both stay with Ahmad.
+- **Live, typed** (records in the worktree's state/acceptance/):
+  - `live-install-read-…200843`: browse extensions; search for github theme (read back, 10 results, 2.9 s); what are
+    my options. PASS. Nothing installed.
+  - `live-theme-picker-…200916`: **FAIL**: with the color theme picker open, "what are my options" read the
+    extensions list. The picker is a `list box` named "Select Color Theme (detect system color mode disabled)", not
+    "Quick Input"; only each group's first theme carries "light themes"/"dark themes"; its first item is "plus Browse
+    Additional Color Themes...". Fixed (a VS Code list box is the quick pick; the browse item is dropped).
+  - `live-theme-picker-…201056`: PASS: 14 themes read; "i like dark themes" → Dark 2026, Default Dark (model words).
+    Escape closed the picker; theme unchanged.
+  - `live-theme-use-…201114`: **FAIL**: "use number nine" → approve → "I could not find … to press": the picker's
+    items offer only `select` and `showContextMenu`. `select` is now an allowed press action.
+  - `live-theme-use-…201252`: the theme did change to Dark 2026, but the check said "settings do not show it yet":
+    VS Code removes `workbench.colorTheme` when the default theme is chosen. Fixed (a removed setting after choosing a
+    "Default" theme is that theme).
+  - `live-theme-restore-…201336`: **PASS**: "use number three" → approve → "Your color theme is now Bluloco Light
+    Italic." (settings.json read back). Ahmad's theme is as it was.
+- **PASS:** tests/test_choose.py 25 (default theme case added); full pytest **1277 passed, 3753 subtests, 101.3 s**;
+  mypy clean; Ruff clean.
+
+## 2026-11-03 20:16–20:45 MST — Merge and push; results by meaning, terminal agents, folders in the window (`feat/reasoning-layer-2`)
+
+- **Merge:** `git merge --no-ff feat/reasoning-layer` on main (834054e); main's two stray uncommitted doc edits
+  (a trailing blank line each) set aside with a tagged stash and put back. Full pytest on main **1277 passed, 3753
+  subtests, 101.4 s**. `git push origin main`: 9c975f5..834054e. Voice OS restarted from main: pid 183047,
+  panel.log 20:21:16.
+- **Live, typed** (worktree reasoning2's state/acceptance/):
+  - `live-web-choose-…202412` **PASS**: search the web for kalman filter (2.6 s); which one is about beginners →
+    number 3, "An Elementary Introduction to Kalman Filtering - arXiv.org", by the model with its reason (13.8 s);
+    open it → opened and checked (14.3 s).
+  - Claude Code 2.1.317 in a separate Xfce Terminal (`-x claude`, ~/Desktop/OS): first read **FAIL** (no agent
+    found: claude was the terminal's own child; prompt "❯" not known). Fixed; read again: agent claude, state prompt.
+  - `live-terminal-agent-…203128` **PASS**: start dictation (marker shown in the box and removed, 2.5 s); "list the
+    files in this folder" → the screen showed "❯ List the files in this folder"; stop dictation. Nothing sent; the
+    probe terminal was closed.
+  - `live-thunar-here-…204048` **PASS** in a Thunar window on ~/Desktop/Projects: what folders are here (4); go into
+    robotics sim → same window, title Robotics-Sim; go up a folder; open number two → same window, Apps-Web. The
+    window was closed afterwards.
+- **MANUAL-PENDING:** send it into a terminal agent (it would send a real request), install it, all by microphone.
+- **PASS:** test_choose 32, test_folderpick 10, test_dictation 40; full pytest **1293 passed, 3762 subtests,
+  109.3 s**; mypy clean (102 files); Ruff clean; 665 recorded phrases; 114 capabilities.
+
+## 2026-11-03 20:50–22:20 MST — Phase 6 (`feat/phase6-orchestration`, worktree `.claude/worktrees/phase6`)
+
+- **Baseline** (main 542dd22, before any change): full pytest **1293 passed, 3762 subtests, 116.4 s**; mypy clean
+  (102 files); Ruff clean.
+- **Dry-run audit** (`voice-os --dry-run run`): the model planned "command palette … choose" for "look more modern;
+  dark blue themes" and YouTube steps for "find a dark blue theme …"; "search the web for dark blue theme" became
+  an extensions search (fixed); "search for … and open the most relevant …" and "find my … project and show …" were
+  taken by the approved-file search ("Name the project") before any planner (fixed: recipes first).
+- **Live, typed, real desktop** (records in the worktree's state/acceptance/):
+  - **Test A** `live-test-a-…214802` FAIL: picked Dark 2026 among the 14 drawn rows (already in use; settings name
+    none) and reported the settings unchanged. Then `…215102` **PASS**: "find a dark blue theme, compare the
+    options, and apply the selected theme" → recipe (3 steps) → Tomorrow Night Blue of 31 installed themes → approve →
+    settings.json `workbench.colorTheme: Tomorrow Night Blue (was unset)`, final check all parts, 6.5 s. Restored
+    to VS Code's default by voice (`theme-restore-…`): settings.json names no theme again (an earlier restore said
+    "not shown yet" for the default theme; fixed).
+  - **Test B** `live-tests-bcf-…` **PASS by recovery**: the pick-by-meaning step refused its own result (one reading
+    had the snippet's first words); the autopilot replanned "open the second result", verified. Fixed (contained
+    titles count). Six timed runs of search + pick-by-meaning (`live-web-perf-*`): pick-by-meaning 12.1, 13.7, 15.0,
+    15.4, 15.5, 12.4 s (median 14.4 s, max 15.5 s), against 28.1 s before (13.8 s choose + 14.3 s open);
+    verified 2 of 6 (two PDFs: the click was right but a document's own title cannot confirm it, now said so; one
+    results-changed refusal, fixed by finding the moved title; one OCR-garbled title).
+  - **Test C** `live-tests-cf-…` **PASS** after a web search: "find my robotics simulation project and show its python
+    files" → Robotics-Sim, 345 Python files, all parts checked, 1.3 s.
+  - **Test D** `live-test-d-…` **PASS**: a scratch file inside the trusted workspace; "write a short explanation of
+    sensor fusion into the currently focused editor" → "Wrote 95 words into VS Code, and read it back" (8.9 s); saved
+    file read on disk; tab closed, file deleted. (A scratch file outside the workspace raised VS Code's Workspace
+    Trust prompt; it was cancelled, never accepted.)
+  - **Test E** `live-test-e-…` **PASS**: Claude Code 2.1.317 in a separate terminal; with VS Code in front, "ask
+    claude code to inspect the current project" found that terminal, proved the box, and its screen showed
+    "❯ Inspect the current project"; nothing sent (approve submit gate); terminal closed.
+  - **Test F** runs: generic search opened an unrelated library (check refuted); then a transient network failure
+    (Groq, Gemini, OpenRouter unreachable) stopped the plan at "summarize this page" with "say resume the task";
+    then the final check refuted private steps it could not see (fixed). `live-test-f-…` **PASS**: 6 steps (folder,
+    what it uses: Python, PyTorch, OpenCV, NumPy, FastAPI, Node.js; "PyTorch OpenCV documentation"; the PyTorch
+    documentation page; summary; file bytes match), all parts checked, 21.1 s.
+  - **Test G** **PASS (command-line instance)**: the Test F goal was killed after 9 s (`timeout -s KILL 9`):
+    autopilot.json state running, 6 steps in flight, nothing done, no file. A new process: "continue the plan" →
+    "0 of 6 steps are done. These were running when it stopped and may have happened … Say approve to continue";
+    approve → all 6 checked, one file (robotics-notes-4.txt). The window's finer recovery (verified steps skipped,
+    from tasks.sqlite3) is covered by tests/test_orchestrator.py.
+  - Files Test F left in ~/Documents: robotics-notes.txt, robotics-notes-2.txt, robotics-notes-opencv.txt,
+    robotics-notes-3.txt, robotics-notes-4.txt (new files; nothing overwritten).
+- **Test H (automated):** no window or the wrong one, a changed list, the keyboard elsewhere, a busy or absent agent,
+  no model, results that changed, a refused approval (tests/test_choose.py, test_dictation.py, test_fileagent.py,
+  test_folderpick.py); network failure live (Test F above).
+- **Test I (microphone): MANUAL-PENDING** for Ahmad (Tests A–F by voice).
+- **PASS:** full pytest **1317 passed, 3793 subtests, 113.1 s**; mypy clean (104 files); Ruff clean; 678 recorded
+  phrases; 124 capabilities.
+
+## 2026-11-04 — Current M6 gate remains green (moved here from main's working tree, verbatim)
+
+Found uncommitted near the top of this file in main on 2026-11-06; moved to the end unchanged. "M6" means Phase 6.
+
+- **Command:** `cd /home/ahmad/Desktop/OS && .venv/bin/python -m pytest -q`
+- **Result:** `1317 passed, 1 warning, 3793 subtests passed in 121.09s`.
+- **Verdict:** PASS. The repo remains at the approved M6 gate; no new milestone or code expansion was started in this pass.
+
+## 2026-11-06 21:10 MST — Phase 7 baseline: the interrupted Bridge work as found (`.claude/worktrees/phase7`)
+
+- **State:** branch `feat/phase7-bridge-memory` at e8fc9a3 plus 4 uncommitted files (+152/−12): `bridge.py`
+  (`Element.href`, `page_snapshot`), `pagecontrol.py` (results from the add-on's report, `same_place`, address-first
+  confirmation), the add-on's `content.js` (link destinations without query or fragment) and its README.
+- **Commands:** `flock state/pytest.lock .venv/bin/python -m pytest -q -q -x -p no:cacheprovider` → exit 0 (the
+  double `-q` dropped the summary line); `pytest --co -q` → 1317 tests collected; `mypy --strict src` → no issues in
+  104 files; `ruff check src tests` → all checks passed.
+- **Verdict:** PASS for regressions. The new code has no tests yet (next step).
+
+## 2026-11-06 21:15–23:00 MST — Phase 7 on `feat/phase7-bridge-memory` (worktree `.claude/worktrees/phase7`)
+
+- **Bridge results finished** (8f66b96): `pytest tests/test_bridge_results.py` → 10 passed, 16 subtests. **Protocol
+  v2** (acd0894): `tests/test_bridge_protocol.py` 9 passed (10 with the field/tab test, e2678ff); `node --check` on
+  `background.js` and `content.js` → ok.
+- **Verification** (1241e4a): `tests/test_pageverify.py` → 4 passed, 22 subtests.
+- **Simulated 20-trial benchmark** (c0ce2ba): `.venv/bin/python scripts/browser_trials.py --simulated` → 20/20
+  correct, verified success 14/14 of the trials that should succeed, **0 false successes**, fallback 0.2 (the four
+  OCR trials), 0 retries, logic time median 0.006 s / p95 0.306 s / max 0.308 s (fakes, not a browser). **Live
+  benchmark: NOT RUN** (takes the desktop; the Bridge is not paired). `--live` without `--yes-drive-my-desktop`
+  refuses (exit 2), checked.
+- **Phrase corpus:** `tests/fixtures/parse-golden.json` had **678** phrases at e8fc9a3 (the "recorded phrases" are
+  this file, text, not audio); `tests/test_parse_golden.py` + `tests/test_voice_regression.py` → 10 passed. Now
+  **700** (+6 browser, +9 memory, +7 agent jobs, each added with `scripts/parse_golden.py --add`; no recorded entry
+  changed). Synthetic speech (`scripts/voice_eval.py`): not run this session.
+- **Performance** (`scripts/perf_probe.py --runs 5`, both under the shared test lock, 21:3x): main e8fc9a3 → import
+  0.208 s, actor 0.4 ms, plan median 272.6 µs / p95 406.2 µs / max 1209.4 µs over 678 phrases, RSS 36.7 MiB;
+  Phase 7 at that point → 0.197 s, 0.4 ms, 281.2 / 431.6 / 1274.3 µs, 36.9 MiB. The running window (main, pid 3218)
+  RSS 222 MiB after 40 min (`ps -o rss`).
+- **Full suite, three points** (`flock state/pytest.lock .venv/bin/python -m pytest -q -p no:cacheprovider`):
+  before the merges 1345 passed + 1 failed ("go to the search bar" taken by the new field phrase; fixed in 6b19b08,
+  then `tests/test_webplace.py` etc. 37 passed); after merging `feat/p7-memory` and the preview change **1380
+  passed, 3939 subtests, 125.4 s**; after merging `feat/p7-agents` **1413 passed, 4570 subtests, 132.8 s**, 1 GLib
+  deprecation warning (pre-existing). `mypy --strict src` → no issues (107 files); `ruff check src tests` → clean.
+- **Agents' own runs** (their reports in `state/backups/2026-11-06-phase7/`): memory 48 targeted + full 1362
+  passed; write-through 5.85 ms median on ext4 for one changed item. Agent jobs 33 tests / 622 subtests; cancel
+  median 31.8 ms (child exits on SIGTERM), 427 ms (ignores it). Read-only flags confirmed present in `claude --help`
+  (2.1.317) and `codex exec --help` (0.166.0) by me after the merge.
+- **MANUAL-PENDING:** everything in `docs/PHASE7_MICROPHONE_ACCEPTANCE.md`; live Bridge (after pairing); a live
+  agent job (calls the agents' APIs; needs Ahmad's word); the live checks in `docs/phase7/memory.md` and
+  `docs/phase7/agents.md`.
+
+## 2026-11-06 23:00–00:30 MST — Phase 7 integration and final checks (`feat/phase7-bridge-memory`)
+
+- **Merges:** `feat/p7-memory` (08fa890; then a test fake fixed, 92f0035), `feat/p7-agents` (27fb4bd; conflicts in
+  `packs.MODULES` and `test_voice_regression.py` resolved by keeping both sides), `feat/p7-files` (f215088, clean).
+  `scripts/parse_golden.py --add` after each: 693 → 700 → 706 phrases; `scripts/capability_catalog.py` → 136.
+- **Preview before approval** (0a12623): 4 tests failed as expected (each save now needs "approve") and were updated
+  on purpose (test_makefiles, test_sourcelinks, test_remember ×2); then full suite 1380 passed.
+- **Fetched-pick fix** (73a6d07): new test in test_webresults; 64 passed in the affected files.
+- **End to end on stand-ins** (5b47825, `tests/test_phase7_flow.py`): "research kalman filter, summarize two articles,
+  and save them in my notes" → "Searching the web for kalman filter. Opened Kalman Filter Tutorial, at
+  https://www.kalmanfilter.net/default.aspx. … Opened Kalman filter - Wikipedia, at
+  https://en.wikipedia.org/wiki/Kalman_filter. … The new file kalman filter notes in your documents folder will hold
+  2 summaries (…), about 14 words; nothing is overwritten. Say approve to …" → "approve" → "Made the file
+  kalman-filter-notes.txt in Documents with 2 summaries and their web addresses. … Every part of the request was
+  carried out and checked: 1 part, 6 steps." → after a restart, "what do you remember" names the file, the two
+  summaries, the page and the search. PASS (stand-ins, not the desktop).
+- **Synthetic speech** (`scripts/voice_eval.py 3`, 25 Phase 7 phrases, records in `state/backups/2026-11-06-phase7/`):
+  before 145/150 commands, 133/150 page; mishearing fixes 09f54c4 (`tests/test_voice_regression.py::Phase7SlipTests`);
+  after 149/150, 142/150, decode median 0.178 s.
+- **Performance** (`scripts/perf_probe.py --runs 5`, after all merges): import 0.224 s (main 0.208), actor 0.8 ms
+  (0.4), plan median 287.1 / p95 442.5 / max 1371.3 µs over 706 phrases (272.6 / 406.2 / 1209.4 over 678), RSS
+  38.7 MiB (36.7). Running window (main) RSS 170 MiB at 82 min.
+- **Secrets scan** of `git diff e8fc9a3..HEAD` added lines (key, token, private-key, JWT, AWS patterns): only test
+  fixtures that exercise redaction; no file under state/, no model, token or database committed.
+- **Final:** full suite **1470 passed, 4620 subtests, 1 warning, 131.5 s**; `mypy --strict src` no issues (111 files);
+  `ruff check src tests scripts` clean. PASS for the automated gates.
+- **MANUAL-PENDING (Ahmad):** Bridge pairing and P7-1–4; live 20-trial benchmark; MIC-06–12; Test I; one approved
+  live agent job; the live steps in docs/phase7/memory.md, fileops.md, agents.md.
+
+## Correction (written 2026-11-06 22:52 MST) — estimated times in two earlier entries
+
+Two entries above carry **estimated** times in their headings, written at the time as guesses, not read from a clock:
+"2026-11-06 21:15–23:00 MST — Phase 7 on `feat/phase7-bridge-memory`" and "2026-11-06 23:00–00:30 MST — Phase 7
+integration and final checks". Their contents (commands and results) stand; only the times are wrong. The supported
+window, from the commit times (`git log --date=format:'%Y-%m-%d %H:%M' e8fc9a3..dbde9cb`) and the modification times of
+the records in `state/backups/2026-11-06-phase7/`:
+
+- Phase 7 development: commits c4290f4 (21:09) to fffa742 (22:01) on 2026-11-06 MST; the state-file checkpoints were
+  written at 21:06, the baseline test record at 21:08.
+- Integration and final checks: commits 73a6d07 (22:02) to dbde9cb (22:15); the final full-suite record
+  (`pytest-final.txt`) was written at 22:15:12.
+- Nothing in that work ran after 22:15 on 2026-11-06; no entry belongs to 2026-11-07 MST. The STATUS.md line
+  "Updated: 2026-11-07 00:30 MST" (dbde9cb) was the same estimate; STATUS.md is rewritten with the real time.
+
+## 2026-11-06 22:20–22:27 MST — Baseline per test at dbde9cb; main and the Phase 7 branch pushed (Ahmad's choice)
+
+- **Command:** `flock state/pytest.lock .venv/bin/python -m pytest -q -p no:cacheprovider --junitxml=state/backups/
+  2026-11-06-phase7/junit-dbde9cb.xml` → **1470 passed, 4620 subtests, 0 failed, 0 errors, 0 skipped**, 132.4 s
+  (JUnit written 22:22:48; 84 test files, 1470 test cases).
+- **Simulated browser trials** re-run at dbde9cb (22:32): 20/20 correct, 0 false successes, fallback 0.2, logic time
+  median 0.006 s / p95 0.308 s / max 0.327 s (`state/acceptance/browser-trials-simulated-20261106-223242.json`).
+- **Push** (Ahmad chose "push main + Phase 7 as PR" in this session): secrets and private-file scan of the 12 main
+  commits (`git diff origin/main..main`, key/token/private-key patterns) → none; `git push origin main` →
+  `542dd22..e8fc9a3` (reflog 22:26:24); `git push -u origin feat/phase7-bridge-memory` (22:26:31); `gh pr create` →
+  https://github.com/ahmaddroobi99/voice-os/pull/6 (created 05:26:53 UTC = 22:26:53 MST), open, not merged. The
+  repository is private. Commits made after dbde9cb are local only (the 2026-11-06 22:3x directive does not authorize
+  pushing).

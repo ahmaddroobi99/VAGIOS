@@ -8,7 +8,8 @@ the capability, a digest of its arguments and the tier; the words that grant
 it follow from the tier alone: "approve" for 2, "approve submit" for 3, and
 nothing ever grants tier 4. One request waits at a time: a new one
 supersedes the old, which can then never be granted. A grant must come
-before the deadline, for the request that is waiting, with the capability,
+before the deadline (counted again, once, from when the window has said the
+reply that asks), for the request that is waiting, with the capability,
 arguments and tier it was asked for, and is spent at once. Stop cancels
 whatever waits. Every change is kept in a trail of ids, capabilities, tiers
 and digests; arguments themselves are not written there, since they may
@@ -64,6 +65,9 @@ class Request:
     clock: Callable[[], float]
     state: str = "waiting"
     on_drop: Callable[[], None] | None = None
+    # How long it may wait, counted again from when the reply that asked has been said (Broker.heard), once.
+    seconds: float = 0.0
+    heard: bool = False
 
     @property
     def phrase(self) -> str:
@@ -117,10 +121,25 @@ class Broker:
             raise ValueError(f"tier {tier} is not approved by voice")
         self._drop("superseded")
         request = Request(uuid.uuid4().hex[:12], owner, task_id, step_id, capability, digest(arguments), tier,
-                          summary, clock() + seconds, clock, on_drop=on_drop)
+                          summary, clock() + seconds, clock, on_drop=on_drop, seconds=seconds)
         self.current = request
         self._note(request, "requested")
         return request
+
+    def heard(self, request: Request | None) -> bool:
+        """A reply has been said in full, and ``request`` waited with time left when it began: its time to answer
+        starts again from now, once.
+
+        Listening pauses while Voice OS speaks, so a window counted from the moment of asking ran out while a long
+        preview ("The new file … will hold 2 summaries …", a coding agent's plan) was still playing. Only the first
+        reply said after the ask counts, so later replies cannot keep an old question alive, and a request whose
+        time ran out before the reply began stays out of time."""
+        if request is None or request is not self.current or request.state != "waiting" or request.heard:
+            return False
+        request.heard = True
+        request.deadline = request.clock() + request.seconds
+        self._note(request, "heard")
+        return True
 
     def waiting(self, owner: str | None = None) -> Request | None:
         """The request that waits and has time left, if it is ``owner``'s (any owner when None)."""

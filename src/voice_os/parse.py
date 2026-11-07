@@ -199,6 +199,24 @@ def sentence_slips(text: str) -> str:
     return re.sub(rf"\b(?:search which|which|search) to (?=(?:{names})\b)", "switch to ", text)
 
 
+# Phase 7 phrases as the synthetic voices misheard them (scripts/voice_eval.py, 2026-11-06); whole phrases whose
+# heard words mean nothing else.
+_ASK_SLIP = re.compile(r"^(?:task|as|asked|past|fast) (?P<rest>(?:claude code|claude|codex) (?:to|whether|if) .+)$")
+_PHASE7_SLIPS = {
+    "clear this task contacts": "clear this task context",
+    "cancel the claw job": "cancel the claude job",
+    "what do you remember about this tess": "what do you remember about this task",
+    "and you the file changes": "undo the file changes",
+    "and do the file changes": "undo the file changes",
+}
+
+
+def agent_slip(norm: str) -> str:
+    """"ask claude code to …" heard as "task …", "as …", "asked …", "past …" or "fast …": the request to the agent."""
+    slip = _ASK_SLIP.match(norm)
+    return f"ask {slip.group('rest')}" if slip is not None else norm
+
+
 def heard_slips(norm: str) -> str:
     """Fixed mishearings of whole commands, from the synthetic-voice runs of 2026-10-31.
 
@@ -210,6 +228,10 @@ def heard_slips(norm: str) -> str:
     from voice_os.apps import resolve_app
 
     norm = sentence_slips(norm)
+    norm = _PHASE7_SLIPS.get(norm, agent_slip(norm))
+    slip = re.match(r"^movies documents (?P<rest>(?:into|to|in) .+)$", norm)
+    if slip is not None:
+        return f"move these documents {slip.group('rest')}"
     slip = re.match(r"^search to (?P<app>.+)$", norm)
     if slip is not None and resolve_app(slip.group("app")) is not None:
         return f"switch to {slip.group('app')}"

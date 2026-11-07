@@ -9,6 +9,7 @@ helpers never change what they did not create.
 import contextlib
 import os
 import tempfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -77,6 +78,33 @@ def write_private(path: Path, text: str) -> None:
             os.unlink(temporary)
         raise
     _sync_folder(path.parent)
+
+
+def set_aside(path: Path, now: datetime | None = None) -> Path:
+    """Move a state file that cannot be read out of the way, kept for a look later: ``<name>.corrupt-<UTC time>``,
+    mode 600, with SQLite's journal files beside it (``-journal``, ``-wal``, ``-shm``) moved under the same new name,
+    so a database made again at ``path`` never meets the old file's journal. Returns the new path."""
+    stamp = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    target = path.with_name(f"{path.name}.corrupt-{stamp}")
+    number = 1
+    while target.exists() or target.is_symlink():
+        number += 1
+        target = path.with_name(f"{path.name}.corrupt-{stamp}-{number}")
+    os.rename(path, target)
+    _private_file(target)
+    for suffix in ("-journal", "-wal", "-shm"):
+        side = path.with_name(path.name + suffix)
+        if side.exists() or side.is_symlink():
+            moved = target.with_name(target.name + suffix)
+            os.rename(side, moved)
+            _private_file(moved)
+    return target
+
+
+def _private_file(path: Path) -> None:
+    """Mode 600 for a file this module just renamed; a link is left alone (chmod would change what it points at)."""
+    if not path.is_symlink():
+        os.chmod(path, 0o600)
 
 
 def _sync_folder(folder: Path) -> None:

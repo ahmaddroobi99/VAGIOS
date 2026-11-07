@@ -1,0 +1,236 @@
+"""Web results from the Bridge add-on's report: exact links, checked destinations, and the OCR path kept as fallback.
+
+A stand-in screen hands pagecontrol the add-on's checked report (bridge.parse_snapshot) and the address Firefox
+shows. No browser, no add-on, no network.
+"""
+
+from __future__ import annotations
+
+import unittest
+
+from tests.test_controls import PageDesk, _actor, _entries
+from voice_os import pagecontrol
+from voice_os.bridge import Snapshot, parse_snapshot
+from voice_os.pagecontrol import address_parts, same_place, web_results_from
+
+RESULTS_TITLE = "kalman filter at DuckDuckGo — Mozilla Firefox"
+TAB = {"id": 7, "window_id": 3, "index": 0, "count": 2, "status": "complete", "history": []}
+TUTORIAL = "https://www.kalmanfilter.net/default.aspx"
+WIKI = "https://en.wikipedia.org/wiki/Kalman_filter"
+PDF = "https://www.cs.unc.edu/~welch/media/pdf/kalman_intro.pdf"
+
+
+def _link(name: str, href: str, y: float, x: float = 100, **extra: object) -> dict[str, object]:
+    return {"role": "link", "name": name, "x": x, "y": y, "width": 400, "height": 20, "disabled": False,
+            "href": href, **extra}
+
+
+def results_page(shift: float = 0) -> dict[str, object]:
+    """A DuckDuckGo results page as the add-on reports it: the site's own links, then three results, each with a
+    title link and an address-line link to the same place."""
+    return {
+        "url": "https://duckduckgo.com/?q=kalman+filter&ia=web",
+        "title": "kalman filter at DuckDuckGo",
+        "screen_x": 0, "screen_y": 80, "ratio": 1, "tab": TAB,
+        "elements": [
+            _link("All regions settings", "https://duckduckgo.com/settings", 10),
+            {"role": "searchbox", "name": "Search", "x": 100, "y": 10, "width": 500, "height": 30, "disabled": False},
+            _link("kalmanfilter.net › default.aspx", TUTORIAL, 100 + shift),
+            _link("Kalman Filter Tutorial", TUTORIAL, 120 + shift),
+            _link("en.wikipedia.org › wiki › Kalman_filter", WIKI, 200 + shift),
+            _link("Kalman filter - Wikipedia", WIKI, 220 + shift),
+            _link("Wikipedia", WIKI, 260 + shift, x=500),
+            _link("www.cs.unc.edu › ~welch › media › pdf › kalman_intro.pdf", PDF, 300 + shift),
+            _link("An Introduction to the Kalman Filter", PDF, 320 + shift),
+        ],
+    }
+
+
+def _snapshot(page: dict[str, object]) -> Snapshot:
+    parsed = parse_snapshot(page)
+    assert not isinstance(parsed, str), parsed
+    return parsed
+
+
+class BridgeScreen:
+    """The BridgedScreen's stand-in: the add-on's report for the window, the address Firefox shows, and OCR that
+    counts its reads (it should not be needed while the add-on reports the page)."""
+
+    def __init__(self, desk: PageDesk) -> None:
+        self.desk = desk
+        self.page: dict[str, object] | None = results_page()
+        self.pages: list[dict[str, object] | None] = []
+        self.address = "https://duckduckgo.com/?q=kalman+filter&ia=web"
+        self.ocr_reads = 0
+        self.snapshot_reads = 0
+        self.fail = False
+
+    def page_snapshot(self, wid: int) -> Snapshot | None:
+        self.snapshot_reads += 1
+        if self.fail:
+            raise OSError("bridge gone")
+        page = self.pages.pop(0) if self.pages else self.page
+        return None if page is None else _snapshot(page)
+
+    def page_address(self, wid: int) -> str | None:
+        return self.address
+
+    def words(self, wid: int) -> list[object]:
+        self.ocr_reads += 1
+        return []
+
+    def accessible_controls(self, wid: int, wait: float = 2.0) -> list[object]:
+        return []
+
+
+class ClickDesk(PageDesk):
+    """A Firefox window that opens a page when a screen point is clicked."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._set_title(RESULTS_TITLE)
+        self.points: list[tuple[int, int]] = []
+        self.opens: dict[tuple[int, int], tuple[str, str]] = {}
+        self.screen: BridgeScreen | None = None
+        self.history: list[str] = []
+
+    def click(self, x: int, y: int, window: int | None = None) -> None:
+        self.points.append((x, y))
+        title, address = self.opens.get((x, y), (self.title(self.wid), ""))
+        self._set_title(title)
+        if self.screen is not None and address:
+            # The add-on now reports the page that opened: its exact address, the tab it is in, where it has been
+            # (its history, as the add-on keeps it, without query or fragment).
+            plain = address.split("?", 1)[0].split("#", 1)[0]
+            self.screen.address = address
+            self.screen.page = {"url": address, "title": title.split(" — ")[0], "screen_x": 0, "screen_y": 80,
+                                "ratio": 1, "elements": [], "tab": {**TAB, "history": self.history or [plain]}}
+
+
+class AddressTests(unittest.TestCase):
+    def test_address_parts_reads_a_results_page_address_line(self):
+        self.assertEqual(address_parts("https://www.kalmanfilter.net › kalman › default.aspx"),
+                         ("kalmanfilter.net", ["kalman", "default.aspx"]))
+        self.assertEqual(address_parts("Kalman Filter Tutorial"), ("", []))
+
+    def test_same_place_needs_the_same_site_and_the_last_path_word(self):
+        cases = [
+            ("kalmanfilter.net › default.aspx", TUTORIAL, True),
+            ("arxiv.org › abs › 2101.00001", "https://export.arxiv.org/abs/2101.00001", True),
+            ("kalmanfilter.net › default.aspx", "https://kalmanfilter.net/other.aspx", False),
+            ("kalmanfilter.net", "https://www.kalmanfilter.net/", True),
+            ("example.com", "https://notexample.com/", False),
+            ("example.com", "https://example.com.evil.net/", False),
+            ("", TUTORIAL, False),
+            (TUTORIAL, "", False),
+            (PDF, PDF, True),
+        ]
+        for expected, actual, same in cases:
+            with self.subTest(expected=expected, actual=actual):
+                self.assertIs(same_place(expected, actual), same)
+
+
+class ResultListTests(unittest.TestCase):
+    def test_results_are_title_links_off_the_search_site_one_per_destination_in_order(self):
+        found = web_results_from(_snapshot(results_page()))
+        self.assertEqual([result.title for result in found],
+                         ["Kalman Filter Tutorial", "Kalman filter - Wikipedia", "An Introduction to the Kalman Filter"])
+        self.assertEqual([result.address for result in found], [TUTORIAL, WIKI, PDF])
+        # The link's centre in screen pixels: window offset plus box centre, times the device ratio.
+        self.assertEqual(found[0].screen, (300, 210))
+
+    def test_link_destinations_with_a_query_fragment_or_other_scheme_are_refused_whole(self):
+        for href in ("https://site.example/a?token=1", "https://site.example/a#x", "javascript:alert(1)",
+                     "file:///etc/passwd", "https://site.example/a b"):
+            with self.subTest(href=href):
+                page = results_page()
+                page["elements"] = [_link("A result title here", href, 10)]
+                self.assertIsInstance(parse_snapshot(page), str)
+
+    def test_duplicate_names_to_different_places_stay_separate_results(self):
+        page = results_page()
+        page["elements"] = [_link("Getting started guide", "https://a.example/start", 10),
+                            _link("Getting started guide", "https://b.example/start", 40)]
+        found = web_results_from(_snapshot(page))
+        self.assertEqual([result.address for result in found], ["https://a.example/start", "https://b.example/start"])
+
+
+class PickTests(unittest.TestCase):
+    def setUp(self) -> None:
+        old = pagecontrol.SETTLE_SECONDS
+        pagecontrol.SETTLE_SECONDS = 0.2
+        self.addCleanup(setattr, pagecontrol, "SETTLE_SECONDS", old)
+        self.desk = ClickDesk()
+        self.screen = BridgeScreen(self.desk)
+        self.desk.screen = self.screen
+        self.actor = _actor(self.desk, screen=self.screen)
+        found = web_results_from(_snapshot(results_page()))
+        self.places = {result.title: result.screen for result in found}
+
+    def test_a_document_is_confirmed_by_its_address_when_its_title_is_its_file_name(self):
+        self.desk.opens[self.places["An Introduction to the Kalman Filter"]] = ("kalman_intro.pdf — Mozilla Firefox", PDF)
+        said = self.actor.accept("open the third result")
+        self.assertEqual(said, f"Opened An Introduction to the Kalman Filter, at {PDF}.")
+        self.assertEqual(self.desk.points, [self.places["An Introduction to the Kalman Filter"]])
+        self.assertEqual(self.screen.ocr_reads, 0)
+        self.assertTrue(_entries(self.actor.runtime.audit)[-1]["verified"])
+
+    def test_a_page_somewhere_else_is_a_different_page_never_a_success(self):
+        self.desk.opens[self.places["Kalman Filter Tutorial"]] = ("Sponsored offer — Mozilla Firefox",
+                                                                  "https://ads.example.net/landing")
+        said = self.actor.accept("open the first result")
+        self.assertEqual(said, "A different page opened: Sponsored offer.")
+        self.assertFalse(_entries(self.actor.runtime.audit)[-1]["verified"])
+
+    def test_a_result_that_moved_before_the_click_is_clicked_where_it_is_now(self):
+        moved = {result.title: result.screen for result in web_results_from(_snapshot(results_page(shift=150)))}
+        # Two agreeing reports settle the list; the page then moves (an answer box loads above the results).
+        self.screen.pages = [results_page(), results_page(), results_page(shift=150)]
+        self.desk.opens[moved["Kalman filter - Wikipedia"]] = ("Kalman filter - Wikipedia — Mozilla Firefox", WIKI)
+        said = self.actor.accept("open the second result")
+        self.assertEqual(said, f"Opened Kalman filter - Wikipedia, at {WIKI}.")
+        self.assertEqual(self.desk.points, [moved["Kalman filter - Wikipedia"]])
+
+    def test_a_result_gone_before_the_click_is_not_clicked(self):
+        gone = results_page()
+        gone["elements"] = [item for item in gone["elements"] if item.get("href") != WIKI]
+        self.screen.pages = [results_page(), results_page(), gone]
+        said = self.actor.accept("open the second result")
+        self.assertEqual(said, "Kalman filter - Wikipedia is no longer on the page, so I did not click. "
+                               "Say read the results.")
+        self.assertEqual(self.desk.points, [])
+
+    def test_a_redirect_through_the_results_destination_is_a_success(self):
+        landing = "https://www.kalmanfilter.net/en/default.aspx"
+        self.desk.history = [TUTORIAL, landing]
+        self.desk.opens[self.places["Kalman Filter Tutorial"]] = ("Kalman Filter Tutorial — Mozilla Firefox", landing)
+        said = self.actor.accept("open the first result")
+        self.assertEqual(said, f"Opened Kalman Filter Tutorial, at {landing}.")
+        self.assertIn("redirected from", self.actor.runtime.notes["pick_check"].evidence())
+        self.assertTrue(_entries(self.actor.runtime.audit)[-1]["verified"])
+
+    def test_a_matching_title_somewhere_else_is_uncertain_and_never_said_to_be_opened(self):
+        self.desk.opens[self.places["Kalman filter - Wikipedia"]] = ("Kalman filter - Wikipedia — Mozilla Firefox",
+                                                                     "https://wiki-mirror.example.com/Kalman_filter")
+        said = self.actor.accept("open the second result")
+        self.assertEqual(said, "A page opened, Kalman filter - Wikipedia, but I cannot confirm it is the result I "
+                               "picked: the title matches, but the address is somewhere else.")
+        self.assertFalse(_entries(self.actor.runtime.audit)[-1]["verified"])
+
+    def test_without_the_add_on_the_screen_is_read_instead(self):
+        for broken in ("absent", "raises"):
+            with self.subTest(broken=broken):
+                desk = ClickDesk()
+                screen = BridgeScreen(desk)
+                if broken == "absent":
+                    screen.page = None
+                else:
+                    screen.fail = True
+                said = _actor(desk, screen=screen).accept("open the first result")
+                self.assertEqual(said, "I cannot see results here. Search again, or say scroll down.")
+                self.assertGreater(screen.ocr_reads, 0)
+                self.assertEqual(desk.points, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

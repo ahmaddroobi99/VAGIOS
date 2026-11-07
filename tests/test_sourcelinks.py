@@ -68,7 +68,8 @@ class SavedSourceTests(unittest.TestCase):
         self.assertEqual((desk.clipboard, desk.restored), ("saved clipboard", ["saved clipboard"]))
         desk.key("ctrl+Page_Down")
         actor.accept("summarize this page")
-        said = actor.accept("save the summary to a text file called install sources")
+        self.assertIn("Say approve to", actor.accept("save the summary to a text file called install sources"))
+        said = actor.accept("approve")
         self.assertEqual(said, "Made the file install-sources.txt in Documents with 2 summaries and their web addresses.")
         saved = (home / "Documents" / "install-sources.txt").read_text(encoding="utf-8")
         self.assertEqual(saved, f"Install notes\n{URL}\nIt explains how to install the program.\n\n"
@@ -85,7 +86,8 @@ class SavedSourceTests(unittest.TestCase):
         # No Escape: with nothing copied, where the keyboard is is not known.
         self.assertEqual(desk.keys, ["ctrl+l", "ctrl+Insert"])
         self.assertEqual(desk.clipboard, "saved clipboard")
-        said = actor.accept("save the summary to a text file called notes")
+        self.assertIn("Say approve to", actor.accept("save the summary to a text file called notes"))
+        said = actor.accept("approve")
         self.assertEqual(said, "Made the file notes.txt in Documents with 1 summary. Its web address could not be read, "
                                "so the file has none.")
         saved = (home / "Documents" / "notes.txt").read_text(encoding="utf-8")

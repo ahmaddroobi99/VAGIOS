@@ -14,6 +14,7 @@ from voice_os.apps import resolve_app
 from voice_os.approvals import EXPIRED, GONE, PHRASE, Broker, Request
 from voice_os.audit import AuditLog
 from voice_os.commands import RUN_COMMAND, parse_line, spoken_line
+from voice_os.contextstore import ContextStore
 from voice_os.report import PHRASES as REPORT_PHRASES
 from voice_os.cancel import CancelToken, Cancelled
 from voice_os.files import CONFIG, FileIntent, FileLibrary, interpret, load_library
@@ -61,6 +62,7 @@ class Runtime:
         screen: Any = None,
         system: Any = None,
         approvals: Broker | None = None,
+        memory: ContextStore | None = None,
     ) -> None:
         # Real players, volume, screen reading and system figures are passed in by
         # the window and the command line only, so tests never touch this machine.
@@ -70,6 +72,9 @@ class Runtime:
         self.system = system
         # What a capability's run leaves for its own verify, such as a page picture.
         self.notes: dict[str, Any] = {}
+        # The notes that still mean something after a restart, written through after every step
+        # (voice_os.contextstore): on disk for the window, in memory otherwise.
+        self.memory = memory if memory is not None else ContextStore(None)
         # The task whose step is running, and the utterance it came from when one sentence held
         # several commands (set by the actor), so a step can tell what the same command did before.
         self.task_id = ""
@@ -110,12 +115,17 @@ class Runtime:
         self.plan_text = ""
         self.pending: Task | None = None
         self.pending_index = 0
-        self.pending_until = 0.0
         self.pending_mode = ""
         self.pending_echo = ""
         # Every approval goes through one broker (voice_os.approvals); the actor shares its own.
         self.approvals = approvals if approvals is not None else Broker()
         self.ticket: Request | None = None
+
+    @property
+    def pending_until(self) -> float:
+        """When the waiting step's approval runs out: its request's deadline, which the window moves to 15 s after
+        the question has been said (approvals.Broker.heard); 0.0 when nothing waits."""
+        return self.ticket.deadline if self.ticket is not None else 0.0
 
     @property
     def files(self) -> FileLibrary:
@@ -144,6 +154,13 @@ class Runtime:
 
     def command(self, text: str) -> str:
         planned = self.planner(text)
+        if planned is None or isinstance(planned, str):
+            # Words with no task, or a task refused for a reason of its own ("Name the project."), may still be a
+            # pack's while what it shows says so: "search themes" with VS Code's extensions list showing
+            # (voice_os.choose). A pack that claims nothing leaves the reply as it was.
+            claimed = self._claimed_alone(text)
+            if claimed is not None:
+                planned = claimed
         if isinstance(planned, str):
             return planned
         task = planned
@@ -170,6 +187,16 @@ class Runtime:
         found = packs.claim(controls._strip(heard_slips(normalize(text))), self)
         if found is None or found[0] not in self.capabilities or found[0] == task.steps[0].capability:
             return task
+        return self._claim_task(found)
+
+    def _claimed_alone(self, text: str) -> Task | None:
+        """The task a pack takes words for that planned to no task (voice_os.packs.Pack.claim); None for none."""
+        found = packs.claim(controls._strip(heard_slips(normalize(text))), self)
+        if found is None or found[0] not in self.capabilities:
+            return None
+        return self._claim_task(found)
+
+    def _claim_task(self, found: tuple[str, dict[str, str]]) -> Task:
         name, arguments = found
         return _task(controls.goal_line(name, arguments),
                      tier_for(name, arguments, self.capabilities) or self.capabilities[name].tier,
@@ -314,6 +341,12 @@ class Runtime:
             if leased:
                 return self._run(task, step, f"lease {leased}")
         if decision in {"confirm", "confirm_echo"}:
+            shown, ready = self._preview(step)
+            if not ready:
+                # Nothing would be done ("save the summaries" with none gathered): no approval is asked for it.
+                task.status = "failed"
+                self._log(task, step, approval="not_required", outcome=shown, verified=False, evidence="nothing to do")
+                return shown
             # Asked first: a request that waited before is superseded and its owner forgets it.
             ticket = self.approvals.ask(
                 "runtime", capability=step.capability, arguments=step.arguments, tier=tier, summary=task.goal,
@@ -323,16 +356,41 @@ class Runtime:
             self.pending = task
             self.pending_index = index
             self.ticket = ticket
-            self.pending_until = ticket.deadline
             self.pending_mode = "echo" if decision == "confirm_echo" else "approve"
             self.pending_echo = "approve submit"
-            said = f"Say {self.pending_echo} to {task.goal}." if decision == "confirm_echo" else f"Say approve to {task.goal}."
+            goal = task.goal.rstrip(".")
+            said = f"Say {self.pending_echo} to {goal}." if decision == "confirm_echo" else f"Say approve to {goal}."
+            if shown:
+                # The preview before the request: what will be written, then the words that approve it.
+                said = f"{shown} {said}"
             self.plan_text = describe(task)
             self._log(task, step, approval="pending", outcome=said, verified=False, evidence="waiting")
             return said
         return self._run(task, step, "not_required")
 
+    def _preview(self, step: Step) -> tuple[str, bool]:
+        """The capability's preview of this step, said before its approval; ("", True) when it has none."""
+        capability = self.capabilities.get(step.capability)
+        preview = getattr(capability, "preview", None)
+        if preview is None:
+            return "", True
+        try:
+            shown, ready = preview(step.arguments, self)
+        except Exception:
+            return "", True
+        return str(shown), bool(ready)
+
     def _run(self, task: Task, step: Step, approval: str) -> str:
+        before = self.memory.before(self.notes)
+        said = ""
+        try:
+            said = self._attempts(task, step, approval)
+            return said
+        finally:
+            # What the step left in the notes is remembered, stopped or not (voice_os.contextstore).
+            self.memory.after(step.capability, task.status == "verified", said, self.notes, before)
+
+    def _attempts(self, task: Task, step: Step, approval: str) -> str:
         capability = self.capabilities[step.capability]
         self.task_id = task.id
         attempts = step.retry_limit + 1 if step.idempotent else 1

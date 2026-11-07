@@ -7,9 +7,12 @@ they do on a real field. Nothing here touches the real desktop.
 
 from __future__ import annotations
 
+import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from voice_os.audit import AuditLog
 from voice_os.cancel import CancelToken
@@ -519,8 +522,10 @@ class SafetyTests(unittest.TestCase):
         desk.add("xfce4-terminal xfce4-terminal", "Terminal - ahmad@acer", [Box()])
         desk.raise_(desk.add("python3 python3", "Voice OS"))
         actor = _actor(desk)
-        self.assertEqual(actor.accept("start dictation"), "I will not dictate into a terminal.")
-        self.assertEqual(actor.accept("start dictation in the terminal"), "I will not dictate into a terminal.")
+        # No coding agent runs in it (an empty /proc here), so the terminal is refused as always.
+        actor.field.proc = Path(tempfile.mkdtemp())
+        self.assertTrue(actor.accept("start dictation").startswith("I will not dictate into a terminal."))
+        self.assertTrue(actor.accept("start dictation in the terminal").startswith("I will not dictate into a terminal."))
         self.assertEqual(desk.pastes, [])
         files = Desk()
         files.add("thunar thunar", "Home - Thunar")
@@ -528,6 +533,25 @@ class SafetyTests(unittest.TestCase):
         said = _actor(files).accept("start dictation")
         self.assertTrue(said.startswith("I can dictate into Firefox, text editors and VS Code"), said)
         self.assertEqual(files.pastes, [])
+        # A program's list or button has the keyboard: refused too.
+        said = _actor(files, code_focus=lambda pid: ("table cell", "notes.txt")).accept("start dictation")
+        self.assertTrue(said.startswith("I can dictate into Firefox, text editors and VS Code"), said)
+        self.assertEqual(files.pastes, [])
+
+    def test_a_text_box_another_program_shows_with_the_keyboard_takes_dictation(self):
+        desk = Desk()
+        box = Box()
+        desk.add("thunar thunar", "Home - Thunar", [box])
+        desk.raise_(desk.add("python3 python3", "Voice OS"))
+        focus = {"now": ("entry", "Search")}
+        actor = _actor(desk, code_focus=lambda pid: focus["now"])
+        self.assertEqual(actor.accept("start dictation"),
+                         "Dictation on in thunar's search box. I check every phrase and never press Enter.")
+        self.assertEqual(actor.accept("holiday photos"), "Wrote that.")
+        self.assertEqual(box.text, "Holiday photos")
+        focus["now"] = ("table cell", "notes.txt")
+        self.assertIn("Dictation stopped", actor.accept("more words"))
+        self.assertEqual(box.text, "Holiday photos")
 
 
 class CodeTests(unittest.TestCase):
@@ -560,7 +584,10 @@ class CodeTests(unittest.TestCase):
         title = "● test.txt - OS - Visual Studio Code"
         self.assertEqual(code_place(("entry", "test.txt"), title), "editor")
         self.assertEqual(code_place(("entry", "Terminal 1, zsh Use Shift+Alt+F1 for terminal accessibility help"), title), "terminal")
-        self.assertEqual(code_place(("entry", "Search: Type Search Term and press Enter to search"), title), "other")
+        # Any other text box is a field (2026-11-03): dictation proves it with the marker, as it proves the editor.
+        self.assertEqual(code_place(("entry", "Search: Type Search Term and press Enter to search"), title), "field")
+        self.assertEqual(code_place(("entry", "Message input"), title), "field")
+        self.assertEqual(code_place(("terminal", ""), title), "terminal")
         self.assertEqual(code_place(("list item", "Accounts: Manage Accounts"), title), "other")
         self.assertEqual(code_place(None, title), "")
 
@@ -577,9 +604,23 @@ class CodeTests(unittest.TestCase):
         self.assertFalse(actor.field.drafting)
         pastes = len(desk.pastes)
         self.assertEqual(actor.accept("start dictation"), "The cursor is in the VS Code terminal. I will not dictate into a terminal.")
-        focus["now"] = ("entry", "Search: Type Search Term and press Enter to search")
+        focus["now"] = ("list item", "Accounts: Manage Accounts")
         self.assertIn("not the file", actor.accept("start dictation"))
         self.assertEqual(len(desk.pastes), pastes)
+
+    def test_any_other_text_box_in_vs_code_takes_dictation_after_the_marker_proves_it(self):
+        desk, wid, _panel, source = self._code()
+        focus = {"now": ("entry", "Search: Type Search Term and press Enter to search")}
+        actor = _actor(desk, code_focus=lambda pid: focus["now"])
+        self.assertEqual(actor.accept("start dictation"),
+                         "Dictation on in VS Code's search box. I check every phrase and never press Enter.")
+        self.assertEqual(desk.pastes[0], MARKER)
+        self.assertEqual(actor.accept("kalman filter"), "Wrote that.")
+        self.assertNotIn("Return", desk.keys)
+        # The keyboard moving to the terminal still stops it before anything is typed there.
+        focus["now"] = ("entry", "Terminal 1, zsh Use Shift+Alt+F1 for terminal accessibility help")
+        self.assertIn("Dictation stopped", actor.accept("rm -rf build"))
+        self.assertNotIn("rm -rf build", "".join(desk.pastes))
 
     def test_no_or_anything_else_types_nothing(self):
         desk, wid, _panel, source = self._code()
@@ -637,3 +678,278 @@ class EditorTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def _proc(tree: dict[int, tuple[str, int, int, int, tuple[str, ...]]]) -> Path:
+    """A fake /proc: pid → (name, parent, process group, terminal's foreground group, argv)."""
+    root = Path(tempfile.mkdtemp())
+    for pid, (comm, ppid, pgrp, tpgid, argv) in tree.items():
+        folder = root / str(pid)
+        folder.mkdir()
+        (folder / "stat").write_text(f"{pid} ({comm}) S {ppid} {pgrp} {pgrp} 34817 {tpgid} 4194304", encoding="utf-8")
+        (folder / "cmdline").write_bytes(b"\0".join(part.encode() for part in argv) + b"\0")
+    return root
+
+
+# Claude Code 2.1.317 in Xfce Terminal, as accessibility read it on 2026-11-03 (paths and account lines shortened).
+CLAUDE_PROMPT = """ ▐▛███▛█   Claude Code v2.1.317
+▝▜██████▀  Opus 5.5 with xhigh effort
+ ▝▝   ▝▝   ~/Desktop/OS
+───────────────────────────────────────────
+❯ {box}
+───────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle)
+"""
+
+
+class AgentScreen:
+    """Claude Code's screen in Xfce Terminal: its box takes a bracketed paste and BackSpace; Enter starts work."""
+
+    def __init__(self, desk) -> None:
+        self.desk = desk
+        self.box = ""
+        self.mode = "prompt"
+        self.sent: list[str] = []
+
+    def text(self, _wid):
+        if self.mode == "asking":
+            return "Do you want to proceed?\n❯ 1. Yes\n  2. No, and tell Claude what to do differently (esc)\n"
+        if self.mode == "busy":
+            return f"> {self.sent[-1] if self.sent else ''}\n✻ Thinking… (esc to interrupt)\n"
+        return CLAUDE_PROMPT.format(box=self.box)
+
+    def key(self, combo):
+        if self.mode != "prompt":
+            return
+        if combo == "ctrl+shift+v":
+            self.box += self.desk.clipboard
+        elif combo == "BackSpace":
+            self.box = self.box[:-1]
+        elif combo == "Return":
+            self.sent.append(self.box)
+            self.box = ""
+            self.mode = "busy"
+
+
+class TerminalDesk(Desk):
+    def __init__(self) -> None:
+        super().__init__()
+        self.screen: AgentScreen | None = None
+
+    def key(self, combo):
+        super().key(combo)
+        if self.screen is not None and self.active is not None and "xfce4-terminal" in self.windows[self.active]["cls"]:
+            self.screen.key(combo)
+
+
+class TerminalAgentTests(unittest.TestCase):
+    def _setup(self, agent=("claude", ("claude",))):
+        desk = TerminalDesk()
+        wid = desk.add("xfce4-terminal xfce4-terminal", "Terminal - ahmad@acer")
+        desk.raise_(desk.add("python3 python3", "Voice OS"))
+        desk.screen = AgentScreen(desk)
+        actor = _actor(desk)
+        actor.field.terminal_text = desk.screen.text
+        # The terminal (pid 4242, as Desk.pid says) runs zsh, whose foreground group is the agent.
+        name, argv = agent
+        actor.field.proc = _proc({5000: ("zsh", 4242, 5000, 5100, ("zsh",)), 5100: (name, 5000, 5100, 5100, argv)})
+        return desk, wid, actor
+
+    def test_claude_codes_box_takes_dictation_after_the_marker_shows_and_goes(self):
+        desk, wid, actor = self._setup()
+        self.assertEqual(actor.accept("start dictation"),
+                         "Dictating to Claude Code in the terminal. Say your request. I will not press Enter; say send "
+                         "it when it is ready.")
+        self.assertEqual(desk.screen.box, "")
+        self.assertEqual(actor.accept("fix the failing test in the parser"), "Wrote that.")
+        self.assertEqual(desk.screen.box, "Fix the failing test in the parser")
+        self.assertNotIn("Return", desk.keys)
+        self.assertEqual(desk.clipboard, "user clipboard")
+
+    def test_send_it_waits_for_approve_submit_then_presses_enter_once(self):
+        desk, wid, actor = self._setup()
+        actor.accept("start dictation")
+        actor.accept("run the tests")
+        self.assertIn("approve submit", actor.accept("send it"))
+        self.assertNotIn("Return", desk.keys)
+        self.assertEqual(actor.accept("approve submit"), "Sent.")
+        self.assertEqual(desk.keys.count("Return"), 1)
+        self.assertEqual(desk.screen.sent, ["Run the tests"])
+
+    def test_nothing_is_typed_while_the_agent_asks_or_works(self):
+        desk, wid, actor = self._setup()
+        desk.screen.mode = "asking"
+        said = actor.accept("start dictation")
+        self.assertTrue(said.startswith("Claude Code is asking you something on the screen."), said)
+        desk.screen.mode = "busy"
+        self.assertTrue(actor.accept("start dictation").startswith("Claude Code is working."))
+        self.assertNotIn("ctrl+shift+v", desk.keys)
+        # A question that comes up during dictation stops it before the next words.
+        desk.screen.mode = "prompt"
+        actor.accept("start dictation")
+        desk.screen.mode = "asking"
+        said = actor.accept("yes")
+        self.assertIn("Dictation stopped", said)
+        self.assertEqual(desk.keys.count("ctrl+shift+v"), 1)
+
+    def test_back_at_the_shell_nothing_is_typed(self):
+        desk, wid, actor = self._setup()
+        actor.field.proc = _proc({5000: ("zsh", 4242, 5000, 5000, ("zsh",))})
+        self.assertTrue(actor.accept("start dictation").startswith("I will not dictate into a terminal."))
+        actor.field.proc = _proc({5000: ("zsh", 4242, 5000, 5100, ("zsh",)), 5100: ("claude", 5000, 5100, 5100, ("claude",))})
+        actor.accept("start dictation")
+        # The agent quits: the next words would be a shell command line.
+        actor.field.proc = _proc({5000: ("zsh", 4242, 5000, 5000, ("zsh",))})
+        self.assertIn("Dictation stopped", actor.accept("rm -rf build"))
+        self.assertNotIn("rm -rf build", desk.screen.box.casefold())
+
+    def test_words_that_would_be_an_agent_command_are_not_typed_first(self):
+        desk, wid, actor = self._setup()
+        actor.accept("start dictation")
+        said = actor.accept("exclamation mark rm -rf build")
+        self.assertTrue(said.startswith("I do not type words that start with"), said)
+        self.assertEqual(desk.screen.box, "")
+
+    def test_an_agent_the_terminal_runs_itself_counts_and_an_older_claude_box_too(self):
+        desk, wid, actor = self._setup()
+        # "xfce4-terminal -x claude": no shell between them (seen 2026-11-03).
+        actor.field.proc = _proc({5100: ("claude", 4242, 5100, 5100, ("claude",))})
+        older = desk.screen.text
+        desk.screen.text = lambda wid: older(wid).replace("❯ ", "> ")
+        self.assertTrue(actor.accept("start dictation").startswith("Dictating to Claude Code in the terminal."))
+
+    def test_codex_by_its_node_script_counts_and_edits_are_refused(self):
+        desk, wid, actor = self._setup(("node", ("node", "/usr/lib/node_modules/@openai/codex/bin/codex.js")))
+        desk.screen.text = lambda _wid: f"› {desk.screen.box}\n\n  ⏎ send   ⌃C quit\n"
+        self.assertTrue(actor.accept("start dictation").startswith("Dictating to Codex in the terminal."))
+        actor.accept("explain the parser")
+        self.assertIn("I only add words and send them", actor.accept("delete the last sentence"))
+        self.assertEqual(desk.screen.box, "Explain the parser")
+
+
+class WriteIntoTests(unittest.TestCase):
+    """A model writes code or a few sentences into the box with the keyboard (Phase 6, Workstream B)."""
+
+    def _code(self, answer):
+        from tests.test_autonomy import Scripted
+
+        desk = Desk()
+        source = Box("import numpy\n")
+        desk.add("com.microsoft.vscode com.microsoft.vscode", "det.py - OS - Visual Studio Code", [source])
+        desk.raise_(desk.add("python3 python3", "Voice OS"))
+        model = Scripted(answer)
+        actor = _actor(desk, code_focus=lambda pid: ("entry", "det.py"), agent_model=model)
+        return desk, source, actor, model
+
+    def test_code_is_written_at_the_cursor_without_fences_read_back_and_never_run(self):
+        desk, source, actor, model = self._code("Here it is:\n```python\ndef det(m):\n    return m[0][0]\n```\nEnjoy.")
+        said = actor.accept("write a python function that calculates the determinant of a matrix")
+        self.assertEqual(said, "Wrote 2 lines into VS Code, and read it back. I did not run or save it.")
+        self.assertEqual(source.text, "import numpy\ndef det(m):\n    return m[0][0]")
+        self.assertNotIn("Return", desk.keys)
+        self.assertNotIn("ctrl+s", desk.keys)
+        self.assertFalse(actor.field.drafting)
+        from voice_os.ptt import CODE_WRITE_SYSTEM
+
+        self.assertEqual(model.systems, [CODE_WRITE_SYSTEM])
+
+    def test_an_explanation_goes_into_the_focused_editor_named_in_the_words(self):
+        desk, source, actor, model = self._code("Sensor fusion combines readings from several sensors.")
+        said = actor.accept("write a short explanation of sensor fusion into the currently focused editor")
+        self.assertTrue(said.startswith("Wrote 7 words into VS Code"), said)
+        self.assertTrue(source.text.endswith("Sensor fusion combines readings from several sensors."), source.text)
+        self.assertIn("sensor fusion", model.prompts[0])
+        self.assertNotIn("editor", model.prompts[0])
+
+    def test_without_a_model_or_a_box_nothing_is_typed(self):
+        from tests.test_autonomy import Scripted
+
+        desk = Desk()
+        desk.add("com.microsoft.vscode com.microsoft.vscode", "det.py - OS - Visual Studio Code", [Box()])
+        desk.raise_(desk.add("python3 python3", "Voice OS"))
+        actor = _actor(desk, code_focus=lambda pid: ("entry", "det.py"),
+                       agent_model=Scripted(problem="GROQ_API_KEY is not set."))
+        self.assertTrue(actor.accept("write a python function that adds two numbers").startswith(
+            "Writing that needs a language model"))
+        self.assertEqual(desk.pastes, [])
+        actor = _actor(desk, code_focus=lambda pid: ("list item", "Accounts"), agent_model=Scripted("def f(): pass"))
+        self.assertIn("not the file", actor.accept("write a python function that adds two numbers"))
+        self.assertEqual(desk.pastes, [])
+
+
+CLAUDE_ANSWER = """> Inspect the current project
+⏺ I'll look at the project structure first.
+⏺ Bash(ls)
+  ⎿  src tests docs
+⏺ The project is a voice assistant. Tests live in tests/ and pass.
+───────────────────────────────────────────
+❯ {box}
+───────────────────────────────────────────
+  ⏵⏵ auto mode on (shift+tab to cycle)
+"""
+
+
+class AskAgentTests(unittest.TestCase):
+    def _setup(self):
+        from types import SimpleNamespace
+
+        desk = TerminalDesk()
+        desk.add("xfce4-terminal xfce4-terminal", "Terminal - ahmad@acer")
+        desk.raise_(desk.add("python3 python3", "Voice OS"))
+        desk.screen = AgentScreen(desk)
+        actor = _actor(desk)
+        actor.field.terminal_text = desk.screen.text
+        actor.runtime.screen = SimpleNamespace(terminal_text=desk.screen.text)
+        actor.field.proc = _proc({5000: ("zsh", 4242, 5000, 5100, ("zsh",)), 5100: ("claude", 5000, 5100, 5100,
+                                                                                    ("claude",))})
+        return desk, actor
+
+    def test_ask_claude_code_types_the_request_and_waits_for_approve_submit_to_send(self):
+        desk, actor = self._setup()
+        said = actor.accept("ask claude code to inspect the current project")
+        self.assertEqual(said, "Wrote it in Claude Code's box: Inspect the current project. Say send it to send it; "
+                               "I ask for approve submit first.")
+        self.assertEqual(desk.screen.box, "Inspect the current project")
+        self.assertNotIn("Return", desk.keys)
+        self.assertIn("approve submit", actor.accept("send it"))
+        self.assertEqual(actor.accept("approve submit"), "Sent.")
+        self.assertEqual(desk.screen.sent, ["Inspect the current project"])
+
+    def test_the_file_in_use_is_named_when_the_request_says_it(self):
+        desk, actor = self._setup()
+        target = Path(tempfile.mkdtemp()) / "main.py"
+        target.write_text("print(1)\n", encoding="utf-8")
+        from voice_os.options import remember_place
+
+        remember_place(actor.runtime.notes, file=target)
+        actor.accept("ask claude code to improve it")
+        self.assertEqual(desk.screen.box, f"Improve it (the file: {target})")
+
+    def test_a_busy_or_absent_agent_types_nothing(self):
+        desk, actor = self._setup()
+        desk.screen.mode = "busy"
+        self.assertTrue(actor.accept("ask claude code to run the tests").startswith("Claude Code is working."))
+        actor.field.proc = _proc({5000: ("zsh", 4242, 5000, 5000, ("zsh",))})
+        # With no Codex in a terminal the request becomes a read-only Codex job after approve submit (Phase 7,
+        # voice_os.agentjobs; tests/test_agentjobs.py); with no codex program on the PATH, nothing at all. Before
+        # Phase 7 this said "Codex is not running in a terminal."
+        from voice_os.agentjobs import Board
+
+        actor.runtime.agent_jobs = Board(Path(tempfile.mkdtemp()) / "jobs")
+        with mock.patch.dict(os.environ, {"PATH": tempfile.mkdtemp()}):
+            said = actor.accept("ask codex to run the tests")
+        self.assertEqual(said, "Codex is not installed: there is no codex program on your PATH, so I started nothing.")
+        self.assertIsNone(actor.runtime.pending)
+        self.assertNotIn("ctrl+shift+v", desk.keys)
+
+    def test_what_did_claude_say_reads_its_last_answer_from_the_screen(self):
+        desk, actor = self._setup()
+        desk.screen.text = lambda _wid: CLAUDE_ANSWER.format(box="")
+        actor.runtime.screen.terminal_text = desk.screen.text
+        actor.runtime.proc = actor.field.proc
+        said = actor.accept("what did claude say")
+        self.assertEqual(said, "Claude Code says: I'll look at the project structure first. Bash(ls) The project is a "
+                               "voice assistant. Tests live in tests/ and pass.")
+        record = list(actor.runtime.audit.records)[-1]
+        self.assertEqual(record["capability"], "agent_answer")
+        self.assertNotIn("voice assistant", json.dumps(record))

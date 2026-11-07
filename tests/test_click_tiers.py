@@ -10,6 +10,7 @@ it refuses and points to "click <words>", which asks. Nothing here touches the r
 from __future__ import annotations
 
 from tests import test_keyactions
+from tests.test_autonomy import Scripted, _plan
 from tests.test_clicks import _setup as click_setup
 from tests.test_clicks import _word as click_word
 from tests.test_controls import _actor
@@ -17,7 +18,12 @@ from tests.test_hints import FakeOverlay
 from tests.test_hints import _setup as hint_setup
 from tests.test_hints import _words as hint_words
 
-LABELS = ("Download", "Install", "Save File", "Add to Firefox")
+LABELS = ("Download", "Install", "Save File", "Add to Firefox",
+          # Git and publishing controls: VS Code's Sync Changes pushes commits, GitHub's Comment posts in public,
+          # a commit or pull request is published, and Replace or Overwrite changes files.
+          "Commit", "Commit changes", "Push", "Push origin", "Force push", "Sync Changes", "Comment", "Fork",
+          "Create pull request", "Create draft pull request", "Create repository", "Create issue", "Replace",
+          "Overwrite")
 TITLE = "Get the app — Mozilla Firefox"
 
 
@@ -64,3 +70,16 @@ class CrossSliceTierTests(test_keyactions.Shortcuts):
                     self.assertEqual(said, f"The pointer is on {spoken}. Say click {spoken}; I will ask for approve "
                                            "submit.")
                     self.assertEqual(desk.buttons, [])
+
+
+class AutopilotTierTests(test_keyactions.Shortcuts):
+    def test_a_model_step_that_clicks_sync_changes_waits_for_approve_submit(self):
+        # With autonomy auto, tier 0-1 steps run without asking: a push through VS Code's button must not be one.
+        model = Scripted(_plan(["push my commits"], {"part": 1, "do": "click sync changes"}))
+        desk, _wid, actor = click_setup(_row("Sync Changes", 400, 500), "code code",
+                                        "voice-os - Visual Studio Code", agent_model=model)
+        said = actor.accept("autopilot push my commits to github")
+        self.assertIn("Say approve submit to click the sync changes control.", said)
+        self.assertEqual(desk.clicks, [])
+        self.assertEqual(actor.accept("approve"), "Say approve submit.")
+        self.assertEqual(desk.clicks, [])

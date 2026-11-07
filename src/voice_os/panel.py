@@ -327,9 +327,14 @@ class Panel:
             # Only the window keeps tasks on disk: it is the one instance, so it alone may mark open tasks interrupted.
             tasks=STATE / "tasks.sqlite3",
             approvals_log=STATE / "approvals.jsonl",
+            # What "it", the page opened and the summary were, kept across a restart (voice_os.contextstore).
+            context=STATE / "context.sqlite3",
         )
         if self.actor.interrupted_at_start:
             print(f"tasks interrupted by the last exit: {self.actor.interrupted_at_start}", flush=True)
+        if self.actor.notice:
+            # A state file that could not be read was set aside; the first reply says it too.
+            print(self.actor.notice, flush=True)
         self.actor.runtime.addon_stash = planner.stash
         self.actor.runtime.speaker = lambda text: print(text, flush=True) if text else None
         self.actor.runtime.on_plan = lambda text: self._idle_plan(text)
@@ -1007,12 +1012,15 @@ class Panel:
         print(text, flush=True)
         if token.cancelled or not text:
             return
+        # Nothing is heard while this plays, so a question it asks is timed from its end (approvals.Broker.heard).
+        asked = self.actor.approvals.waiting()
         self.speaking = True
         try:
             speak(text, token)
         finally:
             self.speaking = False
             self._quiet_until = time.monotonic() + ECHO_SECONDS
+            self.actor.approvals.heard(asked)
 
     def _confirm(self, text: str) -> None:
         from gi.repository import GLib
@@ -1201,7 +1209,7 @@ class Panel:
         self.last_line.set_text(f"Last: {_clip(last)}")
         session = self.actor.autopilot.last
         working = session is not None and session.state in {"running", "waiting", "paused", "recovering"}
-        self.task_line.set_text(_clip(self.actor.autopilot.progress(), 400) if working else "")
+        self.task_line.set_text(self.actor.autopilot.board()[:900] if working else "")
         self.task_line.set_visible(working)
         if working and session is not None and session.plan is not None:
             phrases = [step.phrase or step.text for step in session.plan.steps]

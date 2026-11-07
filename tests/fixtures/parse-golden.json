@@ -94,6 +94,32 @@
   "kind": "dictation",
   "text": "approve submit"
  },
+ "ask claude code to explain the failing tests": {
+  "extra": {
+   "agent": "claude",
+   "request": "explain the failing tests"
+  },
+  "kind": "action",
+  "name": "start_agent_job",
+  "text": "ask claude code to explain the failing tests"
+ },
+ "ask claude to explain the architecture": {
+  "extra": {
+   "project": "this"
+  },
+  "kind": "action",
+  "name": "explain_with_claude",
+  "text": "ask claude to explain the architecture"
+ },
+ "ask codex to inspect my robotics repository and explain the failing tests": {
+  "extra": {
+   "agent": "codex",
+   "request": "inspect my robotics repository and explain the failing tests"
+  },
+  "kind": "action",
+  "name": "start_agent_job",
+  "text": "ask codex to inspect my robotics repository and explain the failing tests"
+ },
  "calendar week": {
   "extra": {
    "section": "week"
@@ -247,6 +273,22 @@
   "kind": "dictation",
   "text": "cancel everything"
  },
+ "cancel the claude job": {
+  "extra": {
+   "agent": "claude"
+  },
+  "kind": "action",
+  "name": "cancel_agent_job",
+  "text": "cancel the claude job"
+ },
+ "cancel the codex job": {
+  "extra": {
+   "agent": "codex"
+  },
+  "kind": "action",
+  "name": "cancel_agent_job",
+  "text": "cancel the codex job"
+ },
  "cancel the task": {
   "kind": "dictation",
   "text": "cancel the task"
@@ -254,6 +296,19 @@
  "cancel the timers": {
   "kind": "dictation",
   "text": "cancel the timers"
+ },
+ "choose for me": {
+  "extra": {
+   "want": "-"
+  },
+  "kind": "action",
+  "name": "choose_option",
+  "text": "choose for me"
+ },
+ "clear this task context": {
+  "kind": "action",
+  "name": "clear_task_context",
+  "text": "clear this task context"
  },
  "click accept": {
   "extra": {
@@ -362,6 +417,15 @@
   "kind": "action",
   "name": "click_pointer",
   "text": "click here"
+ },
+ "click in the search box": {
+  "extra": {
+   "index": "only",
+   "label": "search box"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "click in the search box"
  },
  "click log in": {
   "extra": {
@@ -778,6 +842,15 @@
   "name": "media_seek",
   "text": "fast forward"
  },
+ "find a dark theme": {
+  "extra": {
+   "text": "dark theme",
+   "where": "extensions"
+  },
+  "kind": "action",
+  "name": "search_here",
+  "text": "find a dark theme"
+ },
  "find cancel token": {
   "kind": "action",
   "name": "search_approved_files",
@@ -798,6 +871,31 @@
   "kind": "action",
   "name": "open_own_repository",
   "text": "find my classroom os repository"
+ },
+ "find the latest version of my thesis": {
+  "extra": {
+   "words": "thesis"
+  },
+  "kind": "action",
+  "name": "latest_file",
+  "text": "find the latest version of my thesis"
+ },
+ "find the main python file": {
+  "extra": {
+   "kind": "python"
+  },
+  "kind": "action",
+  "name": "main_file",
+  "text": "find the main python file"
+ },
+ "find the search box": {
+  "extra": {
+   "index": "only",
+   "label": "search box"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "find the search box"
  },
  "fix the failing tests": {
   "kind": "dictation",
@@ -977,6 +1075,16 @@
   "name": "force_stop_app",
   "text": "force quit mousepad"
  },
+ "forget that": {
+  "kind": "action",
+  "name": "forget_last",
+  "text": "forget that"
+ },
+ "forget the context": {
+  "kind": "action",
+  "name": "forget_context",
+  "text": "forget the context"
+ },
  "format the document": {
   "extra": {
    "action": "format_document",
@@ -1100,6 +1208,14 @@
   "name": "page_control",
   "text": "go forward"
  },
+ "go into projects": {
+  "extra": {
+   "name": "projects"
+  },
+  "kind": "action",
+  "name": "open_here",
+  "text": "go into projects"
+ },
  "go to chat": {
   "kind": "action",
   "name": "open_site",
@@ -1217,6 +1333,15 @@
   "name": "open_app",
   "target": "search"
  },
+ "go to the search field": {
+  "extra": {
+   "index": "only",
+   "label": "search field"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "go to the search field"
+ },
  "go to the search view": {
   "extra": {
    "action": "search_view",
@@ -1331,6 +1456,18 @@
   "name": "system_status",
   "text": "how much disk space do i have"
  },
+ "i like dark themes": {
+  "kind": "dictation",
+  "text": "i like dark themes"
+ },
+ "i prefer light themes": {
+  "extra": {
+   "want": "light themes"
+  },
+  "kind": "action",
+  "name": "choose_option",
+  "text": "prefer light themes"
+ },
  "icon view": {
   "extra": {
    "action": "icon_view",
@@ -1339,6 +1476,25 @@
   "kind": "action",
   "name": "key_action",
   "text": "icon view"
+ },
+ "install it": {
+  "extra": {
+   "kind": "-",
+   "name": "-",
+   "option": "it",
+   "window": "-"
+  },
+  "kind": "action",
+  "name": "install_option",
+  "text": "install it"
+ },
+ "is claude done": {
+  "extra": {
+   "agent": "claude"
+  },
+  "kind": "action",
+  "name": "agent_answer",
+  "text": "is claude done"
  },
  "is firefox responding": {
   "extra": {
@@ -1498,6 +1654,18 @@
   "kind": "action",
   "name": "move_pointer",
   "text": "move the mouse to the center"
+ },
+ "move these documents into a folder called reports": {
+  "extra": {
+   "digest": "new",
+   "folder": "reports",
+   "kind": "documents",
+   "plan": "new",
+   "where": "here"
+  },
+  "kind": "action",
+  "name": "move_files",
+  "text": "move these documents into a folder called reports"
  },
  "mute": {
   "extra": {
@@ -2072,6 +2240,33 @@
   "target": "instagram",
   "text": "open instagram"
  },
+ "open it": {
+  "extra": {
+   "kind": "-",
+   "name": "-",
+   "option": "it",
+   "window": "-"
+  },
+  "kind": "action",
+  "name": "open_option",
+  "text": "open it"
+ },
+ "open it again": {
+  "extra": {
+   "what": "it"
+  },
+  "kind": "action",
+  "name": "open_again",
+  "text": "open it again"
+ },
+ "open it in vs code": {
+  "extra": {
+   "project": "this"
+  },
+  "kind": "action",
+  "name": "open_project",
+  "text": "open it in vs code"
+ },
  "open its read me": {
   "kind": "action",
   "name": "open_readme",
@@ -2434,6 +2629,14 @@
   "name": "menu_key",
   "text": "open the edit menu"
  },
+ "open the file again": {
+  "extra": {
+   "what": "file"
+  },
+  "kind": "action",
+  "name": "open_again",
+  "text": "open the file again"
+ },
  "open the file manager": {
   "extra": {
    "mode": "launch"
@@ -2501,6 +2704,14 @@
   "kind": "control",
   "name": "open_app",
   "target": "firefox"
+ },
+ "open the folder for my projects": {
+  "extra": {
+   "want": "projects"
+  },
+  "kind": "action",
+  "name": "open_folder_for",
+  "text": "open the folder for my projects"
  },
  "open the help menu": {
   "extra": {
@@ -2576,6 +2787,22 @@
   "kind": "control",
   "name": "open_app",
   "target": "mozilla firefox"
+ },
+ "open the one about robots": {
+  "extra": {
+   "want": "robots"
+  },
+  "kind": "action",
+  "name": "open_best",
+  "text": "open the one about robots"
+ },
+ "open the page again": {
+  "extra": {
+   "what": "page"
+  },
+  "kind": "action",
+  "name": "open_again",
+  "text": "open the page again"
  },
  "open the panel": {
   "extra": {
@@ -2772,6 +2999,17 @@
   "target": "youtube",
   "text": "open youtube"
  },
+ "organize my robotics notes": {
+  "extra": {
+   "digest": "new",
+   "kind": "notes",
+   "plan": "new",
+   "words": "robotics"
+  },
+  "kind": "action",
+  "name": "organize_files",
+  "text": "organize my robotics notes"
+ },
  "page down": {
   "extra": {
    "action": "down"
@@ -2811,6 +3049,14 @@
  "pause writing": {
   "kind": "dictation",
   "text": "pause writing"
+ },
+ "pick the best one for me": {
+  "extra": {
+   "want": "-"
+  },
+  "kind": "action",
+  "name": "choose_option",
+  "text": "pick the best one for me"
  },
  "plan a change": {
   "kind": "action",
@@ -2872,6 +3118,14 @@
   "kind": "action",
   "name": "pick_result",
   "text": "play the last video"
+ },
+ "play the one about robots": {
+  "extra": {
+   "want": "robots"
+  },
+  "kind": "action",
+  "name": "open_best",
+  "text": "play the one about robots"
  },
  "play the second video": {
   "extra": {
@@ -3015,6 +3269,15 @@
   "target": "github",
   "text": "pull requests"
  },
+ "put everything back": {
+  "extra": {
+   "digest": "new",
+   "plan": "new"
+  },
+  "kind": "action",
+  "name": "undo_files",
+  "text": "put everything back"
+ },
  "quick open": {
   "extra": {
    "action": "quick_open",
@@ -3047,6 +3310,14 @@
   "kind": "action",
   "name": "stop_app",
   "text": "quit mousepad"
+ },
+ "read more options": {
+  "extra": {
+   "start": "more"
+  },
+  "kind": "action",
+  "name": "read_options",
+  "text": "read more options"
  },
  "read resume draft": {
   "kind": "dictation",
@@ -3083,6 +3354,11 @@
   "name": "list_first_results",
   "text": "read the first three results"
  },
+ "read the options": {
+  "kind": "action",
+  "name": "list_results",
+  "text": "read the options"
+ },
  "read the results": {
   "kind": "action",
   "name": "list_results",
@@ -3106,6 +3382,11 @@
   "kind": "action",
   "name": "read_window_tabs",
   "text": "read the tabs"
+ },
+ "read this article": {
+  "kind": "action",
+  "name": "read_page",
+  "text": "read this article"
  },
  "read this page": {
   "kind": "action",
@@ -3140,6 +3421,17 @@
   "kind": "action",
   "name": "page_control",
   "text": "reload the page"
+ },
+ "rename these files consistently": {
+  "extra": {
+   "digest": "new",
+   "kind": "files",
+   "plan": "new",
+   "where": "here"
+  },
+  "kind": "action",
+  "name": "rename_files",
+  "text": "rename these files consistently"
  },
  "reopen the closed tab": {
   "extra": {
@@ -3279,6 +3571,15 @@
  "save resume draft": {
   "kind": "dictation",
   "text": "save resume draft"
+ },
+ "save that summary": {
+  "extra": {
+   "name": "summary",
+   "where": "documents"
+  },
+  "kind": "action",
+  "name": "save_summary_file",
+  "text": "save that summary"
  },
  "save the file": {
   "extra": {
@@ -3432,6 +3733,24 @@
   "kind": "action",
   "name": "search_approved_files",
   "text": "search for cats"
+ },
+ "search for dark themes": {
+  "extra": {
+   "text": "dark themes",
+   "where": "extensions"
+  },
+  "kind": "action",
+  "name": "search_here",
+  "text": "search for dark themes"
+ },
+ "search for themes": {
+  "extra": {
+   "text": "themes",
+   "where": "extensions"
+  },
+  "kind": "action",
+  "name": "search_here",
+  "text": "search for themes"
  },
  "search git hub": {
   "extra": {
@@ -3664,6 +3983,15 @@
   "name": "search_approved_files",
   "text": "search stanford ai for"
  },
+ "search the extensions for themes": {
+  "extra": {
+   "text": "themes",
+   "where": "extensions"
+  },
+  "kind": "action",
+  "name": "search_here",
+  "text": "search the extensions for themes"
+ },
  "search the web": {
   "kind": "action",
   "name": "search_web",
@@ -3673,11 +4001,25 @@
   "kind": "dictation",
   "text": "search the web for"
  },
+ "search the web for its documentation": {
+  "kind": "action",
+  "name": "search_docs",
+  "text": "search the web for its documentation"
+ },
  "search the web for robots": {
   "kind": "action",
   "name": "search_web",
   "query": "robots",
   "text": "search the web for robots"
+ },
+ "search themes": {
+  "extra": {
+   "text": "themes",
+   "where": "extensions"
+  },
+  "kind": "action",
+  "name": "search_here",
+  "text": "search themes"
  },
  "search wiki for": {
   "extra": {
@@ -3764,6 +4106,35 @@
   "name": "key_action",
   "text": "select all"
  },
+ "select the documentation tab": {
+  "extra": {
+   "index": "only",
+   "label": "documentation"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "select the documentation tab"
+ },
+ "select the installation tab": {
+  "extra": {
+   "index": "only",
+   "label": "installation"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "select the installation tab"
+ },
+ "set it as my theme": {
+  "extra": {
+   "kind": "-",
+   "name": "-",
+   "option": "it",
+   "window": "-"
+  },
+  "kind": "action",
+  "name": "use_option",
+  "text": "set it as my theme"
+ },
  "show desktop": {
   "extra": {
    "action": "show_desktop",
@@ -3791,9 +4162,27 @@
   "name": "key_action",
   "text": "show hidden files"
  },
+ "show me its python files": {
+  "extra": {
+   "kind": "python",
+   "where": "here"
+  },
+  "kind": "action",
+  "name": "list_files",
+  "text": "show me its python files"
+ },
  "show me the fields that still need information": {
   "kind": "dictation",
   "text": "show me the fields that still need information"
+ },
+ "show me the python files in it": {
+  "extra": {
+   "kind": "python",
+   "where": "here"
+  },
+  "kind": "action",
+  "name": "list_files",
+  "text": "show me the python files in it"
  },
  "show numbers": {
   "kind": "action",
@@ -4008,6 +4397,22 @@
   "kind": "control",
   "name": "stop"
  },
+ "stop claude code": {
+  "extra": {
+   "agent": "claude"
+  },
+  "kind": "action",
+  "name": "cancel_agent_job",
+  "text": "stop claude code"
+ },
+ "stop codex": {
+  "extra": {
+   "agent": "codex"
+  },
+  "kind": "action",
+  "name": "cancel_agent_job",
+  "text": "stop codex"
+ },
  "stop the video": {
   "extra": {
    "action": "pause"
@@ -4023,6 +4428,11 @@
  "submit the form": {
   "kind": "dictation",
   "text": "submit the form"
+ },
+ "summarize it": {
+  "kind": "action",
+  "name": "summarize_it",
+  "text": "summarize it"
  },
  "summarize this page": {
   "kind": "action",
@@ -4156,6 +4566,37 @@
   "name": "undo_change",
   "text": "undo the change"
  },
+ "undo the file changes": {
+  "extra": {
+   "digest": "new",
+   "plan": "new"
+  },
+  "kind": "action",
+  "name": "undo_files",
+  "text": "undo the file changes"
+ },
+ "use it": {
+  "extra": {
+   "kind": "-",
+   "name": "-",
+   "option": "it",
+   "window": "-"
+  },
+  "kind": "action",
+  "name": "use_option",
+  "text": "use it"
+ },
+ "use that theme": {
+  "extra": {
+   "kind": "-",
+   "name": "-",
+   "option": "it",
+   "window": "-"
+  },
+  "kind": "action",
+  "name": "use_option",
+  "text": "use that theme"
+ },
  "volume down": {
   "extra": {
    "change": "down"
@@ -4258,6 +4699,14 @@
   "target": "watch_later",
   "text": "watch later"
  },
+ "what are my options": {
+  "extra": {
+   "start": "1"
+  },
+  "kind": "action",
+  "name": "read_options",
+  "text": "what are my options"
+ },
  "what are the results": {
   "kind": "action",
   "name": "list_results",
@@ -4296,24 +4745,74 @@
   "name": "project_changes",
   "text": "what changed in the project"
  },
+ "what did claude say": {
+  "extra": {
+   "agent": "claude"
+  },
+  "kind": "action",
+  "name": "agent_answer",
+  "text": "what did claude say"
+ },
+ "what did codex say": {
+  "extra": {
+   "agent": "codex"
+  },
+  "kind": "action",
+  "name": "agent_answer",
+  "text": "what did codex say"
+ },
  "what did i download": {
   "kind": "action",
   "name": "recent_downloads",
   "text": "what did i download"
  },
+ "what did you do with my files": {
+  "kind": "action",
+  "name": "file_changes",
+  "text": "what did you do with my files"
+ },
  "what did you hear": {
   "kind": "dictation",
   "text": "what did you hear"
+ },
+ "what do you remember": {
+  "extra": {
+   "scope": "all"
+  },
+  "kind": "action",
+  "name": "recall_context",
+  "text": "what do you remember"
+ },
+ "what do you remember about this task": {
+  "extra": {
+   "scope": "task"
+  },
+  "kind": "action",
+  "name": "recall_context",
+  "text": "what do you remember about this task"
  },
  "what failed": {
   "kind": "action",
   "name": "test_results",
   "text": "what failed"
  },
+ "what folders are here": {
+  "kind": "action",
+  "name": "list_here",
+  "text": "what folders are here"
+ },
  "what folders are on my desktop": {
   "kind": "action",
   "name": "list_desktop",
   "text": "what folders are on my desktop"
+ },
+ "what is inside lab projects": {
+  "extra": {
+   "name": "lab projects"
+  },
+  "kind": "action",
+  "name": "list_subfolders",
+  "text": "what is inside lab projects"
  },
  "what is my ip address": {
   "extra": {
@@ -4365,6 +4864,16 @@
   "name": "cli_answer",
   "text": "what kernel am i running"
  },
+ "what technologies does it use": {
+  "kind": "action",
+  "name": "project_tech",
+  "text": "what technologies does it use"
+ },
+ "what theme am i using": {
+  "kind": "action",
+  "name": "theme_status",
+  "text": "what theme am i using"
+ },
  "what time is it": {
   "kind": "dictation",
   "text": "what time is it"
@@ -4388,6 +4897,14 @@
   "name": "where_am_i",
   "text": "where am i"
  },
+ "where do i keep my notes": {
+  "extra": {
+   "want": "notes"
+  },
+  "kind": "action",
+  "name": "find_folder",
+  "text": "where do i keep my notes"
+ },
  "where is the file read me dot md": {
   "extra": {
    "file": "read me dot md"
@@ -4405,9 +4922,41 @@
   "name": "cli_answer",
   "text": "which branch am i on"
  },
+ "which folder has my projects": {
+  "extra": {
+   "want": "projects"
+  },
+  "kind": "action",
+  "name": "find_folder",
+  "text": "which folder has my projects"
+ },
  "which model are you using": {
   "kind": "dictation",
   "text": "which model are you using"
+ },
+ "which one is about robots": {
+  "extra": {
+   "want": "robots"
+  },
+  "kind": "action",
+  "name": "choose_option",
+  "text": "which one is about robots"
+ },
+ "which one should i choose": {
+  "extra": {
+   "want": "-"
+  },
+  "kind": "action",
+  "name": "choose_option",
+  "text": "which one should i choose"
+ },
+ "which project contains my lidar code": {
+  "extra": {
+   "words": "lidar"
+  },
+  "kind": "action",
+  "name": "find_in_files",
+  "text": "which project contains my lidar code"
  },
  "which python am i using": {
   "extra": {

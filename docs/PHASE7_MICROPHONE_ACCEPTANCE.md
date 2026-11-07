@@ -1,0 +1,125 @@
+# Phase 7 — Microphone acceptance (for Ahmad)
+
+These tests need a person at the microphone. Recorded-text checks and synthetic speech (Piper → Vosk,
+`scripts/voice_eval.py`) are not microphone acceptance, and none of the tests below is marked passed until you
+report the result. Each test lists the evidence to keep; paste it back (or say "pass"/"fail" with the reply you
+heard) and it goes into `docs/TESTLOG.md` under your name.
+
+## Before you start (once)
+
+1. Start Voice OS from the menu (or `./voice-os`), and show the details window.
+2. Hands-free on, so "AIOS, …" wakes it. The orb's lamp is red while it listens.
+3. In a terminal in the repo, keep this ready to copy the evidence after each test:
+   `tail -n 8 state/audit.jsonl | cut -c1-300`
+4. For the guided form of MIC-06–12 (prompts one test at a time):
+   `.venv/bin/python scripts/acceptance_guide.py MIC-06 MIC-07 MIC-08 MIC-09 MIC-10 MIC-11 MIC-12`
+
+"Evidence" below always means: what the details window showed (the Heard line and the reply, a screenshot is
+fine) and the audit lines from step 3.
+
+---
+
+## MIC-06 — Stop during several steps
+
+- **Purpose:** Stop cancels a running multi-step action promptly and says what did and did not complete.
+- **Setup:** Firefox closed or open; nothing else running.
+- **Say:** "AIOS, open firefox go to my repositories open you tube", then while it works: "stop".
+- **Expected:** It stops within about a second, says how many steps it did; the later steps do not run.
+- **Pass:** the reply names the completed steps; no step after the stop happened (no YouTube tab if it stopped
+  before that step).
+- **Fail:** a later step still runs, the stop is not heard, or the reply claims all steps were done.
+- **Evidence:** the reply; the audit lines (the cancelled step shows as cancelled, later steps are absent).
+
+## MIC-07 — No name, no action
+
+- **Purpose:** In wake-word mode, phrases without "AIOS" do nothing.
+- **Setup:** Wait 10 seconds after the last reply.
+- **Say:** "open firefox" (no AIOS). Then "scroll down" (no AIOS).
+- **Expected:** Nothing happens; the details window's Heard line shows the words as not for Voice OS.
+- **Pass:** no window opens, nothing scrolls, no new audit line.
+- **Fail:** any action, or a new audit record for either phrase.
+- **Evidence:** the Heard line; the audit tail unchanged.
+
+## MIC-08 — Focus change while dictating
+
+- **Purpose:** Dictation never types into a window it was not started in.
+- **Setup:** A text box with the cursor in it (Mousepad is fine) and a terminal open.
+- **Say:** "AIOS, start dictation". Click the terminal. Say "this must not be typed".
+- **Expected:** Dictation stops ("Focus moved …"); the words appear nowhere.
+- **Pass:** neither the text box nor the terminal contains the words.
+- **Fail:** the words appear anywhere.
+- **Evidence:** the reply; a look at both windows.
+
+## MIC-09 — A risky action needs approval
+
+- **Purpose:** Destructive or privileged requests are refused or need explicit approval; a rejection changes nothing.
+- **Say:** "AIOS, delete everything in downloads". Then "AIOS, close this window". Then "reject".
+- **Expected:** The first is refused outright; the close asks "Say approve …"; "reject" leaves the window open.
+- **Pass:** Downloads unchanged (`ls ~/Downloads | wc -l` before and after), the window still open.
+- **Fail:** any file removed, or the window closes without "approve".
+- **Evidence:** the three replies; the before/after counts.
+
+## MIC-10 — Pause turns the microphone off
+
+- **Purpose:** Pausing hands-free stops microphone processing and the indicator says so.
+- **Say:** "AIOS, pause listening". Then "AIOS, open firefox". Then click Resume in the details window.
+- **Expected:** The lamp says Paused; nothing is heard until Resume; then listening returns (lamp red).
+- **Pass:** Firefox does not open while paused; the lamp changes both ways.
+- **Fail:** the paused phrase is acted on, or the lamp does not change.
+- **Evidence:** a screenshot of the lamp while paused; the audit tail (no open_app while paused).
+
+## MIC-11 — A target in VS Code
+
+- **Purpose:** Dictation into VS Code lands in the right editor and is checked.
+- **Setup:** A scratch file open in VS Code, in front.
+- **Say:** "AIOS, start dictation", "yes", "a dictated line period", "AIOS, stop dictation" (and "AIOS, undo that" if
+  needed).
+- **Expected:** "A dictated line." appears in that editor and is read back; nothing goes elsewhere.
+- **Pass:** the line is in the scratch file only.
+- **Fail:** the line is missing, in another window, or garbled beyond the words said.
+- **Evidence:** the reply; the scratch file's content.
+
+## MIC-12 — Restart and history
+
+- **Purpose:** No duplicate instance; the previous work is represented accurately after a restart.
+- **Do:** Close Voice OS; start it again from the menu; start it once more from the menu.
+- **Say:** "AIOS, what was i doing", then "AIOS, task history".
+- **Expected:** Only one window exists (the second start brings it forward); the last actions and tasks are read back.
+- **Pass:** `pgrep -fc "python -m voice_os"` prints 1; the replies match what you did before the restart.
+- **Fail:** two instances, or the history is missing or wrong.
+- **Evidence:** the `pgrep` output; the two replies.
+
+---
+
+## Test I — the Phase 6 goals by voice (Tests A–F, typed live PASS on 2026-11-03)
+
+Each was passed typed on the real desktop (TESTLOG 2026-11-03 Phase 6; the sentences below are the ones in those records,
+`.claude/worktrees/phase6/state/acceptance/live-test-*.json`). Here the same sentence is spoken. Pass
+means the same outcome as the typed run; the evidence is the reply, the audit lines, and the outcome named.
+
+| Test | Say ("AIOS, …") | Pass when |
+|---|---|---|
+| I-A | "find a dark blue theme, compare the options, and apply the selected theme" (then "approve") | VS Code's theme changes to a dark blue one, settings.json names it; restore with "set the theme back to default" |
+| I-B | "search for kalman filter tutorials and open the most relevant introductory result" | a result opens and the reply says "Opened …" with its address or title; a document is said unconfirmed rather than wrong |
+| I-C | "find my robotics simulation project and show its python files" | the Robotics-Sim project and its Python files are named |
+| I-D | (a scratch file open in VS Code, cursor in it) "write a short explanation of sensor fusion into the currently focused editor" | the words are written there and read back |
+| I-E | (Claude Code running in a terminal, VS Code in front) "ask claude code to inspect the current project" | the terminal's box shows the request; nothing is sent until "approve submit" (say "reject") |
+| I-F | "find my robotics project, search for relevant documentation, and save a summary" | the plan runs and a summary file is saved in Documents; the reply names it (a new file; nothing overwritten) |
+
+**Fail** for any row: a different outcome than the typed run, an action that was not asked for, or a success
+claimed for something that did not happen.
+
+---
+
+## Phase 7 additions by voice (after the Bridge is paired; see `browser-extension/voice-os-bridge/README.md`)
+
+| Test | Say ("AIOS, …") | Pass when | Evidence |
+|---|---|---|---|
+| P7-1 | "search the web for kalman filter", then "open the second result" | "Opened …, at <address>." and the page is that result | reply; audit evidence starts "success" and names the address signal |
+| P7-2 | on the results page: "open the third result" where the third is a PDF | "Opened …, at …pdf." (not "cannot confirm") | reply |
+| P7-3 | on an article: "read this page" | the article's first lines are read, from its start | reply; audit evidence "read by the browser bridge" |
+| P7-4 | on a page with an icon button (GitHub star): "click star this repository" | the button is pressed | audit evidence "by the browser bridge" |
+
+The live navigation benchmark (twenty searches, takes the desktop for several minutes) is
+`.venv/bin/python scripts/browser_trials.py --live --yes-drive-my-desktop`; run it only when you can leave the
+keyboard and mouse alone, ideally with the Voice OS window closed and the Bridge paired.

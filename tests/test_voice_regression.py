@@ -24,6 +24,18 @@ PHRASES: dict[str, tuple[str, dict[str, str]]] = {
     "next menu": ("menu_key", {"action": "next", "menu": "this"}),
     "close the menu": ("menu_key", {"action": "close", "menu": "this"}),
     "propose a fix for the failing tests": ("propose_fix", {"project": "this"}),
+    # What Voice OS remembers (voice_os.remember), after a restart too.
+    "what do you remember": ("recall_context", {"scope": "all"}),
+    "what do you remember about this task": ("recall_context", {"scope": "task"}),
+    "forget that": ("forget_last", {}),
+    "clear this task context": ("clear_task_context", {}),
+    "open it again": ("open_again", {"what": "it"}),
+    "open the page again": ("open_again", {"what": "page"}),
+    "open the file again": ("open_again", {"what": "file"}),
+    "summarize it": ("summarize_it", {}),
+    "save that summary": ("save_summary_file", {"name": "summary", "where": "documents"}),
+    "cancel the codex job": ("cancel_agent_job", {"agent": "codex"}),
+    "cancel the claude job": ("cancel_agent_job", {"agent": "claude"}),
 }
 ACTOR_PHRASES = ("stop", "approve", "approve submit", "model status")
 
@@ -131,3 +143,27 @@ class DictationReadingTests(unittest.TestCase):
         self.assertEqual(pick_dictation([("hello there", 100.0), ("hello their", 99.5)]), "hello there")
         self.assertEqual(pick_dictation([]), "")
         self.assertEqual(mend_marks("visit example dot com a lot"), "visit example dot com a lot")
+
+
+class Phase7SlipTests(unittest.TestCase):
+    """Phase 7 phrases as the synthetic voices misheard them (scripts/voice_eval.py, 2026-11-06)."""
+
+    def test_whole_phrase_slips_mean_the_command(self):
+        from voice_os.parse import agent_slip, heard_slips
+
+        for heard, meant in {"clear this task contacts": "clear this task context",
+                             "cancel the claw job": "cancel the claude job",
+                             "what do you remember about this tess": "what do you remember about this task",
+                             "and do the file changes": "undo the file changes",
+                             "movies documents into a folder called reports":
+                                 "move these documents into a folder called reports",
+                             "task claude code to explain the failing tests":
+                                 "ask claude code to explain the failing tests",
+                             "past codex to inspect my robotics repository and explain the failing tests":
+                                 "ask codex to inspect my robotics repository and explain the failing tests"}.items():
+            with self.subTest(heard=heard):
+                self.assertEqual(heard_slips(heard), meant)
+        # Words that mean something else are left alone.
+        for other in ("as soon as possible", "task list", "fast forward", "movies tonight"):
+            self.assertEqual(agent_slip(other), other)
+            self.assertEqual(heard_slips(other), other)
