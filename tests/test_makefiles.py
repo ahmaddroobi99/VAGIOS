@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import errno
 import os
 import stat
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tests.test_assistant import FakeAssistant
 from tests.test_controls import _actor
@@ -191,3 +193,71 @@ class GoalScopeTests(unittest.TestCase):
                           ("Page one", "Another goal's summary.", "https://example.org/one"),
                           ("Page one", "A single command's.", "https://example.org/one"),
                           ("this page", "One page.", ""), ("this page", "Another page.", "")])
+
+
+class FailedWriteTests(unittest.TestCase):
+    """A file whose text cannot be written (a full disk) is not left behind empty, and why is kept
+    (audit: failed-write-leaves-empty-file)."""
+
+    def setUp(self):
+        self.home = Path(tempfile.mkdtemp())
+        self.documents = self.home / "Documents"
+        self.documents.mkdir()
+        self.actor = _actor(Desk())
+        self.actor.runtime.home = self.home
+
+    def _full_disk(self):
+        """os.fdopen whose writes of any bytes into this test's Documents fail as on a full disk (ENOSPC)."""
+        real = os.fdopen
+        documents = os.path.realpath(self.documents) + os.sep
+
+        class Full:
+            def __init__(self, handle):
+                self.handle = handle
+
+            def write(self, data):
+                if data:
+                    raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+                return 0
+
+            def __getattr__(self, name):
+                return getattr(self.handle, name)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_exc):
+                self.handle.close()
+                return False
+
+        def fdopen(fd, *args, **kwargs):
+            where = os.readlink(f"/proc/self/fd/{fd}")
+            handle = real(fd, *args, **kwargs)
+            return Full(handle) if where.startswith(documents) else handle
+
+        return mock.patch("os.fdopen", fdopen)
+
+    def test_a_summary_file_that_cannot_be_written_is_removed_and_the_cause_kept(self):
+        self.actor.runtime.notes["reports"] = [("Page one", "First finding.", "https://example.org/one")]
+        self.actor.accept("save the summary to a text file called robotics findings")
+        with self._full_disk():
+            said = self.actor.accept("approve")
+        self.assertEqual(sorted(self.documents.iterdir()), [])
+        self.assertIn("No space left on device", said)
+        record = self.actor.runtime.audit.records[-1]
+        self.assertEqual((record["capability"], record["verified"]), ("save_summary_file", False))
+        self.assertIn("ENOSPC", record["evidence"])
+        self.assertIn("ENOSPC", self.actor.accept("what failed"))
+        # Once there is room the same name is free again: no "-2" beside an empty file.
+        self.actor.accept("save the summary to a text file called robotics findings")
+        self.assertEqual(self.actor.accept("approve"),
+                         "Made the file robotics-findings.txt in Documents with 1 summary and its web address.")
+
+    def test_a_text_file_that_cannot_be_written_is_removed_too(self):
+        with self._full_disk():
+            said = self.actor.accept("create a text file called plan dot txt in my documents folder saying first draft")
+        self.assertEqual(sorted(self.documents.iterdir()), [])
+        self.assertIn("No space left on device", said)
+        record = self.actor.runtime.audit.records[-1]
+        self.assertEqual((record["capability"], record["verified"]), ("create_file", False))
+        self.assertIn("ENOSPC", record["evidence"])
