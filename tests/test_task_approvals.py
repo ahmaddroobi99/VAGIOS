@@ -15,6 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 from tests import test_fixes, test_keyactions, test_procctl
+from tests.test_autonomy import Scripted, _plan
 from tests.test_clicks import _setup as click_setup
 from tests.test_clicks import _word as click_word
 from tests.test_controls import _actor
@@ -295,6 +296,95 @@ class FormStepTests(unittest.TestCase):
                          ("awaiting_approval", ["pending", "pending"], []))
         self.assertTrue(self.actor.accept("approve submit").startswith("Submitted the form. Done, the last 1 of 2"))
         self.assertEqual(self.presses, [True])
+
+
+class CancelTaskTests(unittest.TestCase):
+    """"cancel the task" ends the task in hand: the step that waits for its approve, the plan that step belongs to
+    or that Pause holds, and the plan's file. An older stored task is never the one cancelled while one is in hand.
+    "save the file" presses Ctrl+S in a fake VS Code after "approve", so a key in ``desk.keys`` is a step that ran."""
+
+    GOAL = "save the file and tell me what windows are open"
+
+    def setUp(self):
+        PackStepTests.setUp(self)  # the shortcut fixtures, no real keybindings.json; self.path is the task store
+        self.desk, _wid = test_keyactions._desk()
+        self.plan_file = self.path.parent / "autopilot.json"
+
+    def _actor(self, *answers):
+        actor = _actor(self.desk, tasks=self.path, agent_model=Scripted(*answers))
+        actor.autopilot.store = self.plan_file
+        return actor
+
+    def test_cancel_while_a_step_waits_ends_the_task_and_a_later_approve_runs_nothing(self):
+        actor = self._actor()
+        asked = actor._run_steps(["save the file", "what windows are open"], goal="save and look")
+        self.assertTrue(asked.startswith("Say approve to press the keys for save"), asked)
+        self.assertEqual(actor.accept("cancel the task"), "Cancelled the task save and look. Nothing more of it will run.")
+        # Before this fix the step's approval still waited: "approve" pressed Ctrl+S, moved the cancelled task back to
+        # running and finished it ("Done, the last 1 of 2 steps.").
+        self.assertEqual(actor.accept("approve"), "There is nothing to approve.")
+        self.assertEqual(self.desk.keys, [])
+        stored = actor.tasks.recent(1)[0]
+        self.assertEqual((stored.status, stored.step_states), ("cancelled", ["pending", "pending"]))
+        self.assertEqual(actor.accept("resume the task"), "There is no interrupted task to resume.")
+
+    def test_cancel_while_a_plan_step_waits_ends_the_plan_and_removes_its_file(self):
+        actor = self._actor(_plan(["save the file", "tell me what windows are open"],
+                                  {"part": 1, "do": "save the file"}, {"part": 2, "do": "what windows are open"}))
+        asked = actor.accept(f"autopilot {self.GOAL}")
+        self.assertIn("Say approve to press the keys for save", asked)
+        self.assertTrue(self.plan_file.exists())
+        self.assertEqual(actor.accept("cancel the task"), f"Cancelled the task {self.GOAL}. Nothing more of it will run.")
+        # Before this fix "approve" pressed Ctrl+S and the plan went on to its end.
+        self.assertEqual(actor.accept("approve"), "There is nothing to approve.")
+        self.assertEqual(self.desk.keys, [])
+        self.assertEqual((actor.autopilot.paused, actor.autopilot.last.state), (None, "cancelled"))
+        self.assertFalse(self.plan_file.exists())
+        self.assertEqual(actor.tasks.recent(1)[0].status, "cancelled")
+        self.assertEqual(actor.accept("continue the plan"), "There is no paused plan.")
+
+    def test_cancel_while_pause_holds_a_plan_cancels_that_plan_not_an_older_task(self):
+        import voice_os.autopilot as autopilot
+
+        old = autopilot.SEGMENT
+        autopilot.SEGMENT = 1  # one step a round: Pause holds the plan between rounds
+        self.addCleanup(setattr, autopilot, "SEGMENT", old)
+        goal = "tell me what windows are open and save the file"
+        actor = self._actor(_plan(["tell me what windows are open", "save the file"],
+                                  {"part": 1, "do": "what windows are open"}, {"part": 2, "do": "save the file"}))
+        older = actor.tasks.create("older", "open the old notes", ["open mousepad", "what windows are open"], [1, 0],
+                                   "sentence")
+        actor.tasks.move(older, "failed")
+        run = actor.orchestrator.hooks.run
+
+        def run_then_pause(step):
+            said = run(step)
+            actor.paused = True  # the window's Pause, pressed while the first step ran
+            return said
+
+        actor.orchestrator.hooks.run = run_then_pause
+        self.assertTrue(actor.accept(f"autopilot {goal}").endswith(
+            "Paused the plan after 1 of 2 steps. Resume listening, then say continue the plan, or stop."))
+        actor.orchestrator.hooks.run = run
+        actor.paused = False  # the window's Resume
+        # Before this fix: "Cancelled the task open the old notes. ...", and the held plan and its file stayed.
+        self.assertEqual(actor.accept("cancel the task"), f"Cancelled the task {goal}. Nothing more of it will run.")
+        self.assertEqual(actor.tasks.get("older").status, "failed")
+        self.assertIsNone(actor.autopilot.held)
+        self.assertFalse(self.plan_file.exists())
+        self.assertEqual(actor.accept("continue the plan"), "There is no paused plan.")
+        self.assertEqual(self.desk.keys, [])
+
+    def test_cancel_while_resume_asks_refuses_the_question_and_the_task_stays_cancelled(self):
+        actor = self._actor()
+        stored = actor.tasks.create("t1", "save and look", ["save the file", "what windows are open"], [2, 0],
+                                    "sentence")
+        actor.tasks.move(stored, "interrupted")
+        self.assertTrue(actor.accept("resume the task").endswith("Say approve to continue from step 1, or reject."))
+        self.assertEqual(actor.accept("cancel the task"), "Cancelled the task save and look. Nothing more of it will run.")
+        # Without the question refused, "approve" ran the cancelled task again from step 1.
+        self.assertEqual(actor.accept("approve"), "There is nothing to approve.")
+        self.assertEqual((actor.tasks.get("t1").status, self.desk.keys), ("cancelled", []))
 
 
 if __name__ == "__main__":
