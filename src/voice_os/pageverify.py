@@ -7,8 +7,9 @@ address line said, the tab it was clicked in, words the page should hold). Each 
 disagrees, or cannot tell; the judgement is SUCCESS, FAILURE or UNCERTAIN, with its evidence. Disagreeing signals
 never add up to a success: uncertainty is reported as uncertainty, and nothing is retried on a guess.
 
-The method is a plain evidence-combination rule (strong signal: the address; supporting: title, content; vetoes:
-a robot check, nothing changed, another tab in front), in the spirit of GUI test oracles (Memon, Pollack and Soffa,
+The method is a plain evidence-combination rule (strong signal: the address, which a disagreeing title keeps from
+deciding alone; supporting: title, content; vetoes: a robot check, an error page, nothing changed, another tab in
+front), in the spirit of GUI test oracles (Memon, Pollack and Soffa,
 "Automated test oracles for GUIs", FSE 2000), which compare the expected and the actual state after each action:
 here more than one property of that state is read, so that one misleading property cannot pass a wrong page.
 """
@@ -144,12 +145,18 @@ def _content_signal(expected: Expected, observed: Observed) -> Signal | None:
 
 def judge(expected: Expected, observed: Observed) -> Judgement:
     """The verdict on one browser action, with every signal that went into it."""
-    from voice_os.pagecontrol import robot_check
+    from voice_os.pagecontrol import error_page, robot_check
 
     signals: list[Signal] = []
     if robot_check(observed.title, observed.text):
         return Judgement(Verdict.FAILURE, 0.95, (Signal("robot check", False, observed.title),),
                          "the page asks for a robot check")
+    if error_page(observed.title) and not error_page(expected.title):
+        # Firefox keeps the address it tried on its own error pages, and a site's "not found" page sits at the link's
+        # own address: there the address cannot speak for the page; its title says it did not load. (A result about
+        # such an error, "404 Not Found - HTTP | MDN", is judged as any page.)
+        return Judgement(Verdict.FAILURE, 0.9, (Signal("error page", False, observed.title),),
+                         "the page did not load")
     unchanged = (observed.title == expected.before_title and bool(expected.before_title)
                  and (not observed.url or not expected.before_url or observed.url == expected.before_url))
     if unchanged:
@@ -173,6 +180,11 @@ def judge(expected: Expected, observed: Observed) -> Judgement:
         if vetoes:
             return Judgement(Verdict.UNCERTAIN, 0.5, tuple(signals),
                              "the address is right, but " + "; ".join(item.detail for item in vetoes))
+        if title.agrees is False:
+            # Another page's title at the right address (an error page whose title is not known here, a page that
+            # changed): the address does not outvote it. A document's own title cannot tell, and does not count.
+            return Judgement(Verdict.UNCERTAIN, 0.5, tuple(signals),
+                             "the address is right, but the title is another page's")
         confidence = (0.95 if expected.exact else 0.85) + (0.04 if title.agrees else 0.0)
         return Judgement(Verdict.SUCCESS, min(confidence, 0.99), tuple(signals), "the address is where the link led")
     if address.agrees is False:

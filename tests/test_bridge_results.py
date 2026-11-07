@@ -93,6 +93,8 @@ class ClickDesk(PageDesk):
         self.opens: dict[tuple[int, int], tuple[str, str]] = {}
         self.screen: BridgeScreen | None = None
         self.history: list[str] = []
+        # Pages the add-on's content script cannot read (Firefox's own error pages): only the tab list answers.
+        self.tab_only: set[tuple[int, int]] = set()
 
     def click(self, x: int, y: int, window: int | None = None) -> None:
         self.points.append((x, y))
@@ -104,7 +106,8 @@ class ClickDesk(PageDesk):
             plain = address.split("?", 1)[0].split("#", 1)[0]
             self.screen.address = address
             self.screen.page = {"url": address, "title": title.split(" — ")[0], "screen_x": 0, "screen_y": 80,
-                                "ratio": 1, "elements": [], "tab": {**TAB, "history": self.history or [plain]}}
+                                "ratio": 1, "elements": [], "tab": {**TAB, "history": self.history or [plain]},
+                                "reader": "tab" if (x, y) in self.tab_only else "page"}
 
 
 class AddressTests(unittest.TestCase):
@@ -216,6 +219,57 @@ class PickTests(unittest.TestCase):
         self.assertEqual(said, "A page opened, Kalman filter - Wikipedia, but I cannot confirm it is the result I "
                                "picked: the title matches, but the address is somewhere else.")
         self.assertFalse(_entries(self.actor.runtime.audit)[-1]["verified"])
+
+    def test_an_error_page_at_the_results_address_is_never_said_to_be_opened(self):
+        # Firefox keeps the address it tried on its own error pages, and the content script cannot read them; a
+        # site's "not found" page sits at the link's own address. The address agrees; the page is not the result.
+        cases = [("Server Not Found — Mozilla Firefox", True), ("Problem loading page — Mozilla Firefox", True),
+                 ("Warning: Potential Security Risk Ahead — Mozilla Firefox", True),
+                 ("404 Not Found — Mozilla Firefox", False)]
+        for title, tab_only in cases:
+            with self.subTest(title=title):
+                desk = ClickDesk()
+                screen = BridgeScreen(desk)
+                desk.screen = screen
+                actor = _actor(desk, screen=screen)
+                point = self.places["Kalman filter - Wikipedia"]
+                desk.opens[point] = (title, WIKI)
+                if tab_only:
+                    desk.tab_only.add(point)
+                said = actor.accept("open the second result")
+                shown = title.split(" — ")[0]
+                self.assertEqual(said, f"Kalman filter - Wikipedia did not open: Firefox shows {shown}. "
+                                       "Try another result.")
+                self.assertFalse(_entries(actor.runtime.audit)[-1]["verified"])
+                self.assertNotIn("pick_address", actor.runtime.notes)
+
+    def test_another_pages_title_at_the_results_address_is_uncertain_and_never_said_to_be_opened(self):
+        self.desk.opens[self.places["Kalman filter - Wikipedia"]] = ("Sponsored offer — Mozilla Firefox", WIKI)
+        said = self.actor.accept("open the second result")
+        self.assertEqual(said, "A page opened, Sponsored offer, but I cannot confirm it is the result I picked: the "
+                               "address is right, but the title is another page's.")
+        self.assertFalse(_entries(self.actor.runtime.audit)[-1]["verified"])
+
+    def test_without_the_add_on_an_error_page_at_the_results_address_is_not_opened(self):
+        # No add-on: OCR reads the results, and the address bar (Ctrl+L, Ctrl+Insert) holds the address Firefox
+        # tried, as it does on its error pages.
+        from tests.test_browse import BrowserScreen
+        from tests.test_sourcelinks import AddressDesk
+        from tests.test_webresults import DDG
+
+        attempted = "https://www.researchgate.net/publication/380846232_Emerging_Trends"
+        for opened in ("Server Not Found", "Sponsored offer"):
+            with self.subTest(opened=opened):
+                results = "robotics simulation research at DuckDuckGo"
+                desk = AddressDesk([results], {opened: attempted})
+                desk.click_word = lambda wid, word, desk=desk, opened=opened: desk._show(opened)
+                actor = _actor(desk, screen=BrowserScreen(desk, {results: DDG}))
+                said = actor.accept("open the second result")
+                self.assertFalse(said.startswith("Opened"), said)
+                self.assertFalse(_entries(actor.runtime.audit)[-1]["verified"])
+                if opened == "Server Not Found":
+                    self.assertEqual(said, "Emerging Trends in Realistic Robotic Simulations did not open: Firefox "
+                                           "shows Server Not Found. Try another result.")
 
     def test_without_the_add_on_the_screen_is_read_instead(self):
         for broken in ("absent", "raises"):

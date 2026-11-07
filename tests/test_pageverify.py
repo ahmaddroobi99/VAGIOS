@@ -83,6 +83,39 @@ class JudgeTests(unittest.TestCase):
                                 signal = check.signal(name)
                                 self.assertFalse(signal is not None and signal.agrees is False, check.evidence())
 
+    def test_an_error_page_or_another_title_at_the_right_address_is_never_a_success(self):
+        # Firefox keeps the address it tried on its own error pages (their titles: its en-US strings, Firefox 159),
+        # and a site's "not found" page sits at the link's own address: the address agrees, the page is not the
+        # result. Disagreeing signals never add up to a success.
+        cases = [
+            ("Firefox could not find the server", _exact(), _seen(title="Server Not Found — Mozilla Firefox"),
+             Verdict.FAILURE),
+            ("Firefox could not load it", _exact(), _seen(title="Problem loading page — Mozilla Firefox"),
+             Verdict.FAILURE),
+            ("a certificate warning", _exact(),
+             _seen(title="Warning: Potential Security Risk Ahead — Mozilla Firefox"), Verdict.FAILURE),
+            ("HTTPS-Only mode", _exact(), _seen(title="Secure Site Not Available — Mozilla Firefox"),
+             Verdict.FAILURE),
+            ("Safe Browsing", _exact(), _seen(title="Deceptive site ahead — Mozilla Firefox"), Verdict.FAILURE),
+            ("the site's not-found page", _exact(), _seen(title="404 Not Found — Mozilla Firefox"),
+             Verdict.FAILURE),
+            ("the site's server error", _exact(), _seen(title="500 Internal Server Error — Mozilla Firefox"),
+             Verdict.FAILURE),
+            ("a not-found page that names the site", _exact(title="Kalman Filter Tutorial"),
+             _seen(title="Page not found – Kalman Filter Tutorial — Mozilla Firefox"), Verdict.FAILURE),
+            ("another page's title, exact address", _exact(), _seen(title="Sponsored offer — Mozilla Firefox"),
+             Verdict.UNCERTAIN),
+            ("another page's title, by the shown address line",
+             _exact(exact=False, address="en.wikipedia.org › wiki › Kalman_filter"),
+             _seen(title="Sponsored offer — Mozilla Firefox", url_source="address bar"), Verdict.UNCERTAIN),
+            ("a result about the error itself", _exact(title="404 Not Found - HTTP | MDN"),
+             _seen(title="404 Not Found - HTTP | MDN — Mozilla Firefox"), Verdict.SUCCESS),
+        ]
+        for name, expected, observed, verdict in cases:
+            with self.subTest(name):
+                check = judge(expected, observed)
+                self.assertIs(check.verdict, verdict, check.evidence())
+
     def test_evidence_names_every_signal(self):
         evidence = judge(_exact(), _seen(loading=True)).evidence()
         for word in ("address agrees", "title agrees", "tab agrees", "loading cannot tell"):
