@@ -99,10 +99,12 @@ class ClickDesk(PageDesk):
         title, address = self.opens.get((x, y), (self.title(self.wid), ""))
         self._set_title(title)
         if self.screen is not None and address:
-            # The add-on now reports the page that opened: its exact address, the tab it is in, where it has been.
+            # The add-on now reports the page that opened: its exact address, the tab it is in, where it has been
+            # (its history, as the add-on keeps it, without query or fragment).
+            plain = address.split("?", 1)[0].split("#", 1)[0]
             self.screen.address = address
             self.screen.page = {"url": address, "title": title.split(" — ")[0], "screen_x": 0, "screen_y": 80,
-                                "ratio": 1, "elements": [], "tab": {**TAB, "history": self.history or [address]}}
+                                "ratio": 1, "elements": [], "tab": {**TAB, "history": self.history or [plain]}}
 
 
 class AddressTests(unittest.TestCase):
