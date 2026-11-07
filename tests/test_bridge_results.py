@@ -250,6 +250,39 @@ class PickTests(unittest.TestCase):
                                "address is right, but the title is another page's.")
         self.assertFalse(_entries(self.actor.runtime.audit)[-1]["verified"])
 
+    def test_the_pages_private_query_and_fragment_never_reach_the_audit_log_or_the_judgement(self):
+        # The add-on reports the page's whole address; the audit log (state/audit.jsonl) and the judgement (kept by
+        # scripts/browser_trials.py --live) must not hold its session, token or fragment values.
+        private = "?session=S3CR3TSESSION&token=T0K3NVALUE&lang=en#access_token=FR4GMENTTOKEN"
+        mobile = "https://en.m.wikipedia.org/wiki/Kalman_filter"
+        # source_link refuses an address with a key-shaped part it keeps ("apisecret=" is no private name): then the
+        # address is not named at all, not named without its query.
+        refused = WIKI + "#note&apisecret=K3YSHAPED"
+        cases = [("the result's own address", [], WIKI + private, f"Opened Kalman filter - Wikipedia, at {WIKI}?lang=en."),
+                 ("a redirect", [WIKI, mobile], mobile + private,
+                  f"Opened Kalman filter - Wikipedia, at {mobile}?lang=en."),
+                 ("somewhere else", [], "https://ads.example.net/landing" + private,
+                  "A different page opened: Sponsored offer."),
+                 ("an address source_link refuses", [], refused, "Opened Kalman filter - Wikipedia.")]
+        for name, history, address, reply in cases:
+            with self.subTest(name):
+                desk = ClickDesk()
+                screen = BridgeScreen(desk)
+                desk.screen = screen
+                desk.history = history
+                actor = _actor(desk, screen=screen)
+                title = "Sponsored offer" if "ads." in address else "Kalman filter - Wikipedia"
+                desk.opens[self.places["Kalman filter - Wikipedia"]] = (f"{title} — Mozilla Firefox", address)
+                self.assertEqual(actor.accept("open the second result"), reply)
+                raw = actor.runtime.audit.path.read_bytes()
+                judgement = actor.runtime.notes["pick_check"].evidence()
+                kept = str(actor.runtime.notes.get("pick_address", ""))
+                for value in ("S3CR3TSESSION", "T0K3NVALUE", "FR4GMENTTOKEN", "K3YSHAPED"):
+                    self.assertNotIn(value.encode(), raw)
+                    self.assertNotIn(value, judgement)
+                    self.assertNotIn(value, kept)
+                self.assertIn(address.split("?", 1)[0] if address != refused else "address withheld", judgement)
+
     def test_without_the_add_on_an_error_page_at_the_results_address_is_not_opened(self):
         # No add-on: OCR reads the results, and the address bar (Ctrl+L, Ctrl+Insert) holds the address Firefox
         # tried, as it does on its error pages.

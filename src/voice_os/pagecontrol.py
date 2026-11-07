@@ -858,7 +858,10 @@ def _judged_pick(ctx: Any, wid: int, chosen: Result, before: str, title: str, sc
         ctx.notes["web_pick"] = (wid, chosen.title, scrolled)
         address = check.signal("address")
         if address is not None and address.agrees and observed.url:
-            place = source_link(observed.url) or observed.url.split("?", 1)[0]
+            # Said, logged and remembered only as source_link gives it: an address it refuses is not named at all.
+            place = source_link(observed.url)
+            if not place:
+                return f"Opened {_short(chosen.title)}."
             ctx.notes["pick_address"] = place
             return f"Opened {_short(chosen.title)}, at {place}."
         return f"Opened {shown}."

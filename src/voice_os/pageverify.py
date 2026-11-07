@@ -103,6 +103,19 @@ def same_destination(expected: str, actual: str) -> bool:
     return want is not None and want == got
 
 
+def _shown(address: str) -> str:
+    """The page's address as the evidence says it (the audit log keeps the evidence): through
+    voice_os.pagecontrol.source_link, so no user name, password or private query or fragment value is written; an
+    address it refuses (a file, a key in the address) by its scheme only. The whole address is compared, never kept."""
+    from voice_os.pagecontrol import source_link
+
+    link = source_link(address)
+    if link:
+        return link
+    scheme = address.split(":", 1)[0].strip().casefold() if ":" in address else ""
+    return f"an address withheld ({scheme})" if scheme.isalpha() and len(scheme) <= 10 else "an address withheld"
+
+
 def _address_signal(expected: Expected, observed: Observed) -> Signal:
     from voice_os.pagecontrol import same_place
 
@@ -111,12 +124,13 @@ def _address_signal(expected: Expected, observed: Observed) -> Signal:
     if not observed.url:
         return Signal("address", None, "the address was not read")
     match = same_destination if expected.exact else same_place
+    shown = _shown(observed.url)
     if match(expected.address, observed.url):
-        return Signal("address", True, f"{observed.url} by {observed.url_source or 'unknown source'}")
+        return Signal("address", True, f"{shown} by {observed.url_source or 'unknown source'}")
     # A redirect: the tab went through the expected place on its way here.
     if any(match(expected.address, place) for place in observed.history):
-        return Signal("address", True, f"redirected from {expected.address} to {observed.url}")
-    return Signal("address", False, f"expected {expected.address}, Firefox shows {observed.url}")
+        return Signal("address", True, f"redirected from {expected.address} to {shown}")
+    return Signal("address", False, f"expected {expected.address}, Firefox shows {shown}")
 
 
 def _title_signal(expected: Expected, observed: Observed) -> Signal:
