@@ -616,6 +616,11 @@ class Actor:
         if text in _READ:
             return self._logged(self.writer.read_back())
         if text in _SCRATCH:
+            from voice_os.fileops import undo_meant
+
+            if text == "undo that" and not self.writer.chunks and undo_meant(self.runtime):
+                # Right after a file change, "undo that" puts it back (voice_os.fileops), after its own approve.
+                return self._say(self.runtime.command("put everything back"))
             return self._logged(self.writer.scratch())
         start = _START_IN.match(text)
         if text in _START or start:
