@@ -336,6 +336,12 @@ class Runtime:
             if leased:
                 return self._run(task, step, f"lease {leased}")
         if decision in {"confirm", "confirm_echo"}:
+            shown, ready = self._preview(step)
+            if not ready:
+                # Nothing would be done ("save the summaries" with none gathered): no approval is asked for it.
+                task.status = "failed"
+                self._log(task, step, approval="not_required", outcome=shown, verified=False, evidence="nothing to do")
+                return shown
             # Asked first: a request that waited before is superseded and its owner forgets it.
             ticket = self.approvals.ask(
                 "runtime", capability=step.capability, arguments=step.arguments, tier=tier, summary=task.goal,
@@ -348,11 +354,27 @@ class Runtime:
             self.pending_until = ticket.deadline
             self.pending_mode = "echo" if decision == "confirm_echo" else "approve"
             self.pending_echo = "approve submit"
-            said = f"Say {self.pending_echo} to {task.goal}." if decision == "confirm_echo" else f"Say approve to {task.goal}."
+            goal = task.goal.rstrip(".")
+            said = f"Say {self.pending_echo} to {goal}." if decision == "confirm_echo" else f"Say approve to {goal}."
+            if shown:
+                # The preview before the request: what will be written, then the words that approve it.
+                said = f"{shown} {said}"
             self.plan_text = describe(task)
             self._log(task, step, approval="pending", outcome=said, verified=False, evidence="waiting")
             return said
         return self._run(task, step, "not_required")
+
+    def _preview(self, step: Step) -> tuple[str, bool]:
+        """The capability's preview of this step, said before its approval; ("", True) when it has none."""
+        capability = self.capabilities.get(step.capability)
+        preview = getattr(capability, "preview", None)
+        if preview is None:
+            return "", True
+        try:
+            shown, ready = preview(step.arguments, self)
+        except Exception:
+            return "", True
+        return str(shown), bool(ready)
 
     def _run(self, task: Task, step: Step, approval: str) -> str:
         before = self.memory.before(self.notes)

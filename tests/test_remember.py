@@ -84,7 +84,8 @@ class RestartTests(MemoryTestCase):
         actor = self.actor(Scripted(SUMMARY))
         self.assertEqual(actor.accept("open the second result"), f"Opened Kalman filter - Wikipedia, at {WIKI}.")
         self.assertEqual(actor.accept("summarize it"), f"Kalman filter - Wikipedia. {SUMMARY}")
-        self.assertEqual(actor.accept("save that summary"),
+        self.assertIn("Say approve to", actor.accept("save that summary"))
+        self.assertEqual(actor.accept("approve"),
                          "Made the file summary.txt in Documents with 1 summary and its web address.")
         saved = (self.home / "Documents" / "summary.txt").read_text(encoding="utf-8")
         # Within the session: "what do you remember" says the three, newest first.
@@ -108,7 +109,9 @@ class RestartTests(MemoryTestCase):
         self.assertTrue(again.runtime.audit.records[-1]["verified"])
         self.assertEqual(again.runtime.audit.records[-1]["tier"], 1)
         # "save that summary" saves the summary remembered from before the restart, as a new file.
-        self.assertEqual(again.accept("save that summary"),
+        self.assertTrue(again.accept("save that summary").startswith(
+            "The new file summary in your documents folder will hold 1 summary (Kalman filter - Wikipedia)"))
+        self.assertEqual(again.accept("approve"),
                          "Made the file summary-2.txt in Documents with 1 summary and its web address.")
         self.assertEqual((self.home / "Documents" / "summary-2.txt").read_text(encoding="utf-8"), saved)
 
