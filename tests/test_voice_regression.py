@@ -24,6 +24,16 @@ PHRASES: dict[str, tuple[str, dict[str, str]]] = {
     "next menu": ("menu_key", {"action": "next", "menu": "this"}),
     "close the menu": ("menu_key", {"action": "close", "menu": "this"}),
     "propose a fix for the failing tests": ("propose_fix", {"project": "this"}),
+    # What Voice OS remembers (voice_os.remember), after a restart too.
+    "what do you remember": ("recall_context", {"scope": "all"}),
+    "what do you remember about this task": ("recall_context", {"scope": "task"}),
+    "forget that": ("forget_last", {}),
+    "clear this task context": ("clear_task_context", {}),
+    "open it again": ("open_again", {"what": "it"}),
+    "open the page again": ("open_again", {"what": "page"}),
+    "open the file again": ("open_again", {"what": "file"}),
+    "summarize it": ("summarize_it", {}),
+    "save that summary": ("save_summary_file", {"name": "summary", "where": "documents"}),
 }
 ACTOR_PHRASES = ("stop", "approve", "approve submit", "model status")
 

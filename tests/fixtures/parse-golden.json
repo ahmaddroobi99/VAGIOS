@@ -263,6 +263,11 @@
   "name": "choose_option",
   "text": "choose for me"
  },
+ "clear this task context": {
+  "kind": "action",
+  "name": "clear_task_context",
+  "text": "clear this task context"
+ },
  "click accept": {
   "extra": {
    "index": "only",
@@ -1009,6 +1014,11 @@
   "kind": "action",
   "name": "force_stop_app",
   "text": "force quit mousepad"
+ },
+ "forget that": {
+  "kind": "action",
+  "name": "forget_last",
+  "text": "forget that"
  },
  "forget the context": {
   "kind": "action",
@@ -2160,6 +2170,14 @@
   "name": "open_option",
   "text": "open it"
  },
+ "open it again": {
+  "extra": {
+   "what": "it"
+  },
+  "kind": "action",
+  "name": "open_again",
+  "text": "open it again"
+ },
  "open it in vs code": {
   "extra": {
    "project": "this"
@@ -2530,6 +2548,14 @@
   "name": "menu_key",
   "text": "open the edit menu"
  },
+ "open the file again": {
+  "extra": {
+   "what": "file"
+  },
+  "kind": "action",
+  "name": "open_again",
+  "text": "open the file again"
+ },
  "open the file manager": {
   "extra": {
    "mode": "launch"
@@ -2688,6 +2714,14 @@
   "kind": "action",
   "name": "open_best",
   "text": "open the one about robots"
+ },
+ "open the page again": {
+  "extra": {
+   "what": "page"
+  },
+  "kind": "action",
+  "name": "open_again",
+  "text": "open the page again"
  },
  "open the panel": {
   "extra": {
@@ -3420,6 +3454,15 @@
  "save resume draft": {
   "kind": "dictation",
   "text": "save resume draft"
+ },
+ "save that summary": {
+  "extra": {
+   "name": "summary",
+   "where": "documents"
+  },
+  "kind": "action",
+  "name": "save_summary_file",
+  "text": "save that summary"
  },
  "save the file": {
   "extra": {
@@ -4235,6 +4278,11 @@
   "kind": "dictation",
   "text": "submit the form"
  },
+ "summarize it": {
+  "kind": "action",
+  "name": "summarize_it",
+  "text": "summarize it"
+ },
  "summarize this page": {
   "kind": "action",
   "name": "summarize_page",
@@ -4561,6 +4609,22 @@
  "what did you hear": {
   "kind": "dictation",
   "text": "what did you hear"
+ },
+ "what do you remember": {
+  "extra": {
+   "scope": "all"
+  },
+  "kind": "action",
+  "name": "recall_context",
+  "text": "what do you remember"
+ },
+ "what do you remember about this task": {
+  "extra": {
+   "scope": "task"
+  },
+  "kind": "action",
+  "name": "recall_context",
+  "text": "what do you remember about this task"
  },
  "what failed": {
   "kind": "action",

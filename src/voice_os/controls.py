@@ -395,6 +395,10 @@ _CREATE_FILE = re.compile(r"^(?:create|make) (?:me )?(?:a )?(?:new )?(?:empty )?
 _SAVE_SUMMARY = re.compile(r"^save (?:the |that |this |my )?(?:summary|summaries|report|findings) (?:to|as|in|into) (?:a )?(?:new )?"
                            r"(?:text )?file(?: (?:called|named) (?P<name>[a-z0-9][a-z0-9 ._-]{0,60}?))?"
                            r"(?: (?:in|inside) " + _PLACE + r")?$")
+# "save that summary": the same new file, named summary, in Documents unless a folder is said. Not "save the report",
+# which saves the report under state/reports (voice_os.report).
+_SAVE_SUMMARY_SHORT = re.compile(r"^save (?:the |that |this |my )?(?:summary|summaries|findings)"
+                                 r"(?: (?:in|inside|to|into) " + _PLACE + r")?$")
 # The folder of the file "where is the file …" just found.
 _FOUND_FOLDER = frozenset({"open that folder", "open the folder", "show that folder", "open the folder it is in",
                            "show me where it is", "open its folder"})
@@ -727,9 +731,10 @@ def control_command(norm: str) -> Control | None:
         return Control(OPEN_FOLDER, {"folder": "found"})
     if phrase in _RECENT_DOWNLOADS:
         return Control(RECENT_DOWNLOADS, {})
-    found = _SAVE_SUMMARY.match(phrase)
+    found = _SAVE_SUMMARY.match(phrase) or _SAVE_SUMMARY_SHORT.match(phrase)
     if found:
-        return Control(SAVE_SUMMARY, {"name": found.group("name") or "summary", "where": found.group("where") or "documents"})
+        named = found.groupdict().get("name")
+        return Control(SAVE_SUMMARY, {"name": named or "summary", "where": found.group("where") or "documents"})
     found = _CREATE_FOLDER.match(phrase)
     if found:
         return Control(CREATE_FOLDER, {"name": found.group("name"), "where": found.group("where") or "home"})
@@ -1238,6 +1243,7 @@ _GRAMMAR = (
     "create a text file inside it",
     "why did the tests fail",
     "summarize this page",
+    "save that summary",
     "explain this file",
     "open the file menu",
     "open the edit menu",
