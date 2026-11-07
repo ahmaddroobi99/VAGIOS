@@ -1063,7 +1063,8 @@ class Panel:
                 return "Paused", "Paused: the microphone is off. Click Resume to listen again."
             if self.actor.runtime.pending is not None or self.actor.forms.pending is not None:
                 return "Approval", f"Waiting for you: {self.actor.about_line()} Say approve or reject. The microphone is on."
-            waiting = " A task was interrupted: say “AIOS, resume the task”." if self.actor.interrupted_at_start and self.actor.tasks.resumable() else ""
+            hint = self.actor.resume_hint()
+            waiting = f" {hint}" if hint else ""
             left = self.hands_free.gate.conversing()
             if left > 0:
                 return "Hands-free", (self.memory_note + f"In conversation: commands need no “AIOS” for {int(left)} more "

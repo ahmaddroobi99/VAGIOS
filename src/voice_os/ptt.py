@@ -1194,9 +1194,10 @@ class Actor:
         """Task history, resume, cancel and forget; None when the words are none of these."""
         if text in _TASK_HISTORY:
             return self._task_history()
-        if text in _CONTINUE_PLAN or (self.autopilot.held is not None and (text in _TASK_RESUME or _TASK_RESUME_ANY.match(text))):
+        resume = text in _TASK_RESUME or _TASK_RESUME_ANY.match(text) is not None
+        if text in _CONTINUE_PLAN or (resume and self._plan_to_resume()):
             return self.autopilot.continue_plan()
-        if text in _TASK_RESUME or _TASK_RESUME_ANY.match(text):
+        if resume:
             return self._offer_resume()
         if text in _TASK_CANCEL:
             return self._cancel_task()
@@ -1243,6 +1244,9 @@ class Actor:
             plan = paused if paused is not None and waiting.task_id.startswith(f"{paused.task_id}-") else None
         else:
             plan = self.autopilot.paused or self.autopilot.held
+            if plan is None and self._plan_to_resume():
+                # A plan kept on disk over a restart: the task "resume the task" would go on with.
+                plan = self.autopilot.restore()
         if task is None and plan is None and not goal:
             task = self.tasks.resumable()
             if task is None:
@@ -1273,6 +1277,28 @@ class Actor:
             if stored is not None and stored.status not in {"completed", "cancelled"}:
                 self.tasks.move(stored, "cancelled", self._screen_note())
         return f"Cancelled the task {goal}. Nothing more of it will run."
+
+    def _plan_to_resume(self) -> bool:
+        """Whether "resume the task" means a plan: one Pause holds, or one kept on disk (state/autopilot.json) whose
+        round is the newest task that stopped part way, or that no such task came after. A plan's round never goes on
+        without its plan, which takes in its outcome, replans and checks the whole request (continue_plan)."""
+        if self.autopilot.held is not None:
+            return True
+        kept = self.autopilot.kept()
+        if kept is None:
+            return False
+        plan_id, saved = kept
+        task = self.tasks.resumable()
+        return task is None or task.task_id.startswith(f"{plan_id}-") or task.updated <= saved
+
+    def resume_hint(self) -> str:
+        """What a restart left unfinished, for the window's resting line, with the words to say; "" when nothing was.
+        A plan kept on disk comes first, and its round is never named as a task of its own."""
+        if self.autopilot.last is None and self.autopilot.kept() is not None:
+            return "A plan was interrupted: say “AIOS, continue the plan”."
+        if self.interrupted_at_start and self.tasks.resumable() is not None:
+            return "A task was interrupted: say “AIOS, resume the task”."
+        return ""
 
     def _refuse(self, request: Any) -> None:
         """Refuse ``request`` through whoever asked it: the runtime's step, a form's fill or submit, or the actor's own

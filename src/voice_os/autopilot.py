@@ -432,6 +432,22 @@ class Autopilot:
         session.state = "paused"
         return session
 
+    def kept(self) -> tuple[str, float] | None:
+        """The plan kept on disk that "continue the plan" would go on with: its task id and when its file was last
+        written (wall clock); None when there is none. Only the file's own fields are read here; every step is checked
+        again when the plan is restored (restore)."""
+        path = self.store
+        if path is None:
+            return None
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            saved = path.stat().st_mtime
+        except (OSError, ValueError):
+            return None
+        if not isinstance(data, dict) or data.get("format") != FORMAT or data.get("state") not in KEPT:
+            return None
+        return str(data.get("task_id", "")), saved
+
     def _restored_steps(self, raw: Any, part_count: int) -> list[PlanStep] | None:
         """The saved steps checked one by one as a new plan's are, keeping their ids and needs exactly (a
         replanned step's id can be longer than a model's); None when any is refused."""

@@ -513,5 +513,55 @@ class LiveStatusTests(unittest.TestCase):
                                                              "Waiting for your approval. 1 done so far.")
 
 
+class RestartPlanTests(unittest.TestCase):
+    """After a restart a plan kept on disk (state/autopilot.json) is what "resume the task", "cancel the task" and the
+    window's hint act on: its round never runs on its own outside the plan."""
+
+    setUp = CancelTaskTests.setUp
+    _actor = CancelTaskTests._actor
+    GOAL = "tell me what windows are open and save the file"
+
+    def _crashed(self):
+        """A plan whose second step waited for its approve when Voice OS stopped, then a new Voice OS on the same files:
+        the open round is marked interrupted at start and the plan file is kept."""
+        actor = self._actor(_plan(["tell me what windows are open", "save the file"],
+                                  {"part": 1, "do": "what windows are open"}, {"part": 2, "do": "save the file"}))
+        self.assertIn("Say approve to press the keys for save", actor.accept(f"autopilot {self.GOAL}"))
+        later = self._actor()
+        self.assertEqual((later.interrupted_at_start, self.plan_file.exists()), (1, True))
+        return later
+
+    def test_resume_the_task_after_a_restart_goes_on_with_the_plan_not_its_round_alone(self):
+        later = self._crashed()
+        # Before this fix: "Task: ... 1 of 2 steps are done. Next is step 2, save the file. Say approve to continue
+        # from step 2, or reject." for the round alone: approved, it ran outside the plan, with no final check, and the
+        # plan file stayed "waiting".
+        self.assertIn("Say approve to press the keys for save", later.accept("resume the task"))
+        said = later.accept("approve")
+        self.assertEqual([combo for _wid, combo in self.desk.keys], ["ctrl+s"])
+        self.assertTrue(said.endswith("Every part of the request was carried out and checked: 2 parts, 2 steps."), said)
+        self.assertFalse(self.plan_file.exists())
+
+    def test_the_window_names_the_interrupted_plan_and_its_words_continue_it(self):
+        later = self._crashed()
+        # Before this fix the window said "A task was interrupted: say “AIOS, resume the task”." for the plan's round.
+        hint = later.resume_hint()
+        self.assertEqual(hint, "A plan was interrupted: say “AIOS, continue the plan”.")
+        words = hint.split("“AIOS, ", 1)[1].removesuffix("”.")
+        self.assertIn("Say approve to press the keys for save", later.accept(words))
+        said = later.accept("approve")
+        self.assertTrue(said.endswith("Every part of the request was carried out and checked: 2 parts, 2 steps."), said)
+        self.assertEqual(later.resume_hint(), "")
+
+    def test_cancel_the_task_after_a_restart_drops_the_kept_plan_with_its_round(self):
+        later = self._crashed()
+        self.assertEqual(later.accept("cancel the task"), f"Cancelled the task {self.GOAL}. Nothing more of it will run.")
+        # Before this fix only the round was cancelled: the plan file stayed and "continue the plan" ran the rest.
+        self.assertFalse(self.plan_file.exists())
+        self.assertEqual(later.accept("continue the plan"), "There is no paused plan.")
+        self.assertEqual(later.accept("resume the task"), "There is no interrupted task to resume.")
+        self.assertEqual((later.resume_hint(), self.desk.keys), ("", []))
+
+
 if __name__ == "__main__":
     unittest.main()
