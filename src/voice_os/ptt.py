@@ -321,6 +321,7 @@ class Actor:
                 announce=lambda line: self.runtime.on_plan(line) if self.runtime.on_plan is not None else None,
                 check=self._check_step,
                 asked=lambda: self.approvals.current,
+                paused=lambda: self.paused,
             ),
             self.tasks,
         )

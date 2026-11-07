@@ -111,6 +111,8 @@ class Hooks:
     """What the autopilot needs from the actor; tests pass plain functions."""
 
     plan: Callable[[str], Any]
+    # One round through the orchestrator: what it said and the round's final status in the task store
+    # ("interrupted" when the person paused and the round held before a step that then never started).
     run_round: Callable[[str, list[str], list[int], str], tuple[str, str]]
     observe: Callable[[], str]
     cancelled: Callable[[], bool]
@@ -668,12 +670,7 @@ class Autopilot:
                 self.save(session)
                 return "Stopped. Autopilot ended."
             if self.hooks.paused():
-                session.state = "paused"
-                self.held = session
-                self.save(session)
-                done = len(session.done)
-                return (f"Paused the plan after {done} of {len(plan.steps)} steps. Resume listening, then say "
-                        "continue the plan, or stop.")
+                return self._hold(session)
             step = plan.steps[session.position]
             if step.id in session.blocked or step.id in session.failed:
                 session.position += 1
@@ -750,11 +747,26 @@ class Autopilot:
         step = segment[failed_at]
         session.position = first + failed_at
         state = states[failed_at] if failed_at < len(states) else "pending"
+        if status == "interrupted" and state == "pending":
+            # The person paused while the round ran: it held before this step, which never started
+            # (voice_os.orchestrator, Hooks.paused). Nothing failed, so there is no retry and no replan: the plan holds.
+            session.inflight = None
+            return self._hold(session)
         # The round stays "in flight" on disk while recovery asks the model: a crash then still finds its record.
         stop = self._recover(session, step, state, said)
         if stop is None:
             self._settled(session)
         return stop
+
+    def _hold(self, session: Session) -> str:
+        """Pause: the plan holds before its next step, kept on disk, until "continue the plan" runs the rest."""
+        plan = session.plan
+        assert plan is not None
+        session.state = "paused"
+        self.held = session
+        self.save(session)
+        return (f"Paused the plan after {len(session.done)} of {len(plan.steps)} steps. Resume listening, then say "
+                "continue the plan, or stop.")
 
     def _settled(self, session: Session) -> None:
         """A round's outcome is taken in: on disk, so a restart goes on from here."""

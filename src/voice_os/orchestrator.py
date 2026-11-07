@@ -10,7 +10,10 @@ The task moves created → planned → running → verifying → completed, or t
 awaiting_approval, failed or cancelled, and every move is written to the
 task store first, so a crash leaves an interrupted task, not a guess. The
 run ends at the first step that fails, cannot be confirmed, waits for
-approval, starts dictation, or is stopped. A step that may have happened
+approval, starts dictation, or is stopped. When the person has paused (the
+window's Pause), it holds before the next step: that step does not run and
+is not failed, and the task is left interrupted, so "resume the task" (or a
+plan's "continue the plan") goes on from it. A step that may have happened
 unconfirmed is never repeated. Limits: MAX_STEPS steps, MAX_SECONDS in all,
 and no command more than MAX_REPEATS times in one task.
 """
@@ -46,6 +49,8 @@ class Hooks:
     check: Callable[[str], tuple[int, str]] = lambda _step: (0, "")
     # The approval request that waits now (voice_os.approvals.Broker.current), asked when a step starts waiting.
     asked: Callable[[], Any] = lambda: None
+    # True while the person has paused (the window's Pause): the task holds before its next step.
+    paused: Callable[[], bool] = lambda: False
 
 
 def check_limits(steps: list[str]) -> str:
@@ -116,6 +121,14 @@ class Orchestrator:
             if self.clock() - began > MAX_SECONDS:
                 self.store.move(task, "failed", self.hooks.screen())
                 return f"I stopped before step {index + 1}: the task ran longer than {int(MAX_SECONDS // 60)} minutes.{rest}"
+            if self.hooks.paused():
+                # Held, not failed: this step never started, so it stays pending and the task can go on from it.
+                self.store.move(task, "interrupted", self.hooks.screen())
+                if task.source == "autopilot":
+                    # A plan's round: the plan's own account says where the plan holds (voice_os.autopilot).
+                    return " ".join(done)
+                return " ".join([*done, f"Paused before step {index + 1} of {total}, {step}. Resume listening, then "
+                                        "say resume the task."])
             self.hooks.announce(f"Step {index + 1} of {total}: {step}.")
             self.store.move(task, "running")
             self.store.mark_step(task, index, "running")

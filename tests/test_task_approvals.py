@@ -387,5 +387,75 @@ class CancelTaskTests(unittest.TestCase):
         self.assertEqual((actor.tasks.get("t1").status, self.desk.keys), ("cancelled", []))
 
 
+class PauseInRoundTests(unittest.TestCase):
+    """Pause while a round of a plan runs, through the real actor and orchestrator and the default round size: the
+    plan holds before its next step, which neither runs nor counts as failed."""
+
+    setUp = CancelTaskTests.setUp
+    _actor = CancelTaskTests._actor
+
+    def test_pause_while_a_round_runs_holds_the_plan_before_its_next_step_and_continue_runs_it(self):
+        goal = "tell me what windows are open and save the file"
+        actor = self._actor(_plan(["tell me what windows are open", "save the file"],
+                                  {"part": 1, "do": "what windows are open"}, {"part": 2, "do": "save the file"}))
+        run = actor.orchestrator.hooks.run
+
+        def run_then_pause(step):
+            said = run(step)
+            actor.paused = True  # the window's Pause, pressed while the first step ran
+            return said
+
+        actor.orchestrator.hooks.run = run_then_pause
+        said = actor.accept(f"autopilot {goal}")
+        actor.orchestrator.hooks.run = run
+        # Before this fix the round went on: "save the file" was refused while paused ("Voice OS is paused. Say resume
+        # listening."), recorded failed, replanned once, and the plan ended "Not done".
+        self.assertTrue(said.endswith("Paused the plan after 1 of 2 steps. Resume listening, then say continue the "
+                                      "plan, or stop."), said)
+        session = actor.autopilot.last
+        self.assertEqual((session.state, session.failed, session.blocked, session.replans), ("paused", {}, set(), 0))
+        stored = actor.tasks.recent(1)[0]
+        self.assertEqual((stored.status, stored.step_states), ("interrupted", ["verified", "pending"]))
+        self.assertTrue(self.plan_file.exists())
+        actor.paused = False  # the window's Resume
+        self.assertIn("Say approve to press the keys for save", actor.accept("continue the plan"))
+        said = actor.accept("approve")
+        self.assertEqual([combo for _wid, combo in self.desk.keys], ["ctrl+s"])
+        self.assertTrue(said.endswith("Every part of the request was carried out and checked: 2 parts, 2 steps."), said)
+        self.assertFalse(self.plan_file.exists())
+
+    def test_pause_before_an_approved_steps_rest_holds_the_plan_after_that_step(self):
+        goal = "save the file and tell me what windows are open"
+        actor = self._actor(_plan(["save the file", "tell me what windows are open"],
+                                  {"part": 1, "do": "save the file"}, {"part": 2, "do": "what windows are open"}))
+        self.assertIn("Say approve to press the keys for save", actor.accept(f"autopilot {goal}"))
+        actor.paused = True  # the window's Pause; "approve" is still heard while paused
+        said = actor.accept("approve")
+        self.assertEqual([combo for _wid, combo in self.desk.keys], ["ctrl+s"])
+        self.assertTrue(said.startswith("Pressed Ctrl+S in VS Code: save."), said)
+        self.assertTrue(said.endswith("Paused the plan after 1 of 2 steps. Resume listening, then say continue the "
+                                      "plan, or stop."), said)
+        self.assertEqual(actor.autopilot.last.state, "paused")
+        actor.paused = False
+        said = actor.accept("continue the plan")
+        self.assertTrue(said.endswith("Every part of the request was carried out and checked: 2 parts, 2 steps."), said)
+        self.assertEqual([combo for _wid, combo in self.desk.keys], ["ctrl+s"])
+
+    def test_cancel_after_a_pause_in_a_round_leaves_nothing_to_resume(self):
+        goal = "tell me what windows are open and save the file"
+        actor = self._actor(_plan(["tell me what windows are open", "save the file"],
+                                  {"part": 1, "do": "what windows are open"}, {"part": 2, "do": "save the file"}))
+        run = actor.orchestrator.hooks.run
+        actor.orchestrator.hooks.run = lambda step: (run(step), setattr(actor, "paused", True))[0]
+        actor.accept(f"autopilot {goal}")
+        actor.orchestrator.hooks.run = run
+        actor.paused = False
+        self.assertEqual(actor.accept("cancel the task"), f"Cancelled the task {goal}. Nothing more of it will run.")
+        # The held round is cancelled with its plan, so it is not resumed on its own outside the plan.
+        self.assertEqual(actor.tasks.recent(1)[0].status, "cancelled")
+        self.assertEqual(actor.accept("resume the task"), "There is no interrupted task to resume.")
+        self.assertEqual((self.desk.keys, self.plan_file.exists()), ([], False))
+
+
 if __name__ == "__main__":
     unittest.main()
