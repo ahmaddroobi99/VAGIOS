@@ -127,7 +127,13 @@ _MARKS = ("\n", ";", "|", "&", "$", "`")
 _SECRET_LINE = re.compile(r"(api[_-]?key|token|secret|password|authorization|bearer)", re.IGNORECASE)
 _ABOUT_TESTS = re.compile(r"\b(?:tests?|testing|failing|failures?|fails?|failed|pytest)\b")
 _ABOUT_IT = re.compile(r"\b(?:it|this file|that file|the file)\b")
-_REPOSITORY = re.compile(r"\b(?:my|the|our|this|that)\s+(?P<words>(?:[a-z0-9][a-z0-9._'+-]*\s+){0,4}?)"
+# A repository's name is the words between a determiner or preposition and the noun ("my robotics sim repository",
+# "in robotics repository"), never one of those small words itself: in "explain the failing tests in this project" the
+# words before "in this" are the request's own, so they name no folder and "this project" is the folder in use.
+_NOT_NAME = (r"(?:my|the|our|your|this|that|these|those|a|an|in|of|for|on|at|from|about|inside|within|across|to|into"
+             r"|with|and|or)\s")
+_REPOSITORY = re.compile(r"\b(?:my|the|our|this|that|in|of|for|on|at)\s+"
+                         rf"(?P<words>(?:(?!{_NOT_NAME})[a-z0-9][a-z0-9._'+-]*\s+){{0,4}}?)"
                          r"(?:repository|repo|project|codebase|code base)\b")
 _THIS = frozenset({"", "current", "this", "same", "open", "whole", "entire", "current open"})
 _TEST_LINE = re.compile(r"^\$ (?P<command>.+?)  \(in (?P<folder>.+)\)$")

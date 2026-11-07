@@ -166,6 +166,13 @@ class Fixture(unittest.TestCase):
         self.assertTrue(asked.startswith("Say approve submit to send this request to "), asked)
         return self.actor.accept("approve submit")
 
+    def ask_then_reject(self, phrase: str) -> str:
+        """What a request says; a plan it made is rejected, so the next request starts clean."""
+        said = self.actor.accept(phrase)
+        if self.actor.runtime.pending is not None:
+            self.assertEqual(self.actor.accept("reject"), "Rejected.")
+        return said
+
     def finished(self, agent: str = "codex") -> Job:
         self.assertTrue(_wait(lambda: (self.board.latest(agent) is not None
                                        and self.board.latest(agent).state != agentjobs.RUNNING)))
@@ -289,6 +296,30 @@ class PlanAndApprovalTests(Fixture):
         remember_place(self.actor.runtime.notes, folder=self.sim, file=self.sentinel)
         said = self.actor.accept("ask codex to explain it")
         self.assertIn(f"in Robotics-Sim ({self.sim}): explain it (the file: {self.sentinel}).", said)
+
+    def test_in_this_project_names_no_folder_and_the_request_s_own_words_never_pick_one(self):
+        """'… in this project' is the folder in use: the words before 'in this' (the request's own) are no name, so
+        they never pick another project folder that shares a word with them (Test-Bench for 'failing tests')."""
+        from voice_os.options import remember_place
+
+        projects = self.home / "Desktop" / "Projects"
+        for name in ("Test-Bench", "code-samples"):
+            (projects / name).mkdir()
+        remember_place(self.actor.runtime.notes, folder=self.sim)
+        for request in ("explain the failing tests in this project", "review the code in this repository",
+                        "explain why the build fails in our repo", "explain the failing tests in my repository",
+                        "describe the architecture of this project", "explain the failing tests of the project",
+                        "explain the tests for the current codebase"):
+            with self.subTest(request=request):
+                said = self.ask_then_reject(f"ask codex to {request}")
+                self.assertTrue(said.startswith(f"Say approve submit to send this request to Codex 0.166.0, read-only, "
+                                                f"in Robotics-Sim ({self.sim}): {request}."), said)
+        # A name between a determiner and the noun is still a name, after a preposition too.
+        for request, folder in (("explain the failing tests in the apps web project", projects / "Apps-Web"),
+                                ("explain the failing tests in my test bench repository", projects / "Test-Bench")):
+            with self.subTest(request=request):
+                said = self.ask_then_reject(f"ask codex to {request}")
+                self.assertIn(f"in {folder.name} ({folder}): {request}.", said)
 
     def test_an_approved_project_by_name_and_never_a_folder_outside_home(self):
         outside = self.folder / "elsewhere"
