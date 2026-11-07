@@ -457,5 +457,61 @@ class PauseInRoundTests(unittest.TestCase):
         self.assertEqual((self.desk.keys, self.plan_file.exists()), ([], False))
 
 
+class LiveStatusTests(unittest.TestCase):
+    """"what are you doing", the window's checklist and plan line, and the orb's step follow the step in hand while a
+    round of a plan runs or waits, not the round's first step; a task of several steps that waits is described too."""
+
+    setUp = CancelTaskTests.setUp
+    _actor = CancelTaskTests._actor
+    GOAL = "tell me what windows are open and save the file"
+
+    def _planned(self):
+        return self._actor(_plan(["tell me what windows are open", "save the file"],
+                                 {"part": 1, "do": "what windows are open"}, {"part": 2, "do": "save the file"}))
+
+    def test_while_a_step_of_the_round_waits_everything_names_that_step_and_what_is_done(self):
+        from voice_os.orb import step_line
+
+        actor = self._planned()
+        self.assertIn("Say approve to press the keys for save", actor.accept(f"autopilot {self.GOAL}"))
+        # Before this fix: "Step 1 of 2: what windows are open. Waiting for your approval. 0 done so far."
+        self.assertEqual(actor.accept("what are you doing"), f"Working on: {self.GOAL}. Step 2 of 2: save the file. "
+                                                             "Waiting for your approval. 1 done so far.")
+        self.assertIn("[✓] what windows are open\n[▶] save the file\nNow: waiting for your approval",
+                      actor.autopilot.board())
+        self.assertEqual(actor.board_lines()[0],
+                         "Autopilot, waiting: what windows are open (done); save the file (waiting)")
+        session = actor.autopilot.last
+        self.assertEqual(step_line(session.position, [step.phrase for step in session.plan.steps]),
+                         "Step 2 of 2: save the file.")
+        # The bookkeeping still takes the round in when its outcome is known: the plan ends as before.
+        said = actor.accept("approve")
+        self.assertTrue(said.endswith("Every part of the request was carried out and checked: 2 parts, 2 steps."), said)
+
+    def test_while_a_round_runs_the_checklist_follows_the_step_running(self):
+        actor = self._planned()
+        seen: list[tuple[int, list[str]]] = []
+        run = actor.orchestrator.hooks.run
+
+        def watch(step):
+            # What the window draws while this step runs.
+            seen.append((actor.autopilot.last.position, actor.autopilot.board().splitlines()[2:4]))
+            return run(step)
+
+        actor.orchestrator.hooks.run = watch
+        actor.accept(f"autopilot {self.GOAL}")
+        # Before this fix the second step ran under "[▶] what windows are open" and position 0.
+        self.assertEqual(seen, [(0, ["[▶] what windows are open", "[ ] save the file"]),
+                                (1, ["[✓] what windows are open", "[▶] save the file"])])
+
+    def test_a_task_of_several_steps_that_waits_is_described(self):
+        actor = self._actor()
+        self.assertIn("Say approve to press the keys for save",
+                      actor._run_steps(["what windows are open", "save the file"], goal="look and save"))
+        # Before this fix: "Voice OS is idle."
+        self.assertEqual(actor.accept("what are you doing"), "Working on: look and save. Step 2 of 2: save the file. "
+                                                             "Waiting for your approval. 1 done so far.")
+
+
 if __name__ == "__main__":
     unittest.main()

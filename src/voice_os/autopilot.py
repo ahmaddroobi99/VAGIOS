@@ -161,6 +161,9 @@ class Session:
     refused: list[str] = field(default_factory=list)
     # When the plan started (wall clock), for the elapsed time the window shows; not kept on disk.
     started: float = 0.0
+    # The round in flight as it runs: each of its steps' states as the orchestrator writes them (Autopilot.track), for
+    # the window and "what are you doing". Done and failed take the round in only with its outcome (_absorb).
+    live: dict[str, str] = field(default_factory=dict)
 
     def note(self, step_id: str, event: str) -> None:
         self.history.append((step_id, event))
@@ -312,6 +315,15 @@ def _short_of(session: Session, number: int) -> str:
 
 def _part_done(session: Session, number: int) -> bool:
     return _steps_done(session, number) and not _short_of(session, number)
+
+
+def _shown(session: Session) -> tuple[set[str], set[str]]:
+    """The steps shown as done and as failed: the plan's record and, while a round is in flight, what its steps
+    reached in the task store (Session.live, Autopilot.track)."""
+    live = session.live if session.inflight is not None else {}
+    done = set(session.done) | {step_id for step_id, state in live.items() if state == "verified"}
+    failed = set(session.failed) | {step_id for step_id, state in live.items() if state == "failed"}
+    return done, failed
 
 
 class Autopilot:
@@ -531,16 +543,35 @@ class Autopilot:
         session.state = "running"
         return self._run(session)
 
+    def track(self, run_id: str, index: int, state: str) -> None:
+        """A step of the round in flight changed state in the task store (voice_os.orchestrator, Hooks.marked).
+
+        The plan's position follows the step that runs or waits, and its live mark what the step reached, so the
+        window, the orb and "what are you doing" name the step in hand and count what is verified, not the round's
+        first step. Only what is shown changes: done, failed and the plan file take the round in with its outcome
+        (_absorb), and a restart looks the round up in the task store (_reconcile).
+        """
+        session = self.last
+        if session is None or session.inflight is None:
+            return
+        flight, first, ids = session.inflight
+        if run_id != flight or not 0 <= index < len(ids):
+            return
+        session.live[ids[index]] = state
+        if state in {"running", "pending"}:
+            session.position = first + index
+
     def progress(self) -> str:
         """The current or last plan, one mark a step, for the window: done, running, failed, skipped, to do."""
         session = self.last
         if session is None or session.plan is None:
             return ""
+        done, failed = _shown(session)
         marks = []
         for step in session.plan.steps:
-            if step.id in session.done:
+            if step.id in done:
                 mark = "done"
-            elif step.id in session.failed:
+            elif step.id in failed:
                 mark = "failed"
             elif step.id in session.blocked:
                 mark = "skipped"
@@ -560,10 +591,11 @@ class Autopilot:
         elapsed = int(max(0.0, (now if now is not None else time.time()) - session.started)) if session.started else 0
         lines = [f"Task: {' '.join(session.goal.split())[:90]}",
                  f"Status: {session.state.upper()}, {elapsed // 60:02d}:{elapsed % 60:02d}"]
+        done, failed = _shown(session)
         for index, step in enumerate(session.plan.steps):
-            if step.id in session.done:
+            if step.id in done:
                 mark = "✓"
-            elif step.id in session.failed:
+            elif step.id in failed:
                 mark = "✗"
             elif step.id in session.blocked:
                 mark = "–"
@@ -588,8 +620,9 @@ class Autopilot:
         step = steps[number]
         waits = {"waiting": " Waiting for your approval.", "paused": " Paused: say continue the plan.",
                  "recovering": " Recovering from a failed step."}
+        done, _failed = _shown(session)
         return (f"Working on: {' '.join(session.goal.split())[:120]}. Step {number + 1} of {len(steps)}: "
-                f"{step.phrase or step.text}.{waits.get(session.state, '')} {len(session.done)} done so far.")
+                f"{step.phrase or step.text}.{waits.get(session.state, '')} {len(done)} done so far.")
 
     def _check(self, item: Any) -> Checked | str:
         return check_step(item, self.hooks.plan)
@@ -693,6 +726,7 @@ class Autopilot:
             # On disk before the round's first step runs: after a crash its steps are looked up, never re-run blind.
             session.state = "running"
             session.inflight = (run_id, first, tuple(item.id for item in segment))
+            session.live = {}
             self.save(session)
             said, status = self.hooks.run_round(session.goal, [item.phrase for item in segment],
                                                 [item.tier for item in segment], run_id)
@@ -714,6 +748,8 @@ class Autopilot:
                 states: list[str]) -> str | None:
         """Record what a run did, move on, and recover from a failed step; a reply when the run must end."""
         session.results.append(said)
+        # The round's outcome is taken in now: what is shown comes from done and failed again.
+        session.live = {}
         if status == "cancelled" or self.hooks.cancelled():
             # Stopped, or a dry run that previewed its steps: the plan ends here and is not kept.
             session.inflight = None

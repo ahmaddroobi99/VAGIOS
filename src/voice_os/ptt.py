@@ -322,6 +322,8 @@ class Actor:
                 check=self._check_step,
                 asked=lambda: self.approvals.current,
                 paused=lambda: self.paused,
+                # A plan's checklist, the orb and "what are you doing" follow the step in hand (Autopilot.track).
+                marked=lambda task, index, state: self.autopilot.track(task.task_id, index, state),
             ),
             self.tasks,
         )
@@ -1778,7 +1780,7 @@ class Actor:
         return "Hold the button and say a phrase from the list."
 
     def status_line(self) -> str:
-        working = self.autopilot.spoken_status()
+        working = self.autopilot.spoken_status() or self._task_status()
         if working:
             return working
         if self.paused or self.phase == "paused":
@@ -1788,6 +1790,16 @@ class Actor:
         if self.phase == "speaking":
             return "Voice OS is speaking."
         return "Voice OS is idle."
+
+    def _task_status(self) -> str:
+        """A task of several steps whose step waits for its approve, for "what are you doing"; "" when none does."""
+        task = self.orchestrator.waiting_task
+        if task is None:
+            return ""
+        index = min(self.orchestrator.waiting_index, len(task.steps) - 1)
+        done = sum(1 for state in task.step_states if state == "verified")
+        return (f"Working on: {' '.join(task.goal.split())[:120]}. Step {index + 1} of {len(task.steps)}: "
+                f"{task.steps[index]}. Waiting for your approval. {done} done so far.")
 
     def _session_command(self, text: str) -> str:
         if text in _BRAINSTORM:
