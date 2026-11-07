@@ -163,12 +163,31 @@ class ScreenTests(unittest.TestCase):
         evidence = [record for record in actor.runtime.audit.records if record["capability"] == "click_control"]
         self.assertIn("found by push button by the browser bridge", json.dumps(evidence[-1]))
 
+    def test_find_the_search_box_clicks_the_field_not_a_button_of_the_same_name(self):
+        page = {**PAGE, "elements": [
+            {"role": "button", "name": "Search", "x": 700, "y": 20, "width": 60, "height": 30, "disabled": False},
+            {"role": "searchbox", "name": "Search", "x": 300, "y": 20, "width": 300, "height": 30, "disabled": False},
+            {"role": "tab", "name": "Documentation", "x": 40, "y": 80, "width": 120, "height": 30, "disabled": False},
+        ]}
+        self._connect({"snapshot": page})
+        actor = _actor(self.desk, screen=self.screen)
+        self.desk.on_click = lambda x, y: setattr(self.desk, "picture", bytes([x % 256]) * 1024)
+        self.assertEqual(actor.accept("find the search box"), "Clicked search box in Firefox.")
+        self.assertEqual(self.desk.clicks, [(460, 135)])
+        self.assertEqual(actor.runtime.notes["click_via"], "searchbox by the browser bridge")
+        self.desk.clicks.clear()
+        self.assertEqual(actor.accept("select the documentation tab"), "Clicked documentation in Firefox.")
+        self.assertEqual(self.desk.clicks, [(110, 195)])
+        # A plain click on the words still sees both controls and asks which.
+        said = actor.accept("click search")
+        self.assertTrue(said.startswith("I see 2 controls called search"), said)
+
     def test_read_this_page_reads_the_article_from_the_bridge_without_ocr(self):
         self._connect({"snapshot": PAGE, "text": ARTICLE})
         words_read: list[int] = []
         self.tree.words = lambda wid: words_read.append(wid) or []  # type: ignore[attr-defined]
         actor = _actor(self.desk, screen=self.screen, read_only=True)
-        said = actor.accept("read this page")
+        said = actor.accept("read this article")
         self.assertTrue(said.startswith("Pull requests · demo. Pull requests Install with pip install demo."), said)
         self.assertEqual(words_read, [])
         self.assertEqual(actor.runtime.notes["read_page_via"], "the browser bridge")

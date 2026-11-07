@@ -371,6 +371,15 @@
   "name": "click_pointer",
   "text": "click here"
  },
+ "click in the search box": {
+  "extra": {
+   "index": "only",
+   "label": "search box"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "click in the search box"
+ },
  "click log in": {
   "extra": {
    "index": "only",
@@ -832,6 +841,15 @@
   "name": "main_file",
   "text": "find the main python file"
  },
+ "find the search box": {
+  "extra": {
+   "index": "only",
+   "label": "search box"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "find the search box"
+ },
  "fix the failing tests": {
   "kind": "dictation",
   "text": "fix the failing tests"
@@ -1262,6 +1280,15 @@
   "kind": "control",
   "name": "open_app",
   "target": "search"
+ },
+ "go to the search field": {
+  "extra": {
+   "index": "only",
+   "label": "search field"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "go to the search field"
  },
  "go to the search view": {
   "extra": {
@@ -3248,6 +3275,11 @@
   "name": "read_window_tabs",
   "text": "read the tabs"
  },
+ "read this article": {
+  "kind": "action",
+  "name": "read_page",
+  "text": "read this article"
+ },
  "read this page": {
   "kind": "action",
   "name": "read_page",
@@ -3945,6 +3977,24 @@
   "kind": "action",
   "name": "key_action",
   "text": "select all"
+ },
+ "select the documentation tab": {
+  "extra": {
+   "index": "only",
+   "label": "documentation"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "select the documentation tab"
+ },
+ "select the installation tab": {
+  "extra": {
+   "index": "only",
+   "label": "installation"
+  },
+  "kind": "action",
+  "name": "click_control",
+  "text": "select the installation tab"
  },
  "set it as my theme": {
   "extra": {

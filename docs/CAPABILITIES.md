@@ -52,7 +52,7 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `read_document` | 0 | yes | 5 s | path, project |  | no recorded phrase |
 | `read_explorer` | 0 | yes | 30 s | none | where am i | read the explorer (0) |
 | `read_options` | 0 | yes | 12 s | start | choose in apps | read more options (0); what are my options (0) |
-| `read_page` | 0 | yes | 20 s | none |  | read this page (0) |
+| `read_page` | 0 | yes | 20 s | none |  | read this article (0); read this page (0) |
 | `read_report` | 0 | yes | 3 s | none |  | no recorded phrase |
 | `read_selection` | 0 | yes | 4 s | none |  | read the selection (0) |
 | `read_status_bar` | 0 | yes | 30 s | none | where am i | read the status bar (0) |

@@ -286,7 +286,8 @@ _SYSTEM = {
 SYSTEM_TOPICS = frozenset(_SYSTEM.values())
 
 _READ_PAGE = frozenset(
-    {"read this page", "read the page", "read the current page", "read me the page", "read me this page"}
+    {"read this page", "read the page", "read the current page", "read me the page", "read me this page",
+     "read this article", "read the article", "read me this article", "read me the article"}
 )
 _RECALL = frozenset(
     {
@@ -449,6 +450,12 @@ _CLICK = re.compile(
     r"^(?:click|press|tap|hit)(?: on)? (?:the )?(?:(?P<ord>first|second|third|fourth|fifth|last) )?"
     r"(?P<label>[a-z0-9][a-z0-9 .'-]{0,39}?)(?: button| link| tab| item| option| icon| box| menu)?$"
 )
+# A page's field or tab by what it is (Phase 7): "find the search box" clicks into the search field (a text box,
+# never a button of the same name), "select the documentation tab" presses the page's tab. Both are clicks, with the
+# click's checks and tiers (voice_os.clicks).
+_FOCUS_FIELD = re.compile(r"^(?:find|go to|focus|focus on|click in|click into|put the cursor in|move to) (?:the )?"
+                          r"(?P<label>[a-z0-9][a-z0-9 .'-]{0,29}?) (?P<field>box|field|bar)$")
+_SELECT_TAB = re.compile(r"^(?:select|choose) (?:the )?(?P<label>[a-z0-9][a-z0-9 .'-]{0,39}?) tab$")
 _SCREEN = frozenset(
     {
         "what is on my screen", "what is on the screen", "what am i looking at", "what do you see",
@@ -711,6 +718,12 @@ def control_command(norm: str) -> Control | None:
     window = _window(phrase)
     if window is not None:
         return window
+    found = _FOCUS_FIELD.match(phrase)
+    if found and found.group("label") not in {"address", "url", "location", "tab", "task"}:
+        return Control(CLICK, {"label": f"{found.group('label')} {found.group('field')}", "index": "only"})
+    found = _SELECT_TAB.match(phrase)
+    if found and found.group("label") not in {"next", "previous", "last", "new", "other", "closed"}:
+        return Control(CLICK, {"label": found.group("label"), "index": "only"})
     click = _click(phrase)
     if click is not None:
         return click
@@ -1304,6 +1317,12 @@ _GRAMMAR = (
     "play one of the videos",
     "read the results",
     "read this page",
+    "read this article",
+    "find the search box",
+    "click in the search box",
+    "go to the search field",
+    "select the documentation tab",
+    "select the installation tab",
     "read the selection",
     "open its read me",
     "open the repository",

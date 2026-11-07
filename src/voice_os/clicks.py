@@ -307,6 +307,21 @@ def _which(places: list[Place], label: str) -> str:
     return f"I see {len(places)} places that say {label}. Say click the first {label}, or the second."
 
 
+# "find the search box": the label's last word says the control is a text field; the rest names it.
+_FIELD_WORDS = frozenset({"box", "field", "bar"})
+# Text fields as the bridge add-on and the accessibility tree name their roles.
+_TEXT_ROLES = frozenset({"textbox", "searchbox", "combobox", "text", "entry", "combo box"})
+
+
+def field_places(controls: list[Control], label: str) -> list[Place]:
+    """For a label such as "search box": the text fields named by the words before "box" (a "Search" button is not
+    one); [] when the label does not end with a field word or no field matches."""
+    words = label.split()
+    if len(words) < 2 or words[-1] not in _FIELD_WORDS:
+        return []
+    return [place for place in accessible_places(controls, " ".join(words[:-1])) if place.role in _TEXT_ROLES]
+
+
 def run_click(arguments: dict[str, str], ctx: Any) -> str:
     label = arguments["label"]
     index = arguments["index"]
@@ -340,6 +355,10 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
         bounds[popup] = desktop.geometry(popup)
         places.extend(_found(popup, ctx.screen.control_words(popup), label))
     ctx.cancel.check()
+    if not places:
+        # A field by what it is ("search box"): text fields only, before any control that just says the words.
+        places = field_places(accessible, label)
+        via = "accessibility"
     if not places:
         # For the window itself, accessibility names icon buttons that OCR cannot read.
         places = accessible_places(accessible, label)
@@ -380,7 +399,8 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
     if chosen.role:
         # Absolute accessible coordinates are stale if the control moves or its
         # action/name changes. Do not fall back to a different OCR target here.
-        current = accessible_places(_accessible(ctx.screen, target.wid), label)
+        again = _accessible(ctx.screen, target.wid)
+        current = field_places(again, label) + accessible_places(again, label)
         ctx.cancel.check()
         if chosen not in current:
             return "The control changed, so I did not click."
