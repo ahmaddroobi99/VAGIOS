@@ -227,13 +227,17 @@ def run_summarize_page(_arguments: dict[str, str], ctx: Any) -> str:
     address, _why = read_address(ctx, wid)
     ctx.notes["summary_url"] = address
     ctx.cancel.check()
+    from voice_os.report import add_to_report, task_now
+
     if unready:
-        # No model fits: the page's own most representative sentences (voice_os.extract), said as such.
+        # No model fits: the page's own most representative sentences (voice_os.extract), said as such. They are this
+        # page's summary in the report too, so a plan's saved file holds one per page it summarized.
         picked = key_sentences(text)
         if not picked:
             return f"Summarizing needs a language model: {unready} Say read this page instead."
         summary = " ".join(picked)
         ctx.notes["summary"] = summary
+        add_to_report(ctx.notes, page_name(title) or "this page", summary, address, task_now(ctx))
         return f"{page_name(title)}. Without a language model, its key sentences are: {summary}"
     prompt = f"Page title: {page_name(title)}\n<page_text>\n{text[:MAX_CONTEXT_CHARS]}\n</page_text>"
     answer = model.ask(prompt, system=SUMMARY_SYSTEM)
@@ -244,9 +248,7 @@ def run_summarize_page(_arguments: dict[str, str], ctx: Any) -> str:
     if not summary:
         return "The model gave no summary."
     ctx.notes["summary"] = summary
-    from voice_os.report import add_to_report
-
-    add_to_report(ctx.notes, page_name(title) or "this page", summary, address)
+    add_to_report(ctx.notes, page_name(title) or "this page", summary, address, task_now(ctx))
     return f"{page_name(title)}. {summary}"
 
 

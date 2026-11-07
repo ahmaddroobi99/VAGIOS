@@ -101,8 +101,40 @@ def is_cloud(model: Any) -> bool:
     return type(model).__name__ in {"CloudModel", "Assistant"}
 
 
-def add_to_report(notes: dict[str, Any], name: str, summary: str, url: str = "") -> None:
+def task_now(ctx: Any) -> str:
+    """The task a summary made now belongs to: the autopilot plan or the task of several steps in progress
+    (voice_os.contextstore.ContextStore.current_task, which the actor feeds); "" for a single command."""
+    memory = getattr(ctx, "memory", None)
+    try:
+        return str(memory.current_task(active_only=True) or "") if memory is not None else ""
+    except Exception:
+        return ""
+
+
+def add_to_report(notes: dict[str, Any], name: str, summary: str, url: str = "", task: str = "") -> None:
     """Keep a page summary, with the page's web address when it was read ("" otherwise), for "read the report",
+    "save the report" and "save the summary to a text file". Made inside a task (task_now), it carries that task, so
+    the task saves its own summaries only (voice_os.makefiles); the same page (its name and address) summarized again
+    in the same task, as a step run again after a restart is, replaces its older summary there instead of being kept
+    twice. Pages whose address was not read are never taken for one another."""
+    reports = notes.setdefault("reports", [])
+    if not task:
+        reports.append((name, summary, url))
+        return
+    reports[:] = [entry for entry in reports if not (url and _same_page(entry, task, name, url))]
+    reports.append((name, summary, url, task))
+
+
+def _same_page(entry: Any, task: str, name: str, url: str) -> bool:
+    found = report_entries([entry])
+    return report_task(entry) == task and bool(found) and (found[0][0], found[0][2]) == (name, url)
+
+
+def report_task(entry: Any) -> str:
+    """The task a kept summary was made in ("" for a single command, or one kept before tasks were noted)."""
+    if isinstance(entry, (tuple, list)) and len(entry) > 3 and isinstance(entry[3], str):
+        return entry[3]
+    return ""
     "save the report" and "save the summary to a text file". A page summarized again (the same name and address)
     keeps only its new summary, as the newest."""
     reports = notes.setdefault("reports", [])
