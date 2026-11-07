@@ -1012,12 +1012,15 @@ class Panel:
         print(text, flush=True)
         if token.cancelled or not text:
             return
+        # Nothing is heard while this plays, so a question it asks is timed from its end (approvals.Broker.heard).
+        asked = self.actor.approvals.waiting()
         self.speaking = True
         try:
             speak(text, token)
         finally:
             self.speaking = False
             self._quiet_until = time.monotonic() + ECHO_SECONDS
+            self.actor.approvals.heard(asked)
 
     def _confirm(self, text: str) -> None:
         from gi.repository import GLib

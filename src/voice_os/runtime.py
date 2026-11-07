@@ -115,12 +115,17 @@ class Runtime:
         self.plan_text = ""
         self.pending: Task | None = None
         self.pending_index = 0
-        self.pending_until = 0.0
         self.pending_mode = ""
         self.pending_echo = ""
         # Every approval goes through one broker (voice_os.approvals); the actor shares its own.
         self.approvals = approvals if approvals is not None else Broker()
         self.ticket: Request | None = None
+
+    @property
+    def pending_until(self) -> float:
+        """When the waiting step's approval runs out: its request's deadline, which the window moves to 15 s after
+        the question has been said (approvals.Broker.heard); 0.0 when nothing waits."""
+        return self.ticket.deadline if self.ticket is not None else 0.0
 
     @property
     def files(self) -> FileLibrary:
@@ -351,7 +356,6 @@ class Runtime:
             self.pending = task
             self.pending_index = index
             self.ticket = ticket
-            self.pending_until = ticket.deadline
             self.pending_mode = "echo" if decision == "confirm_echo" else "approve"
             self.pending_echo = "approve submit"
             goal = task.goal.rstrip(".")
