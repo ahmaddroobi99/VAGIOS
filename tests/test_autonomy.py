@@ -10,6 +10,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import subprocess
 import tempfile
 import unittest
@@ -815,3 +816,61 @@ class UsageLineTests(unittest.TestCase):
                                    "problem": "status 503"})
             self.assertTrue((Path(folder) / "usage.jsonl.1").exists())
             self.assertIn("failed (status 503)", llm.last_use_line(log))
+
+
+class TaskPhraseGrammarTests(unittest.TestCase):
+    """What Voice OS tells the person to say about a task or a plan is a phrase both small-model grammars hold, so the
+    commands pass and the page pass (voice_os.panel.decode_hold) can hear it, and the actor takes it."""
+
+    @staticmethod
+    def _task_phrases() -> set[str]:
+        from voice_os import ptt
+
+        # "my tasks" and "show plan" are typed forms too short to be grammar phrases of their own.
+        return (ptt._CONTINUE_PLAN | ptt._TASK_RESUME | ptt._TASK_CANCEL | ptt._TASK_FORGET | ptt._FAILED
+                | (ptt._TASK_HISTORY - {"my tasks"}) | (ptt._PLAN - {"show plan"}) | {"what are you doing"})
+
+    def test_every_task_phrase_the_actor_takes_is_in_both_grammars_and_heard_as_said(self):
+        from voice_os.agent import is_step
+        from voice_os.panel import decode_hold
+        from voice_os.parse import command_grammar, page_grammar
+
+        class GrammarEars:
+            """The small model: with a grammar it can only answer a phrase the grammar holds, else [unk]."""
+
+            def __init__(self, said: str) -> None:
+                self.said = said
+
+            def transcribe(self, audio, grammar=None):
+                return self.said if grammar is None or self.said in json.loads(grammar) else "[unk]"
+
+        commands, page = set(json.loads(command_grammar())), set(json.loads(page_grammar()))
+        for phrase in sorted(self._task_phrases()):
+            with self.subTest(phrase=phrase):
+                # Before this fix "continue the plan" was in neither grammar and not a step, so the commands pass
+                # kept the grammar's guess ("[unk]") and the plan could not be continued by voice.
+                self.assertEqual(decode_hold(GrammarEars(phrase), b"x", "commands"), phrase)
+                self.assertIn(phrase, commands)
+                self.assertIn(phrase, page)
+                self.assertTrue(is_step(phrase))
+
+    def test_every_phrase_a_task_or_plan_message_tells_the_person_to_say_is_in_both_grammars(self):
+        from voice_os.parse import command_grammar, page_grammar
+
+        source = Path(__file__).resolve().parents[1] / "src" / "voice_os"
+        texts = [(source / "autopilot.py").read_text(encoding="utf-8"),
+                 (source / "orchestrator.py").read_text(encoding="utf-8")]
+        # The window's and the actor's hints about a task or a plan.
+        for name in ("ptt.py", "panel.py"):
+            texts += [line for line in (source / name).read_text(encoding="utf-8").splitlines()
+                      if re.search(r"\b(?:task|plan)\b", line)]
+        said = re.compile(r"\b[Ss]ay (?:“AIOS, )?([a-z][a-z ]*?)(?=[.,;:”\"]| or | to | first\b| then\b)")
+        told = {match.group(1) for text in texts for match in said.finditer(text)}
+        # Words about what to say, not phrases to say.
+        told -= {"fewer at a time"}
+        self.assertIn("continue the plan", told)
+        commands, page = set(json.loads(command_grammar())), set(json.loads(page_grammar()))
+        for phrase in sorted(told):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, commands)
+                self.assertIn(phrase, page)

@@ -453,6 +453,42 @@ def spoken_names(path: Path | None = None) -> list[str]:
     return names[:40]
 
 
+# What Voice OS tells the person to say about a task or a plan, and the other words the actor takes for it
+# (voice_os.ptt: _STATUS, _PLAN, _FAILED, _CONTINUE_PLAN, _TASK_RESUME, _TASK_CANCEL, _TASK_HISTORY, _TASK_FORGET;
+# the replies of voice_os.autopilot and voice_os.orchestrator). Both grammars hold them: without its phrase the
+# commands pass kept the grammar's guess for "continue the plan", the only words that went on with a plan kept over
+# a restart, and the page pass after a web step heard it only as free words (2026-11-07 review).
+TASK_PHRASES = (
+    "what are you doing",
+    "show the plan",
+    "show the current plan",
+    "what is the plan",
+    "what failed",
+    "what went wrong",
+    "continue the plan",
+    "resume the plan",
+    "continue autopilot",
+    "resume autopilot",
+    "go on with the plan",
+    "resume the task",
+    "resume my task",
+    "continue the task",
+    "continue my task",
+    "resume the last task",
+    "cancel the task",
+    "cancel my task",
+    "drop the task",
+    "task history",
+    "show my tasks",
+    "list my tasks",
+    "what tasks were interrupted",
+    "forget my tasks",
+    "forget my task history",
+    "delete my task history",
+    "clear my task history",
+)
+
+
 def command_phrases() -> list[str]:
     """Phrases the command recognizer is allowed to prefer.
 
@@ -517,6 +553,7 @@ def command_phrases() -> list[str]:
         "what are you doing",
         "undo last action",
         "cancel everything",
+        *TASK_PHRASES,
         *SPOKEN,
         # Said after the name, the name's sounds pull these off course in the grammar pass: "AIOS, start
         # dictation" was heard as "a i o s start extension" in 4 of 4 synthetic runs (2026-11-01) and as
@@ -593,6 +630,8 @@ def _page_phrases() -> tuple[str, ...]:
         "what did you hear",
         "undo last action",
         "help",
+        # A plan's or a task's own words on any page: after a web step a plan is followed from the page pass.
+        *TASK_PHRASES,
     )
     # Opening another app or page is a command on any page. Without these, the
     # 2026-10-30 evaluation forced "open you tube" onto the control "open new tab".
