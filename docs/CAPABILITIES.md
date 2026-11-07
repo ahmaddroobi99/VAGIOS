@@ -15,7 +15,7 @@ A phrase's tier can be higher than its capability's base tier (a click on "send"
 "No recorded phrase" means the capability is reached through the actor (approvals, follow-ups, intents)
 or the model planner, not through a phrase in the recorded set. The planner may only name these capabilities.
 
-124 capabilities, 49 of them from capability packs.
+129 capabilities, 54 of them from capability packs.
 
 | Capability | Base tier | Repeat-safe | Timeout | Arguments | Pack | Example phrases (tier) |
 |---|---|---|---|---|---|---|
@@ -27,6 +27,7 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `explain_failures` | 0 | no | 170 s | none |  | why did the tests fail (0) |
 | `explain_file` | 0 | no | 170 s | file, project |  | explain this file (0) |
 | `explain_project` | 0 | yes | 5 s | project |  | no recorded phrase |
+| `file_changes` | 0 | yes | 10 s | none | file changes | what did you do with my files (0) |
 | `find_folder` | 0 | yes | 60 s | want | folders by meaning | where do i keep my notes (0); which folder has my projects (0) |
 | `find_home_file` | 0 | yes | 15 s | file |  | where is the file read me dot md (0) |
 | `find_in_files` | 0 | yes | 30 s | words | files by meaning | which project contains my lidar code (0) |
@@ -135,10 +136,14 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `force_stop_app` | 2 | no | 13 s | app | process control | force quit firefox (2); force quit mousepad (2) |
 | `move_back` | 2 | no | 10 s | none |  | move it back (2) |
 | `move_download` | 2 | no | 10 s | file, to |  | move my newest download to my documents folder (2) |
+| `move_files` | 2 | no | 120 s | digest, folder, kind, plan, where | file changes | move these documents into a folder called reports (2) |
+| `organize_files` | 2 | no | 120 s | digest, kind, plan, words | file changes | organize my robotics notes (2) |
+| `rename_files` | 2 | no | 120 s | digest, kind, plan, where | file changes | rename these files consistently (2) |
 | `restart_app` | 2 | no | 50 s | app | process control | restart firefox (2); restart mousepad (2) |
 | `run_tests` | 2 | no | 620 s | project |  | run its tests (2); run the tests (2) |
 | `stop_app` | 2 | no | 15 s | app | process control | quit firefox (2); quit mousepad (2) |
 | `undo_change` | 2 | no | 10 s | none |  | undo the change (2) |
+| `undo_files` | 2 | no | 120 s | digest, plan | file changes | put everything back (2); undo the file changes (2) |
 | `use_option` | 2 | yes | 25 s | kind, name, option, window | choose in apps | set it as my theme (2); use it (2); use that theme (2) |
 | `install_option` | 3 | no | 90 s | kind, name, option, window | choose in apps | install it (3) |
 | `send_message` | 3 | no | 8 s | none |  | no recorded phrase |
