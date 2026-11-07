@@ -112,11 +112,18 @@ class StoreTests(Base):
         # Nothing changed: nothing is written again.
         self.assertEqual(store.sync(notes), 0)
         restored: dict[str, object] = {}
-        self.assertEqual(self.store().restore(restored), 6)
-        expected = {key: value for key, value in notes.items() if key not in {"web_pick", "moved"}}
+        again = self.store()
+        self.assertEqual(again.restore(restored), 6)
+        # The search is information only after a restart: kept and said, never back in the session, where it would
+        # choose a pick (RestoredSearchTests).
+        expected = {key: value for key, value in notes.items() if key not in {"web_pick", "moved", "last_search"}}
         # The text written into a made file is in that file, not here.
         expected["made"] = ("file", "/home/a/Documents/summary.txt", "")
         self.assertEqual(restored, expected)
+        self.assertEqual(again.entries["search"].said(),
+                         "your web search for kalman filter, with 2 results read, the first Kalman Filter Tutorial")
+        self.assertEqual(again.sync(restored), 0)
+        self.assertIn(b"kalman filter", self.raw())
         self.assertNotIn(b"the text", self.raw())
 
     def test_a_key_the_session_drops_is_deleted_from_the_file(self):
@@ -179,6 +186,49 @@ class ForgetTests(Base):
         self.assertNotIn(WIKI.encode(), self.raw())
         self.assertNotIn(b"It explains the filter", self.raw())
         self.assertFalse(self.path.with_name("context.sqlite3-journal").exists())
+
+    def test_a_forgotten_file_leaves_every_item_that_names_it_and_what_is_left_keeps_its_place(self):
+        page = {"title": "Kalman filter - Wikipedia", "url": WIKI}
+        notes: dict[str, object] = {"place": {"folder": "/home/a/Documents", "file": "/home/a/Documents/summary.txt"},
+                                    "made": ("file", "/home/a/Documents/summary.txt", "the text")}
+        store = self.store()
+        store.sync(notes)
+        self.clock.now += 5
+        notes[OPENED_PAGE] = page
+        store.sync(notes)
+        self.clock.now += 5
+        notes[OPENED_FILE] = "/home/a/Documents/summary.txt"
+        store.sync(notes)
+        self.clock.now += 5
+        self.assertEqual(store.forget(["file"], notes),
+                         ["the file summary.txt you opened, in Documents", "also summary.txt as the file in use",
+                          "also summary.txt as the file you made"])
+        self.assertEqual(notes, {"place": {"folder": "/home/a/Documents"}, OPENED_PAGE: page})
+        self.assertNotIn(b"summary.txt", self.raw())
+        # What is left of the folder in use is not remembered anew: the page is still the newest item.
+        self.assertEqual([entry.item for entry in store.ordered()], ["page", "place"])
+        restored: dict[str, object] = {}
+        self.assertEqual(self.store().restore(restored), 2)
+        self.assertEqual(restored, notes)
+
+    def test_forgetting_a_summary_takes_only_the_newest_one(self):
+        first = ("Kalman Filter Tutorial", "Summary of the tutorial.", "https://example.org/tutorial")
+        notes: dict[str, object] = {"reports": [first, ("Kalman filter - Wikipedia", "Summary of the article.", WIKI)],
+                                    "summary": "Key sentences of a blog.", "summary_url": "https://blog.example.org/k"}
+        store = self.store()
+        store.sync(notes)
+        # Key sentences, said without a model, are newer than the report and not in it: only they go.
+        self.assertEqual(store.forget_summary(notes), ["a page summary of blog.example.org"])
+        self.assertNotIn(b"Key sentences", self.raw())
+        self.assertTrue(store.written("summaries", notes))
+        # Then the report's last entry, and the rest stays.
+        self.assertEqual(store.forget_summary(notes), ["the summary of Kalman filter - Wikipedia"])
+        self.assertEqual(notes, {"reports": [first]})
+        self.assertNotIn(b"Summary of the article", self.raw())
+        self.assertTrue(store.written("summaries", notes))
+        self.assertEqual(self.store().entries["summaries"].said(), "the summary of Kalman Filter Tutorial")
+        self.assertEqual(store.forget_summary(notes), ["the summary of Kalman Filter Tutorial"])
+        self.assertEqual((notes, store.entries, store.stored()), ({}, {}, {}))
 
     def test_items_carry_the_task_in_progress_and_this_task_is_the_newest_items_with_none(self):
         task = {"id": "plan-1"}
@@ -351,6 +401,66 @@ class ActorTests(unittest.TestCase):
         # Remembering works again at once, and across the next restart.
         actor.accept("which folder has my robotics simulation project")
         self.assertIn("Robotics-Sim", str(place(self.actor().runtime.notes)[0]))
+
+
+class RestoredSearchTests(unittest.TestCase):
+    """A search remembered from an earlier run is information only (docs/phase7/memory.md): after a restart it never
+    chooses what "play the second video" or "read the results" opens, whatever Firefox shows; the page in front is
+    read instead."""
+
+    TITLES = {"https://www.youtube.com/watch?v=BBBBBBBBBBB": "Robot kinematics course - YouTube",
+              "https://www.youtube.com/watch?v=AAAAAAAAAAA": "Isaac Sim full guide - YouTube"}
+
+    def setUp(self) -> None:
+        from voice_os import pagecontrol
+
+        old = pagecontrol.PICK_SECONDS
+        pagecontrol.PICK_SECONDS = 0.3
+        self.addCleanup(setattr, pagecontrol, "PICK_SECONDS", old)
+        self.state = Path(tempfile.mkdtemp()) / "state"
+        self.asked: list[str] = []
+        self.opened: list[tuple[str, ...]] = []
+
+    def actor(self, front: str) -> Actor:
+        from tests.test_browse import BrowserDesk, BrowserScreen
+        from tests.test_webresults import YT_PAGE
+
+        desk = BrowserDesk([front])
+
+        def spawn(argv: tuple[str, ...]) -> None:
+            self.opened.append(tuple(argv))
+            desk._show(self.TITLES.get(argv[-1], "Something else - YouTube"))
+
+        def fetch(url: str) -> str:
+            self.asked.append(url)
+            return YT_PAGE
+
+        actor = Actor(desk, CancelToken(), screen=BrowserScreen(desk, {}), spawn=spawn,
+                      audit=AuditLog(self.state / "audit.jsonl"), tasks=self.state / "tasks.sqlite3",
+                      context=self.state / "context.sqlite3")
+        actor.runtime.fetch = fetch
+        return actor
+
+    def test_a_youtube_search_from_before_a_restart_never_chooses_the_video_or_the_list(self):
+        first = self.actor("robot sim - YouTube")
+        first.runtime.notes["last_search"] = ("youtube", "robot sim")
+        # In the run that searched, the site's own results choose (and the search is written through).
+        self.assertEqual(first.accept("list the results"), "I can see 2 videos. 1: Isaac Sim full guide. 2: Robot "
+                                                           "kinematics course. Say open the first one, or another number.")
+        self.assertEqual(self.asked, ["https://www.youtube.com/results?search_query=robot+sim"])
+        # A restart; the person then searched YouTube by hand for something else.
+        again = self.actor("cooking pasta - YouTube")
+        said = again.accept("play the second video")
+        self.assertNotIn("Robot kinematics", said)
+        self.assertEqual(self.opened, [])
+        listed = again.accept("list the results")
+        self.assertNotIn("Robot kinematics", listed)
+        # The old query was never asked of the site again.
+        self.assertEqual(self.asked, ["https://www.youtube.com/results?search_query=robot+sim"])
+        self.assertFalse(any(record.get("verified") and record.get("capability") == "pick_result"
+                             for record in again.runtime.audit.records))
+        # It is still remembered, as information.
+        self.assertIn("your YouTube search for robot sim", again.accept("what do you remember"))
 
 
 class CostTests(Base):

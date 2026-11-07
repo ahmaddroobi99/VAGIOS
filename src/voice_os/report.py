@@ -135,6 +135,13 @@ def report_task(entry: Any) -> str:
     if isinstance(entry, (tuple, list)) and len(entry) > 3 and isinstance(entry[3], str):
         return entry[3]
     return ""
+    "save the report" and "save the summary to a text file". A page summarized again (the same name and address)
+    keeps only its new summary, as the newest."""
+    reports = notes.setdefault("reports", [])
+    if url:
+        reports[:] = [entry for entry in reports
+                      if not (isinstance(entry, (tuple, list)) and len(entry) > 2 and (entry[0], entry[2]) == (name, url))]
+    reports.append((name, summary, url))
 
 
 def report_entries(reports: Any) -> list[tuple[str, str, str]]:
