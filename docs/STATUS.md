@@ -1,46 +1,43 @@
 # Status
 
-**Updated:** 2026-11-06 22:05 MST. **Phase 7** (Ahmad's briefs 2026-11-04 and 2026-11-06: Firefox Bridge, browser
-verification, persistent context, safe file operations, microphone acceptance, cross-application goals, terminal
-agents) is in progress on `feat/phase7-bridge-memory` (worktree `.claude/worktrees/phase7`, from main e8fc9a3).
-Phase 6 is merged into local `main` (e8fc9a3), **not pushed**.
+**Updated:** 2026-11-07 00:30 MST. **Phase 7 is built as a local release candidate** on `feat/phase7-bridge-memory`
+(worktree `.claude/worktrees/phase7`, from main e8fc9a3). **Not merged into main, not pushed. Not accepted:** the
+live and microphone checks below are Ahmad's. Report: `docs/PHASE7_FINAL_REPORT.md`.
 
 ## Resume here
 
-- Brief of 2026-11-06: local development and local commits on Phase 7 branches are authorized. **Not** authorized
-  without Ahmad's explicit word: merging into `main`, pushing, deleting worktrees or user files, installs.
+- Automated gates PASS (TESTLOG 2026-11-06 23:00–00:30): full suite 1470 passed / 4620 subtests; mypy strict clean
+  (111 files); ruff clean; simulated 20-trial benchmark 0 false successes; end-to-end goal on stand-ins.
+- Built: Bridge protocol v2 + results from the add-on; `pageverify`; "find the search box", "select the X tab", "read
+  this article"; persistent context (`contextstore`, `remember`); safe file operations (`fileplan`, `filejournal`,
+  `fileops`); read-only agent jobs (`agentjobs`); preview before approval (`save_summary_file` tier 2); papers recipe;
+  retry wait. Design per area: `docs/phase7/*.md`.
+- The three stage branches (`feat/p7-memory`, `feat/p7-files`, `feat/p7-agents`, worktrees p7-*) are merged into this
+  branch; deleting them needs Ahmad's word.
 - Checkpoints: `refs/checkpoints/phase7-wip-2026-11-06`, `refs/checkpoints/main-docs-2026-11-04`,
-  `state/backups/2026-11-06-phase7/` (also the code inventory `inventory.md` and the agents' reports `*-report.md`).
-- Done on this branch (git log c4290f4..HEAD): state files repaired; Bridge results finished + tested; Bridge
-  protocol v2 (tab facts, PDF via tab list, page text, observable fallback); `pageverify` multi-signal judgement;
-  20-trial benchmark (`tests/test_browser_trials.py`, `scripts/browser_trials.py`); microphone procedures
-  (`docs/PHASE7_MICROPHONE_ACCEPTANCE.md`); `scripts/perf_probe.py`; papers recipe + retry wait; "find the search
-  box", "select the X tab", "read this article".
-- In progress on separate branches (agents; merge into this branch after review, never into main):
-  `feat/p7-memory` (worktree p7-memory: persistent context), `feat/p7-files` (p7-files: safe file operations),
-  `feat/p7-agents` (p7-agents: Claude Code / Codex read-only jobs).
-- Still to do: merge those three; preview + approval before writing a summary file; full validation; docs
-  (`docs/PHASE7_FINAL_REPORT.md`, DECISIONS, TESTLOG).
+  `state/backups/2026-11-06-phase7/` (inventory, agents' reports, eval and perf records).
+- **Next:** wait for Ahmad: pairing and live checks, then his word on merging into main.
 
 ## Ahmad's decisions waiting
 
-1. Push `main` to GitHub? (Phase 6 merged locally only)
-2. `cloud_choice_text yes`? Better picks; folder and option names would go to the cloud model.
-3. Pair the Firefox Bridge add-on (`./voice-os bridge on`, `./voice-os bridge pair`, load the add-on 0.2.0)? Needed
-   for live Bridge trials (`scripts/browser_trials.py --live --yes-drive-my-desktop`).
-4. Five test files from Test F in ~/Documents (`robotics-notes*.txt`): keep or delete. Phase 7 never touches them.
-5. Merge Phase 7 into `main` when it is complete (not before).
+1. Pair the Firefox Bridge (`./voice-os bridge on`, `./voice-os bridge pair`, load add-on 0.2.0), then P7-1–4 and
+   `scripts/browser_trials.py --live --yes-drive-my-desktop` (takes the desktop about 6 minutes).
+2. One live agent job ("ask codex to …" with no Codex terminal): sends a request to the agent's service.
+3. Merge `feat/phase7-bridge-memory` into `main`; separately, push `main` (Phase 6 is also unpushed).
+4. `cloud_choice_text yes`? (unchanged from Phase 6)
+5. Five Phase 6 test files `~/Documents/robotics-notes*.txt`: keep or delete. Phase 7 protects them.
+6. Delete old worktrees and branches (SYSTEM_DESIGN_HANDOFF §11 H1, plus the three Phase 7 stage branches).
 
 ## MANUAL-PENDING (Ahmad)
 
-- `docs/PHASE7_MICROPHONE_ACCEPTANCE.md`: MIC-06–12, Test I (Phase 6 goals by voice), P7-1–4 (after pairing).
+- `docs/PHASE7_MICROPHONE_ACCEPTANCE.md`: MIC-06–12, Test I, P7-1–4.
+- Live steps in `docs/phase7/memory.md`, `docs/phase7/fileops.md` (scratch folder), `docs/phase7/agents.md`.
 - Phase 6 "install it"; "send it" to a terminal agent.
 
 ## Running app
 
-Voice OS runs from main (`.venv/bin/python -m voice_os`, pid 3218 at 21:06); code work happens only in worktrees.
+Voice OS runs from main (pid 3218, the Phase 6 build); Phase 7 is not running anywhere.
 
 ## Older open items (unchanged)
 
-- earlyoom avoid list (SECURITY_REVIEW §4); merged branches and worktrees to delete (docs/SYSTEM_DESIGN_HANDOFF.md
-  §11 H1, needs Ahmad's word); `feat/copilot-handoff-completion` left for review.
+- earlyoom avoid list (SECURITY_REVIEW §4); `feat/copilot-handoff-completion` left for review.
