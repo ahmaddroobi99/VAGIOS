@@ -1,39 +1,37 @@
 # Status
 
-**Updated:** 2026-11-03 22:25 MST. **Phase 6** (autonomous desktop intelligence, reasoning, cross-application
-orchestration) is built on `feat/phase6-orchestration` (worktree `.claude/worktrees/phase6`, on main 542dd22).
-Merged into `main` locally after validation; **not pushed** (Ahmad's explicit word is needed for that).
+**Updated:** 2026-11-06 21:15 MST. **Phase 7** (Ahmad's briefs 2026-11-04 and 2026-11-06: Firefox Bridge, browser
+verification, persistent context, safe file operations, microphone acceptance, cross-application goals, terminal
+agents) is in progress on `feat/phase7-bridge-memory` (worktree `.claude/worktrees/phase7`, from main e8fc9a3).
+Phase 6 is merged into local `main` (e8fc9a3), **not pushed**.
 
 ## Resume here
 
-- Phase 6 brief: Ahmad, 2026-11-03 evening. Audit result: the orchestrator existed (autopilot); Phase 6 taught it.
-- Built (TESTLOG and DECISIONS, 2026-11-03 Phase 6):
-  - `recipes.py`: goals planned without a model (theme by preference; most relevant result; project files; research
-    notes with the project's own technologies); the actor tries them first, never for a plan's own steps.
-  - `fileagent.py`: files by kind, main file, newest version, project by code content, what a project uses, its
-    documentation, open/explain it, forget the context; `options.place` carries "it" between commands.
-  - Writing at the cursor (`write a python function …`), asking a terminal agent (`ask claude code to …`,
-    `what did claude say`), `replace the last sentence with …`.
-  - Themes: all 31 installed themes (manifests), filtered into the picker to be pressed; `what theme am i using`.
-  - Browser: one OCR read per pick, moved results found, documents said unconfirmed.
-  - Status: the window's checklist (task, state, elapsed, marks); `what are you doing`.
-- Evidence: full pytest 1317 passed, 3793 subtests; mypy clean (104 files); Ruff clean. Live typed PASS: Tests A, C,
-  D, E, F, G (command line); B passed by recovery; perf: pick-by-meaning median 14.4 s (was 28.1 s).
-- MANUAL-PENDING (Ahmad): Test I, everything by microphone; "install it"; "send it" to a terminal agent.
+- Brief of 2026-11-06: local development and local commits on the Phase 7 branch are authorized. **Not** authorized
+  without Ahmad's explicit word: merging into `main`, pushing, deleting worktrees or user files, installs.
+- Checkpoints taken before any change: `refs/checkpoints/phase7-wip-2026-11-06`,
+  `refs/checkpoints/main-docs-2026-11-04`, files in `state/backups/2026-11-06-phase7/`.
+- Stage 0 (baseline): the interrupted Bridge work passes as found (TESTLOG 2026-11-06 21:10).
+- Step 1 (state files repaired): done on this branch; main's working tree restored to its committed docs.
+- Next: Stage 1, Bridge (tests for the interrupted work, then tab identity, page text, observable fallback).
 
 ## Ahmad's decisions waiting
 
-1. Push `main` to GitHub? (merged locally only)
+1. Push `main` to GitHub? (Phase 6 merged locally only)
 2. `cloud_choice_text yes`? Better picks; folder and option names would go to the cloud model.
-3. Pair the Firefox Bridge add-on (`./voice-os bridge pair`)? Structured page data instead of OCR: faster, exact.
-4. Five test files from Test F in ~/Documents (`robotics-notes*.txt`): keep or delete.
+3. Pair the Firefox Bridge add-on (`./voice-os bridge pair`)? Needed for live Bridge trials (Stage 2 benchmark).
+4. Five test files from Test F in ~/Documents (`robotics-notes*.txt`): keep or delete. Phase 7 never touches them.
+
+## MANUAL-PENDING (Ahmad)
+
+- Phase 6 Test I (everything by microphone); "install it"; "send it" to a terminal agent.
+- Microphone acceptance MIC-06–12.
 
 ## Running app
 
-Voice OS runs from main (restarted by the agent after the merge; `vscode` AppArmor label: media checks need a start
-from the menu).
+Voice OS runs from main (`.venv/bin/python -m voice_os`); code work happens only in worktrees.
 
 ## Older open items (unchanged)
 
-- Microphone acceptance MIC-06–12; earlyoom avoid list (SECURITY_REVIEW §4); merged branches and worktrees to
-  delete (docs/SYSTEM_DESIGN_HANDOFF.md §11 H1); `feat/copilot-handoff-completion` left for review.
+- earlyoom avoid list (SECURITY_REVIEW §4); merged branches and worktrees to delete (docs/SYSTEM_DESIGN_HANDOFF.md
+  §11 H1, needs Ahmad's word); `feat/copilot-handoff-completion` left for review.

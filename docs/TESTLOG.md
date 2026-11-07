@@ -1392,3 +1392,21 @@ long-lived real actor (the window's), no speech, no microphone; records in state
 - **Test I (microphone): MANUAL-PENDING** for Ahmad (Tests A–F by voice).
 - **PASS:** full pytest **1317 passed, 3793 subtests, 113.1 s**; mypy clean (104 files); Ruff clean; 678 recorded
   phrases; 124 capabilities.
+
+## 2026-11-04 — Current M6 gate remains green (moved here from main's working tree, verbatim)
+
+Found uncommitted near the top of this file in main on 2026-11-06; moved to the end unchanged. "M6" means Phase 6.
+
+- **Command:** `cd /home/ahmad/Desktop/OS && .venv/bin/python -m pytest -q`
+- **Result:** `1317 passed, 1 warning, 3793 subtests passed in 121.09s`.
+- **Verdict:** PASS. The repo remains at the approved M6 gate; no new milestone or code expansion was started in this pass.
+
+## 2026-11-06 21:10 MST — Phase 7 baseline: the interrupted Bridge work as found (`.claude/worktrees/phase7`)
+
+- **State:** branch `feat/phase7-bridge-memory` at e8fc9a3 plus 4 uncommitted files (+152/−12): `bridge.py`
+  (`Element.href`, `page_snapshot`), `pagecontrol.py` (results from the add-on's report, `same_place`, address-first
+  confirmation), the add-on's `content.js` (link destinations without query or fragment) and its README.
+- **Commands:** `flock state/pytest.lock .venv/bin/python -m pytest -q -q -x -p no:cacheprovider` → exit 0 (the
+  double `-q` dropped the summary line); `pytest --co -q` → 1317 tests collected; `mypy --strict src` → no issues in
+  104 files; `ruff check src tests` → all checks passed.
+- **Verdict:** PASS for regressions. The new code has no tests yet (next step).

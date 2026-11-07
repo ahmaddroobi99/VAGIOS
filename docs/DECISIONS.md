@@ -1003,3 +1003,45 @@ later to the desktop, folders and subfolders, the terminal and its agents, and t
 - **Status (I).** The window's task line is a checklist with state and elapsed time; "what are you doing" says it.
 - **Not done here:** typing into the terminal's shell (refused by design), DOM reading (needs the Bridge), bulk file
   organization with preview and rollback (move_download / move back is the only move), microphone runs.
+
+## 2026-11-04 — Two entries moved here from main's working tree (written 11:27 by another agent; kept verbatim)
+
+These two entries were found uncommitted in `/home/ahmad/Desktop/OS` (main), inserted near the top of this
+append-only file. They are moved to the end unchanged. Where they say "M6", read Phase 6 (local main e8fc9a3): the
+SPEC milestone M6 is a different thing (`docs/SPEC.md` §13).
+
+### 2026-11-04 — Hold at the approved M6 gate
+
+- **Decision:** Keep the repo at the approved M6 state and do not start M7 or broaden scope until Ahmad gives explicit approval.
+- **Alternatives:** Begin the next milestone immediately, widen the task beyond the approved scope, or make speculative edits before the gate is reopened.
+- **Reason:** The current baseline is already green and matches the approved M6 implementation; broadening scope would violate the milestone gate and the repo’s process rules.
+- **Evidence:** `.venv/bin/python -m pytest -q` returned `1317 passed, 1 warning, 3793 subtests passed in 121.09s` from the current repo state.
+
+### 2026-11-04 — Resume on the merged main branch and verify before the next gate
+
+- **Decision:** Keep the project on the merged local Phase 6 state and run a fresh verification pass before moving to
+  another milestone or publishing anything.
+- **Alternatives:** Assume the last merge is final without re-running the suite, or begin another milestone without a
+  gate and without evidence.
+- **Reason:** The repo had already passed the merge gate, but the next step still needs explicit approval and fresh
+  evidence.
+- **Evidence:** `.venv/bin/python -m pytest -q` returned **1317 passed, 1 warning, 3793 subtests passed in 114.90s**.
+
+## 2026-11-06 — Phase 7 resumed on `feat/phase7-bridge-memory`; state files repaired
+
+- **Decision:** Continue Phase 7 (Ahmad's briefs of 2026-11-04 and 2026-11-06; he approved steps 1–2 and the brief
+  authorizes local development and local commits on the Phase 7 branch) in the existing worktree
+  `.claude/worktrees/phase7`. Repair the state files there: STATUS.md gets back the "resume here" section and Ahmad's
+  pending decisions that the 2026-11-04 rewrite dropped; the two misplaced entries above and the 11-04 TESTLOG entry
+  move to the end; CLAUDE.md stops saying M5. Main's working tree is restored to its committed docs, since their
+  only new content (the 11-04 test run) now lives here.
+- **Alternatives:** Leave main's uncommitted docs as they were (the Phase 7 merge would later meet local changes to
+  the same files); commit the repair on `main` directly (merging and committing on main need Ahmad's word); start
+  Phase 7 on a fresh branch (would discard the interrupted Bridge work).
+- **Reason:** A new session must resume from the state files alone (AGENTS.md §2); the rewrite left no path back to
+  the Phase 7 work or to Ahmad's open decisions.
+- **Checkpoints before any change:** `refs/checkpoints/phase7-wip-2026-11-06` (9ac0511, the uncommitted Bridge work)
+  and `refs/checkpoints/main-docs-2026-11-04` (00856dd, main's uncommitted docs), with patch files and copies in
+  `state/backups/2026-11-06-phase7/`.
+- **Evidence:** the uncommitted Bridge work passes as it stands: pytest exit 0, 1317 tests collected (none of them yet
+  for the new code); `mypy --strict src` clean (104 files); `ruff check src tests` clean.
