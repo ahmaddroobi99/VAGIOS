@@ -9,8 +9,10 @@ Scope. Only visible files inside the home folder take part (voice_os.fileagent.w
 folder, a link, or a path that leaves home. Every path is looked up through directory descriptors opened one level
 at a time with O_NOFOLLOW (as voice_os.patchfiles._parent does), so a link anywhere on the way fails instead of
 being followed out of home. Protected, whatever is asked (``protection``): hidden files and folders, secret-looking
-files (voice_os.files.is_secret), Voice OS's own folder and its state, the files of a project (a .git on the way),
-and the five Phase 6 test files ~/Documents/robotics-notes*.txt, kept as they are until Ahmad decides about them.
+files and folders (voice_os.files.is_secret, private keys, password stores, encrypted files, folders called keys or
+secrets), Voice OS's own folder and its state, the files of a project (a .git on the way), and the five Phase 6 test
+files ~/Documents/robotics-notes*.txt, kept as they are until Ahmad decides about them. A new name is checked the same
+way, so a rename never makes a protected name. A file beside a partial download of its name is left alone.
 
 Collisions are found for the whole batch before anything runs: a destination name that exists, two files that would
 get one name, and a name that differs only in letter case from one there. Such a file is skipped and listed, never
@@ -58,6 +60,9 @@ _DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 _ODD = re.compile(r"[\x00-\x1f\x7f]")
 _DATE = re.compile(r"^(?P<y>(?:19|20)\d\d)[-_. ]?(?P<m>0[1-9]|1[0-2])[-_. ]?(?P<d>0[1-9]|[12]\d|3[01])(?![0-9])")
 _COMPOUND = (".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst")
+# Secret-looking files beyond voice_os.files.is_secret: private keys, password stores, encrypted files, wallets.
+_SECRET_SUFFIXES = (".kdbx", ".kdb", ".gpg", ".asc", ".age", ".ovpn", ".jks", ".keystore", ".ppk", ".p8", ".wallet")
+_SECRET_FOLDERS = frozenset({"keys", "keyring", "keyrings", "wallet", "wallets", "secrets", "credentials"})
 _SAID_KINDS = {"note": "notes", "document": "documents", "docs": "documents", "file": "files", "pdfs": "pdf",
                "all": "files", "all files": "files", "all the files": "files"}
 
@@ -225,6 +230,8 @@ class Plan:
     batch: str = ""
     # Files that already have the wanted name (rename), counted only.
     unchanged: int = 0
+    # An undo plan: the batch's operations it accounts for (done and not yet put back when it was made).
+    covers: tuple[int, ...] = ()
 
     def digest(self) -> str:
         """A fingerprint of everything the plan holds: an approval covers this plan and no other."""
@@ -244,6 +251,7 @@ class Plan:
             folders=tuple((str(folder), int(device), int(inode)) for folder, device, inode in record.get("folders", ())),
             made_at=float(record.get("made_at", 0.0)), batch=str(record.get("batch", "")),
             unchanged=int(record.get("unchanged", 0)),
+            covers=tuple(int(index) for index in record.get("covers", ())),
         )
 
     def moves(self) -> list[Operation]:
@@ -271,6 +279,14 @@ def guarded_paths(journal: Path) -> tuple[Path, ...]:
     return ROOT.resolve(), journal.resolve()
 
 
+def _secretish(name: str) -> bool:
+    from voice_os.files import is_secret
+
+    low = name.casefold()
+    return (is_secret(Path(name)) or low.endswith(_SECRET_SUFFIXES)
+            or (low.startswith("id_") and not low.endswith(".pub")))
+
+
 def _in_project(checks: _Checks, folder: PurePosixPath) -> bool:
     """A folder of a project: a .git in it or in a folder above it, below home (a home kept in git is not a project)."""
     for depth in range(1, len(folder.parts) + 1):
@@ -291,9 +307,7 @@ def protection(checks: _Checks, relative: PurePosixPath, *, folder: bool = False
         return HIDDEN
     if any(part in fileagent._SKIP for part in parts):
         return TOOL
-    from voice_os.files import is_secret
-
-    if is_secret(Path(parts[-1])):
+    if any(_secretish(part) for part in parts) or any(part.casefold() in _SECRET_FOLDERS for part in parts[:-1]):
         return SECRET
     if len(parts) == 2 and parts[0] == "Documents" and fnmatch.fnmatchcase(parts[1].casefold(), KEPT):
         return KEPT_FILE
@@ -306,13 +320,13 @@ def protection(checks: _Checks, relative: PurePosixPath, *, folder: bool = False
 
 
 def relative_to_home(home: Path, path: Path) -> PurePosixPath | None:
-    """``path`` relative to home (home given resolved), or None when it is not inside it."""
+    """``path`` relative to home (home given resolved; home itself is "."), or None when it is not inside it."""
     for base in (home, home.resolve()):
         try:
             relative = Path(os.path.abspath(path)).relative_to(base)
         except ValueError:
             continue
-        return PurePosixPath(relative.as_posix()) if relative.parts else None
+        return PurePosixPath(relative.as_posix())
     return None
 
 
@@ -391,6 +405,17 @@ def duplicates(home: Path, files: Sequence[tuple[PurePosixPath, int]], wanted: s
     return sorted(groups)
 
 
+def _downloading(home: Path, source: PurePosixPath) -> bool:
+    """A file a browser still writes: Firefox keeps an empty file at the final name beside name.part."""
+    for suffix in PARTIAL:
+        try:
+            lookup(home, source.parent / (source.name + suffix))
+            return True
+        except OSError:
+            continue
+    return False
+
+
 def build(home: Path, action: str, goal: str, wanted: Sequence[Wanted], guarded: tuple[Path, ...], *,
           make: PurePosixPath | None = None, skipped: Sequence[tuple[str, str]] = ()) -> Plan | str:
     """Check every wanted change and settle collisions for the whole batch; the plan, or why there can be none."""
@@ -437,7 +462,7 @@ def build(home: Path, action: str, goal: str, wanted: Sequence[Wanted], guarded:
         if not plain_name(item.source.name):
             left.append((source, ODD_NAME))
             continue
-        if item.source.name.casefold().endswith(PARTIAL):
+        if item.source.name.casefold().endswith(PARTIAL) or _downloading(home, item.source):
             left.append((source, DOWNLOADING))
             continue
         try:
@@ -456,6 +481,10 @@ def build(home: Path, action: str, goal: str, wanted: Sequence[Wanted], guarded:
             continue
         if not plain_name(item.destination.name):
             left.append((source, ODD_NAME))
+            continue
+        reason = protection(checks, item.destination)
+        if reason:
+            left.append((source, f"the new name is {reason}"))
             continue
         device = make_device if item.destination.parent == make else folders[item.destination.parent][0]
         if info.st_dev != device:
@@ -508,6 +537,11 @@ def _shown(folder: PurePosixPath) -> str:
     return str(folder) if folder.parts else "your home folder"
 
 
+def place_name(folder: str) -> str:
+    """A folder as said: its path below home, or "your home folder"."""
+    return _shown(PurePosixPath(folder))
+
+
 def _plural(count: int, noun: str) -> str:
     return f"{count} {noun}" if count == 1 else f"{count} {noun}s"
 
@@ -541,11 +575,11 @@ def summary(plan: Plan) -> str:
             parts.append(line + (f", and remove {folders}" if removed else ""))
     else:
         if moved:
-            where = places[0] if len(places) == 1 else f"{len(places)} folders"
+            where = place_name(places[0]) if len(places) == 1 else f"{len(places)} folders"
             parts.append(f"move {_plural(len(moved), 'file')} into {where}" + (", a new folder" if made else ""))
         if renamed:
             folder = {str(PurePosixPath(operation.source).parent) for operation in renamed}
-            where = f" in {next(iter(folder))}" if len(folder) == 1 else ""
+            where = f" in {place_name(next(iter(folder)))}" if len(folder) == 1 else ""
             parts.append(f"rename {_plural(len(renamed), 'file')}{where}")
     line = " and ".join(parts) + "."
     left = skipped_line(plan.skipped)
@@ -561,10 +595,17 @@ def summary(plan: Plan) -> str:
     return " ".join([line, *extra])
 
 
+def shown(text: str) -> str:
+    """Text safe to print on one line: undecodable bytes and control characters written as escapes, so a file's name
+    can never add or fake a line of the list."""
+    text = text.encode("utf-8", "backslashreplace").decode("utf-8")
+    return _ODD.sub(lambda found: f"\\x{ord(found.group()):02x}", text)
+
+
 def listing(plan: Plan, made_for: str) -> str:
-    """The full plan as text: every change, every skipped file and why, and the duplicates."""
+    """The full plan as text: every change, every skipped file and why, and the duplicates. Every name is escaped."""
     lines = [f"Voice OS file plan {plan.plan_id}, made {time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(plan.made_at))}",
-             f"Asked: {made_for}", f"Home folder: {plan.home}",
+             f"Asked: {shown(made_for)}", f"Home folder: {shown(plan.home)}",
              "Nothing changes before you say approve." + (
                  "" if plan.action == "undo" else " Afterwards, say put everything back to undo it."), ""]
     for kind, title in (("folder", "Make folder"), ("move", "Move"), ("rename", "Rename"),
@@ -575,19 +616,19 @@ def listing(plan: Plan, made_for: str) -> str:
         lines.append(f"{title} ({len(chosen)}):")
         for operation in chosen:
             if kind == "folder":
-                lines.append(f"  {operation.destination}")
+                lines.append(f"  {shown(operation.destination)}")
             elif kind == "unfolder":
-                lines.append(f"  {operation.source}")
+                lines.append(f"  {shown(operation.source)}")
             else:
-                lines.append(f"  {operation.source}  ->  {operation.destination}")
+                lines.append(f"  {shown(operation.source)}  ->  {shown(operation.destination)}")
         lines.append("")
     if plan.skipped:
         lines.append(f"{'Staying where they are' if plan.action == 'undo' else 'Skipped'} ({len(plan.skipped)}):")
-        lines += [f"  {path}: {why}" for path, why in plan.skipped]
+        lines += [f"  {shown(path)}: {shown(why)}" for path, why in plan.skipped]
         lines.append("")
     if plan.duplicates:
         lines.append("Same content (every copy is kept):")
-        lines += [f"  {' = '.join(group)}" for group in plan.duplicates]
+        lines += [f"  {' = '.join(shown(path) for path in group)}" for group in plan.duplicates]
         lines.append("")
     if not plan.operations:
         lines.append("Nothing to change.")

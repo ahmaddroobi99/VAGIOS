@@ -21,8 +21,9 @@ move 6 files into Documents/Robotics, a new folder. 1 skipped: name taken. The f
 digest is not the approved one, or that is older than PLAN_SECONDS. voice_os.filejournal carries it out, writes
 ahead in a journal and verifies each change; nothing is ever deleted or written over.
 
-After a restart, the first file command (or "put everything back", or "what did you do with my files") first resolves
-a batch that a crash cut off (voice_os.filejournal.recover) and says how far it got.
+Every file command first resolves a batch that a crash cut off (voice_os.filejournal.recover) and, the one time it is
+resolved, says how far it got. "put everything back" says which change it undoes, and runs only while that batch is
+still as it was when the undo was approved (recovered again under the lock): otherwise it is asked again.
 """
 
 from __future__ import annotations
@@ -51,7 +52,6 @@ STATUS = "file_changes"
 PLAN_SECONDS = 120.0
 PLANS = "fileops_plans"
 RAN = "fileops_ran"
-RECOVERED = "fileops_recovered"
 NEW = "new"
 # The approval line of each plan made here, by plan id (the goal of a step reads only its arguments).
 _PREVIEWS: dict[str, str] = {}
@@ -145,36 +145,38 @@ def _shown_path(path: Path) -> str:
         return str(path)
 
 
-def _cut_off_line(batches: list[filejournal.Batch]) -> str:
-    """What a crash cut off, as found now; "" when nothing was."""
-    cut = [batch for batch in batches if batch.recovered or batch.stopped_why.startswith("Voice OS stopped")]
+def _cut_off_line(cut: list[filejournal.Batch]) -> str:
+    """What a crash cut off, as just resolved; "" when nothing was."""
     if not cut:
         return ""
     newest = cut[-1]
-    done, planned = len(newest.files_done()) - len(newest.undone & set(newest.files_done())), newest.files_planned()
+    files = set(newest.files_done())
+    still = len(files - newest.undone)
     earlier = f" {len(cut) - 1} earlier batch{'es were' if len(cut) > 2 else ' was'} cut off too." if len(cut) > 1 else ""
-    if newest.undo_open or newest.undone and not newest.closed:
-        return (f"Putting the last file change back was cut off when Voice OS stopped: {done} of its files are still "
+    if newest.undo_started and not newest.closed:
+        return (f"Putting the last file change back was cut off when Voice OS stopped: {still} of its files are still "
                 f"moved.{earlier}")
-    return (f"The last file change was cut off when Voice OS stopped: {done} of {planned} files were done."
-            f"{earlier}")
+    return (f"The last file change was cut off when Voice OS stopped: {len(files)} of {newest.files_planned()} files "
+            f"were done.{earlier}")
 
 
 def _recover(ctx: Any) -> str:
-    """Once per run: resolve a batch a crash cut off; what to say about it ("" for nothing)."""
-    if ctx.notes.get(RECOVERED):
-        return ""
+    """Resolve any batch a crash cut off (voice_os.filejournal.recover); what to say about it, "" for nothing. A batch
+    is resolved once, so it is said once. While another Voice OS process runs a batch, nothing is looked at."""
     folder = journal_dir(ctx)
     if not folder.is_dir():
-        ctx.notes[RECOVERED] = True
         return ""
     with filejournal.locked(folder) as held:
         if not held:
-            # A batch runs now in another Voice OS process; look again next time.
             return ""
         cut = filejournal.recover(folder)
-    ctx.notes[RECOVERED] = True
     return _cut_off_line(cut)
+
+
+def _when(batch: filejournal.Batch) -> str:
+    """When a batch began, as said: "on 2026-11-06 at 14:03"."""
+    started = batch.started
+    return f"on {started[:10]} at {started[11:16]}" if len(started) >= 16 else "earlier"
 
 
 def _remember_preview(plan_id: str, preview: str) -> None:
@@ -191,7 +193,7 @@ def _offer(plan: Plan | str, arguments: dict[str, str], ctx: Any, asked: str, no
     listing = journal_dir(ctx) / f"plan-{plan.plan_id}.txt"
     try:
         write_private(listing, fileplan.listing(plan, asked))
-    except OSError:
+    except (OSError, UnicodeError):
         return "I could not write the plan's list, so I changed nothing."
     shown = _shown_path(listing)
     if not any(operation.kind in {"move", "rename", "unfolder"} for operation in plan.operations):
@@ -361,9 +363,23 @@ def bind_undo(arguments: dict[str, str], ctx: Any) -> str:
     if batch is None:
         return f"{note} There is no file change to put back.".strip()
     operations, kept = filejournal.undo_operations(batch)
+    covers = tuple(sorted(index for index in batch.done if index not in batch.undone))
     plan = Plan(uuid.uuid4().hex[:12], "undo", f"put back {batch.plan.goal}", batch.plan.home, tuple(operations),
-                tuple(kept), made_at=time.time(), batch=batch.batch_id)
-    return _offer(plan, arguments, ctx, f"put everything back ({batch.plan.goal})", note)
+                tuple(kept), made_at=time.time(), batch=batch.batch_id, covers=covers)
+    # Which change this undoes, always: the newest change may have changed nothing, and this one is older.
+    which = f"This undoes {batch.plan.goal}, {_when(batch)}."
+    return _offer(plan, arguments, ctx, f"put everything back ({batch.plan.goal})", f"{note} {which}".strip())
+
+
+def _action(arguments: dict[str, str]) -> str:
+    """The action a step's arguments are for: each capability has its own set of arguments."""
+    if "words" in arguments:
+        return "organize"
+    if "folder" in arguments:
+        return "move"
+    if "kind" in arguments:
+        return "rename"
+    return "undo"
 
 
 def _approved_plan(arguments: dict[str, str], ctx: Any) -> Plan | str:
@@ -373,7 +389,7 @@ def _approved_plan(arguments: dict[str, str], ctx: Any) -> Plan | str:
     if kept is None:
         return "There is no such plan any more, so I changed nothing. Say it again for a new plan."
     plan, made = kept
-    if not isinstance(plan, Plan):
+    if not isinstance(plan, Plan) or plan.action != _action(arguments):
         return "There is no such plan any more, so I changed nothing. Say it again for a new plan."
     if plan.digest() != arguments.get("digest"):
         return "The plan changed after you were asked, so I changed nothing. Say it again for a new plan."
@@ -392,8 +408,9 @@ def run_plan(arguments: dict[str, str], ctx: Any) -> str:
         if not held:
             return "Another file change is running, so I changed nothing. Try again when it ends."
         outcome = filejournal.execute(plan, folder, ctx.cancel)
+    files = [index for index in outcome.done if plan.operations[index].kind in {"move", "rename"}]
     ctx.notes[RAN] = {"kind": "do", "batch": str(outcome.path), "done": list(outcome.done),
-                      "planned": len(plan.operations)}
+                      "planned": len(plan.operations), "files": len(files)}
     return _said_done(plan, outcome)
 
 
@@ -417,7 +434,8 @@ def _said_done(plan: Plan, outcome: filejournal.Outcome) -> str:
     parts = []
     if moved:
         places = sorted({str(PurePosixPath(operation.destination).parent) for operation in moved})
-        parts.append(f"Moved {_counted(len(moved))} into {places[0] if len(places) == 1 else f'{len(places)} folders'}")
+        where = fileplan.place_name(places[0]) if len(places) == 1 else f"{len(places)} folders"
+        parts.append(f"Moved {_counted(len(moved))} into {where}")
     if renamed:
         parts.append(("renamed " if parts else "Renamed ") + _counted(len(renamed)))
     line = " and ".join(parts) + "."
@@ -448,10 +466,15 @@ def run_undo(arguments: dict[str, str], ctx: Any) -> str:
     with filejournal.locked(folder) as held:
         if not held:
             return "Another file change is running, so I put nothing back. Try again when it ends."
+        # A batch another process ran, or one cut off since the plan was made, is resolved first and must still be
+        # the one approved: the same changes done and not yet put back.
+        filejournal.recover(folder)
         batch = next((found for found in map(filejournal.load, filejournal.batches(folder))
                       if found is not None and found.batch_id == plan.batch), None)
         if batch is None or batch.closed:
             return "That change is already put back."
+        if tuple(sorted(index for index in batch.done if index not in batch.undone)) != plan.covers:
+            return "That change moved on after you were asked, so I put nothing back. Say put everything back again."
         outcome = filejournal.execute_undo(plan, batch, ctx.cancel)
     restored = [operation for operation in outcome.restored if operation.kind in {"move", "rename"}]
     ctx.notes[RAN] = {"kind": "undo", "batch": str(batch.path), "planned": len(plan.moves()),
@@ -502,14 +525,13 @@ def run_status(_arguments: dict[str, str], ctx: Any) -> str:
     batch = filejournal.latest(journal_dir(ctx))
     if batch is None:
         return note or "I have made no file changes."
-    when = batch.started.replace("T", " at ")[:-3] if len(batch.started) >= 16 else "earlier"
     done = len(batch.files_done())
     verb = "renamed" if batch.plan.action == "rename" else "moved"
-    line = f"The last file change, on {when}: {verb} {done} of {_counted(batch.files_planned())}"
+    line = f"The last file change, {_when(batch)}: {verb} {done} of {_counted(batch.files_planned())}"
     places = sorted({str(PurePosixPath(batch.plan.operations[index].destination).parent)
                      for index in batch.files_done() if batch.plan.operations[index].kind == "move"})
     if len(places) == 1:
-        line += f" into {places[0]}"
+        line += f" into {fileplan.place_name(places[0])}"
     line += "."
     if batch.ended == "stopped" and batch.stopped_why:
         line += f" It stopped early: {batch.stopped_why}."
@@ -535,7 +557,7 @@ def undo_meant(runtime: Any) -> bool:
     records = getattr(getattr(runtime, "audit", None), "records", None) or []
     ran = runtime.notes.get(RAN)
     return (bool(records) and records[-1].get("capability") in {ORGANIZE, MOVE, RENAME}
-            and isinstance(ran, dict) and ran.get("kind") == "do")
+            and isinstance(ran, dict) and ran.get("kind") == "do" and int(ran.get("files", 0)) > 0)
 
 
 def _ids_ok(arguments: dict[str, str]) -> bool:

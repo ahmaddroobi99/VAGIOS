@@ -14,7 +14,10 @@ and "stopped" when the batch ends early, "finished" at its end. Undo appends "un
 "undo-failed" per file and "undone" at its end, so a batch can be put back after a restart. Just before each
 operation its source is looked at again: when its identity (device, inode, size, modification time) is no longer the
 plan's, the batch stops there and says how far it got. After a crash, an "intent" with no outcome is resolved by
-where the file actually is (``recover``), and the batch counts as stopped part way.
+where the file actually is (``recover``), and the batch counts as stopped part way. A "done" line is written only
+after the folders' entries are flushed to the disk. When the file found at the new name is not the one meant (another
+program saved over the old name in the instant before the move), it is given its old name back, or, when that fails,
+recorded as "stray" with where it stayed.
 
 One batch runs at a time across processes: the window and the command line share the lock state/fileops/lock.
 """
@@ -40,6 +43,8 @@ from voice_os.fileplan import Operation, Plan, identity, lookup, opened
 from voice_os.paths import private_dir
 
 RENAME_NOREPLACE = 1
+# How many of the newest batches recovery looks at: only a batch that was running when Voice OS stopped can be cut off.
+RECOVER_NEWEST = 50
 _RENAMEAT2: Any = None
 
 
@@ -86,6 +91,15 @@ def _stat(folder: int, name: str) -> os.stat_result | None:
         return os.stat(name, dir_fd=folder, follow_symlinks=False)
     except FileNotFoundError:
         return None
+
+
+def _sync(*folders: int) -> None:
+    """Flush folders' entries to the disk, so a "done" line never reaches it before the rename it records."""
+    for folder in folders:
+        try:
+            os.fsync(folder)
+        except OSError:
+            pass
 
 
 def _sync_folder(folder: Path) -> None:
@@ -150,8 +164,9 @@ class Batch:
     # "finished", "stopped", or "" while it runs or when a crash cut it off.
     ended: str = ""
     stopped_why: str = ""
-    # Put back (as far as it could be) by an undo that ran to its end.
+    # Put back (as far as it could be) by an undo that ran to its end; an undo began (it may have been cut off).
     closed: bool = False
+    undo_started: bool = False
     recovered: bool = False
     started: str = ""
 
@@ -225,9 +240,12 @@ def _apply(batch: Batch, event: str, index: int, record: dict[str, Any]) -> None
             batch.done[index] = pair
         else:
             batch.failed[index] = str(record.get("why", ""))
-    elif event == "undo-intent" and index not in batch.undo_open:
-        batch.undo_open.append(index)
+    elif event == "undo-intent":
+        batch.undo_started = True
+        if index not in batch.undo_open:
+            batch.undo_open.append(index)
     elif event in {"undo-done", "undo-failed"}:
+        batch.undo_started = True
         if index in batch.undo_open:
             batch.undo_open.remove(index)
         if event == "undo-done":
@@ -238,6 +256,7 @@ def _apply(batch: Batch, event: str, index: int, record: dict[str, Any]) -> None
         batch.recovered = True
         state = record.get("state")
         if record.get("phase") == "undo":
+            batch.undo_started = True
             if index in batch.undo_open:
                 batch.undo_open.remove(index)
             if state == "done":
@@ -326,6 +345,11 @@ def _make_folder(home: Path, operation: Operation, index: int, journal: Journal,
             _settle(home, journal, operation, index)
         return f"the folder {target} could not be made: {why(error)}"
     made[str(target)] = (info.st_dev, info.st_ino)
+    try:
+        with opened(home, target.parent) as parent:
+            _sync(parent)
+    except OSError:
+        pass
     journal.write({"event": "done", "index": index, "device": info.st_dev, "inode": info.st_ino})
     return ""
 
@@ -360,23 +384,35 @@ def _move(home: Path, operation: Operation, index: int, journal: Journal,
             after = _stat(to_dir, target.name)
             if after is None or (after.st_dev, after.st_ino) != (operation.device, operation.inode):
                 # Another program put a different file at the old name in the instant before the move: it goes back.
-                if after is not None:
-                    try:
-                        move_noreplace(to_dir, target.name, from_dir, source.name)
-                    except OSError:
-                        pass
-                journal.write({"event": "failed", "index": index, "why": "changed while it was moved"})
+                stray = _put_back_stray(to_dir, target, from_dir, source.name, after)
+                journal.write({"event": "failed", "index": index, "why": "changed while it was moved", **stray})
+                if stray:
+                    return f"{name} changed while it was moved, and a file stayed at {target}"
                 return f"{name} changed while it was moved"
             old = _stat(from_dir, source.name)
             if old is not None and (old.st_dev, old.st_ino) == (after.st_dev, after.st_ino):
                 journal.write({"event": "failed", "index": index, "why": "the old name still holds it"})
                 return f"{name} still has its old name"
+            _sync(to_dir, from_dir)
             journal.write({"event": "done", "index": index, "device": after.st_dev, "inode": after.st_ino})
             return ""
     except OSError as error:
         if intended:
             _settle(home, journal, operation, index)
         return f"{name} could not be reached safely: {why(error)}"
+
+
+def _put_back_stray(at_dir: int, at: PurePosixPath, back_dir: int, back: str,
+                    found: os.stat_result | None) -> dict[str, Any]:
+    """Give a file that is not the one meant its name back; {} when done or nothing is there, else where it stayed
+    (written to the journal as "stray", so the journal says where it is)."""
+    if found is None:
+        return {}
+    try:
+        move_noreplace(at_dir, at.name, back_dir, back)
+        return {}
+    except OSError:
+        return {"stray": str(at), "stray_device": found.st_dev, "stray_inode": found.st_ino}
 
 
 def _where(home: Path, operation: Operation, done: tuple[int, int] | None = None) -> tuple[str, tuple[int, int]]:
@@ -408,7 +444,7 @@ def recover(folder: Path) -> list[Batch]:
     """Resolve every batch a crash cut off, by where its files are now; those batches, as their journals now read.
     Nothing is moved: only the journal learns what happened. Call it holding ``locked``."""
     found: list[Batch] = []
-    for path in batches(folder):
+    for path in batches(folder)[-RECOVER_NEWEST:]:
         batch = load(path)
         if batch is None or not batch.cut_off():
             continue
@@ -580,13 +616,12 @@ def _move_back(home: Path, operation: Operation, journal: Journal) -> str:
                 return why(error)
             after = _stat(to_dir, back.name)
             if after is None or (after.st_dev, after.st_ino) != (operation.device, operation.inode):
-                if after is not None:
-                    try:
-                        move_noreplace(to_dir, back.name, from_dir, now.name)
-                    except OSError:
-                        pass
-                journal.write({"event": "undo-failed", "index": operation.index, "why": "changed while it was moved"})
-                return "changed while it was moved"
+                stray = _put_back_stray(to_dir, back, from_dir, now.name, after)
+                journal.write({"event": "undo-failed", "index": operation.index, "why": "changed while it was moved",
+                               **stray})
+                return f"changed while it was moved, and a file stayed at {back}" if stray else \
+                    "changed while it was moved"
+            _sync(to_dir, from_dir)
             journal.write({"event": "undo-done", "index": operation.index, "device": after.st_dev,
                            "inode": after.st_ino})
             return ""
@@ -614,6 +649,7 @@ def _remove_folder(home: Path, operation: Operation, journal: Journal) -> str:
             except OSError as error:
                 journal.write({"event": "undo-failed", "index": operation.index, "why": why(error)})
                 return why(error)
+            _sync(parent)
             journal.write({"event": "undo-done", "index": operation.index})
             return ""
     except OSError as error:
@@ -629,8 +665,16 @@ def verified(batch: Batch, indexes: list[int]) -> tuple[int, int]:
         if index not in batch.done:
             continue
         state, found = _where(home, operation, batch.done[index])
-        if state == "done" and found == batch.done[index]:
-            good += 1
+        if state != "done" or found != batch.done[index]:
+            continue
+        if operation.kind in {"move", "rename"}:
+            try:
+                old = lookup(home, PurePosixPath(operation.source))
+                if (old.st_dev, old.st_ino) == found:
+                    continue
+            except OSError:
+                pass
+        good += 1
     return good, len(indexes)
 
 

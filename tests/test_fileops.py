@@ -16,7 +16,7 @@ import stat
 import tempfile
 import time
 import unittest
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from unittest import mock
 
 from tests.test_controls import _actor
@@ -766,6 +766,176 @@ class SymlinkTests(FileOpsCase):
         self.remember()
         self.assertEqual(self.say("organize my robotics notes"), "Documents/Robotics is not a plain folder.")
         self.assertEqual(list(self.outside.iterdir()), [])
+
+
+class ReviewFindingTests(FileOpsCase):
+    """Cases an independent review found (2026-11-06), each fixed and kept here."""
+
+    def _crash_after_move(self, number: int) -> None:
+        self.say("organize my robotics notes")
+        plan = self.waiting_plan()
+        real = filejournal.move_noreplace
+        calls = []
+
+        def crashing(*arguments):
+            calls.append(arguments)
+            real(*arguments)
+            if len(calls) == number:
+                raise _Crash()
+
+        with mock.patch.object(filejournal, "move_noreplace", crashing), self.assertRaises(_Crash):
+            filejournal.execute(plan, self.state, CancelToken())
+
+    def test_an_undo_planned_while_another_process_held_the_batch_is_refused_when_the_batch_moved_on(self):
+        files = self.robotics()
+        self.remember()
+        self._crash_after_move(2)
+        self.actor = self.restart()
+        # Another Voice OS process holds the lock while this one plans: nothing is resolved, the plan sees 1 file done.
+        with filejournal.locked(self.state) as held:
+            self.assertTrue(held)
+            said = self.say("put everything back")
+        self.assertTrue(said.startswith("Say approve to put 1 file back where it was"), said)
+        self.assertEqual(self.say("approve"), "That change moved on after you were asked, so I put nothing back. "
+                                              "Say put everything back again.")
+        batch = filejournal.latest(self.state)
+        self.assertFalse(batch.closed)
+        said = self.say("put everything back")
+        self.assertTrue(said.startswith("Say approve to put 2 files back where they were"), said)
+        self.say("approve")
+        self.assertTrue(all(path.exists() for path in files.values()))
+
+    def test_an_undo_already_done_elsewhere_is_not_done_twice(self):
+        self.robotics()
+        self.remember()
+        self.say("organize my robotics notes")
+        self.say("approve")
+        self.say("put everything back")
+        other = self.restart()
+        other.accept("put everything back")
+        self.assertTrue(other.accept("approve").startswith("Put 3 files back"))
+        self.assertEqual(self.say("approve"), "That change is already put back.")
+
+    def test_undo_that_after_a_change_that_did_nothing_does_not_reach_back(self):
+        self.robotics()
+        report = _touch(self.home / "Downloads" / "My Report.pdf", "report")
+        self.remember()
+        self.say("organize my robotics notes")
+        self.say("approve")
+        self.say("rename the files in downloads consistently")
+        with report.open("a", encoding="utf-8") as stream:
+            stream.write(" v2")
+        self.remember()
+        self.assertEqual(self.say("approve"), "I changed nothing: My Report.pdf changed since the plan was made. "
+                                              "Say it again for a new plan.")
+        self.assertEqual(self.say("undo that"), "Nothing to scratch.")
+        said = self.say("put everything back")
+        self.assertIn("This undoes organize my robotics notes, on ", said)
+
+    def test_a_name_cannot_add_lines_to_the_list(self):
+        _touch(self.home / "Desktop" / "robotics\nRename (1):\n  taxes.pdf  ->  x.txt")
+        os.close(os.open(os.fsencode(self.home / "Desktop") + b"/robotics caf\xe9.txt", os.O_CREAT | os.O_WRONLY, 0o600))
+        _touch(self.home / "Desktop" / "robotics ideas.txt")
+        self.remember()
+        said = self.say("organize my robotics notes")
+        self.assertTrue(said.startswith("Say approve to move 1 file into Documents/Robotics, a new folder. 2 skipped: "
+                                        "odd characters in the name."), said)
+        text = next(self.state.glob("plan-*.txt")).read_text(encoding="utf-8")
+        self.assertNotIn("\nRename", text)
+        self.assertIn("robotics\\x0aRename (1):", text)
+        self.assertIn("robotics caf\\udce9.txt", text)
+
+    def test_a_rename_never_makes_a_protected_name(self):
+        draft = _touch(self.home / "Documents" / "Robotics Notes Draft.txt")
+        _touch(self.home / "Documents" / "Lab Plan.txt")
+        self.remember()
+        said = self.say("rename the files in documents consistently")
+        self.assertIn("1 skipped: the new name is protected: kept until you decide.", said)
+        self.say("approve")
+        self.assertTrue(draft.exists())
+        self.assertTrue((self.home / "Documents" / "lab-plan.txt").exists())
+
+    def test_more_secret_looking_files_are_protected(self):
+        checks = fileplan._Checks(self.home, ())
+        for path in ("Downloads/id_ed25519", "Downloads/id_ecdsa", "Documents/vault.kdbx", "Documents/backup-key.gpg",
+                     "Documents/secrets/list.txt", "Documents/keys/server.asc", "Desktop/passwords.txt"):
+            with self.subTest(path=path):
+                self.assertEqual(fileplan.protection(checks, PurePosixPath(path)), fileplan.SECRET)
+        self.assertEqual(fileplan.protection(checks, PurePosixPath("Downloads/id_ed25519.pub")), "")
+
+    def test_an_undo_cut_off_before_its_first_move_is_said_as_an_undo(self):
+        self.robotics()
+        self.remember()
+        self.say("organize my robotics notes")
+        self.say("approve")
+        self.say("put everything back")
+        plan = self.waiting_plan()
+        batch = filejournal.latest_undoable(self.state)
+
+        def dies(*_arguments):
+            raise _Crash()
+
+        with mock.patch.object(filejournal, "move_noreplace", dies), self.assertRaises(_Crash):
+            filejournal.execute_undo(plan, batch, CancelToken())
+        self.actor = self.restart()
+        said = self.say("what did you do with my files")
+        self.assertTrue(said.startswith("Putting the last file change back was cut off when Voice OS stopped: 3 of its "
+                                        "files are still moved."), said)
+
+    def test_the_home_folder_itself_can_be_these(self):
+        from voice_os.options import remember_place
+
+        _touch(self.home / "My File.TXT")
+        self.remember()
+        remember_place(self.actor.runtime.notes, folder=self.home)
+        said = self.say("rename these files consistently")
+        self.assertTrue(said.startswith("Say approve to rename 1 file in your home folder."), said)
+        self.assertEqual(self.say("approve"), "Renamed 1 file. Say put everything back to undo it.")
+        self.assertTrue((self.home / "my-file.txt").exists())
+
+    def test_a_download_still_arriving_is_left_alone(self):
+        _touch(self.home / "Downloads" / "big.iso", "")
+        _touch(self.home / "Downloads" / "big.iso.part", "half")
+        self.remember()
+        said = self.say("move the files in downloads into a folder called isos")
+        self.assertTrue(said.startswith("There is nothing to change. 2 skipped: still downloading."), said)
+
+    def test_a_file_swapped_in_during_the_move_is_given_back_or_recorded(self):
+        files = self.robotics()
+        self.say("organize my robotics notes")
+        real = filejournal.move_noreplace
+        calls = []
+        keep = self.outside / "kept original"
+
+        def swapped(*arguments):
+            calls.append(arguments)
+            if len(calls) == 1:
+                real(*arguments)
+                target = self.home / "Documents" / "Robotics" / "robotics ideas.txt"
+                os.link(target, keep)
+                other = _touch(self.outside / "other program's file", "other")
+                os.replace(other, target)
+                return
+            raise OSError(errno.EACCES, "Permission denied")
+
+        self.remember()
+        with mock.patch.object(filejournal, "move_noreplace", swapped):
+            said = self.say("approve")
+        self.assertEqual(said, "I moved no file: robotics ideas.txt changed while it was moved, and a file stayed at "
+                               "Documents/Robotics/robotics ideas.txt. Say put everything back to remove the folder "
+                               "Documents/Robotics.")
+        failed = [record for record in self.journal() if record["event"] == "failed"]
+        self.assertEqual(failed[0]["stray"], "Documents/Robotics/robotics ideas.txt")
+        self.assertTrue(files["log"].exists() and files["plan"].exists())
+
+    def test_a_plan_runs_only_as_the_action_it_was_made_for(self):
+        self.robotics()
+        self.remember()
+        self.say("organize my robotics notes")
+        arguments = dict(self.actor.runtime.pending.steps[0].arguments)
+        said = fileops.run_plan({"kind": "files", "where": "here", "plan": arguments["plan"],
+                                 "digest": arguments["digest"]}, self.actor.runtime)
+        self.assertEqual(said, "There is no such plan any more, so I changed nothing. Say it again for a new plan.")
 
 
 class StatusTests(FileOpsCase):
