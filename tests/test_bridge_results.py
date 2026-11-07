@@ -212,6 +212,30 @@ class PickTests(unittest.TestCase):
         self.assertIn("redirected from", self.actor.runtime.notes["pick_check"].evidence())
         self.assertTrue(_entries(self.actor.runtime.audit)[-1]["verified"])
 
+    def test_an_earlier_visit_to_the_result_in_this_tab_does_not_confirm_another_page(self):
+        # The tab opened the result before (then Back to the results); the click now lands elsewhere. The add-on still
+        # lists the earlier visit among the tab's places: it is no redirect to the page that opened now.
+        ddg, mirror = "https://duckduckgo.com/", "https://wiki-mirror.example.com/Kalman_filter"
+        cases = [("Kalman filter - Wikipedia — Mozilla Firefox", mirror,
+                  "A page opened, Kalman filter - Wikipedia, but I cannot confirm it is the result I picked: the "
+                  "title matches, but the address is somewhere else."),
+                 ("Sponsored offer — Mozilla Firefox", "https://ads.example.net/landing",
+                  "A different page opened: Sponsored offer.")]
+        for title, place, reply in cases:
+            with self.subTest(place=place):
+                desk = ClickDesk()
+                screen = BridgeScreen(desk)
+                desk.screen = screen
+                page = results_page()
+                page["tab"] = {**TAB, "history": [WIKI, ddg]}
+                screen.page = page
+                desk.history = [WIKI, ddg, place]
+                desk.opens[self.places["Kalman filter - Wikipedia"]] = (title, place)
+                actor = _actor(desk, screen=screen)
+                self.assertEqual(actor.accept("open the second result"), reply)
+                self.assertFalse(_entries(actor.runtime.audit)[-1]["verified"])
+                self.assertNotIn("redirected from", actor.runtime.notes["pick_check"].evidence())
+
     def test_a_matching_title_somewhere_else_is_uncertain_and_never_said_to_be_opened(self):
         self.desk.opens[self.places["Kalman filter - Wikipedia"]] = ("Kalman filter - Wikipedia — Mozilla Firefox",
                                                                      "https://wiki-mirror.example.com/Kalman_filter")

@@ -403,7 +403,9 @@ def _bridge_read(ctx: Any, wid: int) -> list[Result] | None:
     if snapshot is None or "duckduckgo" not in str(getattr(snapshot, "url", "")):
         return None
     tab = getattr(snapshot, "tab", None)
-    ctx.notes["results_page"] = (str(snapshot.url), getattr(tab, "id", None))
+    # The tab's places as listed now: read just before a click (_bridge_target), they mark where its redirect starts.
+    history = tuple(str(place) for place in (getattr(tab, "history", ()) or ())) if tab is not None else None
+    ctx.notes["results_page"] = (str(snapshot.url), getattr(tab, "id", None), history)
     return web_results_from(snapshot)
 
 
@@ -838,9 +840,11 @@ def _judged_pick(ctx: Any, wid: int, chosen: Result, before: str, title: str, sc
     tab. Success is said only on a SUCCESS; an UNCERTAIN page is said to be unconfirmed, never opened."""
     from voice_os.pageverify import Expected, Verdict, judge
 
-    before_url, tab_id = ctx.notes.get("results_page", ("", None)) if chosen.screen is not None else ("", None)
+    page = ctx.notes.get("results_page") if chosen.screen is not None else None
+    before_url, tab_id, before_history = page if isinstance(page, tuple) and len(page) == 3 else ("", None, None)
     expected = Expected(title=chosen.title, address=chosen.address, exact=chosen.screen is not None,
-                        before_title=before, before_url=str(before_url or ""), tab_id=tab_id)
+                        before_title=before, before_url=str(before_url or ""), tab_id=tab_id,
+                        before_history=before_history)
     observed = _observe(ctx, wid, title, read_bar=False)
     check = judge(expected, observed)
     failed = check.signal("error page") is not None

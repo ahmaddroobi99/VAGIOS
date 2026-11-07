@@ -42,8 +42,9 @@ class JudgeTests(unittest.TestCase):
             ("exact address and title", _exact(), _seen(), Verdict.SUCCESS),
             ("exact address, a document's own title", _exact(), _seen(title="kalman.pdf — Mozilla Firefox"),
              Verdict.SUCCESS),
-            ("redirect through the destination", _exact(),
-             _seen(url="https://en.m.wikipedia.org/wiki/Kalman_filter", history=(WIKI,)), Verdict.SUCCESS),
+            ("redirect through the destination", _exact(before_history=()),
+             _seen(url="https://en.m.wikipedia.org/wiki/Kalman_filter",
+                   history=(WIKI, "https://en.m.wikipedia.org/wiki/Kalman_filter")), Verdict.SUCCESS),
             ("shown address line confirms", _exact(exact=False, address="en.wikipedia.org › wiki › Kalman_filter"),
              _seen(), Verdict.SUCCESS),
             ("title only, address unread", _exact(), _seen(url="", tab_id=None), Verdict.SUCCESS),
@@ -110,6 +111,34 @@ class JudgeTests(unittest.TestCase):
              _seen(title="Sponsored offer — Mozilla Firefox", url_source="address bar"), Verdict.UNCERTAIN),
             ("a result about the error itself", _exact(title="404 Not Found - HTTP | MDN"),
              _seen(title="404 Not Found - HTTP | MDN — Mozilla Firefox"), Verdict.SUCCESS),
+        ]
+        for name, expected, observed, verdict in cases:
+            with self.subTest(name):
+                check = judge(expected, observed)
+                self.assertIs(check.verdict, verdict, check.evidence())
+
+    def test_only_places_reached_after_the_click_and_ending_here_count_as_a_redirect(self):
+        # The add-on keeps a tab's last places for the tab's whole life: a visit to the result before the click is
+        # no redirect to the page that opened now.
+        ddg, mirror = "https://duckduckgo.com/", "https://wiki-mirror.example.com/Kalman_filter"
+        mobile = "https://en.m.wikipedia.org/wiki/Kalman_filter"
+        cases = [
+            ("an earlier visit, a page with the same title", _exact(before_history=(WIKI, ddg)),
+             _seen(url=mirror, history=(WIKI, ddg, mirror)), Verdict.UNCERTAIN),
+            ("an earlier visit, another page", _exact(before_history=(WIKI, ddg)),
+             _seen(url="https://ads.example.net/landing", title="Sponsored offer — Mozilla Firefox",
+                   history=(WIKI, ddg, "https://ads.example.net/landing")), Verdict.FAILURE),
+            ("a redirect after the click, with an earlier visit", _exact(before_history=(WIKI, ddg)),
+             _seen(url=mobile, history=(WIKI, ddg, WIKI, mobile)), Verdict.SUCCESS),
+            ("a redirect after the click, the oldest places dropped",
+             _exact(before_history=("https://a.example/1", "https://a.example/2", "https://a.example/3",
+                                    "https://a.example/4", "https://a.example/5", ddg)),
+             _seen(url=mobile, history=("https://a.example/3", "https://a.example/4", "https://a.example/5", ddg,
+                                        WIKI, mobile)), Verdict.SUCCESS),
+            ("the chain does not end at the page shown", _exact(before_history=(ddg,)),
+             _seen(url=mirror, history=(ddg, WIKI, mobile)), Verdict.UNCERTAIN),
+            ("the places before the click are unknown", _exact(before_history=None),
+             _seen(url=mobile, history=(WIKI, mobile)), Verdict.UNCERTAIN),
         ]
         for name, expected, observed, verdict in cases:
             with self.subTest(name):

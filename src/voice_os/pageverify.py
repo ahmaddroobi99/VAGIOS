@@ -31,7 +31,9 @@ class Verdict(Enum):
 @dataclass(frozen=True)
 class Expected:
     """What the action should have led to. ``address`` is the link's exact destination when ``exact`` (from the
-    bridge add-on: scheme, host and path), otherwise the address line a results page showed ("site.org › docs")."""
+    bridge add-on: scheme, host and path), otherwise the address line a results page showed ("site.org › docs").
+    ``before_history`` is the tab's recent places as the add-on listed them just before the click; None when they
+    were not read, and then no place in the tab's history can confirm a redirect."""
 
     title: str = ""
     address: str = ""
@@ -40,6 +42,7 @@ class Expected:
     before_url: str = ""
     tab_id: int | None = None
     words: tuple[str, ...] = ()
+    before_history: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -116,6 +119,19 @@ def _shown(address: str) -> str:
     return f"an address withheld ({scheme})" if scheme.isalpha() and len(scheme) <= 10 else "an address withheld"
 
 
+def since_click(before: tuple[str, ...] | None, after: tuple[str, ...]) -> tuple[str, ...]:
+    """The places a tab reached after the click: ``after`` (the add-on's list of its recent places now) without the
+    part it shares with ``before`` (the list just before the click); () when ``before`` is unknown. The add-on keeps
+    a tab's last places for the tab's whole life, dropping the oldest, so ``after`` starts with an end of ``before``:
+    the longest such overlap is taken, so a place counts as new only when it must."""
+    if before is None:
+        return ()
+    for size in range(min(len(before), len(after)), 0, -1):
+        if after[:size] == before[-size:]:
+            return after[size:]
+    return after
+
+
 def _address_signal(expected: Expected, observed: Observed) -> Signal:
     from voice_os.pagecontrol import same_place
 
@@ -127,8 +143,11 @@ def _address_signal(expected: Expected, observed: Observed) -> Signal:
     shown = _shown(observed.url)
     if match(expected.address, observed.url):
         return Signal("address", True, f"{shown} by {observed.url_source or 'unknown source'}")
-    # A redirect: the tab went through the expected place on its way here.
-    if any(match(expected.address, place) for place in observed.history):
+    # A redirect: after the click the tab went through the expected place, and that chain of places ends here. A
+    # visit before the click (the result opened earlier in this tab) is no redirect to the page shown now.
+    chain = since_click(expected.before_history, observed.history)
+    if (chain and same_destination(chain[-1], observed.url)
+            and any(match(expected.address, place) for place in chain)):
         return Signal("address", True, f"redirected from {expected.address} to {shown}")
     return Signal("address", False, f"expected {expected.address}, Firefox shows {shown}")
 
