@@ -6,7 +6,7 @@ buttons read cleanly, and so is any menu or list it has open (those are
 separate windows, and their items win over the window's own words); each
 screenshot is deleted as soon as it is read. The spoken label must match
 exactly one place, or a spoken ordinal picks one, top to bottom. Labels that send, buy, delete,
-install, publish or download make the click tier 3, so it waits for "approve submit"
+install, publish, download, commit or push make the click tier 3, so it waits for "approve submit"
 (the tier is computed here from the label, never from page text). A label
 that is only part of a longer one with such a word ("save" in "Save and
 Send", "Save File", "add" in "Add to Firefox") is not clicked: the whole label has to be said, so the approval
@@ -37,17 +37,25 @@ ORDINALS = {"first": "1", "second": "2", "third": "3", "fourth": "4", "fifth": "
 # A label with one of these words sends, pays, deletes, installs, publishes or downloads something.
 # A download is tier 3, like install (WEB-011): the label cannot tell a file from an installer or a paid item, and
 # the click lets a site write onto this computer, so it is never pressed without "approve submit".
+# Git and publishing controls too: VS Code's "Sync Changes" and "Push" push commits, "Commit" records one (on
+# GitHub's web editor, on the remote branch), GitHub's "Comment" posts in public and "Fork" makes a public copy, and
+# "Replace" or "Overwrite" changes files. The command path refuses git commit and git push outright (commands.py);
+# their buttons must not be the way around it at tier 1.
 CONSEQUENTIAL = frozenset(
     {
         "send", "submit", "buy", "purchase", "pay", "order", "checkout", "delete", "remove", "erase",
         "discard", "publish", "post", "install", "uninstall", "confirm", "transfer", "merge", "deploy",
         "share", "subscribe", "unsubscribe", "donate", "reset", "empty", "trash", "agree", "accept",
         "allow", "authorize", "grant", "approve", "apply", "upload", "tweet", "reply", "download",
+        "commit", "push", "sync", "comment", "fork", "replace", "overwrite",
     }
 )
 # Labels of several words that do the same although none of their words does alone: Firefox's "Save File" downloads,
-# and an add-on page's "Add to Firefox" installs into this profile (a plain "save" or "add" stays an ordinary click).
-CONSEQUENTIAL_PHRASES = frozenset({("save", "file"), ("add", "to", "firefox")})
+# an add-on page's "Add to Firefox" installs into this profile (a plain "save" or "add" stays an ordinary click), and
+# GitHub's "Create pull request" (draft or not), "Create repository" and "Create issue" publish (a plain "create" and
+# the "Pull requests" tab stay ordinary clicks).
+CONSEQUENTIAL_PHRASES = frozenset({("save", "file"), ("add", "to", "firefox"), ("pull", "request"),
+                                   ("create", "repository"), ("create", "issue")})
 # Keys are pressed, not clicked; Enter is never pressed by voice.
 KEY_LABELS = frozenset({"enter", "return", "escape", "tab", "space", "backspace"})
 PRONOUNS = frozenset({"it", "that", "this", "there", "here"})
@@ -64,7 +72,7 @@ def consequential(words: list[str]) -> set[str]:
 
 
 def tier_for_label(label: str) -> int:
-    """1 for an ordinary control, 3 for one whose words send, pay, delete, install, publish or download."""
+    """1 for an ordinary control, 3 for one whose words send, pay, delete, install, publish, download, commit or push."""
     return 3 if consequential(label.split()) else 1
 
 
