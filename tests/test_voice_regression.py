@@ -24,6 +24,8 @@ PHRASES: dict[str, tuple[str, dict[str, str]]] = {
     "next menu": ("menu_key", {"action": "next", "menu": "this"}),
     "close the menu": ("menu_key", {"action": "close", "menu": "this"}),
     "propose a fix for the failing tests": ("propose_fix", {"project": "this"}),
+    "cancel the codex job": ("cancel_agent_job", {"agent": "codex"}),
+    "cancel the claude job": ("cancel_agent_job", {"agent": "claude"}),
 }
 ACTOR_PHRASES = ("stop", "approve", "approve submit", "model status")
 

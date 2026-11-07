@@ -113,6 +113,13 @@ PROBES = (
     "save the file",
     "close this window",
     "minimize the window",
+    # Coding agents (Phase 7): a request to an agent is a job when no terminal runs it; "ask claude to explain the
+    # architecture" keeps its older meaning (the Claude API), and "stop codex" ends only the Codex job.
+    "ask claude to explain the architecture",
+    "ask codex to inspect my robotics repository and explain the failing tests",
+    "ask claude code to explain the failing tests",
+    "stop codex",
+    "stop claude code",
 )
 
 
