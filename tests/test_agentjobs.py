@@ -32,11 +32,13 @@ args = sys.argv[1:]
 if args == ["--version"]:
     with open(os.path.join(HERE, NAME + "-calls"), "a") as handle:
         handle.write("version\\n")
+    time.sleep(config.get("version_sleep", 0))
     print(config["version"])
     sys.exit(0)
 if args == (["exec", "--help"] if NAME == "codex" else ["--help"]):
+    time.sleep(config.get("help_sleep", 0))
     print(config["help"])
-    sys.exit(0)
+    sys.exit(config.get("help_exit", 0))
 request = sys.stdin.read()
 with open(os.path.join(HERE, NAME + "-record.json"), "w") as handle:
     json.dump({{"argv": sys.argv, "env": dict(os.environ), "cwd": os.getcwd(), "stdin": request,
@@ -104,6 +106,26 @@ def _gone(pid: int) -> bool:
     return state in {"Z", "X"}
 
 
+SLEEPER = "import time; time.sleep(60)"
+
+
+def _orphan(marker: str) -> int:
+    """The pid of ``python -c SLEEPER marker`` in its own session, started by a launcher that exits at once: a process
+    this test does not own, as a job that outlived the Voice OS that started it (init reaps it)."""
+    launcher = subprocess.run(
+        [sys.executable, "-c", "import subprocess, sys; print(subprocess.Popen([sys.executable, '-c', sys.argv[1], "
+         "sys.argv[2]], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, "
+         "stderr=subprocess.DEVNULL).pid)", SLEEPER, marker], capture_output=True, text=True, check=True, timeout=30)
+    return int(launcher.stdout)
+
+
+def _kill(pid: int) -> None:
+    try:
+        os.kill(pid, 9)
+    except OSError:
+        pass
+
+
 class Fixture(unittest.TestCase):
     """A temporary home with projects, fake agents on the PATH, a jobs folder and an actor with no agent terminal."""
 
@@ -166,6 +188,13 @@ class Fixture(unittest.TestCase):
         self.assertTrue(asked.startswith("Say approve submit to send this request to "), asked)
         return self.actor.accept("approve submit")
 
+    def ask_then_reject(self, phrase: str) -> str:
+        """What a request says; a plan it made is rejected, so the next request starts clean."""
+        said = self.actor.accept(phrase)
+        if self.actor.runtime.pending is not None:
+            self.assertEqual(self.actor.accept("reject"), "Rejected.")
+        return said
+
     def finished(self, agent: str = "codex") -> Job:
         self.assertTrue(_wait(lambda: (self.board.latest(agent) is not None
                                        and self.board.latest(agent).state != agentjobs.RUNNING)))
@@ -202,6 +231,26 @@ class AvailabilityTests(Fixture):
         said = self.actor.accept("ask claude code to inspect my robotics repository")
         self.assertTrue(said.startswith("I cannot confirm Claude Code 2.1.317 runs read-only: its help does not list "
                                         "plan"), said)
+
+    def test_a_help_that_fails_or_a_probe_that_hangs_is_refused_and_not_kept(self):
+        phrase = "ask codex to inspect my robotics repository"
+        refused = "Codex did not show its help, so I cannot confirm it runs read-only and started nothing."
+        self.configure("codex", help_exit=2)
+        self.assertEqual(self.actor.accept(phrase), refused)
+        with mock.patch.object(agentjobs, "PROBE_SECONDS", 0.5):
+            began = time.monotonic()
+            self.configure("codex", help_exit=0, help_sleep=30)
+            self.assertEqual(self.actor.accept(phrase), refused)
+            self.configure("codex", help_sleep=0, version_sleep=30)
+            self.assertEqual(self.actor.accept(phrase),
+                             "Codex did not say its version, so I cannot check it and started nothing.")
+            self.assertLess(time.monotonic() - began, 5.0)
+        self.assertIsNone(self.actor.runtime.pending)
+        self.assertIsNone(self.record("codex"))
+        # A failed check is not kept: once the program answers, it is checked again and the request is planned.
+        self.configure("codex", version_sleep=0)
+        self.assertTrue(self.actor.accept(phrase).startswith("Say approve submit to send this request to Codex "
+                                                             "0.166.0, read-only, in Robotics-Sim"))
 
     def test_an_agent_that_says_no_version_is_refused(self):
         self.configure("codex", version="unknown")
@@ -289,6 +338,30 @@ class PlanAndApprovalTests(Fixture):
         remember_place(self.actor.runtime.notes, folder=self.sim, file=self.sentinel)
         said = self.actor.accept("ask codex to explain it")
         self.assertIn(f"in Robotics-Sim ({self.sim}): explain it (the file: {self.sentinel}).", said)
+
+    def test_in_this_project_names_no_folder_and_the_request_s_own_words_never_pick_one(self):
+        """'… in this project' is the folder in use: the words before 'in this' (the request's own) are no name, so
+        they never pick another project folder that shares a word with them (Test-Bench for 'failing tests')."""
+        from voice_os.options import remember_place
+
+        projects = self.home / "Desktop" / "Projects"
+        for name in ("Test-Bench", "code-samples"):
+            (projects / name).mkdir()
+        remember_place(self.actor.runtime.notes, folder=self.sim)
+        for request in ("explain the failing tests in this project", "review the code in this repository",
+                        "explain why the build fails in our repo", "explain the failing tests in my repository",
+                        "describe the architecture of this project", "explain the failing tests of the project",
+                        "explain the tests for the current codebase"):
+            with self.subTest(request=request):
+                said = self.ask_then_reject(f"ask codex to {request}")
+                self.assertTrue(said.startswith(f"Say approve submit to send this request to Codex 0.166.0, read-only, "
+                                                f"in Robotics-Sim ({self.sim}): {request}."), said)
+        # A name between a determiner and the noun is still a name, after a preposition too.
+        for request, folder in (("explain the failing tests in the apps web project", projects / "Apps-Web"),
+                                ("explain the failing tests in my test bench repository", projects / "Test-Bench")):
+            with self.subTest(request=request):
+                said = self.ask_then_reject(f"ask codex to {request}")
+                self.assertIn(f"in {folder.name} ({folder}): {request}.", said)
 
     def test_an_approved_project_by_name_and_never_a_folder_outside_home(self):
         outside = self.folder / "elsewhere"
@@ -400,6 +473,35 @@ class CommandLineTests(Fixture):
                     self.assertNotEqual(unsafe(agent, argv), "")
         self.assertIn("will not start Codex that way", self.board.start(
             Job("x", "codex", "1", str(self.sim), "s", "r"), bad["codex"][0], {}, "r"))
+
+    def test_the_last_check_refuses_equals_forms_short_aliases_subcommands_and_prompts(self):
+        """command_line() never makes these; the check before every start refuses them too. An =-form or a short alias
+        slips past a check that counts a flag and reads the word after it (--sandbox=danger-full-access, Codex's -s
+        danger-full-access), and a subcommand (codex exec resume, claude update) or a prompt is no request on stdin."""
+        answer = self.folder / "jobs" / "answer.txt"
+        claude = command_line("claude", str(self.fakes / "bin" / "claude"), self.sim, answer)
+        codex = command_line("codex", str(self.fakes / "bin" / "codex"), self.sim, answer)
+        bad = {
+            "claude": [[*claude, "--permission-mode=bypassPermissions"], [*claude, "--tools=Bash,Edit"],
+                       [*claude, "--allowedTools=Bash"], [*claude, "--add-dir=/"], [*claude, "--settings=/tmp/s.json"],
+                       [*claude, "--mcp-config=/tmp/m.json"], [claude[0], "update", *claude[1:]], [*claude, "update"],
+                       [*claude, "delete the tests"]],
+            "codex": [[*codex[:-1], "--sandbox=danger-full-access", "-"], [*codex[:-1], "-s", "danger-full-access", "-"],
+                      [*codex[:-1], "-sdanger-full-access", "-"], [*codex[:-1], "--add-dir=/", "-"],
+                      [*codex[:-1], "--config=sandbox_mode=danger-full-access", "-"],
+                      [*codex[:-1], "-csandbox_mode=danger-full-access", "-"], [*codex[:-1], "--enable=x", "-"],
+                      [codex[0], "exec", "resume", "--last", *codex[2:]], [*codex[:-1], "resume", "--last", "-"],
+                      [*codex[:-1], "review", "-"], [*codex[:-1], "fork", "abc", "-"],
+                      [*codex[:-1], "delete the tests"]],
+        }
+        for agent, lists in bad.items():
+            for number, argv in enumerate(lists):
+                with self.subTest(argv=argv):
+                    self.assertNotEqual(unsafe(agent, argv), "")
+                    said = self.board.start(Job(f"bad-{agent}-{number}", agent, "1", str(self.sim), "Robotics-Sim",
+                                                "r"), argv, agentjobs.agent_environment(), "r")
+                    self.assertTrue(said.startswith(f"I will not start {AGENTS[agent].label} that way ("), said)
+        self.assertEqual([job.id for job in self.board.jobs()], [])
 
     def test_the_environment_has_only_what_the_agent_needs_and_no_voice_os_secret(self):
         with mock.patch.dict(os.environ, {**SECRETS, "XDG_CONFIG_HOME": str(self.home / ".config"),
@@ -534,6 +636,56 @@ class JobTests(Fixture):
                          "The Claude Code job on Robotics-Sim was interrupted when Voice OS stopped, so it has no "
                          "answer. Ask again.")
 
+    def test_a_job_that_finished_while_voice_os_was_away_keeps_its_answer_after_a_restart(self):
+        """A job outlives Voice OS (its own session): one that ended while Voice OS was down, leaving its answer, is
+        done after the restart, not interrupted; one that left no answer is interrupted."""
+        jobs = self.folder / "away"
+        ended = subprocess.Popen([sys.executable, "-c", "pass"])
+        ended.wait()
+        before = Board(jobs)
+        made = {name: Job(f"20261106-10101{number}-{agent}-{name}", agent, "1", str(self.sim), "Robotics-Sim", "r",
+                          pid=ended.pid, started=time.time() - 60 + number, argv=[agent, "exec"])
+                for number, (name, agent) in enumerate((("quiet", "claude"), ("codex", "codex"), ("claude", "claude")))}
+        for job in made.values():
+            before.save(job)
+        # Codex's --output-last-message file, and Claude's JSON result on its standard output.
+        (jobs / made["codex"].id / "answer.txt").write_text(ANSWER, encoding="utf-8")
+        (jobs / made["claude"].id / "stdout.txt").write_text(json.dumps(
+            {"type": "result", "subtype": "success", "is_error": False, "result": ANSWER}), encoding="utf-8")
+        self.actor.runtime.agent_jobs = restarted = Board(jobs)
+        self.boards.append(restarted)
+        for agent, label in (("codex", "Codex"), ("claude", "Claude Code")):
+            with self.subTest(agent=agent):
+                self.assertEqual(self.actor.accept(f"what did {agent} say"),
+                                 f"{label} answered about Robotics-Sim: {ANSWER} The full answer is in "
+                                 f"{jobs / made[agent].id / 'answer.txt'}.")
+        saved = {job.id: (job.state, job.output) for job in Board(jobs).jobs()}
+        self.assertEqual(saved, {made["quiet"].id: ("interrupted", ""),
+                                 made["codex"].id: ("done", str(jobs / made["codex"].id / "answer.txt")),
+                                 made["claude"].id: ("done", str(jobs / made["claude"].id / "answer.txt"))})
+        self.assertEqual(restarted.recovered, 3)
+        restarted.save(Job("z-later", "claude", "1", str(self.sim), "Robotics-Sim", "r", pid=ended.pid,
+                           started=time.time(), argv=["claude", "-p"]))
+        self.assertEqual(Board(jobs).get("z-later").state, "interrupted")
+
+    def test_a_job_adopted_after_a_restart_is_stopped_and_failed_past_its_time_limit(self):
+        marker = f"marker-{uuid.uuid4().hex}"
+        pid = _orphan(marker)
+        try:
+            jobs = self.folder / "late"
+            Board(jobs).save(Job("late", "codex", "1", str(self.sim), "Robotics-Sim", "r", pid=pid,
+                                 ticks=agentjobs._ticks(Path("/proc"), pid)[1],
+                                 started=time.time() - agentjobs.JOB_SECONDS - 5,
+                                 argv=[sys.executable, "-c", SLEEPER, marker]))
+            self.actor.runtime.agent_jobs = restarted = Board(jobs)
+            self.boards.append(restarted)
+            self.assertTrue(_wait(lambda: restarted.running() == [], 10))
+            self.assertTrue(_wait(lambda: _gone(pid), 5), "the adopted job ran past its time limit")
+            self.assertEqual(self.actor.accept("what did codex say"),
+                             "Codex could not finish on Robotics-Sim: it ran longer than 20 minutes, so I stopped it.")
+        finally:
+            _kill(pid)
+
     def test_a_corrupt_job_file_is_skipped(self):
         broken = self.folder / "jobs" / "broken"
         broken.mkdir(parents=True)
@@ -603,6 +755,42 @@ class CancelTests(Fixture):
         self.assertLess(time.monotonic() - began, 1.5)
         self.assertEqual(self.finished().state, "cancelled")
 
+    def test_quitting_voice_os_ends_running_jobs_before_it_exits(self):
+        """A job runs in its own session, so once Voice OS is gone no watcher, time limit or Stop reaches it. Every
+        exit (Quit, SIGTERM, SIGHUP and SIGINT all destroy the window) ends the jobs and waits for them first."""
+        from types import SimpleNamespace
+
+        from voice_os import panel
+        from voice_os.cancel import CancelToken
+
+        job, child = self._running()
+        quit_calls: list[bool] = []
+        window = SimpleNamespace(_closed=False, holding=True, cancel=CancelToken(), actor=self.actor,
+                                 _gtk=SimpleNamespace(main_quit=lambda: quit_calls.append(True)))
+        panel.Panel._on_destroy(window)
+        # Nothing is waited for here: the process exits as soon as the main loop has quit.
+        self.assertTrue(_gone(job.pid) and _gone(child), "the job's processes outlive Voice OS")
+        self.assertEqual(quit_calls, [True])
+        saved = json.loads((self.folder / "jobs" / job.id / "job.json").read_text(encoding="utf-8"))
+        self.assertEqual(saved["state"], "cancelled")
+
+    def test_quitting_also_ends_a_job_that_a_voice_os_killed_outright_left_running(self):
+        """A job left by a Voice OS that was killed outright is adopted only at the first agent phrase; quitting
+        before any reaches it too."""
+        marker = f"marker-{uuid.uuid4().hex}"
+        pid = _orphan(marker)
+        try:
+            ticks = agentjobs._ticks(Path("/proc"), pid)[1]
+            Board(agentjobs.JOBS).save(Job("left", "codex", "1", str(self.sim), "Robotics-Sim", "r", pid=pid,
+                                           ticks=ticks, started=time.time(),
+                                           argv=[sys.executable, "-c", SLEEPER, marker]))
+            self.actor.runtime.agent_jobs = None
+            self.actor.quit()
+            self.assertTrue(_gone(pid), "the job outlives Voice OS")
+            self.assertEqual(Board(agentjobs.JOBS).get("left").state, "cancelled")
+        finally:
+            _kill(pid)
+
     def test_cancel_with_nothing_running_says_so(self):
         self.assertEqual(self.actor.accept("cancel the claude job"), "No Claude Code job is running.")
 
@@ -633,6 +821,19 @@ class TerminalStillWinsTests(Fixture):
                                "for approve submit first.")
         self.assertIsNone(actor.runtime.pending)
         self.assertEqual(actor.runtime.agent_jobs.jobs(), [])
+
+    def test_a_misheard_ask_types_into_the_terminal_agent_and_without_one_plans_a_job(self):
+        """'ask codex to …' heard as 'task codex to …' (parse.agent_slip) takes the same two ways as the words meant."""
+        desk, actor = self._terminal()
+        said = actor.accept("task codex to inspect my robotics repository")
+        self.assertEqual(said, "Wrote it in Codex's box: Inspect my robotics repository. Say send it to send it; I ask "
+                               "for approve submit first.")
+        self.assertIsNone(actor.runtime.pending)
+        self.assertEqual(actor.runtime.agent_jobs.jobs(), [])
+        said = self.actor.accept("task codex to inspect my robotics repository")
+        self.assertEqual(said, f"Say approve submit to send this request to Codex 0.166.0, read-only, in Robotics-Sim "
+                               f"({self.sim}): inspect my robotics repository. Codex may read files there and change "
+                               "none.")
 
     def test_the_terminal_answers_before_the_latest_job(self):
         self.ask_and_approve()

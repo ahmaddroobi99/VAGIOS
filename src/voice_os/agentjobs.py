@@ -37,8 +37,10 @@ A job is data on disk (state/agentjobs/<id>/: job.json, request.txt, stdout.txt,
 folders 700). The agent runs in its own process group, watched by a background thread with a time limit, so the reply
 comes at once. Its answer counts only with exit code 0 and a non-empty answer (Claude's JSON ``result`` without its
 error flag; Codex's --output-last-message file); anything else is failed, with a short scrubbed reason. "cancel the
-codex job" and Stop end the process group (SIGTERM, then SIGKILL after GRACE_SECONDS). After a restart, a job that was
-running is interrupted, unless that very process (pid, start time and command line) still runs. "is codex done" and
+codex job" and Stop end the process group (SIGTERM, then SIGKILL after GRACE_SECONDS), and so does quitting Voice OS,
+which waits for it: in its own session a job would otherwise outlive Voice OS unwatched. After a restart, a job that was
+running is watched again when that very process (pid, start time and command line) still runs, done when it ended
+while Voice OS was away and left its answer, else interrupted. "is codex done" and
 "what did codex say" read the latest job when no terminal shows that agent (voice_os.termagents). The answer is
 untrusted data: its first SPOKEN_CHARS characters are read out, scrubbed, with where the whole answer is saved; it is
 never planned, typed or run.
@@ -116,6 +118,16 @@ _NEVER = frozenset({
 # Codex's -p is --profile: another config file layered on top.
 _NEVER_FOR = {"claude": frozenset(), "codex": frozenset({"-p", "--profile", "--oss", "--local-provider"})}
 _NEVER_START = ("--dangerously", "--allow-dangerously")
+# The only words an agent's command line may hold: the flags command_line() gives, each with how many values it takes
+# (Codex's line is "exec", these, then "-" for the request on standard input). unsafe() refuses any other word, so an
+# =-form (--sandbox=danger-full-access), a short alias (Codex's -s, -c or -C), a subcommand (codex exec resume, claude
+# update) or a prompt cannot get round the checks below, which count a flag and read the word after it.
+_FLAGS: dict[str, dict[str, int]] = {
+    "claude": {"-p": 0, "--output-format": 1, "--permission-mode": 1, "--tools": 1, "--no-session-persistence": 0,
+               "--restricted": 0, "--strict-mcp-config": 0, "--permission-prompts": 1, "--disable-slash-commands": 0},
+    "codex": {"--sandbox": 1, "--cd": 1, "--ephemeral": 0, "--ignore-user-config": 0, "--ignore-rules": 0,
+              "--color": 1, "--output-last-message": 1, "--skip-git-repo-check": 0},
+}
 # Environment names an agent's command line gets: its home, its PATH, the user, the locale and its own folders.
 _ENVIRONMENT = (
     "HOME", "PATH", "USER", "LOGNAME", "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE", "LC_MESSAGES", "TZ", "TMPDIR",
@@ -127,7 +139,13 @@ _MARKS = ("\n", ";", "|", "&", "$", "`")
 _SECRET_LINE = re.compile(r"(api[_-]?key|token|secret|password|authorization|bearer)", re.IGNORECASE)
 _ABOUT_TESTS = re.compile(r"\b(?:tests?|testing|failing|failures?|fails?|failed|pytest)\b")
 _ABOUT_IT = re.compile(r"\b(?:it|this file|that file|the file)\b")
-_REPOSITORY = re.compile(r"\b(?:my|the|our|this|that)\s+(?P<words>(?:[a-z0-9][a-z0-9._'+-]*\s+){0,4}?)"
+# A repository's name is the words between a determiner or preposition and the noun ("my robotics sim repository",
+# "in robotics repository"), never one of those small words itself: in "explain the failing tests in this project" the
+# words before "in this" are the request's own, so they name no folder and "this project" is the folder in use.
+_NOT_NAME = (r"(?:my|the|our|your|this|that|these|those|a|an|in|of|for|on|at|from|about|inside|within|across|to|into"
+             r"|with|and|or)\s")
+_REPOSITORY = re.compile(r"\b(?:my|the|our|this|that|in|of|for|on|at)\s+"
+                         rf"(?P<words>(?:(?!{_NOT_NAME})[a-z0-9][a-z0-9._'+-]*\s+){{0,4}}?)"
                          r"(?:repository|repo|project|codebase|code base)\b")
 _THIS = frozenset({"", "current", "this", "same", "open", "whole", "entire", "current open"})
 _TEST_LINE = re.compile(r"^\$ (?P<command>.+?)  \(in (?P<folder>.+)\)$")
@@ -225,10 +243,23 @@ def command_line(agent: str, program: str, repo: Path, answer: Path) -> list[str
 
 
 def unsafe(agent: str, argv: list[str]) -> str:
-    """The argument that could let this command change something, or a read-only flag it lacks; "" when safe."""
+    """The argument that could let this command change something, or a read-only flag it lacks; "" when safe. A word
+    that is not one of the agent's own flags (_FLAGS) or a value of one is refused too."""
     for token in argv[1:]:
         if token in _NEVER or token in _NEVER_FOR.get(agent, frozenset()) or token.startswith(_NEVER_START):
             return token
+    known = _FLAGS.get(agent)
+    if known is None:
+        return agent
+    if agent == "codex" and (argv[1:2] != ["exec"] or argv[-1:] != ["-"]):
+        return "not exec with the request on standard input"
+    words = argv[2:-1] if agent == "codex" else argv[1:]
+    index = 0
+    while index < len(words):
+        takes = known.get(words[index])
+        if takes is None or index + takes >= len(words):
+            return words[index]
+        index += 1 + takes
     following = {token: argv[index + 1] for index, token in enumerate(argv[:-1]) if token.startswith("-")}
     if agent == "claude":
         wanted = {"--permission-mode": "plan", "--output-format": "json", "--permission-prompts": "none"}
@@ -237,15 +268,11 @@ def unsafe(agent: str, argv: list[str]) -> str:
                 return f"no {flag}"
         if not set(following.get("--tools", "-").split(",")) <= READ_TOOLS or argv.count("--tools") != 1:
             return "--tools"
-    elif agent == "codex":
+    else:
         wanted = {"--sandbox": "read-only"}
         for flag in ("--ephemeral", "--ignore-user-config", "--ignore-rules"):
             if flag not in argv:
                 return f"no {flag}"
-        if argv[1:2] != ["exec"]:
-            return "not exec"
-    else:
-        return agent
     for flag, value in wanted.items():
         if argv.count(flag) != 1 or following.get(flag) != value:
             return f"{flag} {following.get(flag, '')}".strip()
@@ -620,9 +647,10 @@ class Board:
 
     # Restart.
     def recover(self) -> int:
-        """Jobs that were running when Voice OS stopped: still watched when that very process runs on, else marked
-        interrupted. How many were marked."""
-        marked = 0
+        """Jobs that were running when Voice OS stopped: still watched when that very process runs on; done when it
+        ended while Voice OS was away and left its answer (a job runs in its own session and outlives Voice OS), else
+        marked interrupted. How many were settled, done or interrupted."""
+        settled = 0
         for job in self._on_disk():
             if job.state != RUNNING:
                 continue
@@ -632,11 +660,15 @@ class Board:
                 threading.Thread(target=self._watch_adopted, args=(job,), daemon=True,
                                  name=f"agent-job-{job.id}").start()
                 continue
-            job.state, job.ended = INTERRUPTED, time.time()
-            job.error = "Voice OS stopped while it ran"
+            folder = self.folder / job.id
+            if judge(job, folder, None)[0] == DONE:
+                job.state, job.error, job.output = DONE, "", str(folder / "answer.txt")
+            else:
+                job.state, job.error = INTERRUPTED, "Voice OS stopped while it ran"
+            job.ended = time.time()
             self.save(job)
-            marked += 1
-        return marked
+            settled += 1
+        return settled
 
     # Start.
     def start(self, job: Job, argv: list[str], environment: dict[str, str], request: str) -> str:
@@ -746,11 +778,16 @@ class Board:
         self._end_group(live.pid)
         return time.monotonic() - began
 
-    def stop_all(self) -> int:
-        """Stop: every running job is cancelled at once (SIGTERM now, SIGKILL after the grace time in a thread)."""
+    def stop_all(self, *, wait: bool = False) -> int:
+        """Stop: every running job is cancelled at once (SIGTERM now, SIGKILL after the grace time in a thread). With
+        ``wait`` (Voice OS quitting: no thread of it outlives it) this returns when every process group is gone, or
+        after a last wait."""
         running = self.running()
         for job in running:
             self.cancel(job, wait=False)
+        end = time.monotonic() + GRACE_SECONDS + 2.5
+        while wait and time.monotonic() < end and not all(_gone(job.pid) for job in running):
+            time.sleep(0.01)
         return len(running)
 
 
@@ -768,10 +805,14 @@ def board(ctx: Any) -> Board:
         return made
 
 
-def stop_all(ctx: Any) -> int:
-    """Stop's part: the running jobs end. Nothing is read from disk when no job was used since Voice OS started."""
-    found = getattr(ctx, "agent_jobs", None)
-    return found.stop_all() if isinstance(found, Board) else 0
+def stop_all(ctx: Any, *, quitting: bool = False) -> int:
+    """Stop's part: the running jobs end. Nothing is read from disk when no job was used since Voice OS started.
+
+    Quitting (voice_os.ptt.Actor.quit): a job runs in its own session, so once Voice OS is gone no watcher, time limit
+    or Stop would reach it. The jobs on disk are read then (one that a Voice OS killed outright left running is adopted,
+    as on first use), and every running one is ended and waited for before Voice OS goes."""
+    found = board(ctx) if quitting else getattr(ctx, "agent_jobs", None)
+    return found.stop_all(wait=quitting) if isinstance(found, Board) else 0
 
 
 # --- what is said ---
