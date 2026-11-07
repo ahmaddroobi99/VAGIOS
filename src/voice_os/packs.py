@@ -83,6 +83,7 @@ MODULES: tuple[str, ...] = (
     "voice_os.folderpick",
     "voice_os.webcatalog",
     "voice_os.webplace", "voice_os.appcatalog",
+    "voice_os.fileops",
 )
 
 _loaded: tuple[Pack, ...] | None = None

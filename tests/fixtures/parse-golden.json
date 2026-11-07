@@ -1576,6 +1576,18 @@
   "name": "move_pointer",
   "text": "move the mouse to the center"
  },
+ "move these documents into a folder called reports": {
+  "extra": {
+   "digest": "new",
+   "folder": "reports",
+   "kind": "documents",
+   "plan": "new",
+   "where": "here"
+  },
+  "kind": "action",
+  "name": "move_files",
+  "text": "move these documents into a folder called reports"
+ },
  "mute": {
   "extra": {
    "change": "mute"
@@ -2884,6 +2896,17 @@
   "target": "youtube",
   "text": "open youtube"
  },
+ "organize my robotics notes": {
+  "extra": {
+   "digest": "new",
+   "kind": "notes",
+   "plan": "new",
+   "words": "robotics"
+  },
+  "kind": "action",
+  "name": "organize_files",
+  "text": "organize my robotics notes"
+ },
  "page down": {
   "extra": {
    "action": "down"
@@ -3143,6 +3166,15 @@
   "target": "github",
   "text": "pull requests"
  },
+ "put everything back": {
+  "extra": {
+   "digest": "new",
+   "plan": "new"
+  },
+  "kind": "action",
+  "name": "undo_files",
+  "text": "put everything back"
+ },
  "quick open": {
   "extra": {
    "action": "quick_open",
@@ -3281,6 +3313,17 @@
   "kind": "action",
   "name": "page_control",
   "text": "reload the page"
+ },
+ "rename these files consistently": {
+  "extra": {
+   "digest": "new",
+   "kind": "files",
+   "plan": "new",
+   "where": "here"
+  },
+  "kind": "action",
+  "name": "rename_files",
+  "text": "rename these files consistently"
  },
  "reopen the closed tab": {
   "extra": {
@@ -4367,6 +4410,15 @@
   "name": "undo_change",
   "text": "undo the change"
  },
+ "undo the file changes": {
+  "extra": {
+   "digest": "new",
+   "plan": "new"
+  },
+  "kind": "action",
+  "name": "undo_files",
+  "text": "undo the file changes"
+ },
  "use it": {
   "extra": {
    "kind": "-",
@@ -4557,6 +4609,11 @@
   "kind": "action",
   "name": "recent_downloads",
   "text": "what did i download"
+ },
+ "what did you do with my files": {
+  "kind": "action",
+  "name": "file_changes",
+  "text": "what did you do with my files"
  },
  "what did you hear": {
   "kind": "dictation",
