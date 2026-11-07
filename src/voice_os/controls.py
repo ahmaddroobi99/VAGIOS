@@ -453,8 +453,8 @@ _CLICK = re.compile(
 # A page's field or tab by what it is (Phase 7): "find the search box" clicks into the search field (a text box,
 # never a button of the same name), "select the documentation tab" presses the page's tab. Both are clicks, with the
 # click's checks and tiers (voice_os.clicks).
-_FOCUS_FIELD = re.compile(r"^(?:find|go to|focus|focus on|click in|click into|put the cursor in|move to) (?:the )?"
-                          r"(?P<label>[a-z0-9][a-z0-9 .'-]{0,29}?) (?P<field>box|field|bar)$")
+_FOCUS_FIELD = re.compile(r"^(?P<verb>find|go to|focus|focus on|click in|click into|put the cursor in|move to) "
+                          r"(?:the )?(?P<label>[a-z0-9][a-z0-9 .'-]{0,29}?) (?P<field>box|field|bar)$")
 _SELECT_TAB = re.compile(r"^(?:select|choose) (?:the )?(?P<label>[a-z0-9][a-z0-9 .'-]{0,39}?) tab$")
 _SCREEN = frozenset(
     {
@@ -719,7 +719,9 @@ def control_command(norm: str) -> Control | None:
     if window is not None:
         return window
     found = _FOCUS_FIELD.match(phrase)
-    if found and found.group("label") not in {"address", "url", "location", "tab", "task"}:
+    # "go to the search bar" keeps its older meaning: a bar of Firefox or VS Code itself, not a page's field.
+    if (found and found.group("label") not in {"address", "url", "location", "tab", "task", "status", "menu"}
+            and not (found.group("verb") == "go to" and found.group("field") == "bar")):
         return Control(CLICK, {"label": f"{found.group('label')} {found.group('field')}", "index": "only"})
     found = _SELECT_TAB.match(phrase)
     if found and found.group("label") not in {"next", "previous", "last", "new", "other", "closed"}:
