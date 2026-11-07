@@ -33,7 +33,7 @@ from voice_os.apps import resolve_app
 from voice_os.appcatalog import NO_SUCH_APP
 from voice_os.agents import agent_named
 from voice_os.controls import control_command
-from voice_os.parse import AIOS_SOUNDS, parse, strip_aios
+from voice_os.parse import AIOS_SOUNDS, agent_slip, parse, strip_aios
 from voice_os.sites import SITES, PageDraft, has_text_field, help_speech, help_topic, site_followup
 from voice_os.speech import use_voice
 from voice_os.text import normalize
@@ -633,7 +633,7 @@ class Actor:
             said = self._say(self.runtime.command(text))
             self._note_site(said, text)
             return said
-        asked = ASK_AGENT.match(text)
+        asked = ASK_AGENT.match(text) or ASK_AGENT.match(agent_slip(text))
         # Words said while writing in Mousepad or on a page are the text being written, never a request.
         if asked and not self.page.drafting and not self.writer.drafting:
             agent_said = self._ask_agent(asked.group("agent"), asked.group("request"), text)
