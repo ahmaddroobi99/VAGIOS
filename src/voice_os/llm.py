@@ -59,10 +59,25 @@ USAGE_LOG = STATE / "logs" / "model-usage.jsonl"
 USAGE_LIMIT = 512_000
 CLOUD_TIMEOUT = 40.0
 CLOUD_ANSWER_TOKENS = 2000
-# Lines that look like keys are cut from anything sent to a cloud model.
+# Text shaped like a secret is cut from anything sent to a cloud model, and a command output line that holds one is
+# withheld (voice_os.commands): the union of the shapes voice_os.contextstore and voice_os.files refuse, plus the
+# whole of a private key block and a user name with a password inside an address ("git remote -v" can show one).
 _KEY_SHAPE = re.compile(
-    r"(sk-[A-Za-z0-9_-]{16,}|gsk_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{30,}|ghp_[A-Za-z0-9]{30,}|"
-    r"(?i:(?:api[_-]?key|token|secret|password)\s*[:=]\s*\S+))"
+    # A private key block, to its end line, or to the end of the text when that is missing.
+    r"(?s:-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z))"
+    # Keys and tokens by their prefixes: OpenAI and Anthropic, Groq, Google, GitHub, AWS, Slack.
+    r"|sk-[A-Za-z0-9_-]{16,}|gsk_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{30,}|gh[oprsu]_[A-Za-z0-9]{20,}"
+    r"|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}"
+    # A JSON web token, and a user name with a password inside an address.
+    r"|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*"
+    r"|[A-Za-z][A-Za-z0-9+.-]*://[^\s/@]*:[^\s/@]*@"
+    # A variable named for a secret, with its value ("AWS_SECRET_ACCESS_KEY=…"), and a cookie header to its line's end.
+    r"|\b[A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD|COOKIE|CREDENTIALS?)[A-Z0-9_]*\s*=\s*\S+"
+    r"|(?i:\b(?:set-)?cookie\s*:[^\n]*)"
+    # A named secret with its value ("password: …", "Authorization: Bearer …"), and a bearer token alone.
+    r"|(?i:(?:api[_ -]?key|access[_ -]?key|private[_ -]?key|secret|token|password|passwd|passphrase|pwd"
+    r"|authorization|session[_ -]?(?:id|key|token))\s*[:=]\s*(?:(?:bearer|basic)\s+)?\S+)"
+    r"|(?i:\bbearer\s+[A-Za-z0-9._~+/=-]{12,})"
 )
 
 
