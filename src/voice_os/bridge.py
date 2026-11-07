@@ -485,7 +485,8 @@ class BridgedScreen:
         except Exception:
             self.last_problem = "the Firefox window could not be read"
             return None
-        found = self.bridge.snapshot(kind=kind)
+        # The controls are asked for as in the first protocol; only a text report names its kind.
+        found = self.bridge.snapshot() if kind == "snapshot" else self.bridge.snapshot(kind=kind)
         if isinstance(found, str):
             self.last_problem = found.rstrip(".").replace("The browser bridge add-on", "the add-on")
             return None

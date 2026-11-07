@@ -14,6 +14,7 @@ from voice_os.bridge import Snapshot, parse_snapshot
 from voice_os.pagecontrol import address_parts, same_place, web_results_from
 
 RESULTS_TITLE = "kalman filter at DuckDuckGo — Mozilla Firefox"
+TAB = {"id": 7, "window_id": 3, "index": 0, "count": 2, "status": "complete", "history": []}
 TUTORIAL = "https://www.kalmanfilter.net/default.aspx"
 WIKI = "https://en.wikipedia.org/wiki/Kalman_filter"
 PDF = "https://www.cs.unc.edu/~welch/media/pdf/kalman_intro.pdf"
@@ -30,7 +31,7 @@ def results_page(shift: float = 0) -> dict[str, object]:
     return {
         "url": "https://duckduckgo.com/?q=kalman+filter&ia=web",
         "title": "kalman filter at DuckDuckGo",
-        "screen_x": 0, "screen_y": 80, "ratio": 1,
+        "screen_x": 0, "screen_y": 80, "ratio": 1, "tab": TAB,
         "elements": [
             _link("All regions settings", "https://duckduckgo.com/settings", 10),
             {"role": "searchbox", "name": "Search", "x": 100, "y": 10, "width": 500, "height": 30, "disabled": False},
@@ -91,14 +92,17 @@ class ClickDesk(PageDesk):
         self.points: list[tuple[int, int]] = []
         self.opens: dict[tuple[int, int], tuple[str, str]] = {}
         self.screen: BridgeScreen | None = None
+        self.history: list[str] = []
 
     def click(self, x: int, y: int, window: int | None = None) -> None:
         self.points.append((x, y))
         title, address = self.opens.get((x, y), (self.title(self.wid), ""))
         self._set_title(title)
         if self.screen is not None and address:
+            # The add-on now reports the page that opened: its exact address, the tab it is in, where it has been.
             self.screen.address = address
-            self.screen.page = None
+            self.screen.page = {"url": address, "title": title.split(" — ")[0], "screen_x": 0, "screen_y": 80,
+                                "ratio": 1, "elements": [], "tab": {**TAB, "history": self.history or [address]}}
 
 
 class AddressTests(unittest.TestCase):
@@ -193,6 +197,23 @@ class PickTests(unittest.TestCase):
         self.assertEqual(said, "Kalman filter - Wikipedia is no longer on the page, so I did not click. "
                                "Say read the results.")
         self.assertEqual(self.desk.points, [])
+
+    def test_a_redirect_through_the_results_destination_is_a_success(self):
+        landing = "https://www.kalmanfilter.net/en/default.aspx"
+        self.desk.history = [TUTORIAL, landing]
+        self.desk.opens[self.places["Kalman Filter Tutorial"]] = ("Kalman Filter Tutorial — Mozilla Firefox", landing)
+        said = self.actor.accept("open the first result")
+        self.assertEqual(said, f"Opened Kalman Filter Tutorial, at {landing}.")
+        self.assertIn("redirected from", self.actor.runtime.notes["pick_check"].evidence())
+        self.assertTrue(_entries(self.actor.runtime.audit)[-1]["verified"])
+
+    def test_a_matching_title_somewhere_else_is_uncertain_and_never_said_to_be_opened(self):
+        self.desk.opens[self.places["Kalman filter - Wikipedia"]] = ("Kalman filter - Wikipedia — Mozilla Firefox",
+                                                                     "https://wiki-mirror.example.com/Kalman_filter")
+        said = self.actor.accept("open the second result")
+        self.assertEqual(said, "A page opened, Kalman filter - Wikipedia, but I cannot confirm it is the result I "
+                               "picked: the title matches, but the address is somewhere else.")
+        self.assertFalse(_entries(self.actor.runtime.audit)[-1]["verified"])
 
     def test_without_the_add_on_the_screen_is_read_instead(self):
         for broken in ("absent", "raises"):

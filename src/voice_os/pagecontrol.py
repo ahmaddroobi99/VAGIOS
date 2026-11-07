@@ -387,16 +387,23 @@ def web_results_from(snapshot: Any) -> list[Result]:
     return results
 
 
-def _bridge_read(ctx: Any, wid: int) -> list[Result] | None:
+def _bridge_snapshot(ctx: Any, wid: int) -> Any:
+    """The bridge add-on's report of the page in Firefox window ``wid``, or None (no add-on, another page, a failure)."""
     reader = getattr(getattr(ctx, "screen", None), "page_snapshot", None)
     if not callable(reader):
         return None
     try:
-        snapshot = reader(wid)
+        return reader(wid)
     except Exception:
         return None
+
+
+def _bridge_read(ctx: Any, wid: int) -> list[Result] | None:
+    snapshot = _bridge_snapshot(ctx, wid)
     if snapshot is None or "duckduckgo" not in str(getattr(snapshot, "url", "")):
         return None
+    tab = getattr(snapshot, "tab", None)
+    ctx.notes["results_page"] = (str(snapshot.url), getattr(tab, "id", None))
     return web_results_from(snapshot)
 
 
@@ -725,7 +732,8 @@ def _not_expected(arguments: dict[str, str], title: str, index: int) -> str:
 
 
 def run_pick_result(arguments: dict[str, str], ctx: Any) -> str:
-    ctx.notes.pop("pick_address", None)
+    for stale in ("pick_address", "pick_check", "pick_title"):
+        ctx.notes.pop(stale, None)
     fetched = _fetched(ctx)
     if fetched is not None:
         return _pick_fetched(arguments, ctx, fetched)
@@ -754,6 +762,7 @@ def run_pick_result(arguments: dict[str, str], ctx: Any) -> str:
         return "Firefox lost focus, so I did not click."
     ctx.cancel.check()
     ctx.notes["pick"] = chosen.title
+    ctx.notes.pop("pick_check", None)
     if chosen.screen is not None:
         # The add-on's exact place of the link, in screen pixels, read again just before the click: the link with
         # this exact destination, wherever it is now.
@@ -773,38 +782,69 @@ def run_pick_result(arguments: dict[str, str], ctx: Any) -> str:
         # Back to the results from here too, so the next result can be tried.
         ctx.notes["web_pick"] = (wid, page_name(title), scrolled)
         return f"{_short(chosen.title)} asks for a robot check, which I do not answer. Try another result."
-    if web and chosen.screen is not None:
-        # An exact destination from the add-on: the address decides, the title is not needed (a redirect to
-        # another site falls back to the title).
-        place = _confirmed_place(ctx, wid, chosen)
-        if place:
-            ctx.notes["web_pick"] = (wid, chosen.title, scrolled)
-            ctx.notes["pick_address"] = place
-            return f"Opened {_short(chosen.title)}, at {place}."
-    if not same(chosen.title, title):
-        # A second signal: the address Firefox shows against the result's own address line. A document (a PDF) names
-        # itself, not the result, so its title cannot confirm it; its address can (live, 2026-11-03).
-        place = _confirmed_place(ctx, wid, chosen) if web else ""
-        if place:
-            ctx.notes["web_pick"] = (wid, chosen.title, scrolled)
-            ctx.notes["pick_address"] = place
-            return f"Opened {_short(chosen.title)}, at {place}."
-        if web and re.search(r"\.(?:pdf|dvi|ps)\b|\bPDF\b", title, re.IGNORECASE):
-            return (f"A document opened, titled {_short(page_name(title))}. Neither its title nor its address "
-                    "confirms it is the one I picked.")
-        return f"A different page opened: {_short(page_name(title))}."
     if web:
+        return _judged_pick(ctx, wid, chosen, before, title, scrolled)
+    if not same(chosen.title, title):
+        return f"A different page opened: {_short(page_name(title))}."
+    return f"Playing {_short(page_name(title))}."
+
+
+def _observe(ctx: Any, wid: int, title: str, read_bar: bool) -> Any:
+    """What Firefox shows in ``wid`` now (voice_os.pageverify.Observed): from the bridge add-on when it reports the
+    page (address, tab, recent places, loading), else the window title, and the address bar only when ``read_bar``
+    (that read presses keys in Firefox, so it is done only when the title cannot decide)."""
+    from voice_os.pageverify import Observed
+
+    snapshot = _bridge_snapshot(ctx, wid)
+    if snapshot is not None:
+        tab = getattr(snapshot, "tab", None)
+        return Observed(title=title, url=str(snapshot.url), history=tuple(getattr(tab, "history", ()) or ()),
+                        tab_id=getattr(tab, "id", None), loading=bool(getattr(tab, "loading", False)),
+                        url_source="browser bridge")
+    if not read_bar:
+        return Observed(title=title)
+    actual, _problem = read_address(ctx, wid)
+    return Observed(title=title, url=actual, url_source="address bar" if actual else "")
+
+
+def _judged_pick(ctx: Any, wid: int, chosen: Result, before: str, title: str, scrolled: int) -> str:
+    """The web result's page judged by every signal there is (voice_os.pageverify): the address, the title, the
+    tab. Success is said only on a SUCCESS; an UNCERTAIN page is said to be unconfirmed, never opened."""
+    from voice_os.pageverify import Expected, Verdict, judge
+
+    before_url, tab_id = ctx.notes.get("results_page", ("", None)) if chosen.screen is not None else ("", None)
+    expected = Expected(title=chosen.title, address=chosen.address, exact=chosen.screen is not None,
+                        before_title=before, before_url=str(before_url or ""), tab_id=tab_id)
+    observed = _observe(ctx, wid, title, read_bar=False)
+    check = judge(expected, observed)
+    if check.verdict is not Verdict.SUCCESS and not observed.url and chosen.address:
+        # The title could not confirm it: a second signal, the address Firefox shows against the result's own. A
+        # document (a PDF) names itself, not the result, so only its address can (live, 2026-11-03).
+        observed = _observe(ctx, wid, title, read_bar=True)
+        check = judge(expected, observed)
+    ctx.notes["pick_check"] = check
+    ctx.notes["pick_title"] = title
+    shown = _short(page_name(title))
+    if check.verdict is Verdict.SUCCESS:
         # Back returns to the results where they were scrolled to; the next pick scrolls up that much first.
         ctx.notes["web_pick"] = (wid, chosen.title, scrolled)
-    return f"{'Opened' if web else 'Playing'} {_short(page_name(title))}."
+        address = check.signal("address")
+        if address is not None and address.agrees and observed.url:
+            place = source_link(observed.url) or observed.url.split("?", 1)[0]
+            ctx.notes["pick_address"] = place
+            return f"Opened {_short(chosen.title)}, at {place}."
+        return f"Opened {shown}."
+    if check.verdict is Verdict.UNCERTAIN:
+        # Back from here too, so the next result can be tried.
+        ctx.notes["web_pick"] = (wid, page_name(title), scrolled)
+        return f"A page opened, {shown}, but I cannot confirm it is the result I picked: {check.reason}."
+    if _DOCUMENT_TITLE.search(title):
+        return (f"A document opened, titled {shown}. Neither its title nor its address confirms it is the one "
+                "I picked.")
+    return f"A different page opened: {shown}."
 
 
-def _confirmed_place(ctx: Any, wid: int, chosen: Result) -> str:
-    """The address Firefox shows, when it is where the result's address line said; "" otherwise or unread."""
-    if not chosen.address:
-        return ""
-    actual, _problem = read_address(ctx, wid)
-    return actual if actual and same_place(chosen.address, actual) else ""
+_DOCUMENT_TITLE = re.compile(r"\.(?:pdf|dvi|ps)\b|\bPDF\b", re.IGNORECASE)
 
 
 def verify_pick_result(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
@@ -815,9 +855,14 @@ def verify_pick_result(_arguments: dict[str, str], ctx: Any, said: str) -> tuple
     title = "" if active is None else (active.title or "")
     if said.startswith("Playing "):
         return "youtube" in title.casefold() and resembles(expected, title), title
-    place = ctx.notes.get("pick_address")
-    if isinstance(place, str) and place and said.endswith(f", at {place}."):
-        return True, f"the address {place} is where the result's address line led ({title})"
+    from voice_os.pageverify import Judgement, Verdict
+
+    check = ctx.notes.get("pick_check")
+    if isinstance(check, Judgement):
+        # Judged on every signal when it opened (pageverify); here, that the page is still the one judged.
+        still = title == ctx.notes.get("pick_title")
+        return (check.verdict is Verdict.SUCCESS and still,
+                check.evidence() + ("" if still else f"; the window now says {title}"))
     return opened_result(expected, title), title
 
 
