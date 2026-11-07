@@ -529,6 +529,15 @@ def verify_status(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool
     return said == "I have made no file changes.", said
 
 
+def undo_meant(runtime: Any) -> bool:
+    """True when "undo that" means the last file change: the last step logged was one that ran here (voice_os.ptt
+    asks this only when no dictated words wait to be scratched). Putting it back is still previewed and approved."""
+    records = getattr(getattr(runtime, "audit", None), "records", None) or []
+    ran = runtime.notes.get(RAN)
+    return (bool(records) and records[-1].get("capability") in {ORGANIZE, MOVE, RENAME}
+            and isinstance(ran, dict) and ran.get("kind") == "do")
+
+
 def _ids_ok(arguments: dict[str, str]) -> bool:
     return (_PLAN_ID.fullmatch(arguments.get("plan", "")) is not None
             and _DIGEST.fullmatch(arguments.get("digest", "")) is not None)

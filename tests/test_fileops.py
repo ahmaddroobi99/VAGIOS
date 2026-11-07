@@ -699,6 +699,21 @@ class UndoTests(FileOpsCase):
         self.assertTrue(ideas.exists())
 
 
+class UndoThatTests(FileOpsCase):
+    def test_undo_that_right_after_a_file_change_puts_it_back(self):
+        files = self.robotics()
+        self.remember()
+        self.assertEqual(self.say("undo that"), "Nothing to scratch.")
+        self.say("organize my robotics notes")
+        self.say("approve")
+        said = self.say("undo that")
+        self.assertTrue(said.startswith("Say approve to put 3 files back where they were"), said)
+        self.say("approve")
+        self.assertTrue(all(path.exists() for path in files.values()))
+        # Once something else ran, "undo that" is not about the files any more.
+        self.assertEqual(self.say("undo that"), "Nothing to scratch.")
+
+
 class SymlinkTests(FileOpsCase):
     def test_a_link_to_a_file_outside_is_never_a_source(self):
         target = _touch(self.outside / "robotics secret plans.txt", "outside")
