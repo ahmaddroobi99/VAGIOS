@@ -1471,3 +1471,32 @@ Found uncommitted near the top of this file in main on 2026-11-06; moved to the 
   `ruff check src tests scripts` clean. PASS for the automated gates.
 - **MANUAL-PENDING (Ahmad):** Bridge pairing and P7-1–4; live 20-trial benchmark; MIC-06–12; Test I; one approved
   live agent job; the live steps in docs/phase7/memory.md, fileops.md, agents.md.
+
+## Correction (written 2026-11-06 22:52 MST) — estimated times in two earlier entries
+
+Two entries above carry **estimated** times in their headings, written at the time as guesses, not read from a clock:
+"2026-11-06 21:15–23:00 MST — Phase 7 on `feat/phase7-bridge-memory`" and "2026-11-06 23:00–00:30 MST — Phase 7
+integration and final checks". Their contents (commands and results) stand; only the times are wrong. The supported
+window, from the commit times (`git log --date=format:'%Y-%m-%d %H:%M' e8fc9a3..dbde9cb`) and the modification times of
+the records in `state/backups/2026-11-06-phase7/`:
+
+- Phase 7 development: commits c4290f4 (21:09) to fffa742 (22:01) on 2026-11-06 MST; the state-file checkpoints were
+  written at 21:06, the baseline test record at 21:08.
+- Integration and final checks: commits 73a6d07 (22:02) to dbde9cb (22:15); the final full-suite record
+  (`pytest-final.txt`) was written at 22:15:12.
+- Nothing in that work ran after 22:15 on 2026-11-06; no entry belongs to 2026-11-07 MST. The STATUS.md line
+  "Updated: 2026-11-07 00:30 MST" (dbde9cb) was the same estimate; STATUS.md is rewritten with the real time.
+
+## 2026-11-06 22:20–22:27 MST — Baseline per test at dbde9cb; main and the Phase 7 branch pushed (Ahmad's choice)
+
+- **Command:** `flock state/pytest.lock .venv/bin/python -m pytest -q -p no:cacheprovider --junitxml=state/backups/
+  2026-11-06-phase7/junit-dbde9cb.xml` → **1470 passed, 4620 subtests, 0 failed, 0 errors, 0 skipped**, 132.4 s
+  (JUnit written 22:22:48; 84 test files, 1470 test cases).
+- **Simulated browser trials** re-run at dbde9cb (22:32): 20/20 correct, 0 false successes, fallback 0.2, logic time
+  median 0.006 s / p95 0.308 s / max 0.327 s (`state/acceptance/browser-trials-simulated-20261106-223242.json`).
+- **Push** (Ahmad chose "push main + Phase 7 as PR" in this session): secrets and private-file scan of the 12 main
+  commits (`git diff origin/main..main`, key/token/private-key patterns) → none; `git push origin main` →
+  `542dd22..e8fc9a3` (reflog 22:26:24); `git push -u origin feat/phase7-bridge-memory` (22:26:31); `gh pr create` →
+  https://github.com/ahmaddroobi99/voice-os/pull/6 (created 05:26:53 UTC = 22:26:53 MST), open, not merged. The
+  repository is private. Commits made after dbde9cb are local only (the 2026-11-06 22:3x directive does not authorize
+  pushing).

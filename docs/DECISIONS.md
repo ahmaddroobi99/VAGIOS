@@ -1088,3 +1088,13 @@ Details, alternatives and measurements per area: `docs/phase7/browser.md`, `docs
   Stop also ends running jobs (grace 0.4 s: measured median 427 ms for a child that ignores SIGTERM). *Not verified
   live* (a real run calls the agents' APIs and needs Ahmad's word).
 - **Not done here:** live Bridge trials (needs pairing), live agent jobs, microphone tests — all MANUAL-PENDING.
+
+## 2026-11-06 22:26 MST — main and the Phase 7 branch on GitHub; Phase 7 left unmerged as PR #6
+
+- **Decision:** Push `main` (Phase 6, e8fc9a3) and the Phase 7 branch, and open pull request #6 into `main`, unmerged.
+- **Alternatives:** merge Phase 7 into main and push; push main only; nothing (offered to Ahmad as a multiple choice).
+- **Reason:** Ahmad's choice ("push main + Phase 7 as PR"). Phase 7's live browser and microphone checks are pending,
+  so it stays reviewable but out of main.
+- **Evidence:** reflog `origin/main@{2026-11-06 22:26:24}: update by push`; PR #6 created 22:26:53 MST.
+- **Since then:** the next directive (2026-11-06, Phase 7 closure) withholds pushing; later commits stay local until
+  Ahmad says otherwise.
