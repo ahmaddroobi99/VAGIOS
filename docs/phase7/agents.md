@@ -47,7 +47,11 @@ Codex (cwd = the repository; request on stdin via `-`):
 `--full-auto`, `-c/--config`, `--enable`, `--mcp-config`, `--settings`, `--agents`, `--plugin-*`, `--allowedTools`,
 `--continue/--resume`, `--worktree`, `--bg`, Codex's `-p/--profile`; a `--tools` list beyond Read/Grep/Glob; a missing
 `--restricted`, `--strict-mcp-config`, `--no-session-persistence`, `--ephemeral`, `--ignore-user-config`,
-`--ignore-rules`; a permission mode other than `plan` or a sandbox other than `read-only`.
+`--ignore-rules`; a permission mode other than `plan` or a sandbox other than `read-only`. It also refuses every word
+that is not one of the flags above that `command_line()` gives (`_FLAGS`, each with its value) or, for Codex, `exec`
+first and `-` last: an =-form (`--sandbox=danger-full-access`), a short alias (`-s`, `-csandbox_mode=…`), a subcommand
+(`codex exec resume|fork|review`, `claude update`) or a prompt, any of which would get round the checks that count a
+flag and read the word after it.
 
 Environment: only `HOME PATH USER LOGNAME LANG LANGUAGE LC_ALL LC_CTYPE LC_MESSAGES TZ TMPDIR XDG_CONFIG_HOME
 XDG_DATA_HOME XDG_CACHE_HOME XDG_STATE_HOME XDG_RUNTIME_DIR DBUS_SESSION_BUS_ADDRESS CODEX_HOME CLAUDE_CONFIG_DIR`

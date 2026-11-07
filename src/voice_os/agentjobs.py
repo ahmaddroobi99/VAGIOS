@@ -118,6 +118,16 @@ _NEVER = frozenset({
 # Codex's -p is --profile: another config file layered on top.
 _NEVER_FOR = {"claude": frozenset(), "codex": frozenset({"-p", "--profile", "--oss", "--local-provider"})}
 _NEVER_START = ("--dangerously", "--allow-dangerously")
+# The only words an agent's command line may hold: the flags command_line() gives, each with how many values it takes
+# (Codex's line is "exec", these, then "-" for the request on standard input). unsafe() refuses any other word, so an
+# =-form (--sandbox=danger-full-access), a short alias (Codex's -s, -c or -C), a subcommand (codex exec resume, claude
+# update) or a prompt cannot get round the checks below, which count a flag and read the word after it.
+_FLAGS: dict[str, dict[str, int]] = {
+    "claude": {"-p": 0, "--output-format": 1, "--permission-mode": 1, "--tools": 1, "--no-session-persistence": 0,
+               "--restricted": 0, "--strict-mcp-config": 0, "--permission-prompts": 1, "--disable-slash-commands": 0},
+    "codex": {"--sandbox": 1, "--cd": 1, "--ephemeral": 0, "--ignore-user-config": 0, "--ignore-rules": 0,
+              "--color": 1, "--output-last-message": 1, "--skip-git-repo-check": 0},
+}
 # Environment names an agent's command line gets: its home, its PATH, the user, the locale and its own folders.
 _ENVIRONMENT = (
     "HOME", "PATH", "USER", "LOGNAME", "LANG", "LANGUAGE", "LC_ALL", "LC_CTYPE", "LC_MESSAGES", "TZ", "TMPDIR",
@@ -233,10 +243,23 @@ def command_line(agent: str, program: str, repo: Path, answer: Path) -> list[str
 
 
 def unsafe(agent: str, argv: list[str]) -> str:
-    """The argument that could let this command change something, or a read-only flag it lacks; "" when safe."""
+    """The argument that could let this command change something, or a read-only flag it lacks; "" when safe. A word
+    that is not one of the agent's own flags (_FLAGS) or a value of one is refused too."""
     for token in argv[1:]:
         if token in _NEVER or token in _NEVER_FOR.get(agent, frozenset()) or token.startswith(_NEVER_START):
             return token
+    known = _FLAGS.get(agent)
+    if known is None:
+        return agent
+    if agent == "codex" and (argv[1:2] != ["exec"] or argv[-1:] != ["-"]):
+        return "not exec with the request on standard input"
+    words = argv[2:-1] if agent == "codex" else argv[1:]
+    index = 0
+    while index < len(words):
+        takes = known.get(words[index])
+        if takes is None or index + takes >= len(words):
+            return words[index]
+        index += 1 + takes
     following = {token: argv[index + 1] for index, token in enumerate(argv[:-1]) if token.startswith("-")}
     if agent == "claude":
         wanted = {"--permission-mode": "plan", "--output-format": "json", "--permission-prompts": "none"}
@@ -245,15 +268,11 @@ def unsafe(agent: str, argv: list[str]) -> str:
                 return f"no {flag}"
         if not set(following.get("--tools", "-").split(",")) <= READ_TOOLS or argv.count("--tools") != 1:
             return "--tools"
-    elif agent == "codex":
+    else:
         wanted = {"--sandbox": "read-only"}
         for flag in ("--ephemeral", "--ignore-user-config", "--ignore-rules"):
             if flag not in argv:
                 return f"no {flag}"
-        if argv[1:2] != ["exec"]:
-            return "not exec"
-    else:
-        return agent
     for flag, value in wanted.items():
         if argv.count(flag) != 1 or following.get(flag) != value:
             return f"{flag} {following.get(flag, '')}".strip()
