@@ -15,6 +15,11 @@ A phrase's tier can be higher than its capability's base tier (a click on "send"
 "No recorded phrase" means the capability is reached through the actor (approvals, follow-ups, intents)
 or the model planner, not through a phrase in the recorded set. The planner may only name these capabilities.
 
+102 capabilities, 27 of them from capability packs.
+
+| Capability | Base tier | Repeat-safe | Timeout | Arguments | Pack | Example phrases (tier) |
+|---|---|---|---|---|---|---|
+| `app_status` | 0 | yes | 13 s | app | process control | is firefox responding (0); is mousepad responding (0); is vs code responding (0) |
 136 capabilities, 61 of them from capability packs.
 
 | Capability | Base tier | Repeat-safe | Timeout | Arguments | Pack | Example phrases (tier) |
@@ -40,6 +45,9 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `latest_file` | 0 | yes | 20 s | words | files by meaning | find the latest version of my thesis (0) |
 | `list_controls` | 0 | yes | 8 s | none |  | what can i click (0) |
 | `list_desktop` | 0 | yes | 5 s | none | desktop folders | what folders are on my desktop (0); what is on my desktop (0) |
+| `list_first_results` | 0 | yes | 30 s | count | results by count | read the first five results (0); read the first three results (0) |
+| `list_key_actions` | 0 | yes | 5 s | page | keys and pointer | what can i do here (0) |
+| `list_results` | 0 | yes | 20 s | none |  | read the results (0); what are the results (0) |
 | `list_files` | 0 | yes | 15 s | kind, where | files by meaning | show me its python files (0); show me the python files in it (0) |
 | `list_first_results` | 0 | yes | 30 s | count | results by count | read the first five results (0); read the first three results (0) |
 | `list_here` | 0 | yes | 10 s | none | folders by meaning | what folders are here (0) |
@@ -54,6 +62,7 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `project_tech` | 0 | yes | 15 s | none | files by meaning | what technologies does it use (0) |
 | `read_document` | 0 | yes | 5 s | path, project |  | no recorded phrase |
 | `read_explorer` | 0 | yes | 30 s | none | where am i | read the explorer (0) |
+| `read_page` | 0 | yes | 20 s | none |  | read this page (0) |
 | `read_options` | 0 | yes | 12 s | start | choose in apps | read more options (0); what are my options (0) |
 | `read_page` | 0 | yes | 20 s | none |  | read this article (0); read this page (0) |
 | `read_report` | 0 | yes | 3 s | none |  | no recorded phrase |
@@ -123,6 +132,8 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `propose_fix` | 1 | no | 320 s | project |  | propose a fix for the failing tests (1) |
 | `propose_tests` | 1 | no | 320 s | file, project, what |  | no recorded phrase |
 | `save_report` | 1 | no | 5 s | none |  | no recorded phrase |
+| `save_summary_file` | 1 | no | 5 s | name, where |  | no recorded phrase |
+| `scroll_pointer` | 1 | no | 30 s | direction, times | keys and pointer | scroll down five times (1) |
 | `scroll_pointer` | 1 | no | 30 s | direction, times | keys and pointer | scroll down five times (1) |
 | `search_docs` | 1 | yes | 30 s | none | files by meaning | search the web for its documentation (1) |
 | `search_github` | 1 | yes | 22 s | kind, query |  | no recorded phrase |
@@ -137,6 +148,12 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `window_control` | 1 | yes | 10 s | action, window |  | maximize it (1); maximize the window (1); minimize it (1); minimize the window (1) |
 | `apply_change` | 2 | no | 640 s | none |  | apply the change (2) |
 | `close_window` | 2 | yes | 12 s | window |  | close this window (2) |
+| `explain_with_claude` | 2 | yes | 130 s | project |  | no recorded phrase |
+| `force_stop_app` | 2 | no | 13 s | app | process control | force quit firefox (2); force quit mousepad (2) |
+| `move_back` | 2 | no | 10 s | none |  | move it back (2) |
+| `move_download` | 2 | no | 10 s | file, to |  | move my newest download to my documents folder (2) |
+| `restart_app` | 2 | no | 50 s | app | process control | restart firefox (2); restart mousepad (2) |
+| `run_tests` | 2 | no | 620 s | project |  | run its tests (2); run the tests (2) |
 | `explain_with_claude` | 2 | yes | 130 s | project |  | ask claude to explain the architecture (2) |
 | `force_stop_app` | 2 | no | 13 s | app | process control | force quit firefox (2); force quit mousepad (2) |
 | `move_back` | 2 | no | 10 s | none |  | move it back (2) |

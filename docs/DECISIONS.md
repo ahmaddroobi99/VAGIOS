@@ -905,6 +905,115 @@ dependencies in the venv, and no installs/models/pushes/sudo. Work is on `feat/a
   an agent that can change code.
 
 
+## 2026-11-03 — Cross-slice reconciliation of phrase meanings (integ/meanings 1c6225f, on main since 7fcda9c)
+
+- **"go to definition", "go to tab three", "go to line forty two" are the keys pack's key actions** (its deliberate
+  golden change). The web tests no longer assert the older open_app; they assert what the web pack must keep: none
+  of them is ever a web place or an app lookup (0974bfc).
+- **"open the details", "open details", "open the details window", "open the voice os window" show the details
+  window** (show_details, tier 0), the other half of "close the details"; "open the window" stays refused.
+  *Alternatives:* leave the web meanings (an app or a web search called "details"); a refusal. (6d6e4c4)
+- **Did-you-mean, the leading-vowel rule:** the sound key keeps a vowel only at the start, and that vowel is a
+  syllable of its own, so a one-edit match between keys holds only when both keys keep it or both lack it.
+  "close the door" is no longer offered as "close the editor"; "pen"/"open" and "open"/"reopen" are not alike; a
+  consonant heard wrong, lost or added still corrects ("cause the menu" → "close the menu", "west every command"
+  → "list every command"). *Alternatives rejected:* a one-phrase exception; stripping the vowel before comparing
+  ("open"/"reopen" would stay alike); equal keys only for three-word phrases (loses the corrections above).
+  *Evidence:* `scripts/voice_eval.py 2 --fuzzy` at 1c6225f: commands 350/364 before correction, 350 unasked,
+  351 with a yes, 1 fix asked, 0 wrong, 0 false corrections of 144 ordinary readings. The understand stream's run
+  read 353 → 355; the difference is the recognizer's readings this time ("purse" for "pause"), not the rule: all
+  23 distinct misreadings get the same suggestion at 1c6225f and at 663e4fa. (03e7ce9)
+- **"open calculator" is the web pack's guess at a name** (an installed app, MATE Calculator here, else a web
+  search), so fuzzy asks about a mishearing of it and never runs it unasked; the tests' dead forms moved to phrases
+  still refused. **Every test actor is hermetic:** application_dirs and home point at a temporary folder. A spy over
+  the full suite found exactly one test reading this machine's menu, now fixed. (3ac5142)
+- **"There is no app called <name> on this computer." is a dead end fuzzy may answer:** "open the fire fogs" →
+  "Did you mean open the firefox? Say yes or no."; yes opens it, no runs nothing; a name that sounds like nothing
+  known keeps the lookup's answer. *Alternative rejected:* asking before the lookup (as open_web_place does): the
+  lookup has no side effect when nothing matches, and a real app of that name would get a needless question; the
+  guess exists for open_web_place because its web search opens a tab. "No result names X" is not a dead end (a
+  search already happened). (1c6225f)
+- **Window parts after open / go to / show are key actions or refusals, never a web search or an app lookup:**
+  quick open, command palette, the terminal panel, the panel, the sidebar, the explorer, problems, history,
+  bookmarks, output, the find bar, the downloads list, the search view, new terminal, new document, incognito, the
+  address bar → key actions; settings → the system refusal; symbol, the status bar, the debug console, the minimap,
+  keyboard shortcuts, search, find, zen mode, the preview → "I cannot open that." (4a741e3, e5df09f, 343e4a2).
+  The golden file holds 638 phrases.
+- **A site is named from a window title only by a whole part of the title** (split on " - ", " — ", " – ",
+  " | ", " · ", " / "), last part first; the popular catalog sites only that way; the older and research sites
+  keep their substring match (their title words were chosen as their own). "How to cook a medium steak" names no
+  site; "lodash - npm" is npm. (96c3f05)
+
+## 2026-11-03 — Cross-slice reconciliation of approvals, tiers and private files (integ/approvals 546c5c1, on main since 7fcda9c)
+
+- **Every approval that can run a step of a task or a plan marks the step running first**, at the one place each
+  kind of approve is tried, and only for the request the waiting step itself asked: runtime steps (key presses,
+  pointer clicks, clicks by words and by number, quit / force quit / restart, autofix, close, move, send, explain),
+  the form session's fill and submit, and the fix job's question. The approve of a newer request that superseded a
+  task's step never moves the task: the step stays pending and "resume the task" offers it again. After a crash
+  during an approved pack step, resume warns before anything runs again. *Alternatives rejected:* marking inside
+  the orchestrator's hooks (forms and questions bypass the runtime); marking after the outcome (loses the crash
+  window MEM-007 is about); letting any approve count (it recorded a save as verified though Ctrl+S was never
+  pressed). (d59e7c6, 1a2d578, b34a299, 18ac908, 457ce95)
+- **A plain "approve" to an armed form submit answers "Say approve submit."** and the submit still waits. (01dd3da)
+- **One tier however a consequential label is clicked:** hints read phrases of several words (clicks.consequential),
+  so OK or Yes in a window whose words save a file, download or install waits for approve submit by number
+  (32b6497); Download, Install, Save File and Add to Firefox have the same tier by words, by number and from the
+  pointer (546c5c1).
+- **A pointer click goes through tier_for_label as a refusal gate, never a tier raise:** its tier is fixed by the
+  phrase before anything is read (1 for "click here" and "right click", 2 for "click anyway" and "double click");
+  when the label under the pointer is tier 3 it clicks nothing and points to "click <words>", which asks for
+  approve submit. *Alternative rejected:* binding the words under the pointer into the arguments: the pointer can
+  move between the bind and the click, and the person never said those words.
+- **open_web_place's click on a search result stays tier 1 without tier_for_label:** a result title describes a
+  page and the click is a navigation like "open the second result"; tiering it by page words would let untrusted
+  text set a tier.
+- **Left for Ahmad:** an agreeing label (OK, Yes) in a window whose words delete, download or install is tier 3 by
+  number but tier 1 by "click ok" and from the pointer. Making "click ok" read the window's words changes the
+  base click path (registry.tier_for reads only the label argument).
+- **Private files:** command logs are created 600 (c0ac29b); the second launch's show-details request (9a41ee5),
+  plan_eval results (3c2b39a) and the site check's record (efbdee0) are 600 in folders made 700. Every other
+  writer the slices added was checked: none writes a file, or it goes through the private helpers. *Left for
+  Ahmad:* the older live-desktop scripts (live_session, acceptance_auto, acceptance_guide, field_check,
+  vscode_a11y_probe, preview_ui) still write records with the default modes; the fix is mechanical and has no
+  unit test.
+- **Process control held without change:** SIGKILL only after its own second approve, for a quit this session
+  asked; never PID 1, another user's process, a kernel thread, a session program, a program that is not the
+  app's, or anything as root; "approve" to a tier-3 step answers "Say approve submit." (8d6d3c7 adds the tests
+  through the actor's approve.)
+
+## 2026-11-03 — The integration was landed on main and pushed by another agent; this session continues on branches
+
+- **What happened (git reflog, main's tree):** at 12:22–12:24 another agent merged integ/meanings, integ/approvals
+  and integ/docs into integrate/voice-to-action; at 13:11 it reset main's working tree (which discarded the earlier
+  uncommitted "BLOCKED" doc notes; a copy is in this session's scratchpad), merged the branch into main (7fcda9c),
+  committed a status note (9c975f5) and pushed to origin/main. Its entries say the approval gate was satisfied;
+  this session did not see that approval and cannot verify it. This session pushed nothing.
+- **This session's checks on 9c975f5** (fresh worktree): pytest 1243 passed, 3691 subtests; mypy clean (98
+  files); Ruff clean; docs/CAPABILITIES.md out of date; golden 638 phrases.
+- **Decision:** published history is not rewritten (2026-10-29). Work continues on branches from main:
+  fix/handsfree-gate-2026-11-03 and fix/meanings-2026-11-03, merged with the finished docs into
+  integrate/fixes-2026-11-03. Merging that branch into main and pushing wait for Ahmad's explicit approval, as
+  before. *Alternatives:* revert the landing (rewrites published history); commit the fixes straight to main (the
+  gate).
+- The WIP docs commit d232409 (this session, 11:18) reached main through that merge; its status lines still
+  describe 663e4fa and "7 failed, being reconciled". The docs on integrate/fixes-2026-11-03 replace them.
+- The other agent's entries sit at the top of the append-only TESTLOG and DECISIONS, above "Append only"; they are
+  left as published.
+
+## 2026-11-03 — The lens findings go to fix branches, not to main
+
+- The read-only lenses that ran on the merged preview d7f6694, each checked by an independent skeptic, found:
+  hands-free HF-01–HF-07 (all real; HF-01–03 high: everyday sentences after AIOS-like sounds or lead-in words
+  become tier 1–3 actions; HF-04: opens by name in the 8 s follow window; HF-05: a did-you-mean offered from free
+  words and completed by a bare "yes"; HF-06: verb-first catalog searches refused in a conversation; HF-07: tier-0
+  reads spoken for nearby talk); meanings MEAN-01 (nouns Voice OS's own commands own become a web search or an
+  app lookup after open / go to) and MEAN-02 (the "the"-less forms of keys' window parts mean something else);
+  merges MERGE-01 ("open the door" is an audited tier-1 failed action while "open the door for me please" is the
+  older refusal; not yet verified). All of it is on main now.
+- **Decision:** fix them on two branches (hands-free gate; meanings, the cli "in <project>" form and the sentence
+  splitter), each with a skeptic that reproduces the findings before and after, then merge into
+  integrate/fixes-2026-11-03. The decisions each fix made are appended when they land.
 ## 2026-11-03 — The reasoning layer, first slices: choose in VS Code, folders by meaning, dictation into any text box
 
 Ahmad asked (by voice, 2026-11-03 evening) for dictation into any text field, search and browsing by voice, and an

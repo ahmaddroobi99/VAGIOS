@@ -12,3 +12,4 @@ models/
 state/
 *.wav
 .pytest_cache/
+.claude/worktrees/
