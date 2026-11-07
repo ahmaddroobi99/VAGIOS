@@ -340,6 +340,27 @@ def _mark(raw: dict[str, Any]) -> str:
     return repr(raw) if raw else ""
 
 
+def _path_key(value: Any) -> str:
+    """A file or folder as compared: its path written one way; "" for anything that is not one."""
+    return str(Path(value)) if isinstance(value, str) and value else ""
+
+
+def named_paths(name: str, notes: dict[str, Any]) -> set[str]:
+    """The files and folders an item names in the session: the folder and file in use, the file opened last, the file
+    or folder made last. A page, a search and the summaries name none."""
+    found: set[str] = set()
+    if name == "place" and isinstance(notes.get("place"), dict):
+        found.update(_path_key(notes["place"].get(key)) for key in ("folder", "file"))
+    elif name == "file":
+        found.add(_path_key(notes.get(OPENED_FILE)))
+    elif name == "made":
+        made = notes.get("made")
+        if isinstance(made, (tuple, list)) and len(made) >= 2:
+            found.add(_path_key(made[1]))
+        found.add(_path_key(notes.get("made_folder")))
+    return found - {""}
+
+
 def opened_page(capability: str, verified: bool, said: str, notes: dict[str, Any],
                 before: dict[str, Any]) -> dict[str, str] | None:
     """The page a verified pick of a search result just opened (voice_os.pagecontrol): its title, and its address when
@@ -618,19 +639,80 @@ class ContextStore:
         self._drop([entry.item for entry in gone], notes)
         return [entry.item for entry in gone]
 
-    def _drop(self, names: list[str], notes: dict[str, Any]) -> None:
+    def _let_go(self, names: list[str], notes: dict[str, Any]) -> None:
+        """These items leave the session's notes and what is remembered (the file is changed by the caller)."""
         for name in names:
             for key in BY_NAME[name].keys:
                 notes.pop(key, None)
             self.entries.pop(name, None)
             self._seen[name] = ""
+
+    def _drop(self, names: list[str], notes: dict[str, Any]) -> None:
+        self._let_go(names, notes)
         self._apply([], names)
 
+    def _unname(self, paths: set[str], notes: dict[str, Any]) -> tuple[list[str], list[Entry], list[str]]:
+        """These files and folders taken out of every item that still names one (the folder or file in use, the file
+        opened, the file or folder made): what was taken, as said, and the rows to write and delete. What is left of
+        an item keeps its task and times: nothing is remembered anew."""
+        taken: list[str] = []
+        changed: list[str] = []
+        current = notes.get("place")
+        if isinstance(current, dict):
+            kept = dict(current)
+            for key, role in (("file", "the file in use"), ("folder", "the folder in use")):
+                if _path_key(kept.get(key)) in paths:
+                    taken.append(f"{Path(str(kept.pop(key))).name} as {role}")
+            if kept != current:
+                if kept:
+                    notes["place"] = kept
+                else:
+                    notes.pop("place", None)
+                changed.append("place")
+        if _path_key(notes.get(OPENED_FILE)) in paths:
+            taken.append(f"{Path(str(notes.pop(OPENED_FILE))).name} as the file I opened")
+            changed.append("file")
+        made = notes.get("made")
+        made_path = _path_key(made[1]) if isinstance(made, (tuple, list)) and len(made) >= 2 else ""
+        if made_path in paths and isinstance(made, (tuple, list)):
+            notes.pop("made", None)
+            taken.append(f"{Path(made_path).name} as the {made[0]} you made")
+            changed.append("made")
+        folder = _path_key(notes.get("made_folder"))
+        if folder in paths:
+            notes.pop("made_folder", None)
+            if folder != made_path:
+                taken.append(f"{Path(folder).name} as the folder you made")
+            changed.append("made")
+        writes: list[Entry] = []
+        deletes: list[str] = []
+        for name in dict.fromkeys(changed):
+            item, entry = BY_NAME[name], self.entries.get(name)
+            if entry is None:
+                # Not written through yet: the step's own sync writes what is left.
+                continue
+            raw = _raw(item, notes)
+            self._seen[name] = _mark(raw)
+            entry.values = item.clean(raw) if raw else None
+            if not raw:
+                self.entries.pop(name, None)
+            if entry.values is None:
+                deletes.append(name)
+            else:
+                writes.append(entry)
+        return taken, writes, deletes
+
     def forget(self, names: list[str], notes: dict[str, Any]) -> list[str]:
-        """Forget these items in the session and in the file; what they were, as said."""
+        """Forget these items in the session and in the file, in one transaction; what they were, as said. A file or
+        folder one of them names is forgotten with it wherever another item names it too (the file opened is also the
+        file in use): said after them, as "also …"."""
         said = [self.entries[name].said() for name in names if name in self.entries]
-        self._drop([name for name in names if name in BY_NAME], notes)
-        return said
+        known = [name for name in names if name in BY_NAME]
+        paths = {path for name in known for path in named_paths(name, notes)}
+        self._let_go(known, notes)
+        taken, writes, deletes = self._unname(paths, notes) if paths else ([], [], [])
+        self._apply(writes, [*known, *deletes])
+        return said + [f"also {part}" for part in taken]
 
     def forget_all(self, notes: dict[str, Any]) -> list[str]:
         """Forget every item, in the session and in the file (rows of any item, known or not)."""

@@ -8,7 +8,8 @@ through to state/context.sqlite3 by the window. Capabilities, each tier computed
   holds is read from it), what the session alone holds (options read, what you like, a move to undo), and, for the
   whole memory, the last actions from the audit log (voice_os.recall). Private: the reply names titles and folders,
   so the audit log keeps only its length.
-- forget_last (0): the newest remembered item, from the session and the file.
+- forget_last (0): the newest remembered item, from the session and the file, and the same file or folder wherever
+  another item names it (the file opened is also the file in use).
 - clear_task_context (0): the items of this task (contextstore.ContextStore.current_task), from both.
   "forget the context" (voice_os.fileagent) forgets everything, both too.
 - open_again (1): the page or the file opened last, opened again through the paths that opened it: the page by its
@@ -189,9 +190,10 @@ def run_forget_last(_arguments: dict[str, str], ctx: Any) -> str:
     newest = None if memory is None else memory.newest()
     if newest is None:
         return "I remember nothing, so there is nothing to forget."
+    # With it, the same file or folder wherever another item names it ("also …", voice_os.contextstore).
     said = memory.forget([newest.item], ctx.notes)
     ctx.notes[DONE_NOTE] = newest.item
-    return f"Forgotten: {said[0]}. {KEPT_LOG}"
+    return f"Forgotten: {'; '.join(said)}. {KEPT_LOG}"
 
 
 def verify_forget_last(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:

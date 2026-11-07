@@ -187,6 +187,30 @@ class ForgetTests(Base):
         self.assertNotIn(b"It explains the filter", self.raw())
         self.assertFalse(self.path.with_name("context.sqlite3-journal").exists())
 
+    def test_a_forgotten_file_leaves_every_item_that_names_it_and_what_is_left_keeps_its_place(self):
+        page = {"title": "Kalman filter - Wikipedia", "url": WIKI}
+        notes: dict[str, object] = {"place": {"folder": "/home/a/Documents", "file": "/home/a/Documents/summary.txt"},
+                                    "made": ("file", "/home/a/Documents/summary.txt", "the text")}
+        store = self.store()
+        store.sync(notes)
+        self.clock.now += 5
+        notes[OPENED_PAGE] = page
+        store.sync(notes)
+        self.clock.now += 5
+        notes[OPENED_FILE] = "/home/a/Documents/summary.txt"
+        store.sync(notes)
+        self.clock.now += 5
+        self.assertEqual(store.forget(["file"], notes),
+                         ["the file summary.txt you opened, in Documents", "also summary.txt as the file in use",
+                          "also summary.txt as the file you made"])
+        self.assertEqual(notes, {"place": {"folder": "/home/a/Documents"}, OPENED_PAGE: page})
+        self.assertNotIn(b"summary.txt", self.raw())
+        # What is left of the folder in use is not remembered anew: the page is still the newest item.
+        self.assertEqual([entry.item for entry in store.ordered()], ["page", "place"])
+        restored: dict[str, object] = {}
+        self.assertEqual(self.store().restore(restored), 2)
+        self.assertEqual(restored, notes)
+
     def test_items_carry_the_task_in_progress_and_this_task_is_the_newest_items_with_none(self):
         task = {"id": "plan-1"}
         store = ContextStore(self.path, clock=self.clock, task=lambda: task["id"])

@@ -22,6 +22,7 @@ from voice_os import pagecontrol, remember
 from voice_os.audit import AuditLog
 from voice_os.cancel import CancelToken
 from voice_os.contextstore import OPENED_PAGE, RETENTION_SECONDS, ContextStore
+from voice_os.options import place
 from voice_os.pagecontrol import web_results_from
 from voice_os.ptt import Actor
 from voice_os.registry import CAPABILITIES, tier_for
@@ -221,6 +222,21 @@ class ForgetTests(MemoryTestCase):
         self.assertIn(b"Resume_2026.pdf", self.raw())
         self.assertEqual(self.actor().accept("open it again"),
                          "I remember no page or file that I opened, so there is nothing to open again.")
+
+    def test_forget_that_after_open_it_forgets_that_file_wherever_it_is_remembered(self):
+        # Found in Phase 7 review: the file opened was said to be forgotten, but the same path stayed remembered as the
+        # file in use, in the session and in the file.
+        actor = self.actor()
+        actor.accept("find the latest version of my resume")
+        self.assertEqual(actor.accept("open it"), "Resume_2026.pdf is open.")
+        said = actor.accept("forget that")
+        self.assertNotIn(b"Resume_2026", self.raw())
+        self.assertEqual(said, "Forgotten: the file Resume_2026.pdf you opened, in Downloads; also Resume_2026.pdf as "
+                               "the file in use. The log of past actions is kept.")
+        self.assertTrue(actor.runtime.audit.records[-1]["verified"])
+        self.assertEqual(place(actor.runtime.notes), (self.home / "Downloads", None))
+        self.assertNotIn("Resume_2026", actor.accept("what do you remember about this task"))
+        self.assertNotIn("Resume_2026", self.actor().accept("what do you remember about this task"))
 
     def test_clear_this_task_context_removes_only_this_tasks_items(self):
         actor = self.actor()
