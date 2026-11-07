@@ -57,6 +57,8 @@ class Element:
     width: float
     height: float
     disabled: bool
+    # Where a link leads: scheme, host and path, as the add-on reports them; "" for other controls.
+    href: str = ""
 
 
 @dataclass(frozen=True)
@@ -108,9 +110,13 @@ def parse_snapshot(data: Any) -> Snapshot | str:
         if role not in ROLES or name is None or None in box or not isinstance(disabled, bool):
             return "a control in the report had a field missing, of the wrong kind or out of range"
         x, y, width, height = (float(value) for value in box if value is not None)
+        href = item.get("href", "")
+        if not isinstance(href, str) or len(href) > MAX_TEXT or (href and (
+                not href.startswith(("https://", "http://")) or any(mark in href for mark in "?# \t\n"))):
+            return "a link in the report had a destination that is not a plain web address"
         if width <= 0 or height <= 0:
             continue
-        elements.append(Element(str(role), name, x, y, width, height, disabled))
+        elements.append(Element(str(role), name, x, y, width, height, disabled, href))
     return Snapshot(url, title, screen_x, screen_y, ratio, tuple(elements))
 
 
@@ -315,6 +321,11 @@ class BridgedScreen:
         """The page's controls when ``wid`` is the Firefox window the add-on reported; None otherwise."""
         found = self._snapshot(wid)
         return None if found is None else controls_from(found)
+
+    def page_snapshot(self, wid: int) -> Snapshot | None:
+        """The add-on's report of the page in Firefox window ``wid``: its address, title and controls; None when the
+        add-on does not report this window's page now."""
+        return self._snapshot(wid)
 
     def page_address(self, wid: int) -> str | None:
         """The address of the page the add-on reported for window ``wid`` (a saved summary's source); None otherwise."""

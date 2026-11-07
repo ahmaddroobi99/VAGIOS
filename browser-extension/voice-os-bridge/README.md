@@ -3,7 +3,8 @@
 Snap Firefox is outside the desktop accessibility tree, so on web pages Voice
 OS reads words off the screen and cannot name icon buttons. This add-on tells
 Voice OS which buttons, links and fields the active tab has: role, accessible
-name and box. It reads only. It never clicks, types, or sends field values,
+name and box, and for a link where it leads (scheme, host and path; never its
+query or fragment, so tokens in addresses stay on the page). It reads only. It never clicks, types, or sends field values,
 and it skips password fields. Clicking stays with Voice OS, which checks the
 words you said against its tiers (send, delete, merge… need "approve submit")
 and re-reads the page's controls just before it clicks.

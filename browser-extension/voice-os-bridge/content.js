@@ -54,6 +54,19 @@ function nameOf(el) {
   return (el.getAttribute("title") || "").trim();
 }
 
+// Where a link leads, so Voice OS can check the page that opens: scheme, host and path only. The query and the
+// fragment are never sent, so tokens or ids in them stay on the page.
+function hrefOf(el) {
+  if (el.tagName.toLowerCase() !== "a" || !el.href) return "";
+  try {
+    const url = new URL(el.href);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return "";
+    return (url.origin + url.pathname).slice(0, 2000);
+  } catch (error) {
+    return "";
+  }
+}
+
 function visible(el, rect) {
   if (rect.width <= 0 || rect.height <= 0) return false;
   if (rect.bottom < 0 || rect.right < 0 || rect.top > window.innerHeight || rect.left > window.innerWidth) return false;
@@ -70,12 +83,15 @@ function snapshot() {
     if (!role) continue;
     const rect = el.getBoundingClientRect();
     if (!visible(el, rect)) continue;
-    elements.push({
+    const item = {
       role,
       name: nameOf(el).slice(0, 200),
       x: rect.left, y: rect.top, width: rect.width, height: rect.height,
       disabled: Boolean(el.disabled) || el.getAttribute("aria-disabled") === "true",
-    });
+    };
+    const where = hrefOf(el);
+    if (where) item.href = where;
+    elements.push(item);
   }
   return {
     url: location.href.slice(0, 2000),

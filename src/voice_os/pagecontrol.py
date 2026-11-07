@@ -189,6 +189,38 @@ def verify_page_control(arguments: dict[str, str], ctx: Any, said: str) -> tuple
 class Result:
     title: str
     target: Word
+    # The address line shown with a web result ("https://www.kalmanfilter.net › default.aspx"), "" when none was read:
+    # where the result should lead, checked against the address Firefox then shows (voice_os.pagecontrol.same_place).
+    address: str = ""
+    # From the bridge add-on: the link's centre in screen pixels, and ``address`` is its exact destination.
+    screen: tuple[int, int] | None = None
+
+
+def address_parts(shown: str) -> tuple[str, list[str]]:
+    """The host and path words of an address as a results page shows it: "https://www.kalmanfilter.net › kalman ›
+    default.aspx" → ("kalmanfilter.net", ["kalman", "default.aspx"]); ("", []) when it names no host."""
+    found = re.match(r"\s*(?:https?://)?([a-z0-9.-]+\.[a-z]{2,})(.*)$", shown.strip().casefold())
+    if found is None:
+        return "", []
+    host = found.group(1).removeprefix("www.")
+    path = [part for part in re.split(r"[\s›»/]+", found.group(2)) if part and part not in {"…", "...", "·"}]
+    return host, path
+
+
+def same_place(expected: str, actual: str) -> bool:
+    """The page Firefox shows (``actual``, its exact address) is where a result's address line (``expected``) said it
+    leads: the same host (a subdomain of it counts), and the last path word shown, when one was, in the address.
+    The way to confirm a document (a PDF names itself, not the result) and a page whose title differs."""
+    want_host, want_path = address_parts(expected)
+    got_host, _rest = address_parts(actual)
+    if not want_host or not got_host:
+        return False
+    if got_host != want_host and not got_host.endswith("." + want_host):
+        return False
+    if not want_path:
+        return True
+    last = want_path[-1].rstrip(".…").casefold()
+    return len(last) < 3 or last in actual.casefold()
 
 
 @dataclass
@@ -317,8 +349,86 @@ def find_web_results(words: Sequence[Word]) -> list[Result]:
         title_line = min(below, key=lambda other: other.top)
         title = _clean_title(title_line.text.rstrip(".…"))
         if title and all(title != result.title for result in results):
-            results.append(Result(title, title_line.words[len(title_line.words) // 2]))
+            address = _URL_LINE.search(line.text)
+            shown = line.text[address.start():] if address else ""
+            results.append(Result(title, title_line.words[len(title_line.words) // 2], shown))
     return results
+
+
+_SEARCH_HOSTS = ("duckduckgo.com", "duck.com", "duck.ai", "bing.com", "google.com")
+
+
+def web_results_from(snapshot: Any) -> list[Result]:
+    """Search results from the bridge add-on's report of a results page: links that leave the search site, named
+    like a title (not an address), one per destination (its longest name), top to bottom. Exact, with no OCR."""
+    best: dict[str, tuple[Any, str]] = {}
+    for item in getattr(snapshot, "elements", ()):
+        href = str(getattr(item, "href", "") or "")
+        name = " ".join(str(getattr(item, "name", "")).split())
+        if getattr(item, "role", "") != "link" or not href or getattr(item, "disabled", False) or len(name) < 8:
+            continue
+        host, _path = address_parts(href)
+        if not host or host.endswith(_SEARCH_HOSTS) or host in _SEARCH_HOSTS:
+            continue
+        # The address line of a result is a link too ("kalmanfilter.net › default.aspx"): not a title.
+        if "›" in name or "»" in name or name.casefold().startswith(("http", "www.")) or (" " not in name and "." in name):
+            continue
+        kept = best.get(href)
+        if kept is None or len(name) > len(kept[1]):
+            best[href] = (item, name)
+    ordered = sorted(best.items(), key=lambda entry: (entry[1][0].y, entry[1][0].x))
+    results: list[Result] = []
+    ratio = float(getattr(snapshot, "ratio", 1.0) or 1.0)
+    for href, (item, name) in ordered:
+        x = round((snapshot.screen_x + item.x + item.width / 2) * ratio)
+        y = round((snapshot.screen_y + item.y + item.height / 2) * ratio)
+        word = Word(text=name, left=x, top=y, width=1, height=1, conf=100.0, line=(0, 0, 0))
+        results.append(Result(name, word, href, (x, y)))
+    return results
+
+
+def _bridge_read(ctx: Any, wid: int) -> list[Result] | None:
+    reader = getattr(getattr(ctx, "screen", None), "page_snapshot", None)
+    if not callable(reader):
+        return None
+    try:
+        snapshot = reader(wid)
+    except Exception:
+        return None
+    if snapshot is None or "duckduckgo" not in str(getattr(snapshot, "url", "")):
+        return None
+    return web_results_from(snapshot)
+
+
+def _bridge_places(found: list[Result]) -> list[tuple[str, tuple[int, int] | None]]:
+    return [(result.address, result.screen) for result in found]
+
+
+def _bridge_results(ctx: Any, wid: int) -> list[Result] | None:
+    """Results from the bridge add-on for this Firefox window's search page, once two reports in a row agree on
+    each link's destination and place (a page still loading moves them, as on the screen: see ``_settled``); None
+    when the add-on does not report this window's page, and the screen is read instead."""
+    found = _bridge_read(ctx, wid)
+    for _ in range(SETTLE_READS - 1):
+        if not found:
+            return found
+        ctx.cancel.check()
+        again = _bridge_read(ctx, wid)
+        if again is None or _bridge_places(again) == _bridge_places(found):
+            return found if again is None else again
+        found = again
+    return found
+
+
+def _bridge_target(ctx: Any, wid: int, chosen: Result) -> Result | None:
+    """``chosen`` where the add-on reports it now, read again just before the click: the same exact destination,
+    at its current place (it may have moved since the list was read). None when that link is no longer on the page,
+    or the add-on stopped reporting it: then nothing is clicked."""
+    again = _bridge_read(ctx, wid)
+    if not again:
+        return None
+    same = [result for result in again if result.address == chosen.address]
+    return same[0] if len(same) == 1 else None
 
 
 def _tokens(text: str) -> set[str]:
@@ -378,7 +488,8 @@ def _read_results(ctx: Any) -> tuple[int | None, list[Result], str]:
     web = "duckduckgo" in title.casefold()
     if "youtube" not in title.casefold() and not web:
         return None, [], "Open YouTube or search the web first."
-    found = _settled(screen, wid, find_web_results if web else find_results, ctx.cancel)
+    found = (_bridge_results(ctx, wid) if web else None) or _settled(screen, wid, find_web_results if web
+                                                                     else find_results, ctx.cancel)
     if not found:
         what = "results" if web else "a list of videos"
         return wid, [], f"I cannot see {what} here. Search again, or say scroll down."
@@ -453,8 +564,9 @@ def _more_results(ctx: Any, wid: int, found: list[Result], wanted: int, web: boo
         ctx.desktop.scroll(wid, 10, down=True)
         scrolled += 10
         time.sleep(0.4)
-        latest = {result.title: result for result in _settled(ctx.screen, wid, find_web_results if web else find_results,
-                                                               ctx.cancel)}
+        seen = (_bridge_results(ctx, wid) if web else None) or _settled(ctx.screen, wid, find_web_results if web
+                                                                        else find_results, ctx.cancel)
+        latest = {result.title: result for result in seen}
         found = [latest.pop(result.title, result) for result in found] + list(latest.values())
     return found, scrolled
 
@@ -613,6 +725,7 @@ def _not_expected(arguments: dict[str, str], title: str, index: int) -> str:
 
 
 def run_pick_result(arguments: dict[str, str], ctx: Any) -> str:
+    ctx.notes.pop("pick_address", None)
     fetched = _fetched(ctx)
     if fetched is not None:
         return _pick_fetched(arguments, ctx, fetched)
@@ -641,7 +754,17 @@ def run_pick_result(arguments: dict[str, str], ctx: Any) -> str:
         return "Firefox lost focus, so I did not click."
     ctx.cancel.check()
     ctx.notes["pick"] = chosen.title
-    desktop.click_word(wid, chosen.target)
+    if chosen.screen is not None:
+        # The add-on's exact place of the link, in screen pixels, read again just before the click: the link with
+        # this exact destination, wherever it is now.
+        current = _bridge_target(ctx, wid, chosen)
+        if current is None or current.screen is None:
+            return f"{_short(chosen.title)} is no longer on the page, so I did not click. Say read the results."
+        ctx.cancel.check()
+        chosen = current
+        desktop.click(*current.screen)
+    else:
+        desktop.click_word(wid, chosen.target)
     same = opened_result if web else resembles
     title = _wait_page(desktop, wid, before, chosen.title, ctx.cancel, same)
     if not title:
@@ -650,16 +773,38 @@ def run_pick_result(arguments: dict[str, str], ctx: Any) -> str:
         # Back to the results from here too, so the next result can be tried.
         ctx.notes["web_pick"] = (wid, page_name(title), scrolled)
         return f"{_short(chosen.title)} asks for a robot check, which I do not answer. Try another result."
+    if web and chosen.screen is not None:
+        # An exact destination from the add-on: the address decides, the title is not needed (a redirect to
+        # another site falls back to the title).
+        place = _confirmed_place(ctx, wid, chosen)
+        if place:
+            ctx.notes["web_pick"] = (wid, chosen.title, scrolled)
+            ctx.notes["pick_address"] = place
+            return f"Opened {_short(chosen.title)}, at {place}."
     if not same(chosen.title, title):
+        # A second signal: the address Firefox shows against the result's own address line. A document (a PDF) names
+        # itself, not the result, so its title cannot confirm it; its address can (live, 2026-11-03).
+        place = _confirmed_place(ctx, wid, chosen) if web else ""
+        if place:
+            ctx.notes["web_pick"] = (wid, chosen.title, scrolled)
+            ctx.notes["pick_address"] = place
+            return f"Opened {_short(chosen.title)}, at {place}."
         if web and re.search(r"\.(?:pdf|dvi|ps)\b|\bPDF\b", title, re.IGNORECASE):
-            # A document's own title (its file name or metadata) seldom repeats the result's (live, 2026-11-03).
-            return (f"A document opened, titled {_short(page_name(title))}. Its title is not the result's, so I "
-                    "cannot confirm it is the one I picked.")
+            return (f"A document opened, titled {_short(page_name(title))}. Neither its title nor its address "
+                    "confirms it is the one I picked.")
         return f"A different page opened: {_short(page_name(title))}."
     if web:
         # Back returns to the results where they were scrolled to; the next pick scrolls up that much first.
         ctx.notes["web_pick"] = (wid, chosen.title, scrolled)
     return f"{'Opened' if web else 'Playing'} {_short(page_name(title))}."
+
+
+def _confirmed_place(ctx: Any, wid: int, chosen: Result) -> str:
+    """The address Firefox shows, when it is where the result's address line said; "" otherwise or unread."""
+    if not chosen.address:
+        return ""
+    actual, _problem = read_address(ctx, wid)
+    return actual if actual and same_place(chosen.address, actual) else ""
 
 
 def verify_pick_result(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
@@ -670,6 +815,9 @@ def verify_pick_result(_arguments: dict[str, str], ctx: Any, said: str) -> tuple
     title = "" if active is None else (active.title or "")
     if said.startswith("Playing "):
         return "youtube" in title.casefold() and resembles(expected, title), title
+    place = ctx.notes.get("pick_address")
+    if isinstance(place, str) and place and said.endswith(f", at {place}."):
+        return True, f"the address {place} is where the result's address line led ({title})"
     return opened_result(expected, title), title
 
 
