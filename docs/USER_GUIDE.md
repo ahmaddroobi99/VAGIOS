@@ -830,6 +830,24 @@ that word to …`.
 comes to the front and gets the request, proved on its screen; `send it` waits for `approve submit`. `what did claude
 say` reads its last answer from the screen (nothing is logged or sent). "it" in the request names the file in use.
 
+With no terminal running that agent (Phase 7), `ask codex to inspect my robotics repository and explain the failing
+tests` becomes a read-only job: Voice OS says which agent and version, which folder, that it can only read, and the
+request as it will be sent, and starts it after `approve submit`. `is codex done`, `what did codex say` answer from the
+job; `cancel the codex job` (or Stop) ends it. Its answer is read out and kept in `state/agentjobs/`, never followed.
+
+### Pages by the Bridge add-on, and what Voice OS remembers (Phase 7)
+
+- With the Bridge add-on paired (`browser-extension/voice-os-bridge/README.md`), results, buttons and fields come from
+  the page itself: `open the second result` clicks the exact link and says where it landed ("Opened …, at <address>");
+  a page whose address is not the result's is said to be unconfirmed, never opened. `find the search box`, `select
+  the documentation tab`, `read this article` also work. Without the add-on, the screen is read as before.
+- `save the summaries to a text file called …` now says what the file will hold, then waits for `approve`.
+- `research <topic>, summarize three useful papers, and save the results in my notes` searches, opens and summarizes
+  the first three results one by one, and saves them after your approve.
+- `what do you remember (about this task)`, `forget that`, `clear this task context`, `open it again`, `summarize it`:
+  the folder, file, results, page and summaries of your task are kept for 7 days in `state/context.sqlite3`, also
+  after a restart; never passwords, tokens or private addresses.
+
 ### Talking to Claude Code or Codex in a terminal
 
 In Xfce Terminal running `claude` or `codex`, `start dictation` types into the agent's message box. It does so only
