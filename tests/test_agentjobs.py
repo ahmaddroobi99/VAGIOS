@@ -12,6 +12,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import uuid
@@ -792,12 +793,15 @@ class CancelTests(Fixture):
 
         job, child = self._running()
         quit_calls: list[bool] = []
+        # The window's own attributes that _on_destroy uses, schedules' ticking thread included (Phase 12).
         window = SimpleNamespace(_closed=False, holding=True, cancel=CancelToken(), actor=self.actor,
+                                 _schedule_stop=threading.Event(),
                                  _gtk=SimpleNamespace(main_quit=lambda: quit_calls.append(True)))
         panel.Panel._on_destroy(window)
         # Nothing is waited for here: the process exits as soon as the main loop has quit.
         self.assertTrue(_gone(job.pid) and _gone(child), "the job's processes outlive Voice OS")
         self.assertEqual(quit_calls, [True])
+        self.assertTrue(window._schedule_stop.is_set(), "quitting leaves the schedules' thread ticking")
         saved = json.loads((self.folder / "jobs" / job.id / "job.json").read_text(encoding="utf-8"))
         self.assertEqual(saved["state"], "cancelled")
 
