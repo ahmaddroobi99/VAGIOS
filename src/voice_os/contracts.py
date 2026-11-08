@@ -64,9 +64,10 @@ _NOT_RUN = frozenset(
     {"dry run", "read only", "blocked", "unknown capability", "arguments do not match", "privileged argument",
      STALE_SPEC}
 )
-# The key may already have been pressed or the work may have started.
+# The key may already have been pressed or the work may have started. A click after which its window was no longer
+# shown (voice_os.clicks) may have done anything.
 _UNCONFIRMED = frozenset({
-    "timeout", "error", "title unchanged", "no read-back", "nothing changed after click",
+    "timeout", "error", "title unchanged", "no read-back", "nothing changed after click", "window gone after click",
     # send_message: Enter was pressed once and the box, or the agent's screen, did not show what it did.
     "no read-back after Enter", "screen unchanged after Enter",
 })

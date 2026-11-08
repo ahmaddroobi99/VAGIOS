@@ -34,6 +34,12 @@ _REMIND_IN = re.compile(rf"^remind me in {_AMOUNT} {_UNIT} (?:to|that|about) (?P
 _REMIND_TO = re.compile(rf"^remind me (?:to|that|about) (?P<note>.+?) in {_AMOUNT} {_UNIT}$")
 
 
+def understood(text: str) -> bool:
+    """Whether Reminders.handle answers ``text``, found without acting on it."""
+    return (text in TIME_PHRASES or text in DATE_PHRASES or text in LIST_PHRASES or text in CANCEL_PHRASES
+            or any(pattern.match(text) for pattern in (_TIMER, _REMIND_IN, _REMIND_TO)))
+
+
 def clock_line(what: str, now: datetime | None = None) -> str:
     moment = now or datetime.now()
     if what == "time":

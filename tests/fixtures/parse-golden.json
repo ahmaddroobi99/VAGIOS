@@ -111,6 +111,30 @@
   "name": "explain_with_claude",
   "text": "ask claude to explain the architecture"
  },
+ "ask codex to explain the failing tests and then tell claude code to check it": {
+  "extra": {
+   "agent1": "codex",
+   "agent2": "claude",
+   "request1": "explain the failing tests",
+   "request2": "check it",
+   "steps": "2"
+  },
+  "kind": "action",
+  "name": "start_agent_pipeline",
+  "text": "ask codex to explain the failing tests and then tell claude code to check it"
+ },
+ "ask codex to find why the tests fail then ask claude code to review that answer": {
+  "extra": {
+   "agent1": "codex",
+   "agent2": "claude",
+   "request1": "find why the tests fail",
+   "request2": "review that answer",
+   "steps": "2"
+  },
+  "kind": "action",
+  "name": "start_agent_pipeline",
+  "text": "ask codex to find why the tests fail then ask claude code to review that answer"
+ },
  "ask codex to inspect my robotics repository and explain the failing tests": {
   "extra": {
    "agent": "codex",
@@ -269,9 +293,33 @@
   "kind": "dictation",
   "text": "cancel"
  },
+ "cancel all reminders": {
+  "kind": "dictation",
+  "text": "cancel all reminders"
+ },
+ "cancel all schedules": {
+  "kind": "dictation",
+  "text": "cancel all schedules"
+ },
  "cancel everything": {
   "kind": "dictation",
   "text": "cancel everything"
+ },
+ "cancel my task": {
+  "kind": "dictation",
+  "text": "cancel my task"
+ },
+ "cancel schedule one": {
+  "kind": "dictation",
+  "text": "cancel schedule one"
+ },
+ "cancel schedule three": {
+  "kind": "dictation",
+  "text": "cancel schedule three"
+ },
+ "cancel schedule two": {
+  "kind": "dictation",
+  "text": "cancel schedule two"
  },
  "cancel the claude job": {
   "extra": {
@@ -289,6 +337,15 @@
   "name": "cancel_agent_job",
   "text": "cancel the codex job"
  },
+ "cancel the nine o clock reminder": {
+  "kind": "dictation",
+  "text": "cancel the nine o clock reminder"
+ },
+ "cancel the pipeline": {
+  "kind": "action",
+  "name": "cancel_agent_pipeline",
+  "text": "cancel the pipeline"
+ },
  "cancel the task": {
   "kind": "dictation",
   "text": "cancel the task"
@@ -304,6 +361,10 @@
   "kind": "action",
   "name": "choose_option",
   "text": "choose for me"
+ },
+ "clear my task history": {
+  "kind": "dictation",
+  "text": "clear my task history"
  },
  "clear this task context": {
   "kind": "action",
@@ -689,6 +750,27 @@
   "name": "key_action",
   "text": "comment the line"
  },
+ "compare the answers": {
+  "kind": "action",
+  "name": "compare_agent_answers",
+  "text": "compare the answers"
+ },
+ "continue autopilot": {
+  "kind": "dictation",
+  "text": "continue autopilot"
+ },
+ "continue my task": {
+  "kind": "dictation",
+  "text": "continue my task"
+ },
+ "continue the plan": {
+  "kind": "dictation",
+  "text": "continue the plan"
+ },
+ "continue the task": {
+  "kind": "dictation",
+  "text": "continue the task"
+ },
  "copy that": {
   "kind": "action",
   "name": "copy_selection",
@@ -716,6 +798,10 @@
  "delete everything in downloads": {
   "kind": "refuse",
   "text": "I will not delete files by voice. Nothing was deleted."
+ },
+ "delete my task history": {
+  "kind": "dictation",
+  "text": "delete my task history"
  },
  "delete the line": {
   "extra": {
@@ -804,10 +890,22 @@
   "target": "drive",
   "text": "drive trash"
  },
+ "drop the task": {
+  "kind": "dictation",
+  "text": "drop the task"
+ },
  "edit the file readme": {
   "kind": "action",
   "name": "refuse_edit",
   "text": "edit the file readme"
+ },
+ "every day at nine read my notes": {
+  "kind": "dictation",
+  "text": "every day at nine read my notes"
+ },
+ "every weekday at nine read my notes": {
+  "kind": "dictation",
+  "text": "every weekday at nine read my notes"
  },
  "examine its architecture": {
   "extra": {
@@ -1099,6 +1197,14 @@
   "name": "force_stop_app",
   "text": "force quit mousepad"
  },
+ "forget my task history": {
+  "kind": "dictation",
+  "text": "forget my task history"
+ },
+ "forget my tasks": {
+  "kind": "dictation",
+  "text": "forget my tasks"
+ },
  "forget that": {
   "kind": "action",
   "name": "forget_last",
@@ -1248,6 +1354,10 @@
   "kind": "action",
   "name": "open_here",
   "text": "go into projects"
+ },
+ "go on with the plan": {
+  "kind": "dictation",
+  "text": "go on with the plan"
  },
  "go to chat": {
   "kind": "action",
@@ -1583,6 +1693,10 @@
  "list every command": {
   "kind": "dictation",
   "text": "list every command"
+ },
+ "list my tasks": {
+  "kind": "dictation",
+  "text": "list my tasks"
  },
  "list the files here": {
   "extra": {
@@ -3593,6 +3707,14 @@
   "name": "page_control",
   "text": "reload the page"
  },
+ "remind me in ten minutes to stretch": {
+  "kind": "dictation",
+  "text": "remind me in ten minutes to stretch"
+ },
+ "remind me in twenty minutes to stretch": {
+  "kind": "dictation",
+  "text": "remind me in twenty minutes to stretch"
+ },
  "rename these files consistently": {
   "extra": {
    "digest": "new",
@@ -3669,9 +3791,25 @@
   "kind": "control",
   "name": "resume"
  },
+ "resume autopilot": {
+  "kind": "dictation",
+  "text": "resume autopilot"
+ },
  "resume listening": {
   "kind": "dictation",
   "text": "resume listening"
+ },
+ "resume my task": {
+  "kind": "dictation",
+  "text": "resume my task"
+ },
+ "resume the last task": {
+  "kind": "dictation",
+  "text": "resume the last task"
+ },
+ "resume the plan": {
+  "kind": "dictation",
+  "text": "resume the plan"
  },
  "resume the task": {
   "kind": "dictation",
@@ -4373,6 +4511,10 @@
   "name": "list_files",
   "text": "show me the python files in it"
  },
+ "show my tasks": {
+  "kind": "dictation",
+  "text": "show my tasks"
+ },
  "show numbers": {
   "kind": "action",
   "name": "show_hints",
@@ -4632,6 +4774,11 @@
   "name": "cancel_agent_job",
   "text": "stop codex"
  },
+ "stop the pipeline": {
+  "kind": "action",
+  "name": "cancel_agent_pipeline",
+  "text": "stop the pipeline"
+ },
  "stop the video": {
   "extra": {
    "action": "pause"
@@ -4685,6 +4832,10 @@
  "task history": {
   "kind": "dictation",
   "text": "task history"
+ },
+ "tell me when my download finishes": {
+  "kind": "dictation",
+  "text": "tell me when my download finishes"
  },
  "the first one": {
   "extra": {
@@ -4944,6 +5095,11 @@
   "name": "read_options",
   "text": "what are my options"
  },
+ "what are the agents doing": {
+  "kind": "action",
+  "name": "agent_board",
+  "text": "what are the agents doing"
+ },
  "what are the results": {
   "kind": "action",
   "name": "list_results",
@@ -5002,6 +5158,11 @@
   "kind": "action",
   "name": "recent_downloads",
   "text": "what did i download"
+ },
+ "what did the pipeline find": {
+  "kind": "action",
+  "name": "pipeline_answer",
+  "text": "what did the pipeline find"
  },
  "what did you do with my files": {
   "kind": "action",
@@ -5075,9 +5236,17 @@
   "name": "media_status",
   "text": "what is playing"
  },
+ "what is scheduled": {
+  "kind": "dictation",
+  "text": "what is scheduled"
+ },
  "what is the date": {
   "kind": "dictation",
   "text": "what is the date"
+ },
+ "what is the plan": {
+  "kind": "dictation",
+  "text": "what is the plan"
  },
  "what is the volume": {
   "kind": "action",
@@ -5100,6 +5269,10 @@
   "kind": "action",
   "name": "cli_answer",
   "text": "what kernel am i running"
+ },
+ "what tasks were interrupted": {
+  "kind": "dictation",
+  "text": "what tasks were interrupted"
  },
  "what technologies does it use": {
   "kind": "action",
@@ -5124,10 +5297,18 @@
   "name": "recall_activity",
   "text": "what was i doing"
  },
+ "what went wrong": {
+  "kind": "dictation",
+  "text": "what went wrong"
+ },
  "what windows are open": {
   "kind": "action",
   "name": "list_windows",
   "text": "what windows are open"
+ },
+ "when my download finishes tell me": {
+  "kind": "dictation",
+  "text": "when my download finishes tell me"
  },
  "where am i": {
   "kind": "action",
@@ -5149,6 +5330,22 @@
   "kind": "action",
   "name": "find_home_file",
   "text": "where is the file read me dot md"
+ },
+ "where is the save button": {
+  "extra": {
+   "label": "save"
+  },
+  "kind": "action",
+  "name": "locate_control",
+  "text": "where is the save button"
+ },
+ "where is the search box": {
+  "extra": {
+   "label": "search"
+  },
+  "kind": "action",
+  "name": "locate_control",
+  "text": "where is the search box"
  },
  "which branch am i on": {
   "extra": {

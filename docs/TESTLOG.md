@@ -1575,3 +1575,22 @@ the records in `state/backups/2026-11-06-phase7/`:
 - **Still open from Phase 7:** live Bridge pairing and the 20 live browser trials, microphone acceptance (MIC-06–12,
   Test I), one approved live agent job; `forms.py` `confirm_submit` (the form-submit path did not get REQ-P7-002's
   treatment); the WIP commits of the memory, orchestration, save, safety and bridge second batches (local, unmerged).
+
+## 2026-11-08 15:31 MST — Phase 12 schedules slice (`feat/p12-proactive`, d2d3538..3e3044c, from main e1b9358)
+
+- **Fail before** (export of e1b9358, the new test files copied in, run under `state/pytest.lock`):
+  `tests/test_schedules.py` → ModuleNotFoundError `voice_os.schedules`; `tests/test_voice_regression.py` → 7 failed
+  (the schedule phrases are not whole grammar phrases); `tests/test_voice_conditions.py` → the new test fails in 4
+  subtests (schedule phrases are not the actor's own). Probe on e1b9358: "remind me in twenty minutes to stretch" →
+  "I will remind you in 20 minutes to stretch. Reminders are lost if Voice OS closes." (no preview, no approve, not
+  kept); "every weekday at nine read my notes", "what is scheduled", "cancel all reminders" → "I did not catch that."
+  **FAIL as expected.**
+- **Pass after** (3e3044c): `flock state/pytest.lock .venv/bin/python -m pytest -q -p no:cacheprovider` on 29 files
+  (schedules, parse_golden, voice_regression, codehelp, controls, m1–m6, handsfree, fuzzy, orchestrator,
+  task_approvals, approvals, private_state, routes, voice_os, phase7_flow, windows, voice_conditions, packs, planning,
+  autonomy, cross_safety, cancel_safety, dictation, remember) → **573 passed, 1268 subtests, 0 failed**;
+  `tests/test_schedules.py` alone 22 passed; `mypy --strict src` → no issues (112 files); `ruff check src tests
+  scripts` → clean. No corpus phrase (golden, grammar, page grammar, voice_eval: 739) is taken by the schedule
+  parser (checked with `schedules.understand` and `cancel_request`). **PASS.** Full suite: left to integration.
+- **MANUAL-PENDING (Ahmad):** in the window, "remind me in one minute to stretch" → approve → after a minute Voice OS
+  says "Reminder: stretch."; "when my download finishes tell me" → approve → a real download is named once.

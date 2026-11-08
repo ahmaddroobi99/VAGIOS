@@ -13,8 +13,9 @@ Send", "Save File", "add" in "Add to Firefox") is not clicked: the whole label h
 applies. A click
 counts only when something visible changed afterwards: the title, the window
 in front, or a 32x32 thumbnail taken with the pointer already on the control,
-so a hover colour alone does not count. A click that changed nothing is
-reported as unconfirmed and is never repeated.
+so a hover colour alone does not count (voice_os.visualcheck, which any
+capability may use). A click that changed nothing, or after which its window
+was no longer shown, is reported as unconfirmed and is never repeated.
 """
 
 from __future__ import annotations
@@ -27,11 +28,20 @@ from typing import Any
 from voice_os.a11y import Control
 from voice_os.dictation import window_in_use
 from voice_os.screen import Word
+from voice_os.visualcheck import (
+    CHANGED, GONE, PIXEL_STEP, PIXELS_CHANGED, Signature, difference, take, wait_for_change,
+)
 
 CHANGE_SECONDS = 2.5
-# Grey levels out of 255. A blinking caret moves a 32x32 thumbnail by well under this.
-_PIXEL_STEP = 24
-_PIXELS_CHANGED = 3
+# The evidence of a click after which its window was no longer shown: unconfirmed (voice_os.contracts reads it as
+# UNKNOWN, never repeated).
+WINDOW_GONE = "window gone after click"
+# The window signature and its comparison now live in voice_os.visualcheck; voice_os.hints, menus and keyactions
+# judge their own actions with them under these older names.
+_PIXEL_STEP, _PIXELS_CHANGED = PIXEL_STEP, PIXELS_CHANGED
+Look = Signature
+_look = take
+changed = difference
 _MIN_CONFIDENCE = 30.0
 ORDINALS = {"first": "1", "second": "2", "third": "3", "fourth": "4", "fifth": "5", "last": "last"}
 # A label with one of these words sends, pays, deletes, installs, publishes or downloads something.
@@ -114,54 +124,31 @@ def label_matches(words: list[Word], label: str) -> list[Word]:
     return sorted(found, key=lambda item: (item.top, item.left))
 
 
-@dataclass(frozen=True)
-class Look:
-    """What a click is judged against."""
-
-    title: str
-    active: int | None
-    picture: bytes
-
-
-def _look(desktop: Any, wid: int) -> Look:
-    try:
-        title = str(desktop.title(wid) or "")
-    except Exception:
-        title = ""
-    try:
-        active = desktop.active_window()
-    except Exception:
-        active = None
-    try:
-        picture = bytes(desktop.thumbnail(wid) or b"")
-    except Exception:
-        picture = b""
-    return Look(title, getattr(active, "id", None), picture)
-
-
-def changed(before: Look, after: Look) -> str:
-    """Why the window counts as changed, or "" when it does not."""
-    # Failed observations use None/empty strings. Losing that evidence is not
-    # proof of a successful click, especially when a window disappears.
-    if before.active is None or after.active is None:
-        return ""
-    if before.title and after.title and after.title != before.title:
-        return "title changed"
-    if after.active != before.active:
-        return "another window came to the front"
-    if before.picture and len(after.picture) == len(before.picture):
-        moved = sum(1 for old, new in zip(before.picture, after.picture, strict=True) if abs(old - new) > _PIXEL_STEP)
-        if moved >= _PIXELS_CHANGED:
-            return f"{moved} of {len(before.picture)} thumbnail pixels changed"
-    return ""
-
-
 # Words closer than this many word heights read as one label ("save and send"); separate controls sit further apart.
 _SAME_LABEL_GAP = 0.6
+# How a name holds the words said (name_fit).
+EXACT, PARTIAL = "exact", "partial"
 
 
 def _spoken_words(text: str) -> str:
     return " ".join(re.findall(r"[a-z0-9]+", text.casefold()))
+
+
+def same_label(left: Word, right: Word) -> bool:
+    """True when ``right`` runs on from ``left`` on one line without a control-sized gap: one label."""
+    return right.left - (left.left + left.width) <= _SAME_LABEL_GAP * max(left.height, right.height)
+
+
+def name_fit(words: list[str], wanted: list[str]) -> str:
+    """EXACT when a name's words are the words said, PARTIAL when it holds them in a row ("save" in "save as"), ""
+    otherwise. Exact names win over partial ones wherever controls are matched by name (accessible_places,
+    voice_os.perception.locate)."""
+    if not words or not wanted:
+        return ""
+    if words == wanted:
+        return EXACT
+    size = len(wanted)
+    return PARTIAL if any(words[start : start + size] == wanted for start in range(len(words) - size + 1)) else ""
 
 
 def control_text(words: list[Word], match: Word) -> str:
@@ -177,14 +164,10 @@ def control_text(words: list[Word], match: Word) -> str:
     ]
     if not inside:
         return _spoken_words(match.text)
-
-    def joined(left: Word, right: Word) -> bool:
-        return right.left - (left.left + left.width) <= _SAME_LABEL_GAP * max(left.height, right.height)
-
     first, last = inside[0], inside[-1]
-    while first > 0 and joined(line[first - 1], line[first]):
+    while first > 0 and same_label(line[first - 1], line[first]):
         first -= 1
-    while last + 1 < len(line) and joined(line[last], line[last + 1]):
+    while last + 1 < len(line) and same_label(line[last], line[last + 1]):
         last += 1
     return " ".join(_spoken_words(word.text) for word in line[first : last + 1])
 
@@ -219,6 +202,9 @@ def accessible_places(controls: list[Control], label: str) -> list[Place]:
         words = _spoken_words(control.name).split()
         if not words or (control.x, control.y, control.width, control.height) in boxes:
             continue
+        fit = name_fit(words, wanted)
+        if not fit:
+            continue
         place = Place(
             None,
             Word(text=control.name, left=control.x, top=control.y, width=control.width, height=control.height,
@@ -226,12 +212,7 @@ def accessible_places(controls: list[Control], label: str) -> list[Place]:
             " ".join(words),
             control.role,
         )
-        if words == wanted:
-            exact.append(place)
-        elif any(words[start : start + len(wanted)] == wanted for start in range(len(words) - len(wanted) + 1)):
-            partial.append(place)
-        else:
-            continue
+        (exact if fit == EXACT else partial).append(place)
         boxes.add((control.x, control.y, control.width, control.height))
     return sorted(exact or partial, key=lambda item: (item.word.top, item.word.left))
 
@@ -402,7 +383,7 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
     x, y = word.left + word.width // 2, word.top + word.height // 2
     desktop.point(x, y, window=where)
     ctx.cancel.check()
-    before = _look(desktop, target.wid)
+    before = take(desktop, target.wid)
     ctx.cancel.check()
     if chosen.role:
         # Absolute accessible coordinates are stale if the control moves or its
@@ -426,18 +407,15 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
         return problem
     desktop.click(x, y, window=where)
     ctx.cancel.check()
-    end = time.monotonic() + CHANGE_SECONDS
-    reason = ""
-    while not reason and time.monotonic() < end:
-        ctx.cancel.check()
-        time.sleep(0.25)
-        ctx.cancel.check()
-        reason = changed(before, _look(desktop, target.wid))
-        ctx.cancel.check()
-    ctx.cancel.check()
-    ctx.notes["click"] = reason or "nothing changed after click"
+    verdict = wait_for_change(desktop, target.wid, before, time.monotonic() + CHANGE_SECONDS, ctx.cancel)
+    reason = verdict.reason if verdict.kind == CHANGED else ""
+    ctx.notes["click"] = reason or (WINDOW_GONE if verdict.kind == GONE else "nothing changed after click")
     ctx.notes["click_via"] = (f"{chosen.role} by {named_by}" if chosen.role else via) + (
         f" (browser bridge not used: {bridge_problem})" if bridge_problem else "")
+    if verdict.kind == GONE:
+        # A window that went away is no proof of what the click did; the click is unconfirmed, never repeated.
+        return (f"I clicked {label} in {target.label}, and then its window was no longer shown, so I cannot confirm "
+                "what the click did. Check it before trying again.")
     if not reason:
         return f"I clicked {label} in {target.label}, but nothing visible changed. Check it before trying again."
     return f"Clicked {label} in {target.label}."
@@ -449,51 +427,3 @@ def verify_click(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool,
     done = said.startswith("Clicked ") and evidence != "nothing changed after click"
     # An unconfirmed click keeps its exact evidence: contracts read it as UNKNOWN, never repeated.
     return done, f"{evidence}; found by {found}" if done and found else evidence
-
-
-# Spoken group names for accessible roles, in the order they are read out.
-_ROLE_GROUPS = (
-    ("menus", {"menu"}),
-    ("buttons", {"push button", "button", "toggle button"}),
-    ("tabs", {"page tab"}),
-    ("links", {"link"}),
-    ("check boxes", {"check box", "radio button"}),
-    ("lists", {"combo box"}),
-    ("menu items", {"menu item", "check menu item", "radio menu item"}),
-)
-MAX_LISTED = 15
-
-
-def run_list_controls(_arguments: dict[str, str], ctx: Any) -> str:
-    """What can be clicked by name in the window in use, from its accessibility tree."""
-    ctx.notes.pop("controls", None)
-    target = window_in_use(ctx.desktop)
-    if target is None:
-        return "I cannot see a window."
-    if ctx.screen is None:
-        return "I cannot read the screen."
-    controls = _accessible(ctx.screen, target.wid)
-    if not controls:
-        return (f"{target.label} does not list its controls to me. Say click and the words you see, "
-                "such as click save.")
-    parts: list[str] = []
-    listed = 0
-    for group, roles in _ROLE_GROUPS:
-        names: list[str] = []
-        for control in controls:
-            name = " ".join(control.name.split())[:40]
-            if control.role in roles and name and name not in names:
-                names.append(name)
-        names = names[: max(0, MAX_LISTED - listed)]
-        if names:
-            listed += len(names)
-            parts.append(f"{group}: {', '.join(names)}")
-    ctx.notes["controls"] = listed
-    if not parts:
-        return f"{target.label} lists no named controls."
-    return f"In {target.label}, " + "; ".join(parts) + ". Say click and a name."
-
-
-def verify_list_controls(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
-    count = ctx.notes.get("controls")
-    return isinstance(count, int) and count > 0, f"{count} controls named" if isinstance(count, int) else said

@@ -1227,3 +1227,45 @@ Details, alternatives and measurements per area: `docs/phase7/browser.md`, `docs
 - **Phase 8 architecture:** A (extend the orchestrator), with B's typed action specification per plan step, C's child
   cancel tokens, explicit idempotence and one supervision read model; judges' means A 7.61, B 7.18, C 6.23
   (`docs/PHASE8_ARCHITECTURE.md`).
+
+## 2026-11-08 15:31 MST — Phase 12, first slice: schedules and a download trigger inside Voice OS (`feat/p12-proactive`)
+
+- **Decision:** `voice_os.schedules` with `Schedule` (id, action say or run, what, `When`, created_at, last_run,
+  next_run, enabled) and `When` (once, after a delay, every day, every weekday, event "download"), kept in
+  `state/schedules.json` (`paths.write_private`, mode 600; a file that cannot be read is set aside and said once).
+  Made, listed and cancelled by the actor's own words; due work is handed to the actor by `Actor.tick_schedules`,
+  which the window calls every 5 s from a daemon thread of its own process (`schedules.keep_ticking`).
+- **"A tier-1 step that needs approve" (the brief) vs the policy:** in Voice OS only tier 2 and 3 are asked
+  (`policy.gate`; `Broker.ask` raises for tier 1, pinned by `test_only_tiers_two_and_three_can_be_asked_for`). Making
+  a schedule is therefore the actor's own question (as "forget my tasks"): the broker request is the question's
+  tier 2 ("approve"), and the step it runs, `create_schedule`, is logged at its own tier 1 (`schedules.CREATE`: it
+  changes only Voice OS's own file, which "cancel" undoes), verified by reading the file back. *Alternatives:* a
+  tier-2 registry capability (save_summary_file's precedent: the audit and the preview would then hold the reminder's
+  words); a tier-1 broker request (changes the broker's tested rule). *Reason:* both the brief's preview → approve and
+  the tier-1 label hold without touching the policy, and the words stay out of the audit log and the approvals trail
+  (digest only), as the in-memory reminders kept them.
+- **What a schedule may do:** a phrase the fixed planner (`runtime.plan`, side-effect free) knows is a command,
+  checked with `Actor._check_step`; at its time it runs through `Runtime.command`, so a step of tier 2 or 3 asks for
+  its own approve then and a schedule approves nothing. A refused phrase, a tier-4 step, an answer word (approve,
+  reject, yes, no, stop) and a schedule inside a schedule are never kept; words the planner does not know are kept as
+  a reminder and only said (the preview says so). *Alternative:* run any phrase through `Actor.accept` at fire time.
+  *Reason:* the actor's own phrases ("pause", "start dictation", "write …") would then act unchecked; the runtime path
+  is the one the tier check covers.
+- **When it may act:** never while a command runs (a turn counter around `accept` and the schedule's own run), an
+  approval or question is live (`Broker.waiting`, so an expired one never blocks), dictation is on, a "Did you mean"
+  offer is live, or Voice OS is paused; the window also checks its own worker, button and speech. Held back more than
+  `GRACE_SECONDS` (10 min) it is reported missed, never run late; what fell due while Voice OS was off is reported at
+  the next start and not run. Stop ends a schedule's run, not the schedule.
+- **Without a schedule file** (`voice-os run`, which ends after one phrase, and tests that pass none) "remind me in …"
+  stays the in-memory reminder of `voice_os.everyday`, unchanged (`EverydayTests` pass unchanged); other schedule
+  words answer that the window keeps schedules. In the window, timers ("set a timer for …") stay in memory.
+- **Clock times:** said without am or pm, 7–11 are morning, 12 noon, 1–6 afternoon or evening, 0 and 13–23 24-hour;
+  a fixed convention, said back as AM or PM in the preview. Moments are stored with their UTC offset; daily and
+  weekday times as local "HH:MM", each next run from the system's zone rules (roadmap task 12).
+- **Download trigger:** polls `~/Downloads` while one is set; a new file counts when it is not hidden, not a partial
+  file (.part, .crdownload, .download, .partial), has no partial file beside it (Firefox's empty placeholder) and
+  kept its size and time between two polls; said once, then the trigger is done.
+- **Not done here (pending):** a schedule inside a sentence of several commands (`agent.split_steps` splits only before
+  its own verbs); "half past nine" and "quarter to ten"; editing a schedule; a recurring download trigger; the
+  live check in the window (MANUAL-PENDING: say "remind me in one minute to stretch", "approve", wait a minute).
+- **Evidence:** `docs/TESTLOG.md` 2026-11-08 15:31.
