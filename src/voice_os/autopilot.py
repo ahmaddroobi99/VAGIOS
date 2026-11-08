@@ -53,9 +53,10 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from voice_os.commands import RUN_COMMAND, parse_line
+from voice_os.contracts import ActionSpec
 from voice_os.llm import for_purpose, scrub
-from voice_os.registry import CAPABILITIES, tier_for, validate
+# A model's step checked into its phrase, tier, tool and ActionSpec; imported from here by older callers and tests.
+from voice_os.stepcheck import Checked, check_step
 from voice_os.taskplan import (
     CHECK_SYSTEM,
     DECIDE_SYSTEM,
@@ -85,7 +86,6 @@ MAX_PLAN_TRIES = 2
 SEGMENT = 10
 MAX_OBSERVATION = 3500
 MAX_RESULT = 700
-MAX_PHRASE = 160
 # Failures that can pass by themselves: a window that was slow to appear or lost focus.
 _PASSING = re.compile(r"did not open|did not take focus|not in front|did not show|timed out|could not read|not focused|"
                       r"not ready|still loading", re.IGNORECASE)
@@ -94,16 +94,6 @@ _PASSING = re.compile(r"did not open|did not take focus|not in front|did not sho
 KEPT = frozenset({"running", "recovering", "waiting", "paused"})
 # The plan file's format; a file without it (written before rounds were recorded) is not continued.
 FORMAT = 2
-
-
-@dataclass
-class Checked:
-    """A model step accepted by Voice OS: the phrase the actor runs, its tier, tool and whether it may be repeated."""
-
-    phrase: str
-    tier: int
-    capability: str = ""
-    idempotent: bool = False
 
 
 @dataclass
@@ -168,72 +158,6 @@ class Session:
     def note(self, step_id: str, event: str) -> None:
         self.history.append((step_id, event))
         del self.history[:-HISTORY]
-
-
-def _clean_phrase(phrase: str) -> str:
-    return " ".join(re.sub(r"[^a-z0-9 '-]", " ", phrase.casefold()).split())
-
-
-def check_step(item: Any, plan: Callable[[str], Any]) -> Checked | str:
-    """One model step → the phrase to run, its tier and tool, or why it was refused."""
-    if isinstance(item, str):
-        item = {"do": item}
-    if not isinstance(item, dict) or len(item) != 1:
-        return "a step must be {\"do\": ...} or {\"run\": ...}"
-    kind, raw = next(iter(item.items()))
-    if not isinstance(raw, str) or not raw.strip() or len(raw) > MAX_PHRASE:
-        return "a step was empty or too long"
-    if scrub(raw) != raw:
-        return "a step carried text shaped like a key or password, so it was refused"
-    if kind == "run":
-        checked = parse_line(raw)
-        if isinstance(checked, str):
-            return f"{raw}: {checked}"
-        return Checked(f"run command {checked.shown()}", checked.tier, RUN_COMMAND, False)
-    if kind != "do":
-        return f"unknown step kind {kind}"
-    phrase = _clean_phrase(raw)
-    if not phrase:
-        return "a step was empty"
-    own = actor_step(phrase)
-    if own is not None:
-        return own
-    task = plan(phrase)
-    if isinstance(task, str):
-        return f"{phrase}: {task}"
-    steps = getattr(task, "steps", None)
-    if not isinstance(steps, list) or len(steps) != 1:
-        return f"{phrase}: not one command Voice OS knows"
-    step = steps[0]
-    capability = CAPABILITIES.get(step.capability)
-    tier = tier_for(step.capability, step.arguments, CAPABILITIES)
-    if capability is None or tier is None or validate(capability, step.arguments) is not None:
-        return f"{phrase}: not a valid command"
-    if tier >= 4:
-        return f"{phrase}: never allowed"
-    return Checked(phrase, tier, step.capability, capability.idempotent)
-
-
-def actor_step(phrase: str) -> Checked | None:
-    """Phrases the actor itself handles that a plan may use: the bounded fix job (it asks its own approve),
-    starting dictation, and the clock. Anything else the fixed planner does not know is refused."""
-    from voice_os.everyday import DATE_PHRASES, TIME_PHRASES, _REMIND_IN, _REMIND_TO, _TIMER
-    from voice_os.controls import control_command
-    from voice_os.ptt import _FIX_LOOP, _START, COMPOSE
-
-    if phrase in _FIX_LOOP:
-        # A tier-2 job: one approve opens its task-scoped lease (voice_os.autofix).
-        return Checked(phrase, 2, "fix_loop", False)
-    if phrase in _START:
-        return Checked(phrase, 1, "start_dictation", False)
-    if COMPOSE.match(phrase) and control_command(phrase) is None:
-        # A model's text typed into Mousepad, read back like dictation (Actor._compose).
-        return Checked(phrase, 1, "compose_write", False)
-    if phrase in TIME_PHRASES or phrase in DATE_PHRASES:
-        return Checked(phrase, 0, "clock", True)
-    if _TIMER.match(phrase) or _REMIND_IN.match(phrase) or _REMIND_TO.match(phrase):
-        return Checked(phrase, 0, "reminder", False)
-    return None
 
 
 def _data(text: str, limit: int, latest: bool = False) -> str:
@@ -576,6 +500,15 @@ class Autopilot:
         session.live[ids[index]] = state
         if state in {"running", "pending"}:
             session.position = first + index
+
+    def specs(self, run_id: str) -> list[ActionSpec | None]:
+        """The ActionSpecs of round ``run_id``'s steps, made when the plan was checked, so the round runs them as
+        planned (voice_os.orchestrator); [] when ``run_id`` is not the round in flight."""
+        session = self.last
+        if session is None or session.plan is None or session.inflight is None or session.inflight[0] != run_id:
+            return []
+        _run, first, ids = session.inflight
+        return [step.spec for step in session.plan.steps[first : first + len(ids)]]
 
     def progress(self) -> str:
         """The current or last plan, one mark a step, for the window: done, running, failed, skipped, to do."""

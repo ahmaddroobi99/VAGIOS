@@ -319,7 +319,8 @@ class Actor:
                 ),
                 screen=self._screen_note,
                 announce=lambda line: self.runtime.on_plan(line) if self.runtime.on_plan is not None else None,
-                check=self._check_step,
+                # Each step planned once into an ActionSpec, stored, rechecked on resume and run from it.
+                spec=self.runtime.spec_for, stale=self.runtime.spec_problem, hand=self.runtime.hold,
                 asked=lambda: self.approvals.current,
                 paused=lambda: self.paused,
                 # A plan's checklist, the orb and "what are you doing" follow the step in hand (Autopilot.track).
@@ -937,9 +938,8 @@ class Actor:
 
     def _autopilot_round(self, goal: str, phrases: list[str], tiers: list[int], task_id: str) -> tuple[str, str]:
         """One round of autopilot steps through the orchestrator; its spoken summary and the task's final state."""
-        said = self._orchestrated(
-            lambda: self.orchestrator.start(goal, phrases, tiers, source="autopilot", task_id=task_id), phrases
-        )
+        said = self._orchestrated(lambda: self.orchestrator.start(
+            goal, phrases, tiers, source="autopilot", task_id=task_id, specs=self.autopilot.specs(task_id)), phrases)
         stored = self.tasks.get(task_id)
         if stored is None:
             return said, "cancelled" if self.cancel.cancelled else "failed"
@@ -1362,7 +1362,7 @@ class Actor:
         if task is None:
             return "There is no interrupted task to resume."
         index = task.next_index()
-        _tiers, refused = self.orchestrator.validate(task.steps, first=index)
+        refused = self.orchestrator.resumable(task, index)
         if refused:
             return f"I cannot resume {task.goal}. {refused}"
         step = task.steps[index]
@@ -1381,28 +1381,6 @@ class Actor:
             lambda: self._orchestrated(lambda: self.orchestrator.run(task, index), task.steps, index),
             "resume_task", {"task": task.task_id, "from": index, "steps": task.steps},
         )
-
-    def _check_step(self, step: str) -> tuple[int, str]:
-        """Before a task starts: a step's tier, or why it cannot run. Uses the fixed planner only, which has no side effects."""
-        from voice_os.registry import tier_for, validate
-        from voice_os.runtime import plan as fixed_plan
-
-        planned = fixed_plan(step, self.runtime.files, here=self.runtime.project_here)
-        if isinstance(planned, str):
-            return 0, planned
-        if planned is None:
-            # The actor's own phrases (dictation, follow-ups, add-on lookups) are checked when they run.
-            return 0, ""
-        worst = 0
-        for item in planned.steps:
-            spec = self.runtime.capabilities.get(item.capability)
-            tier = tier_for(item.capability, item.arguments, self.runtime.capabilities)
-            if spec is None or tier is None or validate(spec, item.arguments) is not None:
-                return 0, "That is not a command I can run."
-            if tier >= 4:
-                return tier, "That is never allowed."
-            worst = max(worst, tier)
-        return worst, ""
 
     def _run_one(self, step: str) -> tuple[str, list[dict[str, Any]]]:
         """One step of a task through the normal path, and the audit records it wrote."""

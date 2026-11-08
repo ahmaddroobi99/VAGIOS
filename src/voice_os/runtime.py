@@ -15,6 +15,7 @@ from voice_os.approvals import EXPIRED, GONE, PHRASE, Broker, Request
 from voice_os.audit import AuditLog
 from voice_os.commands import RUN_COMMAND, parse_line, spoken_line
 from voice_os.contextstore import ContextStore
+from voice_os.contracts import APPROVALS, STALE_SPEC, ActionSpec, target_of
 from voice_os.report import PHRASES as REPORT_PHRASES
 from voice_os.cancel import CancelToken, Cancelled
 from voice_os.files import CONFIG, FileIntent, FileLibrary, interpret, load_library
@@ -122,6 +123,8 @@ class Runtime:
         # Every approval goes through one broker (voice_os.approvals); the actor shares its own.
         self.approvals = approvals if approvals is not None else Broker()
         self.ticket: Request | None = None
+        # The stored spec of the task step about to run (hold): command() runs it, never plans its words again.
+        self.held: ActionSpec | None = None
 
     @property
     def cancel(self) -> CancelToken:
@@ -165,7 +168,48 @@ class Runtime:
 
         return current_project(self.desktop, self.files, str(self.notes.get("project", ""))).root
 
+    def spec_for(self, phrase: str) -> ActionSpec | str | None:
+        """``phrase`` planned once, as the ActionSpec a task keeps and runs (voice_os.contracts); or why it cannot run
+        (a whole sentence, which refuses the whole task); or None for the actor's own phrases (dictation, follow-ups,
+        add-on lookups), which have no capability yet and are checked when they run (REQ-P8-002.2 is to end that).
+
+        The fixed planner, which has no side effects, is the one parse of the words; the step runs from the spec
+        (run_spec). A capability tied to the window in use is bound when the step starts (_bind), not here."""
+        planned = plan(phrase, self.files, here=self.project_here)
+        if planned is None or isinstance(planned, str):
+            return planned
+        if len(planned.steps) != 1:
+            return "That is more than one command. Say each one as a step of its own."
+        step = planned.steps[0]
+        capability = self.capabilities.get(step.capability)
+        tier = tier_for(step.capability, step.arguments, self.capabilities)
+        if capability is None or tier is None or validate(capability, step.arguments) is not None:
+            return "That is not a command I can run."
+        if tier >= 4:
+            return "That is never allowed."
+        return spec_from(planned, phrase, tier, capability)
+
+    def spec_problem(self, spec: ActionSpec) -> str:
+        """Why a stored spec may not run now, as a sentence, or "": the registry no longer has its capability, its
+        arguments no longer pass the registry's check, or the registry gives it another tier now."""
+        capability = self.capabilities.get(spec.capability)
+        if capability is None:
+            return "That step's command is no longer one I have, so I will not run it."
+        if validate(capability, dict(spec.arguments)) is not None:
+            return "That step's details no longer pass my checks, so I will not run it."
+        tier = tier_for(spec.capability, dict(spec.arguments), self.capabilities)
+        if tier != spec.tier:
+            return f"That step was planned at tier {spec.tier} and is tier {tier} now, so I will not run it as planned."
+        return ""
+
+    def hold(self, spec: ActionSpec | None) -> None:
+        """The stored spec of the task step about to run (voice_os.orchestrator.Hooks.hand), or None once it ran."""
+        self.held = spec
+
     def command(self, text: str) -> str:
+        held, self.held = self.held, None
+        if held is not None and _words_of(held.phrase) == _words_of(text):
+            return self.run_spec(held, text)
         planned = self.planner(text)
         if planned is None or isinstance(planned, str):
             # Words with no task, or a task refused for a reason of its own ("Name the project."), may still be a
@@ -183,6 +227,28 @@ class Runtime:
                 return "I cannot open that."
             return "I did not catch that."
         task = self._claimed(task, text)
+        unbound = self._bind(task)
+        if unbound:
+            return unbound
+        return self.execute(task)
+
+    def run_spec(self, spec: ActionSpec, words: str = "") -> str:
+        """Run a stored spec as it was planned, without planning its words again. It is checked against the registry
+        first: a spec whose capability, arguments or tier the registry no longer gives is refused, not run (BLOCKED,
+        voice_os.contracts.STALE_SPEC). Then, as any step: a pack that what the screen shows now says the words are
+        meant for takes them (_claimed: earlier steps change the screen, so this is asked only now), the target is
+        bound (_bind), and the permission check, approval, run, verification and audit follow (execute)."""
+        task = Task(id=uuid.uuid4().hex[:12], goal=spec.goal, risk=spec.tier, action_id=spec.action_id, steps=[
+            Step(id=f"{spec.capability}-1", capability=spec.capability, arguments=dict(spec.arguments),
+                 expects=spec.expects, timeout_s=spec.timeout_s, retry_limit=spec.retry_limit,
+                 idempotent=spec.idempotent, recovery="Stop and say what failed.",
+                 on_cancel="Kill the worker process group and do not start the next step.")])
+        problem = self.spec_problem(spec)
+        if problem:
+            task.status = "blocked"
+            self._log(task, task.steps[0], approval="rejected", outcome=problem, verified=False, evidence=STALE_SPEC)
+            return problem
+        task = self._claimed(task, words or spec.phrase)
         unbound = self._bind(task)
         if unbound:
             return unbound
@@ -475,6 +541,7 @@ class Runtime:
             outcome = f"Read {len(outcome)} characters aloud."
         self.audit.append(
             {
+                **({"action_id": task.action_id} if task.action_id else {}),
                 "task_id": task.id,
                 "goal": task.goal,
                 "step_id": "" if step is None else step.id,
@@ -730,6 +797,26 @@ def _intent_task(intent: FileIntent) -> Task | str:
             "No file is edited.",
         )
     return "I did not catch that."
+
+
+def spec_from(task: Task, phrase: str, tier: int, capability: Any) -> ActionSpec:
+    """The ActionSpec of a planned one-step task: its capability, checked arguments and the target they name, the
+    tier the registry gave (``tier``), the step's idempotence, retries and time limit as planned from the registry,
+    and the registered ``capability``'s own check, which verifies it."""
+    step = task.steps[0]
+    verify = capability.verify
+    return ActionSpec(
+        action_id="", capability=step.capability, arguments=dict(step.arguments), target=target_of(step.arguments),
+        tier=tier, approval=APPROVALS[tier], idempotent=step.idempotent, retry_limit=step.retry_limit,
+        timeout_s=float(step.timeout_s),
+        verification=f"{getattr(verify, '__module__', '')}.{getattr(verify, '__qualname__', '')}",
+        goal=task.goal, expects=step.expects, phrase=phrase,
+    )
+
+
+def _words_of(text: str) -> str:
+    """Words as a step's are compared: spoken case, hyphens and closing marks do not count."""
+    return normalize(text).strip(" ?.!")
 
 
 def _task(goal: str, risk: int, capability: str, arguments: dict[str, str], expects: str) -> Task:
