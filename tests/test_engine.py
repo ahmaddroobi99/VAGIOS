@@ -58,6 +58,9 @@ class Runs:
                 said.append(f"Step {index + 1}, {phrase}: That timed out. I could not confirm it, so I stopped and "
                             "will not repeat it.")
                 status = "failed"
+                # As voice_os.runtime.Runtime._once does: a timeout trips the stop token to end the step, though nobody
+                # said stop.
+                self.cancel = True
             elif result == "approve":
                 said.append(f"Say approve to {phrase}.")
                 status = "awaiting_approval"

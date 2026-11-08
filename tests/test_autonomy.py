@@ -874,3 +874,26 @@ class TaskPhraseGrammarTests(unittest.TestCase):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, commands)
                 self.assertIn(phrase, page)
+
+
+class RepositoryStateTests(unittest.TestCase):
+    """The tests of this file that run real commands keep the commands' logs in a temporary folder: nothing they run
+    is logged in the repository's own state/commands (2026-11-06 review: four logs were, at every run of this file)."""
+
+    def test_the_command_tests_leave_no_log_in_the_repository_state(self):
+        from voice_os.paths import STATE
+
+        real = STATE / "commands"
+
+        def logs() -> set[str]:
+            # Only the names these tests' commands are logged under: a running Voice OS logs its own commands there.
+            return {path.name for path in real.glob("*.log") if path.name.startswith(("demo-", "perception-"))}
+
+        before = logs()
+        result = unittest.TestResult()
+        unittest.TestSuite([
+            CommandTests("test_a_command_runs_in_the_approved_folder_with_secrets_out_of_its_environment"),
+            DeveloperFlowTests("test_read_only_commands_run_alone_and_a_build_waits_for_approve"),
+        ]).run(result)
+        self.assertEqual((result.testsRun, result.errors, result.failures), (2, [], []))
+        self.assertEqual(sorted(logs() - before), [])
