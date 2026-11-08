@@ -43,6 +43,7 @@ from voice_os.handsfree import HandsFree
 from voice_os.listen import calibrate, pick_device, record_held, record_utterance
 from voice_os.media import Media, Volume
 from voice_os.memwatch import record, sample
+from voice_os.schedules import keep_ticking
 from voice_os.orb import (
     COLORS,
     FOLLOW_MS,
@@ -329,6 +330,8 @@ class Panel:
             approvals_log=STATE / "approvals.jsonl",
             # What "it", the page opened and the summary were, kept across a restart (voice_os.contextstore).
             context=STATE / "context.sqlite3",
+            # Schedules and the download trigger, run by this window only while it runs (voice_os.schedules).
+            schedules=STATE / "schedules.json",
         )
         if self.actor.interrupted_at_start:
             print(f"tasks interrupted by the last exit: {self.actor.interrupted_at_start}", flush=True)
@@ -344,8 +347,10 @@ class Panel:
         self.actor.runtime.fetch = fetch_text
         # An unfinished autopilot plan survives a restart ("continue the plan").
         self.actor.autopilot.store = STATE / "autopilot.json"
-        # A reminder that is due is shown and spoken from its timer's thread.
+        # A reminder that is due is shown and spoken from its timer's thread, and what a schedule says from its own.
         self.actor.notify = self._confirm
+        # Set when Voice OS ends: the schedule thread stops checking.
+        self._schedule_stop = threading.Event()
         self.transcriber: Any = None
         self.model_error = ""
         self.device: tuple[str, str] | None = None
@@ -773,6 +778,9 @@ class Panel:
 
         threading.Thread(target=self._load_model, daemon=True).start()
         threading.Thread(target=self._watch_screen, daemon=True).start()
+        # Schedules are checked inside this process only, while it runs: no cron job, timer unit or service.
+        threading.Thread(target=keep_ticking, args=(self._schedule_turn, self._schedule_stop), daemon=True,
+                         name="schedules").start()
         # The details window's contents are ready; the window itself opens at start only with "ui": "window".
         child = self.window.get_child()
         if child is not None:
@@ -1285,8 +1293,29 @@ class Panel:
 
         GLib.idle_add(self._show, state, detail)
 
+    def _schedule_turn(self) -> None:
+        """One check of the schedules (Actor.tick_schedules). When something is due it runs on this thread only if no
+        command of this window runs and nothing is being recorded or said, and while it runs it counts as the
+        window's command, so the button and hands-free wait for it; Stop ends it as any command."""
+        claimed: list[bool] = []
+
+        def claim() -> bool:
+            if self._closed or self._worker_alive or self.holding or self.speaking:
+                return False
+            self._worker_alive = True
+            claimed.append(True)
+            return True
+
+        try:
+            self.actor.tick_schedules(ready=claim)
+        finally:
+            if claimed:
+                self._worker_alive = False
+                self._idle_board()
+
     def _on_destroy(self, *_args: Any) -> None:
         self._closed = True
+        self._schedule_stop.set()
         self.holding = False
         self.cancel.cancel()
         try:
