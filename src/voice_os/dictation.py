@@ -67,6 +67,19 @@ _EDITORS = {
 }
 # Pages where Enter sends the message box. Anywhere else, sending is refused.
 _SEND_PAGES = ("chatgpt", "claude", "grok")
+# Why a read-back before the cursor gave no text (FieldDictation._read_before_cursor). Only the first is a reading:
+# the window kept the keyboard and the copy left the clipboard alone, so nothing was selected. With the others the
+# box was not read at all.
+_NOTHING_COPIED = "nothing copied"
+_FOCUS_MOVED = "focus moved"
+_STOPPED = "stopped"
+_UNREADABLE = "unreadable"
+# After Enter, why the box could not be checked, as said to the person.
+_UNREAD_AFTER_ENTER = {
+    _FOCUS_MOVED: "another window took the keyboard before I could read the box back",
+    _STOPPED: "you said stop before I could read the box back",
+    _UNREADABLE: "I could not read the box back",
+}
 
 
 @dataclass(frozen=True)
@@ -501,17 +514,24 @@ class FieldDictation:
                                 "words not on the screen", "send_message")
         if not self._key("Return"):
             return self._result("The terminal did not take the key.", False, "focus refused", "send_message")
+        read = False
         for _ in range(10):
             self.sleep(0.3)
             after = self._terminal_screen()
+            read = read or after is not None
             if after is not None and after != before:
                 working = termagents.state(after, self.terminal) == termagents.BUSY
                 self.abandon()
                 return WriteResult("Sent.", True, "the screen changed after Enter" + (" and the agent is working"
                                                                                        if working else ""),
                                    "send_message", tier=3, goal="Send the message.")
-        return self._result("I pressed Enter, but the screen did not change. Check the terminal.", False,
-                            "screen unchanged after Enter", "send_message")
+        # An agent that has not taken the key yet may still send the words later.
+        why = "the screen did not change" if read else "I could not read the terminal back"
+        return self._unconfirmed(
+            f"I pressed Enter once, but {why}, so I cannot confirm {label} got the message. Check the terminal "
+            "before sending again. Dictation is off.",
+            "screen unchanged after Enter" if read else "no read-back after Enter",
+        )
 
     def _terminal_only(self, capability: str) -> WriteResult | None:
         if not self.terminal:
@@ -855,13 +875,30 @@ class FieldDictation:
         if not self._key("Return"):
             return self._result("The page did not take the key.", False, "focus refused", "send_message")
         self.sleep(0.6)
-        copied = self._before_cursor(len(written) + 2)
+        copied, why = self._read_before_cursor(len(written) + 2)
         if copied is not None:
             self._key("Right")
-        if copied is not None and lands(copied, written):
-            return self._result("That did not send. The words are still in the box.", False, "text still before the cursor", "send_message")
+            if lands(copied, written):
+                return self._result("That did not send. The words are still in the box.", False,
+                                    "text still before the cursor", "send_message")
+            evidence = "the box no longer ends with the dictated text"
+        elif why == _NOTHING_COPIED:
+            # Nothing before the cursor, with the page still in front: how the box looks once it has sent.
+            evidence = "nothing before the cursor after Enter"
+        else:
+            # The box was not read, so the message may or may not have gone (REQ-P7-002: unconfirmed, never retried).
+            return self._unconfirmed(
+                f"I pressed Enter once, but {_UNREAD_AFTER_ENTER[why]}, so I cannot confirm the message was sent. "
+                "Check it before sending again. Dictation is off.", "no read-back after Enter",
+            )
         self.abandon()
-        return WriteResult("Sent.", True, "the box no longer ends with the dictated text", "send_message", tier=3, goal="Send the message.")
+        return WriteResult("Sent.", True, evidence, "send_message", tier=3, goal="Send the message.")
+
+    def _unconfirmed(self, said: str, evidence: str) -> WriteResult:
+        """Enter was pressed and what it did was not seen. Dictation ends, so these words never get a second Enter;
+        contracts class the evidence UNKNOWN, which is never retried."""
+        self.abandon()
+        return WriteResult(said, False, evidence, "send_message", tier=3, goal="Send the message.")
 
     def _remove(self, tail: str, said: str, goal: str) -> WriteResult:
         problem = self._check_target()
@@ -986,14 +1023,20 @@ class FieldDictation:
         return active is not None and active.id == wid
 
     def _still(self) -> bool:
+        return not self._lost_focus()
+
+    def _lost_focus(self) -> str:
+        """"" while keys may go to the target window; otherwise _STOPPED, _UNREADABLE or _FOCUS_MOVED."""
         if self.cancel is not None and self.cancel.cancelled:
-            return False
+            return _STOPPED
         target = self.target or self.waiting
         try:
             active = self.desktop.active_window()
         except Exception:
-            return False
-        return active is not None and (target is None or active.id == target.wid)
+            return _UNREADABLE
+        if active is not None and (target is None or active.id == target.wid):
+            return ""
+        return _FOCUS_MOVED
 
     def _paste(self, text: str) -> bool:
         try:
@@ -1044,13 +1087,24 @@ class FieldDictation:
         return "" if copied == _SENTINEL else str(copied)
 
     def _before_cursor(self, count: int) -> str | None:
-        """Select ``count`` characters back and copy them. None when nothing was selected.
+        """Select ``count`` characters back and copy them. None when no text was read (_read_before_cursor says why).
 
         The selection is left in place; the caller deletes it, replaces it, or
         presses Right to put the cursor back where it was.
         """
-        if not self._still():
-            return None
+        return self._read_before_cursor(count)[0]
+
+    def _read_before_cursor(self, count: int) -> tuple[str | None, str]:
+        """The text before the cursor and "", or None and why none was read.
+
+        _NOTHING_COPIED: the window kept the keyboard and the copy left the clipboard as it was, so nothing was
+        selected, as in an empty box. A page too busy to take the keys yet looks the same; keys and the clipboard
+        cannot tell those apart. _FOCUS_MOVED, _STOPPED and _UNREADABLE (the desktop failed, or the clipboard could
+        not be read, which desktop.clipboard_text returns as ""): the box was not read at all.
+        """
+        lost = self._lost_focus()
+        if lost:
+            return None, lost
         try:
             previous = self.desktop.clipboard_text()
         except Exception:
@@ -1058,8 +1112,9 @@ class FieldDictation:
         try:
             self.desktop.set_clipboard_text(_SENTINEL)
             self.desktop.key_repeat("shift+Left", count)
-            if not self._still():
-                return None
+            lost = self._lost_focus()
+            if lost:
+                return None, lost
             self.desktop.key("ctrl+Insert")
             copied = self.desktop.clipboard_text()
             for _ in range(6):
@@ -1068,15 +1123,17 @@ class FieldDictation:
                 self.sleep(0.05)
                 copied = self.desktop.clipboard_text()
         except Exception:
-            return None
+            return None, _UNREADABLE
         finally:
             try:
                 self.desktop.set_clipboard_text(previous)
             except Exception:
                 pass
-        if copied == _SENTINEL or copied == "":
-            return None
-        return str(copied)
+        if copied == "":
+            return None, _UNREADABLE
+        if copied == _SENTINEL:
+            return None, self._lost_focus() or _NOTHING_COPIED
+        return str(copied), ""
 
     def _result(self, said: str, verified: bool, evidence: str, capability: str, *, log: bool = True) -> WriteResult:
         label = self.target.label if self.target else "the field"

@@ -39,7 +39,7 @@ Each step's outcome is read from the audit records that step wrote
 | `approval: pending` | WAITING | stops and names the steps to say after approving |
 | `approval: cancelled` | CANCELLED | “Stopped after N of M steps.” |
 | `approval: rejected / expired`, or evidence `dry run`, `read only`, `blocked`, `unknown capability`, bad arguments | BLOCKED | stops; names unrun steps |
-| evidence `timeout`, `error`, `title unchanged`, `no read-back`; `insert_text` read-back differed | UNKNOWN | stops: “I could not confirm it, so I stopped and will not repeat it.” |
+| evidence `timeout`, `error`, `title unchanged`, `no read-back`, `no read-back after Enter`, `screen unchanged after Enter`; `insert_text` read-back differed | UNKNOWN | stops: “I could not confirm it, so I stopped and will not repeat it.” |
 | anything else unverified | FAILED | stops; names unrun steps |
 | no record at all | UNKNOWN | stops if steps remain (“I could not check it”) |
 
