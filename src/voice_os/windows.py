@@ -217,7 +217,12 @@ def bind_close_window(arguments: dict[str, str], ctx: Any) -> str:
     unbound are left for the argument check."""
     if [arguments.get(key) for key in BOUND] != [UNBOUND] * len(BOUND):
         return ""
-    wid, _label, problem = target_window(ctx.desktop, arguments.get("window", ""))
+    window = arguments.get("window", "")
+    wid, _label, problem = target_window(ctx.desktop, window)
+    if window == THIS and wid is None:
+        # No window in use: bound to none, so a window that comes into use before "approve" is never the one closed.
+        arguments.update(binding(ctx.desktop, None))
+        return ""
     if problem or wid is None:
         return problem or "I cannot see a window to act on."
     arguments.update(binding(ctx.desktop, wid))

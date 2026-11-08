@@ -891,9 +891,9 @@ def run_key_action(arguments: dict[str, str], ctx: Any) -> str:
         if danger:
             return f"I never press {spoken_combo(combo)} here: it is bound to {danger.group(0)}."
         return _press(ctx, target, combo, times, action.check, action.does, desktop_keys=True)
-    changed = moved(arguments, ctx.desktop, None if target is None else target.wid, "pressed nothing")
-    if changed:
-        return changed
+    elsewhere = moved(arguments, ctx.desktop, None if target is None else target.wid, "pressed nothing")
+    if elsewhere:
+        return elsewhere
     if target is None:
         return "I cannot see a window to press keys in."
     why = action.refuse.get(context)
@@ -928,9 +928,9 @@ def run_press_keys(arguments: dict[str, str], ctx: Any) -> str:
     times = int(arguments["times"])
     ctx.notes.pop("keys", None)
     target = window_in_use(ctx.desktop)
-    changed = moved(arguments, ctx.desktop, None if target is None else target.wid, "pressed nothing")
-    if changed:
-        return changed
+    elsewhere = moved(arguments, ctx.desktop, None if target is None else target.wid, "pressed nothing")
+    if elsewhere:
+        return elsewhere
     if target is None:
         return "I cannot see a window to press keys in."
     context = context_of(target)
@@ -1149,9 +1149,9 @@ def run_click_pointer(arguments: dict[str, str], ctx: Any) -> str:
     desktop = ctx.desktop
     ctx.notes.pop("pointer_click", None)
     target = window_in_use(desktop)
-    changed = moved(arguments, desktop, None if target is None else target.wid, "did not click")
-    if changed:
-        return changed
+    elsewhere = moved(arguments, desktop, None if target is None else target.wid, "did not click")
+    if elsewhere:
+        return elsewhere
     if target is None:
         return "I cannot see a window to click in."
     if target.kind == "terminal":

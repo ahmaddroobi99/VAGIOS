@@ -15,8 +15,10 @@ from tests.test_windows import WindowDesk, _windows
 from voice_os import keyactions
 from voice_os.cancel import CancelToken
 from voice_os.registry import CAPABILITIES, validate
-from voice_os.windows import unbound
 
+# The window a step is for, as parsed, before it is asked (voice_os.windows.UNBOUND). Written out, not imported, so
+# this file also runs against the code before the binding and shows what it did.
+UNBOUND = {"wid": "-", "class": "-", "title": "-"}
 CODE = test_keyactions.CODE
 MOUSEPAD = test_keyactions.MOUSEPAD
 MAIL = "mail thunderbird"
@@ -44,8 +46,10 @@ class KeyTargetTests(test_keyactions.Shortcuts):
         _to_front(desk, mail)
         said = actor.accept("approve submit")
         self.assertEqual(desk.keys, [])
-        self.assertIn("pressed nothing", said)
-        self.assertFalse(_last(actor)["verified"])
+        self.assertEqual(said, f"The window titled {CHAT} is no longer the window in use, so I pressed nothing. "
+                               "Say it again where you want it.")
+        entry = _last(actor)
+        self.assertEqual((entry["approval"], entry["verified"], entry["outcome"]), ("spoken", False, said))
 
     def test_save_approved_after_another_window_came_into_use_is_not_pressed(self):
         desk = KeyDesk()
@@ -67,7 +71,9 @@ class KeyTargetTests(test_keyactions.Shortcuts):
         desk.set_title(chat, "Inbox (3) - Gmail — Mozilla Firefox")
         said = actor.accept("approve submit")
         self.assertEqual(desk.keys, [])
-        self.assertIn("pressed nothing", said)
+        self.assertEqual(said, f"The window titled {CHAT} has changed since you asked, so I pressed nothing. "
+                               "Say it again if you still want it.")
+        self.assertFalse(_last(actor)["verified"])
 
     def test_the_approval_names_the_window_and_runs_there_when_nothing_changed(self):
         desk, chat, _mail = self._desk()
@@ -105,15 +111,13 @@ class KeyTargetTests(test_keyactions.Shortcuts):
         desk, _chat, _mail = self._desk()
 
         class Context:
-            notes: dict = {}
-            cancel = CancelToken()
-            screen = None
+            def __init__(self):
+                self.notes, self.cancel, self.screen, self.desktop = {}, CancelToken(), None, desk
 
         ctx = Context()
-        ctx.desktop = desk
-        said = keyactions.run_press_keys({"keys": "Return", "times": "1", **unbound()}, ctx)
+        said = keyactions.run_press_keys({"keys": "Return", "times": "1", **UNBOUND}, ctx)
         self.assertEqual(said, "I did not note which window that was for, so I pressed nothing. Say it again.")
-        said = keyactions.run_click_pointer({"button": "double", "mode": "word", **unbound()}, ctx)
+        said = keyactions.run_click_pointer({"button": "double", "mode": "word", **UNBOUND}, ctx)
         self.assertEqual(said, "I did not note which window that was for, so I did not click. Say it again.")
         self.assertEqual((desk.keys, desk.buttons, desk.activated), ([], [], []))
 
@@ -137,7 +141,7 @@ class BoundArgumentTests(unittest.TestCase):
                  "click_pointer": {"button": "double", "mode": "word"}, "close_window": {"window": "this"}}
         for name, arguments in steps.items():
             with self.subTest(capability=name):
-                self.assertIsNone(validate(CAPABILITIES[name], {**arguments, **unbound()}))
+                self.assertIsNone(validate(CAPABILITIES[name], {**arguments, **UNBOUND}))
                 self.assertIsNone(validate(CAPABILITIES[name], {**arguments, **named}))
                 for broken in ({**named, "wid": "-"}, {**named, "wid": "0x66"}, {**named, "title": "-"},
                                {**named, "class": "a\u0007b"}, {**named, "title": "x" * 201}):
