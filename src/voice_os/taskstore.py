@@ -112,7 +112,9 @@ class TaskStore:
                 # Schema 1 had no specs: its rows stay, each with an empty list (no step has a spec).
                 if "specs" not in {row[1] for row in db.execute("PRAGMA table_info(tasks)")}:
                     db.execute("ALTER TABLE tasks ADD COLUMN specs TEXT NOT NULL DEFAULT '[]'")
-                db.execute(f"PRAGMA user_version = {SCHEMA}")
+                # Raised, never lowered: a file a newer Voice OS wrote keeps its own number.
+                if int(db.execute("PRAGMA user_version").fetchone()[0]) < SCHEMA:
+                    db.execute(f"PRAGMA user_version = {SCHEMA}")
         finally:
             if self.path is not None:
                 db.close()

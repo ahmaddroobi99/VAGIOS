@@ -160,6 +160,18 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
         db.close()
 
+    def test_a_file_a_newer_voice_os_marked_keeps_its_schema_number(self):
+        path = Path(tempfile.mkdtemp()) / "tasks.sqlite3"
+        TaskStore(path).create("t1", "demo", ["open git hub"], [1], "sentence", [_spec(action_id="t1:0")])
+        db = sqlite3.connect(path)
+        db.execute("PRAGMA user_version = 3")
+        db.commit()
+        db.close()
+        TaskStore(path)
+        db = sqlite3.connect(path)
+        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 3)
+        db.close()
+
     def test_a_stored_spec_changed_on_disk_makes_its_task_unusable(self):
         path = Path(tempfile.mkdtemp()) / "tasks.sqlite3"
         TaskStore(path).create("t1", "demo", ["open git hub"], [1], "sentence", [_spec(action_id="t1:0")])
