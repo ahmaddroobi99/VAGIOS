@@ -175,12 +175,10 @@ _EVERY_KIND = {"every day": DAILY, "each day": DAILY, "daily": DAILY, "every wee
                "each weekday": WEEKDAYS, "on weekdays": WEEKDAYS, "weekdays": WEEKDAYS}
 _LINK = r"(?:to|that|about)"
 _REMIND_IN = re.compile(rf"^remind me in {_AMOUNT} {_UNIT} {_LINK} (?P<note>.+)$")
-_REMIND_TO_IN = re.compile(rf"^remind me {_LINK} (?P<note>.+?) in {_AMOUNT} {_UNIT}$")
+_REMIND_TO = re.compile(rf"^remind me {_LINK} (?P<rest>.+)$")
+_DELAY = re.compile(rf"^{_AMOUNT} {_UNIT}$")
 _REMIND_AT = re.compile(rf"^remind me (?:(?P<day>today|tomorrow|tonight) )?(?:{_EVERY} )?at (?P<time>.+?) "
                         rf"(?:(?P<day2>today|tomorrow|tonight) )?{_LINK} (?P<note>.+)$")
-# The note takes every word up to the last "at", so "remind me to look at the stars at nine" keeps "look at the stars".
-_REMIND_TO_AT = re.compile(rf"^remind me {_LINK} (?P<note>.+) (?:(?P<day>today|tomorrow|tonight) )?(?:{_EVERY} )?"
-                           rf"at (?P<time>.+?)(?: (?P<day2>today|tomorrow|tonight))?$")
 _IN_DO = re.compile(rf"^in {_AMOUNT} {_UNIT} (?P<what>.+)$")
 _AT_DO = re.compile(r"^(?:(?P<day>today|tomorrow|tonight) )?at (?P<rest>.+)$")
 _EVERY_DO = re.compile(rf"^{_EVERY} at (?P<rest>.+)$")
@@ -318,16 +316,21 @@ def understand(text: str, clock: Clock) -> Request | str | None:
     now = clock.now()
     if _WHEN_DOWNLOAD.match(words):
         return Request("", When(EVENT, event=DOWNLOAD), True)
-    found = _REMIND_IN.match(words) or _REMIND_TO_IN.match(words)
+    found = _REMIND_IN.match(words)
     if found:
         return _after(found.group("amount"), found.group("unit"), found.group("note"), True, now)
-    found = _REMIND_AT.match(words) or _REMIND_TO_AT.match(words)
+    found = _REMIND_AT.match(words)
     if found:
         time = clock_time(found.group("time").split())
         if time is None:
             return ASK_WHEN
         day = found.group("day") or found.group("day2") or ""
         return _at(time, day, found.group("every") or "", found.group("note"), True, now, clock)
+    found = _REMIND_TO.match(words)
+    if found:
+        return _remind_to(found.group("rest"), now, clock)
+    if words.startswith("remind me "):
+        return ASK_WHEN
     found = _IN_DO.match(words)
     if found:
         return _task(found.group("what"), clock) or _after(found.group("amount"), found.group("unit"),
@@ -347,6 +350,33 @@ def understand(text: str, clock: Clock) -> Request | str | None:
         return _at(time, day, groups.get("every") or "", reminder.group("note") if reminder else what,
                    reminder is not None, now, clock)
     return None
+
+
+def _remind_to(rest: str, now: datetime, clock: Clock) -> Request | str:
+    """"remind me to <note> in <delay>" or "… at <time>": the last "in" or "at" that a delay or a clock time follows
+    ends the note, so the note keeps its own ("look in the box in ten minutes"); a day ("tomorrow") or a repeat
+    ("every weekday") just before "at" belongs to the time."""
+    for joint in (" in ", " at "):
+        parts = rest.split(joint)
+        for cut in range(len(parts) - 1, 0, -1):
+            note, tail = joint.join(parts[:cut]), joint.join(parts[cut:])
+            if joint == " in ":
+                delay = _DELAY.match(tail)
+                if delay is not None and _delay(delay.group("amount"), delay.group("unit")) is not None:
+                    return _after(delay.group("amount"), delay.group("unit"), note, True, now)
+                continue
+            tokens = tail.split()
+            day = tokens.pop() if len(tokens) > 1 and tokens[-1] in {"today", "tomorrow", "tonight"} else ""
+            time = clock_time(tokens)
+            if time is None:
+                continue
+            every = next((phrase for phrase in _EVERY_KIND if note.endswith(f" {phrase}")), "")
+            note = note[: len(note) - len(every)].strip() if every else note
+            for word in ("today", "tomorrow", "tonight"):
+                if not every and not day and note.endswith(f" {word}"):
+                    note, day = note[: -len(word) - 1], word
+            return _at(time, day, every, note, True, now, clock)
+    return ASK_WHEN
 
 
 def _task(what: str, clock: Clock) -> str | None:
@@ -741,8 +771,9 @@ class Scheduler:
 
     def pending(self) -> bool:
         """Whether anything waits to be said or run now (also polls Downloads while a trigger is set)."""
-        if self._triggers():
-            self.finished.extend(self.watch.poll())
+        with self.book.lock:
+            if self._triggers():
+                self.finished.extend(self.watch.poll())
         now = self.clock.now()
         due = any((moment := _moment(item.next_run)) is not None and moment <= now for item in self.book.enabled())
         return bool(self.report or due or (self.finished and self._triggers()))
@@ -779,29 +810,31 @@ class Scheduler:
 
     def downloads_done(self) -> str:
         """The line for finished downloads, when a trigger waits for them (each trigger is then done)."""
-        triggers = self._triggers()
-        if not self.finished or not triggers:
-            return ""
-        names, self.finished = self.finished, []
         now = _iso(self.clock.now())
         with self.book.lock:
+            triggers = self._triggers()
+            if not self.finished or not triggers:
+                return ""
+            names, self.finished = self.finished, []
             for trigger in triggers:
                 trigger.enabled, trigger.last_run = False, now
+            self.watch.watching = False
         self.book.save()
-        self.watch.watching = False
         return f"Your download finished: {', '.join(names)}."
 
     def add(self, request: Request, action: str) -> Schedule:
-        schedule = self.book.add(request, action)
-        if schedule.when.kind == EVENT and not self.watch.watching:
-            self.watch.begin()
+        with self.book.lock:
+            schedule = self.book.add(request, action)
+            if schedule.when.kind == EVENT and not self.watch.watching:
+                self.watch.begin()
         return schedule
 
     def cancel(self, ids: list[str]) -> None:
-        self.book.remove(ids)
-        if not self._triggers():
-            self.watch.watching = False
-            self.finished = []
+        with self.book.lock:
+            self.book.remove(ids)
+            if not self._triggers():
+                self.watch.watching = False
+                self.finished = []
 
 
 def matching(scheduler: Scheduler, words: str) -> list[Schedule]:

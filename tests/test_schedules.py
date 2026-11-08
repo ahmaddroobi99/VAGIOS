@@ -158,6 +158,30 @@ class CreateTests(unittest.TestCase):
         self.assertEqual(box.say("remind me in thirty days to stretch"), "I keep schedules for at most 7 days ahead.")
         self.assertIsNone(box.actor.approvals.current)
 
+    def test_the_words_of_a_reminder_keep_their_own_in_and_at_and_the_day_said_after_them_counts(self):
+        cases = {
+            "remind me to call home tomorrow at nine":
+                "At 9:00 AM tomorrow, I would remind you: call home.",
+            "remind me to look at the stars at nine pm":
+                "At 9:00 PM today, I would remind you: look at the stars.",
+            "remind me to look in the box in ten minutes":
+                "At 2:42 PM today, in 10 minutes, I would remind you: look in the box.",
+            "remind me to stretch every weekday at nine":
+                "Every weekday at 9:00 AM, starting tomorrow, I would remind you: stretch.",
+            "remind me about the meeting at three":
+                "At 3:00 PM today, I would remind you: the meeting.",
+        }
+        for phrase, preview in cases.items():
+            with self.subTest(phrase=phrase):
+                box = Scheduled()
+                self.assertEqual(box.say(phrase), f"{preview} Schedules run only while Voice OS runs. Say approve to "
+                                                  "schedule it, or reject.")
+        box = Scheduled()
+        self.assertEqual(box.say("remind me to stretch"),
+                         "Say when, such as remind me in 20 minutes to stretch, or every weekday at 9 read my notes.")
+        self.assertEqual(box.say("remind me today at nine to stretch"), "That time has already passed today.")
+        self.assertIsNone(box.actor.approvals.current)
+
     def test_dry_run_and_read_only_keep_nothing(self):
         dry = Scheduled(dry_run=True)
         self.assertEqual(dry.say("remind me in twenty minutes to stretch"),
