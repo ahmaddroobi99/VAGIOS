@@ -58,7 +58,8 @@ from voice_os.projects import (
     verify_open_project,
     window_for_recent_repo,
 )
-from voice_os.clicks import run_click, run_list_controls, tier_for_label, verify_click, verify_list_controls
+from voice_os.clicks import run_click, tier_for_label, verify_click
+from voice_os.perception import run_list_controls, verify_list_controls
 from voice_os.devtools import run_test_results, run_tests, verify_run_tests, verify_test_results
 from voice_os.codehelp import (
     run_explain_failures,
@@ -912,7 +913,9 @@ CAPABILITIES: dict[str, Capability] = {
     # Opens, moves between or closes menus; never presses Enter, so it chooses nothing.
     controls.MENU: _spec(controls.MENU, 1, frozenset({"action", "menu"}), run_menu_key, verify_menu_key, 6.0, 0,
                          idempotent=False),
-    controls.LIST_CONTROLS: _spec(controls.LIST_CONTROLS, 0, frozenset(), run_list_controls, verify_list_controls, 8.0, 0),
+    # Reads the Bridge and the accessibility tree, and OCR when the window names no controls: as long as a click.
+    controls.LIST_CONTROLS: _spec(controls.LIST_CONTROLS, 0, frozenset(), run_list_controls, verify_list_controls, 45.0,
+                                  0),
     controls.SHOW_CHANGE: _spec(controls.SHOW_CHANGE, 0, frozenset(), run_show_change, verify_show_change, 5.0, 0),
     controls.APPLY_CHANGE: _spec(controls.APPLY_CHANGE, 2, frozenset(), run_apply_change, verify_apply_change, 640.0, 0,
                                  idempotent=False),

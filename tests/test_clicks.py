@@ -13,6 +13,7 @@ from tests.test_controls import _actor
 from tests.test_dictation import Desk
 from voice_os.cancel import Cancelled
 from voice_os.clicks import changed, label_matches, Look, run_click, tier_for_label
+from voice_os.contracts import Outcome, classify
 from voice_os.parse import parse
 from voice_os.screen import Word
 
@@ -542,6 +543,48 @@ class DownloadTests(unittest.TestCase):
         desk.on_click = lambda x, y: desk.windows[wid].update(title="page two - Mousepad")
         self.assertEqual(actor.accept("click next"), "Clicked next in Mousepad.")
         self.assertEqual(actor.runtime.audit.records[-1]["tier"], 1)
+
+
+
+class WindowGoneTests(unittest.TestCase):
+    """The click is judged with the shared verdict (voice_os.visualcheck): changed, unchanged or window gone."""
+
+    def test_a_click_after_which_its_window_is_no_longer_shown_is_unconfirmed_even_with_another_window_in_front(self):
+        desk, wid, actor = _setup(SAVE_BAR)
+        other = desk.add("mousepad org.xfce.mousepad", "other - Mousepad")
+        # Behind the window in use.
+        desk.order.insert(0, desk.order.pop())
+
+        def close(_x, _y):
+            desk.windows[wid]["hidden"] = True
+            desk.active = other
+
+        desk.on_click = close
+        said = actor.accept("click save")
+        self.assertEqual(said, "I clicked save in Mousepad, and then its window was no longer shown, so I cannot "
+                               "confirm what the click did. Check it before trying again.")
+        self.assertEqual(len(desk.clicks), 1)
+        record = actor.runtime.audit.records[-1]
+        self.assertEqual((record["capability"], record["verified"], record["evidence"]),
+                         ("click_control", False, "window gone after click"))
+        # Unconfirmed, so a plan stops there and the click is never repeated.
+        self.assertEqual(classify(record), Outcome.UNKNOWN)
+
+    def test_in_a_task_a_click_whose_window_went_away_stops_the_task_and_is_not_repeated(self):
+        desk, wid, actor = _setup(SAVE_BAR)
+        desk.on_click = lambda _x, _y: desk.windows[wid].update(hidden=True)
+        with patch("voice_os.clicks.CHANGE_SECONDS", 0.3):
+            said = actor.accept("click save and scroll down")
+        self.assertIn("its window was no longer shown", said)
+        self.assertIn("I could not confirm it, so I stopped and will not repeat it", said)
+        self.assertEqual(len(desk.clicks), 1)
+
+    def test_a_click_that_changes_the_window_is_still_confirmed(self):
+        desk, wid, actor = _setup(SAVE_BAR)
+        desk.on_click = lambda _x, _y: setattr(desk, "picture", bytes([200] * 1024))
+        self.assertEqual(actor.accept("click save"), "Clicked save in Mousepad.")
+        self.assertEqual(actor.runtime.audit.records[-1]["evidence"],
+                         "1024 of 1024 thumbnail pixels changed; found by screen words")
 
 
 if __name__ == "__main__":
