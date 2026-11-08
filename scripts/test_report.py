@@ -18,10 +18,10 @@ from pathlib import Path
 CATEGORIES = {
     "unit": """a11y_focus a11y_target_scope aios appcatalog choose cli_flags clicks clispeak context contracts controls copying draft extract folderpick hints homefiles m2 m6 makefiles memwatch menus models morning_setup orb packs plan_eval planning projectreport projects resultlist resume routes taskplan voice_os windows""",
     "integration": """engine fileagent orchestrator phase7_flow reliability scenario""",
-    "speech": """dictation fuzzy handsfree m1 m4 parse_golden readiness voice_regression""",
+    "speech": """dictation fuzzy handsfree m1 m4 parse_golden readiness voice_conditions voice_regression""",
     "browser": """bridge bridge_protocol bridge_results browse browser_trials m3 m5 pageverify sourcelinks webcatalog webplace webresults""",
     "memory": """contextstore recall remember""",
-    "safety": """approvals click_tiers fileops fixes injection keyactions organize patch_safety patches private_state procctl revision task_approvals""",
+    "safety": """approvals cancel_safety click_tiers cross_safety fileops fixes injection keyactions organize patch_safety patches private_state procctl revision save_check send_verification target_binding task_approvals""",
     "agents": """agentjobs assistant autofix autonomy codehelp devtools""",
 }
 FILE_CATEGORY = {f"test_{name}": category for category, names in CATEGORIES.items() for name in names.split()}
