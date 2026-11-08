@@ -684,7 +684,8 @@ class PhraseTests(unittest.TestCase):
         # "exit" quits no program: "exit full screen" is the keys pack's F11 (voice_os.keyactions), never a stop.
         self.assertIsNone(procctl.match("exit full screen"))
         self.assertEqual(control_command("exit full screen"),
-                         Control("key_action", {"action": "full_screen", "times": "1"}))
+                         Control("key_action", {"action": "full_screen", "times": "1", "wid": "-", "class": "-",
+                                                 "title": "-"}))
 
 
 if __name__ == "__main__":

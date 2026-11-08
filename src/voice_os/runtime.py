@@ -205,8 +205,11 @@ class Runtime:
     def _bind(self, task: Task) -> str:
         """Names that a step only describes ("my newest download") become the exact file before anything is asked,
         so an approval covers that file and nothing that appears later; "" when bound, else what to say. A pack
-        capability binds its own (PackCapability.bind): "click twelve" becomes the control number twelve showed."""
+        capability binds its own (PackCapability.bind): "click twelve" becomes the control number twelve showed.
+        "close this window" and "close vs code" name the window they mean now (voice_os.windows.BOUND), so
+        "approve" closes that window or nothing."""
         from voice_os.organize import newest_download
+        from voice_os.windows import bind_close_window
 
         for step in task.steps:
             if step.capability == controls.MOVE_DOWNLOAD and step.arguments.get("file") == "newest":
@@ -214,6 +217,14 @@ class Runtime:
                 if not name:
                     return "There is no finished download to move."
                 step.arguments["file"] = name
+                task.goal = controls.goal_line(step.capability, step.arguments)
+            if step.capability == controls.CLOSE_WINDOW:
+                try:
+                    closing = bind_close_window(step.arguments, self)
+                except Exception:
+                    return "I could not check that, so I did nothing."
+                if closing:
+                    return closing
                 task.goal = controls.goal_line(step.capability, step.arguments)
             packed = packs.capabilities().get(step.capability)
             if packed is not None and packed.bind is not None:

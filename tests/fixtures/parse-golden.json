@@ -412,7 +412,10 @@
  "click here": {
   "extra": {
    "button": "left",
-   "mode": "word"
+   "class": "-",
+   "mode": "word",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "click_pointer",
@@ -629,7 +632,10 @@
  "close the editor": {
   "extra": {
    "action": "close_editor",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -662,6 +668,9 @@
  },
  "close this window": {
   "extra": {
+   "class": "-",
+   "title": "-",
+   "wid": "-",
    "window": "this"
   },
   "kind": "action",
@@ -671,7 +680,10 @@
  "comment the line": {
   "extra": {
    "action": "comment_line",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -708,7 +720,10 @@
  "delete the line": {
   "extra": {
    "action": "delete_line",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -740,7 +755,10 @@
  "double click": {
   "extra": {
    "button": "double",
-   "mode": "word"
+   "class": "-",
+   "mode": "word",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "click_pointer",
@@ -916,7 +934,10 @@
  "focus explorer": {
   "extra": {
    "action": "explorer",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1021,7 +1042,10 @@
  "focus the address bar": {
   "extra": {
    "action": "address_bar",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1088,7 +1112,10 @@
  "format the document": {
   "extra": {
    "action": "format_document",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1097,7 +1124,10 @@
  "full screen": {
   "extra": {
    "action": "full_screen",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1154,7 +1184,10 @@
  "go back a folder": {
   "extra": {
    "action": "folder_back",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1237,7 +1270,10 @@
  "go to definition": {
   "extra": {
    "action": "definition",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1258,7 +1294,10 @@
  "go to line": {
   "extra": {
    "action": "goto_line",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1267,7 +1306,10 @@
  "go to line forty two": {
   "extra": {
    "action": "goto_line",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1310,7 +1352,10 @@
  "go to tab three": {
   "extra": {
    "action": "tab_3",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1319,7 +1364,10 @@
  "go to tab two": {
   "extra": {
    "action": "tab_2",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1345,7 +1393,10 @@
  "go to the search view": {
   "extra": {
    "action": "search_view",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1354,7 +1405,10 @@
  "go to workspace two": {
   "extra": {
    "action": "workspace_2",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1363,7 +1417,10 @@
  "go up a folder": {
   "extra": {
    "action": "parent_folder",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1471,7 +1528,10 @@
  "icon view": {
   "extra": {
    "action": "icon_view",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1545,7 +1605,10 @@
  "list view": {
   "extra": {
    "action": "list_view",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1554,7 +1617,10 @@
  "lock the screen": {
   "extra": {
    "action": "lock_screen",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1726,7 +1792,10 @@
  "navigate back": {
   "extra": {
    "action": "navigate_back",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1735,7 +1804,10 @@
  "navigate forward": {
   "extra": {
    "action": "navigate_forward",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1744,7 +1816,10 @@
  "new document": {
   "extra": {
    "action": "new_document",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1770,7 +1845,10 @@
  "new terminal": {
   "extra": {
    "action": "new_terminal",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1779,7 +1857,10 @@
  "next editor": {
   "extra": {
    "action": "next_editor",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1788,7 +1869,10 @@
  "next match": {
   "extra": {
    "action": "find_next",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1822,7 +1906,10 @@
  "next workspace": {
   "extra": {
    "action": "next_workspace",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1843,7 +1930,10 @@
  "open a new terminal": {
   "extra": {
    "action": "new_terminal",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1852,7 +1942,10 @@
  "open a private window": {
   "extra": {
    "action": "private_window",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1873,7 +1966,10 @@
  "open an incognito window": {
   "extra": {
    "action": "private_window",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1992,7 +2088,10 @@
  "open command palette": {
   "extra": {
    "action": "command_palette",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -2228,7 +2327,10 @@
  "open incognito": {
   "extra": {
    "action": "private_window",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -2404,7 +2506,10 @@
  "open new document": {
   "extra": {
    "action": "new_document",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -2413,7 +2518,10 @@
  "open new terminal": {
   "extra": {
    "action": "new_terminal",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -2464,7 +2572,10 @@
  "open quick open": {
   "extra": {
    "action": "quick_open",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -2493,7 +2604,10 @@
  "open search view": {
   "extra": {
    "action": "search_view",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -2562,7 +2676,10 @@
  "open the application menu": {
   "extra": {
    "action": "app_menu",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -2571,7 +2688,10 @@
  "open the bookmarks": {
   "extra": {
    "action": "bookmarks_sidebar",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -2596,7 +2716,10 @@
  "open the command palette": {
   "extra": {
    "action": "command_palette",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -2675,7 +2798,10 @@
  "open the find bar": {
   "extra": {
    "action": "find_bar",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -2725,7 +2851,10 @@
  "open the history": {
   "extra": {
    "action": "history_sidebar",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -2734,7 +2863,10 @@
  "open the integrated terminal": {
   "extra": {
    "action": "terminal_panel",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -2807,7 +2939,10 @@
  "open the panel": {
   "extra": {
    "action": "panel",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -2840,7 +2975,10 @@
  "open the side bar": {
   "extra": {
    "action": "sidebar",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -2849,7 +2987,10 @@
  "open the sidebar": {
   "extra": {
    "action": "sidebar",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -2874,7 +3015,10 @@
  "open the terminal panel": {
   "extra": {
    "action": "terminal_panel",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -3153,8 +3297,11 @@
  },
  "press control shift p": {
   "extra": {
+   "class": "-",
    "keys": "ctrl+shift+p",
-   "times": "1"
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "press_keys",
@@ -3162,8 +3309,11 @@
  },
  "press enter": {
   "extra": {
+   "class": "-",
    "keys": "Return",
-   "times": "1"
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "press_keys",
@@ -3171,8 +3321,11 @@
  },
  "press escape": {
   "extra": {
+   "class": "-",
    "keys": "Escape",
-   "times": "1"
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "press_keys",
@@ -3180,8 +3333,11 @@
  },
  "press tab": {
   "extra": {
+   "class": "-",
    "keys": "Tab",
-   "times": "1"
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "press_keys",
@@ -3199,7 +3355,10 @@
  "previous editor": {
   "extra": {
    "action": "previous_editor",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -3208,7 +3367,10 @@
  "previous match": {
   "extra": {
    "action": "find_previous",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -3242,7 +3404,10 @@
  "previous workspace": {
   "extra": {
    "action": "previous_workspace",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -3281,7 +3446,10 @@
  "quick open": {
   "extra": {
    "action": "quick_open",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -3396,7 +3564,10 @@
  "redo": {
   "extra": {
    "action": "redo",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -3460,7 +3631,10 @@
  "reset the zoom": {
   "extra": {
    "action": "zoom_reset",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -3542,7 +3716,10 @@
  "right click": {
   "extra": {
    "button": "right",
-   "mode": "word"
+   "class": "-",
+   "mode": "word",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "click_pointer",
@@ -3584,7 +3761,10 @@
  "save the file": {
   "extra": {
    "action": "save",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -4100,7 +4280,10 @@
  "select all": {
   "extra": {
    "action": "select_all",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -4138,7 +4321,10 @@
  "show desktop": {
   "extra": {
    "action": "show_desktop",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -4156,7 +4342,10 @@
  "show hidden files": {
   "extra": {
    "action": "hidden_files",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -4192,7 +4381,10 @@
  "show source control": {
   "extra": {
    "action": "source_control",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -4201,7 +4393,10 @@
  "show the bookmarks": {
   "extra": {
    "action": "bookmarks_sidebar",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -4224,7 +4419,10 @@
  "show the extensions": {
   "extra": {
    "action": "extensions_view",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -4233,7 +4431,10 @@
  "show the history": {
   "extra": {
    "action": "history_sidebar",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -4242,7 +4443,10 @@
  "show the integrated terminal": {
   "extra": {
    "action": "terminal_panel",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -4264,7 +4468,10 @@
  "show the output": {
   "extra": {
    "action": "output",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -4277,7 +4484,10 @@
  "show the problems": {
   "extra": {
    "action": "problems",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -4286,7 +4496,10 @@
  "show the search view": {
   "extra": {
    "action": "search_view",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -4295,7 +4508,10 @@
  "show the terminal panel": {
   "extra": {
    "action": "terminal_panel",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -4376,7 +4592,10 @@
  "split the editor": {
   "extra": {
    "action": "split_editor",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -4442,7 +4661,10 @@
  "switch window": {
   "extra": {
    "action": "switch_window",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -4451,7 +4673,10 @@
  "take a screenshot": {
   "extra": {
    "action": "screenshot",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -4492,7 +4717,10 @@
  "toggle the panel": {
   "extra": {
    "action": "panel",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -4501,7 +4729,10 @@
  "toggle the sidebar": {
   "extra": {
    "action": "sidebar",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -4510,7 +4741,10 @@
  "toggle the terminal": {
   "extra": {
    "action": "terminal_panel",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -4551,7 +4785,10 @@
  "undo": {
   "extra": {
    "action": "undo",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -5045,7 +5282,10 @@
  "zoom in": {
   "extra": {
    "action": "zoom_in",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -5054,7 +5294,10 @@
  "zoom out": {
   "extra": {
    "action": "zoom_out",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",

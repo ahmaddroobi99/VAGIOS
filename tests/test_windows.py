@@ -114,7 +114,8 @@ class WindowTests(unittest.TestCase):
 
     def test_closing_waits_for_approve_and_reports_a_save_question(self):
         desk, actor = _windows()
-        self.assertEqual(actor.accept("close vs code"), "Say approve to close the Visual Studio Code window.")
+        self.assertEqual(actor.accept("close vs code"),
+                         "Say approve to close the window titled notes.py - OS - Visual Studio Code.")
         self.assertIn(desk.code, desk.stacking())
         self.assertEqual(actor.accept("approve"), "Closed the VS Code window.")
         self.assertNotIn(desk.code, desk.stacking())
