@@ -9,6 +9,7 @@ it. Real ``sleep`` processes stand for helpers and programs (tests/faults.py); t
 
 from __future__ import annotations
 
+import gc
 import tempfile
 import threading
 import time
@@ -81,6 +82,30 @@ class ChildTokenTests(unittest.TestCase):
             self.assertEqual(signal.call_count, 1)
         with self.assertRaises(Cancelled):
             child.check()
+
+
+    def test_stop_ends_a_helper_a_finished_step_left_running(self):
+        faults = Faults(self)
+        utterance = CancelToken()
+        child = utterance.child()
+        helper = faults.launch()
+        child.track(helper)
+        # The step is over and its token gone; its helper still runs.
+        del child
+        gc.collect()
+        utterance.cancel()
+        self.assertTrue(ended(helper), "Stop left running a helper a finished step had started")
+
+    def test_a_helper_a_steps_time_limit_ended_is_not_signalled_again_by_stop(self):
+        faults = Faults(self)
+        utterance = CancelToken()
+        child = utterance.child()
+        child.track(faults.launch())
+        with mock.patch("voice_os.cancel._signal") as signal:
+            child.cancel()
+            self.assertEqual(signal.call_count, 1)
+            utterance.cancel()
+            self.assertEqual(signal.call_count, 1)
 
 
 class StepTimeoutTests(unittest.TestCase):

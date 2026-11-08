@@ -27,37 +27,48 @@ class Cancelled(Exception):
 
 
 class CancelToken:
-    def __init__(self) -> None:
+    def __init__(self, parent: CancelToken | None = None) -> None:
         self.cancelled = False
+        # Tracked helpers: process id -> process group id.
         self._groups: dict[int, int] = {}
-        # The steps' tokens (child): held weakly, so a finished step's token is not kept for the utterance's life.
+        # The steps' tokens (child), for Stop to cancel: held weakly, as their helpers are the parent's too.
         self._children: weakref.WeakSet[CancelToken] = weakref.WeakSet()
+        self._parent = parent
         # Stop comes from the window's thread while a step's worker tracks helpers and makes children.
         self._lock = threading.Lock()
 
     def cancel(self) -> None:
-        """Signal every tracked helper's process group once and cancel every child; again, it does nothing."""
+        """Signal every tracked helper's process group once and cancel every child; again, it does nothing.
+
+        A step's token signals only the helpers that step started, and the utterance's token forgets them, so a later
+        Stop never signals them again."""
+        groups = self._stop()
+        for pgid in groups.values():
+            _signal(pgid)
+        if self._parent is not None:
+            self._parent._forget(groups)
+
+    def _stop(self) -> dict[int, int]:
+        """Mark this token and its children cancelled; this token's own helpers, which the caller signals. A child's
+        helpers are this token's too (track), so they are signalled once, here, not again by the child."""
         with self._lock:
             if self.cancelled:
-                return
+                return {}
             self.cancelled = True
-            groups = list(self._groups.values())
+            groups = dict(self._groups)
             children = list(self._children)
-        for pgid in groups:
-            _signal(pgid)
         for child in children:
-            child.cancel()
+            child._stop()
+        return groups
 
     def child(self) -> CancelToken:
         """A token for one step: cancelled with this one (Stop); cancelling it (the step's time limit) leaves this
-        one and its helpers alone. Made after this one was cancelled, it is cancelled already."""
-        token = CancelToken()
+        one and its other helpers alone. Made after this one was cancelled, it is cancelled already."""
+        token = CancelToken(self)
         with self._lock:
-            stopped = self.cancelled
-            if not stopped:
+            token.cancelled = self.cancelled
+            if not token.cancelled:
                 self._children.add(token)
-        if stopped:
-            token.cancel()
         return token
 
     def check(self) -> None:
@@ -65,23 +76,37 @@ class CancelToken:
             raise Cancelled()
 
     def track(self, process: subprocess.Popen[bytes] | None) -> None:
-        """A helper this task owns, ended by cancel. Never a program opened for the user."""
+        """A helper this task owns, ended by cancel. Never a program opened for the user.
+
+        A step's helper is tracked by the utterance's token as well, so Stop ends it even after the step is over."""
         if not isinstance(process, subprocess.Popen):
             return
         try:
             pgid = os.getpgid(process.pid)
         except OSError:
             return
-        with self._lock:
-            self._groups[process.pid] = pgid
-            stopped = self.cancelled
+        token: CancelToken | None = self
+        stopped = False
+        while token is not None:
+            with token._lock:
+                token._groups[process.pid] = pgid
+                stopped = stopped or token.cancelled
+            token = token._parent
         if stopped:
             _signal(pgid)
 
     def untrack(self, process: subprocess.Popen[bytes] | None) -> None:
         if isinstance(process, subprocess.Popen):
-            with self._lock:
-                self._groups.pop(process.pid, None)
+            self._forget({process.pid: 0})
+
+    def _forget(self, groups: dict[int, int]) -> None:
+        """Stop tracking these helpers, here and in every token above."""
+        token: CancelToken | None = self
+        while token is not None:
+            with token._lock:
+                for pid in groups:
+                    token._groups.pop(pid, None)
+            token = token._parent
 
 
 def _signal(pgid: int) -> None:

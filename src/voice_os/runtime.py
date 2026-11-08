@@ -249,6 +249,8 @@ class Runtime:
             self._log(task, task.steps[0], approval="rejected", outcome=problem, verified=False, evidence=STALE_SPEC)
             return problem
         task = self._claimed(task, words or spec.phrase)
+        # A pack's claim makes a new task; it is still this stored step, so its records name the same action.
+        task.action_id = spec.action_id
         unbound = self._bind(task)
         if unbound:
             return unbound

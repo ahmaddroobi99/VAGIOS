@@ -26,6 +26,9 @@ from tests.faults import Faults, to_front
 from tests.test_autonomy import _plan
 from tests.test_browse import BrowserDesk, BrowserScreen
 from tests.test_controls import _actor
+from tests.test_hints import FakeOverlay
+from tests.test_hints import _setup as hint_setup
+from tests.test_hints import _words as hint_words
 from tests.test_keyactions import MOUSEPAD
 from tests.test_task_approvals import CancelTaskTests
 from voice_os.contracts import ActionSpec, Outcome, TargetRef, classify, target_of
@@ -219,6 +222,22 @@ class OrchestratedSpecTests(unittest.TestCase):
         # Each step's audit record names the stored action it ran.
         self.assertEqual([record["action_id"] for record in actor.runtime.audit.records],
                          [f"{stored.task_id}:{index}" for index in range(3)])
+
+    def test_a_step_a_pack_claims_when_it_starts_asks_at_the_claimed_tier_and_names_its_stored_action(self):
+        _desk, _wid, actor = hint_setup([*hint_words("Draft", 10, 5), *hint_words("Send", 400, 500)],
+                                        overlay=FakeOverlay(), cls="navigator firefox_firefox",
+                                        title="Inbox — Mozilla Firefox", tasks=Path(tempfile.mkdtemp()) / "t.sqlite3")
+        actor.accept("show numbers")
+        asked = actor._run_steps(["click number two", "what windows are open"], goal="send and look")
+        # Planned as the second search result; with numbers on the screen when it starts, number two on the screen is
+        # meant (voice_os.hints claims it), and that click is tier 3.
+        self.assertEqual(asked, "Say approve submit to click number 2, send. After that, I continue with: what "
+                                "windows are open.")
+        stored = actor.tasks.recent(1)[0]
+        self.assertEqual(stored.specs[0].capability, "pick_result")
+        record = actor.runtime.audit.records[-1]
+        self.assertEqual((record["capability"], record["approval"], record["action_id"]),
+                         ("click_hint", "pending", f"{stored.task_id}:0"))
 
     def test_a_resumed_task_runs_its_stored_specs_without_planning_again(self):
         path = Path(tempfile.mkdtemp()) / "tasks.sqlite3"
