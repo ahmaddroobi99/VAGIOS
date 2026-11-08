@@ -16,7 +16,7 @@ import errno
 import os
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from voice_os.files import is_secret
 from voice_os.folders import FOLDERS
@@ -177,21 +177,35 @@ def verify_made(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, 
     return same and said.startswith("Made the file"), f"file bytes {'match' if same else 'differ'}"
 
 
-def _gathered(ctx: Any) -> list[tuple[str, str, str]]:
+class _Kept(NamedTuple):
+    """A summary "save the summaries" would write, and whether it was made before the request that saves it: by an
+    earlier goal or task, or, for a task that made none of its own, at all."""
+
+    name: str
+    summary: str
+    url: str
+    earlier: bool
+
+
+def _gathered(ctx: Any) -> list[_Kept]:
     """The summaries "save the summaries" writes. Inside a task (an autopilot plan, a task of several steps) only the
     ones that task made (voice_os.report.add_to_report notes the task), so a new research goal never saves those of
-    an earlier goal, kept in the session or remembered from before a restart. A single command, or a task that made
-    none of its own, takes every kept summary."""
+    an earlier goal, kept in the session or remembered from before a restart. A single command takes every kept
+    summary, those an earlier goal or task made marked as earlier; a task that made none of its own takes every kept
+    one, all of them earlier. The preview says how many are earlier."""
     from voice_os.report import report_entries, report_task, task_now
 
     kept = ctx.notes.get("reports")
-    kept = kept if isinstance(kept, (list, tuple)) else []
+    valid = [entry for entry in kept if isinstance(entry, (tuple, list)) and len(entry) >= 2] if isinstance(
+        kept, (list, tuple)) else []
     task = task_now(ctx)
-    own = [entry for entry in kept if task and report_task(entry) == task]
-    reports = report_entries(own or kept)
+    own = [entry for entry in valid if task and report_task(entry) == task]
+    chosen = own or valid
+    reports = [_Kept(name, summary, url, not own and bool(task or report_task(entry)))
+               for entry, (name, summary, url) in zip(chosen, report_entries(chosen), strict=True)]
     last = ctx.notes.get("summary")
     if not reports and isinstance(last, str) and last:
-        reports = [("Summary", last, str(ctx.notes.get("summary_url") or ""))]
+        reports = [_Kept("Summary", last, str(ctx.notes.get("summary_url") or ""), bool(task))]
     return reports
 
 
@@ -202,13 +216,23 @@ def preview_save_summary(arguments: dict[str, str], ctx: Any) -> tuple[str, bool
     if not reports:
         return "There is no summary yet. Open a page and say summarize this page first.", False
     count = len(reports)
-    words = sum(len(summary.split()) for _name, summary, _url in reports)
-    names = "; ".join(" ".join(str(name).split())[:60] for name, _summary, _url in reports[:5])
+    words = sum(len(kept.summary.split()) for kept in reports)
+    names = "; ".join(" ".join(str(kept.name).split())[:60] for kept in reports[:5])
     more = f" and {count - 5} more" if count > 5 else ""
     where = arguments.get("where", "documents")
     return (f"The new file {arguments.get('name', 'summary')} in your {where} folder will hold {count} "
-            f"summar{'ies' if count != 1 else 'y'} ({names}{more}), about {words} words; nothing is overwritten.",
-            True)
+            f"summar{'ies' if count != 1 else 'y'} ({names}{more}){_earlier_said(reports)}, about {words} words; "
+            "nothing is overwritten.", True)
+
+
+def _earlier_said(reports: list[_Kept]) -> str:
+    """How many of the summaries to be saved were made before this request, said in the preview; "" for none."""
+    earlier = sum(1 for kept in reports if kept.earlier)
+    if not earlier:
+        return ""
+    if earlier < len(reports):
+        return f", including {earlier} from earlier"
+    return ", all from earlier" if earlier > 1 else ", from earlier"
 
 
 def run_save_summary(arguments: dict[str, str], ctx: Any) -> str:
@@ -222,8 +246,8 @@ def run_save_summary(arguments: dict[str, str], ctx: Any) -> str:
     reports = _gathered(ctx)
     if not reports:
         return "There is no summary yet. Open a page and say summarize this page first."
-    missing = sum(1 for _name, _summary, url in reports if not url)
-    text = "\n\n".join(f"{name}\n{url or NO_ADDRESS}\n{summary}" for name, summary, url in reports)[:MAX_TEXT * 10]
+    missing = sum(1 for kept in reports if not kept.url)
+    text = "\n\n".join(f"{kept.name}\n{kept.url or NO_ADDRESS}\n{kept.summary}" for kept in reports)[:MAX_TEXT * 10]
     data = (text + "\n").encode("utf-8")
     place, problem = _place(arguments["where"], ctx)
     if place is None:

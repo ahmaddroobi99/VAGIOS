@@ -195,6 +195,59 @@ class GoalScopeTests(unittest.TestCase):
                           ("this page", "One page.", ""), ("this page", "Another page.", "")])
 
 
+class EarlierSummaryTests(unittest.TestCase):
+    """When a save holds summaries made before the request (by an earlier goal, or all of them for a task that made
+    none), its preview says how many (audit: save-summary-includes-earlier-summaries)."""
+
+    def setUp(self):
+        from voice_os.report import add_to_report
+
+        self.home = Path(tempfile.mkdtemp())
+        (self.home / "Documents").mkdir()
+        self.actor = _actor(Desk())
+        self.actor.runtime.home = self.home
+        self.notes = self.actor.runtime.notes
+        add_to_report(self.notes, "Page one", "First finding.", "https://example.org/one", "plan1")
+        add_to_report(self.notes, "Page two", "Second finding.", "https://example.org/two", "plan1")
+
+    def test_a_single_save_says_how_many_an_earlier_goal_made(self):
+        from voice_os.report import add_to_report
+
+        add_to_report(self.notes, "Page three", "Third finding.", "https://example.org/three")
+        said = self.actor.accept("save the summary to a text file called robotics findings")
+        self.assertIn("will hold 3 summaries (Page one; Page two; Page three), including 2 from earlier, about 6 words",
+                      said)
+
+    def test_a_goal_that_summarized_nothing_says_they_are_all_from_earlier(self):
+        self.actor.runtime.memory.task_source = lambda: "plan2"
+        said = self.actor.accept("save the summary to a text file called robotics findings")
+        self.assertIn("will hold 2 summaries (Page one; Page two), all from earlier, about 4 words", said)
+
+    def test_after_a_restart_the_earlier_ones_are_still_counted(self):
+        from types import SimpleNamespace
+
+        from voice_os.contextstore import ContextStore
+        from voice_os.makefiles import preview_save_summary
+        from voice_os.report import add_to_report
+
+        add_to_report(self.notes, "Page three", "Third finding.", "https://example.org/three")
+        path = Path(tempfile.mkdtemp()) / "context.sqlite3"
+        ContextStore(path).sync(self.notes)
+        restored: dict[str, object] = {}
+        ContextStore(path).restore(restored)
+        ctx = SimpleNamespace(notes=restored, home=self.home,
+                              memory=SimpleNamespace(current_task=lambda active_only=False: ""))
+        said, ready = preview_save_summary({"name": "notes", "where": "documents"}, ctx)
+        self.assertTrue(ready)
+        self.assertIn("will hold 3 summaries (Page one; Page two; Page three), including 2 from earlier", said)
+
+    def test_a_goal_s_own_summaries_are_not_from_earlier(self):
+        self.actor.runtime.memory.task_source = lambda: "plan1"
+        said = self.actor.accept("save the summary to a text file called robotics findings")
+        self.assertIn("will hold 2 summaries (Page one; Page two), about 4 words", said)
+        self.assertNotIn("earlier", said)
+
+
 class FailedWriteTests(unittest.TestCase):
     """A file whose text cannot be written (a full disk) is not left behind empty, and why is kept
     (audit: failed-write-leaves-empty-file)."""
@@ -261,3 +314,93 @@ class FailedWriteTests(unittest.TestCase):
         record = self.actor.runtime.audit.records[-1]
         self.assertEqual((record["capability"], record["verified"]), ("create_file", False))
         self.assertIn("ENOSPC", record["evidence"])
+
+
+class BindingTests(unittest.TestCase):
+    """The approval of "save the summaries" covers the exact file its preview names and the exact text: the run writes
+    nothing else (audit: save-summary-approval-not-bound-to-content)."""
+
+    def setUp(self):
+        self.home = Path(tempfile.mkdtemp())
+        self.documents = self.home / "Documents"
+        self.documents.mkdir()
+        self.actor = _actor(Desk())
+        self.actor.runtime.home = self.home
+        self.actor.runtime.notes["reports"] = [("Page one", "First finding.", "https://example.org/one"),
+                                               ("Page two", "Second finding.", "https://example.org/two")]
+
+    def test_the_preview_names_the_exact_file_and_the_approval_covers_it(self):
+        (self.documents / "robotics-findings.txt").write_text("older\n")
+        said = self.actor.accept("save the summary to a text file called robotics findings")
+        self.assertTrue(said.startswith("The new file robotics-findings-2.txt in your documents folder will hold 2 "
+                                        "summaries (Page one; Page two)"), said)
+        asked = self.actor.runtime.audit.records[-1]
+        self.assertEqual((asked["approval"], asked["arguments"]["file"]), ("pending", "robotics-findings-2.txt"))
+        self.assertEqual(self.actor.accept("approve"),
+                         "Made the file robotics-findings-2.txt in Documents with 2 summaries and their web addresses.")
+        self.assertEqual((self.documents / "robotics-findings.txt").read_text(), "older\n")
+
+    def test_summaries_that_changed_after_the_preview_are_not_written(self):
+        self.assertIn("will hold 2 summaries", self.actor.accept("save the summary to a text file called robotics findings"))
+        self.actor.runtime.notes["reports"].append(("Page three", "Third finding.", "https://example.org/three"))
+        self.assertEqual(self.actor.accept("approve"), "The summaries changed after you were asked, so I saved nothing. "
+                                                       "Say it again to hear what would be saved.")
+        self.assertEqual(sorted(self.documents.iterdir()), [])
+        self.assertFalse(self.actor.runtime.audit.records[-1]["verified"])
+
+    def test_a_file_that_appears_after_the_preview_is_not_swapped_for_another(self):
+        self.actor.accept("save the summary to a text file called robotics findings")
+        (self.documents / "robotics-findings.txt").write_text("made meanwhile\n")
+        self.assertEqual(self.actor.accept("approve"), "A file called robotics-findings.txt appeared in Documents after "
+                                                       "you were asked, so I saved nothing. Say it again for a new name.")
+        self.assertEqual([path.name for path in self.documents.iterdir()], ["robotics-findings.txt"])
+        self.assertEqual((self.documents / "robotics-findings.txt").read_text(), "made meanwhile\n")
+
+    def test_a_step_that_was_never_previewed_writes_nothing(self):
+        from types import SimpleNamespace
+
+        from voice_os.cancel import CancelToken
+        from voice_os.makefiles import run_save_summary
+
+        ctx = SimpleNamespace(notes=dict(self.actor.runtime.notes), home=self.home, cancel=CancelToken())
+        said = run_save_summary({"name": "robotics findings", "where": "documents"}, ctx)
+        self.assertTrue(said.startswith("I was not asked about an exact file, so I saved nothing."), said)
+        self.assertEqual(sorted(self.documents.iterdir()), [])
+
+    @staticmethod
+    def _long(task=""):
+        """Fifteen summaries (pages A to O) whose blocks in the file are 1998 characters each: ten fit in one file."""
+        letters = "ABCDEFGHIJKLMNO"
+        kept = [(f"Page {letter}", (f"Finding {letter}: " + "word " * 400)[:1968] + ".",
+                 f"https://example.org/{letter.lower()}") for letter in letters]
+        return [(*entry, task) if task else entry for entry in kept]
+
+    def test_text_too_long_for_one_file_is_said_and_only_whole_newest_summaries_are_written(self):
+        self.actor.runtime.notes["reports"] = self._long()
+        said = self.actor.accept("save the summary to a text file called robotics findings")
+        self.assertIn("will hold 10 summaries (Page F; Page G; Page H; Page I; Page J and 5 more)", said)
+        self.assertIn("the 5 oldest summaries kept do not fit in one file and are left out", said)
+        self.assertEqual(self.actor.accept("approve"),
+                         "Made the file robotics-findings.txt in Documents with 10 summaries and their web addresses. "
+                         "The 5 oldest did not fit in one file, so it does not have them.")
+        text = (self.documents / "robotics-findings.txt").read_text()
+        blocks = text.rstrip("\n").split("\n\n")
+        self.assertEqual([block.split("\n")[0] for block in blocks], [f"Page {letter}" for letter in "FGHIJKLMNO"])
+        self.assertTrue(all(len(block) == 1998 and block.endswith(".") for block in blocks))
+
+    def test_a_goal_whose_own_summaries_do_not_fit_saves_nothing(self):
+        self.actor.runtime.notes["reports"] = self._long("plan1")
+        self.actor.runtime.memory.task_source = lambda: "plan1"
+        said = self.actor.accept("save the summary to a text file called robotics findings")
+        self.assertTrue(said.startswith("The 15 summaries of this request come to more than the 20000 characters one "
+                                        "saved file holds, so I saved nothing."), said)
+        self.assertIsNone(self.actor.runtime.pending)
+        self.assertEqual(sorted(self.documents.iterdir()), [])
+
+    def test_a_preview_that_fails_asks_nothing_and_runs_nothing(self):
+        with mock.patch("voice_os.makefiles._gathered", side_effect=RuntimeError("broken")):
+            said = self.actor.accept("save the summary to a text file called robotics findings")
+        self.assertEqual(said, "I could not work out what that would do, so I did nothing.")
+        self.assertIsNone(self.actor.runtime.pending)
+        self.assertEqual(self.actor.accept("approve"), "There is nothing to approve.")
+        self.assertEqual(sorted(self.documents.iterdir()), [])
