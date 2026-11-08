@@ -30,8 +30,10 @@ _SEVERITY = (Outcome.UNKNOWN, Outcome.FAILED, Outcome.CANCELLED, Outcome.BLOCKED
 _NOT_RUN = frozenset(
     {"dry run", "read only", "blocked", "unknown capability", "arguments do not match", "privileged argument"}
 )
-# The key may already have been pressed or the work may have started.
-_UNCONFIRMED = frozenset({"timeout", "error", "title unchanged", "no read-back", "nothing changed after click"})
+# The key may already have been pressed or the work may have started. A click after which its window was no longer
+# shown (voice_os.clicks) may have done anything.
+_UNCONFIRMED = frozenset({"timeout", "error", "title unchanged", "no read-back", "nothing changed after click",
+                          "window gone after click"})
 
 
 @dataclass(frozen=True)

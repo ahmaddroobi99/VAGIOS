@@ -13,8 +13,9 @@ Send", "Save File", "add" in "Add to Firefox") is not clicked: the whole label h
 applies. A click
 counts only when something visible changed afterwards: the title, the window
 in front, or a 32x32 thumbnail taken with the pointer already on the control,
-so a hover colour alone does not count. A click that changed nothing is
-reported as unconfirmed and is never repeated.
+so a hover colour alone does not count (voice_os.visualcheck, which any
+capability may use). A click that changed nothing, or after which its window
+was no longer shown, is reported as unconfirmed and is never repeated.
 """
 
 from __future__ import annotations
@@ -27,11 +28,20 @@ from typing import Any
 from voice_os.a11y import Control
 from voice_os.dictation import window_in_use
 from voice_os.screen import Word
+from voice_os.visualcheck import (
+    CHANGED, GONE, PIXEL_STEP, PIXELS_CHANGED, Signature, difference, take, wait_for_change,
+)
 
 CHANGE_SECONDS = 2.5
-# Grey levels out of 255. A blinking caret moves a 32x32 thumbnail by well under this.
-_PIXEL_STEP = 24
-_PIXELS_CHANGED = 3
+# The evidence of a click after which its window was no longer shown: unconfirmed (voice_os.contracts reads it as
+# UNKNOWN, never repeated).
+WINDOW_GONE = "window gone after click"
+# The window signature and its comparison now live in voice_os.visualcheck; voice_os.hints, menus and keyactions
+# judge their own actions with them under these older names.
+_PIXEL_STEP, _PIXELS_CHANGED = PIXEL_STEP, PIXELS_CHANGED
+Look = Signature
+_look = take
+changed = difference
 _MIN_CONFIDENCE = 30.0
 ORDINALS = {"first": "1", "second": "2", "third": "3", "fourth": "4", "fifth": "5", "last": "last"}
 # A label with one of these words sends, pays, deletes, installs, publishes or downloads something.
@@ -112,48 +122,6 @@ def label_matches(words: list[Word], label: str) -> list[Word]:
                     )
                 )
     return sorted(found, key=lambda item: (item.top, item.left))
-
-
-@dataclass(frozen=True)
-class Look:
-    """What a click is judged against."""
-
-    title: str
-    active: int | None
-    picture: bytes
-
-
-def _look(desktop: Any, wid: int) -> Look:
-    try:
-        title = str(desktop.title(wid) or "")
-    except Exception:
-        title = ""
-    try:
-        active = desktop.active_window()
-    except Exception:
-        active = None
-    try:
-        picture = bytes(desktop.thumbnail(wid) or b"")
-    except Exception:
-        picture = b""
-    return Look(title, getattr(active, "id", None), picture)
-
-
-def changed(before: Look, after: Look) -> str:
-    """Why the window counts as changed, or "" when it does not."""
-    # Failed observations use None/empty strings. Losing that evidence is not
-    # proof of a successful click, especially when a window disappears.
-    if before.active is None or after.active is None:
-        return ""
-    if before.title and after.title and after.title != before.title:
-        return "title changed"
-    if after.active != before.active:
-        return "another window came to the front"
-    if before.picture and len(after.picture) == len(before.picture):
-        moved = sum(1 for old, new in zip(before.picture, after.picture, strict=True) if abs(old - new) > _PIXEL_STEP)
-        if moved >= _PIXELS_CHANGED:
-            return f"{moved} of {len(before.picture)} thumbnail pixels changed"
-    return ""
 
 
 # Words closer than this many word heights read as one label ("save and send"); separate controls sit further apart.
@@ -402,7 +370,7 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
     x, y = word.left + word.width // 2, word.top + word.height // 2
     desktop.point(x, y, window=where)
     ctx.cancel.check()
-    before = _look(desktop, target.wid)
+    before = take(desktop, target.wid)
     ctx.cancel.check()
     if chosen.role:
         # Absolute accessible coordinates are stale if the control moves or its
@@ -426,18 +394,15 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
         return problem
     desktop.click(x, y, window=where)
     ctx.cancel.check()
-    end = time.monotonic() + CHANGE_SECONDS
-    reason = ""
-    while not reason and time.monotonic() < end:
-        ctx.cancel.check()
-        time.sleep(0.25)
-        ctx.cancel.check()
-        reason = changed(before, _look(desktop, target.wid))
-        ctx.cancel.check()
-    ctx.cancel.check()
-    ctx.notes["click"] = reason or "nothing changed after click"
+    verdict = wait_for_change(desktop, target.wid, before, time.monotonic() + CHANGE_SECONDS, ctx.cancel)
+    reason = verdict.reason if verdict.kind == CHANGED else ""
+    ctx.notes["click"] = reason or (WINDOW_GONE if verdict.kind == GONE else "nothing changed after click")
     ctx.notes["click_via"] = (f"{chosen.role} by {named_by}" if chosen.role else via) + (
         f" (browser bridge not used: {bridge_problem})" if bridge_problem else "")
+    if verdict.kind == GONE:
+        # A window that went away is no proof of what the click did; the click is unconfirmed, never repeated.
+        return (f"I clicked {label} in {target.label}, and then its window was no longer shown, so I cannot confirm "
+                "what the click did. Check it before trying again.")
     if not reason:
         return f"I clicked {label} in {target.label}, but nothing visible changed. Check it before trying again."
     return f"Clicked {label} in {target.label}."
