@@ -2,7 +2,7 @@
 
 Said by voice: "remind me in 20 minutes to stretch", "every weekday at 9 read my notes", "at 9 pm maximize
 firefox", "when my download finishes tell me"; then "what is scheduled", "cancel the 9 o'clock reminder", "cancel
-schedule 2", "cancel all reminders" (voice_os.ptt.Actor).
+schedule 2", "cancel all reminders" (voice_os.actorschedules, for voice_os.ptt.Actor).
 
 - **What a schedule is.** ``Schedule``: an id ("1", "2", … so it can be said), what to do, when, when it was made,
   when it last ran, when it runs next, and whether it is still on. What to do is a reminder that is only said, or a
