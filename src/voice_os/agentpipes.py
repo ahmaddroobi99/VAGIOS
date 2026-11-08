@@ -233,7 +233,18 @@ class Pipelines:
         with self._lock:
             self._live[pipe.id] = pipe
         self.save(pipe)
-        started = self._start(pipe, 0, ctx)
+        try:
+            started = self._start(pipe, 0, ctx)
+        except Exception as error:
+            # Never left running with no thread to run it (that would refuse every later pipeline): step 1 fails here.
+            with self._lock:
+                first = pipe.steps[0]
+                if pipe.state == RUNNING:
+                    first.state, first.error = FAILED, f"it could not start: {error}"
+                    self._end(pipe, FAILED, f"step 1 of {len(pipe.steps)}, {first.label}, did not start")
+                self._live.pop(pipe.id, None)
+            self.save(pipe)
+            raise
         if started != "":
             with self._lock:
                 self._live.pop(pipe.id, None)

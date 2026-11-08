@@ -147,6 +147,17 @@ class PlanTests(PipelineFixture):
                                                     "agents doing, or cancel the pipeline.")
         self.assertIsNone(self.actor.runtime.pending)
 
+    def test_a_first_step_that_breaks_while_starting_leaves_no_pipeline_running(self):
+        """An error while step 1 starts (here the request file cannot be written) fails the pipeline; it never stays
+        running with no thread to run it, which would refuse every later pipeline."""
+        with mock.patch.object(Board, "start", side_effect=OSError(28, "No space left on device")):
+            self.assertEqual(self.approve(), "That did not finish.")
+        saved = self.saved()
+        self.assertEqual((saved[0]["state"], [step["state"] for step in saved[0]["steps"]]),
+                         ("failed", ["failed", "skipped"]))
+        self.assertTrue(self.approve().startswith("Started the pipeline on Robotics-Sim"))
+        self.assertEqual(self.settled()["state"], "done")
+
     def test_with_codex_in_a_terminal_a_pipeline_is_still_planned_as_read_only_jobs(self):
         """Typing several agents' requests into one agent's box cannot chain them; the pipeline runs headless."""
         desk, actor = agentjob_tests.TerminalStillWinsTests._terminal(self)
