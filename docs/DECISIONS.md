@@ -1269,3 +1269,35 @@ Details, alternatives and measurements per area: `docs/phase7/browser.md`, `docs
   its own verbs); "half past nine" and "quarter to ten"; editing a schedule; a recurring download trigger; the
   live check in the window (MANUAL-PENDING: say "remind me in one minute to stretch", "approve", wait a minute).
 - **Evidence:** `docs/TESTLOG.md` 2026-11-08 15:31.
+
+## 2026-11-08 16:16 MST — Schedules after M8.1: checked through `Runtime.spec_for`; the actor's schedule code moved to `actorschedules.py` (`feat/p8-bound-steps`)
+
+- **Decision:** a scheduled command phrase is checked with `Runtime.spec_for` (M8.1's one parse of a step's words),
+  replacing `Actor._check_step`, which M8.1 removed (the Phase 12 entry of 15:31 named it). A phrase the planner
+  refuses, or whose spec would be tier 4 or is not one command Voice OS can run, is never kept; the preview's tier is
+  the spec's. The fixed planner makes one-step tasks only, so what is kept and said is unchanged; the planner now runs
+  once per scheduled phrase instead of twice. At its time the phrase still runs through `Runtime.command`, as if said
+  then, and `schedules.json` keeps format 1 (no spec stored).
+- **Decision:** the actor's schedule handling (make, list and cancel by voice, the free check, the turn count, the tick
+  and a schedule's run) moves unchanged from `ptt.py` into `voice_os.actorschedules.ActorSchedules` (`Actor.schedules`),
+  so `ptt.py` is back within NFR-005.2's 1,987 lines (2,191 → 1,987; the budget is unchanged). `ptt.py` keeps the calls:
+  `accept()` holds `schedules.turn()`, `_accept()` routes to `schedules.handle()` before the in-memory reminders, and
+  `Actor.tick_schedules` is `schedules.tick` (the window and the tests call it as before). The module takes the concrete
+  `Actor` (typed under `TYPE_CHECKING`, so mypy checks every attribute it reads); no Protocol, layer or thread is added
+  (NFR-005.1). *Alternatives:* raise the budget (refused by the brief); move the class into `schedules.py` (one import
+  line fewer in `ptt.py`, but the file model and the actor's glue would share a 1,100-line module).
+- **Open, for review:** whether a schedule's run at its time should run from a spec stored when it was made
+  (REQ-P8-006.1, "every autonomous action shall be an ActionSpec"); today it plans its words then, as a spoken command
+  does, so pack claims, window binding and the tier are those of that moment.
+- **Evidence:** `docs/TESTLOG.md` 2026-11-08 16:16.
+
+## 2026-11-08 — A schedule's command is planned when it fires, not frozen when it is made
+
+- **Decision:** keep planning a due schedule's words through the runtime at fire time (as if said then); do not store
+  an ActionSpec in `state/schedules.json` at creation.
+- **Alternatives:** store the spec at creation and run it at fire time (REQ-P8-006.1 read literally).
+- **Reason:** a spec binds a target (window id, tab, file) that exists when the schedule is made, not when it fires
+  hours or days later; planning at fire time binds today's target, and anything of tier 2 or above still asks for its
+  own approve then, so no authority is carried forward. The creation-time check (`Runtime.spec_for`) still refuses
+  phrases that cannot be scheduled. Revisit with REQ-P8-006 if Ahmad wants schedules to fail rather than re-plan when
+  the meaning of their words changes.

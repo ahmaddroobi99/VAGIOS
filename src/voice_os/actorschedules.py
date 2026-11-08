@@ -1,0 +1,253 @@
+"""The actor's schedules (voice_os.schedules): made, listed and cancelled by voice, and what is due said or run.
+
+Moved out of voice_os.ptt, which must not grow (PHASE8_REQUIREMENTS NFR-005.2). The actor keeps only its calls:
+``Actor.accept`` holds a ``turn`` while it runs, ``Actor._accept`` hands words to ``handle`` before the in-memory timers
+and reminders (voice_os.everyday) see them, and ``Actor.tick_schedules`` is ``tick``, which the window's schedule thread
+calls (schedules.keep_ticking).
+
+A command phrase is checked when it is scheduled as a task's step is planned (Runtime.spec_for: the fixed planner,
+which has no side effects, plans it into one ActionSpec with the tier the registry gives it). A phrase refused there,
+a tier-4 one among them, is never kept, and the preview says from the spec's tier whether it will ask each time. At its
+time it runs through the runtime as if it had been said then (Runtime.command), so a step of tier 2 or more asks for
+its own approve, which only you can give.
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from dataclasses import asdict
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from voice_os import schedules as sched
+from voice_os.cancel import CancelToken
+from voice_os.everyday import LIST_PHRASES as TIMER_LISTS, understood as everyday_phrase
+from voice_os.schedules import Clock, Request, Schedule, ScheduleBook, Scheduler
+
+if TYPE_CHECKING:
+    from voice_os.ptt import Actor
+
+
+class ActorSchedules:
+    """One actor's schedules and download trigger, kept in a file (``path``) by the window only, which alone runs them;
+    without one there are none, and "remind me in ten minutes …" stays an in-memory reminder (voice_os.everyday)."""
+
+    def __init__(self, actor: Actor, path: Path | None, clock: Clock | None, downloads: Path | None) -> None:
+        self.actor = actor
+        self.scheduler: Scheduler | None = None
+        if path is not None:
+            self.scheduler = Scheduler(ScheduleBook(path, clock or Clock()), downloads or Path.home() / "Downloads")
+        # Said by the actor once, before its first reply: the schedule file could not be read and was set aside.
+        self.problem = self.scheduler.book.problem if self.scheduler is not None else ""
+        # How many commands are in hand now (accept, and a schedule's run): a schedule waits while any is.
+        self._turns = 0
+        self._turn_lock = threading.Lock()
+        self._tick_lock = threading.Lock()
+
+    @contextmanager
+    def turn(self) -> Iterator[None]:
+        """A command in hand while the block runs (Actor.accept): no schedule is said or run meanwhile."""
+        self._turn(1)
+        try:
+            yield
+        finally:
+            self._turn(-1)
+
+    def _turn(self, step: int) -> None:
+        with self._turn_lock:
+            self._turns += step
+
+    def _free(self) -> bool:
+        """Nothing is in hand: no command runs, no approval or question waits (the broker's live request), no words are
+        being written or offered ("Did you mean", until its time runs out), and Voice OS is not paused. Each of these
+        ends by itself or by your words, so a schedule is never held back for good."""
+        actor = self.actor
+        offered = actor.suggested
+        return not (actor.paused or self._turns or actor.approvals.waiting() is not None
+                    or (offered is not None and time.monotonic() <= offered[1])
+                    or actor.field.drafting or actor.field.awaiting_confirmation or actor.writer.drafting
+                    or actor.page.drafting)
+
+    def tick(self, ready: Callable[[], bool] = lambda: True) -> None:
+        """One check of the schedules (Actor.tick_schedules), from the window's schedule thread or a test.
+
+        What is due is said or run on this thread only when Voice OS is free (``_free``) and ``ready()`` agrees: the
+        window's own check that no command of its runs and nothing is being recorded or said. Otherwise it waits for a
+        later check, and past schedules.GRACE_SECONDS it is reported missed, never run late. A reminder is said
+        (Actor.notify); a command runs through the runtime as if said now, and a step of tier 2 or more asks for its
+        own approve, which only you can give."""
+        scheduler = self.scheduler
+        if scheduler is None or not self._tick_lock.acquire(blocking=False):
+            return
+        try:
+            if not scheduler.pending() or not self._free() or not ready():
+                return
+            lines = [scheduler.report] if scheduler.report else []
+            scheduler.report = ""
+            due = scheduler.due()
+            lines.extend(due.missed)
+            finished = scheduler.downloads_done()
+            if finished:
+                lines.append(finished)
+            for line in lines:
+                self.actor.notify(line)
+            for schedule in due.run:
+                if not self._free():
+                    # A run before it left a question; the rest wait for a later check.
+                    break
+                scheduler.ran(schedule)
+                self._fire(schedule)
+        finally:
+            self._tick_lock.release()
+
+    def _fire(self, schedule: Schedule) -> None:
+        actor = self.actor
+        if schedule.action != sched.RUN:
+            actor.notify(f"Reminder: {schedule.what}.")
+            return
+        if actor.cancel.cancelled:
+            # Stop ended what ran then, not what was planned: this run has a token of its own, which Stop ends too.
+            actor.use_cancel(CancelToken())
+        self._turn(1)
+        try:
+            said = actor.runtime.command(schedule.what)
+        except Exception:
+            said = "That did not finish."
+        finally:
+            self._turn(-1)
+        said = actor._say(f"Scheduled: {schedule.what}. {said}".strip())
+        asked = actor.approvals.waiting()
+        actor.notify(said)
+        # A question it asked is timed from when it has been said, as a reply's is (approvals.Broker.heard).
+        actor.approvals.heard(asked)
+
+    def handle(self, text: str) -> str | None:
+        """Make, list or cancel schedules; None when the words are about none. Without a schedule file only the
+        in-memory reminders and timers of voice_os.everyday answer, as before."""
+        scheduler = self.scheduler
+        if scheduler is None:
+            if everyday_phrase(text):
+                return None
+            asked = sched.understand(text, Clock())
+            if asked is not None or text in sched.LIST_PHRASES or sched.cancel_request(text) is not None:
+                return sched.WINDOW_ONLY
+            return None
+        if text in sched.LIST_PHRASES or text in TIMER_LISTS:
+            return self._listing(scheduler)
+        cancel = sched.cancel_request(text)
+        if cancel is not None:
+            return self._cancel(scheduler, *cancel)
+        request = sched.understand(text, scheduler.clock)
+        if request is None or isinstance(request, str):
+            return request
+        return self._offer(scheduler, request)
+
+    def _offer(self, scheduler: Scheduler, request: Request) -> str:
+        """Check the schedule and ask for it with a preview of exactly what will run and when (the actor's own question:
+        "approve" keeps it). A phrase the fixed planner knows is a command, planned once into the ActionSpec a task's
+        step runs from (Runtime.spec_for), and the preview says the spec's tier; a phrase it refuses, one that plans
+        to a tier-4 step and an answer word are never kept; other words are only said."""
+        actor = self.actor
+        if actor.runtime.read_only:
+            return "Read only mode will not schedule anything."
+        action, tier = sched.SAY, 0
+        if request.when.kind != sched.EVENT and not request.remind:
+            phrase = request.what
+            if phrase in sched.ANSWERS:
+                return f"I will not schedule {phrase}: a schedule never answers for you."
+            spec = actor.runtime.spec_for(phrase)
+            if isinstance(spec, str):
+                return f"I cannot schedule that. {spec}"
+            if spec is not None:
+                action, tier = sched.RUN, spec.tier
+        if len(scheduler.book.enabled()) >= sched.MAX_SCHEDULES:
+            return f"I already keep {sched.MAX_SCHEDULES} schedules. Say cancel all reminders, or cancel one, first."
+        shown = sched.preview(request, action, tier, scheduler.clock.now(), scheduler.clock,
+                              scheduler.watch.folder.name)
+        if actor.dry_run:
+            return f"I would schedule this: {shown[:1].lower()}{shown[1:]} Dry run keeps nothing."
+        return actor._ask_confirm(
+            f"{shown} Schedules run only while Voice OS runs. Say approve to schedule it, or reject.",
+            lambda: self._keep(scheduler, request, action),
+            sched.CREATE.name, {"action": action, "what": request.what, "when": asdict(request.when)},
+        )
+
+    def _keep(self, scheduler: Scheduler, request: Request, action: str) -> str:
+        """After approve: the schedule is written, read back from the file, and logged without its words."""
+        audit = self.actor.runtime.audit
+        step = sched.CREATE
+        try:
+            kept = scheduler.add(request, action)
+        except OSError as error:
+            audit.append({"capability": step.name, "arguments": {"action": action, "when": request.when.kind},
+                          "tier": step.tier, "approval": "spoken", "outcome": "The schedule was not saved.",
+                          "verified": False, "evidence": f"write failed: {error.strerror or error}"})
+            return f"I could not save the schedule: {error.strerror or error}."
+        verified, evidence = step.verify(scheduler.book.path, [kept.id])
+        audit.append({"capability": step.name, "tier": step.tier, "approval": "spoken",
+                      "arguments": {"schedule": kept.id, "action": kept.action, "when": kept.when.kind},
+                      "outcome": f"Scheduled {kept.id}." if verified else "The schedule was not read back.",
+                      "verified": verified, "evidence": evidence})
+        if not verified:
+            return f"I could not confirm the schedule: {evidence}."
+        return f"Scheduled. Schedule {kept.id}: {sched.item(kept, scheduler.clock.now(), scheduler.clock)}."
+
+    def _listing(self, scheduler: Scheduler) -> str:
+        now = scheduler.clock.now()
+        kept = scheduler.book.enabled()
+        line = "Nothing is scheduled."
+        if kept:
+            line = f"{len(kept)} scheduled. " + " ".join(
+                f"Schedule {item.id}: {sched.item(item, now, scheduler.clock)}." for item in kept)
+        reminders = self.actor.reminders
+        if reminders.waiting:
+            # Timers stay in memory (voice_os.everyday).
+            line += " " + reminders.listing()
+        return line
+
+    def _cancel(self, scheduler: Scheduler, how: str, value: str) -> str:
+        """Cancel all, one by its number, or the one the words describe; several that fit are named, and nothing is
+        cancelled until one is chosen by its number."""
+        if self.actor.runtime.read_only:
+            return "Read only mode will not cancel schedules."
+        now, clock = scheduler.clock.now(), scheduler.clock
+        if how == "all":
+            chosen = scheduler.book.enabled()
+            reminders = self.actor.reminders
+            timers = reminders.cancel_all() if reminders.waiting else ""
+            if not chosen:
+                return timers or "Nothing is scheduled."
+            said = self._drop(scheduler, chosen)
+            return f"{said} {timers}".strip()
+        if how == "number":
+            chosen = [item for item in scheduler.book.enabled() if item.id == value]
+        else:
+            chosen = sched.matching(scheduler, value)
+        if not chosen:
+            return sched.NO_MATCH
+        if len(chosen) > 1:
+            listed = "; ".join(f"schedule {item.id}, {sched.item(item, now, clock)}" for item in chosen)
+            choices = [f"cancel schedule {item.id}" for item in chosen]
+            return f"{len(chosen)} schedules match: {listed}. Say {', '.join(choices[:-1])} or {choices[-1]}."
+        [one] = chosen
+        said = self._drop(scheduler, chosen)
+        if not said.startswith("Cancelled"):
+            return said
+        return f"Cancelled schedule {one.id}: {sched.item(one, now, clock, upcoming=False)}."
+
+    def _drop(self, scheduler: Scheduler, chosen: list[Schedule]) -> str:
+        step = sched.CANCEL
+        ids = [item.id for item in chosen]
+        try:
+            scheduler.cancel(ids)
+        except OSError as error:
+            return f"I could not change the schedules: {error.strerror or error}."
+        verified, evidence = step.verify(scheduler.book.path, ids)
+        said = f"Cancelled {len(ids)} schedule{'s' if len(ids) != 1 else ''}."
+        self.actor.runtime.audit.append({"capability": step.name, "arguments": {"schedules": " ".join(ids)},
+                                         "tier": step.tier, "approval": "not_required", "outcome": said,
+                                         "verified": verified, "evidence": evidence})
+        return said if verified else f"I could not confirm that: {evidence}."

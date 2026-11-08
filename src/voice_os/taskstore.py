@@ -1,12 +1,17 @@
 """Tasks of several steps, kept on disk so a crash or a restart does not lose them.
 
 One SQLite file (state/tasks.sqlite3, mode 600) holds each task's goal, its
-ordered steps as you said them (or as a checked plan gave them), where it is
-in the state machine, and for each step whether it was verified. Spoken
-replies, page text and dictated words are not stored. On start, tasks that
-were running or waiting are marked interrupted; nothing is re-run on its own.
-A file SQLite cannot read is set aside as tasks.sqlite3.corrupt-<UTC time>
+ordered steps as you said them (or as a checked plan gave them), each step's
+ActionSpec as it was planned (voice_os.contracts; what a resumed task runs),
+where it is in the state machine, and for each step whether it was verified.
+Spoken replies, page text and dictated words are not stored. On start, tasks
+that were running or waiting are marked interrupted; nothing is re-run on its
+own. A file SQLite cannot read is set aside as tasks.sqlite3.corrupt-<UTC time>
 (voice_os.paths.set_aside) and an empty one started; ``problem`` says so.
+
+Schema 2 (PRAGMA user_version) added the ``specs`` column; a schema 1 file is
+migrated in place when it opens, and its tasks keep every row (their steps
+have no spec and are planned again, once, if they are resumed).
 """
 
 from __future__ import annotations
@@ -15,10 +20,13 @@ import json
 import os
 import sqlite3
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
+from voice_os.contracts import ActionSpec
 from voice_os.paths import open_private, private_dir, set_aside
+
+SCHEMA = 2
 
 # The task state machine. "interrupted" is set at start for tasks a crash or exit left open.
 STATUSES = (
@@ -45,6 +53,11 @@ class StoredTask:
     updated: float
     # What was in front when the task last moved: the window's kind and title.
     screen: str = ""
+    # Each step's ActionSpec as planned; None for a step with none (the actor's own phrase, or a task stored before
+    # specs were). Never a model's or a page's: made by the planner and checked against the registry.
+    specs: list[ActionSpec | None] = field(default_factory=list)
+    # Why a stored spec could not be read back (a damaged or changed row): such a task is not run again.
+    unreadable: str = ""
 
     def next_index(self) -> int:
         """The first step that is not verified or skipped; len(steps) when all are."""
@@ -93,8 +106,15 @@ class TaskStore:
             with db:
                 db.execute(
                     "CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, goal TEXT, source TEXT, status TEXT, "
-                    "steps TEXT, step_states TEXT, tiers TEXT, created REAL, updated REAL, screen TEXT)"
+                    "steps TEXT, step_states TEXT, tiers TEXT, created REAL, updated REAL, screen TEXT, "
+                    "specs TEXT NOT NULL DEFAULT '[]')"
                 )
+                # Schema 1 had no specs: its rows stay, each with an empty list (no step has a spec).
+                if "specs" not in {row[1] for row in db.execute("PRAGMA table_info(tasks)")}:
+                    db.execute("ALTER TABLE tasks ADD COLUMN specs TEXT NOT NULL DEFAULT '[]'")
+                # Raised, never lowered: a file a newer Voice OS wrote keeps its own number.
+                if int(db.execute("PRAGMA user_version").fetchone()[0]) < SCHEMA:
+                    db.execute(f"PRAGMA user_version = {SCHEMA}")
         finally:
             if self.path is not None:
                 db.close()
@@ -112,16 +132,20 @@ class TaskStore:
         db = self._connect()
         with db:
             db.execute(
-                "INSERT OR REPLACE INTO tasks VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT OR REPLACE INTO tasks (id, goal, source, status, steps, step_states, tiers, created, updated, "
+                "screen, specs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (task.task_id, task.goal, task.source, task.status, json.dumps(task.steps), json.dumps(task.step_states),
-                 json.dumps(task.tiers), task.created, task.updated, task.screen),
+                 json.dumps(task.tiers), task.created, task.updated, task.screen,
+                 json.dumps([None if spec is None else spec.to_json() for spec in task.specs])),
             )
         if self.path is not None:
             db.close()
 
-    def create(self, task_id: str, goal: str, steps: list[str], tiers: list[int], source: str) -> StoredTask:
+    def create(self, task_id: str, goal: str, steps: list[str], tiers: list[int], source: str,
+               specs: list[ActionSpec | None] | None = None) -> StoredTask:
         now = time.time()
-        task = StoredTask(task_id, goal, source, "created", list(steps), ["pending"] * len(steps), list(tiers), now, now)
+        task = StoredTask(task_id, goal, source, "created", list(steps), ["pending"] * len(steps), list(tiers), now, now,
+                          specs=list(specs) if specs is not None else [None] * len(steps))
         self._save(task)
         self._trim()
         return task
@@ -210,14 +234,34 @@ class TaskStore:
         db = self._connect()
         try:
             rows = db.execute(
-                "SELECT id, goal, source, status, steps, step_states, tiers, created, updated, screen FROM tasks " + clause,
+                "SELECT id, goal, source, status, steps, step_states, tiers, created, updated, screen, specs FROM tasks "
+                + clause,
                 values,
             ).fetchall()
         finally:
             if self.path is not None:
                 db.close()
-        return [
-            StoredTask(row[0], row[1], row[2], row[3], json.loads(row[4]), json.loads(row[5]), json.loads(row[6]),
-                       row[7], row[8], row[9] or "")
-            for row in rows
-        ]
+        tasks = []
+        for row in rows:
+            task = StoredTask(row[0], row[1], row[2], row[3], json.loads(row[4]), json.loads(row[5]),
+                              json.loads(row[6]), row[7], row[8], row[9] or "")
+            task.specs, task.unreadable = _specs(row[10], len(task.steps))
+            tasks.append(task)
+        return tasks
+
+
+def _specs(raw: str | None, count: int) -> tuple[list[ActionSpec | None], str]:
+    """A row's stored specs, one a step (None for a step without one), and why any could not be read ("")."""
+    try:
+        stored = json.loads(raw or "[]")
+    except ValueError:
+        return [None] * count, "its stored steps could not be read"
+    if not isinstance(stored, list) or (stored and len(stored) != count):
+        return [None] * count, "its stored steps do not match its steps"
+    specs: list[ActionSpec | None] = []
+    for number, item in enumerate(stored, 1):
+        spec = None if item is None else ActionSpec.from_json(item)
+        if isinstance(spec, str):
+            return [None] * count, f"step {number}'s stored action could not be used: {spec}"
+        specs.append(spec)
+    return specs or [None] * count, ""

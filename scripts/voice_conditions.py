@@ -611,8 +611,9 @@ def _everyday(text: str) -> bool:
 
 
 def _schedules(text: str) -> bool:
-    """Make, list or cancel a schedule as the window does (Actor._schedule_command, with state/schedules.json): asked
-    first, or answered in words; nothing runs. A reminder is a schedule there; a timer stays everyday's."""
+    """Make, list or cancel a schedule as the window does (actorschedules.ActorSchedules.handle, with
+    state/schedules.json): asked first, or answered in words; nothing runs. A reminder is a schedule there; a timer
+    stays everyday's."""
     return (text in schedules.LIST_PHRASES or schedules.cancel_request(text) is not None
             or schedules.understand(text, schedules.Clock()) is not None)
 

@@ -24,16 +24,25 @@ onto these classes:
 - CANCELLED: CANCELLED, a stop or a cancelled approval.
 - TIMED_OUT: UNKNOWN with evidence "timeout": the work may have started.
 
-BLOCKED (policy, a rejected or expired approval, a dry run, read only) is a
-step that did not run.
+BLOCKED (policy, a rejected or expired approval, a dry run, read only, a
+stored spec the registry no longer matches) is a step that did not run.
+
+A step of a task is an ActionSpec (Phase 8, REQ-P8-006.1): the capability,
+its checked arguments, the target they name, the tier and approval from the
+registry, idempotence, retries, time limit and the check that verifies it.
+It is made once, when the step's words are planned, kept with the task, and
+run from these fields, never planned again from the words.
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
+from types import MappingProxyType
 from typing import Any
 
 
@@ -49,8 +58,11 @@ class Outcome(str, Enum):
 
 # Worst first: a step's outcome is the worst among the records it wrote.
 _SEVERITY = (Outcome.UNKNOWN, Outcome.FAILED, Outcome.CANCELLED, Outcome.BLOCKED, Outcome.WAITING, Outcome.SUCCEEDED)
+# A stored spec whose capability, arguments or tier the registry no longer gives is refused (Runtime.run_spec).
+STALE_SPEC = "spec no longer matches the registry"
 _NOT_RUN = frozenset(
-    {"dry run", "read only", "blocked", "unknown capability", "arguments do not match", "privileged argument"}
+    {"dry run", "read only", "blocked", "unknown capability", "arguments do not match", "privileged argument",
+     STALE_SPEC}
 )
 # The key may already have been pressed or the work may have started. A click after which its window was no longer
 # shown (voice_os.clicks) may have done anything.
@@ -83,6 +95,142 @@ class ActionRequest:
     arguments: Mapping[str, str]
     tier: int
     idempotent: bool
+
+
+# What the person says before a step of each tier runs (voice_os.policy.gate, voice_os.approvals.PHRASES).
+APPROVALS = {0: "none", 1: "none", 2: "approve", 3: "approve submit"}
+# The arguments that name what a step acts on, in the order they are looked for, and the kind of target each is.
+_TARGET_KEYS = (("window", "window"), ("app", "app"), ("site", "site"), ("page", "site"), ("project", "project"),
+                ("path", "file"), ("file", "file"), ("folder", "folder"), ("agent", "job"))
+
+
+@dataclass(frozen=True)
+class TargetRef:
+    """What a step acts on, by identity: the window, app, site, project, file, folder or coding agent its arguments
+    name ("none" when they name nothing). A window found when the step starts ("this window") carries its id once
+    the step is bound to it (voice_os.windows.BOUND); before that ``window_id`` is None."""
+
+    kind: str
+    name: str = ""
+    window_id: int | None = None
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.kind, str) or not self.kind or not isinstance(self.name, str):
+            raise ValueError("a target has a kind and a name in words")
+        if self.window_id is not None and (isinstance(self.window_id, bool) or not isinstance(self.window_id, int)):
+            raise ValueError("a window id is a number")
+
+    def fingerprint(self) -> str:
+        """A short fingerprint of the identity (SHA-256 over kind, name and window id)."""
+        raw = json.dumps([self.kind, self.name, self.window_id])
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
+
+def target_of(arguments: Mapping[str, str]) -> TargetRef:
+    """The target a step's arguments name: a bound window by its id and title, else the first naming argument; a
+    window not bound yet (voice_os.windows.UNBOUND) and named by nothing else is the window in use when it starts."""
+    wid = str(arguments.get("wid", ""))
+    if wid.isdigit():
+        return TargetRef("window", str(arguments.get("title", "")), int(wid))
+    for key, kind in _TARGET_KEYS:
+        value = arguments.get(key)
+        if value:
+            return TargetRef(kind, str(value))
+    return TargetRef("window") if "wid" in arguments else TargetRef("none")
+
+
+@dataclass(frozen=True)
+class ActionSpec:
+    """One step of a task, typed and planned once (REQ-P8-006.1; the fields of docs/PHASE8_REQUIREMENTS.md §8.1).
+
+    Made when the step's words are planned (voice_os.runtime.Runtime.spec_for), kept with the task (the task store,
+    a plan's step) and run from these fields (Runtime.run_spec): the words are kept for display only. The tier and
+    approval come from the registry, never from a model or a page, and are checked against it again before the
+    step runs. Constructing one with a field missing or wrong raises.
+    """
+
+    # "<task id>:<step index>", given when the task is stored; "" before.
+    action_id: str
+    capability: str
+    # As planned and checked by the registry (registry.validate); read only.
+    arguments: Mapping[str, str]
+    target: TargetRef
+    # registry.tier_for(capability, arguments) when planned, and the words that approve that tier.
+    tier: int
+    approval: str
+    idempotent: bool
+    retry_limit: int
+    timeout_s: float
+    # How the step is verified: the capability's own check of the observed state, by module and name.
+    verification: str
+    # The goal line the plan, "Say approve to …" and the audit log use, and what should be true afterwards.
+    goal: str
+    expects: str
+    # The words the step came from, for display only.
+    phrase: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.capability, str) or not self.capability:
+            raise ValueError("an action needs a capability")
+        if not all(isinstance(key, str) and isinstance(value, str) for key, value in dict(self.arguments).items()):
+            raise ValueError("arguments must be words")
+        object.__setattr__(self, "arguments", MappingProxyType(dict(self.arguments)))
+        if not isinstance(self.target, TargetRef):
+            raise ValueError("an action needs a target")
+        if isinstance(self.tier, bool) or self.tier not in APPROVALS:
+            raise ValueError(f"tier {self.tier!r} is not one a step can have")
+        if self.approval != APPROVALS[self.tier]:
+            raise ValueError(f"tier {self.tier} is approved by {APPROVALS[self.tier]!r}, not {self.approval!r}")
+        if not isinstance(self.idempotent, bool):
+            raise ValueError("idempotent must be true or false")
+        if isinstance(self.retry_limit, bool) or not isinstance(self.retry_limit, int) or self.retry_limit < 0:
+            raise ValueError("retry_limit must be a whole number, 0 or more")
+        if isinstance(self.timeout_s, bool) or not isinstance(self.timeout_s, (int, float)) or self.timeout_s <= 0:
+            raise ValueError("timeout_s must be a number of seconds")
+        for name in ("action_id", "verification", "goal", "expects", "phrase"):
+            if not isinstance(getattr(self, name), str):
+                raise ValueError(f"{name} must be text")
+
+    def digest(self) -> str:
+        """SHA-256 over what the step does: capability, arguments, the target's fingerprint, tier and goal line."""
+        raw = json.dumps([self.capability, dict(sorted(self.arguments.items())), self.target.fingerprint(),
+                          self.tier, self.goal])
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
+    def to_json(self) -> dict[str, Any]:
+        return {"action_id": self.action_id, "capability": self.capability, "arguments": dict(self.arguments),
+                "target": {"kind": self.target.kind, "name": self.target.name, "window_id": self.target.window_id},
+                "tier": self.tier, "approval": self.approval, "idempotent": self.idempotent,
+                "retry_limit": self.retry_limit, "timeout_s": self.timeout_s, "verification": self.verification,
+                "goal": self.goal, "expects": self.expects, "phrase": self.phrase, "digest": self.digest()}
+
+    @staticmethod
+    def from_json(raw: Any) -> ActionSpec | str:
+        """A stored spec, or why it is refused: a field missing or of the wrong kind, a tier no step can have, or a
+        digest that does not match the fields (the row changed after it was written)."""
+        if not isinstance(raw, Mapping):
+            return "the stored step is not a record"
+        try:
+            target = raw["target"]
+            if not isinstance(target, Mapping):
+                return "its target is not a record"
+            arguments = raw["arguments"]
+            if not isinstance(arguments, Mapping):
+                return "its arguments are not a record"
+            spec = ActionSpec(
+                action_id=raw["action_id"], capability=raw["capability"], arguments=arguments,
+                target=TargetRef(target["kind"], target["name"], target["window_id"]), tier=raw["tier"],
+                approval=raw["approval"], idempotent=raw["idempotent"], retry_limit=raw["retry_limit"],
+                timeout_s=raw["timeout_s"], verification=raw["verification"], goal=raw["goal"],
+                expects=raw["expects"], phrase=raw["phrase"],
+            )
+        except KeyError as missing:
+            return f"its field {missing.args[0]} is missing"
+        except (TypeError, ValueError) as wrong:
+            return str(wrong)
+        if raw.get("digest") != spec.digest():
+            return "it was changed after it was stored"
+        return spec
 
 
 @dataclass(frozen=True)

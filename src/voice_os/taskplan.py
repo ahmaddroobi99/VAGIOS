@@ -18,7 +18,7 @@ Code then decides everything that matters for safety and completeness:
   on 2026-11-01; now that plan is sent back once with the gap named.
 - **Steps:** each ``do`` must become exactly one registered capability through
   the fixed planner, each ``run`` must pass the command allowlist
-  (voice_os.commands), and nothing tier 4 is accepted (voice_os.autopilot.check_step).
+  (voice_os.commands), and nothing tier 4 is accepted (voice_os.stepcheck.check_step).
 - **Dependencies:** ids are unique, ``needs`` name real steps, there is no
   cycle, and steps run in an order that respects them (a stable topological
   sort, Kahn 1962, keeps the model's order where it already does).
@@ -37,6 +37,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from voice_os.contracts import ActionSpec
 from voice_os.packs import planner_commands
 
 MAX_PARTS = 12
@@ -103,6 +104,9 @@ class PlanStep:
     capability: str = ""
     tier: int = 0
     idempotent: bool = False
+    # The ActionSpec the step runs from, made when it was checked (voice_os.stepcheck); None for the actor's own
+    # phrases and for decide steps.
+    spec: ActionSpec | None = None
 
     @property
     def approval(self) -> str:
@@ -302,6 +306,7 @@ def read_steps(raw: Any, check: Callable[[Any], Any], part_count: int, allow_dec
         step.tier = checked.tier
         step.capability = getattr(checked, "capability", "")
         step.idempotent = bool(getattr(checked, "idempotent", False))
+        step.spec = getattr(checked, "spec", None)
         steps.append(step)
     return steps, problems
 

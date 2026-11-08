@@ -26,6 +26,8 @@ class Task:
     steps: list[Step]
     status: str = "planned"
     evidence: list[str] = field(default_factory=list)
+    # The stored ActionSpec this task was made from ("<task id>:<step index>", voice_os.contracts); "" for none.
+    action_id: str = ""
 
 
 def describe(task: Task) -> str:

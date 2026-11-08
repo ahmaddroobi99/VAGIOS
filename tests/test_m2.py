@@ -227,19 +227,28 @@ class RuntimeTests(unittest.TestCase):
         self.assertTrue(runtime.audit.records[-1]["verified"])
 
     def test_timeout_cancels_before_the_next_step(self):
+        tokens, ran = [], []
+
         def run(_arguments, ctx):
+            tokens.append(ctx.cancel)
             while True:
                 ctx.cancel.check()
                 time.sleep(0.05)
 
         capability = Capability("wait", 1, 0.15, 0, False, frozenset(), run, lambda *_: (False, "no"))
-        runtime = Runtime(Desk(), CancelToken(), capabilities={"wait": capability})
+        later = Capability("later", 0, 2.0, 0, True, frozenset(), lambda *_: ran.append("later") or "Ran.",
+                           lambda *_: (True, "ran"))
+        runtime = Runtime(Desk(), CancelToken(), capabilities={"wait": capability, "later": later})
         started = time.monotonic()
-        said = runtime.execute(Task("wait", "Wait.", 1, [step("wait", {})]))
+        said = runtime.execute(Task("wait", "Wait.", 1, [step("wait", {}), step("later", {})]))
         elapsed = time.monotonic() - started
         self.assertEqual(said, "That timed out.")
         self.assertLess(elapsed, 0.8)
-        self.assertTrue(runtime.cancel.cancelled)
+        # The timed-out step's own token is cancelled, which ends its work, and the next step never runs. Since Phase 8
+        # (task 9) the utterance's token is not: the spoken reply and the rest of the utterance go on.
+        self.assertTrue(tokens[0].cancelled)
+        self.assertEqual(ran, [])
+        self.assertFalse(runtime.cancel.cancelled)
         self.assertFalse(runtime.audit.records[-1]["verified"])
 
 

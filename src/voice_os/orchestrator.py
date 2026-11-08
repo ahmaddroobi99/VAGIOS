@@ -1,11 +1,16 @@
 """Runs a task of several steps: one sentence with several commands, or a checked model plan.
 
-Before anything runs, every step is checked (Hooks.check): a step the fixed
-planner refuses, cannot map to a registered capability with valid arguments,
-or that is tier 4 refuses the whole task, and the tiers of the others are
-stored with it. A resumed task is checked again the same way.
-Each step takes the normal path (its own permission check, verification and
-audit records) and its outcome comes from those records (voice_os.contracts).
+Before anything runs, every step is planned once, into an ActionSpec
+(voice_os.contracts; Hooks.spec): a step the fixed planner refuses, cannot
+map to a registered capability with valid arguments, or that is tier 4
+refuses the whole task, and the specs and tiers of the others are stored with
+it. A plan's steps come with their specs, made when the plan was checked. A
+resumed task keeps its stored specs, each checked against the registry again
+(Hooks.stale): one that no longer matches refuses the task; a step stored
+without one is planned now, once. Each step then runs from its stored spec,
+handed to the runtime (Hooks.hand), never planned again from its words, and
+takes the normal path (its own permission check, verification and audit
+records); its outcome comes from those records (voice_os.contracts).
 The task moves created → planned → running → verifying → completed, or to
 awaiting_approval, failed or cancelled, and every move is written to the
 task store first, so a crash leaves an interrupted task, not a guess. The
@@ -23,11 +28,11 @@ from __future__ import annotations
 import time
 import uuid
 from collections import Counter
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
 from typing import Any
 
-from voice_os.contracts import Outcome, result_from_records
+from voice_os.contracts import ActionSpec, Outcome, result_from_records
 from voice_os.taskstore import StoredTask, TaskStore
 
 MAX_STEPS = 10
@@ -54,6 +59,16 @@ class Hooks:
     # A step's state was just written to the task store (the task, the step's index, the state): what shows a task's
     # progress (the autopilot's checklist, "what are you doing") follows the step in hand.
     marked: Callable[[StoredTask, int, str], None] = lambda _task, _index, _state: None
+    # A step's ActionSpec, made once from its words before the task starts (voice_os.runtime.Runtime.spec_for): the
+    # spec, why the step cannot run (a whole sentence), or None for the actor's own phrases (dictation, follow-ups),
+    # which have no capability yet and are checked when they run. Without it (tests with plain functions) steps are
+    # checked by ``check`` and run by their words.
+    spec: Callable[[str], ActionSpec | str | None] | None = None
+    # Why a stored spec may not run now (the registry no longer matches its capability, arguments or tier), or "".
+    stale: Callable[[ActionSpec], str] = lambda _spec: ""
+    # The stored spec of the step about to run, then None once it ran: the runtime runs that spec instead of planning
+    # the step's words again (voice_os.runtime.Runtime.hold).
+    hand: Callable[[ActionSpec | None], None] = lambda _spec: None
 
 
 def check_limits(steps: list[str]) -> str:
@@ -80,27 +95,59 @@ class Orchestrator:
         # The task whose steps run now (run), so what a step leaves to remember belongs to it (voice_os.contextstore).
         self.running: StoredTask | None = None
 
-    def validate(self, steps: list[str], first: int = 0) -> tuple[list[int], str]:
-        """Every step's tier, and why the task may not start ("" when it may). Nothing runs here."""
+    def validate(self, steps: list[str], first: int = 0, given: Sequence[ActionSpec | None] = ()
+                 ) -> tuple[list[int], list[ActionSpec | None], str]:
+        """Every step's tier and ActionSpec, and why the task may not start ("" when it may). Nothing runs here.
+
+        From step ``first`` on, a step with a spec ``given`` keeps it, checked against the registry again; any other
+        is planned from its words, once (Hooks.spec, or Hooks.check without it). Steps before ``first`` are done."""
         tiers: list[int] = []
+        specs: list[ActionSpec | None] = []
         for number, step in enumerate(steps, 1):
-            tier, problem = self.hooks.check(step) if number > first else (0, "")
+            spec = given[number - 1] if number <= len(given) else None
+            tier, problem = 0, ""
+            if number > first and spec is not None:
+                tier, problem = spec.tier, self.hooks.stale(spec)
+            elif number > first and self.hooks.spec is not None:
+                made = self.hooks.spec(step)
+                if isinstance(made, str):
+                    problem = made
+                elif made is not None:
+                    spec, tier = made, made.tier
+            elif number > first:
+                tier, problem = self.hooks.check(step)
             if problem:
-                return tiers, f"Step {number}, {step}: {problem} I did not start the task, so nothing ran."
+                return tiers, specs, f"Step {number}, {step}: {problem} I did not start the task, so nothing ran."
             tiers.append(tier)
-        return tiers, ""
+            specs.append(spec)
+        return tiers, specs, ""
 
     def start(self, goal: str, steps: list[str], tiers: list[int] | None = None, source: str = "sentence",
-              task_id: str = "") -> str:
+              task_id: str = "", specs: Sequence[ActionSpec | None] = ()) -> str:
+        """Plan, store and run a task. ``specs``: the steps' ActionSpecs when a checked plan made them already."""
         refused = check_limits(steps)
         if refused:
             return refused
-        checked, refused = self.validate(steps)
+        checked, made, refused = self.validate(steps, given=specs)
         if refused:
             return refused
-        task = self.store.create(task_id or uuid.uuid4().hex[:12], goal, steps, tiers or checked, source)
+        task_id = task_id or uuid.uuid4().hex[:12]
+        task = self.store.create(task_id, goal, steps, tiers or checked, source, _stamped(task_id, made))
         self.store.move(task, "planned", self.hooks.screen())
         return self.run(task, 0)
+
+    def resumable(self, task: StoredTask, first: int) -> str:
+        """Why a stored task may not go on from step ``first`` ("" when it may). Nothing runs here.
+
+        Its stored specs are kept, each checked against the registry again: one that no longer matches refuses the
+        task. A step stored without one (the actor's own phrase, or a task kept before specs were) is planned now,
+        once, and keeps that spec. A spec that could not be read back refuses the task."""
+        if task.unreadable:
+            return f"Its stored plan cannot be used: {task.unreadable}. I did not start it, so nothing ran."
+        _tiers, specs, refused = self.validate(task.steps, first, task.specs)
+        if not refused:
+            task.specs = _stamped(task.task_id, specs)
+        return refused
 
     def run(self, task: StoredTask, start: int) -> str:
         """Run ``task`` from step ``start``; the spoken summary."""
@@ -135,7 +182,12 @@ class Orchestrator:
             self.hooks.announce(f"Step {index + 1} of {total}: {step}.")
             self.store.move(task, "running")
             self._mark(task, index, "running")
-            said, records = self.hooks.run(step)
+            # The step runs from its stored spec, as planned; its words are not planned again.
+            self.hooks.hand(task.specs[index] if index < len(task.specs) else None)
+            try:
+                said, records = self.hooks.run(step)
+            finally:
+                self.hooks.hand(None)
             self.store.move(task, "verifying")
             if records and all(record.get("evidence") == "dry run" for record in records):
                 # A dry run previews every step and runs none of them.
@@ -270,3 +322,8 @@ class Orchestrator:
         self.store.move(task, "cancelled", self.hooks.screen())
         left = task.steps[index + 1 :]
         return f"I did not run: {', '.join(left)}." if left else ""
+
+
+def _stamped(task_id: str, specs: list[ActionSpec | None]) -> list[ActionSpec | None]:
+    """Each spec with the action id of its step in this task, "<task id>:<step index>"."""
+    return [None if spec is None else replace(spec, action_id=f"{task_id}:{index}") for index, spec in enumerate(specs)]
