@@ -190,5 +190,123 @@ class CloseTargetTests(unittest.TestCase):
         self.assertIn(desk.code, desk.stacking())
 
 
+TERMINAL = test_keyactions.TERMINAL
+OURS = "Voice OS terminal"
+
+
+class TerminalDesk(KeyDesk):
+    """The keys desk with what closing needs: windows found by class, and a close that records and removes them."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.closed: list[int] = []
+
+    def windows_by_class(self, cls):
+        return [wid for wid, item in self.windows.items() if cls in item["cls"]]
+
+    def close_window(self, wid):
+        self.closed.append(wid)
+        self.gone(wid)
+
+    def gone(self, wid):
+        """The window goes away, closed here or by the person."""
+        self.order.remove(wid)
+        del self.windows[wid]
+
+
+class TerminalCloseTests(unittest.TestCase):
+    """"close the terminal" closes only the terminal Voice OS opened, identified by its X id (REQ-P7-005)."""
+
+    def setUp(self):
+        import voice_os.windows as windows
+
+        self.addCleanup(setattr, windows, "CLOSE_SECONDS", windows.CLOSE_SECONDS)
+        windows.CLOSE_SECONDS = 0.2
+
+    def _desk(self, *titles: str) -> tuple[TerminalDesk, list[int]]:
+        """Terminals stacked in this order, the last one in front, under the Voice OS panel."""
+        desk = TerminalDesk()
+        wids = [desk.add(TERMINAL, title) for title in titles]
+        desk.active = desk.panel
+        return desk, wids
+
+    # Each test says "approve" whatever was asked, and checks first which windows were closed: that is what the
+    # person would lose.
+
+    def test_the_terminal_voice_os_opened_is_closed_and_the_persons_own_terminal_in_front_is_not(self):
+        desk, (ours, mine) = self._desk(OURS, "ahmad@acer: ~/Desktop/OS")
+        actor = _actor(desk)
+        asked = actor.accept("close the terminal")
+        approved = actor.accept("approve")
+        self.assertEqual(desk.closed, [ours])
+        self.assertIn(mine, desk.stacking())
+        self.assertEqual((asked, approved), (f"Say approve to close the window titled {OURS}.",
+                                             "Closed the terminal window."))
+        entry = _last(actor)
+        self.assertEqual((entry["verified"], entry["arguments"]["wid"], entry["arguments"]["title"]),
+                         (True, str(ours), OURS))
+
+    def test_several_terminals_voice_os_opened_are_asked_about_and_none_is_closed(self):
+        desk, (first, mine, second) = self._desk(OURS, "ahmad@acer: ~", OURS)
+        actor = _actor(desk)
+        asked = actor.accept("close the terminal")
+        approved = actor.accept("approve")
+        self.assertEqual(desk.closed, [])
+        self.assertEqual((asked, approved),
+                         ("2 terminals Voice OS opened are open, so I do not know which one you mean and did nothing. "
+                          "Go to that one and say this window instead.", "There is nothing to approve."))
+        # The person goes to the one they mean: that one, by its own id, is the only one closed.
+        _to_front(desk, first)
+        self.assertEqual(actor.accept("close this window"), f"Say approve to close the window titled {OURS}.")
+        self.assertEqual(actor.accept("approve"), "Closed the terminal window.")
+        self.assertEqual(desk.closed, [first])
+        self.assertEqual([wid in desk.stacking() for wid in (mine, second)], [True, True])
+
+    def test_with_no_terminal_voice_os_opened_the_persons_terminals_are_never_substituted(self):
+        desk, mine = self._desk("ahmad@acer: ~", "claude ~/Desktop/OS")
+        actor = _actor(desk)
+        asked = actor.accept("close the terminal")
+        approved = actor.accept("approve")
+        self.assertEqual(desk.closed, [])
+        self.assertEqual([wid in desk.stacking() for wid in mine], [True, True])
+        self.assertEqual((asked, approved),
+                         ("The terminal Voice OS opened is not open, so I did nothing. I never act on your own "
+                          "terminals.", "There is nothing to approve."))
+
+    def test_close_this_window_never_closes_a_terminal_voice_os_did_not_open(self):
+        desk, (mine,) = self._desk("ahmad@acer: ~/Desktop/OS")
+        actor = _actor(desk)
+        asked = actor.accept("close this window")
+        approved = actor.accept("approve")
+        self.assertEqual(desk.closed, [])
+        self.assertIn(mine, desk.stacking())
+        self.assertEqual((asked, approved),
+                         ("That is a terminal Voice OS did not open. Closing it ends the programs in it, so I leave it "
+                          "open; close it yourself if you mean to.", "There is nothing to approve."))
+
+    def test_the_terminal_is_checked_again_just_before_closing_and_another_is_never_closed_in_its_place(self):
+        desk, (ours, mine) = self._desk(OURS, "ahmad@acer: ~")
+        actor = _actor(desk)
+        asked = actor.accept("close the terminal")
+        # While the approval waits the person closes it and opens another: the same title, another window.
+        desk.gone(ours)
+        newer = desk.add(TERMINAL, OURS)
+        approved = actor.accept("approve")
+        self.assertEqual(desk.closed, [])
+        self.assertEqual([wid in desk.stacking() for wid in (newer, mine)], [True, True])
+        self.assertEqual((asked, approved),
+                         (f"Say approve to close the window titled {OURS}.",
+                          f"The window titled {OURS} is no longer the terminal Voice OS opened, so I did not close "
+                          "it. Say it again where you want it."))
+        self.assertFalse(_last(actor)["verified"])
+        # And when the one asked about is gone with none in its place, nothing else is closed either.
+        actor.accept("close the terminal")
+        desk.gone(newer)
+        approved = actor.accept("approve")
+        self.assertEqual(desk.closed, [])
+        self.assertIn(mine, desk.stacking())
+        self.assertEqual(approved, "The terminal Voice OS opened is not open, so I did nothing. I never act on your "
+                                   "own terminals.")
+
 if __name__ == "__main__":
     unittest.main()
