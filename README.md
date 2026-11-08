@@ -511,7 +511,7 @@ open the file ops dot py at line twelve
 
 ## Everyday
 
-`what time is it`, `what is the date`, `set a timer for ten minutes`, `remind me in an hour to call home`, `what reminders are set`, `cancel the timers`. Reminders live only in the window's memory (not on disk, not in the audit log) and are lost if Voice OS closes; at most 10, at most a day ahead; `stop` does not drop them. `open my downloads folder` (home, documents, downloads, desktop, pictures, music, videos) opens it in the file manager; `open files` and `open task manager` start those programs. `what did i download` says your three newest finished downloads and how many are still arriving. `where is the file resume dot pdf` looks for that name (any letter case) in Desktop, Documents, Downloads, Pictures, Music and Videos, never in hidden folders and never for a secret-looking name, and says which folder it is in; `open that folder` then opens it in the file manager. Both only read folder listings, and the names they find are spoken, not logged.
+`what time is it`, `what is the date`, `set a timer for ten minutes`, `what timers are set`, `cancel the timers`. Timers live only in the window's memory (not on disk, not in the audit log) and are lost if Voice OS closes; at most 10, at most a day ahead; `stop` does not drop them. In the window a reminder (`remind me in an hour to call home`) is a schedule (below); typed with `voice-os run`, which ends after one phrase, it stays an in-memory reminder as before. `open my downloads folder` (home, documents, downloads, desktop, pictures, music, videos) opens it in the file manager; `open files` and `open task manager` start those programs. `what did i download` says your three newest finished downloads and how many are still arriving. `where is the file resume dot pdf` looks for that name (any letter case) in Desktop, Documents, Downloads, Pictures, Music and Videos, never in hidden folders and never for a secret-looking name, and says which folder it is in; `open that folder` then opens it in the file manager. Both only read folder listings, and the names they find are spoken, not logged.
 
 `write a summary of my current project` (or `open a text editor and write a summary of my current project`) writes a new file in `state/reports/` with facts read from the approved project: the README's opening and section names, the kinds of files, the top folders, the test files and read-only git facts. No model is used. The file is opened in Mousepad and checked by its saved bytes and the window title; secret-looking README lines are left out. `summarize this page` without a local model reads out the page's own key sentences (Luhn's method), and says so. `summarize its read me` after `find my <name> repository` opens the README, then summarizes it.
 
@@ -540,6 +540,17 @@ Project and repository names you say often go in `config/spoken-names.txt`, one 
 `what can i say` gives a short overview. `help with sites`, `video`, `writing`, `windows`, `code`, `files` or `everyday` reads that topic, and `list every command` reads them all.
 
 Opening Firefox or VS Code (or a page while Firefox is closed) is refused when the start would leave less than 15% of memory free while swap is also under 25% free. The reply says why. This is where earlyoom starts ending programs on this machine; on 2026-10-30 it ended the desktop session. To check the dry-run path without touching the desktop: `./voice-os --dry-run run "open firefox and go to github"`. `scripts/acceptance_auto.py` runs the five acceptance workflows with synthetic voices and a fake desktop. This is not microphone acceptance. `summarize this page` has the local model summarize the words on the page in front.
+
+### Schedules
+
+`remind me in twenty minutes to stretch`, `remind me tomorrow at nine to call home`, `every weekday at nine read my notes`, `at nine pm maximize firefox`, `when my download finishes tell me`. Voice OS first says exactly what would run and when (“At 2:52 PM today, in 20 minutes, I would remind you: stretch.”, “… I would run: close vs code. It will ask you to say approve each time, before it runs.”) and keeps nothing until you say `approve`. A clock time without am or pm is read as 7–11 in the morning, 12 noon, 1–6 in the afternoon or evening (say `nine pm` to be exact); the preview always says AM or PM. At most 20 schedules; a delay is at most 7 days.
+
+- `what is scheduled` (or `what reminders are set`) names each with its next run; `cancel schedule two`, `cancel the nine o clock reminder`, `cancel the stretch reminder`, `cancel all reminders`. When the words fit several, Voice OS names them and cancels nothing until you say one by its number.
+- Schedules run only while Voice OS runs: the window checks them every 5 seconds on a thread of its own. There is no cron job, timer unit, autostart entry or service. A reminder is said; a command runs through the normal runtime as if you said it then, so anything of tier 2 or more asks for your approve at that moment, and a schedule never approves anything itself. Nothing runs while another command runs, a question or approval waits, you are dictating, or Voice OS is paused; held back more than 10 minutes, it is reported missed instead of run late. `stop` ends a schedule's run like any command, but not the schedule.
+- What fell due while Voice OS was closed is said at the next start and not run late; a repeating schedule moves on to its next time.
+- Words Voice OS does not know as a command (`read my notes`) are kept as a reminder and only said; the preview tells you so. A refused or never-allowed phrase (`run sudo …`, `format the disk`), `approve`, `reject`, `yes`, `no`, `stop`, and a schedule inside a schedule are never kept.
+- `when my download finishes tell me` watches `~/Downloads` while it waits: a new file counts once its size stopped changing and no `.part` or `.crdownload` file of it is left; its name is said once.
+- Kept in `state/schedules.json` (mode 600, replaced whole on each change); a file that cannot be read is set aside as `schedules.json.corrupt-<time>` and Voice OS says so once. The audit log records that a schedule was made or cancelled (its number, tier 1, verified from the file), never its words.
 
 ## Explaining a project
 
@@ -701,7 +712,9 @@ job-specific tailoring and browser resume upload are not implemented.
 - Disable/shutdown: say `stop` or press Stop, then use Settings → **Quit Voice
   OS** in the details window. Closing the details window only hides it: the orb
   stays, and so does the microphone when listening is on. There is no background
-  service. Quitting cancels its worker.
+  service. Quitting cancels its worker. Schedules stop with Voice OS; `cancel all
+  reminders` removes them, and so does deleting `state/schedules.json` while
+  Voice OS is closed.
 - Update: close Voice OS, review and commit/back up your local changes, then
   review upstream changes before pulling and rerun `.venv/bin/python -m pytest -q`.
   Install changed dependencies only after approval. The checked-in configuration

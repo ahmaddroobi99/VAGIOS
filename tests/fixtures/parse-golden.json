@@ -293,6 +293,14 @@
   "kind": "dictation",
   "text": "cancel"
  },
+ "cancel all reminders": {
+  "kind": "dictation",
+  "text": "cancel all reminders"
+ },
+ "cancel all schedules": {
+  "kind": "dictation",
+  "text": "cancel all schedules"
+ },
  "cancel everything": {
   "kind": "dictation",
   "text": "cancel everything"
@@ -300,6 +308,18 @@
  "cancel my task": {
   "kind": "dictation",
   "text": "cancel my task"
+ },
+ "cancel schedule one": {
+  "kind": "dictation",
+  "text": "cancel schedule one"
+ },
+ "cancel schedule three": {
+  "kind": "dictation",
+  "text": "cancel schedule three"
+ },
+ "cancel schedule two": {
+  "kind": "dictation",
+  "text": "cancel schedule two"
  },
  "cancel the claude job": {
   "extra": {
@@ -316,6 +336,10 @@
   "kind": "action",
   "name": "cancel_agent_job",
   "text": "cancel the codex job"
+ },
+ "cancel the nine o clock reminder": {
+  "kind": "dictation",
+  "text": "cancel the nine o clock reminder"
  },
  "cancel the pipeline": {
   "kind": "action",
@@ -874,6 +898,14 @@
   "kind": "action",
   "name": "refuse_edit",
   "text": "edit the file readme"
+ },
+ "every day at nine read my notes": {
+  "kind": "dictation",
+  "text": "every day at nine read my notes"
+ },
+ "every weekday at nine read my notes": {
+  "kind": "dictation",
+  "text": "every weekday at nine read my notes"
  },
  "examine its architecture": {
   "extra": {
@@ -3675,6 +3707,14 @@
   "name": "page_control",
   "text": "reload the page"
  },
+ "remind me in ten minutes to stretch": {
+  "kind": "dictation",
+  "text": "remind me in ten minutes to stretch"
+ },
+ "remind me in twenty minutes to stretch": {
+  "kind": "dictation",
+  "text": "remind me in twenty minutes to stretch"
+ },
  "rename these files consistently": {
   "extra": {
    "digest": "new",
@@ -4793,6 +4833,10 @@
   "kind": "dictation",
   "text": "task history"
  },
+ "tell me when my download finishes": {
+  "kind": "dictation",
+  "text": "tell me when my download finishes"
+ },
  "the first one": {
   "extra": {
    "index": "1"
@@ -5192,6 +5236,10 @@
   "name": "media_status",
   "text": "what is playing"
  },
+ "what is scheduled": {
+  "kind": "dictation",
+  "text": "what is scheduled"
+ },
  "what is the date": {
   "kind": "dictation",
   "text": "what is the date"
@@ -5257,6 +5305,10 @@
   "kind": "action",
   "name": "list_windows",
   "text": "what windows are open"
+ },
+ "when my download finishes tell me": {
+  "kind": "dictation",
+  "text": "when my download finishes tell me"
  },
  "where am i": {
   "kind": "action",

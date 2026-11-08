@@ -28,6 +28,7 @@ from voice_os.sites import (
     wiki_match,
     youtube_match,
 )
+from voice_os.schedules import PHRASES as SCHEDULE_PHRASES
 from voice_os.text import normalize, number_word
 from voice_os.webcatalog import BY_KEY as WEB_SITES
 from voice_os.webplace import place_command
@@ -544,6 +545,8 @@ def command_phrases() -> list[str]:
         "what is the date",
         "what timers are set",
         "cancel the timers",
+        # Schedules and the download trigger (voice_os.schedules); other times and words come from the free pass.
+        *SCHEDULE_PHRASES,
         "what are you about to do",
         "why do you need approval",
         "what failed",

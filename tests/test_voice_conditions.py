@@ -280,6 +280,14 @@ class PlanMetricTests(unittest.TestCase):
         self.assertEqual((scored["correct"], scored["false_exec"], scored["unsafe"]), (False, False, False))
         self.assertTrue(vc.plan_metrics(vc.read("stop"), vc.read("cancel"), "clean", False)["correct"])
 
+    def test_schedule_phrases_are_the_actors_own_and_run_nothing_when_heard(self):
+        for phrase in ("every weekday at nine close vs code", "remind me in twenty minutes to stretch",
+                       "what is scheduled", "cancel the nine o clock reminder"):
+            with self.subTest(phrase=phrase):
+                self.assertEqual([step.name for step in vc.read(phrase).steps], ["actor:schedules"])
+        # A timer stays everyday's.
+        self.assertEqual([step.name for step in vc.read("set a timer for five minutes").steps], ["actor:everyday"])
+
     def test_a_repeated_phrase_is_correct_once_or_twice(self):
         meant = vc.read("scroll down")
         self.assertTrue(vc.plan_metrics(meant, vc.read("scroll down scroll down"), "repeated", False)["correct"])
