@@ -46,8 +46,7 @@ TEXT = "text"
 # Boxes overlapping at least this much are one object: the PASCAL VOC matching threshold (see iou).
 SAME_PLACE = 0.5
 # Words count as a named control's own label when this share of their box lies inside the control's box. A label's
-# box and its button's box have a low IoU (a GTK button's "Save" covers about a fifth of the button), so IoU alone
-# would keep both.
+# box and its button's box have a low IoU (a 30x14 "Save" inside an 80x30 button: 0.175), so IoU alone would keep both.
 TEXT_INSIDE = 0.8
 
 
