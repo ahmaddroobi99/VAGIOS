@@ -117,7 +117,7 @@ try:
 finally:
     sys.argv = _ARGV
 
-from voice_os import agentjobs, everyday, forms, handsfree, ptt, speech  # noqa: E402
+from voice_os import agentjobs, everyday, forms, handsfree, ptt, schedules, speech  # noqa: E402
 from voice_os.agent import split_steps  # noqa: E402
 from voice_os.agents import agent_named  # noqa: E402
 from voice_os.approvals import PHRASES as APPROVAL_PHRASES  # noqa: E402
@@ -610,6 +610,13 @@ def _everyday(text: str) -> bool:
             or any(pattern.match(text) for pattern in (everyday._TIMER, everyday._REMIND_IN, everyday._REMIND_TO)))
 
 
+def _schedules(text: str) -> bool:
+    """Make, list or cancel a schedule as the window does (Actor._schedule_command, with state/schedules.json): asked
+    first, or answered in words; nothing runs. A reminder is a schedule there; a timer stays everyday's."""
+    return (text in schedules.LIST_PHRASES or schedules.cancel_request(text) is not None
+            or schedules.understand(text, schedules.Clock()) is not None)
+
+
 # The actor's own phrases, in the order voice_os.ptt.Actor._accept tries them when nothing is waiting, nothing is
 # being written, no question is open and no site is in use: (key, test, tier). FIRST runs before a coding agent's
 # phrase or an email phrase is handed on; LATER after.
@@ -660,6 +667,7 @@ _LATER: tuple[tuple[str, Callable[[str], bool], int | None], ...] = (
     ("voice", _among(ptt._RYAN_VOICE, ptt._AMY_VOICE), None),
     ("session", _among(ptt._BRAINSTORM, ptt._GATHER, ptt._APPLY_NOTES), None),
     ("goal", lambda text: recipe(text) is not None or explicit_goal(text) is not None, None),
+    ("schedules", _schedules, None),
     ("everyday", _everyday, None),
 )
 
