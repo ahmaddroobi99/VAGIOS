@@ -1594,3 +1594,24 @@ the records in `state/backups/2026-11-06-phase7/`:
   parser (checked with `schedules.understand` and `cancel_request`). **PASS.** Full suite: left to integration.
 - **MANUAL-PENDING (Ahmad):** in the window, "remind me in one minute to stretch" → approve → after a minute Voice OS
   says "Reminder: stretch."; "when my download finishes tell me" → approve → a real download is named once.
+
+## 2026-11-08 16:16 MST — M8.1 part 1 with main merged: schedules through `Runtime.spec_for`, out of `ptt.py` (`feat/p8-bound-steps`, cc79973, 4b4bdf8)
+
+- **Fail before** (export of d930e55, under `state/pytest.lock`): `pytest -q -p no:cacheprovider
+  tests/test_schedules.py tests/test_size_budget.py` → **6 failed, 18 passed**: 5 schedule tests with AttributeError
+  `'Actor' object has no attribute '_check_step'` (ptt.py:2037; CreateTests a_command_is_a_task…, FireTests
+  a_due_task_runs…, a_task_due_after_a_stop…, held_back_past_the_grace_time…, StartTests runs_missed_while…) and the
+  size budget (`2195 not less than or equal to 1987`); `mypy --strict src` on that export → 1 error
+  (`ptt.py:2037: "Actor" has no attribute "_check_step"`, 116 files). The new
+  `test_action_specs.ScheduledSpecTests` copied into that export fails with the same AttributeError. **FAIL as
+  expected.**
+- **Between the commits** (cc79973): schedules, action_specs and size_budget → 46 passed, 1 failed (only the size
+  budget: ptt.py 2,191); `mypy --strict src` no issues (116 files); ruff clean.
+- **Pass after** (4b4bdf8): `flock state/pytest.lock .venv/bin/python -m pytest -q -p no:cacheprovider` on
+  test_schedules (unchanged), size_budget, action_specs, step_tokens, faults, agentjobs, task_approvals, orchestrator,
+  voice_regression, parse_golden → **157 passed, 773 subtests, 0 failed** (test_schedules 22 passed); the Phase 12
+  slice's other actor files (codehelp, controls, m1–m6, handsfree, fuzzy, approvals, private_state, routes, voice_os,
+  phase7_flow, windows, voice_conditions, packs, planning, autonomy, cross_safety, cancel_safety, dictation, remember:
+  24 files) → **498 passed, 1194 subtests, 0 failed**; `mypy --strict src` → no issues (117 files); `ruff check src
+  tests scripts` → clean; `ptt.py` 1,987 lines (budget 1,987), `autopilot.py` 1,092. **PASS.** Full suite: not run
+  here (left to the integration run).
