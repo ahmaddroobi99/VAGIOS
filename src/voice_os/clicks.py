@@ -126,10 +126,29 @@ def label_matches(words: list[Word], label: str) -> list[Word]:
 
 # Words closer than this many word heights read as one label ("save and send"); separate controls sit further apart.
 _SAME_LABEL_GAP = 0.6
+# How a name holds the words said (name_fit).
+EXACT, PARTIAL = "exact", "partial"
 
 
 def _spoken_words(text: str) -> str:
     return " ".join(re.findall(r"[a-z0-9]+", text.casefold()))
+
+
+def same_label(left: Word, right: Word) -> bool:
+    """True when ``right`` runs on from ``left`` on one line without a control-sized gap: one label."""
+    return right.left - (left.left + left.width) <= _SAME_LABEL_GAP * max(left.height, right.height)
+
+
+def name_fit(words: list[str], wanted: list[str]) -> str:
+    """EXACT when a name's words are the words said, PARTIAL when it holds them in a row ("save" in "save as"), ""
+    otherwise. Exact names win over partial ones wherever controls are matched by name (accessible_places,
+    voice_os.perception.locate)."""
+    if not words or not wanted:
+        return ""
+    if words == wanted:
+        return EXACT
+    size = len(wanted)
+    return PARTIAL if any(words[start : start + size] == wanted for start in range(len(words) - size + 1)) else ""
 
 
 def control_text(words: list[Word], match: Word) -> str:
@@ -145,14 +164,10 @@ def control_text(words: list[Word], match: Word) -> str:
     ]
     if not inside:
         return _spoken_words(match.text)
-
-    def joined(left: Word, right: Word) -> bool:
-        return right.left - (left.left + left.width) <= _SAME_LABEL_GAP * max(left.height, right.height)
-
     first, last = inside[0], inside[-1]
-    while first > 0 and joined(line[first - 1], line[first]):
+    while first > 0 and same_label(line[first - 1], line[first]):
         first -= 1
-    while last + 1 < len(line) and joined(line[last], line[last + 1]):
+    while last + 1 < len(line) and same_label(line[last], line[last + 1]):
         last += 1
     return " ".join(_spoken_words(word.text) for word in line[first : last + 1])
 
@@ -187,6 +202,9 @@ def accessible_places(controls: list[Control], label: str) -> list[Place]:
         words = _spoken_words(control.name).split()
         if not words or (control.x, control.y, control.width, control.height) in boxes:
             continue
+        fit = name_fit(words, wanted)
+        if not fit:
+            continue
         place = Place(
             None,
             Word(text=control.name, left=control.x, top=control.y, width=control.width, height=control.height,
@@ -194,12 +212,7 @@ def accessible_places(controls: list[Control], label: str) -> list[Place]:
             " ".join(words),
             control.role,
         )
-        if words == wanted:
-            exact.append(place)
-        elif any(words[start : start + len(wanted)] == wanted for start in range(len(words) - len(wanted) + 1)):
-            partial.append(place)
-        else:
-            continue
+        (exact if fit == EXACT else partial).append(place)
         boxes.add((control.x, control.y, control.width, control.height))
     return sorted(exact or partial, key=lambda item: (item.word.top, item.word.left))
 
