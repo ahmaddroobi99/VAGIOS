@@ -41,7 +41,7 @@ follow `docs/AIOS_FUTURE_ROADMAP.md` and Ahmad's phase table (9 multimodal perce
 | p9-perception | 9 | `UIElement` fusing accessibility, Bridge and OCR (role, name, box, source, confidence, time); element localization by label across sources; visual action verification (before/after region signatures) | merged (PR below); full suite at f639074: 1656 passed |
 | p10-agent-pipelines | 10 | coding-agent pipelines: one job's answer handed to the next as quoted data ("ask codex to … then ask claude code to review it"), a board of jobs, comparison, one approval bound to the whole pipeline; read-only jobs only | merged (PR below) |
 | p11-long-horizon | 11 | long tasks with a time and step budget, data checkpoints after each verified step, progress reports, resume after a restart without repeating verified steps | planned |
-| p12-proactive | 12 | in-app schedules and event triggers created by voice ("every weekday at 9 …", "in 20 minutes …", "when my download finishes …"), stored privately, listed and cancelled by voice, run only while Voice OS runs, never approving anything by themselves (tier ≥ 2 asks at fire time), missed runs reported, not replayed | planned |
+| p12-proactive | 12 | in-app schedules and event triggers created by voice ("every weekday at 9 …", "in 20 minutes …", "when my download finishes …"), stored privately, listed and cancelled by voice, run only while Voice OS runs, never approving anything by themselves (tier ≥ 2 asks at fire time), missed runs reported, not replayed | merged (PR below) |
 
 Live acceptance of everything above (real Firefox with the Bridge, the microphone, real coding-agent runs) stays
 Ahmad's: `docs/PHASE7_MICROPHONE_ACCEPTANCE.md` and the user tests each phase adds.
