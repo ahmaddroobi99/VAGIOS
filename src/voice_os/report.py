@@ -114,15 +114,14 @@ def task_now(ctx: Any) -> str:
 def add_to_report(notes: dict[str, Any], name: str, summary: str, url: str = "", task: str = "") -> None:
     """Keep a page summary, with the page's web address when it was read ("" otherwise), for "read the report",
     "save the report" and "save the summary to a text file". Made inside a task (task_now), it carries that task, so
-    the task saves its own summaries only (voice_os.makefiles); the same page (its name and address) summarized again
-    in the same task, as a step run again after a restart is, replaces its older summary there instead of being kept
-    twice. Pages whose address was not read are never taken for one another."""
+    the task saves its own summaries only (voice_os.makefiles). A page summarized again (the same name and address,
+    in the same task, or both outside any task) keeps only its new summary, as the newest: a step run again after a
+    restart, or "summarize this page" said twice, is kept once. Pages whose address was not read are never taken for
+    one another."""
     reports = notes.setdefault("reports", [])
-    if not task:
-        reports.append((name, summary, url))
-        return
-    reports[:] = [entry for entry in reports if not (url and _same_page(entry, task, name, url))]
-    reports.append((name, summary, url, task))
+    if url:
+        reports[:] = [entry for entry in reports if not _same_page(entry, task, name, url)]
+    reports.append((name, summary, url, task) if task else (name, summary, url))
 
 
 def _same_page(entry: Any, task: str, name: str, url: str) -> bool:
@@ -135,13 +134,6 @@ def report_task(entry: Any) -> str:
     if isinstance(entry, (tuple, list)) and len(entry) > 3 and isinstance(entry[3], str):
         return entry[3]
     return ""
-    "save the report" and "save the summary to a text file". A page summarized again (the same name and address)
-    keeps only its new summary, as the newest."""
-    reports = notes.setdefault("reports", [])
-    if url:
-        reports[:] = [entry for entry in reports
-                      if not (isinstance(entry, (tuple, list)) and len(entry) > 2 and (entry[0], entry[2]) == (name, url))]
-    reports.append((name, summary, url))
 
 
 def report_entries(reports: Any) -> list[tuple[str, str, str]]:
