@@ -905,7 +905,10 @@ def _window(phrase: str) -> Control | None:
     if found and _JOINED.search(phrase) is None:
         target = window_name(found.group("what"))
         if target:
-            return Control(CLOSE_WINDOW, {"window": target})
+            from voice_os.windows import unbound
+
+            # The window itself is named when the step is asked (voice_os.windows.bind_close_window).
+            return Control(CLOSE_WINDOW, {"window": target, **unbound()})
     return None
 
 
@@ -1138,8 +1141,10 @@ def goal_line(capability: str, arguments: dict[str, str]) -> str:
     if capability == WINDOW:
         return f"{arguments.get('action', 'change').capitalize()} {_window_label(arguments.get('window', 'this'))}."
     if capability == CLOSE_WINDOW:
-        # Read inside "Say approve to ...", so it stays lower case.
-        return f"close {_window_label(arguments.get('window', 'this'))}"
+        from voice_os.windows import window_said
+
+        # Read inside "Say approve to ...", so it stays lower case. Once bound it names the window it closes.
+        return f"close {window_said(arguments, _window_label(arguments.get('window', 'this')))}"
     if capability == PAGE:
         return _PAGE_GOALS.get(arguments.get("action", ""), "Control the page.")
     if capability == MEDIA:

@@ -5,21 +5,114 @@ name means that app's front window; only allowlisted apps count. The Voice
 OS window itself is never acted on here. Closing asks first (tier 2): the
 program may still ask to save, and then the window stays open and that is
 what Voice OS says.
+
+A step that acts on one window names it before its tier is computed and
+anything is asked (BOUND: Runtime._bind for closing, the keys pack's bind for
+keys and pointer clicks): the window's X id, its WM_CLASS and its title
+without the marks that come and go. The approval's digest covers them, so
+"approve" is spent on that window or on nothing: the step runs only while
+the window it would act on is still that one (moved).
 """
 
 from __future__ import annotations
 
+import re
 import time
+from collections.abc import Mapping
 from typing import Any
 
 from voice_os.apps import resolve_app
-from voice_os.dictation import PANEL_TITLE, describe, window_in_use
+from voice_os.dictation import PANEL_TITLE, describe, plain_title, window_in_use
 
 ACTIONS = frozenset({"maximize", "minimize", "restore"})
 THIS = "this"
 WAIT_SECONDS = 3.0
 CLOSE_SECONDS = 5.0
 _MAXIMIZED = frozenset({"maximized_vert", "maximized_horz"})
+# What names the window a step acts on, once bound (binding); a parsed step holds UNBOUND in their place.
+BOUND = ("wid", "class", "title")
+UNBOUND = "-"
+# Bound when no window was in use, and a class or title the window does not have.
+NO_WINDOW = "0"
+NONE = "(none)"
+_LONGEST = 200
+_SAID = 70
+
+
+def unbound() -> dict[str, str]:
+    """BOUND as a parsed step holds it, before Runtime._bind names the window."""
+    return dict.fromkeys(BOUND, UNBOUND)
+
+
+def _argument(text: str) -> str:
+    """``text`` as a step argument may hold it: one line without the characters the argument check refuses
+    (voice_os.registry.validate), at most _LONGEST characters; NONE for nothing."""
+    kept = "".join(" " if char in "\n;|&$`" or not char.isprintable() else char for char in text)
+    flat = " ".join(kept.split())[:_LONGEST].strip()
+    return flat if flat and flat != UNBOUND else NONE
+
+
+def binding(desktop: Any, wid: int | None) -> dict[str, str]:
+    """What names window ``wid`` now (BOUND); NO_WINDOW for none. Raises when the window cannot be read.
+
+    The title is read without the unsaved-change and notification marks (voice_os.dictation.plain_title): typing
+    in the editor or a new message must not make it another window.
+    """
+    if wid is None:
+        return {"wid": NO_WINDOW, "class": NONE, "title": NONE}
+    return {"wid": str(wid), "class": _argument(str(desktop.wm_class(wid) or "")),
+            "title": _argument(plain_title(str(desktop.title(wid) or "")))}
+
+
+def bound(arguments: Mapping[str, object]) -> bool:
+    """True when the step names its window, as Runtime._bind leaves it."""
+    return all(arguments.get(key, UNBOUND) != UNBOUND for key in BOUND)
+
+
+def bound_ok(arguments: Mapping[str, object]) -> bool:
+    """The argument check for BOUND: all UNBOUND (as parsed), or a window id with its class and title."""
+    values = [arguments.get(key) for key in BOUND]
+    if values == [UNBOUND] * len(BOUND):
+        return True
+    wid, *named = values
+    return (isinstance(wid, str) and re.fullmatch(r"[0-9]{1,12}", wid) is not None
+            and all(isinstance(value, str) and value != UNBOUND and 0 < len(value) <= _LONGEST
+                    and value.isprintable() for value in named))
+
+
+def window_said(arguments: Mapping[str, object], default: str = "the window you are using") -> str:
+    """The window a bound step names, as said inside a sentence ("the window titled …"); ``default`` while
+    unbound, or when no window was in use."""
+    if not bound(arguments) or arguments.get("wid") == NO_WINDOW:
+        return default
+    title = str(arguments.get("title", NONE))
+    if title == NONE:
+        return "the window with no title"
+    if len(title) > _SAID:
+        title = title[:_SAID].rsplit(" ", 1)[0] + "…"
+    return f"the window titled {title}"
+
+
+def moved(arguments: Mapping[str, object], desktop: Any, wid: int | None, nothing: str,
+          where: str = "the window in use") -> str:
+    """"" while window ``wid``, the one the step would act on now, is the window the step was asked and approved
+    for; else what to say instead of acting. ``nothing`` says what was not done ("pressed nothing"), ``where`` what
+    the window had to be."""
+    if not bound(arguments):
+        return f"I did not note which window that was for, so I {nothing}. Say it again."
+    try:
+        now = binding(desktop, wid)
+    except Exception:
+        return f"I could not check which window that is, so I {nothing}."
+    if now == {key: arguments.get(key) for key in BOUND}:
+        return ""
+    if arguments.get("wid") == NO_WINDOW:
+        return f"A window came into use after you asked, so I {nothing}. Say it again where you want it."
+    asked = window_said(arguments)
+    asked = f"{asked[:1].upper()}{asked[1:]}"
+    if now["wid"] == arguments.get("wid"):
+        return f"{asked} has changed since you asked, so I {nothing}. Say it again if you still want it."
+    return f"{asked} is no longer {where}, so I {nothing}. Say it again where you want it."
 
 
 def target_window(desktop: Any, window: str, minimized: int | None = None) -> tuple[int | None, str, str]:
@@ -118,10 +211,28 @@ def verify_window_control(arguments: dict[str, str], ctx: Any, said: str) -> tup
     return _reached(state, arguments["action"]) and said.endswith(f"{_DONE[arguments['action']]}."), f"window state {shown}"
 
 
+def bind_close_window(arguments: dict[str, str], ctx: Any) -> str:
+    """Before the tier and any approval (Runtime._bind): the window "close …" means now becomes part of the step
+    (BOUND), so "approve" closes that window or nothing; "" when bound, else what to say. Arguments that are not
+    unbound are left for the argument check."""
+    if [arguments.get(key) for key in BOUND] != [UNBOUND] * len(BOUND):
+        return ""
+    wid, _label, problem = target_window(ctx.desktop, arguments.get("window", ""))
+    if problem or wid is None:
+        return problem or "I cannot see a window to act on."
+    arguments.update(binding(ctx.desktop, wid))
+    return ""
+
+
 def run_close_window(arguments: dict[str, str], ctx: Any) -> str:
     wid, label, problem = target_window(ctx.desktop, arguments["window"])
     if problem or wid is None:
         return problem
+    app = resolve_app(arguments["window"]) if arguments["window"] != THIS else None
+    changed = moved(arguments, ctx.desktop, wid, "did not close it",
+                    "the window in use" if app is None else f"the front {app.label} window")
+    if changed:
+        return changed
     desktop = ctx.desktop
     ctx.notes["window"] = wid
     desktop.close_window(wid)
