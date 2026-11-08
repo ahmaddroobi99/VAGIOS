@@ -75,6 +75,8 @@ _FOUND_PHRASES = frozenset({"what did the pipeline find", "what did the pipeline
                             "read the pipeline answer"})
 _COMPARE_PHRASES = frozenset({"compare the answers", "compare their answers", "compare the agents answers"})
 _CANCEL_PHRASES = frozenset({"cancel the pipeline", "stop the pipeline"})
+# A step's job id, as agentjobs makes it ("" before it starts): a folder name under the jobs folder, never a path.
+_JOB_ID = re.compile(r"(?:[0-9A-Za-z][0-9A-Za-z._-]{0,80})?")
 
 
 @dataclass
@@ -128,8 +130,9 @@ class Pipeline:
             return None
         if (not isinstance(pipe.id, str) or not isinstance(pipe.state, str) or not 2 <= len(steps) <= MAX_STEPS
                 or not isinstance(pipe.started, (int, float)) or not isinstance(pipe.ended, (int, float))
-                or any(step.agent not in AGENTS or not isinstance(step.state, str) or not isinstance(step.job, str)
-                       or not isinstance(step.name, str) or not isinstance(step.request, str) for step in steps)):
+                or any(step.agent not in AGENTS or not isinstance(step.state, str) or not isinstance(step.name, str)
+                       or not isinstance(step.request, str) or not isinstance(step.job, str)
+                       or _JOB_ID.fullmatch(step.job) is None for step in steps)):
             return None
         return pipe
 
@@ -325,10 +328,12 @@ class Pipelines:
                 stage.state = SKIPPED
 
     # Stop.
-    def _mark(self, pipe_id: str, state: str, why: str) -> tuple[Pipeline | None, Job | None]:
+    def _mark(self, pipe_id: str, state: str, why: str, *,
+              save: bool = True) -> tuple[Pipeline | None, Job | None]:
         """At once, under the lock a step holds while it starts: a running pipeline ends in ``state``, its running step
-        with it, the rest skipped, so no later step starts. The pipeline (None when it was not running) and its running
-        step's job (None between steps)."""
+        with it, the rest skipped, so no later step starts; saved unless ``save`` is False (Stop saves once its jobs
+        were told to end). The pipeline (None when it was not running) and its running step's job (None between
+        steps)."""
         with self._lock:
             live = self._live.get(pipe_id)
             if live is None or live.state != RUNNING:
@@ -338,7 +343,8 @@ class Pipelines:
                     stage.state = state
             self._end(live, state, why)
             job = self._jobs.get(pipe_id)
-        self.save(live)
+        if save:
+            self.save(live)
         return live, job
 
     def cancel(self, pipe_id: str) -> tuple[Pipeline | None, Job | None, float | None]:
@@ -352,16 +358,17 @@ class Pipelines:
         with self._lock:
             return copy.deepcopy(live), job, took
 
-    def stop_all(self, *, quitting: bool = False) -> int:
-        """Stop (cancelled) and quitting (interrupted): every running pipeline is marked at once, so none starts a later
-        step. Their running steps' jobs end in agentjobs.stop_all, which runs next and, quitting, waits for them."""
-        running = self.running()
-        for pipe in running:
-            if quitting:
-                self._mark(pipe.id, INTERRUPTED, "Voice OS quit while it ran")
-            else:
-                self._mark(pipe.id, CANCELLED, "you said stop")
-        return len(running)
+    def stop_all(self, *, quitting: bool = False) -> list[Pipeline]:
+        """Stop (cancelled) and quitting (interrupted): every running pipeline is marked at once, in memory, so none
+        starts a later step. Their running steps' jobs end in agentjobs.stop_all, which the caller runs next (quitting,
+        it waits for them), and then saves the pipelines marked here, which this returns."""
+        marked: list[Pipeline] = []
+        for pipe in self.running():
+            state, why = (INTERRUPTED, "Voice OS quit while it ran") if quitting else (CANCELLED, "you said stop")
+            live, _job = self._mark(pipe.id, state, why, save=False)
+            if live is not None:
+                marked.append(live)
+        return marked
 
 
 _LOCK = threading.Lock()
@@ -385,9 +392,13 @@ def stop_all(ctx: Any, *, quitting: bool = False) -> int:
     starts its next step, then every running job ends (agentjobs.stop_all; quitting, it waits for them). Nothing is read
     from disk for Stop when no pipeline was used since Voice OS started. How many jobs were running."""
     found = pipelines(ctx) if quitting else getattr(ctx, "agent_pipelines", None)
-    if isinstance(found, Pipelines):
-        found.stop_all(quitting=quitting)
-    return agentjobs.stop_all(ctx, quitting=quitting)
+    if not isinstance(found, Pipelines):
+        return agentjobs.stop_all(ctx, quitting=quitting)
+    marked = found.stop_all(quitting=quitting)
+    stopped = agentjobs.stop_all(ctx, quitting=quitting)
+    for pipe in marked:
+        found.save(pipe)
+    return stopped
 
 
 # --- the words ---
@@ -468,6 +479,9 @@ def bind_pipeline(arguments: dict[str, str], ctx: Any) -> str:
 def run_pipeline(arguments: dict[str, str], ctx: Any) -> str:
     ctx.notes.pop(NOTE, None)
     stages = _stages(arguments)
+    running = pipelines(ctx).running()
+    if running:
+        return f"A pipeline is already running on {running[0].where()}, so I started nothing. Cancel it first."
     # Every step is checked before the first starts: what changed since the approval is said now, not after step 1.
     for number, stage in enumerate(stages, start=1):
         ready = agentjobs.checked(stage.arguments(), ctx)
@@ -564,8 +578,13 @@ def _pipe_line(pipe: Pipeline, jobs: dict[str, Job], now: float) -> str:
     said = []
     for number, stage in enumerate(pipe.steps, start=1):
         job = jobs.get(stage.job) if stage.job else None
-        if job is None:
-            state = "did not start" if stage.state == FAILED else _state_said(stage.state, 0.0, 0.0, now)
+        if job is None and stage.state == FAILED:
+            state = "did not start"
+        elif job is None and stage.state in {DONE, CANCELLED}:
+            # Its job's record is gone, and with it how long it ran.
+            state = "done" if stage.state == DONE else "cancelled"
+        elif job is None:
+            state = _state_said(stage.state, 0.0, 0.0, now)
         else:
             state = _state_said(stage.state, job.started, job.ended, now)
         said.append(f"step {number}, {stage.label}{'' if one else f' on {stage.name}'}, {state}")
@@ -587,7 +606,10 @@ def board_said(ctx: Any, now: float | None = None) -> str:
     jobs = pipes.jobs.jobs()
     piped = pipes.all()
     inside = {stage.job for pipe in piped for stage in pipe.steps if stage.job}
-    alone = [job for job in jobs if job.id not in inside]
+    stepping = {stage.job for pipe in piped for stage in pipe.steps if stage.state == RUNNING}
+    # A job is said within its pipeline; one still running while its step is not (adopted after a restart, as
+    # agentjobs adopts any job) is said on its own too, so nothing runs unseen.
+    alone = [job for job in jobs if job.id not in inside or (job.state == RUNNING and job.id not in stepping)]
     if not piped and not alone:
         return f"No coding agent has a job or a pipeline yet. Say, for example, {EXAMPLE}."
     by_id = {job.id: job for job in jobs}

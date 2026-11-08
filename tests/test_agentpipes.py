@@ -434,6 +434,48 @@ class RestartTests(PipelineFixture):
         time.sleep(0.3)
         self.assertIsNone(self.record("claude"))
 
+    def test_a_step_whose_job_still_runs_after_a_restart_is_listed_as_running_and_stop_ends_it(self):
+        """The pipeline is interrupted and goes no further, but its step's own job, adopted as agentjobs adopts any job
+        left running, is said to be running: nothing runs unseen on the board, and Stop reaches it."""
+        marker = f"marker-{time.time_ns()}"
+        pid = agentjob_tests._orphan(marker)
+        try:
+            jobs = self.folder / "adopted"
+            Board(jobs).save(Job("j-codex", "codex", "0.166.0", str(self.sim), "Robotics-Sim", "find why", pid=pid,
+                                 ticks=agentjobs._ticks(Path("/proc"), pid)[1], started=time.time() - 30,
+                                 argv=[sys.executable, "-c", agentjob_tests.SLEEPER, marker]))
+            (jobs / "pipelines").mkdir(mode=0o700)
+            steps = [{"agent": agent, "request": "r", "repo": str(self.sim), "name": "Robotics-Sim", "version": version,
+                      "state": state, "job": job} for agent, version, state, job in
+                     (("codex", "0.166.0", "running", "j-codex"), ("claude", "2.1.317", "waiting", ""))]
+            (jobs / "pipelines" / "p-left.json").write_text(json.dumps(
+                {"id": "p-left", "state": "running", "started": time.time() - 30, "steps": steps}), encoding="utf-8")
+            self.actor.runtime.agent_jobs = restarted = Board(jobs)
+            self.boards.append(restarted)
+            said = self.actor.accept("what are the agents doing")
+            self.assertRegex(said, r"^1 pipeline and 1 job\. Codex job on Robotics-Sim, running for \d+ seconds\. "
+                                   r"Pipeline on Robotics-Sim, interrupted when Voice OS stopped: step 1, Codex, "
+                                   r"interrupted when Voice OS stopped; step 2, Claude Code, not run\.$")
+            self.assertEqual(self.actor.accept("stop"), "Stopped.")
+            self.assertTrue(_wait(lambda: _gone(pid), 5))
+        finally:
+            agentjob_tests._kill(pid)
+
+    def test_the_board_says_no_time_for_a_step_whose_job_is_gone(self):
+        jobs = self.folder / "pruned"
+        (jobs / "pipelines").mkdir(parents=True, mode=0o700)
+        steps = [{"agent": agent, "request": "r", "repo": str(self.sim), "name": "Robotics-Sim", "version": version,
+                  "state": "done", "job": job} for agent, version, job in
+                 (("codex", "0.166.0", "j-gone-1"), ("claude", "2.1.317", "j-gone-2"))]
+        (jobs / "pipelines" / "p-old.json").write_text(json.dumps(
+            {"id": "p-old", "state": "done", "started": time.time() - 90, "ended": time.time() - 30, "steps": steps}),
+            encoding="utf-8")
+        self.actor.runtime.agent_jobs = restarted = Board(jobs)
+        self.boards.append(restarted)
+        self.assertEqual(self.actor.accept("what are the agents doing"),
+                         "1 pipeline. Pipeline on Robotics-Sim, done after 1 minute: step 1, Codex, done; step 2, "
+                         "Claude Code, done.")
+
     def test_quitting_ends_a_running_pipeline_and_the_next_voice_os_reports_it(self):
         self.configure("codex", mode="sleep")
         self.approve()
