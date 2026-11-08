@@ -113,6 +113,12 @@ class TargetRef:
     name: str = ""
     window_id: int | None = None
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.kind, str) or not self.kind or not isinstance(self.name, str):
+            raise ValueError("a target has a kind and a name in words")
+        if self.window_id is not None and (isinstance(self.window_id, bool) or not isinstance(self.window_id, int)):
+            raise ValueError("a window id is a number")
+
     def fingerprint(self) -> str:
         """A short fingerprint of the identity (SHA-256 over kind, name and window id)."""
         raw = json.dumps([self.kind, self.name, self.window_id])
@@ -207,15 +213,12 @@ class ActionSpec:
             target = raw["target"]
             if not isinstance(target, Mapping):
                 return "its target is not a record"
-            window_id = target["window_id"]
-            if window_id is not None and (isinstance(window_id, bool) or not isinstance(window_id, int)):
-                return "its window id is not a number"
             arguments = raw["arguments"]
             if not isinstance(arguments, Mapping):
                 return "its arguments are not a record"
             spec = ActionSpec(
                 action_id=raw["action_id"], capability=raw["capability"], arguments=arguments,
-                target=TargetRef(_text(target["kind"]), _text(target["name"]), window_id), tier=raw["tier"],
+                target=TargetRef(target["kind"], target["name"], target["window_id"]), tier=raw["tier"],
                 approval=raw["approval"], idempotent=raw["idempotent"], retry_limit=raw["retry_limit"],
                 timeout_s=raw["timeout_s"], verification=raw["verification"], goal=raw["goal"],
                 expects=raw["expects"], phrase=raw["phrase"],
@@ -227,12 +230,6 @@ class ActionSpec:
         if raw.get("digest") != spec.digest():
             return "it was changed after it was stored"
         return spec
-
-
-def _text(value: Any) -> str:
-    if not isinstance(value, str):
-        raise ValueError("a target is named in words")
-    return value
 
 
 @dataclass(frozen=True)

@@ -97,9 +97,13 @@ class SpecTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             ActionSpec("abc:0", "open_site", {"site": "github"})  # type: ignore[call-arg]
         for wrong in ({"tier": 4, "approval": "none"}, {"tier": True}, {"approval": "approve"}, {"capability": ""},
-                      {"arguments": {"site": 1}}, {"timeout_s": 0}, {"retry_limit": -1}, {"idempotent": "yes"}):
+                      {"arguments": {"site": 1}}, {"timeout_s": 0}, {"retry_limit": -1}, {"idempotent": "yes"},
+                      {"target": "github"}):
             with self.subTest(wrong=wrong), self.assertRaises(ValueError):
                 _spec(**wrong)
+        for kind, name, window_id in (("", "x", None), ("window", 3, None), ("window", "x", True), ("window", "x", "12")):
+            with self.subTest(target=(kind, name, window_id)), self.assertRaises(ValueError):
+                TargetRef(kind, name, window_id)  # type: ignore[arg-type]
 
     def test_a_stored_row_with_a_field_missing_a_bad_tier_or_changed_fields_is_refused(self):
         row = _spec().to_json()
@@ -112,6 +116,8 @@ class SpecTests(unittest.TestCase):
         self.assertEqual(ActionSpec.from_json({**row, "arguments": {"site": "gmail"}}),
                          "it was changed after it was stored")
         self.assertIsInstance(ActionSpec.from_json("open_site"), str)
+        self.assertEqual(ActionSpec.from_json({**row, "target": {"kind": "window", "name": "x", "window_id": "12"}}),
+                         "a window id is a number")
 
     def test_the_digest_covers_capability_arguments_target_tier_and_goal_and_nothing_else(self):
         base = _spec().digest()
