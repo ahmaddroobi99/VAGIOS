@@ -97,6 +97,10 @@ class ActionRequest:
     idempotent: bool
 
 
+# The stored form of an ActionSpec (to_json): 2 since its digest covers the time limit, retries, idempotence, the
+# expected outcome and the check. A row without it was written by an older Voice OS and is refused.
+SPEC_FORMAT = 2
+OLDER = "it was stored by an older Voice OS"
 # What the person says before a step of each tier runs (voice_os.policy.gate, voice_os.approvals.PHRASES).
 APPROVALS = {0: "none", 1: "none", 2: "approve", 3: "approve submit"}
 # The arguments that name what a step acts on, in the order they are looked for, and the kind of target each is.
@@ -192,9 +196,12 @@ class ActionSpec:
                 raise ValueError(f"{name} must be text")
 
     def digest(self) -> str:
-        """SHA-256 over what the step does: capability, arguments, the target's fingerprint, tier and goal line."""
+        """SHA-256 over what the step does and how it runs: every field but the action id (given when the task is
+        stored) and the words (display only). A stored row whose time limit, retries, idempotence, expected outcome
+        or check was changed after it was written no longer matches, as one whose capability or arguments were."""
         raw = json.dumps([self.capability, dict(sorted(self.arguments.items())), self.target.fingerprint(),
-                          self.tier, self.goal])
+                          self.tier, self.goal, self.timeout_s, self.idempotent, self.retry_limit, self.expects,
+                          self.verification])
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
     def to_json(self) -> dict[str, Any]:
@@ -202,14 +209,18 @@ class ActionSpec:
                 "target": {"kind": self.target.kind, "name": self.target.name, "window_id": self.target.window_id},
                 "tier": self.tier, "approval": self.approval, "idempotent": self.idempotent,
                 "retry_limit": self.retry_limit, "timeout_s": self.timeout_s, "verification": self.verification,
-                "goal": self.goal, "expects": self.expects, "phrase": self.phrase, "digest": self.digest()}
+                "goal": self.goal, "expects": self.expects, "phrase": self.phrase, "digest": self.digest(),
+                "format": SPEC_FORMAT}
 
     @staticmethod
     def from_json(raw: Any) -> ActionSpec | str:
-        """A stored spec, or why it is refused: a field missing or of the wrong kind, a tier no step can have, or a
-        digest that does not match the fields (the row changed after it was written)."""
+        """A stored spec, or why it is refused: written by an older Voice OS (no SPEC_FORMAT), a field missing or of
+        the wrong kind, a tier no step can have, or a digest that does not match the fields (the row changed after
+        it was written)."""
         if not isinstance(raw, Mapping):
             return "the stored step is not a record"
+        if raw.get("format") != SPEC_FORMAT:
+            return OLDER
         try:
             target = raw["target"]
             if not isinstance(target, Mapping):

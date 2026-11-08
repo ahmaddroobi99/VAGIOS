@@ -129,6 +129,25 @@ class SpecTests(unittest.TestCase):
                 self.assertNotEqual(_spec(**change).digest(), base)
         self.assertEqual(_spec(action_id="other:3", phrase="open github please").digest(), base)
 
+    def test_a_stored_row_whose_time_limit_retries_idempotence_or_expected_outcome_changed_is_refused(self):
+        """The part-1 review: the digest covers how the step runs as well as what it does, so a row edited to run
+        longer, be retried, count as repeatable or expect something else is refused, not run as edited."""
+        row = _spec().to_json()
+        for field_name, value in (("timeout_s", 900.0), ("idempotent", False), ("retry_limit", 1),
+                                  ("expects", "Anything at all.")):
+            with self.subTest(field=field_name):
+                self.assertEqual(ActionSpec.from_json({**row, field_name: value}), "it was changed after it was stored")
+                self.assertNotEqual(_spec(**{field_name: value}).digest(), _spec().digest())
+
+    def test_a_row_an_older_voice_os_wrote_is_refused_with_that_reason(self):
+        """Rows written before the digest covered the time limit, retries, idempotence and outcome carry no format
+        number; their digest proves less, so they are refused, and the reason says why, not "changed"."""
+        row = _spec().to_json()
+        older = {key: value for key, value in row.items() if key != "format"}
+        self.assertEqual(ActionSpec.from_json(older), "it was stored by an older Voice OS")
+        self.assertEqual(ActionSpec.from_json({**row, "format": 1}), "it was stored by an older Voice OS")
+        self.assertEqual(ActionSpec.from_json(row), _spec())
+
     def test_arguments_cannot_be_changed_through_the_spec(self):
         spec = _spec()
         with self.assertRaises(TypeError):
