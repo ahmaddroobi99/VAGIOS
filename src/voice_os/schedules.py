@@ -16,12 +16,12 @@ schedule 2", "cancel all reminders" (voice_os.ptt.Actor).
   process (``keep_ticking``), and the actor acts only when it is free: never while a command runs, while an approval
   or one of its questions waits, while words are being written, or while Voice OS is paused.
 - **What it may do.** A schedule approves nothing. Making one is asked first ("Say approve to schedule it"), with a
-  preview of exactly what will run and when. A reminder is only said. A command is checked when it is scheduled with
-  the fixed planner (side-effect free, voice_os.runtime.plan) and run at its time through the runtime exactly as if it
-  had been said then (Runtime.command): a step of tier 2 or more asks for its own approve then, and nothing of it runs
-  without it. A phrase the planner refuses, a tier-4 step, an answer word ("approve", "reject", "yes", "stop") and a
-  schedule inside a schedule are never kept. Words the planner does not know are kept as a reminder, and the preview
-  says they will only be said.
+  preview of exactly what will run and when. A reminder is only said. A command is checked when it is scheduled as a
+  task's step is planned (Runtime.spec_for: the fixed planner, side-effect free, gives its ActionSpec, and the preview
+  says the spec's tier) and run at its time through the runtime exactly as if it had been said then (Runtime.command):
+  a step of tier 2 or more asks for its own approve then, and nothing of it runs without it. A phrase the planner
+  refuses, a tier-4 step, an answer word ("approve", "reject", "yes", "stop") and a schedule inside a schedule are
+  never kept. Words the planner does not know are kept as a reminder, and the preview says they will only be said.
 - **Missed runs are reported, never replayed.** What fell due while Voice OS was off is reported at the next start
   and not run (a repeating schedule moves on to its next time); what a command, a question or Pause held back for
   more than ``GRACE_SECONDS`` is reported missed too.

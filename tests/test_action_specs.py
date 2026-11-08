@@ -30,6 +30,7 @@ from tests.test_hints import FakeOverlay
 from tests.test_hints import _setup as hint_setup
 from tests.test_hints import _words as hint_words
 from tests.test_keyactions import MOUSEPAD
+from tests.test_schedules import Scheduled
 from tests.test_task_approvals import CancelTaskTests
 from voice_os.contracts import ActionSpec, Outcome, TargetRef, classify, target_of
 from voice_os.dictation import window_in_use
@@ -318,6 +319,27 @@ class AutopilotSpecTests(unittest.TestCase):
         round_one = actor.tasks.recent(1)[0]
         self.assertEqual(round_one.specs, [dataclasses.replace(step.spec, action_id=f"{round_one.task_id}:{index}")
                                            for index, step in enumerate(steps)])
+
+
+class ScheduledSpecTests(unittest.TestCase):
+    """A command kept as a schedule (voice_os.schedules) is checked as a task's step is: through its spec."""
+
+    def test_a_scheduled_command_is_planned_once_its_preview_says_the_specs_tier_and_tier_four_is_never_kept(self):
+        box = Scheduled(windows=True)
+        for phrase, ask in (("close vs code", "approve"), ("click send", "approve submit")):
+            with self.subTest(phrase=phrase):
+                with planned() as calls:
+                    said = box.say(f"at nine pm {phrase}")
+                self.assertEqual(said, f"At 9:00 PM today, I would run: {phrase}. It will ask you to say {ask} each "
+                                       "time, before it runs. Schedules run only while Voice OS runs. Say approve to "
+                                       "schedule it, or reject.")
+                self.assertEqual(calls, Counter({phrase: 1}))
+                box.say("reject")
+        # "sudo" as a search makes the step tier 4 (registry.tier_for), so its spec is refused: nothing asked or kept.
+        self.assertEqual(box.say("in ten minutes search the web for sudo"),
+                         "I cannot schedule that. That is never allowed.")
+        self.assertIsNone(box.actor.approvals.current)
+        self.assertFalse((box.folder / "schedules.json").exists())
 
 
 class WindowSwitchTests(unittest.TestCase):

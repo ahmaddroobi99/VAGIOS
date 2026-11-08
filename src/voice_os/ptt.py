@@ -2019,10 +2019,9 @@ class Actor:
 
     def _offer_schedule(self, scheduler: Scheduler, request: ScheduleRequest) -> str:
         """Check the schedule and ask for it with a preview of exactly what will run and when (the actor's own question:
-        "approve" keeps it). A phrase the fixed planner knows is a command, checked as a task's step is (_check_step);
-        one it refuses, a tier-4 step and an answer word are never kept; other words are only said."""
-        from voice_os.runtime import plan as fixed_plan
-
+        "approve" keeps it). A phrase the fixed planner knows is a command, planned once into the ActionSpec a task's
+        step runs from (Runtime.spec_for), and the preview says the spec's tier; a phrase it refuses, one that plans
+        to a tier-4 step and an answer word are never kept; other words are only said."""
         if self.runtime.read_only:
             return "Read only mode will not schedule anything."
         action, tier = sched.SAY, 0
@@ -2030,14 +2029,11 @@ class Actor:
             phrase = request.what
             if phrase in sched.ANSWERS:
                 return f"I will not schedule {phrase}: a schedule never answers for you."
-            planned = fixed_plan(phrase, self.runtime.files, here=self.runtime.project_here)
-            if isinstance(planned, str):
-                return f"I cannot schedule that. {planned}"
-            if planned is not None:
-                tier, problem = self._check_step(phrase)
-                if problem:
-                    return f"I cannot schedule that. {problem}"
-                action = sched.RUN
+            spec = self.runtime.spec_for(phrase)
+            if isinstance(spec, str):
+                return f"I cannot schedule that. {spec}"
+            if spec is not None:
+                action, tier = sched.RUN, spec.tier
         if len(scheduler.book.enabled()) >= sched.MAX_SCHEDULES:
             return f"I already keep {sched.MAX_SCHEDULES} schedules. Say cancel all reminders, or cancel one, first."
         shown = sched.preview(request, action, tier, scheduler.clock.now(), scheduler.clock,
