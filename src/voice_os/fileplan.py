@@ -167,8 +167,20 @@ def topic_words(said: str) -> list[str]:
             if word not in {"my", "the", "a", "an", "all", "of", "and", "some"}]
 
 
-def _name_words(name: str) -> str:
-    return " ".join(re.sub(r"[^a-z0-9]+", " ", name.casefold()).split())
+def _name_words(name: str) -> frozenset[str]:
+    """The words of a file name, lower case: each run of letters and digits, and its parts where a capital starts a
+    word or letters meet digits ("MyAINotes", "ros2": myainotes, my, ai, notes, ros2, ros, 2)."""
+    words: set[str] = set()
+    for run in re.findall(r"[A-Za-z0-9]+", name):
+        words.add(run.casefold())
+        words.update(part.casefold() for part in re.findall(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+", run))
+    return frozenset(words)
+
+
+def _has_word(word: str, words: frozenset[str]) -> bool:
+    """``word`` is one of ``words`` as a whole, or with a plural "s" added or taken away ("paper", "papers"): a topic
+    word is never found inside another word ("ai" in "email", "ros" in "across")."""
+    return word in words or f"{word}s" in words or (len(word) > 1 and word.endswith("s") and word[:-1] in words)
 
 
 @contextmanager
@@ -331,14 +343,15 @@ def relative_to_home(home: Path, path: Path) -> PurePosixPath | None:
 
 
 def organize_sources(home: Path, words: list[str], kind: str, inside: PurePosixPath) -> list[PurePosixPath]:
-    """Visible files below home whose names hold every word, of the kind, not already inside ``inside``."""
+    """Visible files below home whose names hold every word as a whole word (_has_word), of the kind, not already
+    inside ``inside``."""
     found: list[PurePosixPath] = []
     for path in fileagent.walk(home, depth=DEPTH):
         relative = relative_to_home(home, path)
         if relative is None or relative.parts[: len(inside.parts)] == inside.parts:
             continue
         name = _name_words(path.name)
-        if all(word in name for word in words) and of_kind(path.name, kind):
+        if all(_has_word(word, name) for word in words) and of_kind(path.name, kind):
             found.append(relative)
     return found
 

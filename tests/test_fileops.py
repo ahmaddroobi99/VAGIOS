@@ -220,6 +220,46 @@ class OrganizeTests(FileOpsCase):
         events = [record["event"] for record in self.journal()]
         self.assertEqual(events, ["plan"] + ["intent", "done"] * 4 + ["finished"])
 
+    def test_a_short_topic_is_found_as_a_whole_word_never_inside_another_word(self):
+        # "ai" is inside "email", "maintenance" and "said": none of those files is about AI.
+        wanted = [_touch(self.home / "Desktop" / "ai ideas.txt"), _touch(self.home / "Downloads" / "AI_reading-list.md"),
+                  _touch(self.home / "Documents" / "old" / "MyAINotes.txt")]
+        unrelated = [_touch(self.home / "Desktop" / "email draft.txt"),
+                     _touch(self.home / "Documents" / "maintenance plan.md"),
+                     _touch(self.home / "Downloads" / "said and done.txt")]
+        self.remember()
+        said = self.say("organize my ai notes")
+        self.assertTrue(said.startswith("Say approve to move 3 files into Documents/Ai, a new folder."), said)
+        self.assertEqual(self.say("approve"), "Moved 3 files into Documents/Ai. Say put everything back to undo it.")
+        for path in wanted:
+            self.assertTrue((self.home / "Documents" / "Ai" / path.name).is_file(), path.name)
+            self.assertFalse(path.exists(), path.name)
+        for path in unrelated:
+            self.assertTrue(path.is_file(), path.name)
+        self.assertEqual(sorted(path.name for path in (self.home / "Documents" / "Ai").iterdir()),
+                         sorted(path.name for path in wanted))
+
+    def test_ros_gathers_ros_files_and_a_plural_but_not_across(self):
+        wanted = [_touch(self.home / "Desktop" / "ros basics.txt"), _touch(self.home / "Downloads" / "ros2_launch.md"),
+                  _touch(self.home / "Desktop" / "my ROS notes.txt")]
+        unrelated = [_touch(self.home / "Desktop" / "across the board.txt"),
+                     _touch(self.home / "Downloads" / "prose drafts.md")]
+        self.remember()
+        said = self.say("organize my ros notes")
+        self.assertTrue(said.startswith("Say approve to move 3 files into Documents/Ros, a new folder."), said)
+        self.say("approve")
+        self.assertEqual(sorted(path.name for path in (self.home / "Documents" / "Ros").iterdir()),
+                         sorted(path.name for path in wanted))
+        for path in unrelated:
+            self.assertTrue(path.is_file(), path.name)
+        # A plural "s" either way: "paper" finds "papers", "papers" finds "paper".
+        papers = [_touch(self.home / "Desktop" / "kalman papers.txt"), _touch(self.home / "Desktop" / "kalman paper 2.txt")]
+        self.assertTrue(self.say("organize my kalman paper notes").startswith("Say approve to move 2 files"))
+        self.assertEqual(self.say("reject"), "Rejected.")
+        self.assertTrue(self.say("organize my kalman papers notes").startswith("Say approve to move 2 files"))
+        self.assertEqual(self.say("reject"), "Rejected.")
+        self.assertTrue(all(path.is_file() for path in papers))
+
     def test_reject_changes_nothing(self):
         files = self.robotics()
         self.remember()
