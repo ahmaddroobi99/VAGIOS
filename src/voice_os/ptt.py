@@ -1949,8 +1949,11 @@ class Actor:
 
     def _free(self) -> bool:
         """Nothing is in hand: no command runs, no approval or question waits (the broker's live request), no words are
-        being written or offered ("Did you mean"), and Voice OS is not paused."""
-        return not (self.paused or self._turns or self.approvals.waiting() is not None or self.suggested is not None
+        being written or offered ("Did you mean", until its time runs out), and Voice OS is not paused. Each of these
+        ends by itself or by your words, so a schedule is never held back for good."""
+        offered = self.suggested
+        return not (self.paused or self._turns or self.approvals.waiting() is not None
+                    or (offered is not None and time.monotonic() <= offered[1])
                     or self.field.drafting or self.field.awaiting_confirmation or self.writer.drafting
                     or self.page.drafting)
 

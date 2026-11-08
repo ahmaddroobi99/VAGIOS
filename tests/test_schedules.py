@@ -11,13 +11,16 @@ import json
 import stat
 import tempfile
 import threading
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 from tests.test_controls import _actor
 from tests.test_windows import WindowDesk
 from tests.test_browse import BrowserScreen
+from voice_os import fuzzy
 from voice_os.schedules import Clock, keep_ticking
 
 ZONE = timezone(timedelta(hours=-7), "MST")
@@ -235,6 +238,16 @@ class FireTests(unittest.TestCase):
         self.assertEqual(box.say("open mousepad"), "Mousepad is open.")
         self.assertEqual((len(spawned), during), (1, [[]]))
         self.assertEqual(box.tick(), ["Reminder: stretch."])
+
+    def test_an_unanswered_did_you_mean_holds_schedules_back_only_until_its_time_runs_out(self):
+        box = Scheduled()
+        box.say("remind me in twenty minutes to stretch", "approve")
+        box.wall.move(minutes=20)
+        self.assertEqual(box.say("clothes this tab"), "Did you mean close this tab? Say yes or no.")
+        self.assertEqual(box.tick(), [])
+        later = time.monotonic() + fuzzy.SUGGEST_SECONDS + 1
+        with mock.patch("voice_os.ptt.time.monotonic", return_value=later):
+            self.assertEqual(box.tick(), ["Reminder: stretch."])
 
     def test_held_back_past_the_grace_time_it_is_reported_missed_and_not_run_late(self):
         box = Scheduled(windows=True)
