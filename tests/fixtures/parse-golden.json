@@ -111,6 +111,30 @@
   "name": "explain_with_claude",
   "text": "ask claude to explain the architecture"
  },
+ "ask codex to explain the failing tests and then tell claude code to check it": {
+  "extra": {
+   "agent1": "codex",
+   "agent2": "claude",
+   "request1": "explain the failing tests",
+   "request2": "check it",
+   "steps": "2"
+  },
+  "kind": "action",
+  "name": "start_agent_pipeline",
+  "text": "ask codex to explain the failing tests and then tell claude code to check it"
+ },
+ "ask codex to find why the tests fail then ask claude code to review that answer": {
+  "extra": {
+   "agent1": "codex",
+   "agent2": "claude",
+   "request1": "find why the tests fail",
+   "request2": "review that answer",
+   "steps": "2"
+  },
+  "kind": "action",
+  "name": "start_agent_pipeline",
+  "text": "ask codex to find why the tests fail then ask claude code to review that answer"
+ },
  "ask codex to inspect my robotics repository and explain the failing tests": {
   "extra": {
    "agent": "codex",
@@ -288,6 +312,11 @@
   "kind": "action",
   "name": "cancel_agent_job",
   "text": "cancel the codex job"
+ },
+ "cancel the pipeline": {
+  "kind": "action",
+  "name": "cancel_agent_pipeline",
+  "text": "cancel the pipeline"
  },
  "cancel the task": {
   "kind": "dictation",
@@ -688,6 +717,11 @@
   "kind": "action",
   "name": "key_action",
   "text": "comment the line"
+ },
+ "compare the answers": {
+  "kind": "action",
+  "name": "compare_agent_answers",
+  "text": "compare the answers"
  },
  "copy that": {
   "kind": "action",
@@ -4632,6 +4666,11 @@
   "name": "cancel_agent_job",
   "text": "stop codex"
  },
+ "stop the pipeline": {
+  "kind": "action",
+  "name": "cancel_agent_pipeline",
+  "text": "stop the pipeline"
+ },
  "stop the video": {
   "extra": {
    "action": "pause"
@@ -4944,6 +4983,11 @@
   "name": "read_options",
   "text": "what are my options"
  },
+ "what are the agents doing": {
+  "kind": "action",
+  "name": "agent_board",
+  "text": "what are the agents doing"
+ },
  "what are the results": {
   "kind": "action",
   "name": "list_results",
@@ -5002,6 +5046,11 @@
   "kind": "action",
   "name": "recent_downloads",
   "text": "what did i download"
+ },
+ "what did the pipeline find": {
+  "kind": "action",
+  "name": "pipeline_answer",
+  "text": "what did the pipeline find"
  },
  "what did you do with my files": {
   "kind": "action",
