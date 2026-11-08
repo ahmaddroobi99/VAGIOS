@@ -72,7 +72,9 @@ they contain:
 **Requirements:**
 - REQ-P8-006 (006.1);
 - REQ-P8-002 (002.1);
+- NFR-001.1;
 - NFR-004.1;
+- NFR-005.1 and NFR-005.2;
 - critic C3.
 
 **Objective.** Every step that the orchestrator runs is an `ActionSpec`: capability, validated arguments, a target
@@ -136,7 +138,9 @@ display only.
 - every orchestrated and autopilot step that runs has an `ActionSpec` stored before it runs;
 - every audit record carries `action_id`;
 - the full suite, `mypy --strict` and Ruff pass;
-- `ptt.py` stays at or under 1,987 lines.
+- every step ends in exactly one terminal `Outcome`, written to `tasks.sqlite3` and the audit log (NFR-001.1);
+- a size-budget test keeps `ptt.py` at or under 1,987 lines and `autopilot.py` at or under 1,159 (NFR-005.2), and the
+  review checklist finds no new layer, service, process, thread or single-implementation Protocol (NFR-005.1).
 
 **Risks:**
 - Steps that only the actor understands (dictation, follow-ups) have no capability. Task 2 turns them into
@@ -695,7 +699,9 @@ display only.
 
 #### Task 8: Bounded recovery and replanning
 
-**Requirements:** REQ-P8-004: 004.5 to 004.10.
+**Requirements:**
+- REQ-P8-004: 004.5 to 004.10;
+- NFR-001.2.
 
 **Finding:** `browser-crash-network-generic`.
 
@@ -752,6 +758,7 @@ policy table is in `PHASE8_REQUIREMENTS.md` §8.5.
 **Acceptance criteria:**
 - each failure class has at least one injected test;
 - no injected scenario produces a duplicate submission or an action on a changed target;
+- a grep test finds no retry loop outside `runtime._attempts` and `recovery.py` (NFR-001.2);
 - `autopilot.py` shrinks.
 
 **Risks:**
@@ -1031,7 +1038,7 @@ policy table is in `PHASE8_REQUIREMENTS.md` §8.5.
 | `contextstore.py`: `forget` | 716-726 |
 | `contextstore.py`: `secure_delete` | 450, 455 |
 | `contextstore.py`: `_SECRET_VALUE` and `_SECRET_ENV` | 65-91 |
-| `llm.scrub` | 63-66 |
+| `llm.scrub` (127-129) and the `_KEY_SHAPE` pattern it applies | 63-66 |
 | `files.py` | 317 |
 | `commands._shown` | 67-70 |
 
@@ -1081,7 +1088,7 @@ policy table is in `PHASE8_REQUIREMENTS.md` §8.5.
 
 #### Task 13: Comprehensive autonomous-task benchmark
 
-**Requirements:** NFR-001.3, NFR-003.1, NFR-006.1, NFR-006.2.
+**Requirements:** NFR-001.3, NFR-003.1, NFR-003.2, NFR-006.1, NFR-006.2.
 
 **Findings:**
 - critic C10 and C6;
