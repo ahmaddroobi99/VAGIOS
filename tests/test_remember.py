@@ -310,6 +310,84 @@ class ForgetTests(MemoryTestCase):
                          "I remember nothing about this task.")
 
 
+class LockedFileTests(MemoryTestCase):
+    """Another program holds state/context.sqlite3 (an exclusive lock): a forget never says the file changed when it
+    did not, its step is not verified, and the delete reaches the file with the first command after the lock is gone."""
+
+    def held(self, actor: Actor) -> Any:
+        from tests.test_contextstore import hold
+
+        actor.memory.busy_seconds = 0.05
+        return hold(self.state / "context.sqlite3")
+
+    def test_forget_that_with_the_file_held_says_so_and_the_delete_is_made_later(self):
+        actor = self.actor()
+        actor.accept("open the second result")
+        lock = self.held(actor)
+        said = actor.accept("forget that")
+        self.assertTrue(said.startswith("Forgotten for this session: the page Kalman filter - Wikipedia, at "
+                                        "en.wikipedia.org. I could not remove it from the file yet: OperationalError: "
+                                        "database is locked."), said)
+        self.assertFalse(actor.runtime.audit.records[-1]["verified"])
+        lock.execute("ROLLBACK")
+        lock.close()
+        actor.accept("what do you remember")
+        self.assertNotIn(WIKI.encode(), self.raw())
+        self.assertEqual(self.actor().accept("open it again"),
+                         "I remember no page or file that I opened, so there is nothing to open again.")
+
+    def test_what_do_you_remember_says_what_the_file_could_not_take_while_it_is_held(self):
+        from tests.test_contextstore import hold
+
+        actor = self.actor()
+        actor.accept("find the latest version of my resume")
+        actor.memory.busy_seconds = 0.05
+        # Writes wait, reads go on: the file keeps the older folder in use.
+        lock = hold(self.state / "context.sqlite3", "IMMEDIATE")
+        actor.accept("which folder has my robotics simulation project")
+        said = actor.accept("what do you remember")
+        self.assertIn(b"Resume_2026", self.raw())
+        self.assertTrue(said.startswith("I remember, newest first: the folder Robotics-Sim in use (for this session "
+                                        "only: it could not be written). For this session only: "), said)
+        lock.execute("ROLLBACK")
+        lock.close()
+        # The next command writes it first, then reads the file.
+        said = actor.accept("what do you remember")
+        self.assertTrue(said.startswith("I remember, newest first: the folder Robotics-Sim in use. I keep it for 7 "
+                                        "days."), said)
+        self.assertNotIn(b"Resume_2026", self.raw())
+
+    def test_clear_this_task_context_with_the_file_held_says_so(self):
+        actor = self.actor()
+        actor.accept("open the second result")
+        lock = self.held(actor)
+        said = actor.accept("clear this task context")
+        self.assertTrue(said.startswith("Cleared for this session what I remembered for this task: the page Kalman "
+                                        "filter - Wikipedia, at en.wikipedia.org. I could not remove it from the file "
+                                        "yet: OperationalError: database is locked."), said)
+        self.assertFalse(actor.runtime.audit.records[-1]["verified"])
+        lock.execute("ROLLBACK")
+        lock.close()
+        actor.accept("what do you remember")
+        self.assertNotIn(WIKI.encode(), self.raw())
+
+    def test_forget_the_context_with_the_file_held_is_not_verified_and_is_cleared_later(self):
+        actor = self.actor()
+        actor.accept("open the second result")
+        lock = self.held(actor)
+        said = actor.accept("forget the context")
+        self.assertTrue(said.startswith("Forgotten for this session: the folder, file, options and likes I was keeping "
+                                        "for this task, and the pages, summaries and files I remembered. I could not "
+                                        "clear the file yet: OperationalError: database is locked."), said)
+        self.assertFalse(actor.runtime.audit.records[-1]["verified"])
+        lock.execute("ROLLBACK")
+        lock.close()
+        actor.accept("what do you remember")
+        self.assertNotIn(WIKI.encode(), self.raw())
+        self.assertEqual(self.actor().accept("what do you remember about this task"),
+                         "I remember nothing about this task.")
+
+
 class SecretTests(MemoryTestCase):
     def test_a_token_in_the_address_and_a_password_in_a_summary_never_reach_the_file(self):
         actor = self.actor(Scripted("To sign in, the password is hunter2."))

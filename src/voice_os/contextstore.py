@@ -417,6 +417,11 @@ _CREATE = ("CREATE TABLE items (item TEXT PRIMARY KEY, task TEXT NOT NULL, value
 class ContextStore:
     """The task context, in ``path`` (state/context.sqlite3, for the window) or in memory (``path`` None)."""
 
+    # How long one transaction waits for another program's lock on the file before it fails (and is tried again
+    # later, _apply). Short enough that a write and a read fit in the 5 s of "forget that" and "what do you remember",
+    # so they say what happened instead of timing out.
+    busy_seconds = 1.5
+
     def __init__(self, path: Path | None, *, clock: Callable[[], float] = time.time,
                  task: Callable[[], str] | None = None, retention: float = RETENTION_SECONDS) -> None:
         self.path = path
@@ -432,6 +437,8 @@ class ContextStore:
         # Items that expired, by what they were, for "open it again" after a week.
         self.expired: dict[str, str] = {}
         self._seen: dict[str, str] = {}
+        # Items whose row a failed transaction left as it was: written or deleted by the next one (_apply).
+        self._pending: set[str] = set()
         self._order = 0
         self._memory: sqlite3.Connection | None = None
         self._open()
@@ -445,7 +452,7 @@ class ContextStore:
                 self._memory.execute("PRAGMA secure_delete=ON")
             return self._memory
         private_dir(self.path.parent)
-        db = sqlite3.connect(self.path, timeout=5)
+        db = sqlite3.connect(self.path, timeout=self.busy_seconds)
         # Per connection: a deleted or replaced row's bytes are overwritten with zeros in the file.
         db.execute("PRAGMA secure_delete=ON")
         return db
@@ -537,7 +544,17 @@ class ContextStore:
             self._apply([entry], [])
 
     def _apply(self, writes: list[Entry], deletes: list[str]) -> None:
-        """Write and delete rows in one transaction. A failure keeps the session as it is and says why later."""
+        """Write and delete rows in one transaction, with the rows an earlier failed one left undone: each such item
+        is written as it is remembered now, or deleted when it no longer is. A failure keeps the session as it is,
+        says why in ``failed`` and leaves every item of the transaction to the next one (sync runs one after every
+        step), so the file never keeps an old value for good."""
+        done = {entry.item for entry in writes} | set(deletes)
+        for name in sorted(self._pending - done):
+            entry = self.entries.get(name)
+            if entry is not None and entry.values is not None:
+                writes = [*writes, entry]
+            else:
+                deletes = [*deletes, name]
         if not writes and not deletes:
             return
         try:
@@ -549,8 +566,10 @@ class ContextStore:
                                (entry.item, entry.task, json.dumps(entry.values, sort_keys=True), entry.created,
                                 entry.updated, entry.expires))
             self.failed = ""
+            self._pending.clear()
         except (sqlite3.Error, OSError) as error:
             self.failed = f"{type(error).__name__}: {error}"[:200]
+            self._pending |= {entry.item for entry in writes} | set(deletes)
 
     def stored(self) -> dict[str, tuple[str, dict[str, Any]]]:
         """What the file holds now, by item: (task, values). Read from the file itself, for "what do you remember"."""
@@ -631,13 +650,22 @@ class ContextStore:
         return len(writes) + len(deletes)
 
     def expire(self, notes: dict[str, Any], now: float | None = None) -> list[str]:
-        """Items whose time is up leave the session and the file; their names."""
+        """Items whose time is up leave the session and the file, in one transaction with the writes a failed one
+        left undone (so the file is read after it, as "what do you remember" does, holds what is remembered); their
+        names."""
         moment = self.clock() if now is None else now
         gone = [entry for entry in self.entries.values() if entry.expires <= moment]
         for entry in gone:
             self.expired[entry.item] = entry.said()
-        self._drop([entry.item for entry in gone], notes)
+        if gone or self._pending:
+            self._drop([entry.item for entry in gone], notes)
         return [entry.item for entry in gone]
+
+    @property
+    def pending(self) -> frozenset[str]:
+        """The items whose last write or delete failed and waits for the next transaction (the file holds an older
+        row for them, or still holds a forgotten one)."""
+        return frozenset(self._pending)
 
     def _let_go(self, names: list[str], notes: dict[str, Any]) -> None:
         """These items leave the session's notes and what is remembered (the file is changed by the caller)."""
@@ -772,8 +800,11 @@ class ContextStore:
             with self._db() as db:
                 db.execute("DELETE FROM items")
             self.failed = ""
+            self._pending.clear()
         except (sqlite3.Error, OSError) as error:
             self.failed = f"{type(error).__name__}: {error}"[:200]
+            # The next transaction deletes them (nothing is remembered now, _apply).
+            self._pending |= set(names)
         return said
 
     # -- questions --------------------------------------------------------------------------------------------------

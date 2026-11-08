@@ -145,18 +145,20 @@ def run_recall_context(arguments: dict[str, str], ctx: Any) -> str:
     about_task = arguments["scope"] == "task"
     entries = memory.ordered(memory.current_task() if about_task else None)
     on_disk = memory.stored()
+    # A row the file holds from before a write that failed is not what is remembered now (expire tried it again).
+    unwritten = {entry.item for entry in entries if entry.item not in on_disk or entry.item in memory.pending}
     parts = []
     for entry in entries:
         said = entry.said()
         if not entry.kept:
             said += " (for this session only: it may hold a secret)"
-        elif entry.item not in on_disk:
+        elif entry.item in unwritten:
             said += " (for this session only: it could not be written)"
         parts.append(said)
     if parts:
         head = "About this task I remember" if about_task else "I remember"
         lines = [f"{head}, newest first: {'; '.join(parts)}."]
-        kept = sum(1 for entry in entries if entry.item in on_disk)
+        kept = sum(1 for entry in entries if entry.kept and entry.item not in unwritten)
         if kept:
             them = "them" if kept > 1 else "it"
             lines.append(f"I keep {them} for {RETENTION_SAID}." if memory.path is not None
@@ -187,6 +189,26 @@ def _gone_everywhere(ctx: Any, names: list[str]) -> bool:
     return not memory.failed and all(name not in memory.entries and name not in on_disk for name in names)
 
 
+def _forgotten(ctx: Any, done: str) -> bool:
+    """What forget_last or clear_task_context forgot (DONE_NOTE: items joined by ",", or one item with PART) is so in
+    the file too, read from it: each item gone from the session and the file, or, for a part, the rest of the item
+    written as the session holds it."""
+    memory = _memory(ctx)
+    if memory is None:
+        return False
+    name = done.removesuffix(PART)
+    if name != done:
+        return name in BY_NAME and bool(memory.written(name, ctx.notes))
+    return _gone_everywhere(ctx, done.split(","))
+
+
+def _not_in_file(memory: Any) -> str:
+    """Said when the file still holds what was forgotten: the session has let it go, and the store tries the delete
+    again with every later transaction (voice_os.contextstore); a restart before one succeeds would bring it back."""
+    why = str(memory.failed or "it is still there")
+    return f"I could not remove it from the file yet: {why}. I will try again after each command."
+
+
 def run_forget_last(_arguments: dict[str, str], ctx: Any) -> str:
     ctx.notes.pop(DONE_NOTE, None)
     memory = _memory(ctx)
@@ -199,23 +221,22 @@ def run_forget_last(_arguments: dict[str, str], ctx: Any) -> str:
     else:
         # With it, the same file or folder wherever another item names it ("also …", voice_os.contextstore).
         said = memory.forget([newest.item], ctx.notes)
-    ctx.notes[DONE_NOTE] = newest.item + (PART if newest.item in memory.entries else "")
+    done = newest.item + (PART if newest.item in memory.entries else "")
+    ctx.notes[DONE_NOTE] = done
+    if not _forgotten(ctx, done):
+        # Never "Forgotten" while the file still holds it: it would come back after a restart.
+        return f"Forgotten for this session: {'; '.join(said)}. {_not_in_file(memory)} {KEPT_LOG}"
     return f"Forgotten: {'; '.join(said)}. {KEPT_LOG}"
 
 
 def verify_forget_last(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     done = ctx.notes.get(DONE_NOTE)
-    memory = _memory(ctx)
-    if not isinstance(done, str) or memory is None:
+    if not isinstance(done, str) or not _forgotten(ctx, done):
         return False, said
     name = done.removesuffix(PART)
     if name != done:
         # Only its newest part was forgotten: the rest is in the file as it is in the session.
-        if name not in BY_NAME or not memory.written(name, ctx.notes):
-            return False, said
         return True, f"the rest of {name} is in the file as in the session"
-    if not _gone_everywhere(ctx, [name]):
-        return False, said
     return True, f"{name} is in neither the session nor the file"
 
 
@@ -228,13 +249,17 @@ def run_clear_task(_arguments: dict[str, str], ctx: Any) -> str:
     if not entries:
         return "I remember nothing about this task, so there is nothing to clear."
     said = memory.forget([entry.item for entry in entries], ctx.notes)
-    ctx.notes[DONE_NOTE] = ",".join(entry.item for entry in entries)
+    done = ",".join(entry.item for entry in entries)
+    ctx.notes[DONE_NOTE] = done
+    if not _forgotten(ctx, done):
+        return (f"Cleared for this session what I remembered for this task: {'; '.join(said)}. "
+                f"{_not_in_file(memory)} {KEPT_LOG}")
     return f"Cleared what I remembered for this task: {'; '.join(said)}. {KEPT_LOG}"
 
 
 def verify_clear_task(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     names = ctx.notes.get(DONE_NOTE)
-    if not isinstance(names, str) or not _gone_everywhere(ctx, names.split(",")):
+    if not isinstance(names, str) or PART in names or not _forgotten(ctx, names):
         return False, said
     return True, f"{names} in neither the session nor the file"
 

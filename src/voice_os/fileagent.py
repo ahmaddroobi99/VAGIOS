@@ -596,16 +596,36 @@ def run_open_file_here(_arguments: dict[str, str], ctx: Any) -> str:
 
 def run_forget_context(_arguments: dict[str, str], ctx: Any) -> str:
     """Everything kept about the work in hand: the session's options and likes, and every remembered item, in the
-    session and in state/context.sqlite3 (voice_os.contextstore). The audit log of past actions is kept."""
+    session and in state/context.sqlite3 (voice_os.contextstore). The audit log of past actions is kept. A file that
+    still holds rows afterwards (another program held it) is said, and the step is not verified."""
+    ctx.notes.pop(DONE_NOTE, None)
     forget_place(ctx.notes)
     for key in (NOTE, CHOICE, "likes", "choice_why", "results", "options_said"):
         ctx.notes.pop(key, None)
+    what = ("the folder, file, options and likes I was keeping for this task, and the pages, summaries and files I "
+            "remembered")
     memory = getattr(ctx, "memory", None)
     if memory is not None:
         memory.forget_all(ctx.notes)
+        if memory.stored() or memory.failed:
+            why = memory.failed or "rows are still there"
+            return (f"Forgotten for this session: {what}. I could not clear the file yet: {why}. I will try again "
+                    "after each command. The log of past actions is kept.")
     ctx.notes[DONE_NOTE] = "context cleared"
-    return ("Forgotten: the folder, file, options and likes I was keeping for this task, and the pages, summaries "
-            "and files I remembered. The log of past actions is kept.")
+    return f"Forgotten: {what}. The log of past actions is kept."
+
+
+def verify_forget_context(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
+    """Cleared, and the file holds no row: read from the file itself."""
+    if not isinstance(ctx.notes.get(DONE_NOTE), str):
+        return False, said
+    memory = getattr(ctx, "memory", None)
+    if memory is None:
+        return True, "context cleared"
+    rows = memory.stored()
+    if rows or memory.failed:
+        return False, memory.failed or f"the file still holds {', '.join(sorted(rows))}"
+    return True, "context cleared; the file holds nothing"
 
 
 def claim(phrase: str, ctx: Any) -> tuple[str, dict[str, str]] | None:
@@ -668,7 +688,7 @@ PACK = Pack(
                        lambda arguments: not arguments,
                        lambda _arguments: "Search the web for the documentation of what the project uses.",
                        timeout_s=30.0),
-        PackCapability("forget_context", 0, frozenset(), run_forget_context, verify_done,
+        PackCapability("forget_context", 0, frozenset(), run_forget_context, verify_forget_context,
                        lambda arguments: not arguments, lambda _arguments: "Forget the task's context.",
                        timeout_s=5.0),
     ),

@@ -300,6 +300,68 @@ class DamageTests(Base):
             self.assertEqual(db.execute("SELECT COUNT(*) FROM items").fetchone()[0], 0)
 
 
+def hold(path: Path, how: str = "EXCLUSIVE") -> sqlite3.Connection:
+    """Another program holding the file, released by ROLLBACK (or close): EXCLUSIVE stops reads and writes,
+    IMMEDIATE only writes (the file can still be read)."""
+    lock = sqlite3.connect(path, timeout=0, isolation_level=None)
+    lock.execute(f"BEGIN {how}")
+    return lock
+
+
+class LockTests(Base):
+    """A write or delete that fails (another program holds the file) is tried again with every later one until it
+    reaches the file; until then ``failed`` says why."""
+
+    def locked_store(self) -> ContextStore:
+        store = self.store()
+        store.busy_seconds = 0.05
+        return store
+
+    def test_a_change_that_could_not_be_written_is_written_by_the_next_sync(self):
+        store = self.locked_store()
+        notes: dict[str, object] = {"place": {"folder": "/home/a/Projects/A"}}
+        store.sync(notes)
+        lock = hold(self.path)
+        notes["place"] = {"folder": "/home/a/Projects/B"}
+        store.sync(notes)
+        self.assertIn("locked", store.failed)
+        lock.execute("ROLLBACK")
+        lock.close()
+        # Nothing changed in the session since: the write that failed is made now.
+        store.sync(notes)
+        self.assertEqual(store.failed, "")
+        restored: dict[str, object] = {}
+        self.store().restore(restored)
+        self.assertEqual(restored, {"place": {"folder": "/home/a/Projects/B"}})
+
+    def test_a_forget_that_could_not_reach_the_file_is_deleted_by_the_next_sync(self):
+        store = self.locked_store()
+        notes: dict[str, object] = {OPENED_PAGE: {"title": "Kalman filter - Wikipedia", "url": WIKI}}
+        store.sync(notes)
+        lock = hold(self.path)
+        store.forget(["page"], notes)
+        self.assertIn("locked", store.failed)
+        lock.execute("ROLLBACK")
+        lock.close()
+        store.sync(notes)
+        self.assertEqual(store.failed, "")
+        self.assertNotIn(b"Kalman filter", self.raw())
+        self.assertEqual(self.store().entries, {})
+
+    def test_forget_all_that_could_not_reach_the_file_is_done_by_the_next_sync(self):
+        store = self.locked_store()
+        notes: dict[str, object] = {OPENED_FILE: "/home/a/Documents/notes.txt", "made_folder": "/home/a/aios-test"}
+        store.sync(notes)
+        lock = hold(self.path)
+        store.forget_all(notes)
+        self.assertIn("locked", store.failed)
+        lock.execute("ROLLBACK")
+        lock.close()
+        store.sync(notes)
+        self.assertEqual((store.failed, self.store().entries), ("", {}))
+        self.assertNotIn(b"notes.txt", self.raw())
+
+
 class SaidTests(unittest.TestCase):
     def test_items_are_said_by_name_and_place_never_by_their_text(self):
         from voice_os.contextstore import BY_NAME
