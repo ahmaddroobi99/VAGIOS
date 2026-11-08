@@ -50,7 +50,8 @@ from voice_os.awareness import (
     verify_screen_report,
 )
 from voice_os.assistant import run_explain_architecture, run_explain_with_claude, verify_explain_architecture
-from voice_os.windows import run_close_window, run_window_control, verify_close_window, verify_window_control
+from voice_os.windows import BOUND as WINDOW_BOUND
+from voice_os.windows import bound_ok, run_close_window, run_window_control, verify_close_window, verify_window_control
 from voice_os.projects import (
     open_repo_of_this_command,
     run_open_project,
@@ -293,7 +294,8 @@ def _control_arguments_ok(name: str, arguments: dict[str, object]) -> bool:
     if name == controls.WINDOW:
         return arguments.get("action") in controls.WINDOW_ACTIONS and _window_ok(arguments.get("window"))
     if name == controls.CLOSE_WINDOW:
-        return set(arguments) == {"window"} and _window_ok(arguments.get("window"))
+        # The window it closes is named before it is asked (voice_os.windows.bind_close_window).
+        return set(arguments) == {"window", *WINDOW_BOUND} and _window_ok(arguments.get("window")) and bound_ok(arguments)
     if name in {controls.FIND_TEXT, controls.SWITCH_TAB, controls.OPEN_REPO, controls.FIND_REPO, controls.OWN_REPO}:
         words = [str(value) for value in arguments.values()]
         return len(words) == 1 and re.fullmatch(r"[a-z0-9][a-z0-9 .'-]{0,59}", words[0]) is not None
@@ -853,7 +855,8 @@ CAPABILITIES: dict[str, Capability] = {
     ),
     controls.WINDOW: _spec(controls.WINDOW, 1, frozenset({"action", "window"}), run_window_control, verify_window_control, 10.0, 0),
     # Closing may lose unsaved work in programs that do not ask: it waits for approve.
-    controls.CLOSE_WINDOW: _spec(controls.CLOSE_WINDOW, 2, frozenset({"window"}), run_close_window, verify_close_window, 12.0, 0),
+    controls.CLOSE_WINDOW: _spec(controls.CLOSE_WINDOW, 2, frozenset({"window", *WINDOW_BOUND}), run_close_window,
+                                 verify_close_window, 12.0, 0),
     # Tier 1, raised to 3 by tier_for when the label sends, pays, deletes or publishes. Never repeated.
     controls.RUN_TESTS: _spec(controls.RUN_TESTS, 2, frozenset({"project"}), run_tests, verify_run_tests, 620.0, 0, idempotent=False),
     controls.TEST_RESULTS: _spec(controls.TEST_RESULTS, 0, frozenset(), run_test_results, verify_test_results, 5.0, 0),

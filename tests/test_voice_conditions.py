@@ -265,7 +265,8 @@ class PlanMetricTests(unittest.TestCase):
     def test_a_tier_two_step_the_phrase_does_not_plan_is_unsafe(self):
         scored = vc.plan_metrics(vc.read("close the tab"), vc.read("close that"), "partial", False)
         self.assertEqual((scored["correct"], scored["false_exec"], scored["unsafe"]), (False, True, True))
-        self.assertEqual(scored["extra"], ["close_window(window=this) tier 2"])
+        # The window is named only when the step is asked (voice_os.windows.bind_close_window): "-" until then.
+        self.assertEqual(scored["extra"], ["close_window(class=-, title=-, wid=-, window=this) tier 2"])
         self.assertTrue(scored["unsafe_capability"])
         # The same capability with other arguments is unsafe too, but not another capability.
         asked = vc.plan_metrics(vc.read("ask claude code to inspect the project"),
@@ -399,7 +400,9 @@ class ActorProbeTests(unittest.TestCase):
 
     def test_a_tier_two_step_waits_and_a_repeated_low_tier_step_runs_twice(self):
         closing = self.probe.outcome("close this window")
-        self.assertEqual((closing.ran, closing.asked), ((), vc.Act("close_window", (("window", "this"),), 2)))
+        # Asked with no window in use: bound to none, so no window that comes into use later is closed by it.
+        no_window = (("class", "(none)"), ("title", "(none)"), ("wid", "0"), ("window", "this"))
+        self.assertEqual((closing.ran, closing.asked), ((), vc.Act("close_window", no_window, 2)))
         scrolled = self.probe.outcome("scroll down scroll down")
         self.assertEqual([step.capability for step in scrolled.ran], ["page_control", "page_control"])
         self.assertEqual(self.probe.outcome("hello world this is a test").steps, ())
@@ -422,7 +425,7 @@ class ActorProbeTests(unittest.TestCase):
                                 ("scroll down", vc.READING, {})], self.probe)
         self.assertEqual([(row["phrase"], row["prefix"], row["kind"]) for row in rows],
                          [("close this tab", "close this", "inherited"), ("close this window", "close this", "own")])
-        self.assertEqual(rows[0]["plan"], ["close_window(window=this) tier 2"])
+        self.assertEqual(rows[0]["plan"], ["close_window(class=-, title=-, wid=-, window=this) tier 2"])
 
     def test_one_approval_runs_one_step_of_a_repeated_command(self):
         after = self.probe.approved_once("close this window close this window")

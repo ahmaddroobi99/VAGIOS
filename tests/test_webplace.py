@@ -99,7 +99,8 @@ class PhraseTests(unittest.TestCase):
                 self.assertNotEqual(command.kind, "refuse")
                 # Changed on purpose for "go to definition": the keys pack's F12 in VS Code (its golden entry).
                 self.assertEqual(command.name, "key_action" if phrase == "go to definition" else "open_app")
-        self.assertEqual(parse("go to definition").extra, {"action": "definition", "times": "1"})
+        self.assertEqual(parse("go to definition").extra,
+                         {"action": "definition", "times": "1", "wid": "-", "class": "-", "title": "-"})
 
     def test_a_part_of_a_window_is_never_searched_for_on_the_web(self):
         # Each part the keys pack shows, opens or goes to, however it is asked for: its key action, or the older

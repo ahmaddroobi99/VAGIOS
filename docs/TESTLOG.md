@@ -1552,3 +1552,26 @@ the records in `state/backups/2026-11-06-phase7/`:
   https://github.com/ahmaddroobi99/voice-os/pull/6 (created 05:26:53 UTC = 22:26:53 MST), open, not merged. The
   repository is private. Commits made after dbde9cb are local only (the 2026-11-06 22:3x directive does not authorize
   pushing).
+
+## 2026-11-08 13:40–14:44 MST — main repaired, Phase 7 closure integrated (`integrate/phase7-closure`)
+
+- **GitHub main 9fa7dc8 (PRs #6–#14 merged by Ahmad):** `pytest` → 73 collection errors (`src/voice_os/report.py:148`
+  unterminated docstring, left by the GitHub merge 71c9c72); mypy and ruff failed. **FAIL**, repaired by PR #15
+  (c859e5d; reviewed; full suite 1558 passed, 4837 subtests, 0 failed; mypy and ruff clean) → main a4bf428. Voice OS
+  restarted on a4bf428: SIGTERM to pid 3218 (exited), local main fast-forwarded, started from /home/ahmad as pid
+  901632 (`panel.log` 13:46:03 "Voice OS started"); one instance; window "Voice OS" present.
+- **Post-merge reviews of the 23 Phase 7 fixes:** all approved, each with fail-before = yes (regression test run on an
+  export of the fix's parent) and pass-after = yes (records `state/backups/2026-11-06-phase7/fixes/post-*-review.jsonl`).
+- **Wave 2:** REQ-P7-001 c235a44, REQ-P7-002 2d14048 (+ test 61ee386), REQ-P7-003 10dba99, REQ-P7-005 628bd2a,
+  REQ-P7-004 b875b0f (+ test 361e9cb); each approved by an independent reviewer with fail-before and pass-after
+  (`w2-*-review.jsonl`). Also e1cb679 (secret shapes, S0), db91447, b665b26.
+- **First full run** (361e9cb): 6 failed, 1605 passed: orchestration tests whose stand-in VS Code never wrote the file
+  now met REQ-P7-004's evidence rule. Fixed in the tests (4688a09: an editor stand-in that really saves; reviewed:
+  no src change, no assertion weakened).
+- **Final full run** at 87cc695 (14:41:09–14:43:54): `flock state/pytest.lock .venv/bin/python -m pytest -q -p
+  no:cacheprovider --junitxml=…/junit-closure-87cc695.xml` → **1611 passed, 4880 subtests, 0 failed, 0 skipped**;
+  `scripts/test_report.py`: unit 581, integration 93, speech 205, browser 198, memory 43, safety 345, agents 146 (90
+  files, each in one category); `mypy --strict src` no issues (111 files); `ruff check src tests scripts` clean.
+- **Still open from Phase 7:** live Bridge pairing and the 20 live browser trials, microphone acceptance (MIC-06–12,
+  Test I), one approved live agent job; `forms.py` `confirm_submit` (the form-submit path did not get REQ-P7-002's
+  treatment); the WIP commits of the memory, orchestration, save, safety and bridge second batches (local, unmerged).

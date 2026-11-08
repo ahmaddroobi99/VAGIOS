@@ -31,7 +31,10 @@ folder in use, else the project in view); and for a request about tests, the lat
 has for that folder (state/test-runs, state/commands) is chosen and fingerprinted. Starting it sends the project to
 the agent's company, so it is tier 3 ("approve submit", as Phase 6 decided for send it), and the approval is bound to
 those exact arguments (voice_os.approvals digest): the agent's version, the folder, the request and the test output's
-fingerprint. Tests are never run here; with no test output the agent is asked to read the tests instead.
+fingerprint. Voice OS never runs the tests; with no test output the agent is asked to read the tests instead. Codex
+itself runs commands it chooses inside its read-only sandbox (a request to run the tests is passed on as said), and
+the plan says so and where what an agent reads goes; how far that sandbox lets Codex read, and whether its commands
+can reach the session bus, is unverified (docs/phase7/agents.md).
 
 A job is data on disk (state/agentjobs/<id>/: job.json, request.txt, stdout.txt, stderr.txt, answer.txt; files 600,
 folders 700). The agent runs in its own process group, watched by a background thread with a time limit, so the reply
@@ -148,6 +151,9 @@ _REPOSITORY = re.compile(r"\b(?:my|the|our|this|that|in|of|for|on|at)\s+"
                          rf"(?P<words>(?:(?!{_NOT_NAME})[a-z0-9][a-z0-9._'+-]*\s+){{0,4}}?)"
                          r"(?:repository|repo|project|codebase|code base)\b")
 _THIS = frozenset({"", "current", "this", "same", "open", "whole", "entire", "current open"})
+# Any spelling of the quoted block's own tags inside the test output (</TEST_OUTPUT>, < / test_output >, <test-output>)
+# is withheld, so the data can neither close the block nor seem to open another.
+_TEST_TAG = re.compile(r"<\s*/?\s*test[\s_-]*output\b[^>\n]*>", re.IGNORECASE)
 _TEST_LINE = re.compile(r"^\$ (?P<command>.+?)  \(in (?P<folder>.+)\)$")
 _TEST_COMMAND = re.compile(r"(?:^|[\s/])(?:pytest|py\.test)\b|-m pytest\b|\b(?:npm|cargo|go|colcon) test\b|\bctest\b")
 
@@ -413,14 +419,15 @@ def fingerprint(data: bytes) -> str:
 
 
 def _quoted_tests(data: bytes) -> str:
-    """The end of a test log as data: secret-looking lines withheld, key-shaped text scrubbed, the block unclosable."""
+    """The end of a test log as data: secret-looking lines withheld, key-shaped text scrubbed, the block unclosable
+    (its tags withheld in any case or spacing)."""
     from voice_os.llm import scrub
 
     text = data.decode("utf-8", errors="replace")
     if len(text) > TEST_CHARS:
         text = "[earlier output cut]\n" + text[-TEST_CHARS:]
     lines = ["[withheld]" if _SECRET_LINE.search(line) else line.rstrip() for line in text.splitlines()]
-    return scrub("\n".join(lines)).replace("</test_output>", "< /test_output>")
+    return _TEST_TAG.sub("[tag withheld]", scrub("\n".join(lines)))
 
 
 def request_text(request: str, repo: Path, name: str, tests: tuple[Path, bytes] | None) -> str:
@@ -1002,8 +1009,15 @@ def _valid_start(arguments: dict[str, str]) -> bool:
             and re.fullmatch(r"none|[0-9a-f]{16}", arguments.get("digest", "")) is not None)
 
 
+# What a job may do, said in the plan: Claude Code has only its reading tools; Codex runs commands it chooses inside
+# its read-only sandbox. What either reads goes to its company's service.
+_MAY = {"claude": "Claude Code may read files there and change none; what it reads goes to Anthropic",
+        "codex": "Codex may read files and run commands in a read-only sandbox; what it reads goes to OpenAI"}
+
+
 def goal_start(arguments: dict[str, str]) -> str:
-    """The planned action, said before "approve submit": agent and version, folder, read-only, the request as sent."""
+    """The planned action, said before "approve submit": agent and version, folder, read-only, the request as sent,
+    what the agent may do there and where what it reads goes."""
     spec = AGENTS.get(arguments.get("agent", ""), AGENTS["codex"])
     request = arguments.get("request", "")
     if "repo" not in arguments:
@@ -1011,12 +1025,11 @@ def goal_start(arguments: dict[str, str]) -> str:
     head = (f"send this request to {spec.label} {arguments.get('version', '')}, read-only, in {arguments.get('name', '')}"
             f" ({arguments['repo']}): {request}")
     if arguments.get("tests", NONE) != NONE:
-        return (f"{head}. The latest test output ({Path(arguments['tests']).name}) goes with it as quoted data; "
-                f"{spec.label} may read files there and change none")
+        return (f"{head}. The latest test output ({Path(arguments['tests']).name}) goes with it as quoted data. "
+                f"{_MAY[spec.key]}")
     if about_tests(request):
-        return (f"{head}. No test run is available, so {spec.label} is asked to read the tests instead; it may read "
-                "files there and change none")
-    return f"{head}. {spec.label} may read files there and change none"
+        return f"{head}. No test run is available, so {spec.label} is asked to read the tests instead. {_MAY[spec.key]}"
+    return f"{head}. {_MAY[spec.key]}"
 
 
 def _pack() -> Pack:

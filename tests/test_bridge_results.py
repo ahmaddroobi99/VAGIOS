@@ -150,6 +150,17 @@ class ResultListTests(unittest.TestCase):
                 page["elements"] = [_link("A result title here", href, 10)]
                 self.assertIsInstance(parse_snapshot(page), str)
 
+    def test_different_titles_to_one_destination_are_results_the_report_cannot_tell_apart(self):
+        from voice_os.pagecontrol import indistinct_results
+
+        # The site's name and the title lead to one page: one result.
+        self.assertFalse(indistinct_results(_snapshot(results_page())))
+        page = results_page()
+        page["elements"] = [_link("Kalman filter explained - YouTube", "https://www.youtube.com/watch", 10),
+                            _link("Kalman filter explained - YouTube", "https://www.youtube.com/watch", 30, x=500),
+                            _link("Kalman filter in 5 minutes - YouTube", "https://www.youtube.com/watch", 90)]
+        self.assertTrue(indistinct_results(_snapshot(page)))
+
     def test_duplicate_names_to_different_places_stay_separate_results(self):
         page = results_page()
         page["elements"] = [_link("Getting started guide", "https://a.example/start", 10),
@@ -306,6 +317,45 @@ class PickTests(unittest.TestCase):
                     self.assertNotIn(value, judgement)
                     self.assertNotIn(value, kept)
                 self.assertIn(address.split("?", 1)[0] if address != refused else "address withheld", judgement)
+
+    def test_results_whose_links_differ_only_in_their_query_are_read_from_the_screen(self):
+        # The add-on sends a link's scheme, host and path only, so two videos both lead to youtube.com/watch and its
+        # list would hold one of them: the screen is read instead, and the first result is the first one shown.
+        from tests.test_browse import sentence
+
+        watch, python = "https://www.youtube.com/watch", "https://www.python.org/about/gettingstarted/"
+        page = results_page()
+        page["elements"] = [_link("www.youtube.com › watch", watch, 100),
+                            _link("Kalman filter explained - YouTube", watch, 120),
+                            _link("www.youtube.com › watch", watch, 200),
+                            _link("Kalman filter in 5 minutes - YouTube", watch, 220),
+                            _link("www.python.org › about › gettingstarted", python, 300),
+                            _link("Python for Beginners", python, 320)]
+        self.screen.page = page
+        shown = (sentence("https://www.youtube.com › watch", 180, (1, 1, 1), left=251)
+                 + sentence("Kalman filter explained - YouTube", 200, (2, 1, 1), left=204)
+                 + sentence("https://www.youtube.com › watch", 280, (3, 1, 1), left=251)
+                 + sentence("Kalman filter in 5 minutes - YouTube", 300, (4, 1, 1), left=204)
+                 + sentence("https://www.python.org › about › gettingstarted", 380, (5, 1, 1), left=251)
+                 + sentence("Python for Beginners", 400, (6, 1, 1), left=204))
+        self.screen.words = lambda wid: list(shown)  # type: ignore[method-assign]
+        first = ("Kalman filter explained - YouTube — Mozilla Firefox", watch + "?v=AAAAAAAAAAA")
+        second = ("Kalman filter in 5 minutes - YouTube — Mozilla Firefox", watch + "?v=BBBBBBBBBBB")
+        merged = {result.title: result.screen for result in web_results_from(_snapshot(page))}
+        for point in merged.values():
+            self.desk.opens[point] = second if point == merged.get(second[0].split(" — ")[0]) else first
+
+        def click_word(wid: int, word: object) -> None:
+            self.desk.clicks.append(str(getattr(word, "text", "")))
+            self.desk._set_title(first[0])
+            self.screen.page = {"url": first[1], "title": first[0].split(" — ")[0], "screen_x": 0, "screen_y": 80,
+                                "ratio": 1, "elements": [], "tab": {**TAB, "history": [watch]}}
+
+        self.desk.click_word = click_word  # type: ignore[method-assign]
+        said = self.actor.accept("open the first result")
+        self.assertEqual(said, f"Opened Kalman filter explained - YouTube, at {first[1]}.")
+        self.assertEqual(self.desk.points, [])
+        self.assertEqual(self.desk.clicks, ["explained"])
 
     def test_without_the_add_on_an_error_page_at_the_results_address_is_not_opened(self):
         # No add-on: OCR reads the results, and the address bar (Ctrl+L, Ctrl+Insert) holds the address Firefox

@@ -68,9 +68,8 @@ def run_open_desktop_folder(arguments: dict[str, str], ctx: Any) -> str:
     if path is None:
         return problem
     ctx.cancel.check()
-    process = (ctx.spawn or _spawn)(("thunar", str(path)))
-    if process is not None:
-        ctx.cancel.track(process)
+    # Not on the cancel token: Stop never ends the file manager (voice_os.cancel).
+    (ctx.spawn or _spawn)(("thunar", str(path)))
     shown = _shown(ctx.desktop, path.name)
     end = time.monotonic() + OPEN_SECONDS
     while not shown and time.monotonic() < end:

@@ -254,7 +254,7 @@ Each of them, the **Stop** button in the details window, and Escape in that wind
 - dictation ends;
 - whatever waits for an approval or an answer is dropped, and can no longer be granted;
 - a task that waits on a step ends as cancelled;
-- the running step is cancelled, and the programs it started are ended;
+- the running step is cancelled, and the helper programs it started (a command, a test run) are ended; an app it opened (Firefox, a terminal, an editor, a folder window) stays open;
 - an autopilot plan ends and `state/autopilot.json` is removed, so there is nothing to continue;
 - a held Alt or Ctrl key is released;
 - a site's follow-up mode, a brainstorm and a pause end.

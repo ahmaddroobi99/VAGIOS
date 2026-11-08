@@ -145,6 +145,14 @@ class JudgeTests(unittest.TestCase):
                 check = judge(expected, observed)
                 self.assertIs(check.verdict, verdict, check.evidence())
 
+    def test_another_page_at_the_same_path_is_not_confirmed_by_its_path(self):
+        # The add-on sends a link's scheme, host and path only: every video leads to youtube.com/watch. Another
+        # video there is not the result when its title is another's.
+        watch = "https://www.youtube.com/watch"
+        check = judge(_exact(title="Kalman filter explained - YouTube", address=watch),
+                      _seen(url=watch + "?v=OTHER", title="Cat video compilation - YouTube — Mozilla Firefox"))
+        self.assertIsNot(check.verdict, Verdict.SUCCESS, check.evidence())
+
     def test_evidence_names_every_signal(self):
         evidence = judge(_exact(), _seen(loading=True)).evidence()
         for word in ("address agrees", "title agrees", "tab agrees", "loading cannot tell"):

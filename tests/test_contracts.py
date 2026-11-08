@@ -40,6 +40,11 @@ class ClassifyTests(unittest.TestCase):
             (_record(capability="submit_form", evidence="title unchanged"), Outcome.UNKNOWN),
             (_record(capability="insert_text", evidence="no read-back"), Outcome.UNKNOWN),
             (_record(capability="insert_text", evidence="read-back differed"), Outcome.UNKNOWN),
+            # Enter was pressed once in a message box and what it did was not seen.
+            (_record(capability="send_message", evidence="no read-back after Enter"), Outcome.UNKNOWN),
+            (_record(capability="send_message", evidence="screen unchanged after Enter"), Outcome.UNKNOWN),
+            # Read back after Enter, the words were still there: it did not send.
+            (_record(capability="send_message", evidence="text still before the cursor"), Outcome.FAILED),
             # Nothing was deleted when the read-back differed before a deletion.
             (_record(capability="delete_text", evidence="read-back differed"), Outcome.FAILED),
             (_record(capability="insert_text", evidence="focus changed"), Outcome.FAILED),
