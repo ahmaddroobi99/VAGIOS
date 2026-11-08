@@ -609,11 +609,11 @@ def _pipe_line(pipe: Pipeline, jobs: dict[str, Job], now: float) -> str:
     return line
 
 
-def board_said(ctx: Any, now: float | None = None) -> str:
+def board_said(ctx: Any) -> str:
     """"what are the agents doing": the pipelines and the jobs outside them, running ones first, then the newest, at
     most BOARD_ITEMS: agent, folder, state, how long, and a running pipeline's next step."""
     pipes = pipelines(ctx)
-    now = time.time() if now is None else now
+    now = time.time()
     jobs = pipes.jobs.jobs()
     piped = pipes.all()
     inside = {stage.job for pipe in piped for stage in pipe.steps if stage.job}
