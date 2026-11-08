@@ -1,7 +1,7 @@
 # AIOS future roadmap: Phase 8, Phase 9 and Phase 10 onward
 
 **Status: direction only. Nothing here is authorized.**
-- Phase 8 implementation waits for Ahmad's approval of its milestone.
+- Phase 8 implementation is not authorized until Ahmad approves the milestone.
 - Each later phase needs its own approval.
 - Several items also hit AGENTS.md §3 gates of their own: downloading a model, installing a package, adding a
   background service, calling a new external API, or touching anything outside the repository. Each item below says
