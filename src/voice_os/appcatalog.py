@@ -523,9 +523,8 @@ def launch(entry: Entry, ctx: Any) -> str:
         if tight:
             return f"I did not open {label}: {tight}."
         ctx.cancel.check()
-        process = (ctx.spawn or _default_spawn)(("gtk-launch", entry.desktop_id))
-        if process is not None:
-            ctx.cancel.track(process)
+        # Not on the cancel token: Stop never ends the app (voice_os.cancel).
+        (ctx.spawn or _default_spawn)(("gtk-launch", entry.desktop_id))
         end = time.monotonic() + START_SECONDS
         while not found and time.monotonic() < end:
             ctx.cancel.check()

@@ -68,6 +68,9 @@ _SECRET_LINE = re.compile(
     r"(api[_-]?key|token|secret|password|authorization|bearer|sk-[A-Za-z0-9]{16,}|gsk_[A-Za-z0-9]{16,})",
     re.IGNORECASE,
 )
+# The first and last lines of a private key block: every line between them is withheld too.
+_KEY_BEGIN = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")
+_KEY_END = re.compile(r"-----END [A-Z ]*PRIVATE KEY-----")
 # Named so the refusal says "never" rather than "not on the list".
 NEVER = frozenset(
     {
@@ -311,15 +314,15 @@ class CommandRun:
     timed_out: bool = False
 
     def lines(self) -> list[str]:
-        """Every non-empty output line, scrubbed: a secret-looking line is "[withheld]"."""
-        return [_shown(line) for line in self.output.splitlines() if line.strip()]
+        """Every non-empty output line, scrubbed: a secret-looking line, and each line of a private key, is "[withheld]"."""
+        return _shown_lines([line for line in self.output.splitlines() if line.strip()])
 
     def tail(self, lines: int = SPOKEN_LINES) -> list[str]:
         return self.lines()[-lines:]
 
     def observed(self) -> str:
         """The output a model may see: scrubbed and cut, labelled as data."""
-        text = "\n".join(_shown(line) for line in self.output.splitlines())
+        text = "\n".join(_shown_lines(self.output.splitlines()))
         if len(text) > OBSERVED_CHARS:
             text = "[earlier output cut]\n" + text[-OBSERVED_CHARS:]
         return text
@@ -337,7 +340,23 @@ class CommandRun:
 
 
 def _shown(line: str) -> str:
-    return "[withheld]" if _SECRET_LINE.search(line) else line.rstrip()
+    """The line as it may be said or shown to a model: "[withheld]" when it names a secret or holds anything
+    voice_os.llm.scrub cuts (a token by its prefix, a JSON web token, a password inside an address)."""
+    from voice_os.llm import scrub
+
+    return "[withheld]" if _SECRET_LINE.search(line) or scrub(line) != line else line.rstrip()
+
+
+def _shown_lines(lines: list[str]) -> list[str]:
+    """Each line as _shown gives it, and every line of a private key block withheld, from its first line to its last."""
+    shown: list[str] = []
+    inside = False
+    for line in lines:
+        inside = inside or _KEY_BEGIN.search(line) is not None
+        shown.append("[withheld]" if inside else _shown(line))
+        if inside and _KEY_END.search(line):
+            inside = False
+    return shown
 
 
 def _command_environment() -> dict[str, str]:

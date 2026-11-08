@@ -19,6 +19,7 @@ from voice_os.audit import AuditLog
 from voice_os.cancel import CancelToken
 from voice_os.controls import control_command
 from voice_os.desktop import Desktop, Window
+from voice_os.files import FileLibrary
 from voice_os.keyactions import (
     BY_NAME, CATALOG, accel_combo, can_do, canonical, clamp, combo_for, match, parse_keys, parse_shortcuts,
     place_point, press_tier, spoken_combo, takes, word_under,
@@ -27,6 +28,11 @@ from voice_os.parse import command_phrases, parse
 from voice_os.ptt import Actor
 from voice_os.registry import CAPABILITIES, tier_for, validate
 from voice_os.screen import Word
+from voice_os.windows import unbound
+
+# The window a key, press or pointer-click step is for, as parsed: named only when the step is asked
+# (voice_os.keyactions.bind_window; tests/test_target_binding.py).
+UNBOUND_WINDOW = unbound()
 
 # A part of this machine's `xfconf-query -c xfce4-keyboard-shortcuts -l -v` (2026-11-01), as xfconf prints it.
 SHORTCUTS = """\
@@ -263,7 +269,7 @@ class ParseTests(unittest.TestCase):
         for phrase, arguments in cases.items():
             with self.subTest(phrase=phrase):
                 command = parse(phrase)
-                self.assertEqual((command.name, command.extra), ("press_keys", arguments))
+                self.assertEqual((command.name, command.extra), ("press_keys", {**arguments, **UNBOUND_WINDOW}))
         self.assertEqual(parse("press tab twenty five times").kind, "refuse")
         self.assertEqual(parse("press enter twice").text,
                          "I press Enter only once at a time, and only after you say approve submit.")
@@ -315,10 +321,10 @@ class ParseTests(unittest.TestCase):
                 self.assertEqual(parse(phrase).text, f"I never press {keys}: {keyactions.PASTES}.")
 
     def test_space_is_pressed_once_like_enter(self):
-        self.assertEqual(parse("press space").extra, {"keys": "space", "times": "1"})
+        self.assertEqual(parse("press space").extra, {"keys": "space", "times": "1", **UNBOUND_WINDOW})
         self.assertEqual(parse("press space twice").text,
                          "I press Space only once at a time, and only after you say approve submit.")
-        self.assertEqual(parse("press control space").extra, {"keys": "ctrl+space", "times": "1"})
+        self.assertEqual(parse("press control space").extra, {"keys": "ctrl+space", "times": "1", **UNBOUND_WINDOW})
 
     def test_named_actions_and_their_counts(self):
         cases = {
@@ -353,7 +359,8 @@ class ParseTests(unittest.TestCase):
         for phrase, (name, arguments) in cases.items():
             with self.subTest(phrase=phrase):
                 command = parse(phrase)
-                self.assertEqual((command.name, command.extra), (name, arguments))
+                bound = name in {"key_action", "press_keys", "click_pointer"}
+                self.assertEqual((command.name, command.extra), (name, {**arguments, **UNBOUND_WINDOW} if bound else arguments))
         self.assertEqual(parse("zoom in twenty one times").text, "I repeat a key at most 20 times.")
         # Two numbers in a row are not a count ("five five" is not ten).
         self.assertEqual(parse("zoom in two three times").kind, "dictation")
@@ -386,7 +393,8 @@ class ParseTests(unittest.TestCase):
         for phrase, action in cases.items():
             with self.subTest(phrase=phrase):
                 command = parse(phrase)
-                self.assertEqual((command.name, command.extra), ("key_action", {"action": action, "times": "1"}))
+                self.assertEqual((command.name, command.extra),
+                                 ("key_action", {"action": action, "times": "1", **UNBOUND_WINDOW}))
 
     def test_the_terminal_app_settings_and_symbols_keep_their_meaning(self):
         # The allowlisted terminal opens as before (never typed into); settings stay refused, as the never list and
@@ -452,17 +460,17 @@ class TierTests(unittest.TestCase):
             with self.subTest(combo=combo):
                 self.assertEqual(press_tier(combo), 4)
                 self.assertEqual(tier_for("press_keys", {"keys": combo, "times": "1"}, CAPABILITIES), 4)
-                self.assertIsNotNone(validate(CAPABILITIES["press_keys"], {"keys": combo, "times": "1"}))
+                self.assertIsNotNone(validate(CAPABILITIES["press_keys"], {"keys": combo, "times": "1", **UNBOUND_WINDOW}))
         # Enter is never repeated; unknown keys and shell characters never pass.
         for arguments in ({"keys": "Return", "times": "2"}, {"keys": "space", "times": "2"},
                           {"keys": "ctrl+shift+p", "times": "21"},
                           {"keys": "XF86PowerOff", "times": "1"}, {"keys": "ctrl+c;ls", "times": "1"},
                           {"keys": "Tab", "times": "0"}):
             with self.subTest(arguments=arguments):
-                self.assertIsNotNone(validate(CAPABILITIES["press_keys"], arguments))
-        self.assertIsNone(validate(CAPABILITIES["press_keys"], {"keys": "ctrl+shift+p", "times": "1"}))
-        self.assertIsNotNone(validate(CAPABILITIES["key_action"], {"action": "save", "times": "2"}))
-        self.assertIsNotNone(validate(CAPABILITIES["key_action"], {"action": "no_such", "times": "1"}))
+                self.assertIsNotNone(validate(CAPABILITIES["press_keys"], {**arguments, **UNBOUND_WINDOW}))
+        self.assertIsNone(validate(CAPABILITIES["press_keys"], {"keys": "ctrl+shift+p", "times": "1", **UNBOUND_WINDOW}))
+        self.assertIsNotNone(validate(CAPABILITIES["key_action"], {"action": "save", "times": "2", **UNBOUND_WINDOW}))
+        self.assertIsNotNone(validate(CAPABILITIES["key_action"], {"action": "no_such", "times": "1", **UNBOUND_WINDOW}))
 
     def test_catalog_keys_are_valid_and_spoken_plainly(self):
         for action in CATALOG:
@@ -575,17 +583,23 @@ class KeyRunTests(Shortcuts):
 
     def test_editing_keys_wait_for_approve(self):
         desk, wid = _desk()
-        actor = _actor(desk)
+        # No approved projects, so no real file is looked at (tests/test_save_check.py checks saves on disk).
+        actor = _actor(desk, files=FileLibrary(()))
         self.assertEqual(actor.accept("save the file"),
-                         "Say approve to press the keys for save in the window you are using.")
+                         "Say approve to press the keys for save in the window titled parse.py - OS - Visual Studio "
+                         "Code.")
         self.assertEqual(desk.keys, [])
-        self.assertEqual(actor.accept("approve"), "Pressed Ctrl+S in VS Code: save.")
+        # The keys reached VS Code, but nothing shows a save: pressed, not saved (REQ-P7-004).
+        self.assertEqual(actor.accept("approve"),
+                         "Pressed Ctrl+S in VS Code, but I saw no sign that it saved, so the save is not confirmed.")
         self.assertEqual(desk.keys, [(wid, "ctrl+s")])
+        self.assertFalse(_last(actor)["verified"])
 
     def test_enter_waits_for_approve_submit_and_is_pressed_once(self):
         desk, wid = _desk(FIREFOX, "ChatGPT — Mozilla Firefox")
         actor = _actor(desk)
-        self.assertEqual(actor.accept("press enter"), "Say approve submit to press Enter in the window you are using.")
+        self.assertEqual(actor.accept("press enter"),
+                         "Say approve submit to press Enter in the window titled ChatGPT — Mozilla Firefox.")
         self.assertEqual(actor.accept("approve"), "Say approve submit.")
         self.assertEqual(desk.keys, [])
         self.assertEqual(actor.accept("approve submit"), "Pressed Enter in Firefox.")
@@ -594,7 +608,8 @@ class KeyRunTests(Shortcuts):
     def test_space_presses_a_focused_button_so_it_waits_for_approve_submit(self):
         desk, wid = _desk(FIREFOX, "Messages — Mozilla Firefox")
         actor = _actor(desk)
-        self.assertEqual(actor.accept("press space"), "Say approve submit to press Space in the window you are using.")
+        self.assertEqual(actor.accept("press space"),
+                         "Say approve submit to press Space in the window titled Messages — Mozilla Firefox.")
         self.assertEqual(actor.accept("approve"), "Say approve submit.")
         self.assertEqual(desk.keys, [])
         self.assertEqual(actor.accept("approve submit"), "Pressed Space in Firefox.")
@@ -655,7 +670,7 @@ class TerminalTests(Shortcuts):
         # ends every program in it.
         desk, _wid = _desk(TERMINAL, "ahmad@acer: ~")
         actor = _actor(desk)
-        self.assertEqual(actor.accept("press alt f four"), "Say approve to press Alt+F4 in the window you are using.")
+        self.assertEqual(actor.accept("press alt f four"), "Say approve to press Alt+F4 in the window titled ahmad@acer: ~.")
         self.assertEqual(actor.accept("approve"),
                          "That closes the terminal, which ends the programs in it, so I do not press it there.")
         self.assertEqual(desk.keys, [])
@@ -978,7 +993,7 @@ class ClickTests(Shortcuts):
         self.assertEqual(actor.accept("approve"), "There is nothing to approve.")
         self.assertEqual(desk.buttons, [])
         # A planned middle click fails the argument check and is never pressed.
-        arguments = {"button": "middle", "mode": "word"}
+        arguments = {"button": "middle", "mode": "word", **UNBOUND_WINDOW}
         self.assertIsNotNone(validate(CAPABILITIES["click_pointer"], arguments))
         self.assertEqual(tier_for("click_pointer", arguments, CAPABILITIES), 4)
 
@@ -1092,7 +1107,8 @@ class ClickTests(Shortcuts):
                                                      "Say click anyway, and I will ask you to approve it.")
         self.assertEqual(desk.buttons, [])
         self.assertEqual(actor.accept("click anyway"),
-                         "Say approve to click where the pointer is, though nothing readable is there.")
+                         "Say approve to click where the pointer is in the window titled Results — Mozilla Firefox, "
+                         "though nothing readable is there.")
         desk.on_click = lambda button: desk.set_title(wid, "Changed — Mozilla Firefox")
         self.assertEqual(actor.accept("approve"), "Clicked at the pointer in Firefox.")
         self.assertEqual(desk.buttons, [(1, 1, (130, 210))])

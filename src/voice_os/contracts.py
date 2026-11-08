@@ -4,6 +4,28 @@ These name what the code already does; the registry, the policy gate and the
 audit log stay where they are. A result's outcome is read from the audit
 records a step wrote, so every caller judges success the same way:
 docs/architecture/task-orchestration.md has the table.
+
+The outcome states of REQ-P7-002 (docs/AIOS_REQUIREMENTS_PHASE7_8.md) map
+onto these classes:
+
+- PENDING: WAITING, a step waiting for its approve (approval "pending").
+- RUNNING: not an outcome. The task store marks a step "running" while it
+  runs (voice_os.orchestrator) and leaves it so when it ended UNKNOWN.
+- VERIFIED_SUCCESS: SUCCEEDED, a record with verified true; its evidence
+  says what was seen.
+- UNVERIFIED: UNKNOWN. The action may have happened (a key pressed, a click
+  made, work started) but its effect was not seen, as classify reads the
+  evidence (_UNCONFIRMED); a step that wrote no record is UNKNOWN too. It is
+  never retried.
+- VERIFIED_FAILURE: FAILED, every other unverified record: the step refused
+  before acting, or a check afterwards found the effect absent ("text still
+  before the cursor" after Enter). An action that may have happened unseen
+  records evidence from _UNCONFIRMED instead.
+- CANCELLED: CANCELLED, a stop or a cancelled approval.
+- TIMED_OUT: UNKNOWN with evidence "timeout": the work may have started.
+
+BLOCKED (policy, a rejected or expired approval, a dry run, read only) is a
+step that did not run.
 """
 
 from __future__ import annotations
@@ -31,7 +53,11 @@ _NOT_RUN = frozenset(
     {"dry run", "read only", "blocked", "unknown capability", "arguments do not match", "privileged argument"}
 )
 # The key may already have been pressed or the work may have started.
-_UNCONFIRMED = frozenset({"timeout", "error", "title unchanged", "no read-back", "nothing changed after click"})
+_UNCONFIRMED = frozenset({
+    "timeout", "error", "title unchanged", "no read-back", "nothing changed after click",
+    # send_message: Enter was pressed once and the box, or the agent's screen, did not show what it did.
+    "no read-back after Enter", "screen unchanged after Enter",
+})
 
 
 @dataclass(frozen=True)

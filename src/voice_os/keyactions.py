@@ -17,12 +17,14 @@ Three kinds of command:
   understands. There is no middle click: on X11 it pastes the selection into whatever field or terminal is under
   the pointer, as a paste key would.
 
-Keys go to the window in use (voice_os.dictation.window_in_use, which skips the Voice OS window). It is brought to
-the front first, only when it is not already there (activating a window that is in front closes the menu it has
-open), and nothing is pressed unless it is in front. A terminal takes only view keys: zoom, tabs, scrolling, copy
-(Ctrl+Shift+C) and shortcuts the window manager itself takes, except closing the window; never Enter, Ctrl+C,
-Ctrl+D or any typing. VS Code may have its terminal panel holding the keyboard without Voice OS seeing it, so
-"press" never sends VS Code Ctrl+C, Ctrl+D or Ctrl+Backslash, nor Ctrl+O or Alt+A (Enter to the shell there), nor
+Keys go to the window in use (voice_os.dictation.window_in_use, which skips the Voice OS window). It is named when the
+step is asked (bind_window, voice_os.windows.BOUND: its X id, class and title), so "approve" presses the keys or clicks
+in that window or nowhere: when another window is in use by then, or the same window shows another title, nothing is
+pressed or clicked. It is brought to the front first, only when it is not already there (activating a window that is
+in front closes the menu it has open), and nothing is pressed unless it is in front. A terminal takes only view keys:
+zoom, tabs, scrolling, copy (Ctrl+Shift+C) and shortcuts the window manager itself takes, except closing the window;
+never Enter, Ctrl+C, Ctrl+D or any typing. VS Code may have its terminal panel holding the keyboard without Voice OS
+seeing it, so "press" never sends VS Code Ctrl+C, Ctrl+D or Ctrl+Backslash, nor Ctrl+O or Alt+A (Enter to the shell there), nor
 the keys that run the project's code (F5, Ctrl+Shift+B). Run dialogs (xfrun4) are never opened by a key. A click always lands where the pointer already is,
 and only when the pointer is over that window or a menu it has open; it never answers a robot check.
 
@@ -44,29 +46,33 @@ The key combinations are the ones bound on this machine, read on 2026-11-01:
 
 Checks never claim an effect Voice OS cannot see: a tab or editor switch must change the title, a window switch
 must bring another window to the front, a workspace switch must change the workspace number, a scroll must move the
-window's picture, a click must change something visible. Other keys are reported as pressed, with the window still
-in front as the only evidence.
+window's picture, a click must change something visible. "save the file" is confirmed only by the file written on
+disk while the title shows no unsaved changes; a Save As or overwrite window opening instead is not a save and is
+left to the person, and no evidence leaves the save unconfirmed (_check_save). Other keys are reported as pressed,
+with the window still in front as the only evidence.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import time
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 from voice_os.clicks import (
     _PIXEL_STEP, _PIXELS_CHANGED, CHANGE_SECONDS, _accessible, _look, changed, control_text, tier_for_label,
 )
-from voice_os.dictation import Target, window_in_use
+from voice_os.dictation import PANEL_TITLE, Target, window_in_use
 from voice_os.packs import Match, Pack, PackCapability
 from voice_os.pagecontrol import robot_check
 from voice_os.screen import Word
 from voice_os.text import number_word
+from voice_os.windows import BOUND, UNBOUND, binding, bound_ok, moved, unbound, window_said
 
 ANY = "any"
 VSCODE = "vscode"
@@ -83,6 +89,7 @@ FRONT = "front"          # nothing but the window that got the keys, still in fr
 TITLE = "title"          # the window title changes (tab, editor, folder switches)
 WINDOW = "window"        # another window comes to the front (window switch, menu, dialog, new window)
 WORKSPACE = "workspace"  # the workspace number changes
+SAVED = "saved"          # the file is written: the file on disk changes and the title shows no unsaved changes
 
 MAX_TIMES = 20
 MAX_SAID = 12
@@ -212,8 +219,9 @@ CATALOG: tuple[KeyAction, ...] = (
     KeyAction("full_screen", "full screen", ("full screen", "toggle full screen", "go full screen", "exit full screen",
                                              "leave full screen"), {_V: "F11", _F: "F11", _M: "F11", _X: "F11"}),
     # Editing keys change the file: tier 2.
+    # Pressed keys are not a save: only the file written on disk is (SAVED, _check_save).
     KeyAction("save", "save", ("save the file", "save this file", "save file", "save the document"),
-              {_V: "ctrl+s", _M: "ctrl+s", _A: "ctrl+s", _F: "", _T: ""}, tier=2),
+              {_V: "ctrl+s", _M: "ctrl+s", _A: "ctrl+s", _F: "", _T: ""}, tier=2, check=SAVED),
     KeyAction("undo", "undo", ("undo", "undo the edit", "undo the typing"),
               {_V: "ctrl+z", _M: "ctrl+z", _F: "ctrl+z", _A: "ctrl+z"}, tier=2, repeats=True,
               refuse={_T: _UNDO_IN_FILES}),
@@ -598,7 +606,7 @@ def pressed_keys(phrase: str) -> Match:
         return f"I press a key at most {MAX_TIMES} times."
     if tier >= 3 and times > 1:
         return f"I press {spoken_combo(combo)} only once at a time, and only after you say approve submit."
-    return "press_keys", {"keys": combo, "times": str(times)}
+    return "press_keys", {"keys": combo, "times": str(times), **unbound()}
 
 
 # Desktop shortcuts as this machine binds them.
@@ -736,6 +744,8 @@ class Pressed:
     check: str
     combo: str
     outcome: str = ""
+    # SAVED only: the file was seen written on disk.
+    saved: bool = False
 
 
 def _active_id(desktop: Any) -> int | None:
@@ -833,10 +843,13 @@ def _press(ctx: Any, target: Target | None, combo: str, times: int, check: str, 
     ctx.cancel.check()
     wid = target.wid if target is not None else None
     before = Pressed(wid, label, _title(desktop, wid), _active_id(desktop), _workspace(desktop), check, combo)
+    saving = _document(ctx, target) if check == SAVED and target is not None else None
     chords = combo.split() * times
     pressed = _send(ctx, target, chords, follow=not desktop_keys)
     if pressed < len(chords):
         return f"{_capital(label)} lost the keyboard after {pressed} of {len(chords)} key presses, so I stopped."
+    if saving is not None and target is not None:
+        return _check_save(ctx, target, before, saving)
     outcome = ""
     if check != FRONT:
         end = time.monotonic() + KEY_WAIT
@@ -853,11 +866,143 @@ def _press(ctx: Any, target: Target | None, combo: str, times: int, check: str, 
     return f"{done} {then}" if then else done
 
 
+@dataclass(frozen=True)
+class Saving:
+    """A document before its save key: the file name its title shows, whether the title shows unsaved changes, and
+    the files on disk it may be, each with its modification time (None while it does not exist)."""
+
+    name: str
+    unsaved: bool
+    files: tuple[tuple[Path, int | None], ...]
+
+
+# Files of the title's name looked at on disk, and entries listed in a project to find them; folders never searched.
+_MAX_NAMED = 20
+_MAX_LISTED = 20000
+_SKIPPED = frozenset({"node_modules", "__pycache__", "venv", "build", "dist", "target"})
+# What a save left that is evidence of nothing: the step is unconfirmed (voice_os.contracts), never repeated.
+_UNSEEN = "no read-back"
+
+
+def _mtime(path: Path) -> int | None:
+    try:
+        return path.stat().st_mtime_ns if path.is_file() else None
+    except OSError:
+        return None
+
+
+def _named_files(root: Path, name: str) -> list[Path]:
+    """The files called ``name`` in a project folder: at most _MAX_NAMED, from at most _MAX_LISTED entries, never in
+    hidden or generated folders. Fewer when the folder is larger; then the save may stay unconfirmed."""
+    found: list[Path] = []
+    listed = 0
+    for folder, folders, files in os.walk(root):
+        folders[:] = sorted(item for item in folders if not item.startswith(".") and item not in _SKIPPED)
+        listed += len(folders) + len(files)
+        if name in files:
+            found.append(Path(folder) / name)
+        if len(found) >= _MAX_NAMED or listed > _MAX_LISTED:
+            break
+    return found
+
+
+def _title_of(kind: str, title: str) -> tuple[str, bool]:
+    """The file name a window title shows and whether it shows unsaved changes (voice_os.context.parse_title: VS
+    Code's leading "●", Mousepad's and gedit's "*")."""
+    from voice_os.context import parse_title
+
+    named = parse_title(kind, title)
+    return (named.name.strip() if named.view == "file" else ""), named.unsaved
+
+
+def _document(ctx: Any, target: Target) -> Saving:
+    """The document in ``target`` before its save key. Where it is on disk is known from a path in the title itself
+    ("/home/ahmad/notes.txt - Mousepad", gedit's "notes.txt (~/Documents) - gedit") or, in VS Code, from the
+    approved project its title names (the files of that name there); otherwise it has no files, and its save can
+    only be unconfirmed."""
+    from voice_os.context import code_title
+    from voice_os.projects import find_root
+
+    name, unsaved = _title_of(target.kind, target.title)
+    paths: list[Path] = []
+    try:
+        folder = re.fullmatch(r"(?P<name>[^()]+?) \((?P<folder>~?/[^()]*)\)", name)
+        if folder:
+            paths = [Path(folder.group("folder")).expanduser() / folder.group("name")]
+        elif name.startswith(("/", "~/")):
+            paths = [Path(name).expanduser()]
+        elif name and "/" not in name and target.kind == "code":
+            root = find_root(ctx.files, code_title(target.title).workspace)
+            paths = [] if root is None else _named_files(root.path, name)
+    except Exception:
+        paths = []
+    return Saving(name, unsaved, tuple((path, _mtime(path)) for path in paths))
+
+
+def _front_other(desktop: Any, wid: int) -> str:
+    """The title of the window in front when it is neither ``wid`` nor Voice OS: a dialog the save key opened
+    (Save As, an overwrite or error question); "" when there is none."""
+    active = _active_id(desktop)
+    if active is None or active == wid:
+        return ""
+    title = " ".join(_title(desktop, active).split())
+    if title == PANEL_TITLE:
+        return ""
+    return title[:60] or "a window with no title"
+
+
+def _check_save(ctx: Any, target: Target, before: Pressed, saving: Saving) -> str:
+    """Said after the save key, from what shows the file was written: a file of the title's name changed on disk
+    while the title shows no unsaved changes. A window that opens instead (Save As, a question) is not a save and
+    is left to the person: nothing is typed or pressed in it. An unchanged title or no evidence is not a save."""
+    desktop, label = ctx.desktop, before.label
+    said = f"Pressed {spoken_combo(before.combo)} in {label}"
+    end = time.monotonic() + KEY_WAIT
+    while True:
+        dialog = _front_other(desktop, target.wid)
+        if dialog:
+            note, text = f"a window opened: {dialog}", (
+                f"{said}, but it did not save: a window opened instead, {dialog}. The file is not saved until you "
+                "finish or cancel that window yourself; I do not type a name or press Enter in it.")
+            break
+        name, unsaved = _title_of(target.kind, _title(desktop, target.wid))
+        written = [path for path, mtime in saving.files if _mtime(path) not in (None, mtime)]
+        if written and not unsaved:
+            ctx.notes["keys"] = replace(before, outcome=f"{written[0].name} written on disk", saved=True)
+            return f"{said}: {written[0].name} is saved."
+        cleared = saving.unsaved and not unsaved and name == saving.name
+        if cleared and not saving.files:
+            note, text = _UNSEEN, (f"{said}. Its title no longer shows unsaved changes, but I cannot see the file "
+                                   "on disk, so the save is not confirmed.")
+            break
+        if time.monotonic() >= end:
+            if written:
+                note, text = _UNSEEN, (f"{said}. The file changed on disk, but the title still shows unsaved "
+                                       "changes, so the save is not confirmed.")
+            elif unsaved:
+                note, text = "unsaved changes still shown", (f"{said}, but its title still shows unsaved changes, so "
+                                                             "it is not saved.")
+            elif cleared:
+                note, text = _UNSEEN, (f"{said}. Its title no longer shows unsaved changes, but "
+                                       f"{saving.files[0][0].name} on disk did not change, so the save is not "
+                                       "confirmed.")
+            else:
+                note, text = _UNSEEN, f"{said}, but I saw no sign that it saved, so the save is not confirmed."
+            break
+        ctx.cancel.check()
+        time.sleep(0.15)
+    ctx.notes["keys"] = replace(before, outcome=note)
+    return text
+
+
 def verify_keys(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     """The keys reached the window: it is still in front, or the title, window or workspace changed as checked."""
     note = ctx.notes.get("keys")
     if not isinstance(note, Pressed) or not said.startswith("Pressed "):
         return False, said
+    if note.check == SAVED:
+        # Only the file seen written on disk is a save; a dialog, an unchanged title or no evidence is not.
+        return note.saved, note.outcome or "no read-back"
     if note.check != FRONT:
         if note.outcome:
             return True, note.outcome
@@ -888,6 +1033,9 @@ def run_key_action(arguments: dict[str, str], ctx: Any) -> str:
         if danger:
             return f"I never press {spoken_combo(combo)} here: it is bound to {danger.group(0)}."
         return _press(ctx, target, combo, times, action.check, action.does, desktop_keys=True)
+    elsewhere = moved(arguments, ctx.desktop, None if target is None else target.wid, "pressed nothing")
+    if elsewhere:
+        return elsewhere
     if target is None:
         return "I cannot see a window to press keys in."
     why = action.refuse.get(context)
@@ -922,6 +1070,9 @@ def run_press_keys(arguments: dict[str, str], ctx: Any) -> str:
     times = int(arguments["times"])
     ctx.notes.pop("keys", None)
     target = window_in_use(ctx.desktop)
+    elsewhere = moved(arguments, ctx.desktop, None if target is None else target.wid, "pressed nothing")
+    if elsewhere:
+        return elsewhere
     if target is None:
         return "I cannot see a window to press keys in."
     context = context_of(target)
@@ -1140,6 +1291,9 @@ def run_click_pointer(arguments: dict[str, str], ctx: Any) -> str:
     desktop = ctx.desktop
     ctx.notes.pop("pointer_click", None)
     target = window_in_use(desktop)
+    elsewhere = moved(arguments, desktop, None if target is None else target.wid, "did not click")
+    if elsewhere:
+        return elsewhere
     if target is None:
         return "I cannot see a window to click in."
     if target.kind == "terminal":
@@ -1371,7 +1525,7 @@ def match(phrase: str) -> Match:
         return MIDDLE
     if phrase in _CLICKS:
         button, mode = _CLICKS[phrase]
-        return "click_pointer", {"button": button, "mode": mode}
+        return "click_pointer", {"button": button, "mode": mode, **unbound()}
     found = _MOVE_TO.match(phrase)
     if found:
         place = _PLACE_WORDS.get(found.group("place"), found.group("place"))
@@ -1389,19 +1543,19 @@ def match(phrase: str) -> Match:
         number = number_word(found.group("n"))
         if number is None:
             return None
-        return ("key_action", {"action": f"tab_{number}", "times": "1"}) if 1 <= number <= 8 else (
+        return ("key_action", {"action": f"tab_{number}", "times": "1", **unbound()}) if 1 <= number <= 8 else (
             "I go to tabs one to eight by number.")
     found = _WORKSPACE.match(phrase)
     if found:
         number = number_word(found.group("n"))
         if number is None:
             return None
-        return ("key_action", {"action": f"workspace_{number}", "times": "1"}) if 1 <= number <= 12 else (
+        return ("key_action", {"action": f"workspace_{number}", "times": "1", **unbound()}) if 1 <= number <= 12 else (
             "I go to workspaces one to twelve by number.")
     found = _GOTO_LINE.match(phrase)
     if found and all(token.isdigit() or token in _LINE_WORDS for token in (found.group("n") or "").split()):
         # The box opens; the number is never typed into it (it is not a proved field).
-        return "key_action", {"action": "goto_line", "times": "1"}
+        return "key_action", {"action": "goto_line", "times": "1", **unbound()}
     rest, times = _times(phrase)
     found = _SCROLL.match(rest)
     if found and (rest != phrase or found.group("direction") in {"left", "right"}):
@@ -1416,7 +1570,7 @@ def match(phrase: str) -> Match:
         return f"I do {action.does} once at a time. Say it again to repeat it."
     if not 1 <= times <= MAX_TIMES:
         return f"I repeat a key at most {MAX_TIMES} times."
-    return "key_action", {"action": action.name, "times": str(times)}
+    return "key_action", {"action": action.name, "times": str(times), **unbound()}
 
 
 def takes(phrase: str) -> bool:
@@ -1433,8 +1587,8 @@ def _number(value: str, top: int = MAX_TIMES) -> bool:
 def _valid_action(arguments: dict[str, str]) -> bool:
     action = BY_NAME.get(arguments.get("action", ""))
     times = arguments.get("times", "")
-    return (set(arguments) == {"action", "times"} and action is not None and _number(times)
-            and (times == "1" or action.repeats))
+    return (set(arguments) == {"action", "times", *BOUND} and bound_ok(arguments) and action is not None
+            and _number(times) and (times == "1" or action.repeats))
 
 
 def _valid_combo(combo: str) -> bool:
@@ -1444,7 +1598,8 @@ def _valid_combo(combo: str) -> bool:
 
 def _valid_press(arguments: dict[str, str]) -> bool:
     combo, times = arguments.get("keys", ""), arguments.get("times", "")
-    if set(arguments) != {"keys", "times"} or not _valid_combo(combo) or not _number(times):
+    if (set(arguments) != {"keys", "times", *BOUND} or not bound_ok(arguments) or not _valid_combo(combo)
+            or not _number(times)):
         return False
     tier = press_tier(combo)
     return tier < 4 and (tier < 3 or times == "1")
@@ -1474,35 +1629,52 @@ def _action_goal(arguments: dict[str, str]) -> str:
     if action is None:
         return "Press a key."
     times = int(arguments.get("times", "1") or 1)
-    said = f"press the keys for {action.does}{_times_said(times)} in the window you are using"
+    # A desktop shortcut goes to the window manager, whatever window is in use.
+    where = "the window you are using" if action.bound else window_said(arguments)
+    said = f"press the keys for {action.does}{_times_said(times)} in {where}"
     # A tier-2 goal is read inside "Say approve to …", so it stays lower case.
     return said if action.tier >= 2 else f"{said[:1].upper()}{said[1:]}."
 
 
 def _press_goal(arguments: dict[str, str]) -> str:
     combo = arguments.get("keys", "")
-    said = f"press {spoken_combo(combo)}{_times_said(int(arguments.get('times', '1') or 1))} in the window you are using"
+    said = f"press {spoken_combo(combo)}{_times_said(int(arguments.get('times', '1') or 1))} in {window_said(arguments)}"
     return said if press_tier(combo) >= 2 else f"{said[:1].upper()}{said[1:]}."
 
 
 def _click_goal(arguments: dict[str, str]) -> str:
     button, mode = arguments.get("button", ""), arguments.get("mode", "")
+    named = window_said(arguments, "")
+    where = f" in {named}" if named else ""
     if button == "left" and mode == "word":
-        return "Click the word under the pointer."
+        return f"Click the word under the pointer{where}."
     if button == "right":
-        return "Right-click where the pointer is."
+        return f"Right-click where the pointer is{where}."
     if button == "double":
-        return "double-click where the pointer is"
-    return "click where the pointer is, though nothing readable is there"
+        return f"double-click where the pointer is{where}"
+    return f"click where the pointer is{where}, though nothing readable is there"
+
+
+def bind_window(arguments: dict[str, str], ctx: Any) -> str:
+    """Before the tier and any approval (Runtime._bind): the window in use now becomes part of the step
+    (voice_os.windows.BOUND), so its approval is spent on that window or on nothing. Arguments that are not unbound
+    are left as they are, for the argument check."""
+    if [arguments.get(key) for key in BOUND] != [UNBOUND] * len(BOUND):
+        return ""
+    target = window_in_use(ctx.desktop)
+    arguments.update(binding(ctx.desktop, None if target is None else target.wid))
+    return ""
 
 
 PACK = Pack(
     name="keys and pointer",
     capabilities=(
-        PackCapability("key_action", 1, frozenset({"action", "times"}), run_key_action, verify_keys, _valid_action,
-                       _action_goal, timeout_s=15.0, idempotent=False, tier_of=_action_tier),
-        PackCapability("press_keys", 1, frozenset({"keys", "times"}), run_press_keys, verify_keys, _valid_press,
-                       _press_goal, timeout_s=15.0, idempotent=False, tier_of=_press_tier),
+        PackCapability("key_action", 1, frozenset({"action", "times", *BOUND}), run_key_action, verify_keys,
+                       _valid_action, _action_goal, timeout_s=15.0, idempotent=False, tier_of=_action_tier,
+                       bind=bind_window),
+        PackCapability("press_keys", 1, frozenset({"keys", "times", *BOUND}), run_press_keys, verify_keys,
+                       _valid_press, _press_goal, timeout_s=15.0, idempotent=False, tier_of=_press_tier,
+                       bind=bind_window),
         PackCapability("move_pointer", 1, frozenset({"place", "of"}), run_move_pointer, verify_pointer,
                        lambda arguments: set(arguments) == {"place", "of"} and arguments["place"] in _PLACES
                        and arguments["of"] in {"window", "screen"},
@@ -1513,10 +1685,11 @@ PACK = Pack(
                        and arguments["direction"] in _DIRECTIONS and _number(arguments["steps"]),
                        lambda arguments: f"Move the pointer {arguments.get('direction', '')} by "
                        f"{int(arguments.get('steps', '1') or 1) * STEP_PIXELS} pixels.", timeout_s=5.0),
-        PackCapability("click_pointer", 1, frozenset({"button", "mode"}), run_click_pointer, verify_click_pointer,
-                       lambda arguments: set(arguments) == {"button", "mode"} and arguments["button"] in _BUTTONS
-                       and arguments["mode"] in {"word", "anyway"}, _click_goal, timeout_s=60.0, idempotent=False,
-                       tier_of=_click_tier),
+        PackCapability("click_pointer", 1, frozenset({"button", "mode", *BOUND}), run_click_pointer,
+                       verify_click_pointer,
+                       lambda arguments: set(arguments) == {"button", "mode", *BOUND} and bound_ok(arguments)
+                       and arguments["button"] in _BUTTONS and arguments["mode"] in {"word", "anyway"}, _click_goal,
+                       timeout_s=60.0, idempotent=False, tier_of=_click_tier, bind=bind_window),
         PackCapability("scroll_pointer", 1, frozenset({"direction", "times"}), run_scroll_pointer, verify_scroll,
                        lambda arguments: set(arguments) == {"direction", "times"}
                        and arguments["direction"] in _WHEEL and _number(arguments["times"]),

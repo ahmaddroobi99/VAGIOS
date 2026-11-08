@@ -1207,3 +1207,23 @@ Details, alternatives and measurements per area: `docs/phase7/browser.md`, `docs
 - **Evidence:** reflog `origin/main@{2026-11-06 22:26:24}: update by push`; PR #6 created 22:26:53 MST.
 - **Since then:** the next directive (2026-11-06, Phase 7 closure) withholds pushing; later commits stay local until
   Ahmad says otherwise.
+
+## 2026-11-08 — GitHub main repaired (PR #15); Phase 8 approved; Phases 8 to 12 to run without questions
+
+- **What happened:** Ahmad merged PRs #6–#14 on GitHub (2026-11-07 08:50–08:58 MST). The merge commit 71c9c72 (main
+  into fix/p7-save, made on GitHub) left the tail of fix/p7-memory's `add_to_report` after `report_task`, so main
+  9fa7dc8 did not import (73 test collection errors; mypy and ruff failed).
+- **Decision:** repair it on `fix/main-report-merge` (c859e5d: `add_to_report` keeps both fixes), independent review
+  approved, merged as PR #15 (main a4bf428); local main fast-forwarded; Voice OS restarted from main (SIGTERM to pid
+  3218, started as pid 901632 from /home/ahmad, like the menu; AppArmor label `vscode` because it was started from
+  VS Code's terminal, so media checks need one restart from the menu).
+- **Evidence:** full suite on the repair 1558 passed, 4837 subtests, 0 failed (146 s); mypy --strict src clean (111
+  files); ruff clean.
+- **Approval:** Ahmad said "go" to Phase 8 milestone 1 (13:5x MST), then (14:1x) "finish the interfaces from phase 8 to
+  phase 12 without keep asking me things". Read as: build Phases 8 to 12 autonomously as reviewed vertical slices,
+  merged into main one by one, without stopping for questions; AGENTS.md §6 hard limits and the gates on installs,
+  downloads, new services, live desktop or microphone driving and paid external calls still hold, and anything that
+  needs one is listed for him at the end. Plan and status: `docs/PROGRAM_PHASES_8_12.md`.
+- **Phase 8 architecture:** A (extend the orchestrator), with B's typed action specification per plan step, C's child
+  cancel tokens, explicit idempotence and one supervision read model; judges' means A 7.61, B 7.18, C 6.23
+  (`docs/PHASE8_ARCHITECTURE.md`).

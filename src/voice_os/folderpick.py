@@ -205,9 +205,8 @@ def open_path(ctx: Any, path: Path) -> str:
                                                                   real.relative_to(home).parts):
         return f"The folder {path.name} is not one of your visible folders, so I did not open it."
     ctx.cancel.check()
-    process = (ctx.spawn or _spawn)(("thunar", str(real)))
-    if process is not None:
-        ctx.cancel.track(process)
+    # Not on the cancel token: Stop never ends the file manager (voice_os.cancel).
+    (ctx.spawn or _spawn)(("thunar", str(real)))
     shown = _shown(ctx.desktop, real.name)
     end = time.monotonic() + OPEN_SECONDS
     while not shown and time.monotonic() < end:

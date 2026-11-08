@@ -180,8 +180,9 @@ class ActorTests(unittest.TestCase):
         try:
             self.assertEqual(actor.accept("open mousepad"), "Stopped.")
             self.assertEqual(desk.activated, [])
-            processes[0].wait(timeout=2)
-            self.assertIsNotNone(processes[0].returncode)
+            # The editor that started is not ended: Stop never terminates an app it opened (REQ-P7-001.3).
+            with self.assertRaises(subprocess.TimeoutExpired):
+                processes[0].wait(timeout=0.5)
         finally:
             for proc in processes:
                 if proc.poll() is None:

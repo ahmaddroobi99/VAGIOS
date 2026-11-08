@@ -190,7 +190,9 @@ class RuntimeTests(unittest.TestCase):
             self.assertEqual(runtime.execute(task), "Stopped.")
             self.assertEqual(spawned, [APPS["mousepad"].launch])
             self.assertEqual(desk.activated, [])
-            processes[0].wait(timeout=2)
+            # The Mousepad that started stays running (REQ-P7-001.3); only the steps after it are stopped.
+            with self.assertRaises(subprocess.TimeoutExpired):
+                processes[0].wait(timeout=0.5)
         finally:
             for proc in processes:
                 if proc.poll() is None:

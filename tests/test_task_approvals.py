@@ -8,6 +8,7 @@ the real desktop: desktops, screens, /proc and the fix job are fakes.
 
 from __future__ import annotations
 
+import os
 import shutil
 import tempfile
 import unittest
@@ -25,8 +26,32 @@ from tests.test_hints import _setup as hint_setup
 from tests.test_hints import _words as hint_words
 from tests.test_m5 import _form
 from voice_os import autofix, keyactions, procctl
-from voice_os.files import load_library
+from voice_os.files import ApprovedRoot, FileLibrary, load_library
 from voice_os.taskstore import TaskStore
+
+
+def _editor_that_saves(desk, wid: int, file: Path) -> None:
+    """VS Code in window ``wid`` holds unsaved changes to ``file`` and really saves them, as the editor of
+    tests/test_save_check.py does (SaveTests._written): its title shows the unsaved mark until Ctrl+S reaches it,
+    then ``file`` is written, its modification time moves on and the mark leaves the title.
+
+    "save the file" is confirmed only by the file written on disk (REQ-P7-004), so ``file`` is where the save check
+    looks (voice_os.keyactions._document): the file of the name the title shows, in the approved project the title
+    names. A Ctrl+S that writes nothing is rightly an unconfirmed save, and a plan does not go on after it."""
+    window = desk.windows[wid]
+    saved, text = window["title"], file.read_text(encoding="utf-8")
+    window["title"] = f"● {saved}"
+    key = desk.key
+
+    def pressed(combo: str) -> None:
+        key(combo)
+        if combo == "ctrl+s" and desk.active == wid:
+            file.write_text(text, encoding="utf-8")
+            later = file.stat().st_mtime_ns + 1_000_000_000
+            os.utime(file, ns=(later, later))
+            window["title"] = saved
+
+    desk.key = pressed
 
 
 class FixProject(unittest.TestCase):
@@ -96,6 +121,9 @@ class SupersededTests(FixProject):
             keyactions._code_cache.clear()
 
         self.addCleanup(restore)
+        # ops.py, open in VS Code, is in the approved calc project: Ctrl+S there really saves it.
+        (wid,) = self.desk.windows_by_class(test_fixes.CODE)
+        _editor_that_saves(self.desk, wid, self.root / "calc" / "ops.py")
 
     def _windows_read(self, actor) -> int:
         return sum(record["capability"] == "list_windows" for record in actor.runtime.audit.records)
@@ -120,7 +148,7 @@ class SupersededTests(FixProject):
         said = actor.accept("approve")
         # Before this fix the save's result was taken for the fix job's: its step was recorded verified though the
         # job never ran, and the task went on: "Pressed Ctrl+S in VS Code: save. Done, the last 1 of 2 steps. ..."
-        self.assertEqual(said, "Pressed Ctrl+S in VS Code: save.")
+        self.assertEqual(said, "Pressed Ctrl+S in VS Code: ops.py is saved.")
         self.assertEqual((self.jobs, self.desk.keys, self._windows_read(actor)), ([], ["ctrl+s"], 0))
         stored = actor.tasks.recent(1)[0]
         self.assertEqual((stored.goal, stored.step_states), ("fix and look", ["pending", "pending"]))
@@ -301,17 +329,24 @@ class FormStepTests(unittest.TestCase):
 class CancelTaskTests(unittest.TestCase):
     """"cancel the task" ends the task in hand: the step that waits for its approve, the plan that step belongs to
     or that Pause holds, and the plan's file. An older stored task is never the one cancelled while one is in hand.
-    "save the file" presses Ctrl+S in a fake VS Code after "approve", so a key in ``desk.keys`` is a step that ran."""
+    "save the file" presses Ctrl+S in a fake VS Code that really saves (_editor_that_saves) after "approve", so a key
+    in ``desk.keys`` is a step that ran."""
 
     GOAL = "save the file and tell me what windows are open"
 
     def setUp(self):
         PackStepTests.setUp(self)  # the shortcut fixtures, no real keybindings.json; self.path is the task store
-        self.desk, _wid = test_keyactions._desk()
+        self.desk, wid = test_keyactions._desk()  # parse.py - OS - Visual Studio Code
+        # The project that title names, approved, with its parse.py: Ctrl+S there really saves it.
+        project = self.path.parent / "OS"
+        (project / "src").mkdir(parents=True)
+        (project / "src" / "parse.py").write_text("old\n", encoding="utf-8")
+        self.library = FileLibrary((ApprovedRoot("voice-os", project),))
+        _editor_that_saves(self.desk, wid, project / "src" / "parse.py")
         self.plan_file = self.path.parent / "autopilot.json"
 
     def _actor(self, *answers):
-        actor = _actor(self.desk, tasks=self.path, agent_model=Scripted(*answers))
+        actor = _actor(self.desk, tasks=self.path, agent_model=Scripted(*answers), files=self.library)
         actor.autopilot.store = self.plan_file
         return actor
 
@@ -432,7 +467,7 @@ class PauseInRoundTests(unittest.TestCase):
         actor.paused = True  # the window's Pause; "approve" is still heard while paused
         said = actor.accept("approve")
         self.assertEqual([combo for _wid, combo in self.desk.keys], ["ctrl+s"])
-        self.assertTrue(said.startswith("Pressed Ctrl+S in VS Code: save."), said)
+        self.assertTrue(said.startswith("Pressed Ctrl+S in VS Code: parse.py is saved."), said)
         self.assertTrue(said.endswith("Paused the plan after 1 of 2 steps. Resume listening, then say continue the "
                                       "plan, or stop."), said)
         self.assertEqual(actor.autopilot.last.state, "paused")

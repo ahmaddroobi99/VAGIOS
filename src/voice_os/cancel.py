@@ -1,4 +1,12 @@
-"""Stop a command between steps and kill the worker process group."""
+"""Stop a command between steps and kill the worker process group.
+
+The token tracks only helpers Voice OS starts for the task itself: an allowlisted command, a test run, the
+microphone recording, the spoken reply, the short-lived client that hands an address to a Firefox or VS Code
+already open. Stop, Escape, a step past its time limit and the Voice OS window closing all cancel it, and each
+tracked process group gets SIGTERM. A program a step opens for you (Firefox, a terminal, an editor, a file
+manager, an app from the menu) is never tracked, so none of those ends it (REQ-P7-001.3, 001.5): Stop keeps it
+from being brought forward and stops the steps after it, and the program stays open.
+"""
 
 from __future__ import annotations
 
@@ -26,6 +34,7 @@ class CancelToken:
             raise Cancelled()
 
     def track(self, process: subprocess.Popen[bytes] | None) -> None:
+        """A helper this task owns, ended by cancel. Never a program opened for the user."""
         if not isinstance(process, subprocess.Popen):
             return
         try:
