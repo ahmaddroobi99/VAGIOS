@@ -430,6 +430,7 @@ class Runtime:
         worker.start()
         worker.join(capability.timeout_s)
         if worker.is_alive():
+            # Ends the helpers on the token and every later step; an app a step opened is not on it (voice_os.cancel).
             self.cancel.cancel()
             worker.join(0.4)
             return "That timed out.", False, "timeout"

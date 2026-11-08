@@ -561,9 +561,8 @@ def open_in_editor(ctx: Any, path: Path) -> str:
         return (f"I open only text, code, documents and pictures by voice; {path.name} could run or install "
                 "something. Say open that folder instead.")
     ctx.cancel.check()
-    process = (ctx.spawn or _spawn)(argv)
-    if process is not None:
-        ctx.cancel.track(process)
+    # Not on the cancel token: Stop never ends the viewer or the editor (voice_os.cancel).
+    (ctx.spawn or _spawn)(argv)
     end = time.monotonic() + OPEN_SECONDS
     while time.monotonic() < end:
         ctx.cancel.check()
