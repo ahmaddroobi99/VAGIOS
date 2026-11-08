@@ -4,6 +4,18 @@ Plan: `docs/AUTONOMOUS_20H_PLAN.md`. Resume procedure: `docs/AUTONOMOUS_20H_RESU
 the machine clock (MST). A line here records work done; it does not prove a background job is still alive (check
 with `git log`, the workflow journals and `pgrep`).
 
+## 2026-11-08 17:15 (elapsed about 0 h 22 min)
+
+- **Change of integration method.** The Phase 7 documents were pushed as `docs/p7-acceptance` and opened as pull
+  request 21. The session's permission system then refused the merge into `main` (17:12). I did not retry it and did
+  not work around it. From now on, reviewed work is integrated on the local branch `integrate/aios-20h`
+  (worktree `.claude/worktrees/integrate-20h`, from `4b3efc8`; first merge `08d7a15` = the Phase 7 documents).
+  `main` stays at `4b3efc8` and Voice OS (pid 1045127) keeps running it, so it is not restarted. Pull request 21 is
+  open for Ahmad.
+- **Blocker for Ahmad:** merging into `main` and pushing during this mission. The plan's section 1 records it; the
+  branches ready to merge will be listed in the final report.
+- **Next authorized task:** unchanged (integrate P8-01 and SEC-05 locally after review; then the SEC-03 batches).
+
 ## 2026-11-08 17:05 (elapsed about 0 h 15 min)
 
 - **Current milestone:** P0 security (SEC-01, SEC-02, SEC-05) with Phase 8 M8.1 part 2 (P8-01) beside it.

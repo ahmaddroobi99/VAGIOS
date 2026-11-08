@@ -33,8 +33,10 @@ Read this after any interruption (usage limit, context loss, a killed process, a
    `state/backups/program/security/` (SEC-02), `state/backups/program/<slice>.md`.
 5. A workflow cut off by a usage limit is resumed with the same script and `resumeFromRunId` (finished agents replay
    from cache). Never work around a usage limit or an authentication prompt.
-6. Before merging anything: full suite under `flock state/pytest.lock`, `mypy --strict src`, `ruff check src tests
-   scripts`, an independent review; then a pull request; merge; `git pull --ff-only` in the main checkout.
+6. Integration in this mission is local: a reviewed slice is merged with `--no-ff` into `integrate/aios-20h`
+   (worktree `.claude/worktrees/integrate-20h`), then the full suite under `flock state/pytest.lock`, `mypy --strict
+   src` and `ruff check src tests scripts` run there. Merging into `main` and pushing are Ahmad's in this mission (the
+   permission system refused the merge of pull request 21 at 17:12; it is not retried). Pull request 21 is open.
 7. Restart Voice OS only after a merge that changes `src/`: note the pid, `kill -TERM <pid>` (the clean stop; the log
    says "stopped: signal SIGTERM"), wait for it to exit, then start it from the main checkout as before:
    `cd /home/ahmad && setsid -f /home/ahmad/Desktop/OS/.venv/bin/python -m voice_os` (cwd `/home/ahmad`, `DISPLAY=:0`;

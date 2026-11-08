@@ -12,7 +12,7 @@ starting state in `docs/NEXT_DEVELOPMENT_BASELINE.md`, checkpoint in
 | Operation | Status | Source |
 |---|---|---|
 | Code, tests, documentation, worktrees, local commits for Phases 7-12 | Authorized | Ahmad, 2026-11-08 ~14:10 "finish the interfaces from phase 8 to phase 12 without keep asking me things"; ~14:30 "approved for all" |
-| Merging a reviewed slice's pull request into `main`, pushing it, restarting Voice OS from the merged `main` | Authorized for this program's slices | the same "approved for all", repeated at 16:4x as "approve all and continue" after being told that each piece goes through its own pull request with a full test run and a Voice OS restart |
+| Merging a reviewed slice's pull request into `main`, pushing it, restarting Voice OS from the merged `main` | **Not available in this mission.** Ahmad had approved it for the program ("approved for all", and "approve all and continue" at 16:4x), but the 20-hour directive allows protected operations only when authorized "for the exact operation", and at 17:12 the session's permission system refused the merge of pull request 21. That merge was not retried | integration happens on the local branch `integrate/aios-20h` (section 4); `main` stays at `4b3efc8` and Voice OS is not restarted; the branches ready to merge are listed for Ahmad at the end |
 | Live desktop, browser or microphone driving; Firefox Bridge pairing; live coding-agent jobs (they call paid APIs) | **Not authorized for the agent**: Ahmad runs them | AGENTS.md section 6; the directives |
 | Package installs, model downloads, `sudo`, system settings, autostart, services, cron | **Not authorized** | the directives, AGENTS.md section 6 |
 | Deleting branches, worktrees, user files or checkpoints; force-push | **Not authorized** | the directives |
@@ -111,8 +111,11 @@ class (S0-S3 of the work it closes, or "-") · **Auth** (A = authorized, H = Ahm
 
 1. P0 first: SEC-01, SEC-02 and SEC-05 are running; P8-01 runs beside them because the roadmap needs it before
    anything else and its target binding closes S1 cases.
-2. As each finishes: land P8-01 and SEC-05 (pull request, full suite, restart), then SEC-03 batches (S0 and S1)
-   before any feature slice, then SEC-04.
+2. As each finishes: integrate P8-01 and SEC-05 on the local branch `integrate/aios-20h` (made from `main`
+   `4b3efc8`; each reviewed slice merged into it with `--no-ff`, then the full suite, `mypy --strict` and Ruff on it
+   under the lock), then the SEC-03 batches (S0 and S1) before any feature slice, then SEC-04. Later slices start from
+   the integration branch's head, so they build on the reviewed work. Pull request 21 (the Phase 7 documents) is open
+   on GitHub for Ahmad to merge.
 3. Phase 8 in dependency order: P8-02 (with P8-03 beside it, different files), P8-04, P8-05 and P8-06 (in parallel,
    different files), P11-01, P8-07.
 4. P7-02, P7-03, TST-01 and the P2 review fixes fill the gaps between slices, when they do not touch the files of the
