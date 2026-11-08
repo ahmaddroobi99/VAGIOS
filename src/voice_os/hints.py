@@ -205,10 +205,10 @@ def label_of(run: list[Word]) -> Label | None:
     return Label(text, left, top, right - left, bottom - top, long=len(parts) > MAX_WORDS)
 
 
-def labels(words: list[Word]) -> list[Label]:
-    """The labels of a window's words. A row that may hold a secret ("password: …", "api_key = …", the shape of a
-    key) gets no label at all, so its words are never said, shown in an approval or written to the audit log
-    (files._withhold); the whole row, because a gap may part the name from its value."""
+def readable_runs(words: list[Word]) -> list[list[Word]]:
+    """The runs of a window's words (runs), without any row that may hold a secret ("password: …", "api_key = …", the
+    shape of a key; files._withhold): the whole row, because a gap may part the name from its value. Such words are
+    never said, shown in an approval or written to the audit log (labels, voice_os.perception)."""
     from voice_os.files import _withhold
 
     kept = [
@@ -217,7 +217,12 @@ def labels(words: list[Word]) -> list[Label]:
         if not _withhold(" ".join(item.text for item in sorted(row, key=lambda item: item.left)))[1]
         for word in row
     ]
-    found = [label_of(run) for run in runs(kept)]
+    return runs(kept)
+
+
+def labels(words: list[Word]) -> list[Label]:
+    """The labels of a window's words. A row that may hold a secret gets no label at all (readable_runs)."""
+    found = [label_of(run) for run in readable_runs(words)]
     return [label for label in found if label is not None]
 
 

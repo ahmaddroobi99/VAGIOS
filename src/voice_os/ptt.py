@@ -841,19 +841,26 @@ class Actor:
         """Type a request into Claude Code's or Codex's box in a terminal: the terminal where that agent waits at its
         prompt (the one in use first) comes to the front, the box is proved by the marker, the words are read back on
         its screen, and dictation stays on so "send it" waits for approve submit. With no agent in a terminal, the
-        agent's own command line answers read-only, as a job, after approve submit (voice_os.agentjobs); None when the
-        words keep an older meaning ("ask claude to explain the architecture": explain with the Claude API)."""
+        agent's own command line answers read-only, as a job, after approve submit (voice_os.agentjobs); requests to
+        agents one after the other ("…, then ask claude code to review that answer") are a pipeline of such jobs
+        (voice_os.agentpipes). None when the words keep an older meaning ("ask claude to explain the architecture":
+        explain with the Claude API)."""
         from voice_os import termagents
+        from voice_os.agentpipes import steps_of
         from voice_os.options import place
 
         agent = "codex" if said_agent == "codex" else "claude"
         label = termagents.AGENTS[agent]
+        phrase = text or f"ask {said_agent} to {request}"
+        if steps_of(phrase) is not None or steps_of(agent_slip(phrase)) is not None:
+            # Requests to agents one after the other are a pipeline of read-only jobs (voice_os.agentpipes), whatever
+            # terminal runs one of them: one agent's box cannot hand its answer on to the next.
+            return self._say(self.runtime.command(phrase))
         reader = getattr(self.runtime.screen, "terminal_text", None) if self.runtime.screen is not None else None
         windows = termagents.agent_windows(self.desktop, reader, agent, self.field.proc)
         if not windows:
             from voice_os.agentjobs import START
 
-            phrase = text or f"ask {said_agent} to {request}"
             older = control_command(phrase)
             if older is None or older.capability != START:
                 return None
@@ -1083,8 +1090,9 @@ class Actor:
         self.suggested = None
         self.orchestrator.stop_waiting()
         self.cancel.cancel()
-        # Coding-agent jobs end too (voice_os.agentjobs): SIGTERM to each process group now, SIGKILL after a grace.
-        from voice_os.agentjobs import stop_all
+        # Coding-agent pipelines and jobs end too (voice_os.agentpipes, voice_os.agentjobs): every pipeline is marked
+        # first, so none starts its next step; SIGTERM to each job's process group now, SIGKILL after a grace.
+        from voice_os.agentpipes import stop_all
 
         stop_all(self.runtime)
         release = getattr(self.desktop, "release_modifiers", None)
@@ -1106,8 +1114,9 @@ class Actor:
     def quit(self) -> int:
         """Voice OS is ending (Quit, or the window destroyed on SIGTERM, SIGHUP or SIGINT): its coding-agent jobs end
         with it and are waited for, since a job runs in its own session and nothing of this process (no watcher, time
-        limit or Stop) would reach it afterwards (voice_os.agentjobs.stop_all). How many were running."""
-        from voice_os.agentjobs import stop_all
+        limit or Stop) would reach it afterwards (voice_os.agentjobs.stop_all); a running pipeline is marked
+        interrupted first, so no later step of it starts (voice_os.agentpipes.stop_all). How many jobs were running."""
+        from voice_os.agentpipes import stop_all
 
         return stop_all(self.runtime, quitting=True)
 

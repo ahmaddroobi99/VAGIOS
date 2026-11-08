@@ -44,6 +44,11 @@ PHRASES: dict[str, tuple[str, dict[str, str]]] = {
     "cancel the nine o clock reminder": ("", {}),
     "cancel schedule two": ("", {}),
     "cancel all reminders": ("", {}),
+    # Coding-agent pipelines and the board of jobs (voice_os.agentpipes, Phase 10).
+    "what are the agents doing": ("agent_board", {}),
+    "what did the pipeline find": ("pipeline_answer", {}),
+    "compare the answers": ("compare_agent_answers", {}),
+    "cancel the pipeline": ("cancel_agent_pipeline", {}),
 }
 ACTOR_PHRASES = ("stop", "approve", "approve submit", "model status")
 
