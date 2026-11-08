@@ -1290,3 +1290,14 @@ Details, alternatives and measurements per area: `docs/phase7/browser.md`, `docs
   (REQ-P8-006.1, "every autonomous action shall be an ActionSpec"); today it plans its words then, as a spoken command
   does, so pack claims, window binding and the tier are those of that moment.
 - **Evidence:** `docs/TESTLOG.md` 2026-11-08 16:16.
+
+## 2026-11-08 — A schedule's command is planned when it fires, not frozen when it is made
+
+- **Decision:** keep planning a due schedule's words through the runtime at fire time (as if said then); do not store
+  an ActionSpec in `state/schedules.json` at creation.
+- **Alternatives:** store the spec at creation and run it at fire time (REQ-P8-006.1 read literally).
+- **Reason:** a spec binds a target (window id, tab, file) that exists when the schedule is made, not when it fires
+  hours or days later; planning at fire time binds today's target, and anything of tier 2 or above still asks for its
+  own approve then, so no authority is carried forward. The creation-time check (`Runtime.spec_for`) still refuses
+  phrases that cannot be scheduled. Revisit with REQ-P8-006 if Ahmad wants schedules to fail rather than re-plan when
+  the meaning of their words changes.
