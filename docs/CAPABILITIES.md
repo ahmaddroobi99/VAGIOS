@@ -15,15 +15,17 @@ A phrase's tier can be higher than its capability's base tier (a click on "send"
 "No recorded phrase" means the capability is reached through the actor (approvals, follow-ups, intents)
 or the model planner, not through a phrase in the recorded set. The planner may only name these capabilities.
 
-137 capabilities, 62 of them from capability packs.
+142 capabilities, 67 of them from capability packs.
 
 | Capability | Base tier | Repeat-safe | Timeout | Arguments | Pack | Example phrases (tier) |
 |---|---|---|---|---|---|---|
 | `agent_answer` | 0 | yes | 8 s | agent | coding agents in a terminal | is claude done (0); what did claude say (0); what did codex say (0) |
+| `agent_board` | 0 | yes | 8 s | none | coding-agent pipelines and the board of agent jobs | what are the agents doing (0) |
 | `app_status` | 0 | yes | 13 s | app | process control | is firefox responding (0); is mousepad responding (0); is vs code responding (0) |
 | `choose_option` | 0 | yes | 60 s | want | choose in apps | choose for me (0); prefer light themes (0); pick the best one for me (0); which one is about robots (0) |
 | `clear_task_context` | 0 | no | 5 s | none | remembered context | clear this task context (0) |
 | `cli_answer` | 0 | yes | 40 s | line, project | plain words to command lines | how long has the computer been on (0); list the files here (0); list the processes (0); show disk usage (0) |
+| `compare_agent_answers` | 0 | yes | 8 s | none | coding-agent pipelines and the board of agent jobs | compare the answers (0) |
 | `discard_change` | 0 | yes | 5 s | none |  | discard the change (0) |
 | `explain_failures` | 0 | no | 170 s | none |  | why did the tests fail (0) |
 | `explain_file` | 0 | no | 170 s | file, project |  | explain this file (0) |
@@ -47,9 +49,10 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `list_results` | 0 | yes | 20 s | none |  | read the options (0); read the results (0); what are the results (0) |
 | `list_subfolders` | 0 | yes | 10 s | name | folders by meaning | what is inside lab projects (0) |
 | `list_windows` | 0 | yes | 10 s | none |  | what windows are open (0) |
-| `locate_control` | 0 | yes | 45 s | label | perception | no recorded phrase |
+| `locate_control` | 0 | yes | 45 s | label | perception | where is the save button (0); where is the search box (0) |
 | `main_file` | 0 | yes | 15 s | kind | files by meaning | find the main python file (0) |
 | `media_status` | 0 | yes | 4 s | none |  | what is playing (0) |
+| `pipeline_answer` | 0 | yes | 8 s | none | coding-agent pipelines and the board of agent jobs | what did the pipeline find (0) |
 | `plan_change` | 0 | yes | 2 s | project, topic |  | no recorded phrase |
 | `project_changes` | 0 | yes | 25 s | project |  | what changed in the project (0) |
 | `project_tech` | 0 | yes | 15 s | none | files by meaning | what technologies does it use (0) |
@@ -78,6 +81,7 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `volume_status` | 0 | yes | 3 s | none |  | what is the volume (0) |
 | `where_am_i` | 0 | yes | 30 s | none | where am i | describe this window (0); where am i (0) |
 | `cancel_agent_job` | 1 | no | 10 s | agent | coding agents as read-only jobs | cancel the claude job (1); cancel the codex job (1); stop claude code (1); stop codex (1) |
+| `cancel_agent_pipeline` | 1 | no | 10 s | none | coding-agent pipelines and the board of agent jobs | cancel the pipeline (1); stop the pipeline (1) |
 | `click_control` | 1 | no | 45 s | index, label |  | click save (1); click accept (3); click back (1); click cancel (1) |
 | `click_hint` | 1 | no | 50 s | label, number, place, window | numbers on the screen | click twelve (1) |
 | `click_pointer` | 1 | no | 60 s | button, class, mode, title, wid | keys and pointer | click here (1); double click (2); right click (1) |
@@ -155,4 +159,5 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `install_option` | 3 | no | 90 s | kind, name, option, window | choose in apps | install it (3) |
 | `send_message` | 3 | no | 8 s | none |  | no recorded phrase |
 | `start_agent_job` | 3 | no | 20 s | agent, digest, name, repo, request, tests, version | coding agents as read-only jobs | ask claude code to explain the failing tests (3); ask codex to inspect my robotics repository and explain the failing tests (3) |
+| `start_agent_pipeline` | 3 | no | 20 s | agent1, agent2, agent3, digest1, digest2, digest3, name1, name2, name3, repo1, repo2, repo3, request1, request2, request3, steps, tests1, tests2, tests3, version1, version2, version3 | coding-agent pipelines and the board of agent jobs | ask codex to explain the failing tests and then tell claude code to check it (3); ask codex to find why the tests fail then ask claude code to review that answer (3) |
 | `submit_form` | 3 | no | 12 s | none |  | no recorded phrase |
