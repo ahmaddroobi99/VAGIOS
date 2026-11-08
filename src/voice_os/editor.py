@@ -48,9 +48,8 @@ def run_open_file(arguments: dict[str, str], ctx: Any) -> str:
     line = arguments["line"]
     target = f"{path}:{line}" if line != "0" else str(path)
     ctx.cancel.check()
-    process = (ctx.spawn or _spawn_code)(("code", "-g", target))
-    if process is not None:
-        ctx.cancel.track(process)
+    # Not on the cancel token: Stop never ends the editor (voice_os.cancel).
+    (ctx.spawn or _spawn_code)(("code", "-g", target))
     shown = _file_windows(ctx.desktop, path.name)
     end = time.monotonic() + OPEN_SECONDS
     while not shown and time.monotonic() < end:

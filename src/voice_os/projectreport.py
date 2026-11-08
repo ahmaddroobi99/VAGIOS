@@ -211,9 +211,8 @@ def run_project_summary(arguments: dict[str, str], ctx: Any) -> str:
     ctx.notes["project"] = root.name
     ctx.notes["project_summary"] = (str(path), hashlib.sha256(text.encode("utf-8")).hexdigest())
     ctx.cancel.check()
-    process = (ctx.spawn or _spawn)(("mousepad", "--disable-server", "-o", "window", str(path)))
-    if process is not None:
-        ctx.cancel.track(process)
+    # Not on the cancel token: Stop never ends the editor (voice_os.cancel).
+    (ctx.spawn or _spawn)(("mousepad", "--disable-server", "-o", "window", str(path)))
     shown = _editor_windows(ctx.desktop, path.name)
     end = time.monotonic() + OPEN_SECONDS
     while not shown and time.monotonic() < end:

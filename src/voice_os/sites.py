@@ -1954,9 +1954,9 @@ def open_https(
         if tight:
             return f"I did not open {label}: Firefox would have to start, and {tight}."
     argv = ("firefox", "--new-tab", url)
-    process = (spawn or _spawn)(argv)
-    if process is not None:
-        cancel.track(process)
+    # Not on the cancel token: when Firefox was closed this starts Firefox itself, with the windows and tabs it
+    # restores, and Stop, a timeout or quitting Voice OS never ends it (voice_os.cancel).
+    (spawn or _spawn)(argv)
     # A cold snap Firefox can take longer than a few seconds to show the title.
     # Focus only after the title matches, so a half-started window is not activated.
     deadline = time.monotonic() + 18
