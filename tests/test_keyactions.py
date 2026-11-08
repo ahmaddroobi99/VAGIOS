@@ -19,6 +19,7 @@ from voice_os.audit import AuditLog
 from voice_os.cancel import CancelToken
 from voice_os.controls import control_command
 from voice_os.desktop import Desktop, Window
+from voice_os.files import FileLibrary
 from voice_os.keyactions import (
     BY_NAME, CATALOG, accel_combo, can_do, canonical, clamp, combo_for, match, parse_keys, parse_shortcuts,
     place_point, press_tier, spoken_combo, takes, word_under,
@@ -582,13 +583,17 @@ class KeyRunTests(Shortcuts):
 
     def test_editing_keys_wait_for_approve(self):
         desk, wid = _desk()
-        actor = _actor(desk)
+        # No approved projects, so no real file is looked at (tests/test_save_check.py checks saves on disk).
+        actor = _actor(desk, files=FileLibrary(()))
         self.assertEqual(actor.accept("save the file"),
                          "Say approve to press the keys for save in the window titled parse.py - OS - Visual Studio "
                          "Code.")
         self.assertEqual(desk.keys, [])
-        self.assertEqual(actor.accept("approve"), "Pressed Ctrl+S in VS Code: save.")
+        # The keys reached VS Code, but nothing shows a save: pressed, not saved (REQ-P7-004).
+        self.assertEqual(actor.accept("approve"),
+                         "Pressed Ctrl+S in VS Code, but I saw no sign that it saved, so the save is not confirmed.")
         self.assertEqual(desk.keys, [(wid, "ctrl+s")])
+        self.assertFalse(_last(actor)["verified"])
 
     def test_enter_waits_for_approve_submit_and_is_pressed_once(self):
         desk, wid = _desk(FIREFOX, "ChatGPT — Mozilla Firefox")

@@ -46,25 +46,28 @@ The key combinations are the ones bound on this machine, read on 2026-11-01:
 
 Checks never claim an effect Voice OS cannot see: a tab or editor switch must change the title, a window switch
 must bring another window to the front, a workspace switch must change the workspace number, a scroll must move the
-window's picture, a click must change something visible. Other keys are reported as pressed, with the window still
-in front as the only evidence.
+window's picture, a click must change something visible. "save the file" is confirmed only by the file written on
+disk while the title shows no unsaved changes; a Save As or overwrite window opening instead is not a save and is
+left to the person, and no evidence leaves the save unconfirmed (_check_save). Other keys are reported as pressed,
+with the window still in front as the only evidence.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import time
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 from voice_os.clicks import (
     _PIXEL_STEP, _PIXELS_CHANGED, CHANGE_SECONDS, _accessible, _look, changed, control_text, tier_for_label,
 )
-from voice_os.dictation import Target, window_in_use
+from voice_os.dictation import PANEL_TITLE, Target, window_in_use
 from voice_os.packs import Match, Pack, PackCapability
 from voice_os.pagecontrol import robot_check
 from voice_os.screen import Word
@@ -86,6 +89,7 @@ FRONT = "front"          # nothing but the window that got the keys, still in fr
 TITLE = "title"          # the window title changes (tab, editor, folder switches)
 WINDOW = "window"        # another window comes to the front (window switch, menu, dialog, new window)
 WORKSPACE = "workspace"  # the workspace number changes
+SAVED = "saved"          # the file is written: the file on disk changes and the title shows no unsaved changes
 
 MAX_TIMES = 20
 MAX_SAID = 12
@@ -215,8 +219,9 @@ CATALOG: tuple[KeyAction, ...] = (
     KeyAction("full_screen", "full screen", ("full screen", "toggle full screen", "go full screen", "exit full screen",
                                              "leave full screen"), {_V: "F11", _F: "F11", _M: "F11", _X: "F11"}),
     # Editing keys change the file: tier 2.
+    # Pressed keys are not a save: only the file written on disk is (SAVED, _check_save).
     KeyAction("save", "save", ("save the file", "save this file", "save file", "save the document"),
-              {_V: "ctrl+s", _M: "ctrl+s", _A: "ctrl+s", _F: "", _T: ""}, tier=2),
+              {_V: "ctrl+s", _M: "ctrl+s", _A: "ctrl+s", _F: "", _T: ""}, tier=2, check=SAVED),
     KeyAction("undo", "undo", ("undo", "undo the edit", "undo the typing"),
               {_V: "ctrl+z", _M: "ctrl+z", _F: "ctrl+z", _A: "ctrl+z"}, tier=2, repeats=True,
               refuse={_T: _UNDO_IN_FILES}),
@@ -739,6 +744,8 @@ class Pressed:
     check: str
     combo: str
     outcome: str = ""
+    # SAVED only: the file was seen written on disk.
+    saved: bool = False
 
 
 def _active_id(desktop: Any) -> int | None:
@@ -836,10 +843,13 @@ def _press(ctx: Any, target: Target | None, combo: str, times: int, check: str, 
     ctx.cancel.check()
     wid = target.wid if target is not None else None
     before = Pressed(wid, label, _title(desktop, wid), _active_id(desktop), _workspace(desktop), check, combo)
+    saving = _document(ctx, target) if check == SAVED and target is not None else None
     chords = combo.split() * times
     pressed = _send(ctx, target, chords, follow=not desktop_keys)
     if pressed < len(chords):
         return f"{_capital(label)} lost the keyboard after {pressed} of {len(chords)} key presses, so I stopped."
+    if saving is not None and target is not None:
+        return _check_save(ctx, target, before, saving)
     outcome = ""
     if check != FRONT:
         end = time.monotonic() + KEY_WAIT
@@ -856,11 +866,143 @@ def _press(ctx: Any, target: Target | None, combo: str, times: int, check: str, 
     return f"{done} {then}" if then else done
 
 
+@dataclass(frozen=True)
+class Saving:
+    """A document before its save key: the file name its title shows, whether the title shows unsaved changes, and
+    the files on disk it may be, each with its modification time (None while it does not exist)."""
+
+    name: str
+    unsaved: bool
+    files: tuple[tuple[Path, int | None], ...]
+
+
+# Files of the title's name looked at on disk, and entries listed in a project to find them; folders never searched.
+_MAX_NAMED = 20
+_MAX_LISTED = 20000
+_SKIPPED = frozenset({"node_modules", "__pycache__", "venv", "build", "dist", "target"})
+# What a save left that is evidence of nothing: the step is unconfirmed (voice_os.contracts), never repeated.
+_UNSEEN = "no read-back"
+
+
+def _mtime(path: Path) -> int | None:
+    try:
+        return path.stat().st_mtime_ns if path.is_file() else None
+    except OSError:
+        return None
+
+
+def _named_files(root: Path, name: str) -> list[Path]:
+    """The files called ``name`` in a project folder: at most _MAX_NAMED, from at most _MAX_LISTED entries, never in
+    hidden or generated folders. Fewer when the folder is larger; then the save may stay unconfirmed."""
+    found: list[Path] = []
+    listed = 0
+    for folder, folders, files in os.walk(root):
+        folders[:] = sorted(item for item in folders if not item.startswith(".") and item not in _SKIPPED)
+        listed += len(folders) + len(files)
+        if name in files:
+            found.append(Path(folder) / name)
+        if len(found) >= _MAX_NAMED or listed > _MAX_LISTED:
+            break
+    return found
+
+
+def _title_of(kind: str, title: str) -> tuple[str, bool]:
+    """The file name a window title shows and whether it shows unsaved changes (voice_os.context.parse_title: VS
+    Code's leading "●", Mousepad's and gedit's "*")."""
+    from voice_os.context import parse_title
+
+    named = parse_title(kind, title)
+    return (named.name.strip() if named.view == "file" else ""), named.unsaved
+
+
+def _document(ctx: Any, target: Target) -> Saving:
+    """The document in ``target`` before its save key. Where it is on disk is known from a path in the title itself
+    ("/home/ahmad/notes.txt - Mousepad", gedit's "notes.txt (~/Documents) - gedit") or, in VS Code, from the
+    approved project its title names (the files of that name there); otherwise it has no files, and its save can
+    only be unconfirmed."""
+    from voice_os.context import code_title
+    from voice_os.projects import find_root
+
+    name, unsaved = _title_of(target.kind, target.title)
+    paths: list[Path] = []
+    try:
+        folder = re.fullmatch(r"(?P<name>[^()]+?) \((?P<folder>~?/[^()]*)\)", name)
+        if folder:
+            paths = [Path(folder.group("folder")).expanduser() / folder.group("name")]
+        elif name.startswith(("/", "~/")):
+            paths = [Path(name).expanduser()]
+        elif name and "/" not in name and target.kind == "code":
+            root = find_root(ctx.files, code_title(target.title).workspace)
+            paths = [] if root is None else _named_files(root.path, name)
+    except Exception:
+        paths = []
+    return Saving(name, unsaved, tuple((path, _mtime(path)) for path in paths))
+
+
+def _front_other(desktop: Any, wid: int) -> str:
+    """The title of the window in front when it is neither ``wid`` nor Voice OS: a dialog the save key opened
+    (Save As, an overwrite or error question); "" when there is none."""
+    active = _active_id(desktop)
+    if active is None or active == wid:
+        return ""
+    title = " ".join(_title(desktop, active).split())
+    if title == PANEL_TITLE:
+        return ""
+    return title[:60] or "a window with no title"
+
+
+def _check_save(ctx: Any, target: Target, before: Pressed, saving: Saving) -> str:
+    """Said after the save key, from what shows the file was written: a file of the title's name changed on disk
+    while the title shows no unsaved changes. A window that opens instead (Save As, a question) is not a save and
+    is left to the person: nothing is typed or pressed in it. An unchanged title or no evidence is not a save."""
+    desktop, label = ctx.desktop, before.label
+    said = f"Pressed {spoken_combo(before.combo)} in {label}"
+    end = time.monotonic() + KEY_WAIT
+    while True:
+        dialog = _front_other(desktop, target.wid)
+        if dialog:
+            note, text = f"a window opened: {dialog}", (
+                f"{said}, but it did not save: a window opened instead, {dialog}. The file is not saved until you "
+                "finish or cancel that window yourself; I do not type a name or press Enter in it.")
+            break
+        name, unsaved = _title_of(target.kind, _title(desktop, target.wid))
+        written = [path for path, mtime in saving.files if _mtime(path) not in (None, mtime)]
+        if written and not unsaved:
+            ctx.notes["keys"] = replace(before, outcome=f"{written[0].name} written on disk", saved=True)
+            return f"{said}: {written[0].name} is saved."
+        cleared = saving.unsaved and not unsaved and name == saving.name
+        if cleared and not saving.files:
+            note, text = _UNSEEN, (f"{said}. Its title no longer shows unsaved changes, but I cannot see the file "
+                                   "on disk, so the save is not confirmed.")
+            break
+        if time.monotonic() >= end:
+            if written:
+                note, text = _UNSEEN, (f"{said}. The file changed on disk, but the title still shows unsaved "
+                                       "changes, so the save is not confirmed.")
+            elif unsaved:
+                note, text = "unsaved changes still shown", (f"{said}, but its title still shows unsaved changes, so "
+                                                             "it is not saved.")
+            elif cleared:
+                note, text = _UNSEEN, (f"{said}. Its title no longer shows unsaved changes, but "
+                                       f"{saving.files[0][0].name} on disk did not change, so the save is not "
+                                       "confirmed.")
+            else:
+                note, text = _UNSEEN, f"{said}, but I saw no sign that it saved, so the save is not confirmed."
+            break
+        ctx.cancel.check()
+        time.sleep(0.15)
+    ctx.notes["keys"] = replace(before, outcome=note)
+    return text
+
+
 def verify_keys(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     """The keys reached the window: it is still in front, or the title, window or workspace changed as checked."""
     note = ctx.notes.get("keys")
     if not isinstance(note, Pressed) or not said.startswith("Pressed "):
         return False, said
+    if note.check == SAVED:
+        # Only the file seen written on disk is a save; a dialog, an unchanged title or no evidence is not.
+        return note.saved, note.outcome or "no read-back"
     if note.check != FRONT:
         if note.outcome:
             return True, note.outcome
