@@ -12,6 +12,14 @@ keys and pointer clicks): the window's X id, its WM_CLASS and its title
 without the marks that come and go. The approval's digest covers them, so
 "approve" is spent on that window or on nothing: the step runs only while
 the window it would act on is still that one (moved).
+
+Terminals: closing one ends every program in it, so "close the terminal"
+means only the terminal Voice OS opened ("open the terminal": the
+xfce4-terminal window titled with apps.APPS["terminal"].title_token, as
+apps._candidates finds it), never the person's own terminals. When several
+of those are open, nothing is asked: the person is asked to go to the one
+they mean. No other terminal is closed, by name or as "this window", and the
+window bound when the step was asked is checked again just before closing.
 """
 
 from __future__ import annotations
@@ -37,6 +45,8 @@ NO_WINDOW = "0"
 NONE = "(none)"
 _LONGEST = 200
 _SAID = 70
+_TERMINAL = resolve_app("terminal")
+_OWN_TERMINAL = "" if _TERMINAL is None else _TERMINAL.title_token
 
 
 def unbound() -> dict[str, str]:
@@ -136,11 +146,32 @@ def target_window(desktop: Any, window: str, minimized: int | None = None) -> tu
         for cls in app.classes:
             ids.update(desktop.windows_by_class(cls))
         order = [wid for wid in desktop.stacking() if wid in ids and str(desktop.title(wid) or "") != PANEL_TITLE]
+        # Only a window whose title holds the app's token is the app's (apps.App.title_token, as apps._candidates):
+        # "the terminal" is the one Voice OS opened, never the person's own.
+        order = [wid for wid in order if app.title_token in str(desktop.title(wid) or "")]
     except Exception:
         return None, app.label, f"I could not find the {app.label} window."
+    if app is _TERMINAL:
+        if not order:
+            return None, app.label, ("The terminal Voice OS opened is not open, so I did nothing. I never act on your "
+                                     "own terminals.")
+        if len(order) > 1:
+            return None, app.label, (f"{len(order)} terminals Voice OS opened are open, so I do not know which one "
+                                     "you mean and did nothing. Go to that one and say this window instead.")
     if not order:
         return None, app.label, f"{app.label} has no open window."
     return order[-1], describe(desktop, order[-1]).label, ""
+
+
+def foreign_terminal(desktop: Any, wid: int) -> str:
+    """Why window ``wid`` is never closed: a terminal Voice OS did not open, whose programs closing it would end;
+    "" for any other window. Its class says it is a terminal; only Voice OS's own title marks it as Voice OS's."""
+    found = describe(desktop, wid)
+    if found.kind != "terminal" or (_OWN_TERMINAL and _OWN_TERMINAL in found.title
+                                    and "xfce4-terminal" in str(desktop.wm_class(wid))):
+        return ""
+    return ("That is a terminal Voice OS did not open. Closing it ends the programs in it, so I leave it open; close "
+            "it yourself if you mean to.")
 
 
 def _listed(desktop: Any) -> list[int]:
@@ -225,6 +256,9 @@ def bind_close_window(arguments: dict[str, str], ctx: Any) -> str:
         return ""
     if problem or wid is None:
         return problem or "I cannot see a window to act on."
+    foreign = foreign_terminal(ctx.desktop, wid)
+    if foreign:
+        return foreign
     arguments.update(binding(ctx.desktop, wid))
     return ""
 
@@ -234,16 +268,23 @@ def run_close_window(arguments: dict[str, str], ctx: Any) -> str:
     if problem or wid is None:
         return problem
     app = resolve_app(arguments["window"]) if arguments["window"] != THIS else None
-    changed = moved(arguments, ctx.desktop, wid, "did not close it",
-                    "the window in use" if app is None else f"the front {app.label} window")
-    if changed:
-        return changed
+    where = ("the window in use" if app is None else "the terminal Voice OS opened" if app is _TERMINAL
+             else f"the front {app.label} window")
+    # Just before closing: the window bound when it was asked, and never a terminal Voice OS did not open.
+    elsewhere = moved(arguments, ctx.desktop, wid, "did not close it", where)
+    if elsewhere:
+        return elsewhere
+    foreign = foreign_terminal(ctx.desktop, wid)
+    if foreign:
+        return foreign
     desktop = ctx.desktop
     ctx.notes["window"] = wid
     desktop.close_window(wid)
+    # A terminal's label is "the terminal": "Closed the terminal window.", never "the the".
+    name = label.removeprefix("the ")
     if _wait(ctx, lambda: wid not in desktop.stacking(), CLOSE_SECONDS):
-        return f"Closed the {label} window."
-    return f"{label} is still open. It may be asking about unsaved work; answer it there."
+        return f"Closed the {name} window."
+    return f"{label[:1].upper()}{label[1:]} is still open. It may be asking about unsaved work; answer it there."
 
 
 def verify_close_window(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
