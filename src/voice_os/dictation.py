@@ -67,6 +67,26 @@ _EDITORS = {
 }
 # Pages where Enter sends the message box. Anywhere else, sending is refused.
 _SEND_PAGES = ("chatgpt", "claude", "grok")
+# Why a read-back before the cursor gave no text (FieldDictation._read_before_cursor). With the first, the window kept
+# the keyboard and the copy left the clipboard alone: an empty box, or a page too busy to take the keys yet. With the
+# others the box was not read at all.
+_NOTHING_COPIED = "nothing copied"
+_FOCUS_MOVED = "focus moved"
+_STOPPED = "stopped"
+_UNREADABLE = "unreadable"
+# After Enter, why the box could not be checked, as said to the person. Nothing copied, even with the marker pasted.
+_UNREAD_AFTER_ENTER = {
+    _NOTHING_COPIED: "the page showed me nothing in the box, not even my marker",
+    _FOCUS_MOVED: "another window took the keyboard before I could read the box back",
+    _STOPPED: "you said stop before I could read the box back",
+    _UNREADABLE: "I could not read the box back",
+}
+# What the message box holds after Enter (FieldDictation._after_enter).
+_SENT_BOX = "sent"
+_KEPT_BOX = "kept"
+_UNREAD_BOX = "unread"
+# Unread, after the marker was pasted: it may be in the box.
+_MARKED_BOX = "marked"
 
 
 @dataclass(frozen=True)
@@ -501,17 +521,24 @@ class FieldDictation:
                                 "words not on the screen", "send_message")
         if not self._key("Return"):
             return self._result("The terminal did not take the key.", False, "focus refused", "send_message")
+        read = False
         for _ in range(10):
             self.sleep(0.3)
             after = self._terminal_screen()
+            read = read or after is not None
             if after is not None and after != before:
                 working = termagents.state(after, self.terminal) == termagents.BUSY
                 self.abandon()
                 return WriteResult("Sent.", True, "the screen changed after Enter" + (" and the agent is working"
                                                                                        if working else ""),
                                    "send_message", tier=3, goal="Send the message.")
-        return self._result("I pressed Enter, but the screen did not change. Check the terminal.", False,
-                            "screen unchanged after Enter", "send_message")
+        # An agent that has not taken the key yet may still send the words later.
+        why = "the screen did not change" if read else "I could not read the terminal back"
+        return self._unconfirmed(
+            f"I pressed Enter once, but {why}, so I cannot confirm {label} got the message. Check the terminal "
+            "before sending again. Dictation is off.",
+            "screen unchanged after Enter" if read else "no read-back after Enter",
+        )
 
     def _terminal_only(self, capability: str) -> WriteResult | None:
         if not self.terminal:
@@ -842,7 +869,12 @@ class FieldDictation:
         return ""
 
     def send(self) -> WriteResult:
-        """Press Enter once. Only the approved task calls this."""
+        """Press Enter once, then read the box back. Only the approved task calls this.
+
+        "Sent." needs the box read back without the words (REQ-P7-002). The words still there are a failure, and
+        dictation stays on. A box that could not be read is unconfirmed: the message may have gone, so that is said and
+        recorded unverified, and dictation ends, so these words never get a second Enter.
+        """
         refusal = self.can_send()
         if refusal:
             return self._result(refusal, False, "send refused", "send_message")
@@ -855,13 +887,65 @@ class FieldDictation:
         if not self._key("Return"):
             return self._result("The page did not take the key.", False, "focus refused", "send_message")
         self.sleep(0.6)
-        copied = self._before_cursor(len(written) + 2)
+        held, detail = self._after_enter(written)
+        if held == _KEPT_BOX:
+            return self._result("That did not send. The words are still in the box.", False,
+                                "text still before the cursor", "send_message")
+        if held != _SENT_BOX:
+            left = f" If {MARKER} shows in the box, delete it." if held == _MARKED_BOX else ""
+            return self._unconfirmed(
+                f"I pressed Enter once, but {detail}, so I cannot confirm the message was sent. Check it before "
+                f"sending again.{left} Dictation is off.", "no read-back after Enter",
+            )
+        self.abandon()
+        return WriteResult("Sent.", True, detail, "send_message", tier=3, goal="Send the message.")
+
+    def _after_enter(self, written: str) -> tuple[str, str]:
+        """What the message box holds after Enter: _SENT_BOX and the evidence, _KEPT_BOX when the words are still
+        before the cursor, or _UNREAD_BOX (_MARKED_BOX when the marker may be left in it) and why it was not read.
+
+        Nothing copied is how an empty box reads, and how a page too busy to take the keys yet reads too; keys and the
+        clipboard cannot tell those apart, so nothing copied alone is never "Sent.". The marker tells them apart:
+        pasted at the cursor, it reads back alone only from a box with nothing else in it, and is then removed.
+        """
+        copied, why = self._read_before_cursor(len(written) + 2)
         if copied is not None:
             self._key("Right")
-        if copied is not None and lands(copied, written):
-            return self._result("That did not send. The words are still in the box.", False, "text still before the cursor", "send_message")
+            if lands(copied, written):
+                return _KEPT_BOX, ""
+            return _SENT_BOX, "the box no longer ends with the dictated text"
+        if why != _NOTHING_COPIED:
+            return _UNREAD_BOX, _UNREAD_AFTER_ENTER[why]
+        # Right first: a selection that a busy page makes late is then not pasted over.
+        self._key("Right")
+        if not self._paste(MARKER):
+            return _MARKED_BOX, _UNREAD_AFTER_ENTER[self._lost_focus() or _UNREADABLE]
+        copied, why = self._read_before_cursor(len(written) + len(MARKER) + 2)
+        if copied is None:
+            return _MARKED_BOX, _UNREAD_AFTER_ENTER[why]
+        rest = copied[: -len(MARKER)] if copied.endswith(MARKER) else None
+        if rest is None:
+            self._key("Right")
+            return _MARKED_BOX, "the box did not read back as I expected"
+        if rest:
+            # The selection holds what was before the marker too; only the marker is removed.
+            self._key("Right")
+            removed = all(self._key("BackSpace") for _ in MARKER)
+        else:
+            removed = self._key("BackSpace")
+        if not removed:
+            return _MARKED_BOX, "I could not take my marker back out of the box"
+        if not rest.strip():
+            return _SENT_BOX, "the box read back empty after Enter: the marker alone, then removed"
+        if lands(rest, written):
+            return _KEPT_BOX, ""
+        return _UNREAD_BOX, "the box now holds words I did not write"
+
+    def _unconfirmed(self, said: str, evidence: str) -> WriteResult:
+        """Enter was pressed and what it did was not seen. Dictation ends, so these words never get a second Enter;
+        contracts class the evidence UNKNOWN, which is never retried."""
         self.abandon()
-        return WriteResult("Sent.", True, "the box no longer ends with the dictated text", "send_message", tier=3, goal="Send the message.")
+        return WriteResult(said, False, evidence, "send_message", tier=3, goal="Send the message.")
 
     def _remove(self, tail: str, said: str, goal: str) -> WriteResult:
         problem = self._check_target()
@@ -986,14 +1070,20 @@ class FieldDictation:
         return active is not None and active.id == wid
 
     def _still(self) -> bool:
+        return not self._lost_focus()
+
+    def _lost_focus(self) -> str:
+        """"" while keys may go to the target window; otherwise _STOPPED, _UNREADABLE or _FOCUS_MOVED."""
         if self.cancel is not None and self.cancel.cancelled:
-            return False
+            return _STOPPED
         target = self.target or self.waiting
         try:
             active = self.desktop.active_window()
         except Exception:
-            return False
-        return active is not None and (target is None or active.id == target.wid)
+            return _UNREADABLE
+        if active is not None and (target is None or active.id == target.wid):
+            return ""
+        return _FOCUS_MOVED
 
     def _paste(self, text: str) -> bool:
         try:
@@ -1044,13 +1134,24 @@ class FieldDictation:
         return "" if copied == _SENTINEL else str(copied)
 
     def _before_cursor(self, count: int) -> str | None:
-        """Select ``count`` characters back and copy them. None when nothing was selected.
+        """Select ``count`` characters back and copy them. None when no text was read (_read_before_cursor says why).
 
         The selection is left in place; the caller deletes it, replaces it, or
         presses Right to put the cursor back where it was.
         """
-        if not self._still():
-            return None
+        return self._read_before_cursor(count)[0]
+
+    def _read_before_cursor(self, count: int) -> tuple[str | None, str]:
+        """The text before the cursor and "", or None and why none was read.
+
+        _NOTHING_COPIED: the window kept the keyboard and the copy left the clipboard as it was, so nothing was
+        selected, as in an empty box. A page too busy to take the keys yet looks the same; keys and the clipboard
+        cannot tell those apart. _FOCUS_MOVED, _STOPPED and _UNREADABLE (the desktop failed, or the clipboard could
+        not be read, which desktop.clipboard_text returns as ""): the box was not read at all.
+        """
+        lost = self._lost_focus()
+        if lost:
+            return None, lost
         try:
             previous = self.desktop.clipboard_text()
         except Exception:
@@ -1058,8 +1159,9 @@ class FieldDictation:
         try:
             self.desktop.set_clipboard_text(_SENTINEL)
             self.desktop.key_repeat("shift+Left", count)
-            if not self._still():
-                return None
+            lost = self._lost_focus()
+            if lost:
+                return None, lost
             self.desktop.key("ctrl+Insert")
             copied = self.desktop.clipboard_text()
             for _ in range(6):
@@ -1068,15 +1170,17 @@ class FieldDictation:
                 self.sleep(0.05)
                 copied = self.desktop.clipboard_text()
         except Exception:
-            return None
+            return None, _UNREADABLE
         finally:
             try:
                 self.desktop.set_clipboard_text(previous)
             except Exception:
                 pass
-        if copied == _SENTINEL or copied == "":
-            return None
-        return str(copied)
+        if copied == "":
+            return None, _UNREADABLE
+        if copied == _SENTINEL:
+            return None, self._lost_focus() or _NOTHING_COPIED
+        return str(copied), ""
 
     def _result(self, said: str, verified: bool, evidence: str, capability: str, *, log: bool = True) -> WriteResult:
         label = self.target.label if self.target else "the field"
