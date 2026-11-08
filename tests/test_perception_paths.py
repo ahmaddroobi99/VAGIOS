@@ -1,0 +1,223 @@
+"""The spoken paths over the fused UI elements (Phase 9): "what can i click" lists what every source names and says
+which source each came from, and "where is the save button" says where a control is and which source saw it, or that
+it is not visible. Read only: nothing is pointed at or clicked.
+
+Stand-in desktops and screens (tests/test_clicks.py, tests/test_bridge.py); the add-on's report is parsed as the real
+bridge parses it. No desktop, no add-on, no Tesseract.
+"""
+
+from __future__ import annotations
+
+import unittest
+
+from tests.test_bridge import PAGE, FirefoxDesk
+from tests.test_clicks import _setup
+from tests.test_controls import _actor
+from voice_os.a11y import Control
+from voice_os.bridge import BridgedScreen, parse_snapshot
+from voice_os.parse import parse
+from voice_os.screen import Word
+
+
+def _w(text: str, left: int, top: int, conf: float = 90.0, line: int = 1) -> Word:
+    return Word(text=text, left=left, top=top, width=9 * len(text), height=20, conf=conf, line=(1, line, 1))
+
+
+def _with(controls=(), words=(), **kwargs):
+    desk, wid, actor = _setup(list(words), **kwargs)
+    actor.runtime.screen.accessible_controls = lambda _wid: [Control(*item) for item in controls]
+    return desk, wid, actor
+
+
+class Browser:
+    """Firefox's own accessibility tree (a Firefox that is not the snap): the toolbar, not the page."""
+
+    def __init__(self, controls=()) -> None:
+        self.controls = [Control(*item) for item in controls]
+        self.word_reads = 0
+
+    def accessible_controls(self, wid, wait=2.0):
+        return list(self.controls)
+
+    def control_words(self, wid):
+        self.word_reads += 1
+        return []
+
+
+class FakeBridge:
+    connected = True
+
+    def __init__(self, page: dict) -> None:
+        self.page = page
+
+    def snapshot(self, timeout: float = 2.0, kind: str = "snapshot"):
+        return parse_snapshot(self.page)
+
+
+PLAIN_PAGE = {**PAGE, "elements": PAGE["elements"][:2]}
+
+
+def _firefox(page: dict = PLAIN_PAGE, toolbar=()):
+    desk = FirefoxDesk()
+    tree = Browser(toolbar)
+    return desk, tree, _actor(desk, screen=BridgedScreen(tree, FakeBridge(page), desk))
+
+
+class ListTests(unittest.TestCase):
+    def test_a_window_without_an_accessibility_tree_lists_the_words_read_on_it(self):
+        words = [_w("File", 10, 5), _w("Edit", 80, 5), _w("Save", 300, 5), _w("Save", 300, 400, line=3),
+                 _w("This", 10, 200, line=2), _w("is", 50, 200, line=2), _w("a", 72, 200, line=2),
+                 _w("long", 85, 200, line=2), _w("line", 126, 200, line=2),
+                 _w("password:", 10, 300, line=4), _w("hunter2", 120, 300, line=4)]
+        desk, _wid, actor = _with(words=words)
+        said = actor.accept("what can i click")
+        # A line of text is not a control, the same words twice are said once, and a row that may hold a secret is
+        # never read out.
+        self.assertEqual(said, "Mousepad does not list its controls to me. Say click and the words you see. "
+                               "I read these on the screen: File, Edit, Save.")
+        record = actor.runtime.audit.records[-1]
+        self.assertEqual((record["capability"], record["tier"], record["verified"], record["evidence"]),
+                         ("list_controls", 0, True, "3 controls named, from the screen's words"))
+        self.assertNotIn("Edit", record["outcome"])
+        self.assertEqual((desk.points, desk.clicks), ([], []))
+
+    def test_a_page_and_its_browser_list_their_controls_each_with_its_source(self):
+        _desk, tree, actor = _firefox(toolbar=[("push button", "Back", 10, 40, 30, 30),
+                                               ("push button", "Reload", 80, 40, 30, 30)])
+        said = actor.accept("what can i click")
+        self.assertEqual(said, "In Firefox, the browser bridge lists buttons: Star this repository; links: New pull "
+                               "request. The accessibility tree lists buttons: Back, Reload. Say click and a name.")
+        self.assertEqual(actor.runtime.audit.records[-1]["evidence"],
+                         "4 controls named, from the browser bridge and the accessibility tree")
+        # The page and the tree named controls, so the screen's words were not read.
+        self.assertEqual(tree.word_reads, 0)
+
+    def test_the_pages_tabs_and_check_boxes_are_listed_as_the_trees_are(self):
+        page = {**PAGE, "elements": [
+            {"role": "tab", "name": "Code", "x": 40, "y": 10, "width": 60, "height": 24, "disabled": False},
+            {"role": "checkbox", "name": "Remember me", "x": 40, "y": 300, "width": 20, "height": 20, "disabled": False},
+        ]}
+        _desk, _tree, actor = _firefox(page)
+        self.assertEqual(actor.accept("what can i click"),
+                         "In Firefox, the browser bridge lists tabs: Code; check boxes: Remember me. Say click and a name.")
+
+    def test_a_terminals_words_are_never_read_out_as_controls(self):
+        desk, _wid, actor = _with(words=[_w("Save", 20, 10)], cls="xfce4-terminal xfce4-terminal", title="Terminal")
+        self.assertEqual(actor.accept("what can i click"), "the terminal does not list its controls to me. Say click "
+                                                           "and the words you see, such as click save.")
+        self.assertEqual(actor.accept("where is the save button"), "I cannot see save in the terminal.")
+        self.assertEqual(actor.runtime.screen.reads, 0)
+
+
+class WhereTests(unittest.TestCase):
+    def test_a_control_the_tree_names_is_found_with_its_source_and_place(self):
+        desk, _wid, actor = _with([("push button", "Save", 400, 300, 24, 24)])
+        said = actor.accept("where is the save button")
+        self.assertEqual(said, "Save is a push button in the middle of Mousepad, at 412, 312 on the screen. "
+                               "The accessibility tree names it.")
+        self.assertEqual((desk.points, desk.clicks), ([], []))
+        record = actor.runtime.audit.records[-1]
+        self.assertEqual((record["capability"], record["tier"], record["verified"], record["evidence"]),
+                         ("locate_control", 0, True, "accessibility at 412, 312"))
+        # What the screen shows is spoken, never kept in the audit log.
+        self.assertEqual(record["outcome"], f"Said {len(said)} characters; the words are not kept.")
+
+    def test_words_on_the_screen_are_found_when_no_source_names_them(self):
+        _desk, _wid, actor = _with(words=[_w("Open", 20, 10)])
+        self.assertEqual(actor.accept("where is the open button"),
+                         "Open is text at the top left of Mousepad, at 38, 20 on the screen. "
+                         "I read it with OCR, at 90 percent confidence.")
+
+    def test_a_page_control_is_found_from_the_bridge(self):
+        _desk, _tree, actor = _firefox()
+        self.assertEqual(actor.accept("where is the star this repository button"),
+                         "Star this repository is a push button at the top of Firefox, at 525, 135 on the screen. "
+                         "The browser bridge reported it from the page.")
+
+    def test_a_label_no_source_sees_is_not_visible(self):
+        _desk, _wid, actor = _with([("push button", "Save", 400, 300, 24, 24)], [_w("Open", 20, 10)])
+        self.assertEqual(actor.accept("where is the settings button"), "I cannot see settings in Mousepad.")
+        record = actor.runtime.audit.records[-1]
+        self.assertEqual((record["verified"], record["evidence"]), (False, "not visible"))
+
+    def test_part_of_a_label_that_sends_is_found_with_the_whole_label_and_approve_submit(self):
+        tight = [_w("Save", 60, 5), _w("and", 100, 5), _w("Send", 131, 5)]
+        _desk, _wid, actor = _with(words=tight)
+        self.assertEqual(actor.accept("where is the save button"),
+                         "Save and Send is text at the top left of Mousepad, at 113, 15 on the screen. I read it with "
+                         "OCR, at 90 percent confidence. That control says save and send. Say click save and send to "
+                         "press it; I will ask for approve submit.")
+
+    def test_a_control_that_sends_is_found_at_once_and_its_click_still_waits_for_approve_submit(self):
+        desk, _wid, actor = _with([("push button", "Send", 700, 20, 60, 24)])
+        self.assertEqual(actor.accept("where is the send button"),
+                         "Send is a push button at the top right of Mousepad, at 730, 32 on the screen. "
+                         "The accessibility tree names it. Clicking it waits for approve submit.")
+        # Asking is read only: nothing waited for approval and nothing was clicked.
+        self.assertEqual(actor.runtime.audit.records[-1]["tier"], 0)
+        self.assertEqual(actor.accept("click send"), "Say approve submit to click the send control.")
+        self.assertEqual(desk.clicks, [])
+
+    def test_two_places_are_both_said_with_their_sources(self):
+        _desk, _wid, actor = _with([("menu item", "Save", 10, 40, 80, 20)], [_w("Save", 600, 500)])
+        self.assertEqual(actor.accept("where is the save button"),
+                         "I see 2 places called save in Mousepad: Save, a menu item at the top left (the accessibility "
+                         "tree); Save, text at the bottom right (the screen's words).")
+
+    def test_where_the_tree_and_the_screen_disagree_the_tree_names_the_place(self):
+        _desk, _wid, actor = _with([("push button", "Send", 400, 500, 80, 30)], [_w("Save", 420, 508)])
+        self.assertEqual(actor.accept("where is the save button"), "I cannot see save in Mousepad.")
+        self.assertTrue(actor.accept("where is the send button").startswith("Send is a push button"))
+
+    def test_read_only_mode_still_answers_where_a_control_is(self):
+        desk, _wid, actor = _setup([], read_only=True)
+        actor.runtime.screen.accessible_controls = lambda _wid: [Control("push button", "Save", 400, 300, 24, 24)]
+        self.assertTrue(actor.accept("where is the save button").startswith("Save is a push button"))
+        self.assertEqual(desk.clicks, [])
+
+
+class PhraseTests(unittest.TestCase):
+    def test_where_phrases_with_a_control_word_or_on_the_screen_ask_where_a_control_is(self):
+        cases = {
+            "where is the save button": "save",
+            "where's the sign in link": "sign in",
+            "where is the sign and button": "sign in",
+            "where is the search box": "search",
+            "where is the file menu": "file",
+            "where is settings on the screen": "settings",
+            "hey where is the save button please": "save",
+        }
+        for phrase, label in cases.items():
+            with self.subTest(phrase=phrase):
+                command = parse(phrase)
+                self.assertEqual((command.kind, command.name, command.extra), ("action", "locate_control", {"label": label}))
+
+    def test_older_where_phrases_keep_their_meaning(self):
+        cases = {
+            "where is the file read me dot md": "find_home_file",
+            "where is firefox installed": "cli_answer",
+            "where is the main python file": "main_file",
+            "where is the latest download": "latest_file",
+            "where am i": "where_am_i",
+        }
+        for phrase, name in cases.items():
+            with self.subTest(phrase=phrase):
+                self.assertEqual(parse(phrase).name, name)
+        # A question about the world stays a question for the local model.
+        self.assertEqual(parse("where is the eiffel tower").kind, "dictation")
+
+    def test_without_a_controls_words_the_phrase_is_not_a_where_question(self):
+        for phrase in ("where is the menu", "where is my button", "where is the button"):
+            with self.subTest(phrase=phrase):
+                self.assertNotEqual(parse(phrase).name, "locate_control")
+
+    def test_a_pronoun_is_not_a_controls_words(self):
+        for phrase in ("where is that button", "where is it on the screen"):
+            with self.subTest(phrase=phrase):
+                command = parse(phrase)
+                self.assertEqual((command.kind, command.text),
+                                 ("refuse", "Say the words on the control, such as where is the save button."))
+
+
+if __name__ == "__main__":
+    unittest.main()

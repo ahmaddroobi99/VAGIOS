@@ -441,6 +441,11 @@ class BridgedScreen:
         self.last_source = "accessibility tree"
         return list(self._screen.accessible_controls(wid, wait))
 
+    def tree_controls(self, wid: int, wait: float = 2.0) -> list[Any]:
+        """The window's controls from its accessibility tree alone, never the add-on's: voice_os.perception reads the
+        two sources apart and fuses them."""
+        return list(self._screen.accessible_controls(wid, wait))
+
     def page_controls(self, wid: int) -> list[Control] | None:
         """The page's controls when ``wid`` is the Firefox window the add-on reported; None otherwise (also when only
         the tab list answered, as for a PDF: the accessibility tree is tried then)."""
