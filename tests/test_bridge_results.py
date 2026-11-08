@@ -181,6 +181,32 @@ class PickTests(unittest.TestCase):
         found = web_results_from(_snapshot(results_page()))
         self.places = {result.title: result.screen for result in found}
 
+    def test_results_on_google_sites_look_alike_hosts_and_short_titles_are_listed_as_the_screen_shows(self):
+        # Only DuckDuckGo's own links (and the engines' own home, where an ad's click-through can go) are not results:
+        # cloud.google.com and notgoogle.com are. A short title ("NumPy") is a result's when its address line leads to
+        # the same place; a site's short link with no address line ("Docs") is not. An address line that carries the
+        # site's name ("NumPy https://numpy.org") is an address, not the result's name.
+        page = results_page()
+        page["elements"] = [
+            _link("All regions settings", "https://duckduckgo.com/settings", 10),
+            _link("Kalman filter course - Sponsored", "https://duckduckgo.com/y.js", 20),
+            _link("Kalman filter course online - Ad", "https://www.bing.com/aclick", 30),
+            _link("firebase.google.com › docs", "https://firebase.google.com/docs", 100),
+            _link("Firebase Documentation", "https://firebase.google.com/docs", 120),
+            _link("cloud.google.com › pubsub › docs", "https://cloud.google.com/pubsub/docs", 200),
+            _link("Pub/Sub documentation | Google Cloud", "https://cloud.google.com/pubsub/docs", 220),
+            _link("notgoogle.com › kalman", "https://notgoogle.com/kalman", 300),
+            _link("A not-Google page on Kalman filters", "https://notgoogle.com/kalman", 320),
+            _link("NumPy https://numpy.org", "https://numpy.org/", 400),
+            _link("NumPy", "https://numpy.org/", 420),
+            _link("Docs", "https://numpy.org/doc/", 440, x=500),
+        ]
+        self.screen.page = page
+        said = self.actor.accept("read the results")
+        self.assertEqual(said, "I can see 4 results. 1: Firebase Documentation. 2: Pub/Sub documentation | Google "
+                               "Cloud. 3: A not-Google page on Kalman filters. 4: NumPy. Say open the first result, or "
+                               "another number.")
+
     def test_a_document_is_confirmed_by_its_address_when_its_title_is_its_file_name(self):
         self.desk.opens[self.places["An Introduction to the Kalman Filter"]] = ("kalman_intro.pdf — Mozilla Firefox", PDF)
         said = self.actor.accept("open the third result")
