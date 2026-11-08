@@ -1,0 +1,150 @@
+"""Each step runs on its own child of the utterance's cancel token (Phase 8 roadmap task 9; REQ-P8-003.6, critic C4).
+
+A step past its time limit cancels only its own token, so only the helpers it started end: the spoken reply, the
+recording and anything else on the utterance's token go on, and the token is not left cancelled. Stop cancels the
+utterance's token and with it every step's. A second Stop is a no-op: it signals nothing again, so a process id
+that ended and was reused is never hit. A program a step opens is never on any token (REQ-P7-001), so neither ends
+it. Real ``sleep`` processes stand for helpers and programs (tests/faults.py); the desktop is a fake.
+"""
+
+from __future__ import annotations
+
+import tempfile
+import threading
+import time
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from tests.faults import Faults, ended, running
+from tests.test_controls import _actor
+from tests.test_m1 import Desk
+from tests.test_m2 import step
+from voice_os.cancel import Cancelled, CancelToken
+from voice_os.registry import CAPABILITIES
+from voice_os.runtime import Runtime
+from voice_os.task import Task
+
+MOUSEPAD = ("mousepad", "Untitled - Mousepad", 900, 700)
+
+
+class ChildTokenTests(unittest.TestCase):
+    def test_stop_cancels_every_child_and_ends_each_childs_helper(self):
+        faults = Faults(self)
+        utterance = CancelToken()
+        first, second = utterance.child(), utterance.child()
+        helper = faults.launch()
+        second.track(helper)
+        utterance.cancel()
+        for child in (first, second):
+            with self.assertRaises(Cancelled):
+                child.check()
+        self.assertTrue(ended(helper))
+
+    def test_cancelling_a_child_leaves_the_utterance_and_its_helpers(self):
+        faults = Faults(self)
+        utterance = CancelToken()
+        reply = faults.launch()
+        utterance.track(reply)
+        child = utterance.child()
+        helper = faults.launch()
+        child.track(helper)
+        child.cancel()
+        self.assertTrue(ended(helper))
+        utterance.check()
+        self.assertTrue(running(reply), "cancelling one step ended a helper of the whole utterance")
+
+    def test_a_step_that_begins_after_stop_is_cancelled_at_once(self):
+        faults = Faults(self)
+        utterance = CancelToken()
+        utterance.cancel()
+        child = utterance.child()
+        with self.assertRaises(Cancelled):
+            child.check()
+        late = faults.launch()
+        child.track(late)
+        self.assertTrue(ended(late))
+
+    def test_a_repeated_stop_signals_nothing_again_even_after_the_helper_exited(self):
+        faults = Faults(self)
+        utterance = CancelToken()
+        child = utterance.child()
+        helper = faults.launch()
+        child.track(helper)
+        # The helper ends on its own; its process group id may now be given to another program.
+        faults.exit(helper)
+        with mock.patch("voice_os.cancel._signal") as signal:
+            utterance.cancel()
+            self.assertEqual(signal.call_count, 1)
+            utterance.cancel()
+            child.cancel()
+            self.assertEqual(signal.call_count, 1)
+        with self.assertRaises(Cancelled):
+            child.check()
+
+
+class StepTimeoutTests(unittest.TestCase):
+    def test_a_step_past_its_time_limit_ends_only_its_own_helper(self):
+        faults = Faults(self)
+        token = CancelToken()
+        # The spoken reply of this utterance, on its token as the window puts it.
+        reply = faults.launch()
+        token.track(reply)
+        runtime = Runtime(Desk(), token, capabilities={"inspect_active_window": faults.hanging()})
+        said = runtime.execute(Task("t", "Read the active window.", 0, [step("inspect_active_window", {})]))
+        self.assertEqual(said, "That timed out.")
+        self.assertTrue(ended(faults.helpers[0]), "the timed-out step's helper still runs")
+        self.assertFalse(token.cancelled, "a step's timeout cancelled the whole utterance")
+        self.assertTrue(running(reply), "a step's timeout ended the utterance's spoken reply")
+
+    def test_stop_during_a_step_still_ends_the_steps_helper(self):
+        faults = Faults(self)
+        token = CancelToken()
+        runtime = Runtime(Desk(), token, capabilities={"inspect_active_window": faults.hanging(seconds=10.0)})
+
+        def stop_once_the_helper_runs() -> None:
+            deadline = time.monotonic() + 10
+            while not faults.helpers and time.monotonic() < deadline:
+                time.sleep(0.01)
+            token.cancel()
+
+        stopper = threading.Thread(target=stop_once_the_helper_runs, daemon=True)
+        stopper.start()
+        said = runtime.execute(Task("t", "Read the active window.", 0, [step("inspect_active_window", {})]))
+        stopper.join(5)
+        self.assertEqual(said, "Stopped.")
+        self.assertTrue(ended(faults.helpers[0]), "Stop left the step's helper running")
+
+
+class TaskTimeoutTests(unittest.TestCase):
+    """Through the actor and the orchestrator: step 1 opens Mousepad, step 2 runs past its time limit, then Stop."""
+
+    def test_a_timeout_after_a_launch_and_a_stop_leave_the_launched_program_running(self):
+        faults = Faults(self)
+        desk = Desk()
+        launched: list = []
+
+        def spawn(_argv):
+            program = faults.launch()
+            launched.append(program)
+            desk.add(*MOUSEPAD)
+            return program
+
+        actor = _actor(desk, spawn=spawn,
+                       capabilities={**CAPABILITIES, "inspect_active_window": faults.hanging()})
+        # An empty /proc stand-in: the memory check before a start passes whatever this machine has free.
+        actor.runtime.proc = Path(tempfile.mkdtemp())
+        said = actor._run_steps(["open mousepad", "what window is this"], goal="open mousepad and look")
+        self.assertEqual(said, "Step 2, what window is this: That timed out. I could not confirm it, so I stopped "
+                               "and will not repeat it.")
+        self.assertEqual(len(launched), 1)
+        self.assertTrue(ended(faults.helpers[0]), "the timed-out step's helper still runs")
+        self.assertFalse(actor.cancel.cancelled, "a step's timeout cancelled the whole utterance")
+        self.assertTrue(running(launched[0]), "the timeout ended the Mousepad step 1 opened")
+        self.assertEqual(actor.accept("stop"), "Stopped.")
+        self.assertEqual(actor.accept("stop"), "Stopped.")
+        self.assertTrue(running(launched[0]), "Stop ended the Mousepad step 1 opened")
+
+
+if __name__ == "__main__":
+    unittest.main()

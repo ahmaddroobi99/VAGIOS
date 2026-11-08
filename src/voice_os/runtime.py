@@ -99,6 +99,8 @@ class Runtime:
         self.ui: Any = None
         self.overlay: Any = None
         self.desktop = desktop
+        # Each step's worker thread sees its own child of the utterance's token as ``cancel`` (_once).
+        self._step = threading.local()
         self.cancel = cancel
         self.audit = audit or AuditLog()
         self.dry_run = dry_run
@@ -120,6 +122,17 @@ class Runtime:
         # Every approval goes through one broker (voice_os.approvals); the actor shares its own.
         self.approvals = approvals if approvals is not None else Broker()
         self.ticket: Request | None = None
+
+    @property
+    def cancel(self) -> CancelToken:
+        """The token to check and to track helpers on: on a step's worker thread that step's own (_once), so its time
+        limit ends only what it started; anywhere else the utterance's, which Stop cancels with every step's."""
+        token = getattr(self._step, "cancel", None)
+        return token if isinstance(token, CancelToken) else self._cancel
+
+    @cancel.setter
+    def cancel(self, token: CancelToken) -> None:
+        self._cancel = token
 
     @property
     def pending_until(self) -> float:
@@ -428,8 +441,11 @@ class Runtime:
 
     def _once(self, capability: Any, step: Step) -> tuple[str, bool, str]:
         box: dict[str, Any] = {}
+        # The step's own token: Stop cancels it with the utterance's; its time limit cancels it alone (voice_os.cancel).
+        token = self.cancel.child()
 
         def work() -> None:
+            self._step.cancel = token
             try:
                 box["said"] = capability.run(step.arguments, self)
             except Cancelled:
@@ -441,8 +457,8 @@ class Runtime:
         worker.start()
         worker.join(capability.timeout_s)
         if worker.is_alive():
-            # Ends the helpers on the token and every later step; an app a step opened is not on it (voice_os.cancel).
-            self.cancel.cancel()
+            # Ends this step's helpers only: the utterance's token, its spoken reply and an app a step opened stay.
+            token.cancel()
             worker.join(0.4)
             return "That timed out.", False, "timeout"
         if box.get("cancelled") or self.cancel.cancelled:
