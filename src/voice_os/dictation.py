@@ -67,19 +67,26 @@ _EDITORS = {
 }
 # Pages where Enter sends the message box. Anywhere else, sending is refused.
 _SEND_PAGES = ("chatgpt", "claude", "grok")
-# Why a read-back before the cursor gave no text (FieldDictation._read_before_cursor). Only the first is a reading:
-# the window kept the keyboard and the copy left the clipboard alone, so nothing was selected. With the others the
-# box was not read at all.
+# Why a read-back before the cursor gave no text (FieldDictation._read_before_cursor). With the first, the window kept
+# the keyboard and the copy left the clipboard alone: an empty box, or a page too busy to take the keys yet. With the
+# others the box was not read at all.
 _NOTHING_COPIED = "nothing copied"
 _FOCUS_MOVED = "focus moved"
 _STOPPED = "stopped"
 _UNREADABLE = "unreadable"
-# After Enter, why the box could not be checked, as said to the person.
+# After Enter, why the box could not be checked, as said to the person. Nothing copied, even with the marker pasted.
 _UNREAD_AFTER_ENTER = {
+    _NOTHING_COPIED: "the page showed me nothing in the box, not even my marker",
     _FOCUS_MOVED: "another window took the keyboard before I could read the box back",
     _STOPPED: "you said stop before I could read the box back",
     _UNREADABLE: "I could not read the box back",
 }
+# What the message box holds after Enter (FieldDictation._after_enter).
+_SENT_BOX = "sent"
+_KEPT_BOX = "kept"
+_UNREAD_BOX = "unread"
+# Unread, after the marker was pasted: it may be in the box.
+_MARKED_BOX = "marked"
 
 
 @dataclass(frozen=True)
@@ -862,7 +869,12 @@ class FieldDictation:
         return ""
 
     def send(self) -> WriteResult:
-        """Press Enter once. Only the approved task calls this."""
+        """Press Enter once, then read the box back. Only the approved task calls this.
+
+        "Sent." needs the box read back without the words (REQ-P7-002). The words still there are a failure, and
+        dictation stays on. A box that could not be read is unconfirmed: the message may have gone, so that is said and
+        recorded unverified, and dictation ends, so these words never get a second Enter.
+        """
         refusal = self.can_send()
         if refusal:
             return self._result(refusal, False, "send refused", "send_message")
@@ -875,24 +887,59 @@ class FieldDictation:
         if not self._key("Return"):
             return self._result("The page did not take the key.", False, "focus refused", "send_message")
         self.sleep(0.6)
+        held, detail = self._after_enter(written)
+        if held == _KEPT_BOX:
+            return self._result("That did not send. The words are still in the box.", False,
+                                "text still before the cursor", "send_message")
+        if held != _SENT_BOX:
+            left = f" If {MARKER} shows in the box, delete it." if held == _MARKED_BOX else ""
+            return self._unconfirmed(
+                f"I pressed Enter once, but {detail}, so I cannot confirm the message was sent. Check it before "
+                f"sending again.{left} Dictation is off.", "no read-back after Enter",
+            )
+        self.abandon()
+        return WriteResult("Sent.", True, detail, "send_message", tier=3, goal="Send the message.")
+
+    def _after_enter(self, written: str) -> tuple[str, str]:
+        """What the message box holds after Enter: _SENT_BOX and the evidence, _KEPT_BOX when the words are still
+        before the cursor, or _UNREAD_BOX (_MARKED_BOX when the marker may be left in it) and why it was not read.
+
+        Nothing copied is how an empty box reads, and how a page too busy to take the keys yet reads too; keys and the
+        clipboard cannot tell those apart, so nothing copied alone is never "Sent.". The marker tells them apart:
+        pasted at the cursor, it reads back alone only from a box with nothing else in it, and is then removed.
+        """
         copied, why = self._read_before_cursor(len(written) + 2)
         if copied is not None:
             self._key("Right")
             if lands(copied, written):
-                return self._result("That did not send. The words are still in the box.", False,
-                                    "text still before the cursor", "send_message")
-            evidence = "the box no longer ends with the dictated text"
-        elif why == _NOTHING_COPIED:
-            # Nothing before the cursor, with the page still in front: how the box looks once it has sent.
-            evidence = "nothing before the cursor after Enter"
+                return _KEPT_BOX, ""
+            return _SENT_BOX, "the box no longer ends with the dictated text"
+        if why != _NOTHING_COPIED:
+            return _UNREAD_BOX, _UNREAD_AFTER_ENTER[why]
+        # Right first: a selection that a busy page makes late is then not pasted over.
+        self._key("Right")
+        if not self._paste(MARKER):
+            return _MARKED_BOX, _UNREAD_AFTER_ENTER[self._lost_focus() or _UNREADABLE]
+        copied, why = self._read_before_cursor(len(written) + len(MARKER) + 2)
+        if copied is None:
+            return _MARKED_BOX, _UNREAD_AFTER_ENTER[why]
+        rest = copied[: -len(MARKER)] if copied.endswith(MARKER) else None
+        if rest is None:
+            self._key("Right")
+            return _MARKED_BOX, "the box did not read back as I expected"
+        if rest:
+            # The selection holds what was before the marker too; only the marker is removed.
+            self._key("Right")
+            removed = all(self._key("BackSpace") for _ in MARKER)
         else:
-            # The box was not read, so the message may or may not have gone (REQ-P7-002: unconfirmed, never retried).
-            return self._unconfirmed(
-                f"I pressed Enter once, but {_UNREAD_AFTER_ENTER[why]}, so I cannot confirm the message was sent. "
-                "Check it before sending again. Dictation is off.", "no read-back after Enter",
-            )
-        self.abandon()
-        return WriteResult("Sent.", True, evidence, "send_message", tier=3, goal="Send the message.")
+            removed = self._key("BackSpace")
+        if not removed:
+            return _MARKED_BOX, "I could not take my marker back out of the box"
+        if not rest.strip():
+            return _SENT_BOX, "the box read back empty after Enter: the marker alone, then removed"
+        if lands(rest, written):
+            return _KEPT_BOX, ""
+        return _UNREAD_BOX, "the box now holds words I did not write"
 
     def _unconfirmed(self, said: str, evidence: str) -> WriteResult:
         """Enter was pressed and what it did was not seen. Dictation ends, so these words never get a second Enter;

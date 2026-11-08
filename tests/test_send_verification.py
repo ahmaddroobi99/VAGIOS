@@ -1,10 +1,11 @@
 """Sending a dictated message: "Sent." only when a read-back after Enter shows it (REQ-P7-002).
 
-Enter in a chat box or in a coding agent's box is tier 3 and is pressed once. Afterwards the box is read back.
-Nothing before the cursor while the page kept the keyboard is how a sent box looks; the words still there mean it
-did not send. When the box cannot be read at all (another window took the keyboard, the desktop failed, the
-clipboard could not be read) the message may or may not have gone. That is said, recorded unverified, classed
-UNKNOWN (never retried), and dictation ends so the same words are never sent by a second Enter.
+Enter in a chat box or in a coding agent's box is tier 3 and is pressed once. Afterwards the box is read back. The
+words still there mean it did not send. Nothing copied is how an empty box reads, and how a page too busy to take the
+keys reads too, so the marker is pasted and must read back alone before "Sent." is said. When the box cannot be read
+(another window took the keyboard, the desktop failed, the clipboard could not be read, the page showed nothing even
+after the marker) the message may or may not have gone. That is said, recorded unverified, classed UNKNOWN (never
+retried), and dictation ends so the same words are never sent by a second Enter.
 
 The fakes are tests/test_dictation.py's: a box that takes keys, a clipboard, windows in a stacking order.
 """
@@ -15,6 +16,7 @@ import unittest
 
 from tests.test_dictation import AgentScreen, Box, Desk, TerminalDesk, _actor, _proc
 from voice_os.contracts import Outcome, classify
+from voice_os.dictation import MARKER
 
 
 class DialogDesk(Desk):
@@ -33,6 +35,40 @@ class BrokenSelectDesk(Desk):
         if "Return" in self.keys:
             raise OSError("xdotool failed")
         super().key_repeat(combo, count)
+
+
+class BusyDesk(Desk):
+    """A page still busy answering: it takes the Enter without sending, and the keys and pastes after it wait in a
+    queue. With ``catch_up`` the page takes that queue, in order, when the marker is pasted; otherwise never within the
+    waits, so every copy leaves the clipboard as it was, as an empty box does."""
+
+    def __init__(self, *, catch_up: bool = False) -> None:
+        super().__init__()
+        self.catch_up = catch_up
+        self.queue: list[str] | None = None
+
+    def key(self, combo):
+        if self.queue is not None:
+            self.keys.append(combo)
+            self.queue.append(combo)
+            return
+        super().key(combo)
+        if combo == "Return":
+            self.queue = []
+
+    def paste_text(self, text, guard=None):
+        if self.queue is None:
+            return super().paste_text(text, guard)
+        if guard is not None and not guard():
+            return False
+        if not self.catch_up:
+            self.pastes.append(text)
+            return True
+        queued, self.queue = self.queue, None
+        for combo in queued:
+            Desk.key(self, combo)
+            self.keys.pop()
+        return super().paste_text(text, guard)
 
 
 class NoClipboardDesk(Desk):
@@ -85,14 +121,52 @@ class UnreadBoxTests(unittest.TestCase):
                 self.assertEqual((box.enters, desk.keys.count("Return")), (1, 1))
 
     def test_an_emptied_box_with_the_page_in_front_is_sent(self):
-        box, actor = _chat(Desk(), sends=True)
+        desk = Desk()
+        box, actor = _chat(desk, sends=True)
         actor.accept("send it")
         self.assertEqual(actor.accept("approve submit"), "Sent.")
         record = actor.runtime.audit.records[-1]
-        self.assertEqual((record["verified"], record["evidence"]), (True, "nothing before the cursor after Enter"))
+        self.assertEqual((record["verified"], record["evidence"]),
+                         (True, "the box read back empty after Enter: the marker alone, then removed"))
         self.assertIs(classify(record), Outcome.SUCCEEDED)
+        # The marker was pasted into the emptied box, read back alone and taken out again.
+        self.assertEqual(desk.pastes[-1], MARKER)
         self.assertEqual((box.text, box.enters), ("", 1))
         self.assertFalse(actor.field.drafting)
+
+    def test_a_page_too_busy_to_show_the_box_is_not_called_sent(self):
+        # The Enter did not send (the page was still answering) and nothing pasted or copied after it landed in time:
+        # a copy then leaves the clipboard as an empty box does. Before the fix that was "Sent.".
+        desk = BusyDesk()
+        box, actor = _chat(desk, sends=False)
+        actor.accept("send it")
+        said = actor.accept("approve submit")
+        self.assertEqual(said, "I pressed Enter once, but the page showed me nothing in the box, not even my marker, so "
+                               "I cannot confirm the message was sent. Check it before sending again. If [voice-os] "
+                               "shows in the box, delete it. Dictation is off.")
+        record = actor.runtime.audit.records[-1]
+        self.assertEqual((record["capability"], record["verified"], record["evidence"]),
+                         ("send_message", False, "no read-back after Enter"))
+        self.assertIs(classify(record), Outcome.UNKNOWN)
+        self.assertNotIn("Sent.", [item.get("outcome") for item in actor.runtime.audit.records])
+        self.assertEqual((box.text, box.enters), ("Hello there", 1))
+        self.assertFalse(actor.field.drafting)
+        actor.accept("send it")
+        actor.accept("approve submit")
+        self.assertEqual(desk.keys.count("Return"), 1)
+
+    def test_a_busy_page_that_catches_up_shows_the_words_were_not_sent(self):
+        # The first read-back copied nothing; with the marker pasted, the page took its keys in order and the words
+        # read back before the marker. It did not send: the marker goes, the words stay, and dictation stays on.
+        desk = BusyDesk(catch_up=True)
+        box, actor = _chat(desk, sends=False)
+        actor.accept("send it")
+        self.assertEqual(actor.accept("approve submit"), "That did not send. The words are still in the box.")
+        record = actor.runtime.audit.records[-1]
+        self.assertEqual((record["verified"], record["evidence"]), (False, "text still before the cursor"))
+        self.assertIs(classify(record), Outcome.FAILED)
+        self.assertEqual((box.text, box.enters), ("Hello there", 1))
+        self.assertTrue(actor.field.drafting)
 
     def test_words_still_in_the_box_are_a_failure_not_an_unknown(self):
         box, actor = _chat(Desk(), sends=False)
