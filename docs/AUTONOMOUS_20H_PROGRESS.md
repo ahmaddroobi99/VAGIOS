@@ -4,6 +4,24 @@ Plan: `docs/AUTONOMOUS_20H_PLAN.md`. Resume procedure: `docs/AUTONOMOUS_20H_RESU
 the machine clock (MST). A line here records work done; it does not prove a background job is still alive (check
 with `git log`, the workflow journals and `pgrep`).
 
+## 2026-11-08 21:55 (elapsed about 5 h 02 min)
+
+- **SEC-02 complete:** 89 first-round candidates (12 surface finders, 8 merged-slice reviewers) plus 7 from the coverage
+  critic, merged into **78 distinct problems** (1 S0, 16 S1, 34 S2, 27 S3; `state/backups/program/security/candidates.json`).
+  With the 36 confirmed older findings (SEC-01), **114 items in 25 verify-and-fix batches** (1 S0, 9 S1, 12 S2, 3 S3);
+  13 more already covered by M8.1 part 2 or earlier fixes (checked against their tests); none dropped
+  (`batches.json`, `SWEEP_SUMMARY.md`). Note: the safety classifier timed out while reviewing the deduplication agent;
+  I checked afterwards that it wrote only `candidates.json` and changed no repository file.
+- **SEC-05 done:** the form-submit fix approved and merged into `integrate/aios-all` (`3d9554f`). Full suite at `3d9554f`:
+  **1891 passed, 0 failed, 5576 subtests, 192.4 s**; mypy clean (118 files); Ruff clean. `8ccaa8e` puts its new test
+  file in the report's safety category (all 107 files, 1891 cases). Draft pull request 23 updated.
+- **Batches running** (each from the combined branch, each reproducing every item before fixing it, then an
+  independent review): S0 cloud secret withholding; S1 keys and menus; S1 legacy `voice-os listen`; S1 developer
+  command tiers (from `58b3d70`); S1 form press scope; S1 "propose a change" on runner files (from `3d9554f`); S1 click
+  tiers before asking (from `8ccaa8e`). Also running: the port of Codex's context and project-memory work.
+- **Next:** S1 click resolution from page-supplied names (after the click-tier batch), S1 field and send proof, S1
+  schedules bound at fire time; then the S2 batches.
+
 ## 2026-11-08 21:30 (elapsed about 4 h 37 min)
 
 - **Ahmad (20:3x):** "apply all of them and bunch them on a clean code make all of them in one branch ... All PRs";
