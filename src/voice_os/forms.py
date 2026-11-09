@@ -79,8 +79,8 @@ class Snapshot:
 
 
 @dataclass(frozen=True)
-class _SubmitTarget:
-    """Copied approval identity: no live Field references or retained field values (Task 5.7)."""
+class _FormTarget:
+    """Copied approval identity of a fill or a submit: no live Field references or retained field values (Task 5.7)."""
 
     pid: int
     title: str
@@ -99,6 +99,12 @@ class Proposal:
     changes: dict[str, str]
     speech: str
     until: float
+    # The previewed form; the approve fills that form or nothing.
+    target: _FormTarget
+
+
+# Said when the form re-read before a fill is no longer the previewed one.
+_FILL_CHANGED = "The form changed. Ask to fill it again so I can check the new form. I have not filled it."
 
 
 def pid_allowed(pid: int, command_line: Any) -> bool:
@@ -178,7 +184,7 @@ class FormSession:
         self.pending: Proposal | None = None
         self.submit_pid = 0
         self.submit_until = 0.0
-        self.submit_target: _SubmitTarget | None = None
+        self.submit_target: _FormTarget | None = None
         self._version = 0
         if self.drafts is not None and self.drafts.exists():
             # Metadata only: recover monotonic version numbers, never field values.
@@ -205,10 +211,11 @@ class FormSession:
         self.fill_ticket = None
         self.submit_ticket = None
 
-    def _ask_fill(self, pid: int, title: str, changes: dict[str, str]) -> None:
+    def _ask_fill(self, target: _FormTarget, changes: dict[str, str]) -> None:
         self.fill_ticket = self.approvals.ask(
-            "forms", capability="fill_form", arguments={"pid": pid, "changes": changes}, tier=2,
-            summary=f"fill the form in {title}", seconds=_APPROVAL_SECONDS, clock=self.clock, on_drop=self._dropped,
+            "forms", capability="fill_form", arguments=_fill_arguments(target, changes), tier=2,
+            summary=f"fill the form in {target.window or target.title}", seconds=_APPROVAL_SECONDS, clock=self.clock,
+            on_drop=self._dropped,
         )
 
     def fill_waiting(self) -> bool:
@@ -226,7 +233,7 @@ class FormSession:
         proposal = self.pending
         self.pending = None
         ticket, self.fill_ticket = self.fill_ticket, None
-        problem = self.approvals.grant(ticket, "approve", "fill_form", {"pid": proposal.pid, "changes": proposal.changes}, 2)
+        problem = self.approvals.grant(ticket, "approve", "fill_form", _fill_arguments(proposal.target, proposal.changes), 2)
         if problem == EXPIRED:
             return "That approval expired."
         if problem:
@@ -242,6 +249,10 @@ class FormSession:
         if current.pid != proposal.pid or not pid_allowed(current.pid, self.command_line):
             self._log("fill_form", 2, "The form is not in focus.", False, "focus refused", 0, "", "rejected")
             return "The form is not in focus."
+        if self._form_target(current) != proposal.target:
+            self._log("fill_form", 2, "The form changed. I have not filled it.", False, "form target changed", 0, "",
+                      "rejected")
+            return _FILL_CHANGED
         filled: list[str] = []
         failed: list[str] = []
         for label, value in proposal.changes.items():
@@ -294,7 +305,7 @@ class FormSession:
         if current.pid != pid or not pid_allowed(current.pid, self.command_line):
             self._log("submit_form", 3, "The form is not in focus.", False, "focus refused", 0, "", "rejected")
             return "The form is not in focus."
-        if self._submit_target(current) != target:
+        if self._form_target(current) != target:
             self._log("submit_form", 3, "The form changed. I have not submitted it.", False,
                       "form target changed", 0, "", "rejected")
             return "The form changed. Ask to submit again so I can check the new form. I have not submitted it."
@@ -354,13 +365,15 @@ class FormSession:
         if self.dry_run:
             self._log("fill_form", 2, "Preview ready.", False, "dry-run", len(changes), ",".join(changes), "not_required")
             return f"{speech} The form would not change."
-        self._ask_fill(current.pid, current.title, changes)
+        target = self._form_target(current)
+        self._ask_fill(target, changes)
         self.pending = Proposal(
             pid=current.pid,
             title=current.title,
             changes=changes,
             speech=speech,
             until=self.clock() + _APPROVAL_SECONDS,
+            target=target,
         )
         self.submit_pid = 0
         self._save("preview", current.title, changes, [item.label for item in current.fields if item.label not in changes])
@@ -380,6 +393,11 @@ class FormSession:
         if current.pid != self.pending.pid:
             self.pending = None
             return "The form is not in focus."
+        target = self._form_target(current)
+        if target != self.pending.target:
+            # The changes were previewed for another form; they are not carried over to this one.
+            self.clear()
+            return _FILL_CHANGED
         merged = dict(self.pending.changes)
         notes: list[str] = []
         for key, item in facts.items():
@@ -397,13 +415,14 @@ class FormSession:
                 continue
             merged[key] = item
         speech, changes = _plan_changes(current, merged, notes)
-        self._ask_fill(current.pid, current.title, changes)
+        self._ask_fill(target, changes)
         self.pending = Proposal(
             pid=current.pid,
             title=current.title,
             changes=changes,
             speech=speech,
             until=self.clock() + _APPROVAL_SECONDS,
+            target=target,
         )
         self._save("preview", current.title, changes, [])
         return speech
@@ -424,7 +443,7 @@ class FormSession:
             return "Read only mode will not submit the form."
         if self.dry_run:
             return "The form would not be submitted."
-        target = self._submit_target(current)
+        target = self._form_target(current)
         self.submit_ticket = self.approvals.ask(
             "forms", capability="submit_form", arguments=asdict(target), tier=3,
             summary=f"submit the form in {current.window or current.title}", seconds=_APPROVAL_SECONDS, clock=self.clock,
@@ -436,8 +455,9 @@ class FormSession:
         self._log("submit_form", 3, "Waiting for approve submit.", False, "not clicked", 0, "", "pending")
         return "Say approve submit to submit the form. I have not submitted it."
 
-    def _submit_target(self, current: Snapshot) -> _SubmitTarget:
-        """Bind exact labels/values and process lifetime; SHA-256 keeps field values out of approval storage.
+    def _form_target(self, current: Snapshot) -> _FormTarget:
+        """The identity a fill or submit approval is bound to: exact labels/values and process lifetime; SHA-256
+        keeps field values out of approval storage.
 
         Required/type metadata and the selected button are included: the same displayed values must not approve
         a different operation. Sorting preserves duplicate fields while ignoring accessibility traversal order.
@@ -451,7 +471,7 @@ class FormSession:
             command = str(self.command_line(current.pid))
         except Exception:
             command = ""
-        return _SubmitTarget(
+        return _FormTarget(
             current.pid, current.title, current.window, current.window_id,
             hashlib.sha256(payload.encode("utf-8")).hexdigest(),
             "" if button is None else button.label, _proc_start(current.pid),
@@ -754,6 +774,12 @@ def _submit_button(current: Snapshot) -> Button | None:
         if normalize(button.label) in _SUBMIT_NAMES:
             return button
     return None
+
+
+def _fill_arguments(target: _FormTarget, changes: dict[str, str]) -> dict[str, Any]:
+    """What a fill approval covers: the previewed form's identity and the exact values to write. The broker keeps
+    only a digest of these (voice_os.approvals.digest), so no value reaches its trail."""
+    return {"form": asdict(target), "changes": dict(changes)}
 
 
 def _is_form(current: Snapshot) -> bool:
