@@ -15,7 +15,7 @@ A phrase's tier can be higher than its capability's base tier (a click on "send"
 "No recorded phrase" means the capability is reached through the actor (approvals, follow-ups, intents)
 or the model planner, not through a phrase in the recorded set. The planner may only name these capabilities.
 
-142 capabilities, 67 of them from capability packs.
+145 capabilities, 70 of them from capability packs.
 
 | Capability | Base tier | Repeat-safe | Timeout | Target | Method | Verification | Arguments | Pack | Example phrases (tier) |
 |---|---|---|---|---|---|---|---|---|---|
@@ -26,6 +26,8 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `clear_task_context` | 0 | no | 5 s | none | file | effect | none | remembered context | clear this task context (0) |
 | `cli_answer` | 0 | yes | 40 s | project | subprocess | self_reported | line, project | plain words to command lines | how long has the computer been on (0); list the files here (0); list the processes (0); show disk usage (0) |
 | `compare_agent_answers` | 0 | yes | 8 s | job | read | self_reported | none | coding-agent pipelines and the board of agent jobs | compare the answers (0) |
+| `correct_remembered_place` | 0 | yes | 5 s | none | file | effect | phrase | remembered context | no recorded phrase |
+| `correct_wrong_memory` | 0 | no | 5 s | none | file | effect | none | remembered context | no recorded phrase |
 | `discard_change` | 0 | yes | 5 s | none | file | effect | none |  | discard the change (0) |
 | `explain_failures` | 0 | no | 170 s | none | model | self_reported | none |  | why did the tests fail (0) |
 | `explain_file` | 0 | no | 170 s | window | model | self_reported | file, project |  | explain this file (0) |
@@ -36,6 +38,7 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `find_in_files` | 0 | yes | 30 s | project | read | self_reported | words | files by meaning | which project contains my lidar code (0) |
 | `forget_context` | 0 | yes | 5 s | none | file | self_reported | none | files by meaning | forget the context (0) |
 | `forget_last` | 0 | no | 5 s | none | file | effect | none | remembered context | forget that (0) |
+| `forget_project_context` | 0 | no | 5 s | none | file | effect | none | remembered context | no recorded phrase |
 | `hide_details` | 0 | yes | 5 s | none | speech | effect | none | details window | hide the details (0) |
 | `hide_hints` | 0 | yes | 5 s | none | speech | effect | none | numbers on the screen | hide numbers (0) |
 | `inspect_active_window` | 0 | yes | 2 s | window | read | effect | none |  | read the screen (0) |

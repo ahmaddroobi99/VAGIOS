@@ -11,6 +11,7 @@ from __future__ import annotations
 import tempfile
 import time
 import unittest
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +22,7 @@ from tests.test_fileagent import _home
 from voice_os import pagecontrol, remember
 from voice_os.audit import AuditLog
 from voice_os.cancel import CancelToken
-from voice_os.contextstore import OPENED_PAGE, RETENTION_SECONDS, ContextStore
+from voice_os.contextstore import OPENED_FILE, OPENED_PAGE, RETENTION_SECONDS, ContextStore
 from voice_os.options import place
 from voice_os.pagecontrol import web_results_from
 from voice_os.ptt import Actor
@@ -201,7 +202,9 @@ class ReferenceTests(MemoryTestCase):
     def test_opening_again_is_tier_1_and_the_rest_tier_0(self):
         self.assertEqual(tier_for("open_again", {"what": "page"}, CAPABILITIES), 1)
         for name, arguments in (("recall_context", {"scope": "all"}), ("forget_last", {}),
-                                ("clear_task_context", {}), ("summarize_it", {})):
+                                ("clear_task_context", {}), ("summarize_it", {}), ("correct_wrong_memory", {}),
+                                ("forget_project_context", {}),
+                                ("correct_remembered_place", {"phrase": "use the documents folder"})):
             self.assertEqual(tier_for(name, arguments, CAPABILITIES), 0, name)
 
 
@@ -334,6 +337,88 @@ class ProjectScopeTests(MemoryTestCase):
         actor.runtime.notes["project"] = "voice-os"
         self.assertEqual(actor.accept("open the page again"), "Opened Kalman filter - Wikipedia again.")
         self.assertEqual(self.spawned, [("firefox", "--new-tab", WIKI)])
+
+    # Codex's tests of 887215c, ported: the scope is the project in use, "forget this project", "that is wrong",
+    # the folder corrections and the weekday in recall.
+    def test_scope_is_current_project_and_forget_this_project_removes_only_that_scope(self):
+        store = ContextStore(self.state / "context.sqlite3")
+        notes = {"project": "voice-os", "place": {"folder": str(self.home)}}
+        store.sync(notes)
+        notes["project"] = "other"
+        notes["place"] = {"folder": str(self.home / "Documents")}
+        store.sync(notes)
+
+        self.assertEqual([entry.item for entry in store.ordered(scope="voice-os")], ["place"])
+        self.assertEqual([entry.item for entry in store.ordered(scope="other")], ["place"])
+
+        store.forget_scope("voice-os", {"project": "voice-os"})
+        self.assertEqual(store.ordered(scope="voice-os"), [])
+        self.assertEqual([entry.item for entry in store.ordered(scope="other")], ["place"])
+
+    def test_voice_forget_this_project_deletes_only_the_current_scope(self):
+        actor = self.actor()
+        actor.runtime.notes.update({"project": "voice-os", "place": {"folder": str(self.home / "Downloads")}})
+        actor.memory.sync(actor.runtime.notes)
+        actor.memory.sync({"project": "other", "place": {"folder": str(self.home / "Documents")}})
+        actor.memory.restore(actor.runtime.notes)
+
+        self.assertIn("Forgotten for this project:", actor.accept("forget this project"))
+        self.assertEqual(actor.memory.ordered(scope="voice-os"), [])
+        self.assertEqual([entry.item for entry in actor.memory.ordered(scope="other")], ["place"])
+        self.assertEqual(actor.memory.stored(scope="voice-os"), {})
+        self.assertEqual(set(actor.memory.stored(scope="other")), {"place"})
+
+    def test_that_is_wrong_forgets_the_newest_item_and_asks_for_a_correction(self):
+        actor = self.actor()
+        actor.runtime.notes["project"] = "voice-os"
+        actor.runtime.notes["place"] = {"folder": str(self.home / "Downloads")}
+        actor.memory.sync(actor.runtime.notes)
+
+        reply = actor.accept("that is wrong")
+        self.assertIn("What should I remember instead?", reply)
+        self.assertEqual(actor.memory.ordered(scope="voice-os"), [])
+
+    def test_forget_this_project_does_not_clear_legacy_memory_without_a_project(self):
+        actor = self.actor()
+        actor.runtime.notes[OPENED_FILE] = str(self.home / "Downloads" / "Resume_2026.pdf")
+        actor.memory.sync(actor.runtime.notes)
+
+        self.assertIn("I do not know which project is current", actor.accept("forget this project"))
+        self.assertIn("file", actor.memory.stored(scope="session:legacy"))
+
+    def test_correction_phrases_overwrite_the_place_for_this_project(self):
+        store = ContextStore(self.state / "context.sqlite3")
+        notes = {"project": "voice-os", "place": {"folder": str(self.home / "Downloads")},
+                 OPENED_FILE: str(self.home / "Downloads" / "Resume_2026.pdf")}
+        store.sync(notes)
+        updated = remember._apply_correction("no, the folder is Documents", notes, self.home, store)
+        self.assertEqual(updated, str(self.home / "Documents"))
+        self.assertEqual(notes["place"]["folder"], str(self.home / "Documents"))
+        # The file opened stays remembered for the project, and after a restart in that project it opens again.
+        self.assertIn(b"Resume_2026.pdf", self.raw())
+        again = self.actor()
+        again.runtime.notes["project"] = "voice-os"
+        self.assertEqual(again.accept("open it again"), "Resume_2026.pdf is open again.")
+
+    def test_voice_correction_resolves_and_persists_a_visible_folder(self):
+        actor = self.actor()
+        actor.runtime.notes["project"] = "voice-os"
+        actor.runtime.notes["place"] = {"folder": str(self.home / "Downloads")}
+
+        self.assertEqual(actor.accept("no, the folder is Documents"), "I will use Documents as the folder in use.")
+        self.assertEqual(actor.runtime.notes["place"]["folder"], str(self.home / "Documents"))
+        self.assertIn("place", actor.memory.stored(scope="voice-os"))
+
+    def test_recall_names_the_weekday_for_memory_older_than_a_day(self):
+        actor = self.actor()
+        remembered_at = 1_800_000_000.0
+        actor.memory.clock = lambda: remembered_at
+        actor.memory.sync({OPENED_FILE: str(self.home / "Downloads" / "Resume_2026.pdf")})
+        actor.memory.clock = lambda: remembered_at + 2 * 24 * 60 * 60
+
+        said = remember.run_recall_context({"scope": "all"}, actor.runtime)
+        weekday = datetime.fromtimestamp(remembered_at).astimezone().strftime("%A")
+        self.assertIn(f"(from {weekday})", said)
 
 
 class SecretTests(MemoryTestCase):
