@@ -409,6 +409,23 @@ class ProjectScopeTests(MemoryTestCase):
         self.assertEqual(actor.runtime.notes["place"]["folder"], str(self.home / "Documents"))
         self.assertIn("place", actor.memory.stored(scope="voice-os"))
 
+    def test_the_spoken_correction_has_no_comma_and_use_the_folder_works_too(self):
+        # Found in review of 887215c: speech has no comma, so "no the folder is documents" matched nothing.
+        actor = self.actor()
+        actor.runtime.notes["project"] = "voice-os"
+        actor.runtime.notes["place"] = {"folder": str(self.home / "Downloads")}
+        self.assertEqual(actor.accept("no the folder is documents"), "I will use Documents as the folder in use.")
+        self.assertEqual(place(actor.runtime.notes)[0], self.home / "Documents")
+        self.assertTrue(actor.runtime.audit.records[-1]["verified"])
+        self.assertEqual(actor.accept("use the downloads folder"), "I will use Downloads as the folder in use.")
+        self.assertEqual(place(actor.runtime.notes)[0], self.home / "Downloads")
+        self.assertTrue(actor.runtime.audit.records[-1]["verified"])
+        # A name that no visible folder has changes nothing.
+        self.assertEqual(actor.accept("no the folder is lidar"), "I could not find exactly one visible folder with "
+                                                                  "that name, so I left the remembered folder unchanged.")
+        self.assertEqual(place(actor.runtime.notes)[0], self.home / "Downloads")
+        self.assertFalse(actor.runtime.audit.records[-1]["verified"])
+
     def test_recall_names_the_weekday_for_memory_older_than_a_day(self):
         actor = self.actor()
         remembered_at = 1_800_000_000.0

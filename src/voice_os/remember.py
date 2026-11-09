@@ -34,6 +34,7 @@ replies say so.
 
 from __future__ import annotations
 
+import re
 import time
 from datetime import datetime
 from pathlib import Path
@@ -74,6 +75,8 @@ _CLEAR_TASK = frozenset({"clear this task context", "clear the task context", "f
                          "forget the task context", "clear the context of this task",
                          "forget what you remember about this task"})
 _FORGET_PROJECT = frozenset({"forget this project", "forget what you remember about this project"})
+# "no the folder is documents" as heard (speech has no comma), or typed with one; "use the documents folder".
+_CORRECT_PLACE = re.compile(r"no,? the folder is (?P<named>.+)|use the (?P<used>.+) folder")
 _AGAIN = {"open it again": "it", "open that again": "it", "reopen it": "it", "open the page again": "page",
           "open that page again": "page", "open the web page again": "page", "open the file again": "file",
           "open that file again": "file"}
@@ -94,7 +97,7 @@ def match(phrase: str) -> Match:
         return CLEAR_TASK, {}
     if phrase in _FORGET_PROJECT:
         return FORGET_PROJECT, {}
-    if phrase.startswith("no, the folder is ") or (phrase.startswith("use the ") and phrase.endswith(" folder")):
+    if _CORRECT_PLACE.fullmatch(phrase):
         return CORRECT_PLACE, {"phrase": phrase}
     if phrase in _AGAIN:
         return OPEN_AGAIN, {"what": _AGAIN[phrase]}
@@ -154,13 +157,8 @@ def _history(ctx: Any) -> list[str]:
 
 
 def _apply_correction(phrase: str, notes: dict[str, Any], home: Path, memory: Any) -> str:
-    text = phrase.strip().lower()
-    if text.startswith("no, the folder is "):
-        wanted = phrase.split("no, the folder is ", 1)[1].strip()
-    elif text.startswith("use the ") and text.endswith(" folder"):
-        wanted = phrase.split("use the ", 1)[1].rsplit(" folder", 1)[0].strip()
-    else:
-        return ""
+    found = _CORRECT_PLACE.fullmatch(" ".join(phrase.lower().split()))
+    wanted = (found["named"] or found["used"] or "").strip() if found is not None else ""
     if wanted:
         from voice_os.folderpick import correction_folder
 
@@ -688,6 +686,6 @@ PACK = Pack(
                      "open the file again", "summarize it"),
     commands=("what do you remember | what do you remember about this task | forget that | that is wrong | "
               "clear this task context | "
-            "forget this project | no, the folder is <name> | use the <name> folder | open it again | "
+            "forget this project | no the folder is <name> | use the <name> folder | open it again | "
             "open the page again | open the file again | summarize it"),
 )
