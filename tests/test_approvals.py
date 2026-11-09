@@ -23,6 +23,10 @@ from voice_os.registry import CAPABILITIES, Capability
 from voice_os.runtime import Runtime
 from voice_os.task import Task
 
+# The contract every capability states (voice_os.contracts); these fakes only stand in for one.
+FAKE_CONTRACT = {"verify_level": "self_reported", "method": "read", "target_kind": "none",
+                 "expects": "The fake step says what it did."}
+
 
 class Clock:
     def __init__(self) -> None:
@@ -142,7 +146,7 @@ class BrokerTests(unittest.TestCase):
 def _note_capability(calls: list[str], tier: int = 2) -> Capability:
     return Capability("save_note", tier, 2.0, 0, False, frozenset({"text"}),
                       lambda arguments, _ctx: calls.append(arguments["text"]) or "Saved.",
-                      lambda _a, _c, said: (said == "Saved.", "saved"))
+                      lambda _a, _c, said: (said == "Saved.", "saved"), **FAKE_CONTRACT)
 
 
 class RuntimeBindingTests(unittest.TestCase):

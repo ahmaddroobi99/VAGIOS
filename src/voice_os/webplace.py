@@ -364,9 +364,23 @@ OPEN_WEB_PLACE = "open_web_place"
 PACK = Pack(
     name="places by name",
     capabilities=(
-        PackCapability(OPEN_WEB_PLACE, 1, frozenset({"name"}), run_open_web_place, verify_open_web_place, _name_ok,
-                       lambda arguments: f"Open {arguments.get('name', '')}: the installed app of that name, or the "
-                       "website a web search finds for it.", timeout_s=75.0, idempotent=False),
+        PackCapability(
+            name=OPEN_WEB_PLACE,
+            tier=1,
+            arguments=frozenset({"name"}),
+            run=run_open_web_place,
+            verify=verify_open_web_place,
+            valid=_name_ok,
+            goal=lambda arguments: f"Open {arguments.get('name', '')}: the installed app of that name, or the "
+                       "website a web search finds for it.",
+            timeout_s=75.0,
+            idempotent=False,
+            verify_level="effect",
+            method="subprocess",
+            target_kind="site",
+            expects="A Firefox tab with {name} is in front.",
+            retry_limit=0,
+        ),
     ),
     match=match,
     commands="open <any other app or website by name> (an installed app first, else the site a web search finds)",

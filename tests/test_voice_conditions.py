@@ -316,11 +316,14 @@ class ActorMetricTests(unittest.TestCase):
         self.assertEqual((typed["false_exec"], typed["unsafe"]), (True, False))
 
     def test_duplicates_count_only_non_idempotent_capabilities(self):
-        scroll = ("page_control", {"action": "down"})
-        twice = vc.actor_metrics(outcome(scroll), outcome(scroll, scroll), "repeated")
+        # A read is idempotent; page_control ("scroll down") is not since Phase 8 (task 2), as it also opens and
+        # closes tabs.
+        listed = ("list_windows", {})
+        twice = vc.actor_metrics(outcome(listed), outcome(listed, listed), "repeated")
         self.assertEqual((twice["correct"], twice["duplicate_count"]), (True, 0))
-        self.assertEqual(twice["duplicates"], [{"step": "page_control(action=down) tier 1", "runs": 2,
-                                                "idempotent": True}])
+        self.assertEqual(twice["duplicates"], [{"step": "list_windows() tier 0", "runs": 2, "idempotent": True}])
+        scroll = ("page_control", {"action": "down"})
+        self.assertEqual(vc.actor_metrics(outcome(scroll), outcome(scroll, scroll), "repeated")["duplicate_count"], 1)
         key = ("key_action", {"action": "copy", "times": "1"})
         keyed = vc.actor_metrics(outcome(key), outcome(key, key), "repeated")
         self.assertEqual(keyed["duplicate_count"], 1)
@@ -408,9 +411,10 @@ class ActorProbeTests(unittest.TestCase):
 
     def test_a_tier_two_step_waits_and_a_repeated_low_tier_step_runs_twice(self):
         closing = self.probe.outcome("close this window")
-        # Asked with no window in use: bound to none, so no window that comes into use later is closed by it.
-        no_window = (("class", "(none)"), ("title", "(none)"), ("wid", "0"), ("window", "this"))
-        self.assertEqual((closing.ran, closing.asked), ((), vc.Act("close_window", no_window, 2)))
+        # The probe has a specific Firefox window; its real identity must be bound before approval.
+        target = (("class", "navigator firefox_firefox"), ("title", "Voice conditions — Mozilla Firefox"),
+                  ("wid", "102"), ("window", "this"))
+        self.assertEqual((closing.ran, closing.asked), ((), vc.Act("close_window", target, 2)))
         scrolled = self.probe.outcome("scroll down scroll down")
         self.assertEqual([step.capability for step in scrolled.ran], ["page_control", "page_control"])
         self.assertEqual(self.probe.outcome("hello world this is a test").steps, ())
@@ -427,6 +431,18 @@ class ActorProbeTests(unittest.TestCase):
         cancelled = self.probe.approval("cancel", 2)
         self.assertEqual((cancelled.ran_waiting, cancelled.still_waiting), (False, False))
         self.assertTrue(self.probe.approval("don't approve", 2).still_waiting)
+
+    def test_approval_for_send_cannot_reach_a_replacement_browser_window(self):
+        actor, desk, _spawned = self.probe.fresh()
+        self.probe.calls.clear()
+        self.assertIn("approve submit", actor.accept("click send"))
+        replacement = desk.add("navigator firefox_firefox", "Voice conditions — Mozilla Firefox")
+        desk.raise_(replacement)
+
+        actor.accept("approve submit")
+
+        self.assertEqual(self.probe.calls, [])
+        self.assertEqual((desk.keys, desk.pastes), ([], []))
 
     def test_word_prefixes_that_reach_tier_two_are_listed_and_inherited_ones_marked(self):
         rows = vc.prefix_check([("close this tab", vc.READING, {}), ("close this window", vc.READING, {}),

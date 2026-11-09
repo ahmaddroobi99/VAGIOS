@@ -236,8 +236,9 @@ class ReadOnlyProjectTests(unittest.TestCase):
             self.assertEqual(dry.audit.records[-1]["evidence"], "dry run")
             self.assertFalse(dry.audit.records[-1]["verified"])
             blocked = Runtime(object(), CancelToken(), files=library)
-            self.assertEqual(blocked.command("find foo;rm"), "I cannot do that.")
-            self.assertEqual(blocked.audit.records[-1]["evidence"], "bad argument")
+            self.assertEqual(blocked.command("find foo;rm"),
+                             "I cannot do that: argument query contains a forbidden character.")
+            self.assertEqual(blocked.audit.records[-1]["evidence"], "argument query contains a forbidden character")
 
     def test_read_only_still_explains_and_still_refuses_open(self):
         import tempfile

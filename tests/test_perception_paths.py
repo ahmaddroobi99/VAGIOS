@@ -77,7 +77,7 @@ class ListTests(unittest.TestCase):
                                "I read these on the screen: File, Edit, Save.")
         record = actor.runtime.audit.records[-1]
         self.assertEqual((record["capability"], record["tier"], record["verified"], record["evidence"]),
-                         ("list_controls", 0, True, "3 controls named, from the screen's words"))
+                         ("list_controls", 0, True, "Private evidence: 41 characters."))
         self.assertNotIn("Edit", record["outcome"])
         self.assertEqual((desk.points, desk.clicks), ([], []))
 
@@ -88,7 +88,7 @@ class ListTests(unittest.TestCase):
         self.assertEqual(said, "In Firefox, the browser bridge lists buttons: Star this repository; links: New pull "
                                "request. The accessibility tree lists buttons: Back, Reload. Say click and a name.")
         self.assertEqual(actor.runtime.audit.records[-1]["evidence"],
-                         "4 controls named, from the browser bridge and the accessibility tree")
+                         "Private evidence: 68 characters.")
         # The page and the tree named controls, so the screen's words were not read.
         self.assertEqual(tree.word_reads, 0)
 
@@ -118,7 +118,7 @@ class WhereTests(unittest.TestCase):
         self.assertEqual((desk.points, desk.clicks), ([], []))
         record = actor.runtime.audit.records[-1]
         self.assertEqual((record["capability"], record["tier"], record["verified"], record["evidence"]),
-                         ("locate_control", 0, True, "accessibility at 412, 312"))
+                         ("locate_control", 0, True, "Private evidence: 25 characters."))
         # What the screen shows is spoken, never kept in the audit log.
         self.assertEqual(record["outcome"], f"Said {len(said)} characters; the words are not kept.")
 
@@ -138,7 +138,7 @@ class WhereTests(unittest.TestCase):
         _desk, _wid, actor = _with([("push button", "Save", 400, 300, 24, 24)], [_w("Open", 20, 10)])
         self.assertEqual(actor.accept("where is the settings button"), "I cannot see settings in Mousepad.")
         record = actor.runtime.audit.records[-1]
-        self.assertEqual((record["verified"], record["evidence"]), (False, "not visible"))
+        self.assertEqual((record["verified"], record["evidence"]), (False, "Private evidence: 11 characters."))
 
     def test_part_of_a_label_that_sends_is_found_with_the_whole_label_and_approve_submit(self):
         tight = [_w("Save", 60, 5), _w("and", 100, 5), _w("Send", 131, 5)]

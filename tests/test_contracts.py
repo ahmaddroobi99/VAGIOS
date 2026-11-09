@@ -68,7 +68,8 @@ class RequestTests(unittest.TestCase):
         self.assertIsNone(request_for("run_shell", {"command": "ls"}, CAPABILITIES))
         scroll = request_for("page_control", {"action": "down"}, CAPABILITIES, "op-1")
         assert scroll is not None
-        self.assertEqual((scroll.tier, scroll.idempotent, scroll.operation_id), (1, True, "op-1"))
+        # Not idempotent since Phase 8 (task 2): the same capability opens and closes tabs and goes a page further back.
+        self.assertEqual((scroll.tier, scroll.idempotent, scroll.operation_id), (1, False, "op-1"))
 
     def test_sending_and_submitting_are_never_retried(self):
         for name in ("send_message", "submit_form"):

@@ -85,23 +85,24 @@ class FixProject(unittest.TestCase):
 
 
 class FixJobTests(FixProject):
-    """"fix the failing tests" asks its own approve (Actor._offer_fix_loop); in a task that approve runs the job."""
+    """An actor-only fix job is refused in plans; a separate command still asks its own approval."""
 
-    def test_a_crash_while_the_approved_job_runs_leaves_its_step_as_may_have_happened(self):
+    def test_unregistered_fix_step_creates_no_resumable_task_but_direct_job_can_be_approved(self):
         actor = self._actor(self.path)
         asked = actor._run_steps(["fix the failing tests", "what windows are open"], goal="fix and look")
-        self.assertTrue(asked.endswith("Say approve to let me, or reject. After that, I continue with: what windows "
-                                       "are open."), asked)
-        self.assertTrue(actor.accept("approve").startswith("The tests of calc pass now. Done, the last 1 of 2 steps."))
+        self.assertIn("no registered capability", asked)
+        self.assertIn("nothing ran", asked)
+        self.assertEqual((self.jobs, actor.tasks.recent(), actor.runtime.audit.records), ([], [], []))
+        self.assertIsNone(actor.approvals.waiting())
+        self.assertEqual(actor.accept("approve"), "There is nothing to approve.")
+
+        self.assertIn("Say approve to let me, or reject.", actor.accept("fix the failing tests"))
+        self.assertEqual(self.jobs, [])
+        self.assertEqual(actor.accept("approve"), "The tests of calc pass now.")
         self.assertEqual(self.jobs, ["calc"])
-        left = TaskStore(self.kept).get(actor.tasks.recent(1)[0].task_id)
-        assert left is not None
-        self.assertEqual((left.status, left.step_states), ("running", ["running", "pending"]))
+        self.assertEqual(TaskStore(self.kept).recent(), [])
         later = self._actor(self.kept)
-        # Before this fix the step was still "pending" there: "Next is step 1, fix the failing tests.", with no
-        # word that the job may already have changed the project.
-        self.assertIn("Step 1, fix the failing tests, was running when it stopped and may have happened; check it "
-                      "first.", later.accept("resume the task"))
+        self.assertEqual(later.accept("resume the task"), "There is no interrupted task to resume.")
         self.assertEqual(self.jobs, ["calc"])
 
 
@@ -143,15 +144,15 @@ class SupersededTests(FixProject):
 
     def test_an_approve_of_a_newer_command_never_counts_for_the_question_it_superseded(self):
         actor = self._actor(self.path)
-        actor._run_steps(["fix the failing tests", "what windows are open"], goal="fix and look")
+        self.assertIn("Say approve to let me, or reject.", actor.accept("fix the failing tests"))
         self.assertTrue(actor.accept("save the file").startswith("Say approve to press the keys for save"))
         said = actor.accept("approve")
         # Before this fix the save's result was taken for the fix job's: its step was recorded verified though the
         # job never ran, and the task went on: "Pressed Ctrl+S in VS Code: save. Done, the last 1 of 2 steps. ..."
         self.assertEqual(said, "Pressed Ctrl+S in VS Code: ops.py is saved.")
         self.assertEqual((self.jobs, self.desk.keys, self._windows_read(actor)), ([], ["ctrl+s"], 0))
-        stored = actor.tasks.recent(1)[0]
-        self.assertEqual((stored.goal, stored.step_states), ("fix and look", ["pending", "pending"]))
+        self.assertEqual(actor.tasks.recent(), [])
+        self.assertIsNone(actor.approvals.waiting())
 
 
 class PackStepTests(unittest.TestCase):
@@ -255,8 +256,7 @@ class PackStepTests(unittest.TestCase):
 
 
 class FormStepTests(unittest.TestCase):
-    """A form fill (tier 2, "approve") and a form submit (tier 3, "approve submit") as steps of a task: the form
-    session asks for them (voice_os.forms), not the runtime."""
+    """Actor-only form actions are refused before a plan starts; direct commands retain their own approvals."""
 
     def setUp(self):
         self.snapshot, self.presses = _form()
@@ -272,12 +272,7 @@ class FormStepTests(unittest.TestCase):
         actor.forms.command_line = lambda _pid: "firefox"
         return actor
 
-    def _left(self):
-        left = TaskStore(self.kept).get(self.actor.tasks.recent(1)[0].task_id)
-        assert left is not None
-        return left.status, left.step_states
-
-    def test_an_approved_fill_is_marked_running_before_it_types_and_the_task_goes_on(self):
+    def test_planned_fill_is_refused_without_effects_but_direct_fill_waits_for_approval(self):
         field = self.snapshot.fields[0]
         typed = field.set_text
 
@@ -287,17 +282,20 @@ class FormStepTests(unittest.TestCase):
 
         field.set_text = set_text
         asked = self.actor._run_steps(["fill the form my first name is ada", "what windows are open"], goal="fill")
-        self.assertTrue(asked.endswith("Say approve to fill. I will not submit. After that, I continue with: what "
-                                       "windows are open."), asked)
-        said = self.actor.accept("approve")
-        # Before this fix the fill ran with its step "pending" and the task stopped there for good: "Filled First
-        # name. I did not submit." and nothing more, though it had said it would continue.
-        self.assertEqual(said, "Filled First name. I did not submit. Done, the last 1 of 2 steps. 1 windows: Firefox.")
-        self.assertEqual(self._left(), ("running", ["running", "pending"]))
-        stored = self.actor.tasks.recent(1)[0]
-        self.assertEqual((stored.status, stored.step_states), ("completed", ["verified", "verified"]))
+        self.assertIn("no registered capability", asked)
+        self.assertIn("nothing ran", asked)
+        self.assertEqual((field.writes, self.presses, self.actor.tasks.recent()), ([], [], []))
+        self.assertEqual(self.actor.runtime.audit.records, [])
+        self.assertIsNone(self.actor.approvals.waiting())
 
-    def test_a_crash_while_an_approved_submit_runs_is_never_offered_again_as_not_started(self):
+        self.assertIn("Say approve to fill.", self.actor.accept("fill the form my first name is ada"))
+        self.assertEqual(field.writes, [])
+        said = self.actor.accept("approve")
+        self.assertEqual(said, "Filled First name. I did not submit.")
+        self.assertEqual((field.writes, self.presses), (["Ada"], []))
+        self.assertEqual((TaskStore(self.kept).recent(), self.actor.tasks.recent()), ([], []))
+
+    def test_planned_submit_is_refused_and_a_direct_submit_is_not_replayed_after_restart(self):
         def press() -> bool:
             shutil.copy(self.path, self.kept)
             self.presses.append(True)
@@ -305,24 +303,32 @@ class FormStepTests(unittest.TestCase):
 
         self.snapshot.buttons[0].press = press
         asked = self.actor._run_steps(["submit the form", "what windows are open"], goal="send the form")
-        self.assertTrue(asked.startswith("Say approve submit to submit the form."), asked)
-        self.assertTrue(self.actor.accept("approve submit").startswith("Submitted the form. Done, the last 1 of 2"))
-        self.assertEqual(self._left(), ("running", ["running", "pending"]))
+        self.assertIn("no registered capability", asked)
+        self.assertIn("nothing ran", asked)
+        self.assertEqual((self.presses, self.actor.tasks.recent(), self.actor.runtime.audit.records), ([], [], []))
+        self.assertIsNone(self.actor.approvals.waiting())
+
+        self.assertIn("Say approve submit", self.actor.accept("submit the form"))
+        self.assertEqual(self.presses, [])
+        self.actor.accept("approve submit")
+        self.assertEqual(TaskStore(self.kept).recent(), [])
         later = self._actor(self.kept)
-        # Before this fix the step was "pending" there: "Next is step 1, submit the form.", and a second approve
-        # submit sent the form again with no word that it may have been sent.
-        self.assertIn("Step 1, submit the form, was running when it stopped and may have happened; check it first.",
-                      later.accept("resume the task"))
+        self.assertEqual(later.accept("resume the task"), "There is no interrupted task to resume.")
+        # Nothing of the submit survives the restart: no request waits, and a stray approve submit is answered as
+        # one with nothing to approve, pressing nothing (the press above is the only one).
+        self.assertIsNone(later.approvals.waiting())
+        self.assertFalse(later.forms.submit_waiting())
+        self.assertEqual(later.accept("approve submit"), "There is nothing to approve.")
         self.assertEqual(self.presses, [True])
 
     def test_a_plain_approve_to_the_submit_asks_for_approve_submit_and_it_still_waits(self):
-        self.actor._run_steps(["submit the form", "what windows are open"], goal="send the form")
+        self.actor.accept("submit the form")
         # Before this fix: "There is nothing to approve.", though the submit stayed armed for approve submit.
         self.assertEqual(self.actor.accept("approve"), "Say approve submit.")
-        stored = self.actor.tasks.recent(1)[0]
-        self.assertEqual((stored.status, stored.step_states, self.presses),
-                         ("awaiting_approval", ["pending", "pending"], []))
-        self.assertTrue(self.actor.accept("approve submit").startswith("Submitted the form. Done, the last 1 of 2"))
+        self.assertEqual((self.actor.tasks.recent(), self.presses), ([], []))
+        self.assertTrue(self.actor.forms.submit_waiting())
+        self.assertEqual(self.actor.approvals.waiting().tier, 3)
+        self.actor.accept("approve submit")
         self.assertEqual(self.presses, [True])
 
 

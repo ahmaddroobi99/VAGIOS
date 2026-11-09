@@ -114,6 +114,8 @@ class Orchestrator:
                     problem = made
                 elif made is not None:
                     spec, tier = made, made.tier
+                else:
+                    problem = "That step has no registered capability and must be requested as a separate command."
             elif number > first:
                 tier, problem = self.hooks.check(step)
             if problem:
@@ -156,6 +158,18 @@ class Orchestrator:
             return self._run(task, start)
         finally:
             self.running = outer
+
+    def prepared(self, spec: ActionSpec) -> None:
+        """Persist the actual bound action before its approval or first effect, including any contextual claim."""
+        task = self.running
+        if task is None or not spec.action_id:
+            return
+        for index, current in enumerate(task.specs):
+            if current is not None and current.action_id == spec.action_id:
+                task.specs[index] = spec
+                task.tiers[index] = spec.tier
+                self.store.move(task, task.status)
+                return
 
     def _run(self, task: StoredTask, start: int) -> str:
         steps = task.steps

@@ -78,8 +78,7 @@ class Desktop:
         return str(result.stdout.decode(errors="replace").strip())
 
     def window_class(self, wid: int) -> str:
-        result = self._run(["xdotool", "getwindowclassname", str(wid)])
-        return str(result.stdout.decode(errors="replace").strip())
+        return self.wm_class(wid)
 
     def activate(self, wid: int) -> None:
         self._run(["xdotool", "windowactivate", "--sync", str(wid)])

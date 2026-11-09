@@ -178,8 +178,11 @@ class CapabilityTests(unittest.TestCase):
                      "ls -la src", "grep -rn x /etc", "head -n 10 ../x", "which a b", "uname -a", "ps aux",
                      "ls; rm x", "git add -A", "python3 -m pytest", "date -s 12:00"):
             with self.subTest(line=line):
-                self.assertEqual(validate(capability, {"project": "this", "line": line}), "bad argument")
-        self.assertEqual(validate(capability, {"project": "../etc", "line": "uname -r"}), "bad argument")
+                self.assertEqual(validate(capability, {"project": "this", "line": line}),
+                                 "argument line contains a forbidden character" if ";" in line
+                                 else "invalid argument values: line, project")
+        self.assertEqual(validate(capability, {"project": "../etc", "line": "uname -r"}),
+                         "invalid argument values: line, project")
         self.assertEqual(tier_for(CLI_ANSWER, {"project": "this", "line": "uname -r"}, CAPABILITIES), 0)
         self.assertEqual(tier_for(CLI_ANSWER, {"project": "this", "line": "rm -rf x"}, CAPABILITIES), 4)
         self.assertEqual(tier_for(CLI_ANSWER, {"project": "this", "line": "make -j8"}, CAPABILITIES), 4)

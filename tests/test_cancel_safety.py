@@ -35,6 +35,10 @@ from voice_os.runtime import Runtime
 from voice_os.sites import _HOSTS, open_https
 from voice_os.task import Task
 
+# The contract every capability states (voice_os.contracts); these fakes only stand in for one.
+FAKE_CONTRACT = {"verify_level": "self_reported", "method": "read", "target_kind": "none",
+                 "expects": "The fake step says what it did."}
+
 # Found before any test narrows PATH (the app-menu fixture does).
 SLEEP = shutil.which("sleep") or "/bin/sleep"
 # Long enough for a SIGTERM'd sleep to be gone, so "still running" after it means it was not signalled.
@@ -125,7 +129,7 @@ def waiting(processes: Processes, started: dict, seconds: float) -> Capability:
             ctx.cancel.check()
             time.sleep(0.02)
 
-    return Capability("wait", 1, seconds, 0, False, frozenset(), run, lambda *_: (False, "not checked"))
+    return Capability("wait", 1, seconds, 0, False, frozenset(), run, lambda *_: (False, "not checked"), **FAKE_CONTRACT)
 
 
 def runtime_for(desk: Desk, token: CancelToken, launcher: Launcher, wait: Capability, folder: str) -> Runtime:

@@ -1301,3 +1301,64 @@ Details, alternatives and measurements per area: `docs/phase7/browser.md`, `docs
   own approve then, so no authority is carried forward. The creation-time check (`Runtime.spec_for`) still refuses
   phrases that cannot be scheduled. Revisit with REQ-P8-006 if Ahmad wants schedules to fail rather than re-plan when
   the meaning of their words changes.
+
+
+## 2026-11-08 — M8.1 part 2: one contract and prepared target identity (`feat/p8-contract`)
+
+- **Decision:** use one required-field `contracts.Capability`; preserve `registry.Capability` and
+  `packs.PackCapability` as aliases. Pack entries retain validation, tier, bind, preview and privacy callbacks.
+  Alternatives: copy into separate registry records or introduce another adapter. Reason: either loses fields
+  or creates a second authority. Every entry declares retry safety, target, method, verification and expectation.
+- **Decision:** add target-kind locators and retain finer capability binders. Bind process lifetimes, Bridge tab
+  IDs when available, filesystem identities, job IDs and exact submitted form fields before an approval.
+  Reobserve immediately before execution; refuse changed or unobservable targets. Exact named arguments still
+  use existing allowlists and capability checks. Alternatives: rely on window title/PID alone, or silently rebind.
+  Evidence: review reproduced six replacement/grant gaps; focused regression logs and final results are in TESTLOG.
+- **Decision:** persist the actual prepared ActionSpec before asking/running and grant only its digest, including
+  preview hash and target fingerprint. Contextual claims remain available only before a spec is bound. Summary
+  content has a separate identity hash so equal-word-count edits cannot spend an earlier approval. Format 3
+  rejects old stored specs instead of importing changed semantics into an old plan. No history is deleted.
+- **Decision:** refuse actor-only steps in autonomous plans until registered, as roadmap Task 2 explicitly permits.
+  Direct spoken form/fix commands retain their own approval handling. Alternative: turn each into a capability
+  in this slice; deferred because it expands behavior and state ownership beyond the current contract change.
+- **Decision:** installer/archive result destinations require tier 3. Private outcomes and evidence are sanitized
+  on failures as well as success. Structured fixed failure codes remain to preserve blocked/unknown outcomes.
+- **Decision:** complete this work in the existing isolated worktree. Main advanced from 4b3efc8 to b6d6c64 during
+  the session and has separate uncommitted observed-context edits in overlapping source/state files. Do not
+  overwrite, merge over or claim integration of that work. Integration and live acceptance remain a gate.
+- **Boundary:** no change to the separate Phase 7 form effect-verification worktree, no new verify timeout or
+  recovery engine (later Phase 8 tasks), and no live desktop/microphone acceptance claimed.
+
+
+## 2026-11-08 — M8.1 part 2 review rework: private audit evidence (`feat/p8-contract`)
+
+- **Decision:** keep the branch's privacy rule as written in REQ-P8-001.9 and roadmap task 2 ("a capability marked
+  `private` shall keep only lengths in every audit record, verified or not"). Such a record's evidence is either
+  one of the fixed outcome codes (`contracts.private_evidence`: "timeout", "target changed", "read-back
+  differed" and the like, kept so blocked and unknown outcomes are still classified) or the sentence
+  `Private evidence: N characters.`; its outcome is `Said N characters; the words are not kept.` or, for the
+  spoken-only reads, `Read N characters aloud.`
+- **Consequence, stated because the review found it unrecorded:** the audit log no longer keeps the evidence
+  text of verified private steps. That includes the Claude and local-model token counts of `explain_with_claude`,
+  `explain_architecture` and `describe_screen` (before: "<model> end_turn; 900 in, 40 out tokens; ..."), and
+  the control counts and sources of `list_controls` and `locate_control`. The tests that checked that text now
+  check its length. The local model's token counts are still kept in its metrics file (`models.ModelManager`),
+  and `llm.record_usage` keeps its providers' usage ledger. Claude's counts for `explain_with_claude`
+  (`assistant.py`) had no other record, so that call's token use is no longer logged anywhere.
+- **Alternative not taken here:** pass a strictly numeric usage line (model, stop reason, token counts) through
+  `private_evidence`. It would depart from REQ-P8-001.9's "only lengths". It is for Ahmad to decide whether
+  numeric usage metadata counts as private, at the M8.1 gate.
+
+
+## 2026-11-08 — M8.1 part 2 review rework: an installer result's tier 3 needs the Bridge (`feat/p8-contract`)
+
+- **Clarification of the earlier entry** ("installer/archive result destinations require tier 3"): it holds when
+  the Bridge reports the results page. `pagecontrol.bind_pick_result` binds the exact destination only from a
+  Bridge snapshot of a DuckDuckGo page. Without one, `pick_result` is tier 1 (`tier_for` gives 1 with no
+  destination). At run time `_destination_changed` refuses a screen-read address line ending in an installer
+  or archive extension. A line that does not show the extension is clicked at tier 1. Probe, 2026-11-08:
+  `pick_tier({'destination': 'downloads.example.org › releases'})` = 1, the same line ending `tool.deb` = 3.
+- **Alternative not taken:** treat an unreadable destination on a results page as tier 2. Every screen-read pick
+  would then ask for approve, including ordinary article links, which changes the OCR path's behaviour beyond
+  this rework. Roadmap task 2 step 6 scopes the rule to "through the Bridge". Recorded as a known limit in
+  `docs/PHASE8_M8_1_ACCEPTANCE.md` and STATUS, for Ahmad's decision at the gate.

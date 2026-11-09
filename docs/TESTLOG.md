@@ -1615,3 +1615,416 @@ the records in `state/backups/2026-11-06-phase7/`:
   24 files) → **498 passed, 1194 subtests, 0 failed**; `mypy --strict src` → no issues (117 files); `ruff check src
   tests scripts` → clean; `ptt.py` 1,987 lines (budget 1,987), `autopilot.py` 1,092. **PASS.** Full suite: not run
   here (left to the integration run).
+
+
+## 2026-11-08 18:14 MST — M8.1 part 2: form target binding and plan/probe compatibility (focused evidence)
+
+Worktree: `/home/ahmad/Desktop/OS/.claude/worktrees/p8-contract`, branch `feat/p8-contract`.
+These are historical focused runs during the current uncommitted implementation; they do not certify the final
+integrated tree or close M8.1. Logs below are under the main checkout's
+`state/backups/program/p8-contract-resume/`. No live desktop, microphone, Bridge or agent API was exercised.
+
+### Form submit binding (Task 5.7)
+
+The submit approval now includes a copied target fingerprint: accessibility application title, real window title
+and ID, field labels/values/type/required metadata, unlabeled-field count, selected submit label, process start
+clock ticks when available, and a command-line digest. The broker stores the target's digest; field values do not
+enter its history or the audit. The form is inspected again after approval, before a button press; a changed target
+is refused and the approval cannot be reused. The real accessibility inspection now captures the window identity,
+because its existing `Snapshot.title` was only the application name.
+
+**Commands and real results** (all executed from the worktree above):
+
+1. `PYTHONPATH=src /home/ahmad/Desktop/OS/.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_form_target.py tests/test_m5.py`
+   - `form-red.log`: **FAIL, expected RED** — `12 failed, 16 passed in 0.46s`. Changed forms/process commands still
+     received the submit click, and the approval digest did not change with field contents.
+   - After adding process-lifetime and window-identity cases, `form-red-expanded.log`: **FAIL, expected RED** —
+     `17 failed, 16 passed in 0.45s`.
+2. `PYTHONPATH=src /home/ahmad/Desktop/OS/.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_form_target.py tests/test_m5.py tests/test_task_approvals.py`
+   - `form-green.log`: **PASS at that revision** — `55 passed, 9 subtests passed in 3.39s`.
+3. `PYTHONPATH=src /home/ahmad/Desktop/OS/.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_form_target.py::test_accessibility_snapshot_carries_the_real_window_title_and_id`
+   - `form-window-red.log`: **FAIL, expected RED** — `1 failed in 0.06s`; the window title was empty rather than
+     the fake window manager's `Application form`.
+4. The command in item 2 was rerun after window capture was implemented:
+   - `form-green-expanded.log`: **PASS at that revision** — `56 passed, 9 subtests passed in 6.18s`.
+5. `PYTHONPATH=src /home/ahmad/Desktop/OS/.venv/bin/python -m pytest -q -p no:cacheprovider tests/test_form_target.py tests/test_m5.py tests/test_task_approvals.py tests/test_approvals.py`
+   - `form-green-final.log`: **PASS for this focused slice** — `77 passed, 1 warning, 16 subtests passed in 3.92s`.
+     The warning is the existing `GLib.unix_signal_add_full` PyGI deprecation in
+     `test_a_save_preview_longer_than_the_window_can_still_be_approved_after_it_is_said`.
+6. `/home/ahmad/Desktop/OS/.venv/bin/python -m ruff check src/voice_os/forms.py tests/test_form_target.py`
+   - `form-ruff.log` and `form-ruff-final.log`: **PASS** — `All checks passed!` on both runs.
+7. `PYTHONPATH=src /home/ahmad/Desktop/OS/.venv/bin/python -m mypy --strict --follow-imports=silent src/voice_os/forms.py`
+   - `form-mypy.log` and `form-mypy-final.log`: **PASS, focused check only** —
+     `Success: no issues found in 1 source file` on both runs.
+8. `git diff --check -- src/voice_os/forms.py tests/test_form_target.py`
+   - **PASS** — exit 0, no output.
+
+The form tests were not run under the shared test lock; the later plan/probe runs below were. The form code and
+new tests were the only implementation files changed in that subtask. The separate uncommitted
+`p7-form-submit` worktree was read, not modified or merged. Its REQ-P7-002 follow-up remains separate: this form
+submit path still equates a button press with successful submission. Existing inspection limits also remain:
+field values are read up to 2,000 characters and unlabeled-field values are omitted; the binding covers the
+snapshot actually observed, not unseen contents. These are not asserted to have been fixed here.
+
+### Actor-only plan refusal and the voice-condition fake desktop
+
+Task 2 deliberately refuses actor-only form/fix-loop steps before a plan starts. Updated existing tests require
+that refusal to leave no actions, waiting approvals or runnable stored tasks, while retaining separately approved
+form fill, form submit and fix-job coverage. The crash-copy checks now also show that the refused plan cannot
+return as runnable work after a direct command. The autopilot's fake model proposes the same unregistered fix step
+on both planning attempts, so the test checks that specific refusal rather than an unrelated malformed answer.
+
+The voice-condition probe's existing `Desk` already implements window kind, visibility, stacking, PID, class and
+title; it had only the Voice OS window. The probe now adds and raises a fake Firefox window so real target binders
+can operate. One additional test refuses an approved send after a replacement browser window appears. Execution
+remains a recorder, with no real desktop effects. No existing test case was deleted. Recovery assertions now keep
+`open_site` repeatable because it reuses the site's tab, and require replanning for `search_site`/`pick_result`.
+
+**Command**, run three times under the shared lock:
+
+```sh
+PYTHONPATH=src flock /home/ahmad/Desktop/OS/state/pytest.lock /home/ahmad/Desktop/OS/.venv/bin/python -m pytest -q -p no:cacheprovider --tb=short tests/test_task_approvals.py tests/test_scenario.py tests/test_taskplan.py tests/test_voice_conditions.py
+```
+
+- `plan-compat-red.log`: **FAIL, reproduced baseline** — `13 failed, 69 passed, 48 subtests passed in 6.24s`.
+  Failures covered rejected actor-only plan steps, the outdated result-pick retry expectation, and the missing
+  browser target (including three tier-3 approval subtest failures).
+- `plan-compat-green-1.log`: **FAIL, intermediate** — `1 failed, 79 passed, 51 subtests passed in 7.43s`.
+  The updated test incorrectly expected `open_site.idempotent` to be false. Its registry contract explicitly
+  reuses an existing tab; that one expectation was corrected while searches/result picks remain non-idempotent.
+- `plan-compat-green-final.log`: **PASS for this focused slice** — `80 passed, 51 subtests passed in 7.58s`.
+
+`/home/ahmad/Desktop/OS/.venv/bin/python -m ruff check tests/test_task_approvals.py tests/test_scenario.py tests/test_taskplan.py scripts/voice_conditions.py tests/test_voice_conditions.py`
+→ **PASS**, `All checks passed!` (initial run and `plan-compat-ruff.log`).
+`git diff --check -- tests/test_task_approvals.py tests/test_scenario.py tests/test_taskplan.py scripts/voice_conditions.py tests/test_voice_conditions.py`
+→ **PASS**, exit 0 with no output (both checks). No full suite was run by this subtask; the coordinator records
+integrated verification separately. The independent review fixes in `PHASE8_M8_1_PROGRESS.md` are still WIP at
+this entry, so these earlier focused results are not a final full-pass claim.
+
+### MANUAL-PENDING — not performed or certified by the agent
+
+1. **Live desktop/form targeting:** on a safe local fixture, request submission, change the form or focused window,
+   then confirm; verify no click reaches the changed target. Reissue the command on the unchanged fixture and
+   verify one approved click. A click alone does not certify submission (REQ-P7-002 remains open on this path).
+2. **Microphone:** the applicable steps in `docs/PHASE7_MICROPHONE_ACCEPTANCE.md`, including approval phrases and
+   Stop/cancel behavior, require Ahmad's results; the fake/text tests are not microphone evidence.
+3. **Bridge:** pair the real Firefox Bridge and run P7-1–4 plus the approved live browser trials; verify switching
+   a tab between request and action does not redirect a bound step. No pairing or browser operation ran here.
+4. **Agents:** one explicitly approved live agent job, with repository identity, cancellation and final evidence
+   checked; no live agent job or paid/external API call ran here.
+
+
+## 2026-11-08 — M8.1 contract/target integration, root execution evidence
+
+Checkout: `/home/ahmad/Desktop/OS/.claude/worktrees/p8-contract`; inherited HEAD `ad661c1`, main base `4b3efc8`.
+All commands use the existing `/home/ahmad/Desktop/OS/.venv/bin/python`; no dependency was installed.
+Pytest uses `flock /home/ahmad/Desktop/OS/state/pytest.lock`. Logs below are under
+`/home/ahmad/Desktop/OS/state/backups/program/p8-contract-resume/`.
+
+Initial command: `python -m pytest -q tests/test_capability_contract.py tests/test_action_specs.py
+tests/test_contracts.py tests/test_packs.py`: **PASS: 47 passed, 551 subtests in 5.27 s** (session tool output).
+
+Earlier focused runs used `python -m pytest -q -p no:cacheprovider` with selections from the session tool
+history. Their redirected logs did not embed the exact selection; the table records the real terminal results,
+including all failures, rather than inventing missing command arguments. Reproducible final commands follow.
+
+| Log | Result | Real output summary |
+|---|---|---|
+| `contract-red.log` | FAIL (subsequently investigated) | 70 failed, 13 passed, 463 subtests passed in 2.68s |
+| `contract-green.log` | FAIL (subsequently investigated) | 6 failed, 126 passed, 651 subtests passed in 23.06s |
+| `contract-green-2.log` | PASS (focused scope only) | 132 passed, 651 subtests passed in 24.06s |
+| `download-red.log` | FAIL (subsequently investigated) | 5 failed, 1 passed, 16 deselected in 75.45s (0:01:15) |
+| `download-green.log` | FAIL (subsequently investigated) | 3 failed, 33 passed, 563 subtests passed in 38.20s |
+| `download-green-2.log` | PASS (focused scope only) | 36 passed, 563 subtests passed in 7.48s |
+| `targets-red.log` | FAIL (subsequently investigated) | 6 failed in 0.33s |
+| `targets-green.log` | FAIL (subsequently investigated) | 2 failed, 71 passed, 547 subtests passed in 5.33s |
+| `targets-green-2.log` | PASS (focused scope only) | 92 passed, 575 subtests passed in 8.99s |
+| `spec-policy-red.log` | FAIL (subsequently investigated) | 3 failed, 23 deselected in 0.32s |
+| `spec-policy-green.log` | FAIL (subsequently investigated) | 4 failed, 171 passed, 690 subtests passed in 12.71s |
+| `integration-first.log` | FAIL (subsequently investigated) | 1 failed, 23 passed, 88 subtests passed in 3.93s |
+| `integration-errors.log` | FAIL (subsequently investigated) | 1 failed, 224 passed, 145 subtests passed in 39.62s |
+| `review-red.log` | FAIL (subsequently investigated) | 2 failed, 8 deselected in 0.25s |
+| `prepared-red.log` | FAIL (subsequently investigated) | 4 failed in 0.28s |
+| `prepared-green.log` | FAIL (subsequently investigated) | 4 failed, 45 passed, 1 warning, 34 subtests passed in 2.06s |
+| `compat-prepared-2.log` | PASS (focused scope only) | 109 passed, 1 warning, 193 subtests passed in 3.00s |
+| `full3-fixes.log` | FAIL (subsequently investigated) | 1 failed, 21 passed, 24 subtests passed in 3.88s |
+| `targets-review-red.log` | FAIL (subsequently investigated) | 22 failed, 11 passed in 0.60s |
+| `targets-explicit-window-red.log` | FAIL (subsequently investigated) | 2 failed, 33 deselected in 0.38s |
+| `targets-review-green.log` | FAIL (subsequently investigated) | 5 failed, 106 passed, 66 subtests passed in 3.12s |
+| `targets-review-green2.log` | PASS (focused scope only) | 109 passed, 68 subtests passed in 3.39s |
+| `bridge-compat-red.log` | FAIL (subsequently investigated) | 3 failed, 37 passed, 563 subtests passed in 8.65s |
+| `bridge-flow-green.log` | PASS (focused scope only) | 21 passed, 535 subtests passed in 5.80s |
+| `bridge-compat-green.log` | PASS (focused scope only) | 40 passed, 563 subtests passed in 10.63s |
+
+Focused selections established by the session record:
+
+- Contract final: `tests/test_capability_contract.py tests/test_packs.py tests/test_m2.py tests/test_context.py
+  tests/test_browse.py tests/test_codehelp.py`: 132 passed / 651 subtests, 24.06 s (`contract-green-2.log`).
+- Targets initial final: `tests/test_bound_targets.py tests/test_target_binding.py tests/test_organize.py
+  tests/test_projects.py tests/test_capability_contract.py tests/test_bridge_results.py`: 92 passed / 575 subtests,
+  8.99 s (`targets-green-2.log`).
+- Prepared-spec red: `tests/test_prepared_specs.py`: 4 failed, 0.28 s.
+- Prepared-spec first green attempt: `tests/test_prepared_specs.py tests/test_action_specs.py tests/test_approvals.py`:
+  4 failed / 45 passed / 34 subtests, 2.06 s. Fixed persisted-claim expectations and phrase retention; final target
+  implementation subsequently closed the same-length summary mutation.
+- Prepared/compatibility final: `tests/test_clispeak.py tests/test_devtools.py tests/test_m6.py
+  tests/test_perception_paths.py tests/test_prepared_specs.py tests/test_action_specs.py tests/test_approvals.py`:
+  **109 passed / 193 subtests**, one existing PyGI deprecation warning, 3.00 s (`compat-prepared-2.log`).
+- Target review final: `tests/test_bound_targets.py tests/test_contextstore.py tests/test_procctl.py
+  tests/test_makefiles.py`: **109 passed / 68 subtests**, 3.39 s (`targets-review-green2.log`).
+- Browser review final: `tests/test_bridge_results.py tests/test_phase7_flow.py tests/test_capability_contract.py`:
+  **40 passed / 563 subtests** (`bridge-compat-green.log`).
+- Full-run fixture follow-up: `tests/test_assistant.py::ExplainTests tests/test_browser_trials.py
+  tests/test_target_binding.py`: 1 failed / 21 passed / 24 subtests, 3.88 s (`full3-fixes.log`). The sole failure was
+  the second old terminal-refusal sentence, subsequently updated while retaining no-close assertions.
+
+Full-suite command (N is the run number; run 1 omitted `--tb=short`):
+
+```sh
+flock /home/ahmad/Desktop/OS/state/pytest.lock /usr/bin/time -v \
+  /home/ahmad/Desktop/OS/.venv/bin/python -m pytest -q -p no:cacheprovider --tb=short \
+  --junitxml=/home/ahmad/Desktop/OS/state/backups/program/p8-contract-resume/full-N.xml
+```
+
+- **FAIL / interrupted**, `full-1.log`: process aborted with signal 6 around 34% in a dictation fake that
+  accidentally queried host AT-SPI. Injected a fake empty form snapshot; no live form action was performed.
+  `/usr/bin/time`: 88.51 s wall, 18.14 s user / 3.03 s system, 23% CPU, 295700 KiB peak RSS. Its reported
+  `Exit status: 0` does not override the fatal signal.
+- **FAIL**, `full-2.log`: 72 failed / 1754 passed / 5526 subtests, 163.59 s. Many local HTTP/private D-Bus fixtures
+  failed with `PermissionError: Operation not permitted`; remaining failures concerned fixtures or implementation
+  gaps documented above. Wall 165.48 s, 36.19 s user / 5.18 s system, peak 432828 KiB.
+- **FAIL**, `full-3.log`: 8 failed / 1835 passed / 5546 subtests, 214.50 s; one PyGI warning. Escalation allowed
+  temporary loopback/private D-Bus test sockets. The eight include three subtest failures. Two tests expected
+  old privacy/refusal behavior; two expected older terminal/key refusal wording; browser-trial snapshots moved
+  before the new target observations, producing three failing subtests and their aggregate assertion. Fixed
+  expectations and final-click snapshot timing; all no-effect/no-false-success assertions retained.
+  Wall 216.53 s, 41.38 s user / 5.17 s system, 21% CPU, peak 504228 KiB.
+
+Static checks (each executed against `src` / `tests` / `scripts` in this worktree):
+
+- `python -m mypy --strict src`: `mypy-1.log` 20 errors (alias exports); `mypy-2.log` four errors
+  (target job variable type). Both fixed. `mypy-3.log`, `mypy-4.log`: **Success: no issues found in 118 source files**.
+- `python -m ruff check src tests scripts`: `ruff-2.log`: **All checks passed!**
+- `python scripts/capability_catalog.py`: **142 capabilities in docs/CAPABILITIES.md** (`catalog.log`).
+  The separate install capability is covered by the 143-entry contract test.
+- `python scripts/capability_catalog.py --check`: **docs/CAPABILITIES.md is up to date** (`catalog-check.log`).
+
+Resource/latency probe (no GUI, microphone, browser or external API):
+
+```sh
+flock /home/ahmad/Desktop/OS/state/pytest.lock /home/ahmad/Desktop/OS/.venv/bin/python \
+  scripts/perf_probe.py --tree /home/ahmad/Desktop/OS/.claude/worktrees/p8-contract --runs 5
+```
+
+**PASS**, `perf-branch.json`: 5 fresh processes; import median 0.257 s; Actor setup 0.9 ms; 748 phrases, planning
+median 307.6 µs / p95 443.5 µs / max 1472.8 µs; sampled RSS 39.4 MiB. This is model-free headless planning RSS,
+not GUI idle RSS. Full-suite CPU/peak RSS above belong to the test runner, not the running desktop application.
+Live idle/peak RSS, CPU and spoken Stop latency remain **MANUAL-PENDING**; no resource acceptance claim.
+
+Final full run and final static/whitespace checks will be appended after their commands return.
+
+
+## 2026-11-08 — M8.1 file/window/process targeting: exact focused commands and missing evidence
+
+Addendum to the root integration evidence above. Checkout:
+`/home/ahmad/Desktop/OS/.claude/worktrees/p8-contract`. All log basenames below refer to
+`/home/ahmad/Desktop/OS/state/backups/program/p8-contract-resume/`. No live desktop, microphone, browser,
+external API, dependency installation or service action was performed by this subtask.
+
+### Initial editor, desktop and extension tests
+
+Each row ran `/home/ahmad/Desktop/OS/.venv/bin/python -m pytest -q` followed by the exact selection below,
+with stdout/stderr redirected to its named log. These initial focused runs did **not** use `flock`; the later
+target-review runs below did. Counts include pytest's separately reported subtest failures.
+
+| Log | Exact selection after `-q` | Result and real output |
+|---|---|---|
+| `file-window-red.log` | `tests/test_file_window_targeting.py tests/test_m3.py::ProcessIdentityTests` | **FAIL, reproduced defects:** 19 failed, 5 passed, 1 subtest passed in 0.65s |
+| `file-window-green.log` | `tests/test_file_window_targeting.py tests/test_m3.py::ProcessIdentityTests tests/test_codehelp.py::OpenFileTests tests/test_projects.py tests/test_cancel_safety.py` | **PASS, focused:** 52 passed, 38 subtests passed in 16.36s |
+| `file-window-profile-red.log` | `tests/test_file_window_targeting.py::FileWindowTests::test_a_profile_named_like_the_requested_workspace_is_not_that_workspace` | **FAIL, reproduced defect:** 1 failed in 0.31s |
+| `file-window-regression.log` | `tests/test_file_window_targeting.py tests/test_m3.py tests/test_codehelp.py::OpenFileTests tests/test_projects.py tests/test_cancel_safety.py tests/test_readiness.py` | **PASS, focused:** 106 passed, 47 subtests passed in 17.10s |
+| `file-window-duplicate-root-red.log` | `tests/test_file_window_targeting.py::FileWindowTests::test_approved_projects_with_the_same_workspace_name_are_not_disambiguated_by_title` | **FAIL, reproduced defect:** 1 failed in 0.29s |
+| `file-window-regression-final.log` | `tests/test_file_window_targeting.py tests/test_m3.py tests/test_codehelp.py::OpenFileTests tests/test_projects.py tests/test_cancel_safety.py tests/test_readiness.py` | **FAIL, shared-fixture integration:** 2 failed, 105 passed, 47 subtests passed in 18.03s |
+| `file-window-isolated-final.log` | `tests/test_file_window_targeting.py tests/test_m3.py::ProcessIdentityTests tests/test_m3.py::ProfileTests tests/test_m3.py::ClickTests tests/test_codehelp.py::OpenFileTests tests/test_projects.py tests/test_cancel_safety.py tests/test_readiness.py` | **PASS, focused:** 73 passed, 42 subtests passed in 16.71s |
+
+The initial red cases reproduced filename-only success in the wrong workspace, acceptance of unchanged or
+ambiguous windows, verification after a window switch, unsupported Xdotool class lookup, historical PID reuse,
+and unreadable process identities being treated as safe. The two later red cases isolated VS Code profile-name
+confusion and approved roots sharing a workspace basename. The fixes require new/changed matching workspace
+and filename evidence, bind verification to the selected window and original arguments, use Xprop for classes,
+and identify protected Firefox processes from current command lines/profile paths.
+
+The two failures in `file-window-regression-final.log` were
+`tests/test_m3.py::SiteTests::test_a_page_without_a_known_field_is_not_clicked` and
+`tests/test_m3.py::SiteTests::test_dictation_on_a_page_clicks_the_text_field_and_does_not_press_enter`.
+Concurrent additions to the shared `test_m1.Desk` supplied stacking information and routed these legacy PageDraft
+tests into FieldDictation. The coordinator removed those additions from the shared fake and supplied observations
+on targeting-specific fakes; existing dictation/no-send assertions were retained. The isolated final run above
+excluded those two tests, so it is not by itself proof of that integration repair; root integration runs record it.
+
+Initial scoped typecheck command, run three times:
+
+```sh
+/home/ahmad/Desktop/OS/.venv/bin/python -m mypy --strict src/voice_os/editor.py src/voice_os/desktop.py src/voice_os/extension.py
+```
+
+- `file-window-mypy.log`: **PASS**, `Success: no issues found in 3 source files`.
+- `file-window-mypy-final.log`: **FAIL**, four errors in imported `src/voice_os/targets.py`: a variable inferred as
+  `list[Pipeline]` was assigned `Any | list[Job]`; its comprehension had the incompatible tuple type, and
+  `Pipeline` has no `pid` or `ticks`. These were shared target-module changes during the focused work.
+- `file-window-mypy-final2.log`: **PASS**, `Success: no issues found in 3 source files` after the target typing fix.
+
+Initial scoped lint command, run three times:
+
+```sh
+/home/ahmad/Desktop/OS/.venv/bin/python -m ruff check src/voice_os/editor.py src/voice_os/desktop.py src/voice_os/extension.py tests/test_file_window_targeting.py tests/test_m3.py
+```
+
+`file-window-ruff.log`, `file-window-ruff-final.log` and `file-window-ruff-final2.log`: **PASS**, each printed
+`All checks passed!`. The following whitespace command was run twice, both **PASS**, exit 0 with no output:
+
+```sh
+git diff --check -- src/voice_os/editor.py src/voice_os/desktop.py src/voice_os/extension.py tests/test_m3.py tests/test_file_window_targeting.py
+```
+
+### Target-review command scopes and scoped static checks
+
+The root table above already records all four target-review pytest results; this supplies the exact commands
+without duplicating that result table. Each command redirected stdout/stderr to the named log.
+
+For `targets-review-red.log` (the root table's 22-failure red run):
+
+```sh
+flock /home/ahmad/Desktop/OS/state/pytest.lock /home/ahmad/Desktop/OS/.venv/bin/python -m pytest -q tests/test_bound_targets.py
+```
+
+For `targets-explicit-window-red.log` (two failing explicit-window regressions):
+
+```sh
+flock /home/ahmad/Desktop/OS/state/pytest.lock /home/ahmad/Desktop/OS/.venv/bin/python -m pytest -q tests/test_bound_targets.py -k 'bound_to_a_window_observes or bound_desktop_action'
+```
+
+For both `targets-review-green.log` (five intermediate failures) and `targets-review-green2.log` (the already
+recorded **109 passed, 68 subtests passed in 3.39s**):
+
+```sh
+flock /home/ahmad/Desktop/OS/state/pytest.lock /home/ahmad/Desktop/OS/.venv/bin/python -m pytest -q tests/test_bound_targets.py tests/test_contextstore.py tests/test_procctl.py tests/test_makefiles.py
+```
+
+The five intermediate failures concerned refusal timing for empty or non-app process sets: three `QuitTests`
+cases and the quit/restart subcases for protected process 303 in `ActorRefusalTests`. Binding the exact empty or
+refused set plus its refusal facts preserves the action's existing message while rejecting a process that appears
+or changes before approval. No existing process-control assertions were weakened.
+
+Target-review typecheck command, run twice:
+
+```sh
+/home/ahmad/Desktop/OS/.venv/bin/python -m mypy --strict src/voice_os/targets.py
+```
+
+- `targets-review-mypy.log`: **FAIL**, two assignment errors at the then-current lines 77 and 83: `wid` inferred as
+  `int` received `int | None`. The annotation was corrected to `int | None`.
+- `targets-review-mypy-final.log`: **PASS**, `Success: no issues found in 1 source file`.
+
+Target-review lint command, run twice:
+
+```sh
+/home/ahmad/Desktop/OS/.venv/bin/python -m ruff check src/voice_os/targets.py tests/test_bound_targets.py
+```
+
+`targets-review-ruff.log` and `targets-review-ruff-final.log`: **PASS**, each printed `All checks passed!`.
+
+These are focused automated results. The coordinator's full-suite/static-check entries govern integrated
+completion. Real desktop acceptance, microphone acceptance and live agent/Bridge checks remain **MANUAL-PENDING**.
+
+
+### Final root verification — 2026-11-08, source commit 679b436
+
+- **PASS**, full command above with `N=4`, `full-4.log`/`full-4.xml`: **1840 passed, 5549 subtests passed**,
+  one existing PyGI deprecation warning, 184.40 s; exit 0. CPU 24%, wall 186.43 s, user 40.54 s, system 5.16 s,
+  peak RSS 516760 KiB (test runner, not UI). No source/test implementation edits followed this run.
+- **PASS**, `/home/ahmad/Desktop/OS/.venv/bin/python -m mypy --strict src`: **Success: no issues found in 118
+  source files** (`mypy-final.log`).
+- **PASS**, `/home/ahmad/Desktop/OS/.venv/bin/python -m ruff check src tests scripts`: **All checks passed!**
+  (`ruff-final.log`).
+- **PASS**, `python scripts/test_report.py /home/ahmad/Desktop/OS/state/backups/program/p8-contract-resume/full-4.xml`:
+  104 test files; unit 610, integration 157, speech 207, browser 203, memory 43, safety 451, agents 169.
+  JUnit: 7389 including subtests, zero failures/errors/skips (`full-4-categories.md`).
+- **PASS**, `git diff --cached --check` before source commit: exit 0, no output. Staged summary: 68 files,
+  3577 insertions / 702 deletions (including mechanical required fields and generated catalog).
+- `git commit -m "feat(runtime): bind approvals to canonical action contracts"`: recorded **679b436**.
+  Branch/worktree retained. Main's separate working changes were not included.
+- **MANUAL-PENDING:** all human acceptance/resource checks in STATUS and PHASE8_M8_1_ACCEPTANCE.md.
+  No GUI, microphone or real browser behavior is marked passed by these fixture results.
+
+- Final documentation check: `git diff --check` exited 0 with no output; `wc -l docs/STATUS.md` = 51 lines.
+
+
+## 2026-11-08 20:05–20:38 MST — M8.1 part 2: second review rework (`feat/p8-contract`)
+
+Worktree `/home/ahmad/Desktop/OS/.claude/worktrees/p8-contract`, reviewed head `dc5b83a`. Each pytest and mypy run
+below ran under the shared lock, from the worktree:
+
+```sh
+flock /home/ahmad/Desktop/OS/state/pytest.lock /home/ahmad/Desktop/OS/.venv/bin/python -m pytest -q -p no:cacheprovider <files>
+```
+
+Ruff ran without the lock. No live desktop, microphone, Bridge, network, agent or Voice OS process was used.
+Raw logs are in main `state/backups/program/p8-contract-rework/`.
+
+- **Baseline** (20:05), `tests/test_form_target.py tests/test_bound_targets.py tests/test_action_specs.py
+  tests/test_m5.py`: **95 passed, 27 subtests passed in 2.47s**.
+- **Fill approval, before the fix** (20:09), new `tests/test_form_fill_target.py`: **19 failed, 3 passed in
+  0.15s**. The reviewer's case failed with `AssertionError: assert [('other', 'F...name', 'Ada')] == []`, so the
+  approved value was written into the replacement form. **FAIL as expected.**
+- **Fill approval, after** `1643bfc` (20:11). `tests/test_form_fill_target.py tests/test_form_target.py
+  tests/test_m5.py`: **57 passed in 0.36s**. `tests/test_private_state.py tests/test_readiness.py
+  tests/test_task_approvals.py tests/test_reliability.py tests/test_dictation.py tests/test_voice_conditions.py`:
+  **144 passed, 57 subtests passed in 16.37s**. Ruff `All checks passed!`; mypy `Success: no issues found in 118
+  source files`. **PASS.**
+- **Fault harness per kind** (`f6a5969`). The first run of `tests/test_target_faults.py tests/test_faults.py`
+  (20:15) gave **11 passed, 10 subtests passed in 17.83s**. The tab control took 15.03 s, waiting
+  `pagecontrol.PICK_SECONDS` for a page that never opened; the opened page was registered. Then (20:18):
+  **12 passed, 11 subtests passed in 3.13s**. With `tests/test_action_specs.py tests/test_bound_targets.py`:
+  **73 passed, 38 subtests passed in 5.39s**. Ruff first reported `B023 Function definition does not bind loop
+  variable faults`, which was fixed; then `All checks passed!`. **PASS.**
+- **Mutation check** (20:17–20:18). In a scratch copy, the runtime's pre-run re-check was removed
+  (`problem = changed(...)` replaced by `problem = ''` in `Runtime._once`). `tests/test_target_faults.py` then gave
+  **5 failed, 5 passed, 7 subtests passed in 1.36s**. The failures: the tab, file, project and job subtests (a
+  click at (300, 210), the replacement moved to Documents, tests ran in `two`, the new job cancelled) and the
+  stand-in window click. The key step's own keyactions check still refused. The worktree was not changed.
+- **Digest, before the fix** (20:23), `tests/test_prepared_specs.py tests/test_action_specs.py`: **4 failed, 28
+  passed, 27 subtests passed in 3.04s**. A stored tier-0 row edited to "click number one" ran as a hint click
+  (`assert [True] == []`). A format-3 row was accepted, an edited phrase was accepted, and the phrase did not
+  change the digest. **FAIL as expected.**
+- **Digest, after** `6d620cc` (20:24). `tests/test_prepared_specs.py tests/test_action_specs.py
+  tests/test_contracts.py tests/test_engine.py tests/test_orchestrator.py tests/test_schedules.py
+  tests/test_bound_targets.py tests/test_task_approvals.py tests/test_scenario.py tests/test_autonomy.py`:
+  **245 passed, 193 subtests passed in 22.13s**. Ruff and mypy clean. **PASS.**
+- **Refusal wording** (`ded3dc5`). Before the change (20:27:14), the three updated test_target_binding assertions
+  and the new wording test failed. After it (20:27:31), `tests/test_target_binding.py tests/test_bound_targets.py
+  tests/test_target_faults.py tests/test_file_window_targeting.py tests/test_prepared_specs.py
+  tests/test_capability_contract.py tests/test_action_specs.py`: **121 passed, 578 subtests passed in 5.41s**.
+  mypy clean. **PASS.**
+- **Replay test** (`af25cc6`, 20:28), `tests/test_task_approvals.py::FormStepTests`: **3 passed in 1.82s**.
+- **Download-tier probe** (no pytest). `tier_for('pick_result', {'index': '1'})` gave 1.
+  `pick_tier({'destination': 'downloads.example.org › releases'})` gave 1; the same line ending in `tool.deb`
+  gave 3. `_destination_changed` gave False for the first and True for the second. This is recorded as a known
+  limit (`51a0d9a`).
+- **Catalog** (20:34), `scripts/capability_catalog.py --check`: `docs/CAPABILITIES.md is up to date`.
+- **Full suite at `a88b307`**: `flock …/pytest.lock /usr/bin/time -v …/python -m pytest -q -p no:cacheprovider
+  --tb=short --junitxml=…/p8-contract-rework/full.xml`. It was started at 20:32:14, waited for the lock until
+  about 20:33:37 and ended at 20:36:47. Result: **1872 passed, 1 warning, 5561 subtests passed in 188.44s
+  (0:03:08)**, exit 0. The warning is the existing `PyGIDeprecationWarning` in
+  `test_approvals.SpokenQuestionTests`. `/usr/bin/time`: user 43.96 s, system 5.70 s, CPU 26%, wall 3:10.51,
+  maximum RSS 498524 KiB (the test runner, not the UI). `scripts/test_report.py full.xml`: 106 files; unit 610,
+  integration 158, speech 207, browser 203, memory 43, safety 482, agents 169. JUnit has 7433 entries including
+  subtests, 0 failures, errors or skips. **PASS.**
+- **Static checks** (20:37–20:38). `mypy --strict src` under the lock: **Success: no issues found in 118 source
+  files**. `ruff check src tests scripts`: **All checks passed!**. `wc -l`: `ptt.py` 1987 (its budget) and
+  `autopilot.py` 1092, both unchanged. **PASS.**
+- **Correction note.** The 2026-11-08 entry above says "Final full run and final static/whitespace checks will be
+  appended after their commands return." That run is recorded under "Final root verification — 2026-11-08, source
+  commit 679b436". The earlier line is left as written, because this file is append-only (AGENTS.md §2).
+- **MANUAL-PENDING:** every step of `docs/PHASE8_M8_1_ACCEPTANCE.md` (now 1–7) and the live resource checks.
+  Nothing here confirms GUI, microphone, real browser or Bridge behaviour.

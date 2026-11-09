@@ -1014,7 +1014,11 @@ class ApprovalCase:
 
 
 class ActorProbe:
-    """Fresh actors on one stand-in world (stand_in_world), each given one text; each result is kept per text."""
+    """Fresh actors with a fake Firefox window in use; each result is kept per text.
+
+    The Desk supplies title, class, PID, stacking, visibility and window kind, so the real binders and approval
+    rechecks can run. Capability execution is still replaced by recording_capabilities, never desktop effects.
+    """
 
     def __init__(self, world: dict[str, Any]) -> None:
         self.world = world
@@ -1035,6 +1039,8 @@ class ActorProbe:
 
         desk = Desk()
         desk.add("voice-os voice-os", "Voice OS")
+        browser = desk.add("navigator firefox_firefox", "Voice conditions — Mozilla Firefox")
+        desk.raise_(browser)
         spawned: list[str] = []
         actor = ptt.Actor(desk, CancelToken(), spawn=lambda argv: spawned.append(" ".join(map(str, argv))),
                           audit=AuditLog(), capabilities=self.capabilities, files=voice_eval.LIBRARY,

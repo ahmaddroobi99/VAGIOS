@@ -68,7 +68,7 @@ def check_step(item: Any, plan: Callable[[str], Any]) -> Checked | str:
         return "a step was empty"
     own = actor_step(phrase)
     if own is not None:
-        return own
+        return f"{phrase}: no registered capability; say this command on its own"
     task = plan(phrase)
     if isinstance(task, str):
         return f"{phrase}: {task}"

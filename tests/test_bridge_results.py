@@ -198,8 +198,9 @@ class PickTests(unittest.TestCase):
 
     def test_a_result_that_moved_before_the_click_is_clicked_where_it_is_now(self):
         moved = {result.title: result.screen for result in web_results_from(_snapshot(results_page(shift=150)))}
-        # Two agreeing reports settle the list; the page then moves (an answer box loads above the results).
-        self.screen.pages = [results_page(), results_page(), results_page(shift=150)]
+        # Destination binding and the two target checks observe the page first. Two further agreeing reports
+        # settle the list; only the final pre-click report moves it (an answer box loads above the results).
+        self.screen.pages = [results_page() for _ in range(5)] + [results_page(shift=150)]
         self.desk.opens[moved["Kalman filter - Wikipedia"]] = ("Kalman filter - Wikipedia — Mozilla Firefox", WIKI)
         said = self.actor.accept("open the second result")
         self.assertEqual(said, f"Opened Kalman filter - Wikipedia, at {WIKI}.")
@@ -208,7 +209,9 @@ class PickTests(unittest.TestCase):
     def test_a_result_gone_before_the_click_is_not_clicked(self):
         gone = results_page()
         gone["elements"] = [item for item in gone["elements"] if item.get("href") != WIKI]
-        self.screen.pages = [results_page(), results_page(), gone]
+        # Bind destination and target, revalidate the target, then settle twice. The selected result disappears
+        # at the final pre-click observation, so a missing final read would incorrectly click it.
+        self.screen.pages = [results_page() for _ in range(5)] + [gone]
         said = self.actor.accept("open the second result")
         self.assertEqual(said, "Kalman filter - Wikipedia is no longer on the page, so I did not click. "
                                "Say read the results.")

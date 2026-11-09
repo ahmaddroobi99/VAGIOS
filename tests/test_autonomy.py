@@ -206,7 +206,8 @@ class CommandTests(unittest.TestCase):
         capability = CAPABILITIES[commands.RUN_COMMAND]
         self.assertIsNone(validate(capability, {"project": "this", "line": "git status"}))
         self.assertEqual(validate(capability, {"project": "this", "line": "rm -rf x"}), "bad argument")
-        self.assertEqual(validate(capability, {"project": "this", "line": "ls; rm x"}), "bad argument")
+        self.assertEqual(validate(capability, {"project": "this", "line": "ls; rm x"}),
+                         "argument line contains a forbidden character")
         self.assertEqual(tier_for(commands.RUN_COMMAND, {"project": "this", "line": "make -j8"}, CAPABILITIES), 2)
         self.assertEqual(tier_for(commands.RUN_COMMAND, {"project": "this", "line": "git status"}, CAPABILITIES), 0)
 

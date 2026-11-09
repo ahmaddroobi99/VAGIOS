@@ -29,8 +29,6 @@ from voice_os.screen import (
 HOME = "https://addons.mozilla.org/en-US/firefox/extensions/"
 SEARCH = "https://addons.mozilla.org/en-US/firefox/search/?q="
 THROWAWAY_PROFILE = STATE / "firefox-m3-profile"
-# The daily window that was already open when this milestone started.
-_DAILY_PIDS = {301690}
 _DAILY_CMDLINE = "stage-desk/index.html"
 
 
@@ -234,13 +232,15 @@ class ExtensionInstaller:
 
     def _find_prompt(self) -> int | None:
         owner = _profile_pid(Path(self.profile)) if self.profile else None
+        if owner is None or is_daily_firefox_pid(owner):
+            return None
         for wid in self.desktop.firefox_windows():
             if wid == self.wid:
                 continue
             window_pid = self.desktop.pid(wid)
             if is_daily_firefox_pid(window_pid):
                 continue
-            if owner is not None and not _same_process_tree(window_pid, owner):
+            if not _same_process_tree(window_pid, owner):
                 continue
             _, _, width, height = self.desktop.geometry(wid)
             if 280 <= width <= 700 and 200 <= height <= 620:
@@ -464,16 +464,36 @@ def _under_daily_firefox(path: Path) -> bool:
 
 
 def is_daily_firefox_pid(pid: int) -> bool:
-    if pid in _DAILY_PIDS:
-        return True
+    """Protect daily/default Firefox and any process whose identity is unreadable.
+
+    PIDs are recycled. Read the current command line and apply the same profile
+    path protection as ``safe_profile``; a Firefox without an explicit safe
+    profile is protected too. This is a refusal predicate, not ownership proof:
+    the installer also checks the requested profile lock and process ancestry.
+    """
     if pid <= 0:
-        return False
+        return True
     try:
         raw = Path(f"/proc/{pid}/cmdline").read_bytes()
     except OSError:
-        return False
-    text = raw.replace(b"\x00", b" ").decode("utf-8", "replace")
-    return _DAILY_CMDLINE in text
+        return True
+    try:
+        args = raw.decode("utf-8").rstrip("\x00").split("\x00")
+    except UnicodeDecodeError:
+        return True
+    if not args[0] or any(_DAILY_CMDLINE in part for part in args):
+        return True
+    profiles = []
+    for index, argument in enumerate(args[1:], 1):
+        if argument in {"--profile", "-profile"}:
+            profiles.append(args[index + 1] if index + 1 < len(args) else "")
+        elif argument.startswith(("--profile=", "-profile=")):
+            profiles.append(argument.split("=", 1)[1])
+        elif argument in {"-P", "--ProfileManager", "-ProfileManager"}:
+            return True
+    if profiles:
+        return any(not Path(profile).is_absolute() or safe_profile(profile) is None for profile in profiles)
+    return "firefox" in Path(args[0]).name.casefold()
 
 
 def allowed_page(url: str) -> bool:

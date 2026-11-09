@@ -44,8 +44,8 @@ def _spec(**changes: object) -> ActionSpec:
     fields: dict[str, object] = dict(
         action_id="abc:0", capability="open_site", arguments={"site": "github"}, target=target_of({"site": "github"}),
         tier=1, approval="none", idempotent=True, retry_limit=0, timeout_s=8.0,
-        verification="voice_os.registry.verify_open_site", goal="Open GitHub.", expects="GitHub is the active page.",
-        phrase="open git hub")
+        verification="voice_os.registry.verify_open_site", verify_level="effect", method="subprocess",
+        goal="Open GitHub.", expects="GitHub is the active page.", phrase="open git hub")
     fields.update(changes)
     return ActionSpec(**fields)  # type: ignore[arg-type]
 
@@ -120,14 +120,41 @@ class SpecTests(unittest.TestCase):
         self.assertEqual(ActionSpec.from_json({**row, "target": {"kind": "window", "name": "x", "window_id": "12"}}),
                          "a window id is a number")
 
-    def test_the_digest_covers_capability_arguments_target_tier_and_goal_and_nothing_else(self):
+    def test_the_digest_covers_capability_arguments_target_tier_goal_and_words_but_not_the_action_id(self):
+        # The words count: a pack's claim is read from them when a stored spec runs (Runtime.run_spec, _claimed).
         base = _spec().digest()
         for change in ({"capability": "open_library"}, {"arguments": {"site": "gmail"}},
                        {"target": TargetRef("site", "gmail")}, {"tier": 2, "approval": "approve"},
-                       {"goal": "Open Gmail."}):
+                       {"goal": "Open Gmail."}, {"phrase": "open github please"}):
             with self.subTest(change=change):
                 self.assertNotEqual(_spec(**change).digest(), base)
-        self.assertEqual(_spec(action_id="other:3", phrase="open github please").digest(), base)
+        self.assertEqual(_spec(action_id="other:3").digest(), base)
+
+    def test_a_stored_row_whose_words_changed_is_refused(self):
+        row = _spec().to_json()
+        self.assertEqual(ActionSpec.from_json({**row, "phrase": "click number one"}),
+                         "it was changed after it was stored")
+
+    def test_a_stored_row_whose_time_limit_retries_idempotence_or_expected_outcome_changed_is_refused(self):
+        """The part-1 review: the digest covers how the step runs as well as what it does, so a row edited to run
+        longer, be retried, count as repeatable or expect something else is refused, not run as edited."""
+        row = _spec().to_json()
+        for field_name, value in (("timeout_s", 900.0), ("idempotent", False), ("retry_limit", 1),
+                                  ("expects", "Anything at all.")):
+            with self.subTest(field=field_name):
+                self.assertEqual(ActionSpec.from_json({**row, field_name: value}), "it was changed after it was stored")
+                self.assertNotEqual(_spec(**{field_name: value}).digest(), _spec().digest())
+
+    def test_a_row_an_older_voice_os_wrote_is_refused_with_that_reason(self):
+        """Rows written before the digest covered the time limit, retries, idempotence and outcome carry no format
+        number; their digest proves less, so they are refused, and the reason says why, not "changed"."""
+        row = _spec().to_json()
+        older = {key: value for key, value in row.items() if key != "format"}
+        self.assertEqual(ActionSpec.from_json(older), "it was stored by an older Voice OS")
+        self.assertEqual(ActionSpec.from_json({**row, "format": 1}), "it was stored by an older Voice OS")
+        # Format 3 digests left the words out: such a row is older, not "changed".
+        self.assertEqual(ActionSpec.from_json({**row, "format": 3}), "it was stored by an older Voice OS")
+        self.assertEqual(ActionSpec.from_json(row), _spec())
 
     def test_arguments_cannot_be_changed_through_the_spec(self):
         spec = _spec()
@@ -253,7 +280,8 @@ class OrchestratedSpecTests(unittest.TestCase):
         self.assertEqual(asked, "Say approve submit to click number 2, send. After that, I continue with: what "
                                 "windows are open.")
         stored = actor.tasks.recent(1)[0]
-        self.assertEqual(stored.specs[0].capability, "pick_result")
+        self.assertEqual(stored.specs[0].capability, "click_hint")
+        self.assertTrue(stored.specs[0].target.identity)
         record = actor.runtime.audit.records[-1]
         self.assertEqual((record["capability"], record["approval"], record["action_id"]),
                          ("click_hint", "pending", f"{stored.task_id}:0"))
@@ -317,8 +345,12 @@ class AutopilotSpecTests(unittest.TestCase):
         steps = actor.autopilot.last.plan.steps
         self.assertEqual([step.spec.capability for step in steps], ["list_windows", "key_action"])
         round_one = actor.tasks.recent(1)[0]
-        self.assertEqual(round_one.specs, [dataclasses.replace(step.spec, action_id=f"{round_one.task_id}:{index}")
-                                           for index, step in enumerate(steps)])
+        for index, step in enumerate(steps):
+            stored = round_one.specs[index]
+            self.assertEqual((stored.capability, stored.phrase, stored.action_id),
+                             (step.spec.capability, step.spec.phrase, f"{round_one.task_id}:{index}"))
+        self.assertTrue(round_one.specs[1].target.identity)
+        self.assertNotEqual(round_one.specs[1].digest(), steps[1].spec.digest())
 
 
 class ScheduledSpecTests(unittest.TestCase):
