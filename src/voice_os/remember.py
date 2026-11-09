@@ -156,7 +156,10 @@ def _history(ctx: Any) -> list[str]:
     return recent_actions(records, datetime.now().astimezone(), HISTORY)
 
 
-def _apply_correction(phrase: str, notes: dict[str, Any], home: Path, memory: Any) -> str:
+def _apply_correction(phrase: str, notes: dict[str, Any], home: Path) -> str:
+    """The folder in use becomes the one visible folder the phrase names; that folder, or "" when none or several
+    have the name. Only the session changes here: the step's own write-through (Runtime._run, ContextStore.after)
+    remembers it with the step's capability, task and verification."""
     found = _CORRECT_PLACE.fullmatch(" ".join(phrase.lower().split()))
     wanted = (found["named"] or found["used"] or "").strip() if found is not None else ""
     if wanted:
@@ -169,7 +172,6 @@ def _apply_correction(phrase: str, notes: dict[str, Any], home: Path, memory: An
         updated = dict(place) if isinstance(place, dict) else {}
         updated["folder"] = option.raw
         notes["place"] = updated
-        memory.sync(notes)
         return option.raw
     return ""
 
@@ -177,7 +179,7 @@ def _apply_correction(phrase: str, notes: dict[str, Any], home: Path, memory: An
 def run_correct_place(arguments: dict[str, str], ctx: Any) -> str:
     ctx.notes.pop(DONE_NOTE, None)
     home = Path(getattr(ctx, "home", None) or Path.home())
-    target = _apply_correction(arguments["phrase"], ctx.notes, home, _memory(ctx))
+    target = _apply_correction(arguments["phrase"], ctx.notes, home)
     if not target:
         return "I could not find exactly one visible folder with that name, so I left the remembered folder unchanged."
     ctx.notes[DONE_NOTE] = target
@@ -186,12 +188,11 @@ def run_correct_place(arguments: dict[str, str], ctx: Any) -> str:
 
 def verify_correct_place(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     target = ctx.notes.get(DONE_NOTE)
-    memory = _memory(ctx)
-    if not isinstance(target, str) or memory is None:
+    if not isinstance(target, str):
         return False, said
     place = ctx.notes.get("place")
-    matched = isinstance(place, dict) and place.get("folder") == target
-    return matched and memory.written("place", ctx.notes), target
+    matched = isinstance(place, dict) and place.get("folder") == target and Path(target).is_dir()
+    return matched, f"the folder in use is {Path(target).name}"
 
 
 def run_recall_context(arguments: dict[str, str], ctx: Any) -> str:
@@ -637,7 +638,7 @@ PACK = Pack(
             verify_level="effect",
             method="file",
             target_kind="none",
-            expects="The folder in use is the one named, in the session and the file.",
+            expects="The folder in use is the one named.",
             retry_limit=0,
         ),
         PackCapability(

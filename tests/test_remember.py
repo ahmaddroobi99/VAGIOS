@@ -391,9 +391,10 @@ class ProjectScopeTests(MemoryTestCase):
         notes = {"project": "voice-os", "place": {"folder": str(self.home / "Downloads")},
                  OPENED_FILE: str(self.home / "Downloads" / "Resume_2026.pdf")}
         store.sync(notes)
-        updated = remember._apply_correction("no, the folder is Documents", notes, self.home, store)
+        updated = remember._apply_correction("no, the folder is Documents", notes, self.home)
         self.assertEqual(updated, str(self.home / "Documents"))
         self.assertEqual(notes["place"]["folder"], str(self.home / "Documents"))
+        store.sync(notes)
         # The file opened stays remembered for the project, and after a restart in that project it opens again.
         self.assertIn(b"Resume_2026.pdf", self.raw())
         again = self.actor()
@@ -425,6 +426,32 @@ class ProjectScopeTests(MemoryTestCase):
                                                                   "that name, so I left the remembered folder unchanged.")
         self.assertEqual(place(actor.runtime.notes)[0], self.home / "Downloads")
         self.assertFalse(actor.runtime.audit.records[-1]["verified"])
+
+    def test_a_folder_correction_is_remembered_with_the_step_that_made_it(self):
+        # Found in review of 887215c: the correction wrote its row itself, before the step's own write-through, so the
+        # row kept no capability, task or verification.
+        import json
+        import sqlite3
+
+        actor = self.actor()
+        actor.runtime.notes["project"] = "voice-os"
+        actor.runtime.notes["place"] = {"folder": str(self.home / "Downloads")}
+        self.assertEqual(actor.accept("no the folder is documents"), "I will use Documents as the folder in use.")
+        record = actor.runtime.audit.records[-1]
+        self.assertEqual((record["capability"], record["verified"]), ("correct_remembered_place", True))
+        with sqlite3.connect(self.state / "context.sqlite3") as db:
+            row = db.execute("SELECT scope, value, capability, action_id, audit_task_id, verified FROM items "
+                             "WHERE item = 'place'").fetchone()
+        self.assertEqual(row, ("voice-os", json.dumps({"place": {"folder": str(self.home / "Documents")}}),
+                               "correct_remembered_place", record.get("action_id", ""), record["task_id"], 1))
+        # After a restart, in that project, the corrected folder is the one in use, with where it came from.
+        again = self.actor()
+        again.runtime.notes["project"] = "voice-os"
+        again.memory.enter(again.runtime.notes)
+        self.assertEqual(place(again.runtime.notes)[0], self.home / "Documents")
+        entry = again.memory.entries["place"]
+        self.assertEqual((entry.capability, entry.audit_task_id, entry.verified),
+                         ("correct_remembered_place", record["task_id"], True))
 
     def test_recall_names_the_weekday_for_memory_older_than_a_day(self):
         actor = self.actor()
