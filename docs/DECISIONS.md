@@ -1328,3 +1328,23 @@ Details, alternatives and measurements per area: `docs/phase7/browser.md`, `docs
   overwrite, merge over or claim integration of that work. Integration and live acceptance remain a gate.
 - **Boundary:** no change to the separate Phase 7 form effect-verification worktree, no new verify timeout or
   recovery engine (later Phase 8 tasks), and no live desktop/microphone acceptance claimed.
+
+
+## 2026-11-08 — M8.1 part 2 review rework: private audit evidence (`feat/p8-contract`)
+
+- **Decision:** keep the branch's privacy rule as written in REQ-P8-001.9 and roadmap task 2 ("a capability marked
+  `private` shall keep only lengths in every audit record, verified or not"). Such a record's evidence is either
+  one of the fixed outcome codes (`contracts.private_evidence`: "timeout", "target changed", "read-back
+  differed" and the like, kept so blocked and unknown outcomes are still classified) or the sentence
+  `Private evidence: N characters.`; its outcome is `Said N characters; the words are not kept.` or, for the
+  spoken-only reads, `Read N characters aloud.`
+- **Consequence, stated because the review found it unrecorded:** the audit log no longer keeps the evidence
+  text of verified private steps. That includes the Claude and local-model token counts of `explain_with_claude`,
+  `explain_architecture` and `describe_screen` (before: "<model> end_turn; 900 in, 40 out tokens; ..."), and
+  the control counts and sources of `list_controls` and `locate_control`. The tests that checked that text now
+  check its length. The local model's token counts are still kept in its metrics file (`models.ModelManager`),
+  and `llm.record_usage` keeps its providers' usage ledger. Claude's counts for `explain_with_claude`
+  (`assistant.py`) had no other record, so that call's token use is no longer logged anywhere.
+- **Alternative not taken here:** pass a strictly numeric usage line (model, stop reason, token counts) through
+  `private_evidence`. It would depart from REQ-P8-001.9's "only lengths". It is for Ahmad to decide whether
+  numeric usage metadata counts as private, at the M8.1 gate.
