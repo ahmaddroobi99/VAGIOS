@@ -37,12 +37,15 @@ import re
 import sqlite3
 import time
 import urllib.parse
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from voice_os.paths import open_private, private_dir, set_aside
+
+if TYPE_CHECKING:
+    from voice_os.files import ApprovedRoot
 
 # How long a remembered item is kept after its last change. A week covers "yesterday's task" and the weekend.
 RETENTION_SECONDS = 7 * 24 * 3600.0
@@ -366,6 +369,25 @@ def named_paths(name: str, notes: dict[str, Any]) -> set[str]:
     return found - {""}
 
 
+def _legacy_scope(name: str, value: str, roots: list[tuple[str, Path]]) -> str:
+    """A schema 1 row's scope: the approved project whose folder holds a path the item names (REQ-P8-005.1), else
+    "session:legacy"."""
+    item = BY_NAME.get(name)
+    try:
+        values = json.loads(value)
+        notes = item.load(values) if item is not None and isinstance(values, dict) else {}
+    except (ValueError, TypeError, KeyError):
+        return "session:legacy"
+    paths = named_paths(name, notes)
+    for root_name, folder in roots:
+        try:
+            if any(Path(path).resolve().is_relative_to(folder) for path in paths):
+                return root_name
+        except (OSError, ValueError):
+            continue
+    return "session:legacy"
+
+
 def opened_page(capability: str, verified: bool, said: str, notes: dict[str, Any],
                 before: dict[str, Any]) -> dict[str, str] | None:
     """The page a verified pick of a search result just opened (voice_os.pagecontrol): its title, and its address when
@@ -426,13 +448,26 @@ _CREATE = ("CREATE TABLE items (scope TEXT NOT NULL, item TEXT NOT NULL, task TE
            "PRIMARY KEY (scope, item))")
 
 
+def approved_roots() -> tuple[ApprovedRoot, ...]:
+    """The approved project folders (config/approved-roots.txt, voice_os.files), read only to migrate a schema 1
+    file."""
+    from voice_os.files import load_library
+
+    return load_library().roots
+
+
 class ContextStore:
-    """The task context, in ``path`` (state/context.sqlite3, for the window) or in memory (``path`` None)."""
+    """The task context, in ``path`` (state/context.sqlite3, for the window) or in memory (``path`` None).
+
+    ``roots`` gives the approved project folders a schema 1 file's rows are assigned to when it is migrated (given in
+    tests, as the clock is); it is called once, and only then."""
 
     def __init__(self, path: Path | None, *, clock: Callable[[], float] = time.time,
-                 task: Callable[[], str] | None = None, retention: float = RETENTION_SECONDS) -> None:
+                 task: Callable[[], str] | None = None, retention: float = RETENTION_SECONDS,
+                 roots: Callable[[], Iterable[ApprovedRoot]] = approved_roots) -> None:
         self.path = path
         self.clock = clock
+        self.roots = roots
         # The task in progress: the id of a task of several steps or an autopilot plan, "" for single commands.
         self.task_source: Callable[[], str] = task or (lambda: "")
         self.retention = retention
@@ -514,11 +549,14 @@ class ContextStore:
                 db.execute(_CREATE)
                 db.execute(f"PRAGMA user_version = {SCHEMA}")
             elif version == 1 and "items" in tables:
+                # One transaction: a migration cut short leaves the file at version 1, as it was.
+                db.execute("BEGIN IMMEDIATE")
                 legacy = db.execute("SELECT item, task, value, created, updated, expires FROM items").fetchall()
                 db.execute("ALTER TABLE items RENAME TO items_v1")
                 db.execute(_CREATE)
+                roots = self._approved_roots()
                 for item, task, value, created, updated, expires in legacy:
-                    scope = self._legacy_scope(str(item), str(value))
+                    scope = _legacy_scope(str(item), str(value), roots)
                     db.execute("INSERT OR REPLACE INTO items VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                                (scope, item, task, value, created, updated, expires, "", "", "", 0))
                 db.execute("DROP TABLE items_v1")
@@ -536,33 +574,12 @@ class ContextStore:
                     for row in db.execute("SELECT scope, item, task, value, created, updated, expires, capability, "
                                           "action_id, audit_task_id, verified FROM items ORDER BY updated").fetchall()]
 
-    @staticmethod
-    def _legacy_scope(name: str, value: str) -> str:
-        """Assign a schema-1 path to its approved project when possible; other legacy items remain unscoped."""
-        item = BY_NAME.get(name)
-        if item is None:
-            return "session:legacy"
+    def _approved_roots(self) -> list[tuple[str, Path]]:
+        """The approved roots, by name and resolved folder; none when they cannot be read."""
         try:
-            values = json.loads(value)
-            notes = item.load(values) if isinstance(values, dict) else {}
-        except (ValueError, TypeError, KeyError):
-            return "session:legacy"
-        paths = named_paths(name, notes)
-        if not paths:
-            return "session:legacy"
-        try:
-            from voice_os.files import load_library
-
-            roots = load_library().roots
-        except (OSError, ValueError):
-            return "session:legacy"
-        for root in roots:
-            try:
-                if any(Path(path).resolve().is_relative_to(root.path.resolve()) for path in paths):
-                    return root.name
-            except OSError:
-                continue
-        return "session:legacy"
+            return [(str(root.name), Path(root.path).resolve()) for root in self.roots()]
+        except Exception:
+            return []
 
     def _said_raw(self, name: str, value: str) -> str:
         item = BY_NAME.get(name)

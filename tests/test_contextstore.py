@@ -6,6 +6,7 @@ and refused values are looked for in the raw bytes of the file, not only through
 
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 import stat
@@ -110,6 +111,55 @@ class StoreTests(Base):
         with sqlite3.connect(self.path) as db:
             self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
             self.assertEqual(db.execute("SELECT scope, item FROM items").fetchone(), ("session:legacy", "page"))
+
+    def test_schema_one_rows_take_the_project_their_path_is_in_and_keep_it_after_a_restart(self):
+        # The approved roots are given, as the clock is: the migration never reads config/approved-roots.txt.
+        from voice_os.files import ApprovedRoot
+
+        sim = self.base / "Projects" / "Sim"
+        sim.mkdir(parents=True)
+        asked: list[str] = []
+
+        def roots() -> tuple[ApprovedRoot, ...]:
+            asked.append("roots")
+            return (ApprovedRoot("sim", sim),)
+
+        self.state.mkdir(mode=0o700)
+        with sqlite3.connect(self.path) as db:
+            db.execute("CREATE TABLE items (item TEXT PRIMARY KEY, task TEXT NOT NULL, value TEXT NOT NULL, "
+                       "created REAL NOT NULL, updated REAL NOT NULL, expires REAL NOT NULL)")
+            rows = [("file", json.dumps({OPENED_FILE: str(sim / "main.py")})),
+                    ("place", json.dumps({"place": {"folder": "/home/a/Documents"}})),
+                    ("page", json.dumps({OPENED_PAGE: {"title": "Kalman filter - Wikipedia", "url": WIKI}}))]
+            for item, value in rows:
+                db.execute("INSERT INTO items VALUES (?, 'plan-1', ?, 1, ?, ?)",
+                           (item, value, self.clock.now, self.clock.now + 60))
+            db.execute("PRAGMA user_version = 1")
+        store = ContextStore(self.path, clock=self.clock, roots=roots)
+        self.assertEqual(asked, ["roots"])
+        with sqlite3.connect(self.path) as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
+            self.assertEqual(sorted(db.execute("SELECT scope, item, task FROM items").fetchall()),
+                             [("session:legacy", "page", "plan-1"), ("session:legacy", "place", "plan-1"),
+                              ("sim", "file", "plan-1")])
+            self.assertEqual(db.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall(), [("items",)])
+        notes: dict[str, object] = {}
+        self.assertEqual(store.restore(notes), 2)
+        self.assertEqual(set(notes), {OPENED_PAGE, "place"})
+        # A restart reads the file as it is: nothing is migrated again, and each row keeps its scope.
+        again = ContextStore(self.path, clock=self.clock, roots=roots)
+        self.assertEqual(asked, ["roots"])
+        self.assertEqual([entry.item for entry in again.ordered(scope="sim")], ["file"])
+        self.assertEqual(again.stored(scope="sim"), {"file": ("plan-1", {OPENED_FILE: str(sim / "main.py")})})
+        self.assertEqual(sorted(again.stored(scope="session:legacy")), ["page", "place"])
+
+    def test_a_new_file_never_reads_the_approved_roots(self):
+        def roots() -> tuple[()]:
+            raise AssertionError("the approved roots were read")
+
+        store = ContextStore(self.path, clock=self.clock, roots=roots)
+        store.sync({OPENED_FILE: "/home/a/Documents/notes.txt"})
+        self.assertEqual(ContextStore(self.path, clock=self.clock, roots=roots).restore({}), 1)
 
     def test_an_item_written_through_comes_back_after_a_restart_in_its_shape(self):
         notes: dict[str, object] = {
