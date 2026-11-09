@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.test_form_target import FORM, OTHER, _window, bus_session
 from voice_os.audit import AuditLog
 from voice_os.forms import Button, Field, FormSession, Snapshot
 
@@ -186,3 +187,15 @@ def test_process_lifetime_must_still_match_to_receive_fill_approval(monkeypatch,
     session.approve_fill()
 
     assert writes == ([("previewed", "First name", "Ada")] if filled else [])
+
+
+def test_approve_fill_writes_into_the_window_in_front_not_into_another_window_of_the_process(monkeypatch):
+    events = []
+    # The other window is Firefox's last, so a walk of the whole program meets its First name first.
+    session = bus_session(monkeypatch, _window(events, FORM, active=True), _window(events, OTHER))
+
+    assert "Say approve to fill." in session.handle(FILL)
+    session.approve_fill()
+
+    # Before this fix: [("Checkout — Mozilla Firefox", "First name", "Ada")], written into the other window.
+    assert events == [(FORM, "First name", "Ada")]
