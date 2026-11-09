@@ -162,6 +162,15 @@ class Capability:
     # What the step will do, shown before its approval is asked (Phase 7: a preview before writing a file):
     # (sentence, ready). Not ready: nothing would be done, so the approval is not asked and the sentence is said.
     preview: Callable[[dict[str, str], Any], tuple[str, bool]] | None = None
+    # Phase 8 capability contract: target kind, method, verification model and expected outcome.
+    target_kind: str = "none"
+    method: str = "run"
+    verify_level: str = "effect"
+    expects: str = "the action has the expected effect"
+    bind: Callable[[dict[str, str], Any], str] | None = None
+    goal: Callable[[dict[str, str]], str] | None = None
+    valid: Callable[[dict[str, str]], bool] | None = None
+    private: bool = False
 
 
 def validate(capability: Capability, arguments: dict[str, Any]) -> str | None:
@@ -712,6 +721,36 @@ def verify_plan(arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, s
     return True, evidence
 
 
+def _target_kind_for(arguments: frozenset[str]) -> str:
+    if "app" in arguments:
+        return "app"
+    if "site" in arguments:
+        return "site"
+    if "project" in arguments:
+        return "project"
+    if "path" in arguments or "file" in arguments or "folder" in arguments:
+        return "file"
+    if "window" in arguments:
+        return "window"
+    if "agent" in arguments:
+        return "job"
+    return "none"
+
+
+def _method_for(name: str) -> str:
+    if name.startswith("focus_") or name == "focus_application":
+        return "focus"
+    if name.startswith("launch_") or name == "launch_application":
+        return "launch"
+    if name.startswith("search_"):
+        return "search"
+    if name.startswith("read_") or name == "inspect_active_window":
+        return "read"
+    if name.startswith("plan_") or name.startswith("explain_"):
+        return "describe"
+    return "run"
+
+
 def _spec(
     name: str,
     tier: int,
@@ -722,6 +761,15 @@ def _spec(
     retry_limit: int,
     *,
     idempotent: bool = True,
+    target_kind: str | None = None,
+    method: str | None = None,
+    verify_level: str = "effect",
+    expects: str = "the action has the expected effect",
+    bind: Callable[[dict[str, str], Any], str] | None = None,
+    goal: Callable[[dict[str, str]], str] | None = None,
+    valid: Callable[[dict[str, str]], bool] | None = None,
+    preview: Callable[[dict[str, str], Any], tuple[str, bool]] | None = None,
+    private: bool = False,
 ) -> Capability:
     return Capability(
         name=name,
@@ -732,19 +780,55 @@ def _spec(
         arguments=arguments,
         run=run,
         verify=verify,
+        preview=preview,
+        target_kind=target_kind or _target_kind_for(arguments),
+        method=method or _method_for(name),
+        verify_level=verify_level,
+        expects=expects,
+        bind=bind or (lambda _arguments, _ctx: ""),
+        goal=goal or (lambda _arguments: name.replace("_", " ")),
+        valid=valid or (lambda _arguments: True),
+        private=private,
     )
 
 
 CAPABILITIES: dict[str, Capability] = {
     # The ceiling covers Firefox's 30 second cold start; other apps answer within 8.
     "launch_application": _spec(
-        "launch_application", 1, frozenset({"app"}), run_launch, verify_window, 40.0, 1
+        "launch_application",
+        1,
+        frozenset({"app"}),
+        run_launch,
+        verify_window,
+        40.0,
+        1,
+        target_kind="app",
+        method="launch",
+        expects="the app is open and active",
     ),
     "focus_application": _spec(
-        "focus_application", 1, frozenset({"app"}), run_focus, verify_window, 8.0, 1
+        "focus_application",
+        1,
+        frozenset({"app"}),
+        run_focus,
+        verify_window,
+        8.0,
+        1,
+        target_kind="app",
+        method="focus",
+        expects="the app is open and active",
     ),
     "inspect_active_window": _spec(
-        "inspect_active_window", 0, frozenset(), run_inspect, verify_inspect, 2.0, 0
+        "inspect_active_window",
+        0,
+        frozenset(),
+        run_inspect,
+        verify_inspect,
+        2.0,
+        0,
+        target_kind="window",
+        method="read",
+        expects="the active window title is reported",
     ),
     "explain_project": _spec(
         "explain_project", 0, frozenset({"project"}), run_explain, verify_explain, 5.0, 0

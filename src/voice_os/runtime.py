@@ -480,7 +480,8 @@ class Runtime:
             return said
         finally:
             # What the step left in the notes is remembered, stopped or not (voice_os.contextstore).
-            self.memory.after(step.capability, task.status == "verified", said, self.notes, before)
+            self.memory.after(step.capability, task.status == "verified", said, self.notes, before,
+                              audit_task_id=task.id, action_id=task.action_id)
 
     def _attempts(self, task: Task, step: Step, approval: str) -> str:
         capability = self.capabilities[step.capability]
@@ -507,7 +508,29 @@ class Runtime:
         self._log(task, step, approval=approval, outcome=_kept(step, said), verified=False, evidence=evidence)
         return said
 
+    def _context_for_step(self, step: Step) -> object | None:
+        """A fresh desktop context for the step: stale observations are re-read before a tier-0/1 step runs."""
+        tier = tier_for(step.capability, step.arguments, self.capabilities)
+        max_age = 3.0 if tier is None or tier == 0 else 1.5 if tier == 1 else 0.0
+        cached = self.notes.get("desktop_context")
+        now = self.clock()
+        if isinstance(cached, object) and max_age > 0 and getattr(cached, "fresh", lambda *a, **k: False)(now, max_age):
+            return cached
+        from voice_os.contracts import observe
+
+        ctx = observe(
+            self.desktop,
+            project=self.project_here(),
+            task_id=self.task_id or self.command_key,
+            focus=True,
+            selection=False,
+            clock=self.clock,
+        )
+        self.notes["desktop_context"] = ctx
+        return ctx
+
     def _once(self, capability: Any, step: Step) -> tuple[str, bool, str]:
+        self._context_for_step(step)
         box: dict[str, Any] = {}
         # The step's own token: Stop cancels it with the utterance's; its time limit cancels it alone (voice_os.cancel).
         token = self.cancel.child()

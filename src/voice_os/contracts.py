@@ -74,8 +74,103 @@ _UNCONFIRMED = frozenset({
 
 
 @dataclass(frozen=True)
+class TargetRef:
+    """What a step acts on: a window, a browser tab, a project, a file or a job id."""
+
+    kind: str
+    name: str = ""
+    window_id: int | None = None
+    pid: int | None = None
+    title: str = ""
+    geometry: tuple[int, int, int, int] | None = None
+    app_kind: str = ""
+    url: str = ""
+    tab_id: int | None = None
+    path: str = ""
+    project_root: str = ""
+    job_id: str = ""
+    bound_from: str = ""
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.kind, str) or not self.kind or not isinstance(self.name, str):
+            raise ValueError("a target has a kind and a name in words")
+        if self.window_id is not None and (isinstance(self.window_id, bool) or not isinstance(self.window_id, int)):
+            raise ValueError("a window id is a number")
+        if self.pid is not None and (isinstance(self.pid, bool) or not isinstance(self.pid, int)):
+            raise ValueError("a pid is a number")
+        if self.tab_id is not None and (isinstance(self.tab_id, bool) or not isinstance(self.tab_id, int)):
+            raise ValueError("a tab id is a number")
+        if self.geometry is not None and (
+            not isinstance(self.geometry, tuple) or len(self.geometry) != 4 or any(not isinstance(v, int) for v in self.geometry)
+        ):
+            raise ValueError("geometry is a 4-tuple of integers")
+
+    def fingerprint(self) -> str:
+        """A short fingerprint of the target identity."""
+        items = [
+            self.kind,
+            self.name,
+            self.window_id,
+            self.pid,
+            self.title,
+            self.app_kind,
+            self.url,
+            self.tab_id,
+            self.path,
+            self.project_root,
+            self.job_id,
+            self.bound_from,
+        ]
+        raw = json.dumps([item for item in items if item not in (None, "")], ensure_ascii=True)
+        return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
+    def matches(self, ctx: "DesktopContext") -> str:
+        """A blank string means the target still matches the current observation."""
+        if self.kind == "window":
+            if ctx.window.window_id is not None and self.window_id is not None and ctx.window.window_id != self.window_id:
+                return "window changed"
+            if self.title and ctx.window.title and self.title != ctx.window.title:
+                return "title changed"
+            if self.app_kind and ctx.window.app_kind and self.app_kind != ctx.window.app_kind:
+                return "app changed"
+            return ""
+        if self.kind == "tab":
+            if ctx.tab is None:
+                return "tab missing"
+            if self.tab_id is not None and ctx.tab.tab_id is not None and self.tab_id != ctx.tab.tab_id:
+                return "tab changed"
+            if self.url and ctx.tab.url and self.url != ctx.tab.url:
+                return "page changed"
+            return ""
+        if self.kind == "project":
+            return "" if ctx.project == self.name else "project changed"
+        return ""
+
+
+@dataclass(frozen=True)
+class DesktopContext:
+    """The window, browser tab and user context seen at one moment, plus where each field came from."""
+
+    captured_at: float
+    window: TargetRef
+    tab: TargetRef | None = None
+    focused: str | None = None
+    selection: str | None = None
+    project: str = ""
+    task_id: str = ""
+    sources: Mapping[str, str] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "window", self.window)
+        object.__setattr__(self, "sources", MappingProxyType(dict(self.sources)))
+
+    def fresh(self, now: float, max_age: float) -> bool:
+        return now - self.captured_at <= max_age
+
+
+@dataclass(frozen=True)
 class Observation:
-    """The window the person was using, as the window manager reported it. Not ground truth."""
+    """Compatibility record: the window the person was using, as the window manager reported it. Not ground truth."""
 
     captured_at: float
     window_id: int | None
@@ -83,6 +178,10 @@ class Observation:
     app_label: str
     title: str
     source: str = "window_manager"
+
+    @property
+    def window(self) -> TargetRef:
+        return TargetRef(kind="window", name=self.app_label, window_id=self.window_id, title=self.title, app_kind=self.app_kind)
 
     def fresh(self, now: float, max_age: float) -> bool:
         return now - self.captured_at <= max_age
@@ -102,28 +201,6 @@ APPROVALS = {0: "none", 1: "none", 2: "approve", 3: "approve submit"}
 # The arguments that name what a step acts on, in the order they are looked for, and the kind of target each is.
 _TARGET_KEYS = (("window", "window"), ("app", "app"), ("site", "site"), ("page", "site"), ("project", "project"),
                 ("path", "file"), ("file", "file"), ("folder", "folder"), ("agent", "job"))
-
-
-@dataclass(frozen=True)
-class TargetRef:
-    """What a step acts on, by identity: the window, app, site, project, file, folder or coding agent its arguments
-    name ("none" when they name nothing). A window found when the step starts ("this window") carries its id once
-    the step is bound to it (voice_os.windows.BOUND); before that ``window_id`` is None."""
-
-    kind: str
-    name: str = ""
-    window_id: int | None = None
-
-    def __post_init__(self) -> None:
-        if not isinstance(self.kind, str) or not self.kind or not isinstance(self.name, str):
-            raise ValueError("a target has a kind and a name in words")
-        if self.window_id is not None and (isinstance(self.window_id, bool) or not isinstance(self.window_id, int)):
-            raise ValueError("a window id is a number")
-
-    def fingerprint(self) -> str:
-        """A short fingerprint of the identity (SHA-256 over kind, name and window id)."""
-        raw = json.dumps([self.kind, self.name, self.window_id])
-        return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
 
 def target_of(arguments: Mapping[str, str]) -> TargetRef:
@@ -245,14 +322,99 @@ class ActionResult:
         return self.outcome is Outcome.SUCCEEDED
 
 
-def observe(desktop: Any, clock: Callable[[], float] = time.time) -> Observation:
-    """The window under Voice OS, or the active one when Voice OS is not in front."""
+def observe(
+    desktop: Any,
+    *,
+    bridge: Any = None,
+    project: str = "",
+    task_id: str = "",
+    focus: bool = False,
+    selection: bool = False,
+    clock: Callable[[], float] = time.monotonic,
+) -> Observation | DesktopContext:
+    """The window under Voice OS, or the active one when Voice OS is not in front.
+
+    The legacy call path still returns a compact Observation for existing callers. Phase 8 callers may request a
+    full DesktopContext with the window, the browser tab, focus and selection metadata, and the task/project ids.
+    """
     from voice_os.dictation import window_in_use
 
     target = window_in_use(desktop)
+    now = clock()
     if target is None:
-        return Observation(clock(), None, "", "", "")
-    return Observation(clock(), target.wid, target.kind, target.label, target.title)
+        empty = Observation(now, None, "", "", "")
+        if bridge is None and project == "" and task_id == "" and not focus and not selection:
+            return empty
+        return DesktopContext(
+            captured_at=now,
+            window=TargetRef(kind="window", name="", window_id=None, title="", app_kind=""),
+            tab=None,
+            focused=None if not focus else None,
+            selection=None if not selection else None,
+            project=project,
+            task_id=task_id,
+            sources={"window": "none", "tab": "none", "focused": "none", "selection": "none", "project": "none", "task_id": "none"},
+        )
+
+    window = TargetRef(
+        kind="window",
+        name=target.label,
+        window_id=target.wid,
+        pid=getattr(target, "pid", None),
+        title=target.title,
+        app_kind=getattr(target, "kind", ""),
+    )
+    if bridge is None and project == "" and task_id == "" and not focus and not selection:
+        return Observation(now, window.window_id, window.app_kind, window.name, window.title, "window_manager")
+
+    tab = None
+    if bridge is not None:
+        bridge_state = getattr(bridge, "snapshot", None)
+        if callable(bridge_state):
+            data = bridge_state()
+            if isinstance(data, Mapping):
+                tab = TargetRef(
+                    kind="tab",
+                    name=str(data.get("title") or data.get("name") or target.title),
+                    window_id=window.window_id,
+                    pid=window.pid,
+                    title=str(data.get("title") or target.title),
+                    app_kind=window.app_kind,
+                    url=str(data.get("url") or ""),
+                    tab_id=data.get("tab_id"),
+                )
+    if tab is None and getattr(target, "title", ""):
+        tab = TargetRef(kind="tab", name=target.title, window_id=window.window_id, pid=window.pid, title=target.title, app_kind=window.app_kind)
+
+    focused = None
+    if focus:
+        focused = ""
+        try:
+            focused = str(getattr(desktop, "focused", "") or "")
+        except Exception:
+            focused = None
+    selection_value = None
+    if selection:
+        selection_value = ""  # selection is only read on explicit request; do not guess.
+
+    sources = {
+        "window": "window_manager",
+        "tab": "bridge" if tab is not None and bridge is not None else "title" if tab is not None else "none",
+        "focused": "atspi" if focused is not None else "none",
+        "selection": "atspi" if selection_value is not None else "none",
+        "project": "store" if project else "none",
+        "task_id": "store" if task_id else "none",
+    }
+    return DesktopContext(
+        captured_at=now,
+        window=window,
+        tab=tab,
+        focused=focused if focus else None,
+        selection=selection_value if selection else None,
+        project=project,
+        task_id=task_id,
+        sources=sources,
+    )
 
 
 def request_for(capability: str, arguments: Mapping[str, str], capabilities: Mapping[str, Any], operation_id: str = "") -> ActionRequest | None:

@@ -1,5 +1,11 @@
 # Test log
 
+## 2026-11-09 — Freshness fix for stale desktop context before bound-step execution
+
+- **Command:** `cd /home/ahmad/Desktop/OS && .venv/bin/python -m pytest tests/test_contracts.py tests/test_action_specs.py -q`
+- **Result:** `31 passed, 41 subtests passed in 1.81s`.
+- **Verdict:** PASS. The runtime now re-observes stale desktop context before execution, and the bound-step/action-spec contract remains green.
+
 ## 2026-11-03 — Approved merge landed and pushed
 
 - **Command:** `cd /home/ahmad/Desktop/OS && git status --short --branch && echo '---' && .venv/bin/python -m pytest -q && echo '---' && git push origin main`
@@ -1615,3 +1621,16 @@ the records in `state/backups/2026-11-06-phase7/`:
   24 files) → **498 passed, 1194 subtests, 0 failed**; `mypy --strict src` → no issues (117 files); `ruff check src
   tests scripts` → clean; `ptt.py` 1,987 lines (budget 1,987), `autopilot.py` 1,092. **PASS.** Full suite: not run
   here (left to the integration run).
+## 2026-11-09 18:40 MST — Phase 8 context contract (p8-observed)
+
+- **Command:** `.venv/bin/python -m pytest tests/test_contracts.py tests/test_action_specs.py -q`
+- **Result:** **30 passed, 41 subtests passed, 0 failed**.
+- **What changed:** Added the Phase 8 `DesktopContext` and extended `TargetRef` with the richer identity metadata while preserving the existing `Observation` return path for legacy callers. The new contract keeps the window-only interface working with no runtime breakage.
+- **Status:** phase 8 context contract is in place; the remaining freshness-bound checks are the next code slice.
+
+## 2026-11-09 18:38 MST — Phase 8 project-scoped memory
+
+- **Commands:** `.venv/bin/python -m pytest tests/test_contextstore.py tests/test_remember.py -q --tb=short`; `.venv/bin/python -m pytest tests/test_m2.py tests/test_autonomy.py -q --tb=short`; `.venv/bin/ruff check src/voice_os/contextstore.py src/voice_os/remember.py src/voice_os/folderpick.py src/voice_os/runtime.py tests/test_contextstore.py tests/test_remember.py`; `.venv/bin/mypy --strict src/voice_os/contextstore.py src/voice_os/remember.py src/voice_os/folderpick.py src/voice_os/runtime.py`.
+- **Results:** memory/context tests: **48 passed, 36 subtests passed**; runtime/autonomy: **72 passed, 118 subtests passed**; Ruff: **All checks passed**. Mypy could not start because `.venv/bin/mypy` does not exist. VS Code diagnostics reported no errors in changed files.
+- **What changed:** schema-2 scoped rows and schema-1 migration; guarded project-only forgetting; “that is wrong” correction prompt; folder correction through exact visible-folder resolution; persisted capability/action/task/verification provenance; weekday age in recall.
+- **Verdict:** focused automated checks PASS; strict mypy and manual desktop/browser/microphone acceptance remain unverified. Intermediate red runs during development exposed and then closed local fixture, scope, and task-grouping defects.

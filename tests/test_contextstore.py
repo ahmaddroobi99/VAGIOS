@@ -93,7 +93,23 @@ class StoreTests(Base):
         self.store()
         self.assertEqual((_mode(self.state), _mode(self.path)), (0o700, 0o600))
         with sqlite3.connect(self.path) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 1)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
+
+    def test_schema_one_rows_migrate_to_scope_keys(self):
+        self.state.mkdir(mode=0o700)
+        with sqlite3.connect(self.path) as db:
+            db.execute("CREATE TABLE items (item TEXT PRIMARY KEY, task TEXT NOT NULL, value TEXT NOT NULL, "
+                       "created REAL NOT NULL, updated REAL NOT NULL, expires REAL NOT NULL)")
+            db.execute("INSERT INTO items VALUES ('page', '', '{\"opened_page\": {\"title\": \"Legacy page\", "
+                       "\"url\": \"https://example.org/legacy\"}}', "
+                       "1, ?, ?)", (self.clock.now, self.clock.now + 60))
+            db.execute("PRAGMA user_version = 1")
+        store = self.store()
+        self.assertEqual(store.restore({}), 1)
+        self.assertEqual(store.entries["page"].scope, "session:legacy")
+        with sqlite3.connect(self.path) as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
+            self.assertEqual(db.execute("SELECT scope, item FROM items").fetchone(), ("session:legacy", "page"))
 
     def test_an_item_written_through_comes_back_after_a_restart_in_its_shape(self):
         notes: dict[str, object] = {
@@ -125,6 +141,15 @@ class StoreTests(Base):
         self.assertEqual(again.sync(restored), 0)
         self.assertIn(b"kalman filter", self.raw())
         self.assertNotIn(b"the text", self.raw())
+
+    def test_action_and_verification_provenance_survive_a_restart(self):
+        notes: dict[str, object] = {OPENED_FILE: "/home/a/Documents/notes.txt"}
+        self.store().sync(notes, capability="open_file", action_id="action-1", audit_task_id="task-1",
+                          verified=True)
+
+        entry = self.store().entries["file"]
+        self.assertEqual((entry.capability, entry.action_id, entry.audit_task_id, entry.verified),
+                         ("open_file", "action-1", "task-1", True))
 
     def test_a_key_the_session_drops_is_deleted_from_the_file(self):
         notes: dict[str, object] = {"summary": "It explains the filter.", "summary_url": WIKI}
@@ -291,9 +316,10 @@ class DamageTests(Base):
         self.assertIn("set the file aside", self.store().problem)
         store = self.store()
         with sqlite3.connect(self.path) as db:
-            db.execute("INSERT INTO items VALUES ('page', '', 'not json', 1, ?, ?)",
+            db.execute("INSERT INTO items VALUES ('session:legacy', 'page', '', 'not json', 1, ?, ?, '', '', '', 0)",
                        (self.clock.now, self.clock.now + 60))
-            db.execute("INSERT INTO items VALUES ('nonsense', '', '{}', 1, ?, ?)", (self.clock.now, self.clock.now + 60))
+            db.execute("INSERT INTO items VALUES ('session:legacy', 'nonsense', '', '{}', 1, ?, ?, '', '', '', 0)",
+                       (self.clock.now, self.clock.now + 60))
         store = self.store()
         self.assertEqual((store.entries, store.problem), ({}, ""))
         with sqlite3.connect(self.path) as db:

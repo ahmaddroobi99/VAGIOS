@@ -55,6 +55,16 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(gate(3, read_only=False, dry_run=False), "confirm_echo")
         self.assertEqual(gate(4, read_only=False, dry_run=False), "block")
 
+    def test_capability_contract_exposes_phase8_fields(self):
+        capability = CAPABILITIES["launch_application"]
+        self.assertEqual(capability.target_kind, "app")
+        self.assertEqual(capability.method, "launch")
+        self.assertEqual(capability.verify_level, "effect")
+        self.assertEqual(capability.expects, "the app is open and active")
+        self.assertTrue(callable(capability.bind))
+        self.assertTrue(callable(capability.goal))
+        self.assertTrue(callable(capability.valid))
+
 
 class RuntimeTests(unittest.TestCase):
     def test_unknown_capability_is_rejected_even_if_the_task_claims_tier_zero(self):

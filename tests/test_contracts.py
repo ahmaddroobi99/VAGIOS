@@ -13,8 +13,11 @@ from dataclasses import replace
 from tests.test_browse import _browser
 from tests.test_controls import _actor
 from tests.test_dictation import _firefox
-from voice_os.contracts import Outcome, classify, observe, request_for, result_from_records
+from voice_os.cancel import CancelToken
+from voice_os.contracts import DesktopContext, Outcome, TargetRef, classify, observe, request_for, result_from_records
 from voice_os.registry import CAPABILITIES
+from voice_os.runtime import Runtime
+from voice_os.task import Step
 
 
 def _record(**fields):
@@ -84,6 +87,57 @@ class ObservationTests(unittest.TestCase):
         self.assertEqual((seen.window_id, seen.app_kind, seen.app_label, seen.source), (wid, "browser", "Firefox", "window_manager"))
         self.assertTrue(seen.fresh(101.0, 2.0))
         self.assertFalse(seen.fresh(103.0, 2.0))
+
+    def test_phase8_desktop_context_has_sources_and_freshness(self):
+        window = TargetRef(kind="window", name="Notes", window_id=42, pid=99, title="Notes", geometry=(0, 0, 800, 600), app_kind="editor")
+        tab = TargetRef(kind="tab", name="Project Plan", window_id=42, pid=99, title="Project Plan", url="https://example.com/project-plan", tab_id=7)
+        ctx = DesktopContext(
+            captured_at=100.0,
+            window=window,
+            tab=tab,
+            focused="textbox:search",
+            selection="planned task",
+            project="/repo",
+            task_id="task-3",
+            sources={"window": "window_manager", "tab": "bridge", "focused": "atspi", "selection": "atspi", "project": "store", "task_id": "store"},
+        )
+        self.assertEqual(ctx.window.window_id, 42)
+        self.assertEqual(ctx.tab.url, "https://example.com/project-plan")
+        self.assertTrue(ctx.fresh(101.0, 2.0))
+        self.assertFalse(ctx.fresh(103.0, 2.0))
+
+    def test_runtime_reobserves_before_a_tier_2_step_runs(self):
+        desk, wid, _panel, _page = _firefox()
+        calls = []
+
+        def run(arguments, ctx):
+            calls.append(arguments["wid"])
+            return "Pressed."
+
+        capability = replace(CAPABILITIES["press_keys"], run=run, verify=lambda arguments, ctx, said: (True, "pressed"))
+        runtime = Runtime(desk, CancelToken(), capabilities={"press_keys": capability}, clock=lambda: 100.0)
+        runtime.notes["desktop_context"] = DesktopContext(
+            captured_at=0.0,
+            window=TargetRef(kind="window", name="Other", window_id=999, pid=7, title="Other", app_kind="browser"),
+            tab=None,
+            sources={"window": "window_manager", "tab": "none", "focused": "none", "selection": "none", "project": "none", "task_id": "none"},
+        )
+        step = Step(
+            id="press-1",
+            capability="press_keys",
+            arguments={"keys": "Return", "times": "1", "wid": str(wid), "title": "Firefox"},
+            expects="the Enter key reached the target window",
+            timeout_s=1.0,
+            retry_limit=0,
+            idempotent=True,
+            recovery="Stop and say what failed.",
+            on_cancel="Kill the worker process group and do not start the next step.",
+        )
+
+        runtime._once(capability, step)
+        self.assertEqual(calls, [str(wid)])
+        self.assertEqual(runtime.notes["desktop_context"].window.window_id, wid)
+        self.assertGreater(runtime.notes["desktop_context"].captured_at, 0.0)
 
 
 class StepOutcomeTests(unittest.TestCase):

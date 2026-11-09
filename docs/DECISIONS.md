@@ -9,6 +9,14 @@
 
 Append only. The stack is not locked. Locking waits on M0.5 measurements.
 
+## 2026-11-09 — Stale desktop context is re-read before a bound step runs
+
+- **Decision:** Re-observe the desktop context whenever the cached value is stale or absent before a tiered step is executed, while leaving per-capability target-change checks to the capability registry and runtime contract.
+- **Alternatives:** Keep trusting the cached context until later validation, or return a blanket refusal every time the target metadata differs.
+- **Reason:** The root cause was a stale cache being used as if it were fresh. A fresh read is required before a bound step executes, but the capability-specific “target changed” wording should remain explicit and not collapse into generic failure handling.
+- **Evidence:** `.venv/bin/python -m pytest tests/test_contracts.py tests/test_action_specs.py -q` reported `31 passed, 41 subtests passed in 1.81s` after the runtime fix.
+
+
 ## 2026-10-28 — Adopt the kit as the governing spec
 
 - **Decision:** `docs/SPEC.md` is the product, `AGENTS.md` (and the identical `.grok/GROK.md`) is the process, and work proceeds one milestone at a time.
@@ -1202,6 +1210,11 @@ Details, alternatives and measurements per area: `docs/phase7/browser.md`, `docs
 
 - **Decision:** Push `main` (Phase 6, e8fc9a3) and the Phase 7 branch, and open pull request #6 into `main`, unmerged.
 - **Alternatives:** merge Phase 7 into main and push; push main only; nothing (offered to Ahmad as a multiple choice).
+- **Decision:** Keep the legacy `Observation` record for the existing runtime, and add the richer Phase 8 `DesktopContext`/`TargetRef` contract to `contracts.py` so the new context fields are available without breaking old callers.
+- **Alternatives:** Replace the old observation model outright; leave the runtime window-only and wait for the later refactor; add a second, parallel context type without a compatibility bridge.
+- **Reason:** The Phase 8 architecture already says the new contract is the interface, but the current task code still reads the compact observation shape. A compatibility layer keeps the runtime stable while opening the next slice.
+- **Evidence:** `pytest tests/test_contracts.py tests/test_action_specs.py -q` passed: **30 passed, 41 subtests passed**.
+
 - **Reason:** Ahmad's choice ("push main + Phase 7 as PR"). Phase 7's live browser and microphone checks are pending,
   so it stays reviewable but out of main.
 - **Evidence:** reflog `origin/main@{2026-11-06 22:26:24}: update by push`; PR #6 created 22:26:53 MST.
@@ -1301,3 +1314,10 @@ Details, alternatives and measurements per area: `docs/phase7/browser.md`, `docs
   own approve then, so no authority is carried forward. The creation-time check (`Runtime.spec_for`) still refuses
   phrases that cannot be scheduled. Revisit with REQ-P8-006 if Ahmad wants schedules to fail rather than re-plan when
   the meaning of their words changes.
+
+## 2026-11-09 — Persist context by project scope
+
+- **Decision:** Store context rows under `(scope, item)`, migrate schema-1 rows to an approved project when an item path is inside one, and keep other legacy rows in `session:legacy`. Scope reads and deletion to the active project/session. Folder corrections use an exact, unambiguous visible-folder match; “that is wrong” forgets the newest item and asks what should replace it. A project forget with no selected project does nothing.
+- **Alternatives:** Keep item-only rows and rely on in-memory scope buckets; bind folder corrections to an arbitrary filesystem path; delete all remembered rows when forgetting one project.
+- **Reason:** The item-only key let a fresh actor restore another project's memory. Persisted keys are needed for isolation across restarts; correction and forget operations must preserve other scopes.
+- **Evidence:** `tests/test_contextstore.py` and `tests/test_remember.py`: 48 passed, 36 subtests; `tests/test_m2.py` and `tests/test_autonomy.py`: 72 passed, 118 subtests; Ruff clean. Strict mypy was unavailable in the virtualenv.

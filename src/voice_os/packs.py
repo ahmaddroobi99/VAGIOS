@@ -46,6 +46,12 @@ class PackCapability:
     # The reply says what the screen shows (words read by OCR, titles): the audit log keeps its length, never its
     # words, whether or not it was verified (voice_os.runtime).
     private: bool = False
+    # Phase 8 contract metadata: target, method and verification contract. The pack capabilities do not need to fill
+    # every field today, but the contract is explicit and the shape is available to the runtime and tests.
+    target_kind: str = "none"
+    method: str = "run"
+    verify_level: str = "effect"
+    expects: str = "the action has the expected effect"
     # Makes the step's arguments exact before its tier is computed and anything is asked (Runtime._bind), as "my
     # newest download" becomes one file name: "click twelve" becomes the label that number twelve showed. It
     # changes the arguments in place and returns "" when bound, else what to say instead of running the step.

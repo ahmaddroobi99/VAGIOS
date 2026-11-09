@@ -144,6 +144,13 @@ def folder_options(home: Path) -> list[Option]:
     return options
 
 
+def correction_folder(name: str, home: Path) -> Option | None:
+    """Resolve a spoken correction only when one visible folder has that exact spoken name."""
+    wanted = _spoken_form(name)
+    matches = [option for option in folder_options(home) if _spoken_form(option.name) == wanted]
+    return matches[0] if len(matches) == 1 else None
+
+
 def _spoken_form(name: str) -> str:
     return " ".join(re.sub(r"[^a-z0-9]+", " ", name.casefold()).split())
 
