@@ -525,7 +525,8 @@ class Runtime:
             return said
         finally:
             # What the step left in the notes is remembered, stopped or not (voice_os.contextstore).
-            self.memory.after(step.capability, task.status == "verified", said, self.notes, before)
+            self.memory.after(step.capability, task.status == "verified", said, self.notes, before,
+                              audit_task_id=task.id, action_id=task.action_id)
 
     def _attempts(self, task: Task, step: Step, approval: str) -> str:
         capability = self.capabilities[step.capability]
