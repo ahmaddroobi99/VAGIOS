@@ -98,6 +98,60 @@ class Observation:
         return now - self.captured_at <= max_age
 
 
+def _whole(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+@dataclass(frozen=True)
+class ObservedTarget:
+    """A window, or the browser tab it shows, as observe_context saw it (Phase 8, REQ-P8-001.1). Data only: it has no
+    fingerprint and is never compared with an approved target. What a step acts on is a TargetRef, bound and checked
+    again just before the step runs by voice_os.targets.locate and changed, which read the desktop themselves."""
+
+    kind: str
+    name: str = ""
+    window_id: int | None = None
+    pid: int | None = None
+    # The plain title (voice_os.dictation.plain_title): the unsaved mark that comes and goes is not in it.
+    title: str = ""
+    geometry: tuple[int, int, int, int] | None = None
+    app_kind: str = ""
+    # As voice_os.pagecontrol.source_link keeps an address: no user name or password, no private query values.
+    url: str = ""
+    tab_id: int | None = None
+
+    def __post_init__(self) -> None:
+        if self.kind not in {"window", "tab"} or not isinstance(self.name, str) or not isinstance(self.title, str):
+            raise ValueError("an observed target is a window or a tab, with its name and title in words")
+        if any(value is not None and not _whole(value) for value in (self.window_id, self.pid, self.tab_id)):
+            raise ValueError("a window id, pid or tab id is a number")
+        if self.geometry is not None and (not isinstance(self.geometry, tuple) or len(self.geometry) != 4
+                                          or not all(_whole(value) for value in self.geometry)):
+            raise ValueError("geometry is four whole numbers")
+
+
+@dataclass(frozen=True)
+class DesktopContext:
+    """The window in use, its browser tab and the work in hand at one moment, with where each field came from:
+    "window_manager", "bridge", "title", "atspi", "store", or "none" for a field that was not read (REQ-P8-001.3).
+    Observation only: it authorizes nothing (voice_os.targets binds and checks what a step acts on)."""
+
+    captured_at: float
+    window: ObservedTarget
+    tab: ObservedTarget | None = None
+    focused: str | None = None
+    selection: str | None = None
+    project: str = ""
+    task_id: str = ""
+    sources: Mapping[str, str] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "sources", MappingProxyType(dict(self.sources)))
+
+    def fresh(self, now: float, max_age: float) -> bool:
+        return now - self.captured_at <= max_age
+
+
 @dataclass(frozen=True)
 class ActionRequest:
     operation_id: str
@@ -392,6 +446,54 @@ def observe(desktop: Any, clock: Callable[[], float] = time.time) -> Observation
     if target is None:
         return Observation(clock(), None, "", "", "")
     return Observation(clock(), target.wid, target.kind, target.label, target.title)
+
+
+def _read(read: Callable[[], Any]) -> Any:
+    """What one reader of the desktop or the add-on gives, or None when it fails: an observation never raises."""
+    try:
+        return read()
+    except Exception:
+        return None
+
+
+def observe_context(desktop: Any, *, bridge: Any = None, project: str = "", task_id: str = "",
+                    clock: Callable[[], float] = time.monotonic) -> DesktopContext:
+    """The window in use (voice_os.dictation.window_in_use: its id, pid, plain title, geometry and kind), the tab a
+    Firefox window shows, and the project and task given, each with its source (REQ-P8-001.1).
+
+    ``bridge`` reports a Firefox window's page as the runtime's screen does with the Bridge add-on
+    (``page_snapshot(wid)``, voice_os.bridge.BridgedScreen); without a report the tab is known by the window title
+    only (source "title"). Only a browser window has a tab. A field not read has no value and the source "none"
+    (REQ-P8-001.3): the focused element and the selected text are never read here. Phase 8 port of Codex's observe()
+    (887215c); observe() itself still gives the Observation its callers read."""
+    from voice_os.dictation import plain_title, window_in_use
+    from voice_os.pagecontrol import source_link
+
+    now = clock()
+    sources = {"window": "none", "tab": "none", "focused": "none", "selection": "none",
+               "project": "store" if project else "none", "task_id": "store" if task_id else "none"}
+    target = _read(lambda: window_in_use(desktop))
+    if target is None:
+        return DesktopContext(now, ObservedTarget("window"), project=project, task_id=task_id, sources=sources)
+    pid = _read(lambda: desktop.pid(target.wid))
+    shape = _read(lambda: tuple(desktop.geometry(target.wid)))
+    geometry = shape if isinstance(shape, tuple) and len(shape) == 4 and all(map(_whole, shape)) else None
+    window = ObservedTarget("window", target.label, target.wid, pid if _whole(pid) and pid > 0 else None,
+                            plain_title(target.title), geometry, target.kind)
+    sources["window"] = "window_manager"
+    tab = None
+    if target.kind == "browser":
+        page = _read(lambda: bridge.page_snapshot(target.wid)) if bridge is not None else None
+        if page is not None:
+            title = str(getattr(page, "title", "") or "")
+            number = getattr(getattr(page, "tab", None), "id", None)
+            tab = ObservedTarget("tab", title, target.wid, window.pid, title, geometry, target.kind,
+                                 source_link(str(getattr(page, "url", "") or "")), number if _whole(number) else None)
+            sources["tab"] = "bridge"
+        else:
+            tab = ObservedTarget("tab", window.title, target.wid, window.pid, window.title, geometry, target.kind)
+            sources["tab"] = "title"
+    return DesktopContext(now, window, tab, project=project, task_id=task_id, sources=sources)
 
 
 def request_for(capability: str, arguments: Mapping[str, str], capabilities: Mapping[str, Any], operation_id: str = "") -> ActionRequest | None:
