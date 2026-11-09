@@ -120,14 +120,20 @@ class SpecTests(unittest.TestCase):
         self.assertEqual(ActionSpec.from_json({**row, "target": {"kind": "window", "name": "x", "window_id": "12"}}),
                          "a window id is a number")
 
-    def test_the_digest_covers_capability_arguments_target_tier_and_goal_and_nothing_else(self):
+    def test_the_digest_covers_capability_arguments_target_tier_goal_and_words_but_not_the_action_id(self):
+        # The words count: a pack's claim is read from them when a stored spec runs (Runtime.run_spec, _claimed).
         base = _spec().digest()
         for change in ({"capability": "open_library"}, {"arguments": {"site": "gmail"}},
                        {"target": TargetRef("site", "gmail")}, {"tier": 2, "approval": "approve"},
-                       {"goal": "Open Gmail."}):
+                       {"goal": "Open Gmail."}, {"phrase": "open github please"}):
             with self.subTest(change=change):
                 self.assertNotEqual(_spec(**change).digest(), base)
-        self.assertEqual(_spec(action_id="other:3", phrase="open github please").digest(), base)
+        self.assertEqual(_spec(action_id="other:3").digest(), base)
+
+    def test_a_stored_row_whose_words_changed_is_refused(self):
+        row = _spec().to_json()
+        self.assertEqual(ActionSpec.from_json({**row, "phrase": "click number one"}),
+                         "it was changed after it was stored")
 
     def test_a_stored_row_whose_time_limit_retries_idempotence_or_expected_outcome_changed_is_refused(self):
         """The part-1 review: the digest covers how the step runs as well as what it does, so a row edited to run
@@ -146,6 +152,8 @@ class SpecTests(unittest.TestCase):
         older = {key: value for key, value in row.items() if key != "format"}
         self.assertEqual(ActionSpec.from_json(older), "it was stored by an older Voice OS")
         self.assertEqual(ActionSpec.from_json({**row, "format": 1}), "it was stored by an older Voice OS")
+        # Format 3 digests left the words out: such a row is older, not "changed".
+        self.assertEqual(ActionSpec.from_json({**row, "format": 3}), "it was stored by an older Voice OS")
         self.assertEqual(ActionSpec.from_json(row), _spec())
 
     def test_arguments_cannot_be_changed_through_the_spec(self):

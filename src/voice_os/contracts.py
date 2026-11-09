@@ -196,9 +196,10 @@ def expected(expects: str, arguments: Mapping[str, str]) -> str:
     return _PLACEHOLDER.sub(lambda found: str(arguments.get(found.group(1), found.group(0))), expects)
 
 
-# Format 3 adds the required method/verification level and the observed target identity to the digest.
+# Format 3 adds the required method/verification level and the observed target identity to the digest; format 4
+# adds the words, which a pack's claim is read from when the step runs (voice_os.runtime.Runtime.run_spec).
 # Older action specs cannot silently inherit a new execution contract; the task must be planned again.
-SPEC_FORMAT = 3
+SPEC_FORMAT = 4
 OLDER = "it was stored by an older Voice OS"
 # What the person says before a step of each tier runs (voice_os.policy.gate, voice_os.approvals.PHRASES).
 APPROVALS = {0: "none", 1: "none", 2: "approve", 3: "approve submit"}
@@ -259,7 +260,7 @@ class ActionSpec:
     """One step of a task, typed and planned once (REQ-P8-006.1; the fields of docs/PHASE8_REQUIREMENTS.md §8.1).
 
     Made when the step's words are planned (voice_os.runtime.Runtime.spec_for), kept with the task (the task store,
-    a plan's step) and run from these fields (Runtime.run_spec): the words are kept for display only. The tier and
+    a plan's step) and run from these fields (Runtime.run_spec): the words are never planned again. The tier and
     approval come from the registry, never from a model or a page, and are checked against it again before the
     step runs. Constructing one with a field missing or wrong raises.
     """
@@ -284,7 +285,8 @@ class ActionSpec:
     # The goal line the plan, "Say approve to …" and the audit log use, and what should be true afterwards.
     goal: str
     expects: str
-    # The words the step came from, for display only.
+    # The words the step came from: said in the plan, and what a pack's claim is read from when a spec with no bound
+    # target or preview runs (voice_os.runtime.Runtime.run_spec); never planned again.
     phrase: str
     # SHA-256 of the exact preview, without persisting its potentially private words.
     preview_digest: str = ""
@@ -321,11 +323,11 @@ class ActionSpec:
 
     def digest(self) -> str:
         """SHA-256 over what the step does and how it runs: every field but the action id (given when the task is
-        stored) and the words (display only). A stored row whose time limit, retries, idempotence, expected outcome
-        or check was changed after it was written no longer matches, as one whose capability or arguments were."""
+        stored). A stored row whose time limit, retries, idempotence, expected outcome, check or words were changed
+        after it was written no longer matches, as one whose capability or arguments were."""
         raw = json.dumps([self.capability, dict(sorted(self.arguments.items())), self.target.fingerprint(),
                           self.tier, self.goal, self.timeout_s, self.idempotent, self.retry_limit, self.expects,
-                          self.verification, self.verify_level, self.method, self.preview_digest])
+                          self.verification, self.verify_level, self.method, self.preview_digest, self.phrase])
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
     def to_json(self) -> dict[str, Any]:
