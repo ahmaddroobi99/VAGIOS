@@ -28,7 +28,7 @@ from tests.test_m5 import _field, _form
 from voice_os.audit import AuditLog
 from voice_os.cancel import CancelToken
 from voice_os.contracts import Outcome, classify, result_from_records
-from voice_os.forms import FormNote, FormSession, inspect_active
+from voice_os.forms import FormNote, FormSession, _press, inspect_active
 from voice_os.orchestrator import Hooks, Orchestrator
 from voice_os.ptt import Actor
 from voice_os.taskstore import TaskStore
@@ -253,6 +253,17 @@ class SubmitOutcomeTests(unittest.TestCase):
         self.assertIs(classify(record), Outcome.UNKNOWN)
         self.assertEqual(page.presses, [True])
 
+    def test_a_press_the_toolkit_did_not_answer_is_looked_at_and_never_called_not_run(self):
+        # The press call failed with no answer (_press gives None): it may have reached the page.
+        for then, expected, outcome in ((None, STILL_THERE, Outcome.UNKNOWN), ("next page", SUBMITTED, Outcome.SUCCEEDED)):
+            with self.subTest(then=then):
+                page = Page(then)
+                page.snapshot.buttons[0].press = lambda page=page: page.presses.append(True)
+                _actor, said, record = _submit(page)
+                self.assertEqual(said, expected)
+                self.assertIs(classify(record), outcome)
+                self.assertEqual(page.presses, [True])
+
     def test_a_press_the_toolkit_refused_is_not_run_and_nothing_is_read_again(self):
         page = Page()
         page.snapshot.buttons[0].press = lambda: False
@@ -374,6 +385,22 @@ class _Node:
         return types.SimpleNamespace(getText=lambda start, end: self.text[start:end])
 
 
+class _Action:
+    """AT-SPI's Action interface of a button: its action names, and what doAction answers or raises."""
+
+    def __init__(self, names: tuple[str, ...], answer: object) -> None:
+        self.nActions, self.names, self.answer, self.done = len(names), names, answer, []
+
+    def getName(self, index: int) -> str:
+        return self.names[index]
+
+    def doAction(self, index: int) -> bool:
+        self.done.append(index)
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return bool(self.answer)
+
+
 class AccessibleReadTests(unittest.TestCase):
     def test_the_window_and_the_fields_the_page_marks_invalid_are_read(self):
         # What the press is judged by: the window the form is in, and AT-SPI's invalid-entry state.
@@ -397,6 +424,28 @@ class AccessibleReadTests(unittest.TestCase):
         self.assertEqual((snapshot.pid, snapshot.window_id, snapshot.window), (50, "7", TITLE))
         self.assertEqual({item.label: item.invalid for item in snapshot.fields}, {"First name": False, "Email": True})
         self.assertEqual([button.label for button in snapshot.buttons], ["Submit"])
+
+    def test_a_press_that_fails_with_no_answer_may_have_been_pressed(self):
+        cases = (
+            ((("press",), True), True, [0]),
+            ((("focus", "click"), True), True, [1]),
+            ((("press",), False), False, [0]),
+            # The call over D-Bus timed out or failed: the page may have had it.
+            ((("press",), RuntimeError("Timeout was reached")), None, [0]),
+            # Nothing to press.
+            (((), True), False, []),
+        )
+        for (names, answer), pressed, done in cases:
+            with self.subTest(names=names, answer=answer):
+                action = _Action(names, answer)
+                node = types.SimpleNamespace(queryAction=lambda action=action: action)
+                self.assertIs(_press(node)(), pressed)
+                self.assertEqual(action.done, done)
+
+        def no_action():
+            raise NotImplementedError("no Action interface")
+
+        self.assertIs(_press(types.SimpleNamespace(queryAction=no_action))(), False)
 
 
 if __name__ == "__main__":

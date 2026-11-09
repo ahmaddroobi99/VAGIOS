@@ -84,6 +84,8 @@ class Field:
 @dataclass
 class Button:
     label: str
+    # True when the toolkit took the press; False when it refused it or offers none; None when the call failed
+    # with no answer, so the press may have reached the page (_press).
     press: object = None
 
 
@@ -389,10 +391,12 @@ class FormSession:
             return "There is no submit button."
         before = _Seen.of(current)
         # Pressed once; whatever is seen afterwards, never again for this approval.
-        if not button.press():
+        pressed = button.press()
+        if pressed is not None and not pressed:
             said = "The submit button did not run."
             self._log("submit_form", 3, said, False, "not clicked", 0, "", "spoken")
             return said
+        # Taken, or asked with no answer (None): either may have sent the form, so what it did is looked at.
         verdict = self._after_press(before)
         self._log("submit_form", 3, verdict.said, verdict.verified, verdict.evidence, len(verdict.labels),
                   ",".join(verdict.labels), "spoken")
@@ -823,19 +827,26 @@ def _setter(node: Any) -> Callable[..., bool]:
     return set_text
 
 
-def _press(node: Any) -> Callable[..., bool]:
-    def press(node: Any = node) -> bool:
+def _press(node: Any) -> Callable[..., bool | None]:
+    """The button's press (Button.press): its click, press or activate action, else its first.
+
+    True says the toolkit took the press, not that the page acted on it. A button with no action, or a False
+    answer, was not pressed. A doAction that fails with no answer (an AT-SPI call over D-Bus that times out or
+    errs) may still have reached the page: None, which confirm_submit looks at as a press, never as "not run"."""
+
+    def press(node: Any = node) -> bool | None:
         try:
             action = node.queryAction()
-            for index in range(action.nActions):
-                label = (action.getName(index) or "").lower()
-                if label in {"click", "press", "activate"}:
-                    return bool(action.doAction(index))
-            if action.nActions:
-                return bool(action.doAction(0))
+            names = [(action.getName(index) or "").lower() for index in range(action.nActions)]
         except Exception:
             return False
-        return False
+        if not names:
+            return False
+        chosen = next((index for index, name in enumerate(names) if name in {"click", "press", "activate"}), 0)
+        try:
+            return bool(action.doAction(chosen))
+        except Exception:
+            return None
 
     return press
 
