@@ -1190,7 +1190,7 @@ def goal_line(capability: str, arguments: dict[str, str]) -> str:
         name = arguments.get("name", "")
         return "Open the first repository." if name == "1" else f"Open the {name} repository."
     packed = packs.capabilities().get(capability)
-    if packed is not None:
+    if packed is not None and packed.goal is not None:
         return packed.goal(arguments)
     return browsing.get(capability, "Run a control.")
 

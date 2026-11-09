@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
@@ -62,7 +63,7 @@ _SEVERITY = (Outcome.UNKNOWN, Outcome.FAILED, Outcome.CANCELLED, Outcome.BLOCKED
 STALE_SPEC = "spec no longer matches the registry"
 _NOT_RUN = frozenset(
     {"dry run", "read only", "blocked", "unknown capability", "arguments do not match", "privileged argument",
-     STALE_SPEC}
+     STALE_SPEC, "target changed", "target unavailable"}
 )
 # The key may already have been pressed or the work may have started. A click after which its window was no longer
 # shown (voice_os.clicks) may have done anything.
@@ -71,6 +72,15 @@ _UNCONFIRMED = frozenset({
     # send_message: Enter was pressed once and the box, or the agent's screen, did not show what it did.
     "no read-back after Enter", "screen unchanged after Enter",
 })
+
+
+def private_evidence(evidence: str) -> str:
+    """Keep only fixed outcome codes or a length, preserving uncertainty without recording screen words."""
+    if evidence in _NOT_RUN | _UNCONFIRMED | {
+        "cancelled", "read-back differed", "VS Code's title changed while it was read",
+    }:
+        return evidence
+    return f"Private evidence: {len(evidence)} characters."
 
 
 @dataclass(frozen=True)
@@ -97,9 +107,98 @@ class ActionRequest:
     idempotent: bool
 
 
-# The stored form of an ActionSpec (to_json): 2 since its digest covers the time limit, retries, idempotence, the
-# expected outcome and the check. A row without it was written by an older Voice OS and is refused.
-SPEC_FORMAT = 2
+# The capability contract (Phase 8 roadmap task 2, REQ-P8-006.2): what every capability states, with no default.
+# How well its check can see that the step worked: the effect itself; only that it was delivered (keys pressed, a
+# click landed, a job handed over); or only its own reply.
+VERIFY_LEVELS = frozenset({"effect", "delivered", "self_reported"})
+# How it acts: keys or pointer clicks into a window, the accessibility tree, the Firefox add-on, a program it starts
+# (a launcher, a window-manager request, tests, a command, an agent), files it writes, a language model, only Voice
+# OS's own words and windows, or only reading.
+METHODS = frozenset({"keys", "click", "atspi", "bridge", "subprocess", "file", "model", "speech", "read"})
+# What it acts on. The first five exist before the step starts and can change while it waits (BOUND_KINDS: they are
+# bound and checked again just before the step runs, voice_os.targets); then a folder it makes something in, an app it
+# opens or stops, a site it opens, or nothing.
+BOUND_KINDS = frozenset({"window", "tab", "file", "project", "job"})
+TARGET_KINDS = BOUND_KINDS | {"folder", "app", "site", "none"}
+_PLACEHOLDER = re.compile(r"\{([a-z0-9_]+)\}")
+
+
+def contract_problem(tier: int, retry_limit: int, idempotent: object, verify_level: object, method: object,
+                     expects: object, target_kind: object, arguments: frozenset[str]) -> str:
+    """Why a capability's contract cannot stand, or "": a value outside its closed set, no expected outcome, an
+    outcome naming an argument the capability does not take, a tier 3 step marked idempotent (it submits, sends,
+    deletes, publishes or installs: never repeated), or retries for a step that is not idempotent or above tier 1."""
+    if not isinstance(idempotent, bool):
+        return "idempotent must be true or false"
+    if verify_level not in VERIFY_LEVELS:
+        return f"verify_level {verify_level!r} is not one of {sorted(VERIFY_LEVELS)}"
+    if method not in METHODS:
+        return f"method {method!r} is not one of {sorted(METHODS)}"
+    if target_kind not in TARGET_KINDS:
+        return f"target_kind {target_kind!r} is not one of {sorted(TARGET_KINDS)}"
+    if not isinstance(expects, str) or not expects.strip():
+        return "expects must say what is true afterwards"
+    unknown = sorted(set(_PLACEHOLDER.findall(expects)) - set(arguments))
+    if unknown:
+        return f"expects names {unknown[0]}, which is not an argument"
+    if tier >= 3 and idempotent:
+        return "a tier 3 step is never idempotent"
+    if retry_limit > 0 and (not idempotent or tier > 1):
+        return "only an idempotent step of tier 0 or 1 may be retried"
+    return ""
+
+
+@dataclass(frozen=True)
+class Capability:
+    name: str
+    tier: int
+    timeout_s: float
+    retry_limit: int
+    idempotent: bool
+    arguments: frozenset[str]
+    run: Callable[[dict[str, str], Any], str]
+    verify: Callable[[dict[str, str], Any, str], tuple[bool, str]]
+    # What the step will do, shown before its approval is asked (Phase 7: a preview before writing a file):
+    # (sentence, ready). Not ready: nothing would be done, so the approval is not asked and the sentence is said.
+    preview: Callable[[dict[str, str], Any], tuple[str, bool]] | None = None
+    # The rest of the contract (Phase 8 roadmap task 2, REQ-P8-006.2), stated by every entry with no default, as
+    # ``idempotent`` is: the best level ``verify`` can reach, how the step acts, what is true afterwards ("{argument}"
+    # is filled in from the step) and what it acts on (voice_os.contracts: the closed sets; voice_os.targets binds
+    # the kinds that can change while a step waits).
+    verify_level: str = field(kw_only=True)
+    method: str = field(kw_only=True)
+    expects: str = field(kw_only=True)
+    target_kind: str = field(kw_only=True)
+
+    valid: Callable[[dict[str, str]], bool] | None = None
+    goal: Callable[[dict[str, str]], str] | None = None
+    tier_of: Callable[[dict[str, str]], int] | None = None
+    bind: Callable[[dict[str, str], Any], str] | None = None
+    private: bool = False
+    # Additional fields a binder may supply; the spoken/parser arguments remain unchanged.
+    bound_arguments: frozenset[str] = frozenset()
+
+    def __post_init__(self) -> None:
+        problem = contract_problem(self.tier, self.retry_limit, self.idempotent, self.verify_level, self.method,
+                                   self.expects, self.target_kind, self.arguments)
+        if problem:
+            raise ValueError(f"{self.name}: {problem}")
+
+    def locate(self, arguments: Mapping[str, str], ctx: Any) -> TargetRef | str:
+        """Bind this contract's target before approval, without performing the action."""
+        from voice_os.targets import locate
+
+        return locate(self.name, self.target_kind, arguments, ctx)
+
+
+def expected(expects: str, arguments: Mapping[str, str]) -> str:
+    """A capability's expected outcome with the step's arguments in it ("{query}" becomes the words searched)."""
+    return _PLACEHOLDER.sub(lambda found: str(arguments.get(found.group(1), found.group(0))), expects)
+
+
+# Format 3 adds the required method/verification level and the observed target identity to the digest.
+# Older action specs cannot silently inherit a new execution contract; the task must be planned again.
+SPEC_FORMAT = 3
 OLDER = "it was stored by an older Voice OS"
 # What the person says before a step of each tier runs (voice_os.policy.gate, voice_os.approvals.PHRASES).
 APPROVALS = {0: "none", 1: "none", 2: "approve", 3: "approve submit"}
@@ -117,16 +216,21 @@ class TargetRef:
     kind: str
     name: str = ""
     window_id: int | None = None
+    identity: str = ""
 
     def __post_init__(self) -> None:
         if not isinstance(self.kind, str) or not self.kind or not isinstance(self.name, str):
             raise ValueError("a target has a kind and a name in words")
+        if self.kind not in TARGET_KINDS:
+            raise ValueError(f"a target's kind is one of {sorted(TARGET_KINDS)}, not {self.kind!r}")
         if self.window_id is not None and (isinstance(self.window_id, bool) or not isinstance(self.window_id, int)):
             raise ValueError("a window id is a number")
+        if not isinstance(self.identity, str):
+            raise ValueError("a target identity is text")
 
     def fingerprint(self) -> str:
         """A short fingerprint of the identity (SHA-256 over kind, name and window id)."""
-        raw = json.dumps([self.kind, self.name, self.window_id])
+        raw = json.dumps([self.kind, self.name, self.window_id, self.identity])
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
 
@@ -141,6 +245,13 @@ def target_of(arguments: Mapping[str, str]) -> TargetRef:
         if value:
             return TargetRef(kind, str(value))
     return TargetRef("window") if "wid" in arguments else TargetRef("none")
+
+
+def target_for(kind: str, arguments: Mapping[str, str]) -> TargetRef:
+    """The target of a step of a capability whose target_kind is ``kind``: named as its arguments name it
+    (target_of), of the capability's own kind."""
+    named = target_of(arguments)
+    return TargetRef(kind, named.name, named.window_id)
 
 
 @dataclass(frozen=True)
@@ -165,13 +276,18 @@ class ActionSpec:
     idempotent: bool
     retry_limit: int
     timeout_s: float
-    # How the step is verified: the capability's own check of the observed state, by module and name.
+    # How the step is verified: the capability's own check of the observed state, by module and name, and the best
+    # level that check can reach (VERIFY_LEVELS); how it acts (METHODS). Both from the capability's contract.
     verification: str
+    verify_level: str
+    method: str
     # The goal line the plan, "Say approve to …" and the audit log use, and what should be true afterwards.
     goal: str
     expects: str
     # The words the step came from, for display only.
     phrase: str
+    # SHA-256 of the exact preview, without persisting its potentially private words.
+    preview_digest: str = ""
 
     def __post_init__(self) -> None:
         if not isinstance(self.capability, str) or not self.capability:
@@ -191,9 +307,17 @@ class ActionSpec:
             raise ValueError("retry_limit must be a whole number, 0 or more")
         if isinstance(self.timeout_s, bool) or not isinstance(self.timeout_s, (int, float)) or self.timeout_s <= 0:
             raise ValueError("timeout_s must be a number of seconds")
-        for name in ("action_id", "verification", "goal", "expects", "phrase"):
+        for name in ("action_id", "verification", "goal", "expects", "phrase", "preview_digest"):
             if not isinstance(getattr(self, name), str):
                 raise ValueError(f"{name} must be text")
+        if self.verify_level not in VERIFY_LEVELS:
+            raise ValueError(f"verify_level {self.verify_level!r} is not one of {sorted(VERIFY_LEVELS)}")
+        if self.method not in METHODS:
+            raise ValueError(f"method {self.method!r} is not one of {sorted(METHODS)}")
+        if self.tier >= 3 and self.idempotent:
+            raise ValueError("a tier 3 step is never idempotent")
+        if self.retry_limit > 0 and (not self.idempotent or self.tier > 1):
+            raise ValueError("only an idempotent step of tier 0 or 1 may be retried")
 
     def digest(self) -> str:
         """SHA-256 over what the step does and how it runs: every field but the action id (given when the task is
@@ -201,16 +325,17 @@ class ActionSpec:
         or check was changed after it was written no longer matches, as one whose capability or arguments were."""
         raw = json.dumps([self.capability, dict(sorted(self.arguments.items())), self.target.fingerprint(),
                           self.tier, self.goal, self.timeout_s, self.idempotent, self.retry_limit, self.expects,
-                          self.verification])
+                          self.verification, self.verify_level, self.method, self.preview_digest])
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
     def to_json(self) -> dict[str, Any]:
         return {"action_id": self.action_id, "capability": self.capability, "arguments": dict(self.arguments),
-                "target": {"kind": self.target.kind, "name": self.target.name, "window_id": self.target.window_id},
+                "target": {"kind": self.target.kind, "name": self.target.name, "window_id": self.target.window_id,
+                           "identity": self.target.identity},
                 "tier": self.tier, "approval": self.approval, "idempotent": self.idempotent,
                 "retry_limit": self.retry_limit, "timeout_s": self.timeout_s, "verification": self.verification,
-                "goal": self.goal, "expects": self.expects, "phrase": self.phrase, "digest": self.digest(),
-                "format": SPEC_FORMAT}
+                "verify_level": self.verify_level, "method": self.method, "goal": self.goal, "expects": self.expects,
+                "phrase": self.phrase, "preview_digest": self.preview_digest, "digest": self.digest(), "format": SPEC_FORMAT}
 
     @staticmethod
     def from_json(raw: Any) -> ActionSpec | str:
@@ -230,10 +355,11 @@ class ActionSpec:
                 return "its arguments are not a record"
             spec = ActionSpec(
                 action_id=raw["action_id"], capability=raw["capability"], arguments=arguments,
-                target=TargetRef(target["kind"], target["name"], target["window_id"]), tier=raw["tier"],
+                target=TargetRef(target["kind"], target["name"], target["window_id"], target.get("identity", "")), tier=raw["tier"],
                 approval=raw["approval"], idempotent=raw["idempotent"], retry_limit=raw["retry_limit"],
-                timeout_s=raw["timeout_s"], verification=raw["verification"], goal=raw["goal"],
-                expects=raw["expects"], phrase=raw["phrase"],
+                timeout_s=raw["timeout_s"], verification=raw["verification"], verify_level=raw["verify_level"],
+                method=raw["method"], goal=raw["goal"],
+                expects=raw["expects"], phrase=raw["phrase"], preview_digest=raw["preview_digest"],
             )
         except KeyError as missing:
             return f"its field {missing.args[0]} is missing"

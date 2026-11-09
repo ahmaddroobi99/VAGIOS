@@ -74,7 +74,10 @@ class CompletenessTests(unittest.TestCase):
         self.assertEqual(described[0]["approval"], "none")
         self.assertEqual(described[0]["expect"], "YouTube is in front")
         self.assertIn("open_site check of the observed state", described[0]["verify"])
-        self.assertTrue(described[2]["recovery"].startswith("retry once"))
+        # Opening a known site reuses its tab; searching or picking a result can repeat a side effect.
+        self.assertEqual([step.idempotent for step in built.steps], [True, False, False])
+        self.assertTrue(described[0]["recovery"].startswith("retry once"))
+        self.assertTrue(all(step["recovery"].startswith("replan") for step in described[1:]))
         self.assertEqual(built.preview(), "Plan, 3 steps: 1, open you tube; 2, search you tube for kalman filter "
                                           "tutorials; 3, play the second video.")
 

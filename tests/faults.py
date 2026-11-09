@@ -30,6 +30,10 @@ from typing import Any
 from voice_os.bridge import BrowserBridge
 from voice_os.registry import Capability
 
+# The contract every capability states (voice_os.contracts); these fakes only stand in for one.
+FAKE_CONTRACT = {"verify_level": "self_reported", "method": "read", "target_kind": "none",
+                 "expects": "The fake step says what it did."}
+
 SLEEP = shutil.which("sleep") or "/bin/sleep"
 # Long enough for a SIGTERM'd sleep to be gone, so "still running" after it means it was not signalled.
 GRACE = 0.5
@@ -155,7 +159,7 @@ class Faults:
                 ctx.cancel.check()
                 time.sleep(0.02)
 
-        return Capability(name, tier, seconds, 0, False, frozenset(), run, lambda *_: (False, "not checked"))
+        return Capability(name, tier, seconds, 0, False, frozenset(), run, lambda *_: (False, "not checked"), **FAKE_CONTRACT)
 
     # A file write fails.
 

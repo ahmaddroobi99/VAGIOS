@@ -74,8 +74,8 @@ def render() -> str:
         "",
         f"{len(CAPABILITIES)} capabilities, {len(owner)} of them from capability packs.",
         "",
-        "| Capability | Base tier | Repeat-safe | Timeout | Arguments | Pack | Example phrases (tier) |",
-        "|---|---|---|---|---|---|---|",
+        "| Capability | Base tier | Repeat-safe | Timeout | Target | Method | Verification | Arguments | Pack | Example phrases (tier) |",
+        "|---|---|---|---|---|---|---|---|---|---|",
     ]
     for name in sorted(CAPABILITIES, key=lambda key: (CAPABILITIES[key].tier, key)):
         capability = CAPABILITIES[name]
@@ -83,6 +83,7 @@ def render() -> str:
         arguments = ", ".join(sorted(capability.arguments)) or "none"
         lines.append(
             f"| `{name}` | {capability.tier} | {'yes' if capability.idempotent else 'no'} | {capability.timeout_s:g} s "
+            f"| {capability.target_kind} | {capability.method} | {capability.verify_level} "
             f"| {arguments} | {owner.get(name, '')} | {examples} |"
         )
     return "\n".join(lines) + "\n"

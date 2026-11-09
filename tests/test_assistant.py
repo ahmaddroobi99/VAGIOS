@@ -95,7 +95,7 @@ class ExplainTests(unittest.TestCase):
         self.assertTrue(record["verified"])
         # The answer is spoken, not kept: the log has its length and the token counts.
         self.assertNotIn("Lesson Builder", record["outcome"])
-        self.assertIn("900 in, 40 out tokens", record["evidence"])
+        self.assertEqual(record["evidence"], "Private evidence: 90 characters.")
 
     def test_reject_sends_nothing(self):
         actor, fake = _explainer()
@@ -105,8 +105,9 @@ class ExplainTests(unittest.TestCase):
 
     def test_unknown_project_or_missing_key_sends_nothing(self):
         actor, fake = _explainer()
-        actor.accept("ask claude to explain the architecture of the moon base")
-        self.assertIn("moon base is not an approved project", actor.accept("approve"))
+        said = actor.accept("ask claude to explain the architecture of the moon base")
+        self.assertIn("moon base is not an approved project", said)
+        self.assertEqual(actor.accept("approve"), "There is nothing to approve.")
         self.assertEqual(fake.prompts, [])
         self.assertFalse(actor.runtime.audit.records[-1]["verified"])
         actor, fake = _explainer(FakeAssistant(key=""))

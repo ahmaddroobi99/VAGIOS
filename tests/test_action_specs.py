@@ -44,8 +44,8 @@ def _spec(**changes: object) -> ActionSpec:
     fields: dict[str, object] = dict(
         action_id="abc:0", capability="open_site", arguments={"site": "github"}, target=target_of({"site": "github"}),
         tier=1, approval="none", idempotent=True, retry_limit=0, timeout_s=8.0,
-        verification="voice_os.registry.verify_open_site", goal="Open GitHub.", expects="GitHub is the active page.",
-        phrase="open git hub")
+        verification="voice_os.registry.verify_open_site", verify_level="effect", method="subprocess",
+        goal="Open GitHub.", expects="GitHub is the active page.", phrase="open git hub")
     fields.update(changes)
     return ActionSpec(**fields)  # type: ignore[arg-type]
 
@@ -272,7 +272,8 @@ class OrchestratedSpecTests(unittest.TestCase):
         self.assertEqual(asked, "Say approve submit to click number 2, send. After that, I continue with: what "
                                 "windows are open.")
         stored = actor.tasks.recent(1)[0]
-        self.assertEqual(stored.specs[0].capability, "pick_result")
+        self.assertEqual(stored.specs[0].capability, "click_hint")
+        self.assertTrue(stored.specs[0].target.identity)
         record = actor.runtime.audit.records[-1]
         self.assertEqual((record["capability"], record["approval"], record["action_id"]),
                          ("click_hint", "pending", f"{stored.task_id}:0"))
@@ -336,8 +337,12 @@ class AutopilotSpecTests(unittest.TestCase):
         steps = actor.autopilot.last.plan.steps
         self.assertEqual([step.spec.capability for step in steps], ["list_windows", "key_action"])
         round_one = actor.tasks.recent(1)[0]
-        self.assertEqual(round_one.specs, [dataclasses.replace(step.spec, action_id=f"{round_one.task_id}:{index}")
-                                           for index, step in enumerate(steps)])
+        for index, step in enumerate(steps):
+            stored = round_one.specs[index]
+            self.assertEqual((stored.capability, stored.phrase, stored.action_id),
+                             (step.spec.capability, step.spec.phrase, f"{round_one.task_id}:{index}"))
+        self.assertTrue(round_one.specs[1].target.identity)
+        self.assertNotEqual(round_one.specs[1].digest(), steps[1].spec.digest())
 
 
 class ScheduledSpecTests(unittest.TestCase):

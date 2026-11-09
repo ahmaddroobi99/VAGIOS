@@ -284,10 +284,24 @@ def _pack() -> Any:
     return Pack(
         name="coding agents in a terminal",
         capabilities=(
-            PackCapability("agent_answer", 0, frozenset({"agent"}), run_agent_answer, verify_agent_answer,
-                           lambda arguments: set(arguments) == {"agent"} and arguments.get("agent") in AGENTS,
-                           lambda arguments: f"Read {AGENTS.get(arguments.get('agent', ''), 'the agent')}'s last "
-                                             "answer.", timeout_s=8.0, private=True),
+            PackCapability(
+                name="agent_answer",
+                tier=0,
+                arguments=frozenset({"agent"}),
+                run=run_agent_answer,
+                verify=verify_agent_answer,
+                valid=lambda arguments: set(arguments) == {"agent"} and arguments.get("agent") in AGENTS,
+                goal=lambda arguments: f"Read {AGENTS.get(arguments.get('agent', ''), 'the agent')}'s last "
+                                             "answer.",
+                timeout_s=8.0,
+                private=True,
+                idempotent=True,
+                verify_level="self_reported",
+                method="read",
+                target_kind="job",
+                expects="The agent's last answer is said, or that it has none yet.",
+                retry_limit=0,
+            ),
         ),
         match=match,
         phrases=lambda: ("what did claude say", "what did codex say", "is claude done"),

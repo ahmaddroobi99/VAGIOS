@@ -71,8 +71,8 @@ class KeyTargetTests(test_keyactions.Shortcuts):
         desk.set_title(chat, "Inbox (3) - Gmail — Mozilla Firefox")
         said = actor.accept("approve submit")
         self.assertEqual(desk.keys, [])
-        self.assertEqual(said, f"The window titled {CHAT} has changed since you asked, so I pressed nothing. "
-                               "Say it again if you still want it.")
+        self.assertEqual(said, "That target changed since you asked, so I did nothing. "
+                               "Say the command again for the target you want.")
         self.assertFalse(_last(actor)["verified"])
 
     def test_the_approval_names_the_window_and_runs_there_when_nothing_changed(self):
@@ -296,8 +296,8 @@ class TerminalCloseTests(unittest.TestCase):
         self.assertEqual([wid in desk.stacking() for wid in (newer, mine)], [True, True])
         self.assertEqual((asked, approved),
                          (f"Say approve to close the window titled {OURS}.",
-                          f"The window titled {OURS} is no longer the terminal Voice OS opened, so I did not close "
-                          "it. Say it again where you want it."))
+                          "That target changed since you asked, so I did nothing. "
+                          "Say the command again for the target you want."))
         self.assertFalse(_last(actor)["verified"])
         # And when the one asked about is gone with none in its place, nothing else is closed either.
         actor.accept("close the terminal")
@@ -305,8 +305,8 @@ class TerminalCloseTests(unittest.TestCase):
         approved = actor.accept("approve")
         self.assertEqual(desk.closed, [])
         self.assertIn(mine, desk.stacking())
-        self.assertEqual(approved, "The terminal Voice OS opened is not open, so I did nothing. I never act on your "
-                                   "own terminals.")
+        self.assertEqual(approved, "That target changed since you asked, so I did nothing. "
+                                   "Say the command again for the target you want.")
 
 if __name__ == "__main__":
     unittest.main()

@@ -337,7 +337,7 @@ class Actor:
             ),
             self.tasks,
         )
-        # The waiting task whose own step's request the words now being tried as approve are for (_approving).
+        self.runtime.on_prepared = self.orchestrator.prepared
         self.approving_task: Any = None
         # One spoken goal, observed and re-planned round by round (voice_os.autopilot).
         self.autopilot = Autopilot(

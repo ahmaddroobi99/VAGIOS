@@ -21,7 +21,7 @@ CATEGORIES = {
     "speech": """dictation fuzzy handsfree m1 m4 parse_golden readiness voice_conditions voice_regression""",
     "browser": """bridge bridge_protocol bridge_results browse browser_trials m3 m5 pageverify sourcelinks webcatalog webplace webresults""",
     "memory": """contextstore recall remember""",
-    "safety": """approvals cancel_safety click_tiers cross_safety faults fileops fixes injection keyactions organize patch_safety patches private_state procctl revision save_check send_verification step_tokens target_binding task_approvals""",
+    "safety": """bound_targets capability_contract file_window_targeting form_target prepared_specs approvals cancel_safety click_tiers cross_safety faults fileops fixes injection keyactions organize patch_safety patches private_state procctl revision save_check send_verification step_tokens target_binding task_approvals""",
     "agents": """agentjobs agentpipes assistant autofix autonomy codehelp devtools""",
 }
 FILE_CATEGORY = {f"test_{name}": category for category, names in CATEGORIES.items() for name in names.split()}

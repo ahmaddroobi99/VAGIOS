@@ -123,7 +123,8 @@ def run_trial(trial: Trial) -> Outcome:
         moved = results_page(shift=trial.shift_before_click)
         if trial.gone_before_click:
             moved["elements"] = [item for item in moved["elements"] if item.get("href") != ORDER[trial.index - 1]]
-        screen.pages = [page, page, moved]
+        # Destination binding, target bind/recheck and two settling reads precede the final click observation.
+        screen.pages = [page, page, page, page, page, moved]
         target = {result.address: result.screen for result in web_results_from(_snapshot(moved))}
         href = ORDER[trial.index - 1]
         title, address, history = trial.opens or (f"{TITLES[href]} — Mozilla Firefox", href, ())

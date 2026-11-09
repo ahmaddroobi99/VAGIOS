@@ -90,8 +90,8 @@ class RunTests(unittest.TestCase):
 
     def test_an_unapproved_project_is_never_run(self):
         said = self.actor.accept("run the tests of moon base")
-        self.assertEqual(self.actor.accept("approve"), "moon base is not an approved project. Approved projects are demo.")
-        self.assertIn("approve", said)
+        self.assertEqual(said, "moon base is not an approved project. Approved projects are demo.")
+        self.assertEqual(self.actor.accept("approve"), "There is nothing to approve.")
 
 
 if __name__ == "__main__":

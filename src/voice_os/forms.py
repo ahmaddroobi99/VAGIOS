@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -72,6 +73,23 @@ class Snapshot:
     fields: list[Field] = field(default_factory=list)
     buttons: list[Button] = field(default_factory=list)
     unlabeled: int = 0
+    # Window manager identity, when available; title above names the accessibility application.
+    window: str = ""
+    window_id: str = ""
+
+
+@dataclass(frozen=True)
+class _SubmitTarget:
+    """Copied approval identity: no live Field references or retained field values (Task 5.7)."""
+
+    pid: int
+    title: str
+    window: str
+    window_id: str
+    fields_digest: str
+    submit_label: str
+    process_start: int | None
+    command_digest: str
 
 
 @dataclass
@@ -160,6 +178,7 @@ class FormSession:
         self.pending: Proposal | None = None
         self.submit_pid = 0
         self.submit_until = 0.0
+        self.submit_target: _SubmitTarget | None = None
         self._version = 0
         if self.drafts is not None and self.drafts.exists():
             # Metadata only: recover monotonic version numbers, never field values.
@@ -182,6 +201,7 @@ class FormSession:
         self.pending = None
         self.submit_pid = 0
         self.submit_until = 0.0
+        self.submit_target = None
         self.fill_ticket = None
         self.submit_ticket = None
 
@@ -247,14 +267,20 @@ class FormSession:
         return f"Filled {names}. I did not submit."
 
     def confirm_submit(self) -> str:
-        if not self.submit_waiting():
+        if not self.submit_waiting() or self.submit_target is None:
+            if self.submit_ticket is not None:
+                self.approvals.reject(self.submit_ticket)
             self.submit_pid = 0
+            self.submit_until = 0.0
+            self.submit_target = None
+            self.submit_ticket = None
             return "There is nothing to submit."
         pid = self.submit_pid
+        target, self.submit_target = self.submit_target, None
         self.submit_pid = 0
         self.submit_until = 0.0
         ticket, self.submit_ticket = self.submit_ticket, None
-        problem = self.approvals.grant(ticket, "approve submit", "submit_form", {"pid": pid}, 3)
+        problem = self.approvals.grant(ticket, "approve submit", "submit_form", asdict(target), 3)
         if problem:
             self._log("submit_form", 3, "The form was not submitted.", False, f"approval {problem}", 0, "", "rejected")
             return "That approval is no longer valid. I have not submitted the form."
@@ -268,6 +294,10 @@ class FormSession:
         if current.pid != pid or not pid_allowed(current.pid, self.command_line):
             self._log("submit_form", 3, "The form is not in focus.", False, "focus refused", 0, "", "rejected")
             return "The form is not in focus."
+        if self._submit_target(current) != target:
+            self._log("submit_form", 3, "The form changed. I have not submitted it.", False,
+                      "form target changed", 0, "", "rejected")
+            return "The form changed. Ask to submit again so I can check the new form. I have not submitted it."
         button = _submit_button(current)
         if button is None or not callable(button.press):
             self._log("submit_form", 3, "There is no submit button.", False, "not clicked", 0, "", "rejected")
@@ -394,15 +424,39 @@ class FormSession:
             return "Read only mode will not submit the form."
         if self.dry_run:
             return "The form would not be submitted."
+        target = self._submit_target(current)
         self.submit_ticket = self.approvals.ask(
-            "forms", capability="submit_form", arguments={"pid": current.pid}, tier=3,
-            summary=f"submit the form in {current.title}", seconds=_APPROVAL_SECONDS, clock=self.clock,
+            "forms", capability="submit_form", arguments=asdict(target), tier=3,
+            summary=f"submit the form in {current.window or current.title}", seconds=_APPROVAL_SECONDS, clock=self.clock,
             on_drop=self._dropped,
         )
         self.submit_pid = current.pid
+        self.submit_target = target
         self.submit_until = self.clock() + _APPROVAL_SECONDS
         self._log("submit_form", 3, "Waiting for approve submit.", False, "not clicked", 0, "", "pending")
         return "Say approve submit to submit the form. I have not submitted it."
+
+    def _submit_target(self, current: Snapshot) -> _SubmitTarget:
+        """Bind exact labels/values and process lifetime; SHA-256 keeps field values out of approval storage.
+
+        Required/type metadata and the selected button are included: the same displayed values must not approve
+        a different operation. Sorting preserves duplicate fields while ignoring accessibility traversal order.
+        Process start is Linux proc_pid_stat(5), field 22; loss of previously readable identity also changes the
+        target, so a recycled or vanished process cannot spend its predecessor's approval.
+        """
+        fields = sorted((item.label, item.kind, item.required, item.value) for item in current.fields)
+        payload = json.dumps((fields, current.unlabeled), ensure_ascii=True, separators=(",", ":"))
+        button = _submit_button(current)
+        try:
+            command = str(self.command_line(current.pid))
+        except Exception:
+            command = ""
+        return _SubmitTarget(
+            current.pid, current.title, current.window, current.window_id,
+            hashlib.sha256(payload.encode("utf-8")).hexdigest(),
+            "" if button is None else button.label, _proc_start(current.pid),
+            hashlib.sha256(command.encode("utf-8")).hexdigest(),
+        )
 
     def _review(self, *, only_missing: bool) -> str:
         try:
@@ -457,8 +511,12 @@ class FormSession:
         if self.pending is not None and now > self.pending.until:
             self.pending = None
         if self.submit_pid and now > self.submit_until:
+            if self.submit_ticket is not None:
+                self.approvals.reject(self.submit_ticket)
             self.submit_pid = 0
             self.submit_until = 0.0
+            self.submit_target = None
+            self.submit_ticket = None
 
     def _save(self, action: str, title: str, changes: dict[str, str], blank: list[str]) -> None:
         if self.drafts is None:
@@ -516,9 +574,10 @@ def inspect_active(command_line: Any, desktop: Any = None) -> Snapshot:
         import pyatspi
     except Exception as exc:
         raise FormNote("The form is not available.") from exc
-    pid = _focused_pid(desktop)
-    if pid is None or not pid_allowed(pid, command_line):
+    focused = _focused(desktop)
+    if focused is None or not pid_allowed(focused[0], command_line):
         raise FormNote("The form is not in focus.")
+    pid, window_id, window = focused
     try:
         bus = pyatspi.Registry.getDesktop(0)
     except Exception as exc:
@@ -555,10 +614,12 @@ def inspect_active(command_line: Any, desktop: Any = None) -> Snapshot:
                 stack.append(node.getChildAtIndex(index))
             except Exception:
                 continue
-    return Snapshot(title=title, pid=pid, fields=fields, buttons=buttons, unlabeled=unlabeled_box[0])
+    return Snapshot(title=title, pid=pid, fields=fields, buttons=buttons, unlabeled=unlabeled_box[0],
+                    window=window, window_id=window_id)
 
 
-def _focused_pid(desktop: Any) -> int | None:
+def _focused(desktop: Any) -> tuple[int, str, str] | None:
+    """Read PID, window id and title from the same active-window observation."""
     if desktop is None:
         return None
     try:
@@ -568,7 +629,7 @@ def _focused_pid(desktop: Any) -> int | None:
     if active is None:
         return None
     try:
-        return int(desktop.pid(active.id))
+        return int(desktop.pid(active.id)), str(active.id), str(getattr(active, "title", "") or "")
     except Exception:
         return None
 
@@ -727,3 +788,14 @@ def _proc_cmdline(pid: int) -> str:
     except OSError:
         return ""
     return raw.replace(b"\x00", b" ").decode("utf-8", errors="replace")
+
+
+def _proc_start(pid: int) -> int | None:
+    """Linux proc_pid_stat(5) field 22 identifies the process lifetime, or None if unavailable."""
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8")
+        _name, closed, rest = stat.rpartition(")")
+        start = int(rest.split()[19]) if closed else 0
+        return start if start > 0 else None
+    except (OSError, ValueError, IndexError):
+        return None

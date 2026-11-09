@@ -197,4 +197,8 @@ INSTALL_EXTENSION = Capability(
     arguments=_ARGUMENTS,
     run=run_install,
     verify=verify_install,
+    verify_level="effect",
+    method="click",
+    expects="Firefox's extensions.json lists the add-on as installed and enabled.",
+    target_kind="app",
 )

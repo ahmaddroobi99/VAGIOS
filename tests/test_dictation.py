@@ -185,8 +185,12 @@ class Desk:
 
 
 def _actor(desk, **kwargs):
+    from voice_os.forms import Snapshot
+
     folder = tempfile.mkdtemp()
     clock = kwargs.pop("clock", None)
+    # A fake desktop must never inspect the host accessibility bus after dictation ends.
+    kwargs.setdefault("inspect", lambda: Snapshot("No form", 999999))
     return Actor(
         desk,
         CancelToken(),
