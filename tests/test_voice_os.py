@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
 from voice_os.amo import Addon, AddonLookupError, _score, choose
-from voice_os.desktop import Window
+from voice_os.desktop import Desktop, Window
 from voice_os.engine import DryInstaller, Engine
 from voice_os.extension import _confirm_add
+from voice_os.motion import MotionSettings
 from voice_os.parse import parse, strip_wake
 from voice_os.screen import (
     Word,
@@ -21,6 +23,11 @@ from voice_os.screen import (
 )
 from voice_os.session import Session
 from voice_os.text import apply_punctuation
+
+# What listen mode says instead of writing into a terminal or pressing Enter (voice_os.dictate).
+TERMINAL = "I will not write into a terminal. Click in a text field, then say start writing."
+NO_ENTER = ("Listen mode never presses Enter, because Enter can send or submit. For a new line, use dictation in the "
+            "Voice OS window: it checks the field first, and sending waits for approve submit.")
 
 
 class FakeDesktop:
@@ -253,6 +260,49 @@ class EngineTests(unittest.TestCase):
         self.engine.handle("scratch that", follow=True)
         self.assertIn("ctrl+z", self.desktop.keys)
         self.assertEqual(self.engine.session.target.chunks, [])
+
+    def test_listen_mode_never_writes_into_a_terminal(self):
+        # s1-legacy-listen-presses-enter-untiered: "./voice-os listen" typed a dictated line into the terminal in front
+        # and pressed Enter for "new line", so the line ran as a shell command with no tier and no approval.
+        self.desktop.window = Window(7, "ahmad@laptop: ~", "xfce4-terminal xfce4-terminal")
+        started = self.engine.handle("computer start writing")
+        self.engine.handle("echo hi")
+        self.engine.handle("new line")
+        self.assertEqual((self.desktop.typed, self.desktop.keys), ([], []))
+        self.assertEqual(started.say, TERMINAL)
+        # Nor into a terminal that a session file kept from before this check was writing in.
+        kept = Session.load(Path(self.folder.name) / "kept.json")
+        kept.begin_writing(7, "ahmad@laptop: ~", "xfce4-terminal xfce4-terminal")
+        engine = Engine(self.spoken.append, desktop=self.desktop, session=kept, installer=self.installer,
+                        a11y=NoA11y(), screen=None)
+        for phrase in ("echo hi", "scratch that", "computer resume"):
+            self.assertEqual(engine.handle(phrase).say, TERMINAL, phrase)
+        self.assertEqual((self.desktop.typed, self.desktop.keys), ([], []))
+
+    def test_listen_mode_never_presses_enter(self):
+        # Enter sends a chat message or submits a form, which waits for approve submit; Desktop.type_text presses it
+        # between the lines of a text when its paste fails. Here the real Desktop runs, recording its xdotool calls.
+        calls: list[list[str]] = []
+        replies = {"getactivewindow": b"7\n", "getwindowname": b"ChatGPT - Mozilla Firefox\n",
+                   "WM_CLASS": b'WM_CLASS(STRING) = "Navigator", "firefox"\n'}
+
+        class Recorded(Desktop):
+            def _run(self, args):
+                calls.append(args)
+                out = next((value for key, value in replies.items() if key in args), b"")
+                return subprocess.CompletedProcess(args, 0, out, b"")
+
+            def _paste(self, text, *, guard=None):
+                return False
+
+        engine = Engine(self.spoken.append, desktop=Recorded(motion=MotionSettings(animate=False)),
+                        session=self.engine.session, installer=self.installer, a11y=NoA11y(), screen=None)
+        engine.handle("computer start writing")
+        engine.handle("hello there")
+        said = [engine.handle(phrase).say for phrase in ("new line", "new paragraph", "first line new line second")]
+        self.assertNotIn(["xdotool", "key", "--clearmodifiers", "Return"], calls)
+        self.assertEqual([call[-1] for call in calls if call[:2] == ["xdotool", "type"]], ["Hello there"])
+        self.assertEqual(said, [NO_ENTER] * 3)
 
     def test_download_is_three_spoken_steps(self):
         addon = Addon("uBlock Origin", "ublock-origin", "uBlock0@raymondhill.net", "https://example/addon", "https://example/file.xpi")

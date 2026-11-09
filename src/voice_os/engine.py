@@ -102,8 +102,8 @@ class Engine:
             # words stay text, so a sentence does not launch a program.
             if (command.kind in {"dictation", "write_text"} or command.name in _OPENS
                     or (command.kind == "refuse" and command.text in _NEVER_OPENED)):
-                self.dictator.write(candidate)
-                return Outcome()
+                # "" once typed; otherwise why nothing was (a terminal, or a line break, which would be Enter).
+                return Outcome(say=self.dictator.write(candidate))
         else:
             if not woke and not follow:
                 return Outcome(ignore=True)
@@ -132,8 +132,7 @@ class Engine:
             message = ""
             if self.session.mode != "writing":
                 message = self.dictator.start(fresh=True)
-            self.dictator.write(command.text)
-            return Outcome(say=message)
+            return Outcome(say=self.dictator.write(command.text) or message)
         if command.kind == "dictation":
             return Outcome(say="I can write, move between fields and sheets, or download an extension.")
         if command.kind == "refuse":

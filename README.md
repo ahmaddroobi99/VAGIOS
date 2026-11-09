@@ -126,7 +126,7 @@ Each open is planned, permission-checked, verified against the active window, an
 
 `./voice-os run --dry-run "download the ublock origin extension"` names the extension and does not open Firefox.
 
-`./voice-os listen` is the earlier open-microphone mode. Say "computer", then the request. A download in that mode also waits for "approve". The approve has to be heard by the same process. A later `./voice-os run approve` does not continue an install from a process that has already exited.
+`./voice-os listen` is the earlier open-microphone mode. Say "computer", then the request. A download in that mode also waits for "approve". The approve has to be heard by the same process. A later `./voice-os run approve` does not continue an install from a process that has already exited. Its writing (“start writing”) has no approval step, so it never presses Enter, which can send or submit: “new line”, “new paragraph”, and words that contain them are refused, and nothing is typed. For line breaks, use dictation in the Voice OS window, which checks the field first; sending there waits for “approve submit”. It does not write into a terminal.
 
 ## Video, sound, and the page
 
