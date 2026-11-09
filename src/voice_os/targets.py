@@ -213,7 +213,13 @@ def locate(name: str, kind: str, arguments: Mapping[str, str], ctx: Any) -> Targ
 
 
 def changed(target: TargetRef, name: str, arguments: Mapping[str, str], ctx: Any) -> str:
+    """"" when ``target`` is still what the step acts on; else the refusal, naming the window (or the tab in it) the
+    approval was for when the target is one. Other kinds' names can be a capability's, so they are not said."""
     now = locate(name, target.kind, arguments, ctx)
     if isinstance(now, TargetRef) and now.fingerprint() == target.fingerprint():
         return ""
+    if target.kind in {"window", "tab"} and target.window_id is not None and target.name:
+        what = "window" if target.kind == "window" else "tab"
+        place = f"window titled {target.name}" if what == "window" else f"tab in the window titled {target.name}"
+        return f"The {place} changed since you asked, so I did nothing. Say the command again for the {what} you want."
     return "That target changed since you asked, so I did nothing. Say the command again for the target you want."

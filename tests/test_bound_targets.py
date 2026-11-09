@@ -364,3 +364,24 @@ def test_folder_targets_reject_parent_directory_replacement(tmp_path, name):
     parent.rename(tmp_path / "original")
     parent.mkdir()
     assert "changed" in targets.changed(target, name, args, runtime)
+
+
+def test_a_changed_targets_refusal_names_the_window_or_tab_it_was_bound_to(tmp_path):
+    runtime = Runtime(Desk(), CancelToken())
+    runtime.home = tmp_path
+    generic = "That target changed since you asked, so I did nothing. Say the command again for the target you want."
+    title = "Chat — Mozilla Firefox"
+    cases = [
+        ("press_keys", {"keys": "Return", "times": "1"}, TargetRef("window", title, 7, "bound"),
+         f"The window titled {title} changed since you asked, so I did nothing. "
+         "Say the command again for the window you want."),
+        ("page_control", {"action": "back"}, TargetRef("tab", title, 7, "bound"),
+         f"The tab in the window titled {title} changed since you asked, so I did nothing. "
+         "Say the command again for the tab you want."),
+        # Not bound to a window (the screen, desktop shortcuts): no window to name.
+        ("move_pointer", {"place": "center", "of": "screen"}, TargetRef("window", "screen", None, "bound"), generic),
+        ("move_download", {"file": "report.pdf", "to": "documents"}, TargetRef("file", "report.pdf", None, "bound"),
+         generic),
+    ]
+    for name, arguments, target, reply in cases:
+        assert targets.changed(target, name, arguments, runtime) == reply, name
