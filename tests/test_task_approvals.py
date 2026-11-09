@@ -314,7 +314,11 @@ class FormStepTests(unittest.TestCase):
         self.assertEqual(TaskStore(self.kept).recent(), [])
         later = self._actor(self.kept)
         self.assertEqual(later.accept("resume the task"), "There is no interrupted task to resume.")
-        later.accept("approve submit")
+        # Nothing of the submit survives the restart: no request waits, and a stray approve submit is answered as
+        # one with nothing to approve, pressing nothing (the press above is the only one).
+        self.assertIsNone(later.approvals.waiting())
+        self.assertFalse(later.forms.submit_waiting())
+        self.assertEqual(later.accept("approve submit"), "There is nothing to approve.")
         self.assertEqual(self.presses, [True])
 
     def test_a_plain_approve_to_the_submit_asks_for_approve_submit_and_it_still_waits(self):
