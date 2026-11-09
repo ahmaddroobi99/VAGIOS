@@ -4,6 +4,27 @@ Plan: `docs/AUTONOMOUS_20H_PLAN.md`. Resume procedure: `docs/AUTONOMOUS_20H_RESU
 the machine clock (MST). A line here records work done; it does not prove a background job is still alive (check
 with `git log`, the workflow journals and `pgrep`).
 
+## 2026-11-08 21:30 (elapsed about 4 h 37 min)
+
+- **Ahmad (20:3x):** "apply all of them and bunch them on a clean code make all of them in one branch ... All PRs";
+  then "mixed versions, please. Move to phase 8, 9, and 10" (read as: combine Codex's and this session's versions in
+  the one branch, then continue Phases 8-10); then "working on them for 5 hours" and "Go.".
+- **One branch:** `integrate/aios-all` from clean `origin/main` `b6d6c64` (not the main checkout, which holds
+  Codex's uncommitted files). In it: `docs/next-cycle` (`7633417`) and **`feat/p8-contract` after its re-review
+  approved** (`b90df9b`). Full suite there at `b90df9b`: **1872 passed, 0 failed, 0 skipped, 5561 subtests, 180.3 s**;
+  `mypy --strict src` clean (118 files); Ruff clean; categories unit 610, integration 158, speech 207, browser 203,
+  memory 43, safety 482, agents 169 (record `state/backups/program/fullrun-all-b90df9b.txt`, `junit-all-b90df9b.xml`).
+  Pushed; **draft pull request 23** opened for Ahmad.
+- **P8-01 done:** M8.1 part 2. Rework commits through `ea262a9`; the re-review approved.
+- **Codex's work:** snapshotted without touching the checkout as `codex/p8-context-memory` = `887215c`. Three
+  independent reviews: changes requested (mypy fails with 25 errors; a project switch copies the old project's notes
+  into the new scope; "forget this project" leaves a copy; nothing restored under a project after a restart; the spoken
+  correction needs a comma that speech never has; two grammar phrases break the Vosk vocabulary tests). Findings and
+  a validated file-by-file merge plan: `state/backups/program/p8-context-memory-review.md`. The port runs as slice
+  `feat/p8-context-memory` from `b90df9b` (workflow `wf_f3595275-1e4`).
+- **Running:** SEC-05 implementer (rebased onto `feat/p8-contract`), the SEC-02 batch plan, the Codex port.
+- **Next authorized task:** the S0/S1 batches from the plan, from `integrate/aios-all`.
+
 ## 2026-11-08 20:25 (elapsed about 3 h 32 min)
 
 - **Completed:** DOC-01 `docs/NEXT_DEVELOPMENT_BASELINE.md`; P7-02 `docs/HARDWARE_ACCEPTANCE_CHECKLIST.md` (37 checks in five
