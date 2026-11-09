@@ -11,7 +11,17 @@ More to read:
 - [docs/TRACEABILITY.md](docs/TRACEABILITY.md): each requirement, the code that meets it, and its test.
 - [docs/KNOWN_LIMITS.md](docs/KNOWN_LIMITS.md): what is missing, what is limited, and what was never tried live.
 
-**Where this work stands (2026-11-02).** The orb, numbers, keys and the pointer, “where am I”, “did you mean”, sites and apps by name, programs, computer questions, results lists and crash-safe plans were built in eight parallel slices and merged into the local branch `integrate/voice-to-action` (663e4fa). They are not on `main`, nothing is pushed, and landing waits for your approval. At 663e4fa: pytest 1216 passed, 7 failed, 3282 subtests; mypy clean (98 files); Ruff clean. The 7 failures are phrase meanings that two slices set differently; they are being reconciled. For comparison, `main` at 1ed2498: pytest 756 passed, 228 subtests; mypy clean (85 files); Ruff clean. A live test build of 663e4fa was started for you on 2026-11-02 at 20:04, and its results are not in yet. Every live, microphone, browser and human check of the new work is MANUAL-PENDING.
+**Where this work stands (2026-11-08).** M8.1 part 2 passed automated verification on `feat/p8-contract` in the existing
+`p8-contract` worktree. It unifies capability contracts and binds approvals to observed targets and prepared
+steps. Results, remaining work and live acceptance are recorded in [docs/STATUS.md](docs/STATUS.md) and
+[docs/TESTLOG.md](docs/TESTLOG.md). This branch has not replaced the running application. Live browser,
+microphone and desktop acceptance remains MANUAL-PENDING.
+
+An approval now covers the prepared command, its target and its preview. If the window, tab, process, file,
+repository or proposed summary content changes, ask for the command again to review a fresh approval.
+Installer and archive result links require `approve submit`. Multi-step plans refuse actor-only commands
+(such as form fill/submit and the fix loop) before any step runs; these remain available as separate spoken
+commands. Older stored action-spec formats are refused and require a fresh plan.
 
 ## Run
 
@@ -681,6 +691,11 @@ job-specific tailoring and browser resume upload are not implemented.
 
 ## Configure, disable, update, and uninstall
 
+- M8.1 setup: no new packages, models, services or settings are required. Run from this checkout with
+  `./voice-os` after integration, only after the existing instance has been closed by its owner. The isolated
+  worktree uses the main checkout's single environment: `PYTHONPATH=src /home/ahmad/Desktop/OS/.venv/bin/python -m voice_os`.
+  Use the existing controls below
+  to configure, stop or uninstall; this change adds no separate installation.
 - Configuration: approved file roots are in `config/approved-roots.txt`; speech
   model paths are in `src/voice_os/paths.py`. Use `./voice-os --read-only` to
   prohibit writes and launches. The model providers, their order and the routes

@@ -1301,3 +1301,30 @@ Details, alternatives and measurements per area: `docs/phase7/browser.md`, `docs
   own approve then, so no authority is carried forward. The creation-time check (`Runtime.spec_for`) still refuses
   phrases that cannot be scheduled. Revisit with REQ-P8-006 if Ahmad wants schedules to fail rather than re-plan when
   the meaning of their words changes.
+
+
+## 2026-11-08 — M8.1 part 2: one contract and prepared target identity (`feat/p8-contract`)
+
+- **Decision:** use one required-field `contracts.Capability`; preserve `registry.Capability` and
+  `packs.PackCapability` as aliases. Pack entries retain validation, tier, bind, preview and privacy callbacks.
+  Alternatives: copy into separate registry records or introduce another adapter. Reason: either loses fields
+  or creates a second authority. Every entry declares retry safety, target, method, verification and expectation.
+- **Decision:** add target-kind locators and retain finer capability binders. Bind process lifetimes, Bridge tab
+  IDs when available, filesystem identities, job IDs and exact submitted form fields before an approval.
+  Reobserve immediately before execution; refuse changed or unobservable targets. Exact named arguments still
+  use existing allowlists and capability checks. Alternatives: rely on window title/PID alone, or silently rebind.
+  Evidence: review reproduced six replacement/grant gaps; focused regression logs and final results are in TESTLOG.
+- **Decision:** persist the actual prepared ActionSpec before asking/running and grant only its digest, including
+  preview hash and target fingerprint. Contextual claims remain available only before a spec is bound. Summary
+  content has a separate identity hash so equal-word-count edits cannot spend an earlier approval. Format 3
+  rejects old stored specs instead of importing changed semantics into an old plan. No history is deleted.
+- **Decision:** refuse actor-only steps in autonomous plans until registered, as roadmap Task 2 explicitly permits.
+  Direct spoken form/fix commands retain their own approval handling. Alternative: turn each into a capability
+  in this slice; deferred because it expands behavior and state ownership beyond the current contract change.
+- **Decision:** installer/archive result destinations require tier 3. Private outcomes and evidence are sanitized
+  on failures as well as success. Structured fixed failure codes remain to preserve blocked/unknown outcomes.
+- **Decision:** complete this work in the existing isolated worktree. Main advanced from 4b3efc8 to b6d6c64 during
+  the session and has separate uncommitted observed-context edits in overlapping source/state files. Do not
+  overwrite, merge over or claim integration of that work. Integration and live acceptance remain a gate.
+- **Boundary:** no change to the separate Phase 7 form effect-verification worktree, no new verify timeout or
+  recovery engine (later Phase 8 tasks), and no live desktop/microphone acceptance claimed.

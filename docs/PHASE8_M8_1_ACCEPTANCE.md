@@ -1,0 +1,31 @@
+# M8.1 part 2: human acceptance
+
+Status: **MANUAL-PENDING**. Automated fixtures exercise these transitions, but do not confirm the microphone,
+speakers, real Firefox Bridge, accessibility tree or desktop. Record the spoken reply, observed effect and result
+in TESTLOG after each check. Use disposable local content. No application was restarted for this change.
+
+Prerequisite: finish review/integration and approve a live test session. The owner closes the current Voice OS
+instance through its Quit control, then starts the integrated checkout with `./voice-os`, or the preserved
+worktree using `PYTHONPATH=src /home/ahmad/Desktop/OS/.venv/bin/python -m voice_os` from that directory.
+The worktree shares the existing environment; it does not need another `.venv`. No package installation,
+model download, service or setting change is needed by this slice. Existing Bridge pairing requires its own
+documented human steps; do not bypass a browser prompt.
+
+1. In an unsaved disposable editor document, request `save the file`, then change to another window before
+   `approve`. Expect refusal and no save in the replacement window. Repeat with a fresh request on the intended
+   window and confirm its normal save behavior.
+2. Open two Firefox tabs with the same title. Request a consequential action on a disposable local test page,
+   switch tabs, then say `approve submit`. Expect refusal and zero submissions. Record whether Bridge was paired;
+   without Bridge, identical-title tab identity is not available.
+3. Review a disposable local form, request submission, and change a field before approval. Expect refusal and
+   zero submissions. A fresh request must show the new content. Do not use a real purchase, message or application.
+4. Open two approved projects with a file of the same name. Request a file in one project. Confirm the intended
+   workspace receives it; an unchanged already-open title can remain unconfirmed because cursor position cannot
+   be verified from that title alone.
+5. Request `go back` while VS Code is foreground. Expect a Firefox-target refusal and no navigation in either
+   application. Check an ordinary fresh `go back` in Firefox separately.
+6. Request a multi-step plan containing `fill the form` or the actor's fix loop. Expect preflight refusal naming
+   the unsupported step, with no earlier step executed. Test the direct command separately if desired.
+
+Existing Phase 7 microphone/Stop, Bridge, end-to-end browser and live coding-agent acceptance remains pending;
+see `PHASE7_MICROPHONE_ACCEPTANCE.md` and the current STATUS. This checklist does not authorize those actions.
