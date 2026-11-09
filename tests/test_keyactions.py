@@ -439,10 +439,10 @@ class TierTests(unittest.TestCase):
 
     def test_tiers_are_computed_from_the_keys(self):
         cases = {
-            "press enter": 3, "press control enter": 3, "press shift enter": 3, "press the delete key": 2,
+            "press enter": 3, "press control enter": 3, "press shift enter": 3, "press the delete key": 3,
             "press back space": 2, "press control w": 2, "press control q": 2, "press alt f four": 2,
-            "press control s": 2, "press control x": 2, "press control z": 2, "press alt n": 2,
-            "press alt shift d": 2, "press alt three": 1, "press control alt t": 1,
+            "press control s": 2, "press control x": 2, "press control z": 2, "press alt n": 3,
+            "press alt shift d": 3, "press alt three": 1, "press control alt t": 1,
             "press control y": 2, "press control shift p": 1, "press escape": 1, "press f five": 1,
             "press space": 3, "press shift space": 3, "press control space": 1, "press tab": 1,
             "save the file": 2, "undo": 2, "redo": 2, "delete the line": 2, "format the document": 2,
@@ -688,14 +688,13 @@ class FileManagerTests(Shortcuts):
     def test_delete_undo_and_redo_are_never_pressed_in_the_file_manager(self):
         desk, _wid = _desk(FILES, "Downloads - File Manager")
         actor = _actor(desk)
-        actor.accept("press the delete key")
-        self.assertEqual(actor.accept("approve"), keyactions._THUNAR_NEVER)
-        actor.accept("press shift delete")
-        self.assertEqual(actor.accept("approve"), keyactions._THUNAR_NEVER)
+        # Keys "press" never sends here are refused at once, before any approval is asked.
+        self.assertEqual(actor.accept("press the delete key"), keyactions._THUNAR_NEVER)
+        self.assertEqual(actor.accept("press shift delete"), keyactions._THUNAR_NEVER)
         actor.accept("undo")
         self.assertEqual(actor.accept("approve"), keyactions._UNDO_IN_FILES)
-        actor.accept("press control z")
-        self.assertEqual(actor.accept("approve"), keyactions._UNDO_IN_FILES)
+        self.assertEqual(actor.accept("press control z"), keyactions._UNDO_IN_FILES)
+        self.assertEqual(actor.accept("approve"), "There is nothing to approve.")
         self.assertEqual(desk.keys, [])
 
     def test_file_manager_actions(self):
@@ -852,11 +851,12 @@ class CodeTests(Shortcuts):
         self.assertEqual(actor.accept("press control o"),
                          "In VS Code Ctrl+O would run the line typed in its terminal panel, as Enter does, and I "
                          "cannot see which part has the keyboard, so I do not press it.")
-        # Alt keys reach that shell as well, and zsh binds Alt+A (and Alt+Shift+A) to accept-and-hold.
+        # Alt keys reach that shell as well, and zsh binds Alt+A (and Alt+Shift+A) to accept-and-hold. They are
+        # refused at once, before the approve submit an Alt letter would otherwise ask for.
         for phrase, keys in (("press alt a", "Alt+A"), ("press alt shift a", "Alt+Shift+A")):
             with self.subTest(phrase=phrase):
-                actor.accept(phrase)
-                self.assertTrue(actor.accept("approve").startswith(f"In VS Code {keys} would run the line typed"))
+                self.assertTrue(actor.accept(phrase).startswith(f"In VS Code {keys} would run the line typed"))
+                self.assertEqual(actor.accept("approve submit"), "There is nothing to approve.")
         self.assertEqual((desk.keys, desk.activated), ([], []))
         firefox, page = _desk(FIREFOX, "Docs — Mozilla Firefox")
         self.assertEqual(_actor(firefox).accept("press control o"), "Pressed Ctrl+O in Firefox.")
@@ -1299,6 +1299,72 @@ def keyactions_motion():
     from voice_os.motion import MotionSettings
 
     return MotionSettings(animate=False)
+
+
+# Security batch sec-s1-keys-and-menu-tiers (2026-11-08). Each class names the finding it reproduces, through what is
+# said and what reaches the fake desktop, so it also runs against the code before the fixes.
+
+
+class DeleteAndMnemonicTests(Shortcuts):
+    """s1-delete-and-alt-letter-tier-2. Delete deletes what is selected (Shift+Delete for good) and Alt with a letter
+    presses a dialog's button by its underlined letter ("Don't Save", Send, a wiki's Save page): both wait for approve
+    submit. Delete is never pressed in a file manager or a mail program, and a key above tier 1 is pressed once."""
+
+    def test_delete_and_alt_with_a_letter_wait_for_approve_submit(self):
+        for combo in ("Delete", "shift+Delete", "ctrl+Delete", "ctrl+shift+Delete", "alt+s", "alt+d", "alt+shift+s"):
+            with self.subTest(combo=combo):
+                self.assertEqual(press_tier(combo), 3)
+        # Backspace still erases at tier 2; Alt with a digit or an arrow is still a tab or a folder step.
+        self.assertEqual((press_tier("BackSpace"), press_tier("alt+3"), press_tier("alt+Up")), (2, 1, 1))
+
+    def test_a_dialog_button_pressed_by_its_letter_is_not_pressed_on_approve(self):
+        title = "Compose: Re: the invoice — Mozilla Firefox"
+        desk, wid = _desk(FIREFOX, title)
+        actor = _actor(desk)
+        asked = actor.accept("press alt s")
+        approved = actor.accept("approve")
+        self.assertEqual(desk.keys, [])
+        self.assertEqual((asked, approved),
+                         (f"Say approve submit to press Alt+S in the window titled {title}.", "Say approve submit."))
+        self.assertEqual(actor.accept("approve submit"), "Pressed Alt+S in Firefox.")
+        self.assertEqual(desk.keys, [(wid, "alt+s")])
+
+    def test_delete_is_never_pressed_in_a_file_manager_or_a_mail_program(self):
+        files = "In the file manager Delete moves files to the trash or deletes them, so I never press it."
+        mail = ("In the mail program Delete moves the selected messages to the trash or deletes them, so I never "
+                "press it.")
+        places = (("org.gnome.Nautilus org.gnome.Nautilus", "Downloads", files), ("caja Caja", "Downloads", files),
+                  ("pcmanfm Pcmanfm", "Downloads", files), ("dolphin org.kde.dolphin", "Downloads — Dolphin", files),
+                  ("nemo Nemo", "Downloads", files),
+                  ("Mail thunderbird_thunderbird", "Inbox - Mozilla Thunderbird", mail),
+                  ("evolution Evolution", "Inbox - Evolution", mail), ("geary org.gnome.Geary", "Inbox", mail))
+        for cls, title, refusal in places:
+            for phrase in ("press shift delete", "press the delete key", "press control delete"):
+                with self.subTest(cls=cls, phrase=phrase):
+                    desk, _wid = _desk(cls, title)
+                    actor = _actor(desk)
+                    said = actor.accept(phrase)
+                    for word in ("approve", "approve submit"):
+                        if said.startswith("Say approve"):
+                            said = actor.accept(word)
+                    self.assertEqual(desk.keys, [])
+                    self.assertEqual(said, refusal)
+
+    def test_a_key_above_tier_one_is_pressed_once_at_a_time(self):
+        # One approval used to press Backspace (in a mail program, a delete key) up to 20 times.
+        desk, _wid = _desk(FIREFOX, "Inbox — Mozilla Firefox")
+        actor = _actor(desk)
+        said = actor.accept("press back space five times")
+        if said.startswith("Say approve"):
+            said = actor.accept("approve")
+        self.assertEqual(desk.keys, [])
+        self.assertEqual(said, "I press Backspace only once at a time, and only after you say approve.")
+        self.assertEqual(parse("press back space five times").text,
+                         "I press Backspace only once at a time, and only after you say approve.")
+        self.assertEqual(parse("press the delete key twenty times").text,
+                         "I press Delete only once at a time, and only after you say approve submit.")
+        self.assertIsNotNone(validate(CAPABILITIES["press_keys"], {"keys": "BackSpace", "times": "5", **UNBOUND_WINDOW}))
+        self.assertEqual(parse("press tab three times").extra["times"], "3")
 
 
 if __name__ == "__main__":

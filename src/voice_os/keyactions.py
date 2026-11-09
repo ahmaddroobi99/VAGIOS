@@ -8,8 +8,9 @@ Three kinds of command:
   20 times), and what its check can honestly see afterwards.
 - "press <keys>": spoken key names to one xdotool combination ("press control shift p", "press f five", "press
   escape", "hit enter"). Enter, and Space without Ctrl, Alt or Super (both press the button that has the keyboard),
-  are tier 3 and never repeated; Delete, Backspace, close, quit, save, cut, undo, redo and Alt with a letter (a
-  dialog's button) are tier 2; logging out, xkill, text consoles and the display settings are never pressed, and
+  Delete (it deletes what is selected) and Alt with a letter (a dialog's button) are tier 3; Backspace, close, quit,
+  save, cut, undo and redo are tier 2; only tier 1 keys repeat. Delete is never pressed in a file manager or a mail
+  program. Logging out, xkill, text consoles and the display settings are never pressed, and
   neither is a letter, digit or punctuation key without Ctrl, Alt or Super, nor a paste key: they would write into
   a field nobody checked, and writing is dictation's, which proves the field first (voice_os.dictation).
 - The pointer: "move the mouse to the top left", "move the mouse down three", "click here", "double click", "right
@@ -499,7 +500,8 @@ PASTES = "I paste only while dictation is on, so I can check it. Say start dicta
 _CHANGES = frozenset({"ctrl+w", "ctrl+shift+w", "ctrl+q", "ctrl+shift+q", "alt+F4", "ctrl+F4", "ctrl+s",
                       "ctrl+shift+s", "ctrl+x", "ctrl+z", "ctrl+shift+z", "ctrl+y", "ctrl+alt+l", "super+l"})
 _ENTER = frozenset({"Return", "KP_Enter", "ISO_Enter"})
-_ERASE = frozenset({"Delete", "KP_Delete", "BackSpace"})
+# Delete, with any modifier: in a list it deletes what is selected (Shift+Delete for good), not a character.
+_DELETE = frozenset({"Delete", "KP_Delete"})
 
 
 def never_reason(combo: str) -> str:
@@ -526,20 +528,21 @@ def never_reason(combo: str) -> str:
 
 def press_tier(combo: str) -> int:
     """4 never; 3 for Enter, and Space without Ctrl, Alt or Super, since both press the button that has the keyboard
-    (a focused Send is sent by either); 2 for keys that erase, close, quit, save, cut, undo or lock, and for Alt
-    with a letter without Ctrl or Super, which presses a dialog's button by its underlined letter (VS Code's
-    "Don't Save" is Alt+N); else 1."""
+    (a focused Send is sent by either), for Delete with any modifier, which deletes the selected files or messages
+    (Shift+Delete for good), and for Alt with a letter without Ctrl or Super, which presses a dialog's button by its
+    underlined letter (VS Code's "Don't Save" is Alt+N; a page's access key is Alt+Shift and its letter in Firefox);
+    2 for Backspace and keys that close, quit, save, cut, undo or lock; else 1."""
     if never_reason(combo):
         return 4
     tier = 1
     for chord in canonical(combo).split():
         *mods, key = chord.split("+")
         held = set(mods)
-        if key in _ENTER or (key == "space" and not held & _COMMAND_MODS):
+        if key in _ENTER or (key == "space" and not held & _COMMAND_MODS) or key in _DELETE:
             tier = max(tier, 3)
-        elif key in _ERASE or chord in _CHANGES:
-            tier = max(tier, 2)
         elif "alt" in held and not held & {"ctrl", "super"} and key.isalpha() and len(key) == 1:
+            tier = max(tier, 3)
+        elif key == "BackSpace" or chord in _CHANGES:
             tier = max(tier, 2)
     return tier
 
@@ -549,6 +552,23 @@ def press_tier(combo: str) -> int:
 TERMINAL_KEYS = frozenset({"ctrl+shift+c", "shift+Prior", "shift+Next", "ctrl+plus", "ctrl+minus", "ctrl+0",
                            "ctrl+shift+t", "ctrl+Next", "ctrl+Prior", "F11"})
 _THUNAR_NEVER = "In the file manager Delete moves files to the trash or deletes them, so I never press it."
+_MAIL_NEVER = ("In the mail program Delete moves the selected messages to the trash or deletes them, so I never "
+               "press it.")
+# Where Delete deletes what is selected, never text: file managers, and mail programs (Thunderbird 159's main window
+# binds Delete and Shift+Delete to deleting messages and Backspace to nothing, read from its omni.ja on 2026-11-08).
+# By the WM_CLASS word an "other" window is labelled with (voice_os.dictation.classify): "org.gnome.nautilus", "caja",
+# or a snap's "thunderbird_thunderbird".
+_FILE_MANAGERS = frozenset({"thunar", "nautilus", "caja", "nemo", "pcmanfm", "pcmanfm-qt", "dolphin", "konqueror",
+                            "spacefm", "doublecmd"})
+_MAIL_PROGRAMS = frozenset({"thunderbird", "betterbird", "evolution", "geary", "claws-mail", "kmail", "kmail2",
+                            "sylpheed", "mailspring", "balsa"})
+
+
+def _program(label: str, names: frozenset[str]) -> bool:
+    """True when a window's label is one of these programs' WM_CLASS words ("org.kde.dolphin", "nemo", a snap's
+    "thunderbird_thunderbird")."""
+    word = label.casefold()
+    return any(word == name or word.endswith(f".{name}") or word.startswith(f"{name}_") for name in names)
 # VS Code passes these to a program running in its terminal panel whenever that panel has the keyboard, which
 # nothing shows here (VS Code shows no focus to accessibility unless started with --force-renderer-accessibility,
 # and it is not, 2026-11-02): Ctrl+C interrupts the program, Ctrl+D ends the shell, Ctrl+\ quits the program.
@@ -564,11 +584,14 @@ _CODE_ENTERS = frozenset({"ctrl+o", "alt+a", "alt+shift+a"})
 _CODE_RUNS = frozenset({"F5", "ctrl+F5", "ctrl+shift+F5", "ctrl+shift+b"})
 
 
-def _never_here(combo: str, context: str) -> str:
-    """Why the keys are never pressed in this place, or ""."""
+def _never_here(combo: str, context: str, label: str = "") -> str:
+    """Why the keys are never pressed in this place, or "". ``label`` is the window's (voice_os.dictation.Target): in a
+    file manager or a mail program Delete deletes what is selected."""
+    files = context == THUNAR or _program(label, _FILE_MANAGERS)
+    mail = _program(label, _MAIL_PROGRAMS)
     for chord in canonical(combo).split():
-        if context == THUNAR and chord.split("+")[-1] in {"Delete", "KP_Delete"}:
-            return _THUNAR_NEVER
+        if (files or mail) and chord.split("+")[-1] in _DELETE:
+            return _THUNAR_NEVER if files else _MAIL_NEVER
         if context == THUNAR and chord in {"ctrl+z", "ctrl+shift+z", "ctrl+y"}:
             return _UNDO_IN_FILES
         if context == VSCODE and chord in _CODE_SIGNALS:
@@ -604,8 +627,10 @@ def pressed_keys(phrase: str) -> Match:
         return f"I never press {spoken_combo(combo)}: {never_reason(combo)}."
     if not 1 <= times <= MAX_TIMES:
         return f"I press a key at most {MAX_TIMES} times."
-    if tier >= 3 and times > 1:
-        return f"I press {spoken_combo(combo)} only once at a time, and only after you say approve submit."
+    if tier >= 2 and times > 1:
+        # One approval is for one press: twenty Backspaces or Ctrl+Ws are not one change.
+        word = "approve submit" if tier >= 3 else "approve"
+        return f"I press {spoken_combo(combo)} only once at a time, and only after you say {word}."
     return "press_keys", {"keys": combo, "times": str(times), **unbound()}
 
 
@@ -1076,7 +1101,7 @@ def run_press_keys(arguments: dict[str, str], ctx: Any) -> str:
     if target is None:
         return "I cannot see a window to press keys in."
     context = context_of(target)
-    never = _never_here(combo, context)
+    never = _never_here(combo, context, target.label)
     if never:
         return never
     if context == FIREFOX and robot_check(target.title):
@@ -1602,7 +1627,7 @@ def _valid_press(arguments: dict[str, str]) -> bool:
             or not _number(times)):
         return False
     tier = press_tier(combo)
-    return tier < 4 and (tier < 3 or times == "1")
+    return tier < 4 and (tier < 2 or times == "1")
 
 
 def _action_tier(arguments: dict[str, str]) -> int:
@@ -1666,6 +1691,16 @@ def bind_window(arguments: dict[str, str], ctx: Any) -> str:
     return ""
 
 
+def bind_press(arguments: dict[str, str], ctx: Any) -> str:
+    """bind_window, then keys that are never pressed in the window it named are refused now, before an approval is
+    asked for them (run_press_keys checks again before it presses anything)."""
+    bind_window(arguments, ctx)
+    target = window_in_use(ctx.desktop)
+    if target is None or arguments.get("wid") != str(target.wid):
+        return ""
+    return _never_here(arguments.get("keys", ""), context_of(target), target.label)
+
+
 PACK = Pack(
     name="keys and pointer",
     capabilities=(
@@ -1698,7 +1733,7 @@ PACK = Pack(
             timeout_s=15.0,
             idempotent=False,
             tier_of=_press_tier,
-            bind=bind_window,
+            bind=bind_press,
             verify_level="delivered",
             method="keys",
             target_kind="window",
