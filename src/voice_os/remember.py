@@ -681,10 +681,11 @@ PACK = Pack(
         ),
     ),
     match=match,
+    # Speakable words only (the small model drops a word it does not know): a folder's name is not a grammar word, so
+    # the corrections are in the planner's commands below, not here.
     phrases=lambda: ("what do you remember", "what do you remember about this task", "forget that", "that is wrong",
-                "clear this task context", "forget this project", "no, the folder is <name>",
-                "use the <name> folder", "open it again", "open the page again", "open the file again",
-                "summarize it"),
+                     "clear this task context", "forget this project", "open it again", "open the page again",
+                     "open the file again", "summarize it"),
     commands=("what do you remember | what do you remember about this task | forget that | that is wrong | "
               "clear this task context | "
             "forget this project | no, the folder is <name> | use the <name> folder | open it again | "
