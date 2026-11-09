@@ -75,3 +75,25 @@ The original reviewer did not issue a second verdict; these are the coordinator'
 The branch remains separate from main, which acquired overlapping uncommitted observed-context work. No push,
 merge, service restart or human acceptance occurred. This is an automated implementation gate, not complete
 M8.1 acceptance. See STATUS for the next integration decision and PHASE8_M8_1_ACCEPTANCE for human checks.
+
+
+## 2026-11-08 evening — second independent review (13 findings): dispositions
+
+Reviewed head `dc5b83a`. Each finding was checked against the code or reproduced with a failing test before any
+change. Commits are on this branch only. Commands and results are in TESTLOG (same date, "second review rework").
+
+| # | Severity | Finding | Disposition | Commit and evidence |
+|---|---|---|---|---|
+| 1 | minor | The reviewer's full run did not finish | Fixed: one full run under the lock at the rework head | TESTLOG; main `state/backups/program/p8-contract-rework/full.log` |
+| 2 | minor | Target-kind tests did not use `tests/faults.py` | Fixed with #4. The per-kind tests observe effects on both targets | `f6a5969` |
+| 3 | major | A fill approval was bound to the pid only | Fixed: bound to the submit's form identity (`_FormTarget`). "change X to Y" no longer carries a pending fill to another form | `1643bfc`; `tests/test_form_fill_target.py`: 19 failed before, 22 pass |
+| 4 | major | Only the window kind used the harness | Fixed: `Faults.on_grant`; `tests/test_target_faults.py`, one test per bound kind plus unchanged controls | `f6a5969`; without the re-check, 5 cases fail |
+| 5 | minor | Installer links picked without the Bridge are not tier 3 | Confirmed (probe). Recorded as a known limit; the tier-2 alternative is left to Ahmad | `51a0d9a` |
+| 6 | minor | Without the Bridge, tab identity is the window's | Confirmed; no change needed; acceptance step 2 kept | none |
+| 7 | minor | The digest left out the words that choose a pack's claim | Reproduced: an edited tier-0 row ran as a hint click. Fixed: the digest covers the words; `SPEC_FORMAT` 4 | `6d620cc` |
+| 8 | minor | A window without `_NET_WM_PID` cannot be bound | Confirmed fail-closed in code; acceptance step 7 added | `a88b307` |
+| 9 | minor | Plans with actor-only steps are refused up front | Confirmed and documented by the branch; recorded in STATUS as a known capability loss | STATUS |
+| 10 | minor | Private evidence is only a length; token counts lost | Kept (REQ-P8-001.9). Recorded in DECISIONS with what was lost; stale test comment fixed | `76161a5` |
+| 11 | minor | Changed-target refusals lost the window's name | Fixed for window and tab targets bound to a window | `ded3dc5` |
+| 12 | minor | Other wording changes | Checked; no change needed | none |
+| 13 | minor | Stale TESTLOG line; weak replay assertion | TESTLOG is append-only (AGENTS.md §2), so the line is superseded by an appended note, not deleted. Replay test strengthened | `af25cc6`; TESTLOG |

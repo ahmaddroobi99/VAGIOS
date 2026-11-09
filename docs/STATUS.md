@@ -1,51 +1,68 @@
 # Status
 
-Updated: 2026-11-09 01:24 UTC (2026-11-08 Vancouver).
-Current milestone: **M8.1, bound steps and safe stop — part 2 automated implementation verified; acceptance gate**.
+Updated: 2026-11-09 03:38 UTC (2026-11-08 20:38 MST).
+Current milestone: **M8.1, bound steps and safe stop — part 2 automated implementation verified after the second
+independent review; acceptance gate**.
 
 ## Resume here
 
 - Worktree: `/home/ahmad/Desktop/OS/.claude/worktrees/p8-contract`, branch `feat/p8-contract`.
-- Source commit: `679b436` (`feat(runtime): bind approvals to canonical action contracts`).
-  Inherited digest fix: `ad661c1`; original main base: `4b3efc8`. Documentation follows in a separate commit.
-- Main advanced to `b6d6c64` during this session and contains separate uncommitted observed-context edits,
-  including overlapping contracts/registry/packs and state documents. Preserve those edits; this branch has
-  not been merged or pushed. Do not overwrite main's STATUS with this worktree's record.
-- Existing untracked `models` symlink is preserved and excluded from commits. Use the main checkout's single
-  `.venv`; the worktree has none. No application/service was restarted.
+- Second-review rework: commits `1643bfc` to `a88b307`, then one documentation commit. Dispositions of all 13
+  findings are in `PHASE8_M8_1_PROGRESS.md`. Earlier: source `679b436`, digest fix `ad661c1`, docs `dc5b83a`;
+  original main base `4b3efc8`.
+- Main is at `b6d6c64`, with separate uncommitted context and project-memory edits (Codex) in contracts, registry,
+  packs, runtime and the state documents. Preserve them. This branch is not merged or pushed. Do not overwrite
+  main's STATUS with this record. `contracts.SPEC_FORMAT` is now 4 here; reconcile it at integration.
+- Existing untracked `models` symlink is preserved and excluded from commits. Use the main checkout's `.venv`.
+  No application or service was started, restarted or signalled.
 
 ## Verified implementation
 
-- [x] Roadmap Task 2: one required-field Capability contract; callbacks preserved; private failed records
-  sanitized; argument refusal details; archive/installer tier 3; actor-only steps refused in plans; catalog regenerated.
-- [x] Roadmap Task 5: target-kind identity/revalidation, process lifetimes and exact app-process sets, Bridge tabs,
-  repository/file identities, form content snapshot, editor workspace verification, profile ownership checks.
-- [x] Approval covers the prepared ActionSpec and preview digest; actual bound specs persist before approval/run.
-- [x] All six independent-review findings have regression coverage and are fixed in the final suite.
-- [x] README run/configure/disable/uninstall guidance and acceptance checklist updated; diff reviewed.
-- [ ] Live desktop, form, Firefox Bridge, microphone/Stop and coding-agent acceptance confirmed by Ahmad.
+- [x] Roadmap Task 2: one required-field Capability contract; callbacks preserved; private records keep only
+  lengths, verified or not; argument refusal details; archive/installer tier 3 through the Bridge; actor-only
+  steps refused in plans; catalog regenerated and current.
+- [x] Roadmap Task 5: target-kind identity and revalidation; process lifetimes and exact app-process sets; Bridge
+  tabs; repository and file identities; form identity for submit **and fill**; editor workspace checks.
+- [x] Approval covers the prepared ActionSpec and preview digest. The digest covers the words (format 4).
+- [x] First review: six findings fixed. Second review: 13 findings handled, including both majors. The fill
+  approval is bound to the previewed form. Each bound kind has a test on the fault harness (`Faults.on_grant`,
+  `tests/test_target_faults.py`).
+- [ ] Live desktop, form, Firefox Bridge, microphone/Stop and coding-agent acceptance confirmed by Ahmad
+  (steps 1–7 in `PHASE8_M8_1_ACCEPTANCE.md`).
 - [ ] Integration reconciled with main's concurrent work. M8.1 is not accepted; do not enter M8.2.
 
 ## Evidence and measurements
 
-- Full run: **1840 passed, 5549 subtests, 0 failed/errors/skips**, 184.40 s; one existing PyGI warning.
-- `python -m mypy --strict src`: clean, 118 source files. `python -m ruff check src tests scripts`: clean.
-- Catalog check: current, 142 registry entries; contract tests include the separate install entry (143 total).
-- Headless probe, 5 processes / 748 phrases: import 0.257 s; Actor setup 0.9 ms; planning median 307.6 µs,
-  p95 443.5 µs, max 1472.8 µs; sampled RSS 39.4 MiB.
-- Full-suite runner only: peak RSS 516760 KiB, CPU 24%, user/system 40.54/5.16 s, wall 186.43 s.
-  Live application idle/peak RSS, CPU and spoken Stop latency: MANUAL-PENDING.
-- Commands, intermediate failures and final outputs: `docs/TESTLOG.md`; review ledger: `PHASE8_M8_1_PROGRESS.md`.
-  Raw logs: main `state/backups/program/p8-contract-resume/`, final `full-4.log` / `full-4.xml`.
+- Full run at `a88b307`, under the lock: **1872 passed, 5561 subtests, 0 failed/errors/skips**, 188.44 s, with one
+  existing PyGI warning. 106 test files are in categories. Runner only: peak RSS 498524 KiB, CPU 26%, wall 3:10.51.
+- `mypy --strict src`: clean, 118 source files. `ruff check src tests scripts`: clean. Catalog check: up to date.
+  `ptt.py` is 1987 lines (its budget) and `autopilot.py` is 1092 lines, both unchanged.
+- Earlier full run at `679b436`: 1840 passed, 5549 subtests, 184.40 s. Headless planning probe from then (not
+  re-run): median 307.6 µs, RSS 39.4 MiB. Live app idle/peak RSS, CPU and spoken Stop latency: MANUAL-PENDING.
+- Commands and outputs: `docs/TESTLOG.md`. Raw logs: main `state/backups/program/p8-contract-rework/`.
+
+## Known limits (for Ahmad at the gate)
+
+- **Downloads without the Bridge.** Tier 3 for an installer or archive result needs the Bridge. On the
+  screen-read path, a link whose address line hides the extension is clicked at tier 1. The alternative, tier 2
+  for unreadable destinations, is in DECISIONS.
+- **Plans with actor-only steps.** A plan or autopilot goal with an actor-only step ("fix the failing tests",
+  "fill the form", "submit the form") is refused before anything runs. So the 2026-11-01 target sentence no longer
+  runs as one plan; the direct spoken commands still work. This capability loss lasts until the fix loop and
+  form steps are registered capabilities. Their in-plan crash tests were replaced; the generic "may have
+  happened" crash tests remain (`tests/test_engine.py`).
+- **Private audit records.** These keep only lengths (REQ-P8-001.9), so Claude's token counts for
+  `explain_with_claude` are no longer logged anywhere. Whether numeric usage metadata is private is Ahmad's call.
+- **Same-title tabs.** Without the Bridge, two Firefox tabs with the same title are not told apart (acceptance
+  step 2).
+- **Windows without a pid.** A window without `_NET_WM_PID` is refused for tier-1-or-higher steps (step 7).
+- Older stored specs (format below 4) need a fresh plan; history is retained. The separate Phase 7 form
+  effect-verification issue remains open. Binding protects only the observed form snapshot.
 
 ## Gate / next step
 
-Keep the branch available for review while main's overlapping work is reconciled, then complete the numbered
-human checks in `docs/PHASE8_M8_1_ACCEPTANCE.md`. Await `approved` for the selected integration/live-test path.
-After the owner closes the existing app, the proposed worktree launch command is:
-`PYTHONPATH=src /home/ahmad/Desktop/OS/.venv/bin/python -m voice_os` (from the worktree).
-
-Limits retained: no installs/downloads, sudo, new services, live desktop/microphone driving, new external APIs,
-or deletion of user content. Older stored specs require a fresh plan; history is retained. Without Bridge,
-identical-title tab identity is unavailable. The separate Phase 7 form effect-verification issue remains open;
-this slice binds observed form content, whose existing read limits still apply.
+Keep the branch for review while main's overlapping work is reconciled, then complete the human checks in
+`docs/PHASE8_M8_1_ACCEPTANCE.md`. Await `approved` for the integration or live-test path. After the owner closes
+the running app, the proposed worktree launch is `PYTHONPATH=src /home/ahmad/Desktop/OS/.venv/bin/python -m
+voice_os`, from the worktree. Limits retained: no installs or downloads, sudo, new services, live desktop or
+microphone driving, new external APIs, or deletion of user content.

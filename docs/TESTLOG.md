@@ -1958,3 +1958,73 @@ completion. Real desktop acceptance, microphone acceptance and live agent/Bridge
   No GUI, microphone or real browser behavior is marked passed by these fixture results.
 
 - Final documentation check: `git diff --check` exited 0 with no output; `wc -l docs/STATUS.md` = 51 lines.
+
+
+## 2026-11-08 20:05–20:38 MST — M8.1 part 2: second review rework (`feat/p8-contract`)
+
+Worktree `/home/ahmad/Desktop/OS/.claude/worktrees/p8-contract`, reviewed head `dc5b83a`. Each pytest and mypy run
+below ran under the shared lock, from the worktree:
+
+```sh
+flock /home/ahmad/Desktop/OS/state/pytest.lock /home/ahmad/Desktop/OS/.venv/bin/python -m pytest -q -p no:cacheprovider <files>
+```
+
+Ruff ran without the lock. No live desktop, microphone, Bridge, network, agent or Voice OS process was used.
+Raw logs are in main `state/backups/program/p8-contract-rework/`.
+
+- **Baseline** (20:05), `tests/test_form_target.py tests/test_bound_targets.py tests/test_action_specs.py
+  tests/test_m5.py`: **95 passed, 27 subtests passed in 2.47s**.
+- **Fill approval, before the fix** (20:09), new `tests/test_form_fill_target.py`: **19 failed, 3 passed in
+  0.15s**. The reviewer's case failed with `AssertionError: assert [('other', 'F...name', 'Ada')] == []`, so the
+  approved value was written into the replacement form. **FAIL as expected.**
+- **Fill approval, after** `1643bfc` (20:11). `tests/test_form_fill_target.py tests/test_form_target.py
+  tests/test_m5.py`: **57 passed in 0.36s**. `tests/test_private_state.py tests/test_readiness.py
+  tests/test_task_approvals.py tests/test_reliability.py tests/test_dictation.py tests/test_voice_conditions.py`:
+  **144 passed, 57 subtests passed in 16.37s**. Ruff `All checks passed!`; mypy `Success: no issues found in 118
+  source files`. **PASS.**
+- **Fault harness per kind** (`f6a5969`). The first run of `tests/test_target_faults.py tests/test_faults.py`
+  (20:15) gave **11 passed, 10 subtests passed in 17.83s**. The tab control took 15.03 s, waiting
+  `pagecontrol.PICK_SECONDS` for a page that never opened; the opened page was registered. Then (20:18):
+  **12 passed, 11 subtests passed in 3.13s**. With `tests/test_action_specs.py tests/test_bound_targets.py`:
+  **73 passed, 38 subtests passed in 5.39s**. Ruff first reported `B023 Function definition does not bind loop
+  variable faults`, which was fixed; then `All checks passed!`. **PASS.**
+- **Mutation check** (20:17–20:18). In a scratch copy, the runtime's pre-run re-check was removed
+  (`problem = changed(...)` replaced by `problem = ''` in `Runtime._once`). `tests/test_target_faults.py` then gave
+  **5 failed, 5 passed, 7 subtests passed in 1.36s**. The failures: the tab, file, project and job subtests (a
+  click at (300, 210), the replacement moved to Documents, tests ran in `two`, the new job cancelled) and the
+  stand-in window click. The key step's own keyactions check still refused. The worktree was not changed.
+- **Digest, before the fix** (20:23), `tests/test_prepared_specs.py tests/test_action_specs.py`: **4 failed, 28
+  passed, 27 subtests passed in 3.04s**. A stored tier-0 row edited to "click number one" ran as a hint click
+  (`assert [True] == []`). A format-3 row was accepted, an edited phrase was accepted, and the phrase did not
+  change the digest. **FAIL as expected.**
+- **Digest, after** `6d620cc` (20:24). `tests/test_prepared_specs.py tests/test_action_specs.py
+  tests/test_contracts.py tests/test_engine.py tests/test_orchestrator.py tests/test_schedules.py
+  tests/test_bound_targets.py tests/test_task_approvals.py tests/test_scenario.py tests/test_autonomy.py`:
+  **245 passed, 193 subtests passed in 22.13s**. Ruff and mypy clean. **PASS.**
+- **Refusal wording** (`ded3dc5`). Before the change (20:27:14), the three updated test_target_binding assertions
+  and the new wording test failed. After it (20:27:31), `tests/test_target_binding.py tests/test_bound_targets.py
+  tests/test_target_faults.py tests/test_file_window_targeting.py tests/test_prepared_specs.py
+  tests/test_capability_contract.py tests/test_action_specs.py`: **121 passed, 578 subtests passed in 5.41s**.
+  mypy clean. **PASS.**
+- **Replay test** (`af25cc6`, 20:28), `tests/test_task_approvals.py::FormStepTests`: **3 passed in 1.82s**.
+- **Download-tier probe** (no pytest). `tier_for('pick_result', {'index': '1'})` gave 1.
+  `pick_tier({'destination': 'downloads.example.org › releases'})` gave 1; the same line ending in `tool.deb`
+  gave 3. `_destination_changed` gave False for the first and True for the second. This is recorded as a known
+  limit (`51a0d9a`).
+- **Catalog** (20:34), `scripts/capability_catalog.py --check`: `docs/CAPABILITIES.md is up to date`.
+- **Full suite at `a88b307`**: `flock …/pytest.lock /usr/bin/time -v …/python -m pytest -q -p no:cacheprovider
+  --tb=short --junitxml=…/p8-contract-rework/full.xml`. It was started at 20:32:14, waited for the lock until
+  about 20:33:37 and ended at 20:36:47. Result: **1872 passed, 1 warning, 5561 subtests passed in 188.44s
+  (0:03:08)**, exit 0. The warning is the existing `PyGIDeprecationWarning` in
+  `test_approvals.SpokenQuestionTests`. `/usr/bin/time`: user 43.96 s, system 5.70 s, CPU 26%, wall 3:10.51,
+  maximum RSS 498524 KiB (the test runner, not the UI). `scripts/test_report.py full.xml`: 106 files; unit 610,
+  integration 158, speech 207, browser 203, memory 43, safety 482, agents 169. JUnit has 7433 entries including
+  subtests, 0 failures, errors or skips. **PASS.**
+- **Static checks** (20:37–20:38). `mypy --strict src` under the lock: **Success: no issues found in 118 source
+  files**. `ruff check src tests scripts`: **All checks passed!**. `wc -l`: `ptt.py` 1987 (its budget) and
+  `autopilot.py` 1092, both unchanged. **PASS.**
+- **Correction note.** The 2026-11-08 entry above says "Final full run and final static/whitespace checks will be
+  appended after their commands return." That run is recorded under "Final root verification — 2026-11-08, source
+  commit 679b436". The earlier line is left as written, because this file is append-only (AGENTS.md §2).
+- **MANUAL-PENDING:** every step of `docs/PHASE8_M8_1_ACCEPTANCE.md` (now 1–7) and the live resource checks.
+  Nothing here confirms GUI, microphone, real browser or Bridge behaviour.
