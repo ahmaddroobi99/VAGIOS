@@ -21,6 +21,28 @@ from voice_os.runtime import Runtime
 from voice_os.task import Task
 
 
+class GrantChangeTests(unittest.TestCase):
+    def test_the_change_happens_once_only_after_a_granted_approval_and_cleanup_puts_the_broker_back(self):
+        changes = []
+        broker = Broker()
+        inner = unittest.TestCase()
+        Faults(inner).on_grant(broker, lambda: changes.append("changed"))
+
+        def ask():
+            return broker.ask("runtime", capability="move_download", arguments={"file": "a.pdf"}, tier=2,
+                              summary="move", seconds=15.0)
+
+        # Other arguments than the ones asked about: refused, and nothing changes.
+        self.assertNotEqual(broker.grant(ask(), "approve", "move_download", {"file": "b.pdf"}, 2), "")
+        self.assertEqual(changes, [])
+        self.assertEqual(broker.grant(ask(), "approve", "move_download", {"file": "a.pdf"}, 2), "")
+        self.assertEqual(changes, ["changed"])
+        self.assertEqual(broker.grant(ask(), "approve", "move_download", {"file": "a.pdf"}, 2), "")
+        self.assertEqual(changes, ["changed"])
+        inner.doCleanups()
+        self.assertNotIn("grant", vars(broker))
+
+
 class WindowSwitchTests(unittest.TestCase):
     def test_the_window_in_use_changes_only_once_an_approval_is_granted(self):
         faults = Faults(self)

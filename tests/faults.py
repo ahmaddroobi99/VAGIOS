@@ -2,7 +2,9 @@
 
 Each fault is switched on by a test and undone at that test's cleanup, so no fault outlives the test that made it:
 
-- the window in use changes between an approval and the step it approved (``switch_on_grant``);
+- what a step acts on changes between an approval and the step it approved (``on_grant``): the person switches
+  windows (``switch_on_grant``) or tabs, a file is replaced, another project comes to the front, a job ends and
+  another starts;
 - a process a step launched exits on its own, as an app that crashed or was closed does (``launch``, ``exit``);
 - a step runs past its time limit while a helper of its own works for it (``hanging``);
 - a file write fails, in a real folder made read-only (``read_only``: chmod 0o500, as roadmap finding T6 asks);
@@ -24,6 +26,7 @@ import subprocess
 import threading
 import time
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -110,23 +113,28 @@ class Faults:
         self.helpers: list[subprocess.Popen[bytes]] = []
         test.addCleanup(self._end_processes)
 
-    # The window in use changes between an approval and its run.
+    # What a step acts on changes between an approval and its run.
 
-    def switch_on_grant(self, broker: Any, desk: Any, wid: int) -> None:
+    def on_grant(self, broker: Any, change: Callable[[], object]) -> None:
         """Once an approval is granted (voice_os.approvals.Broker.grant said yes), and before the step it approved
-        runs, the person switches to window ``wid``. Undone at cleanup."""
+        runs, ``change`` happens, once: a refused grant changes nothing. Undone at cleanup."""
         grant = broker.grant
-        switched: list[int] = []
+        changed: list[bool] = []
 
         def granted(*args: Any, **kwargs: Any) -> str:
             problem = str(grant(*args, **kwargs))
-            if not problem and not switched:
-                switched.append(wid)
-                to_front(desk, wid)
+            if not problem and not changed:
+                changed.append(True)
+                change()
             return problem
 
         broker.grant = granted
         self.test.addCleanup(vars(broker).pop, "grant", None)
+
+    def switch_on_grant(self, broker: Any, desk: Any, wid: int) -> None:
+        """Once an approval is granted, and before the step it approved runs, the person switches to window
+        ``wid`` (on_grant). Undone at cleanup."""
+        self.on_grant(broker, lambda: to_front(desk, wid))
 
     # A process a step launched exits on its own.
 
