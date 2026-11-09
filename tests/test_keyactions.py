@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 
 from voice_os import keyactions
-from voice_os.a11y import Control
+from voice_os.a11y import Control, Item, ItemList
 from voice_os.appcatalog import SYSTEM
 from voice_os.audit import AuditLog
 from voice_os.cancel import CancelToken
@@ -24,6 +24,7 @@ from voice_os.keyactions import (
     BY_NAME, CATALOG, accel_combo, can_do, canonical, clamp, combo_for, match, parse_keys, parse_shortcuts,
     place_point, press_tier, spoken_combo, takes, word_under,
 )
+from voice_os.options import is_quick_pick
 from voice_os.parse import command_phrases, parse
 from voice_os.ptt import Actor
 from voice_os.registry import CAPABILITIES, tier_for, validate
@@ -1365,6 +1366,57 @@ class DeleteAndMnemonicTests(Shortcuts):
                          "I press Delete only once at a time, and only after you say approve submit.")
         self.assertIsNotNone(validate(CAPABILITIES["press_keys"], {"keys": "BackSpace", "times": "5", **UNBOUND_WINDOW}))
         self.assertEqual(parse("press tab three times").extra["times"], "3")
+
+
+class ListScreen(ControlScreen):
+    """No words on the screen; the lists the window shows, as accessibility reads them (voice_os.options)."""
+
+    def __init__(self, lists):
+        super().__init__([])
+        self.lists = lists
+
+    def accessible_lists(self, wid, wait=2.0):
+        return list(self.lists)
+
+
+class CodeEnterTests(Shortcuts):
+    """s1-vscode-return-approval-not-bound-to-pending-item. In VS Code Enter runs whatever has the keyboard: the
+    command a quick pick shows, a commit in source control, the line typed in its terminal panel. Voice OS cannot name
+    which, so no "press Enter in VS Code" approval is asked or spent (voice_os.choose refuses a quick pick's items)."""
+
+    def test_enter_is_not_pressed_in_vs_code_while_a_quick_pick_shows_git_push(self):
+        push = Item("list item", "Git: Push", 300, 40, 600, 22, selected=True)
+        picker = ItemList("list box", "Type the name of a command to run.", 300, 0, 600, 300, (push,), focused=True)
+        self.assertTrue(is_quick_pick(picker, "code"))
+        desk, _wid = _desk()
+        actor = _actor(desk, screen=ListScreen([picker]))
+        said = actor.accept("press enter")
+        if said.startswith("Say approve submit"):
+            said = actor.accept("approve submit")
+        self.assertEqual(desk.keys, [])
+        self.assertEqual(said, "In VS Code Enter would run whatever has the keyboard: a command in a quick pick, a "
+                               "commit in source control or the line typed in its terminal panel, and I cannot see "
+                               "which part has it, so I do not press it. Press it yourself.")
+        self.assertEqual(actor.accept("approve submit"), "There is nothing to approve.")
+
+    def test_no_enter_or_space_is_pressed_in_vs_code_and_firefox_still_gets_them(self):
+        # Ctrl+Enter commits in source control and runs a Jupyter cell; Space presses a focused Commit button.
+        desk, _wid = _desk()
+        actor = _actor(desk)
+        for phrase, keys in (("press control enter", "Ctrl+Enter"), ("press shift enter", "Shift+Enter"),
+                             ("press space", "Space")):
+            with self.subTest(phrase=phrase):
+                said = actor.accept(phrase)
+                if said.startswith("Say approve submit"):
+                    said = actor.accept("approve submit")
+                self.assertTrue(said.startswith(f"In VS Code {keys} would "), said)
+        self.assertEqual(desk.keys, [])
+        firefox, page = _desk(FIREFOX, "Chat — Mozilla Firefox")
+        actor = _actor(firefox)
+        self.assertEqual(actor.accept("press enter"), "Say approve submit to press Enter in the window titled Chat — "
+                                                      "Mozilla Firefox.")
+        self.assertEqual(actor.accept("approve submit"), "Pressed Enter in Firefox.")
+        self.assertEqual(firefox.keys, [(page, "Return")])
 
 
 if __name__ == "__main__":

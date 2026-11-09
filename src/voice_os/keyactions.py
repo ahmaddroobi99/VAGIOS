@@ -26,7 +26,8 @@ in front closes the menu it has open), and nothing is pressed unless it is in fr
 zoom, tabs, scrolling, copy (Ctrl+Shift+C) and shortcuts the window manager itself takes, except closing the window;
 never Enter, Ctrl+C, Ctrl+D or any typing. VS Code may have its terminal panel holding the keyboard without Voice OS
 seeing it, so "press" never sends VS Code Ctrl+C, Ctrl+D or Ctrl+Backslash, nor Ctrl+O or Alt+A (Enter to the shell there), nor
-the keys that run the project's code (F5, Ctrl+Shift+B). Run dialogs (xfrun4) are never opened by a key. A click always lands where the pointer already is,
+the keys that run the project's code (F5, Ctrl+Shift+B), nor Enter or Space: they run or press whatever has the
+keyboard (a quick pick's command, a commit, the terminal's line), which no approval could name. Run dialogs (xfrun4) are never opened by a key. A click always lands where the pointer already is,
 and only when the pointer is over that window or a menu it has open; it never answers a robot check.
 
 The key combinations are the ones bound on this machine, read on 2026-11-01:
@@ -582,6 +583,15 @@ _CODE_ENTERS = frozenset({"ctrl+o", "alt+a", "alt+shift+a"})
 # And these run the project's code (debug, run, restart, the build task): code runs only after approve, as for
 # "run the tests".
 _CODE_RUNS = frozenset({"F5", "ctrl+F5", "ctrl+shift+F5", "ctrl+shift+b"})
+# Enter, with any modifier, runs whatever has the keyboard: the command a quick pick shows (choose.py never runs one),
+# a commit in source control (Ctrl+Enter), a notebook cell (Shift+Enter, Ctrl+Enter: the Jupyter extension), the line
+# typed in the terminal panel. Space presses the focused button (Commit, Sync Changes). None of that shows here, so
+# an approval could only name the key, never what it runs: they are not pressed in VS Code at all.
+_CODE_ENTER = ("In VS Code {keys} would run whatever has the keyboard: a command in a quick pick, a commit in source "
+               "control or the line typed in its terminal panel, and I cannot see which part has it, so I do not press "
+               "it. Press it yourself.")
+_CODE_SPACE = ("In VS Code {keys} would press the button that has the keyboard, such as Commit or Sync Changes, and I "
+               "cannot see which one that is, so I do not press it. Press it yourself.")
 
 
 def _never_here(combo: str, context: str, label: str = "") -> str:
@@ -603,6 +613,11 @@ def _never_here(combo: str, context: str, label: str = "") -> str:
         if context == VSCODE and chord in _CODE_RUNS:
             return (f"In VS Code {spoken_combo(chord)} runs the project's code, which I do only after you approve "
                     "it: say run the tests.")
+        *mods, key = chord.split("+")
+        if context == VSCODE and key in _ENTER:
+            return _CODE_ENTER.format(keys=spoken_combo(chord))
+        if context == VSCODE and key == "space" and not set(mods) & _COMMAND_MODS:
+            return _CODE_SPACE.format(keys=spoken_combo(chord))
     return ""
 
 

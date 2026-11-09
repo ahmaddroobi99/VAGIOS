@@ -167,7 +167,7 @@ From each slice's finish report and review, one or two sentences each. Every phr
 ### 2.2 Keys, pointer and per-app actions (keys)
 
 - VS Code's terminal panel: Voice OS cannot tell when it has the keyboard (VS Code runs without accessibility here). `undo` (Ctrl+Z, which suspends a program running there) and `save the file` (Ctrl+S, which pauses its output) still reach that program; both wait for "approve" (tier 2).
-- In VS Code, `press` refuses Ctrl+C, Ctrl+D and Ctrl+Backslash (signals), Ctrl+O, Alt+A and Alt+Shift+A (they run the typed line in the panel's zsh), and F5, Ctrl+F5, Ctrl+Shift+F5 and Ctrl+Shift+B (they run the project's code). Firefox still gets Ctrl+O.
+- In VS Code, `press` refuses Ctrl+C, Ctrl+D and Ctrl+Backslash (signals), Ctrl+O, Alt+A and Alt+Shift+A (they run the typed line in the panel's zsh), F5, Ctrl+F5, Ctrl+Shift+F5 and Ctrl+Shift+B (they run the project's code), and Enter with any modifier and Space, before any approval: they run or press whatever has the keyboard (a quick pick's command, a commit, a notebook cell, the terminal's line, a focused Commit button), which nothing here shows, so no approval could name it. Firefox still gets Ctrl+O, and Enter after "approve submit".
 - `split the editor` splits down (Ctrl+K Ctrl+Backslash); it never sends Ctrl+Backslash alone.
 - `middle click` is refused: it pastes the selection into whatever field or terminal is under the pointer.
 - `press tab` (tier 1) inserts a tab in an editor. `press backspace` (tier 2) erases text. `press the delete key` and Alt with a letter (`press alt s`) wait for "approve submit" (tier 3): in a list Delete deletes the selected files or messages, and Alt with a letter presses a dialog's button by its underlined letter. A key above tier 1 is pressed once per approval. These are keys, not typed text.
@@ -179,7 +179,7 @@ From each slice's finish report and review, one or two sentences each. Every phr
 - Desktop actions (`switch window`, `next workspace`, `show desktop`, `open the application menu`, `lock the screen`) need xfconf and a running xfwm4. If the shortcut list cannot be read, nothing is pressed. Whether the Whisker menu and show desktop change the active window is unverified; if they do not, the reply says unconfirmed.
 - Only Xfce Terminal gets keys, and only its own view keys (zoom, tabs, scrolling, copy, full screen). Other terminal emulators get no keys and are not scrolled.
 - Named VS Code actions use the Linux defaults read from VS Code 1.143.1 and refuse any key a `keybindings.json` changes; `press <keys>` presses what is said.
-- The comment above `clicks.KEY_LABELS` still says Enter is never pressed by voice. `press enter` now presses it once, after "approve submit" (tier 3).
+- The comment above `clicks.KEY_LABELS` still says Enter is never pressed by voice. `press enter` now presses it once, after "approve submit" (tier 3), and never in VS Code.
 - Nothing was tried live (keys live steps 1–9).
 
 ### 2.3 Where am I (context)
