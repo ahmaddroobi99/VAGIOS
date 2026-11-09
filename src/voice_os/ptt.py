@@ -305,7 +305,7 @@ class Actor:
             drafts=drafts,
             profile=profile,
             desktop=desktop,
-            approvals=self.approvals,
+            approvals=self.approvals, cancel=cancel,
         )
         # Tasks of several steps, on disk for the window (state/tasks.sqlite3), in memory otherwise.
         self.tasks = TaskStore(tasks)
@@ -374,7 +374,7 @@ class Actor:
         self.cancel = cancel
         self.runtime.cancel = cancel
         self.writer.cancel = cancel
-        self.field.cancel = cancel
+        self.field.cancel = self.forms.cancel = cancel
 
     def accept(self, transcript: str | None, *, microphone_open: bool = True) -> str:
         with self.schedules.turn():

@@ -1,4 +1,13 @@
-"""Inspect a form, preview a fill, and stop before submit. This module does not use the network."""
+"""Inspect a form, preview a fill, and stop before submit. This module does not use the network.
+
+A submit runs only after "approve submit", and presses the form's submit button once (REQ-P7-002). Pressed is not
+sent: the form is then read again, as it was read before the press, a moment apart for a few seconds at most (Stop
+ends the wait), until a read shows what the press did. The form gone from its window, whose title changed, is
+"Submitted", said with the new page's name; a field of the form still shown that the page now marks invalid is "not
+submitted", a failure; anything else may or may not have sent it, and is said ("I cannot confirm the form was sent")
+and recorded so: voice_os.contracts classes that evidence unconfirmed, so a task stops there, and nothing presses the
+button again.
+"""
 
 from __future__ import annotations
 
@@ -12,6 +21,8 @@ from pathlib import Path
 from typing import Any
 
 from voice_os.approvals import EXPIRED, Broker, Request
+from voice_os.cancel import CancelToken
+from voice_os.pagecontrol import page_name
 from voice_os.paths import append_private
 from voice_os.text import apply_punctuation, normalize
 
@@ -19,6 +30,14 @@ _BLOCKED_PIDS = {301690, 275136}
 _DAILY_MARK = "stage-desk/index.html"
 _APPROVAL_SECONDS = 15.0
 _SUBMIT_NAMES = {"submit", "apply", "send", "purchase"}
+# After the press the form is read again every _LOOK_SECONDS, until it shows what the press did: for
+# _SUBMIT_SECONDS at most by the session's clock, and _LOOKS reads at most.
+_LOOK_SECONDS = 0.25
+_SUBMIT_SECONDS = 4.0
+_LOOKS = 16
+# What a press the form did not show the outcome of says (REQ-P7-002.4), with what was seen; never "Submitted".
+_UNSURE = ("Pressed the submit button, but I cannot confirm the form was sent. {} Check the page before "
+           "submitting again.")
 _ALIASES = {
     "first name": "First name",
     "last name": "Last name",
@@ -58,11 +77,15 @@ class Field:
     required: bool
     value: str
     set_text: object = None
+    # The page marks it invalid (AT-SPI's invalid-entry state).
+    invalid: bool = False
 
 
 @dataclass
 class Button:
     label: str
+    # True when the toolkit took the press; False when it refused it or offers none; None when the call failed
+    # with no answer, so the press may have reached the page (_press).
     press: object = None
 
 
@@ -90,6 +113,54 @@ class _FormTarget:
     submit_label: str
     process_start: int | None
     command_digest: str
+
+
+@dataclass(frozen=True)
+class _Seen:
+    """What one read of the form showed, copied, since the next read may hand back the same objects changed: the
+    window (its id and title), the labels of the fields, of those required and of those marked invalid, the submit
+    buttons' labels, and the label of the button a submit presses."""
+
+    pid: int
+    window_id: str
+    window: str
+    labels: frozenset[str]
+    required: frozenset[str]
+    invalid: frozenset[str]
+    buttons: frozenset[str]
+    pressed: str
+
+    @staticmethod
+    def of(current: Snapshot) -> _Seen:
+        labeled = [item for item in current.fields if item.label]
+        button = _submit_button(current)
+        submits = (item.label for item in current.buttons if normalize(item.label) in _SUBMIT_NAMES)
+        return _Seen(current.pid, current.window_id, current.window, frozenset(item.label for item in labeled),
+                     frozenset(item.label for item in labeled if item.required),
+                     frozenset(item.label for item in labeled if item.invalid), frozenset(submits),
+                     "" if button is None else button.label)
+
+    def same_window(self, current: Snapshot) -> bool:
+        """``current`` was read from the window this form was in: the same process, and the same window when the
+        window manager gave its id. Another window of the same program (a second Firefox window brought forward)
+        says nothing of this form, so its title is never taken for the page the form went to."""
+        return current.pid == self.pid and (not self.window_id or current.window_id == self.window_id)
+
+    def still_there(self, after: _Seen) -> bool:
+        """This form shows in ``after``: the button pressed, or a field it requires. Its other fields do not
+        count: one that stays from page to page (a browser's address bar or a site's search box, read with the
+        page) would keep a form that went "there"."""
+        return self.pressed in after.buttons or bool(self.required & after.labels)
+
+
+@dataclass(frozen=True)
+class _Verdict:
+    """What a press did, as said and recorded: verified only for the form seen gone from a page that changed."""
+
+    said: str
+    verified: bool
+    evidence: str
+    labels: tuple[str, ...] = ()
 
 
 @dataclass
@@ -167,9 +238,15 @@ class FormSession:
         profile: Path | None = None,
         desktop: Any = None,
         approvals: Broker | None = None,
+        cancel: CancelToken | None = None,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.audit = audit
         self.clock = clock
+        # The actor's token (voice_os.ptt.Actor.use_cancel): Stop before a submit's press keeps it from happening,
+        # and Stop after it ends the wait for what it did.
+        self.cancel = cancel
+        self.sleep = sleep
         # Fill (tier 2) and submit (tier 3) wait in the actor's shared broker (voice_os.approvals).
         self.approvals = approvals if approvals is not None else Broker()
         self.fill_ticket: Request | None = None
@@ -313,18 +390,62 @@ class FormSession:
         if button is None or not callable(button.press):
             self._log("submit_form", 3, "There is no submit button.", False, "not clicked", 0, "", "rejected")
             return "There is no submit button."
-        clicked = bool(button.press())
-        self._log(
-            "submit_form",
-            3,
-            "Submitted the form." if clicked else "The submit button did not run.",
-            clicked,
-            "submit clicked" if clicked else "not clicked",
-            0,
-            "",
-            "spoken",
-        )
-        return "Submitted the form." if clicked else "The submit button did not run."
+        before = _Seen.of(current)
+        if self._stopped():
+            # Stop came while the form was read for the press: nothing is pressed, as dictation's Enter is not.
+            self._log("submit_form", 3, "Stopped. I have not submitted the form.", False, "cancelled", 0, "", "spoken")
+            return "Stopped. I have not submitted the form."
+        # Pressed once; whatever is seen afterwards, never again for this approval.
+        pressed = button.press()
+        if pressed is not None and not pressed:
+            said = "The submit button did not run."
+            self._log("submit_form", 3, said, False, "not clicked", 0, "", "spoken")
+            return said
+        # Taken, or asked with no answer (None): either may have sent the form, so what it did is looked at.
+        verdict = self._after_press(before)
+        self._log("submit_form", 3, verdict.said, verdict.verified, verdict.evidence, len(verdict.labels),
+                  ",".join(verdict.labels), "spoken")
+        return verdict.said
+
+    def _after_press(self, before: _Seen) -> _Verdict:
+        """What the press did, from the form read again (REQ-P7-002.2, 002.6, 002.7).
+
+        It is read every _LOOK_SECONDS until a read shows the press decided (_decided). After _SUBMIT_SECONDS,
+        _LOOKS reads or a Stop, the press is unconfirmed, with what the last read showed as the evidence, which
+        voice_os.contracts classes UNKNOWN: a page may still be sending it, so it is never called failed and never
+        pressed again."""
+        deadline = self.clock() + _SUBMIT_SECONDS
+        after: _Seen | None = None
+        stopped = False
+        for _ in range(_LOOKS):
+            stopped = self._stopped()
+            if stopped:
+                break
+            self.sleep(_LOOK_SECONDS)
+            stopped = self._stopped()
+            if stopped:
+                break
+            after = self._read_again(before)
+            verdict = None if after is None else _decided(before, after)
+            if verdict is not None:
+                return verdict
+            if self.clock() >= deadline:
+                break
+        return _unconfirmed(before, after, stopped)
+
+    def _read_again(self, before: _Seen) -> _Seen | None:
+        """The form read again; None when it cannot be read, or the window in front is not the one it was in.
+
+        Whatever the read raises, the press has happened, so it ends as "not read" and the press is still recorded
+        (REQ-P7-002.6), never lost to an error."""
+        try:
+            current = self.inspect()
+        except Exception:
+            return None
+        return _Seen.of(current) if before.same_window(current) else None
+
+    def _stopped(self) -> bool:
+        return self.cancel is not None and self.cancel.cancelled
 
     def handle(self, text: str) -> str | None:
         self._drop_expired()
@@ -680,12 +801,21 @@ def _collect(node: Any, pyatspi: Any, fields: list[Field], buttons: list[Button]
         required = state.contains(pyatspi.STATE_REQUIRED) or (node.description or "").strip().lower() == "required"
     except Exception:
         required = False
+    # The ARIA mapping (Core-AAM) gives aria-invalid="true" this state. Whether Firefox also gives it to a value the
+    # field's own HTML constraints refuse (:invalid, so a required field left blank from the start) is unverified
+    # live; a mark the field had before the press is no evidence either way (_decided).
+    invalid = False
+    try:
+        invalid = bool(state.contains(pyatspi.STATE_INVALID_ENTRY))
+    except Exception:
+        invalid = False
     value = ""
     try:
         value = node.queryText().getText(0, 2000)
     except Exception:
         value = ""
-    fields.append(Field(label=name, kind=kind, required=required, value=value, set_text=_setter(node)))
+    fields.append(Field(label=name, kind=kind, required=required, value=value, set_text=_setter(node),
+                        invalid=invalid))
 
 
 def _setter(node: Any) -> Callable[..., bool]:
@@ -702,19 +832,26 @@ def _setter(node: Any) -> Callable[..., bool]:
     return set_text
 
 
-def _press(node: Any) -> Callable[..., bool]:
-    def press(node: Any = node) -> bool:
+def _press(node: Any) -> Callable[..., bool | None]:
+    """The button's press (Button.press): its click, press or activate action, else its first.
+
+    True says the toolkit took the press, not that the page acted on it. A button with no action, or a False
+    answer, was not pressed. A doAction that fails with no answer (an AT-SPI call over D-Bus that times out or
+    errs) may still have reached the page: None, which confirm_submit looks at as a press, never as "not run"."""
+
+    def press(node: Any = node) -> bool | None:
         try:
             action = node.queryAction()
-            for index in range(action.nActions):
-                label = (action.getName(index) or "").lower()
-                if label in {"click", "press", "activate"}:
-                    return bool(action.doAction(index))
-            if action.nActions:
-                return bool(action.doAction(0))
+            names = [(action.getName(index) or "").lower() for index in range(action.nActions)]
         except Exception:
             return False
-        return False
+        if not names:
+            return False
+        chosen = next((index for index, name in enumerate(names) if name in {"click", "press", "activate"}), 0)
+        try:
+            return bool(action.doAction(chosen))
+        except Exception:
+            return None
 
     return press
 
@@ -767,6 +904,49 @@ def _find(current: Snapshot, label: str) -> Field | None:
         if normalize(item.label) == wanted:
             return item
     return None
+
+
+def _decided(before: _Seen, after: _Seen) -> _Verdict | None:
+    """What one read after the press shows the press did; None while it shows neither outcome.
+
+    The form gone from a window whose title changed is submitted, and that is said with the new title. A field of
+    the form still shown that the page now marks invalid, and did not before the press, was refused: not
+    submitted. A mark the field had before says nothing about the press."""
+    if not before.still_there(after):
+        if not (before.window and after.window and after.window != before.window):
+            return None
+        page = page_name(after.window) or after.window
+        return _Verdict(f"Submitted the form: the form is gone and the page is now {page}.", True,
+                        "form gone and window title changed after submit")
+    refused = tuple(sorted((after.invalid & before.labels) - before.invalid))
+    if not refused:
+        return None
+    return _Verdict(f"The form was not submitted: the page marks {_join(list(refused))} as invalid.", False,
+                    "field marked invalid after submit", refused)
+
+
+def _unconfirmed(before: _Seen, after: _Seen | None, stopped: bool) -> _Verdict:
+    """A press no read showed the outcome of (REQ-P7-002.4, 002.7): said as unconfirmed with what the last read
+    showed, and recorded unverified with evidence voice_os.contracts classes UNKNOWN, so it is never retried.
+
+    Fields of the form marked invalid before the press as well are said too, as what was seen: the page may have
+    refused the press for them, or sent the form and kept them (a form the page sends itself), so they are no
+    failure. The form gone with no new window title may have been sent, or only hidden by its page."""
+    marked: tuple[str, ...] = ()
+    if after is None:
+        seen, evidence = "I could not read the form again.", "form not read after submit"
+    elif before.still_there(after):
+        marked = tuple(sorted(after.invalid & before.labels))
+        seen = "The form is still there."
+        if marked:
+            seen = f"The form is still there, and the page marks {_join(list(marked))} as invalid."
+        evidence = "form still there after submit"
+    else:
+        seen = "The form is gone, but I did not see the page title change."
+        evidence = "form gone, no new title after submit"
+    if stopped:
+        seen = "You stopped me before I could see what it did."
+    return _Verdict(_UNSURE.format(seen), False, evidence, marked)
 
 
 def _submit_button(current: Snapshot) -> Button | None:

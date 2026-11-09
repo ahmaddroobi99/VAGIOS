@@ -270,6 +270,8 @@ class FormStepTests(unittest.TestCase):
     def _actor(self, tasks: Path):
         actor = _actor(self.desk, inspect=lambda: self.snapshot, tasks=tasks)
         actor.forms.command_line = lambda _pid: "firefox"
+        # The form is read again after a press, a moment apart (voice_os.forms); those waits take no time here.
+        actor.forms.sleep = lambda _seconds: None
         return actor
 
     def test_planned_fill_is_refused_without_effects_but_direct_fill_waits_for_approval(self):

@@ -45,6 +45,20 @@ class ClassifyTests(unittest.TestCase):
             (_record(capability="send_message", evidence="screen unchanged after Enter"), Outcome.UNKNOWN),
             # Read back after Enter, the words were still there: it did not send.
             (_record(capability="send_message", evidence="text still before the cursor"), Outcome.FAILED),
+            # A form's submit button was pressed once (voice_os.forms) and the form, read again, did not show what
+            # the press did: it may have been sent. Before 2026-11-08 the press alone was recorded verified.
+            (_record(capability="submit_form", approval="spoken", evidence="form still there after submit"),
+             Outcome.UNKNOWN),
+            (_record(capability="submit_form", approval="spoken", evidence="form gone, no new title after submit"),
+             Outcome.UNKNOWN),
+            (_record(capability="submit_form", approval="spoken", evidence="form not read after submit"),
+             Outcome.UNKNOWN),
+            # Read again, the page marked a field of the form invalid: it was not sent.
+            (_record(capability="submit_form", approval="spoken", evidence="field marked invalid after submit"),
+             Outcome.FAILED),
+            # The form gone from its window, whose title changed: sent.
+            (_record(capability="submit_form", approval="spoken", verified=True,
+                     evidence="form gone and window title changed after submit"), Outcome.SUCCEEDED),
             # Nothing was deleted when the read-back differed before a deletion.
             (_record(capability="delete_text", evidence="read-back differed"), Outcome.FAILED),
             (_record(capability="insert_text", evidence="focus changed"), Outcome.FAILED),

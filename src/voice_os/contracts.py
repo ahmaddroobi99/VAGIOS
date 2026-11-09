@@ -19,8 +19,9 @@ onto these classes:
   never retried.
 - VERIFIED_FAILURE: FAILED, every other unverified record: the step refused
   before acting, or a check afterwards found the effect absent ("text still
-  before the cursor" after Enter). An action that may have happened unseen
-  records evidence from _UNCONFIRMED instead.
+  before the cursor" after Enter, "field marked invalid after submit"). An
+  action that may have happened unseen records evidence from _UNCONFIRMED
+  instead.
 - CANCELLED: CANCELLED, a stop or a cancelled approval.
 - TIMED_OUT: UNKNOWN with evidence "timeout": the work may have started.
 
@@ -71,6 +72,9 @@ _UNCONFIRMED = frozenset({
     "timeout", "error", "title unchanged", "no read-back", "nothing changed after click", "window gone after click",
     # send_message: Enter was pressed once and the box, or the agent's screen, did not show what it did.
     "no read-back after Enter", "screen unchanged after Enter",
+    # submit_form (voice_os.forms): the form's submit button was pressed once and the form, read again, did not
+    # show what the press did: still there, gone with no new window title, or not read again in its window.
+    "form still there after submit", "form gone, no new title after submit", "form not read after submit",
 })
 
 
