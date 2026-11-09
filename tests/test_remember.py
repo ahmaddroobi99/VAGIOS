@@ -310,6 +310,32 @@ class ForgetTests(MemoryTestCase):
                          "I remember nothing about this task.")
 
 
+class ProjectScopeTests(MemoryTestCase):
+    def rows(self) -> list[tuple[str, str]]:
+        import sqlite3
+
+        with sqlite3.connect(self.state / "context.sqlite3") as db:
+            return sorted(db.execute("SELECT scope, item FROM items").fetchall())
+
+    def test_another_project_in_use_offers_and_keeps_nothing_of_the_first(self):
+        # Found in review of 887215c: after a switch, one step wrote the first project's page into the second's scope.
+        actor = self.actor()
+        actor.runtime.notes["project"] = "voice-os"
+        self.assertEqual(actor.accept("open the second result"), f"Opened Kalman filter - Wikipedia, at {WIKI}.")
+        self.assertTrue(actor.accept("find the latest version of my resume").startswith("The newest is Resume_2026"))
+        # Another project comes into use, as a step that names it ("what changed in the other project") sets it.
+        actor.runtime.notes["project"] = "other"
+        self.assertEqual(actor.accept("open it again"),
+                         "I remember no page or file that I opened, so there is nothing to open again.")
+        self.assertNotIn("Kalman", actor.accept("what do you remember about this task"))
+        self.assertEqual({scope for scope, _item in self.rows()}, {"voice-os"})
+        self.assertEqual(self.spawned, [])
+        # Back in the first project, its page is there to open again.
+        actor.runtime.notes["project"] = "voice-os"
+        self.assertEqual(actor.accept("open the page again"), "Opened Kalman filter - Wikipedia again.")
+        self.assertEqual(self.spawned, [("firefox", "--new-tab", WIKI)])
+
+
 class SecretTests(MemoryTestCase):
     def test_a_token_in_the_address_and_a_password_in_a_summary_never_reach_the_file(self):
         actor = self.actor(Scripted("To sign in, the password is hunter2."))

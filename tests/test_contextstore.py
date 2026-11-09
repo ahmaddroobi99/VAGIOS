@@ -321,6 +321,76 @@ class ForgetTests(Base):
         self.assertEqual(store.current_task(), "plan-1")
 
 
+class ScopeTests(Base):
+    """Project scopes (REQ-P8-005.5): an item remembered while one project is in use is never offered, or written,
+    while another is. Found in review of 887215c: a switch wrote the old project's notes into the new scope."""
+
+    ALPHA = {"place": {"folder": "/home/a/alpha"}, OPENED_FILE: "/home/a/alpha/plan.txt",
+             OPENED_PAGE: {"title": "Alpha secret plan", "url": "https://alpha.example.org/plan"}}
+
+    def rows(self) -> list[tuple[str, str, str]]:
+        with sqlite3.connect(self.path) as db:
+            return sorted(db.execute("SELECT scope, item, value FROM items").fetchall())
+
+    def test_a_switch_from_one_project_to_another_copies_nothing_into_the_new_scope(self):
+        store = self.store()
+        notes: dict[str, object] = {"project": "alpha", **self.ALPHA}
+        self.assertEqual(store.sync(notes), 3)
+        # The step that brought project beta into use changed nothing else.
+        notes["project"] = "beta"
+        self.assertEqual(store.sync(notes), 0)
+        self.assertEqual(notes, {"project": "beta"})
+        self.assertEqual((store.ordered(), store.ordered(scope="beta"), store.stored(scope="beta")), ([], [], {}))
+        self.assertEqual({scope for scope, _item, _value in self.rows()}, {"alpha"})
+        # What beta's own steps leave is beta's alone.
+        notes["place"] = {"folder": "/home/a/beta"}
+        self.assertEqual(store.sync(notes), 1)
+        beta = [(item, value) for scope, item, value in self.rows() if scope == "beta"]
+        self.assertEqual(beta, [("place", json.dumps({"place": {"folder": "/home/a/beta"}}))])
+        self.assertEqual(sorted(store.stored(scope="alpha")), ["file", "page", "place"])
+
+    def test_an_item_the_switching_step_changed_is_the_new_projects(self):
+        store = self.store()
+        notes: dict[str, object] = {"project": "alpha", **self.ALPHA}
+        store.sync(notes)
+        # "open plan.txt in the beta project" opens a file of beta and brings beta into use in one step.
+        notes["project"] = "beta"
+        notes[OPENED_FILE] = "/home/a/beta/plan.txt"
+        self.assertEqual(store.sync(notes), 1)
+        self.assertEqual(notes, {"project": "beta", OPENED_FILE: "/home/a/beta/plan.txt"})
+        self.assertEqual(store.stored(scope="beta"), {"file": ("", {OPENED_FILE: "/home/a/beta/plan.txt"})})
+        self.assertEqual(store.stored(scope="alpha")["file"], ("", {OPENED_FILE: "/home/a/alpha/plan.txt"}))
+
+    def test_back_in_a_project_its_items_return_and_the_other_ones_leave(self):
+        store = self.store()
+        notes: dict[str, object] = {"project": "alpha", **self.ALPHA}
+        store.sync(notes)
+        notes["project"] = "beta"
+        store.sync(notes)
+        notes["place"] = {"folder": "/home/a/beta"}
+        store.sync(notes)
+        notes["project"] = "alpha"
+        store.enter(notes)
+        self.assertEqual(notes, {"project": "alpha", **self.ALPHA})
+        # Written in one step, they are said in the order they were written, the last first.
+        self.assertEqual([entry.item for entry in store.ordered()], ["file", "page", "place"])
+        self.assertEqual(store.sync(notes), 0)
+
+    def test_an_expired_item_is_named_only_in_its_own_project(self):
+        store = self.store()
+        notes: dict[str, object] = {"project": "alpha", OPENED_PAGE: self.ALPHA[OPENED_PAGE]}
+        store.sync(notes)
+        self.clock.now += RETENTION_SECONDS + 1
+        again = self.store()
+        self.assertEqual(again.expired, {})
+        later: dict[str, object] = {"project": "beta"}
+        again.enter(later)
+        self.assertEqual(again.expired, {})
+        later["project"] = "alpha"
+        again.enter(later)
+        self.assertEqual(again.expired, {"page": "the page Alpha secret plan, at alpha.example.org"})
+
+
 class ExpiryTests(Base):
     def test_items_older_than_the_retention_are_purged_on_load_and_named_as_expired(self):
         notes: dict[str, object] = {OPENED_PAGE: {"title": "Kalman filter - Wikipedia", "url": WIKI}}

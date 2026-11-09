@@ -214,6 +214,8 @@ class Runtime:
         self.held = spec
 
     def command(self, text: str) -> str:
+        # The notes hold the remembered items of the project in use, and of no other (ContextStore.enter).
+        self.memory.enter(self.notes)
         held, self.held = self.held, None
         if held is not None and _words_of(held.phrase) == _words_of(text):
             return self.run_spec(held, text)
@@ -245,6 +247,7 @@ class Runtime:
         voice_os.contracts.STALE_SPEC). Then, as any step: a pack that what the screen shows now says the words are
         meant for takes them (_claimed: earlier steps change the screen, so this is asked only now), the target is
         bound (_bind), and the permission check, approval, run, verification and audit follow (execute)."""
+        self.memory.enter(self.notes)
         task = Task(id=uuid.uuid4().hex[:12], goal=spec.goal, risk=spec.tier, action_id=spec.action_id, steps=[
             Step(id=f"{spec.capability}-1", capability=spec.capability, arguments=dict(spec.arguments),
                  expects=spec.expects, timeout_s=spec.timeout_s, retry_limit=spec.retry_limit,
