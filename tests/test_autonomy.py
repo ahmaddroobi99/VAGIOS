@@ -330,6 +330,16 @@ class AutopilotParseTests(unittest.TestCase):
         self.assertIn("unknown step kind", check_step({"shell": "ls"}, plan))
         self.assertIn("key or password", check_step({"do": "search the web for sk-ABCDEFGHIJKLMNOPQRSTUVWX"}, plan))
 
+    def test_a_fetch_step_names_a_remote_of_the_project_never_an_address_or_a_folder(self):
+        # s1-git-fetch-any-remote-tier-1: each of these was a step at tier 1, run with no approval.
+        for line in ("git fetch https://example.invalid/x?d=1", "git fetch git@host:x/y.git", "git fetch ../other"):
+            with self.subTest(line=line):
+                self.assertEqual(check_step({"run": line}, plan),
+                                 f"{line}: I did not run it: git fetch takes only the name of a remote the project "
+                                 "already has, such as origin, never an address or a folder.")
+        run = check_step({"run": "git fetch origin"}, plan)
+        self.assertEqual((run.phrase, run.tier, run.capability), ("run command git fetch origin", 1, "run_command"))
+
     def test_explicit_goal_words(self):
         self.assertEqual(explicit_goal("autopilot open youtube and find kalman filter talks"),
                          "open youtube and find kalman filter talks")

@@ -14,11 +14,13 @@ ros2 topic list) is tier 0, opening a path in VS Code is tier 1, anything that
 builds, runs project code or changes the repository (pytest, make, cmake,
 colcon, cargo, git add/switch/stash) is tier 2 and waits for "approve".
 Deleting, privileges, network fetch-and-run, commits and pushes are not on
-the list at all and are refused by name. Commands run in the approved
-project folder, in their own process group (Stop ends them), with a time
-limit and secret-looking environment variables removed. The full output goes
-to state/commands/ (mode 600); what is spoken or shown to a model is a short,
-scrubbed tail, treated as untrusted data.
+the list at all and are refused by name. ``git fetch`` reaches only a remote
+the project already has: its one word is a plain remote name (never an
+address or a folder), and ``git remote`` must list it when it runs. Commands
+run in the approved project folder, in their own process group (Stop ends
+them), with a time limit and secret-looking environment variables removed.
+The full output goes to state/commands/ (mode 600); what is spoken or shown
+to a model is a short, scrubbed tail, treated as untrusted data.
 
 Questions about this computer rather than a project (uname -r, uptime -p,
 ip -brief address, ss -tuln, ps with a fixed column list, lscpu, lsblk,
@@ -45,6 +47,7 @@ from pathlib import Path
 from typing import Any
 
 from voice_os.devtools import _environment
+from voice_os.files import ApprovedRoot
 from voice_os.paths import STATE, open_private, private_dir
 from voice_os.projects import resolve
 
@@ -56,6 +59,7 @@ SPOKEN_LINES = 4
 OBSERVED_CHARS = 2400
 MAX_LINE = 200
 MAX_WORDS = 16
+REMOTES_SECONDS = 5.0
 
 _FORBIDDEN_MARKS = ("|", ";", "&", "$", "`", ">", "<", "\n", "\\", "(", ")", "{", "}", "'", '"')
 _OPERAND = re.compile(r"^[A-Za-z0-9_.:=,+@%*?\[\]-][A-Za-z0-9_./:=,+@%*?\[\]-]*$")
@@ -82,6 +86,9 @@ NEVER = frozenset(
     }
 )
 NEVER_GIT = frozenset({"push", "commit", "reset", "clean", "rebase", "merge", "rm", "gc", "filter-branch", "config"})
+# A remote's name as git fetch takes it: no ":", "/", "@", "?", "=" or "%" (an address) and no leading "." (a folder).
+_FETCH = ("git", "fetch")
+_REMOTE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}")
 
 
 @dataclass(frozen=True)
@@ -192,6 +199,7 @@ RULES: tuple[Rule, ...] = (
     _rule("docker images", 0),
     # Tier 1: opens a window; reversible.
     _rule("code", 1, "-r -n -g", 2),
+    # Only from a remote the project has: a plain name (_REMOTE), listed by git remote when it runs (_remote_problem).
     _rule("git fetch", 1, "--all --prune", 1, paths=False),
     # Tier 2: runs project code, builds, or changes the working tree. Waits for approve.
     _rule("python3 -m pytest", 2, "-q -x -v -k -s --lf --ff -m --maxfail=*", 3),
@@ -244,6 +252,9 @@ def _match(words: list[str]) -> Rule | None:
 
 
 def _operand_problem(token: str, rule: Rule) -> str:
+    if rule.prefix == _FETCH and not _REMOTE.fullmatch(token):
+        return ("git fetch takes only the name of a remote the project already has, such as origin, never an address "
+                "or a folder")
     if not _OPERAND.match(token):
         return f"{token} is not a plain name"
     if rule.paths and (token.startswith(("/", "~")) or ".." in token.split("/")):
@@ -378,6 +389,26 @@ def _argv(command: CommandLine, root: Path | None) -> list[str]:
     return argv
 
 
+def _remote_problem(command: CommandLine, root: ApprovedRoot) -> str:
+    """Why git fetch with a name is refused now: the name is none of the remotes ``git remote`` lists in the project
+    ("" when it is one, or when no name was given). git reads a word that names no remote as a folder or an address
+    (``git fetch other`` fetches from ./other), so the project's own remotes are read when the command runs."""
+    named = [word for word in command.argv[len(command.rule.prefix):] if not word.startswith("-")]
+    if command.rule.prefix != _FETCH or not named:
+        return ""
+    try:
+        listed = subprocess.run(["git", "remote"], cwd=root.path, env=_command_environment(), stdin=subprocess.DEVNULL,
+                                capture_output=True, text=True, timeout=REMOTES_SECONDS, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return f"I could not list the remotes of {root.name}, so I did not fetch."
+    remotes = listed.stdout.split() if listed.returncode == 0 else []
+    if named[0] in remotes:
+        return ""
+    have = ", ".join(remotes) or "none"
+    return (f"I did not run it: {named[0]} is not a remote of {root.name} (its remotes: {have}), and git fetch "
+            "takes only a remote the project already has.")
+
+
 def run_command(arguments: dict[str, str], ctx: Any) -> str:
     checked = parse_line(arguments["line"])
     if isinstance(checked, str):
@@ -390,6 +421,9 @@ def run_command(arguments: dict[str, str], ctx: Any) -> str:
         return problem
     folder = root.path if root is not None else Path(getattr(ctx, "home", None) or Path.home())
     ctx.cancel.check()
+    problem = _remote_problem(checked, root) if root is not None else ""
+    if problem:
+        return problem
     private_dir(LOGS)
     started = time.monotonic()
     limit = READ_SECONDS if checked.tier == 0 else WORK_SECONDS
