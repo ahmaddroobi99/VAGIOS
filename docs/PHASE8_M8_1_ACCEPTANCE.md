@@ -27,5 +27,11 @@ documented human steps; do not bypass a browser prompt.
 6. Request a multi-step plan containing `fill the form` or the actor's fix loop. Expect preflight refusal naming
    the unsupported step, with no earlier step executed. Test the direct command separately if desired.
 
+Known limit (review, 2026-11-08): tier 3 for an installer or archive result needs the Bridge. Only the Bridge reports
+a result's exact link (`pagecontrol.bind_pick_result`, DuckDuckGo results). Without it a pick is tier 1. A result
+whose screen-read address line shows the extension (`.deb`, `.zip` and the like) is refused when it runs. One whose
+address line does not show it is clicked at tier 1. When checking downloads, record whether the Bridge was
+paired. Without it, a missing approve submit is this known limit, not a pass.
+
 Existing Phase 7 microphone/Stop, Bridge, end-to-end browser and live coding-agent acceptance remains pending;
 see `PHASE7_MICROPHONE_ACCEPTANCE.md` and the current STATUS. This checklist does not authorize those actions.

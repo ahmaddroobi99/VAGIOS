@@ -1348,3 +1348,17 @@ Details, alternatives and measurements per area: `docs/phase7/browser.md`, `docs
 - **Alternative not taken here:** pass a strictly numeric usage line (model, stop reason, token counts) through
   `private_evidence`. It would depart from REQ-P8-001.9's "only lengths". It is for Ahmad to decide whether
   numeric usage metadata counts as private, at the M8.1 gate.
+
+
+## 2026-11-08 — M8.1 part 2 review rework: an installer result's tier 3 needs the Bridge (`feat/p8-contract`)
+
+- **Clarification of the earlier entry** ("installer/archive result destinations require tier 3"): it holds when
+  the Bridge reports the results page. `pagecontrol.bind_pick_result` binds the exact destination only from a
+  Bridge snapshot of a DuckDuckGo page. Without one, `pick_result` is tier 1 (`tier_for` gives 1 with no
+  destination). At run time `_destination_changed` refuses a screen-read address line ending in an installer
+  or archive extension. A line that does not show the extension is clicked at tier 1. Probe, 2026-11-08:
+  `pick_tier({'destination': 'downloads.example.org › releases'})` = 1, the same line ending `tool.deb` = 3.
+- **Alternative not taken:** treat an unreadable destination on a results page as tier 2. Every screen-read pick
+  would then ask for approve, including ordinary article links, which changes the OCR path's behaviour beyond
+  this rework. Roadmap task 2 step 6 scopes the rule to "through the Bridge". Recorded as a known limit in
+  `docs/PHASE8_M8_1_ACCEPTANCE.md` and STATUS, for Ahmad's decision at the gate.
