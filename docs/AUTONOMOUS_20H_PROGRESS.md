@@ -4,6 +4,34 @@ Plan: `docs/AUTONOMOUS_20H_PLAN.md`. Resume procedure: `docs/AUTONOMOUS_20H_RESU
 the machine clock (MST). A line here records work done; it does not prove a background job is still alive (check
 with `git log`, the workflow journals and `pgrep`).
 
+## 2026-11-08 19:20 (elapsed about 2 h 27 min, of which about 1 h 05 min stopped by the usage limit)
+
+- **Usage limit.** At about 17:25 the account's 5-hour usage limit stopped every agent of this session (it reset at
+  18:30). Results that had finished were kept: SEC-01 (45 of 45 verdicts: 36 confirmed, 9 fixed-already; skeptics on
+  the S2 ones moved several to S3; only its batch plan was lost), SEC-02's twelve surface finders and three of the eight
+  merged-slice reviewers (70 candidates: 1 S0, 19 S1, 33 S2, 17 S3, not yet verified), and the performance baseline
+  (`state/backups/program/perf-baseline-4b3efc8.json`). Lost and being rerun: five reviewers, the coverage critic,
+  deduplication, the batch plan, the baseline document. P8-01's and SEC-05's implementers were cut off; SEC-05's work
+  is saved as `5f40d6f` (wip) on `fix/p7-form-submit`.
+- **Another agent.** While this session was stopped, Ahmad started OpenAI Codex in VS Code (17:41). It added two
+  commits to `feat/p8-contract` (`679b436`, `dc5b83a`, 18:2x) and is editing `src/` and docs in the main checkout
+  (Phase 8 context and project memory: `contextstore.py`, `remember.py`, `folderpick.py`, `runtime.py`, `contracts.py`,
+  `registry.py`, `packs.py`, tests, `STATUS.md`, `DECISIONS.md`, `TESTLOG.md`; uncommitted). Pull request 21 was merged on
+  GitHub at 17:12 (`b6d6c64`), and the main checkout's `main` points there.
+- **Ahmad's decisions (19:1x):** split by area: Codex keeps its context and project-memory work; this session does the
+  security fixes (S0/S1 first), the independent review of M8.1 part 2 and the form-submit fix, in its own worktrees, and
+  never touches Codex's files. Reviewed work reaches `main` by pushing the slice's branch and opening a pull request with
+  the evidence; **Ahmad merges**. `integrate/aios-20h` stays as the local test bed.
+- **Running:** `wf_cd6d41bc-aef` resumed (the five reviewers, critic, dedup, a verify-and-fix batch plan over both sets,
+  the baseline document); `wf_ce4ff35f-203` (three-lens review of `feat/p8-contract`, one rework round, re-review; then
+  SEC-05 rebased onto it, finished, reviewed).
+- **Change to SEC-02's method, to save usage:** the separate verifier and skeptics per candidate are replaced by
+  verify-and-fix batches: each batch's engineer reproduces every item with a failing test before fixing it (or records a
+  refutation with evidence), and an independent reviewer checks both. Every finding still gets two independent looks.
+- **Memory/CPU:** 1.0 GiB available at 19:01 (Firefox, VS Code, Codex and Claude). Two workflows running.
+- **Next authorized task:** when the review approves `feat/p8-contract`: push it and open its pull request; then the
+  S0/S1 verify-and-fix batches.
+
 ## 2026-11-08 17:15 (elapsed about 0 h 22 min)
 
 - **Change of integration method.** The Phase 7 documents were pushed as `docs/p7-acceptance` and opened as pull

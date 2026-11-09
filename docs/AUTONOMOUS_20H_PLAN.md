@@ -12,7 +12,9 @@ starting state in `docs/NEXT_DEVELOPMENT_BASELINE.md`, checkpoint in
 | Operation | Status | Source |
 |---|---|---|
 | Code, tests, documentation, worktrees, local commits for Phases 7-12 | Authorized | Ahmad, 2026-11-08 ~14:10 "finish the interfaces from phase 8 to phase 12 without keep asking me things"; ~14:30 "approved for all" |
-| Merging a reviewed slice's pull request into `main`, pushing it, restarting Voice OS from the merged `main` | **Not available in this mission.** Ahmad had approved it for the program ("approved for all", and "approve all and continue" at 16:4x), but the 20-hour directive allows protected operations only when authorized "for the exact operation", and at 17:12 the session's permission system refused the merge of pull request 21. That merge was not retried | integration happens on the local branch `integrate/aios-20h` (section 4); `main` stays at `4b3efc8` and Voice OS is not restarted; the branches ready to merge are listed for Ahmad at the end |
+| Pushing a reviewed slice's branch and opening its pull request with the evidence | **Authorized** | Ahmad, 2026-11-08 19:1x, answering how reviewed work should reach `main`: "Push + PR, you merge" |
+| Merging into `main`, restarting Voice OS | **Ahmad's** | the same answer; at 17:12 this session's permission system had refused the merge of pull request 21 (not retried; Ahmad's side merged it on GitHub at 17:12) |
+| Files Codex is working on (the main checkout's uncommitted context and project-memory work) | **Never touched** | Ahmad, 19:1x: "Split by area": Codex keeps its context and project-memory work; this session does security, the M8.1 part 2 review and the form-submit fix |
 | Live desktop, browser or microphone driving; Firefox Bridge pairing; live coding-agent jobs (they call paid APIs) | **Not authorized for the agent**: Ahmad runs them | AGENTS.md section 6; the directives |
 | Package installs, model downloads, `sudo`, system settings, autostart, services, cron | **Not authorized** | the directives, AGENTS.md section 6 |
 | Deleting branches, worktrees, user files or checkpoints; force-push | **Not authorized** | the directives |
@@ -70,11 +72,11 @@ class (S0-S3 of the work it closes, or "-") · **Auth** (A = authorized, H = Ahm
 | ID | Task | Depends on | Files | Acceptance | Tests | Security | Auth | Evidence | Status |
 |---|---|---|---|---|---|---|---|---|---|
 | P8-01 | M8.1 part 2: roadmap task 2 (every capability declares `idempotent`, `verify_level`, `method`, `expects`, `target_kind`; tier 3 is never idempotent), the approval fingerprint covers `timeout_s`, `idempotent`, `retry_limit`, `expects`; task 5 (approvals bound to a window, tab, file, project or job identity and re-checked just before running) | M8.1 part 1 (in `main`) | `registry.py`, `packs.py`, pack modules, `contracts.py`, `runtime.py`, target modules, `tests/faults.py` | roadmap section 4 exit criteria 2, 3 and 5 | one fault-harness test per target kind; a registry completeness test | S1 (stale targets) | A | workflow `wf_eb407060-428`, branch `feat/p8-contract` | running |
-| P8-02 | M8.2a: task 6 (`observe()` and `DesktopContext` with sources and freshness, freshness checked by tier, X11 call timeouts, bounded verify, verification levels, a title-only page match is UNCERTAIN, one read policy per window kind, organize through `move_noreplace`) and task 3 (whole-plan validation, dependencies, negation guards) | P8-01, SEC-03 | `contracts.py`, `desktop.py`, `panel.py`, `runtime.py`, `keyactions.py`, `dictation.py`, `pageverify.py`, `organize.py`, `orchestrator.py`, `taskplan.py`, `autopilot.py` | roadmap tasks 6 and 3 acceptance; `ptt.py` and `autopilot.py` do not grow | per the roadmap | S2 | A | slice record | waiting |
+| P8-02 | M8.2a (**task 6 is Codex's**, by Ahmad's split of 19:1x; this session takes task 3 after the security batches, coordinating on `runtime.py`): task 6 (`observe()` and `DesktopContext` with sources and freshness, freshness checked by tier, X11 call timeouts, bounded verify, verification levels, a title-only page match is UNCERTAIN, one read policy per window kind, organize through `move_noreplace`) and task 3 (whole-plan validation, dependencies, negation guards) | P8-01, SEC-03 | `contracts.py`, `desktop.py`, `panel.py`, `runtime.py`, `keyactions.py`, `dictation.py`, `pageverify.py`, `organize.py`, `orchestrator.py`, `taskplan.py`, `autopilot.py` | roadmap tasks 6 and 3 acceptance; `ptt.py` and `autopilot.py` do not grow | per the roadmap | S2 | A | slice record | waiting |
 | P8-03 | Bridge authentication (task 6 item 11): the add-on proves the server knows the pairing token (HMAC over a nonce) before it sends a page | P8-01 | `bridge.py`, the add-on files, `tests/test_bridge_protocol.py` | the add-on refuses a listener without the token | protocol tests with a fake server | S2 | A (code); H (re-pairing) | slice record | waiting |
 | P8-04 | M8.2b: task 7 (checkpoints with step outputs, resume without repeating verified steps) and task 4 (accessibility-tree interaction) | P8-02 | `taskstore.py`, `orchestrator.py`, `autopilot.py`, `a11y.py`, `controls.py` | roadmap tasks 7 and 4 acceptance | per the roadmap | S2 | A | slice record | waiting |
 | P8-05 | M8.3: task 9 (time and step budgets, headroom), task 8 (bounded recovery by failure class), task 14 (voice supervision: show the plan, pause, resume, retry only after checking the step did not happen, explain the failure, what is done and left; the spoken stop channel) | P8-04 | `orchestrator.py`, `autopilot.py`, `ptt.py` (budget), `handsfree.py`, `listen.py` | roadmap tasks 9, 8, 14 acceptance; live microphone check of the stop channel stays Ahmad's | per the roadmap | S2 | A (code); H (microphone) | slice record | waiting |
-| P8-06 | M8.4: tasks 10, 11, 12 (memory keyed by project, retrieval ranking, provenance, correction and deletion) | P8-02 | `contextstore.py`, `remember.py`, `recall.py` | roadmap tasks 10-12 acceptance | per the roadmap | S2 | A | slice record | waiting |
+| P8-06 | M8.4 (**Codex's**, by Ahmad's split of 19:1x; this session reviews it when Codex commits it): tasks 10, 11, 12 (memory keyed by project, retrieval ranking, provenance, correction and deletion) | P8-02 | `contextstore.py`, `remember.py`, `recall.py` | roadmap tasks 10-12 acceptance | per the roadmap | S2 | A | slice record | waiting |
 | P8-07 | M8.5: task 13 (at least 20 simulated end-to-end workflows with pass/fail, latency and unsafe-action counters) and task 15 (certification report) | P8-05, P8-06 | `tests/`, `scripts/`, docs | roadmap tasks 13 and 15 acceptance; the release decision stays Ahmad's | the benchmark | - | A (build); H (release) | benchmark record | waiting |
 
 ### P1 Testing
@@ -111,11 +113,11 @@ class (S0-S3 of the work it closes, or "-") · **Auth** (A = authorized, H = Ahm
 
 1. P0 first: SEC-01, SEC-02 and SEC-05 are running; P8-01 runs beside them because the roadmap needs it before
    anything else and its target binding closes S1 cases.
-2. As each finishes: integrate P8-01 and SEC-05 on the local branch `integrate/aios-20h` (made from `main`
-   `4b3efc8`; each reviewed slice merged into it with `--no-ff`, then the full suite, `mypy --strict` and Ruff on it
-   under the lock), then the SEC-03 batches (S0 and S1) before any feature slice, then SEC-04. Later slices start from
-   the integration branch's head, so they build on the reviewed work. Pull request 21 (the Phase 7 documents) is open
-   on GitHub for Ahmad to merge.
+2. As each finishes and its review approves: push its branch and open a pull request with the evidence for Ahmad to
+   merge (his choice, 19:1x); also merge it locally into `integrate/aios-20h` (from `main`, each slice with
+   `--no-ff`, then the full suite, `mypy --strict` and Ruff there under the lock) so later slices can build on reviewed
+   work before Ahmad merges. Order: P8-01 and SEC-05, then the SEC-03 batches (S0 and S1) before any feature slice,
+   then SEC-04. Pull request 21 (the Phase 7 documents) was merged on GitHub at 17:12.
 3. Phase 8 in dependency order: P8-02 (with P8-03 beside it, different files), P8-04, P8-05 and P8-06 (in parallel,
    different files), P11-01, P8-07.
 4. P7-02, P7-03, TST-01 and the P2 review fixes fill the gaps between slices, when they do not touch the files of the
