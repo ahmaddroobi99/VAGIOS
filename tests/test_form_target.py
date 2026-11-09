@@ -20,6 +20,8 @@ def _session():
                         [Button("Submit", lambda: presses.append(True) or True)])]
     audit = AuditLog()
     session = FormSession(audit, inspect=lambda: current[0], command_line=lambda _pid: "form-app")
+    # The waits between the reads of the form after a press (voice_os.forms) take no time here.
+    session.sleep = lambda _seconds: None
     return session, current, presses, audit
 
 
