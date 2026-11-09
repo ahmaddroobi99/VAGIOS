@@ -5,15 +5,21 @@ from __future__ import annotations
 import argparse
 import shutil
 import sys
+from pathlib import Path
 from typing import Any
 
 from voice_os.llm import agent_chain, files_model
 from voice_os.audit import AuditLog
+from voice_os.autopilot import Autopilot
 from voice_os.engine import Engine
 from voice_os.listen import capture_devices, run_voice
 from voice_os.paths import AUDIT, COMMAND_MODEL, MODEL, SESSION
 from voice_os.speech import speak, voice_label
 from voice_os.stt import Transcriber, ensure_model
+
+# "continue the plan" on the command line while the window keeps a plan.
+WINDOW_PLAN = ("The unfinished plan belongs to the Voice OS window. Say continue the plan there; the command line "
+               "does not run or change it.")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -196,6 +202,29 @@ def _listen(profile: str | None) -> int:
     return 0
 
 
+class CommandLinePilot(Autopilot):
+    """The command line's autopilot: its plans live in this process only.
+
+    state/autopilot.json is the window's. Only the window keeps tasks on disk, where a restored plan's last round is
+    looked up, and it may still hold that plan paused in memory: a second process that took the file would run the
+    plan's steps again, tiers 0 and 1 unasked, and rewrite or remove the file under the window. So this keeps no
+    plan file (``store`` stays None), and "continue the plan" with no plan of its own says whose plan it is.
+    """
+
+    def __init__(self, pilot: Autopilot, window_plan: Path) -> None:
+        super().__init__(pilot.model, pilot.hooks)
+        self.window_plan = window_plan
+
+    def continue_plan(self) -> str:
+        if self.paused is None and self.held is None:
+            reader = Autopilot(None, self.hooks)
+            reader.store = self.window_plan
+            # Only read: kept() never writes or removes the file.
+            if reader.kept() is not None:
+                return WINDOW_PLAN
+        return super().continue_plan()
+
+
 def build_actor(
     *,
     dry_run: bool = False,
@@ -252,8 +281,8 @@ def build_actor(
 
         # Search results by rank from the searched site itself (voice_os.webresults); off with page_fetch no.
         actor.runtime.fetch = fetch_text
-        # An unfinished autopilot plan survives a restart ("continue the plan").
-        actor.autopilot.store = STATE / "autopilot.json"
+        # A plan started here lasts as long as this process; the window's plan file is the window's.
+        actor.autopilot = CommandLinePilot(actor.autopilot, STATE / "autopilot.json")
     return actor
 
 
