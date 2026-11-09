@@ -376,6 +376,30 @@ class ScopeTests(Base):
         self.assertEqual([entry.item for entry in store.ordered()], ["file", "page", "place"])
         self.assertEqual(store.sync(notes), 0)
 
+    def test_a_migrated_projects_items_come_back_after_a_restart_once_it_is_in_use(self):
+        from voice_os.files import ApprovedRoot
+
+        sim = self.base / "Projects" / "Sim"
+        sim.mkdir(parents=True)
+        self.state.mkdir(mode=0o700)
+        with sqlite3.connect(self.path) as db:
+            db.execute("CREATE TABLE items (item TEXT PRIMARY KEY, task TEXT NOT NULL, value TEXT NOT NULL, "
+                       "created REAL NOT NULL, updated REAL NOT NULL, expires REAL NOT NULL)")
+            for item, value in (("file", {OPENED_FILE: str(sim / "main.py")}), ("page", {OPENED_PAGE: self.ALPHA[OPENED_PAGE]})):
+                db.execute("INSERT INTO items VALUES (?, '', ?, 1, ?, ?)",
+                           (item, json.dumps(value), self.clock.now, self.clock.now + 60))
+            db.execute("PRAGMA user_version = 1")
+        ContextStore(self.path, clock=self.clock, roots=lambda: (ApprovedRoot("sim", sim),))
+        # The restart after the upgrade: the window restores before any project is in use.
+        again = ContextStore(self.path, clock=self.clock, roots=lambda: ())
+        notes: dict[str, object] = {}
+        self.assertEqual(again.restore(notes), 1)
+        self.assertEqual(notes, {OPENED_PAGE: self.ALPHA[OPENED_PAGE]})
+        notes["project"] = "sim"
+        again.enter(notes)
+        self.assertEqual(notes, {"project": "sim", OPENED_FILE: str(sim / "main.py")})
+        self.assertEqual([entry.item for entry in again.ordered()], ["file"])
+
     def test_an_expired_item_is_named_only_in_its_own_project(self):
         store = self.store()
         notes: dict[str, object] = {"project": "alpha", OPENED_PAGE: self.ALPHA[OPENED_PAGE]}

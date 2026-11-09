@@ -338,6 +338,49 @@ class ProjectScopeTests(MemoryTestCase):
         self.assertEqual(actor.accept("open the page again"), "Opened Kalman filter - Wikipedia again.")
         self.assertEqual(self.spawned, [("firefox", "--new-tab", WIKI)])
 
+    def test_forget_this_project_leaves_none_of_its_pages_or_files_in_the_file(self):
+        # Found in review of 887215c: a step in another project had copied the page into that project's scope, so
+        # "forget this project" said the page was forgotten while its address stayed in the file.
+        actor = self.actor()
+        actor.runtime.notes["project"] = "voice-os"
+        actor.accept("open the second result")
+        actor.accept("find the latest version of my resume")
+        self.assertEqual(actor.accept("open it"), "Resume_2026.pdf is open.")
+        actor.runtime.notes["project"] = "other"
+        actor.accept("what do you remember")
+        actor.runtime.notes["project"] = "voice-os"
+        said = actor.accept("forget this project")
+        for gone in (WIKI.encode(), b"Kalman filter - Wikipedia", b"Resume_2026", b"voice-os"):
+            with self.subTest(gone=gone):
+                self.assertNotIn(gone, self.raw())
+        self.assertEqual(self.rows(), [])
+        self.assertTrue(said.startswith("Forgotten for this project: the file Resume_2026.pdf you opened, in Downloads"),
+                        said)
+        self.assertIn("the page Kalman filter - Wikipedia, at en.wikipedia.org", said)
+        self.assertTrue(actor.runtime.audit.records[-1]["verified"])
+        again = self.actor()
+        again.runtime.notes["project"] = "voice-os"
+        self.assertEqual(again.accept("open it again"),
+                         "I remember no page or file that I opened, so there is nothing to open again.")
+
+    def test_after_a_restart_a_projects_items_come_back_once_it_is_in_use(self):
+        # Found in review of 887215c: the window restores at start, before any project is in use, and entering the
+        # project later never put its items back, so "open it again" and recall disagreed.
+        actor = self.actor()
+        actor.runtime.notes["project"] = "voice-os"
+        actor.accept("find the latest version of my resume")
+        self.assertEqual(actor.accept("open it"), "Resume_2026.pdf is open.")
+        again = self.actor()
+        # No project is in use yet: nothing of voice-os is offered.
+        self.assertEqual(again.accept("open it again"),
+                         "I remember no page or file that I opened, so there is nothing to open again.")
+        again.runtime.notes["project"] = "voice-os"
+        said = again.accept("what do you remember")
+        self.assertTrue(said.startswith("I remember, newest first: the file Resume_2026.pdf you opened, in Downloads"),
+                        said)
+        self.assertEqual(again.accept("open it again"), "Resume_2026.pdf is open again.")
+        self.assertEqual(self.spawned[-1], ("xdg-open", str(self.home / "Downloads" / "Resume_2026.pdf")))
+
     # Codex's tests of 887215c, ported: the scope is the project in use, "forget this project", "that is wrong",
     # the folder corrections and the weekday in recall.
     def test_scope_is_current_project_and_forget_this_project_removes_only_that_scope(self):
