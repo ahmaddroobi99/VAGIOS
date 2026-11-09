@@ -116,5 +116,67 @@ class GitFetchTests(_Project):
         self.assertIn(str(self.base / "upstream"), (self.root / ".git" / "FETCH_HEAD").read_text())
 
 
+class NamedEffectTests(_Project):
+    """s1-publish-install-targets-tier-2: a target or script named for publishing waits for approve submit, and an
+    install is refused by name; the list sees the name only, never what the Makefile runs."""
+
+    PUBLISH = ("make deploy", "make push", "make release", "make deploy-prod", "npm run publish", "npm run release:minor",
+               "python3 setup.py upload", "python3 setup.py sdist upload", "python3 tools/deploy.py",
+               "cmake --build build --target deploy", "make -C docs upload")
+    INSTALL = ("make install", "make uninstall", "make install PREFIX=/usr", "make DESTDIR=stage install",
+               "npm run postinstall", "python3 setup.py install", "cmake --build build --target install",
+               "make reinstall")
+    # Builds, tests and scripts whose names say nothing of the kind keep their tier.
+    KEPT = {"make -j8": 2, "make": 2, "make all": 2, "make test": 2, "npm run build": 2, "npm test": 2,
+            "python3 tools/run_sim.py": 2, "cmake --build build --target all": 2,
+            "cmake --build build --config Release": 2, "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release": 2,
+            "colcon build --packages-select perception --symlink-install": 2, "pytest -k deploy": 2,
+            "git switch -c release-1": 2, "grep -rn deploy src": 0, "cat install.md": 0}
+
+    def test_a_publishing_name_waits_for_approve_submit_by_voice_and_in_a_plan(self):
+        for line in self.PUBLISH:
+            with self.subTest(line=line):
+                # Before: tier 2, so a plain "approve" ran it.
+                self.assertEqual(tier_of(line), 3)
+                self.assertEqual(tier_for(RUN_COMMAND, {"project": "this", "line": line}, CAPABILITIES), 3)
+                step = check_step({"run": line}, plan)
+                self.assertNotIsInstance(step, str, step)
+                self.assertEqual(step.tier, 3)
+                task = plan(f"run command {line}")
+                self.assertEqual(task.goal, f"run {line}, which may publish or push outside this computer")
+
+    def test_an_install_is_refused_by_name(self):
+        for line in self.INSTALL:
+            with self.subTest(line=line):
+                said = parse_line(line)
+                self.assertIsInstance(said, str)
+                self.assertTrue(str(said).endswith("is never run by Voice OS: installing can change the whole "
+                                                   "system; do it yourself."), said)
+                self.assertEqual(tier_of(line), 4)
+                self.assertEqual(tier_for(RUN_COMMAND, {"project": "this", "line": line}, CAPABILITIES), 4)
+                self.assertIsInstance(check_step({"run": line}, plan), str)
+
+    def test_other_targets_and_scripts_keep_their_tier(self):
+        for line, tier in self.KEPT.items():
+            with self.subTest(line=line):
+                self.assertEqual(tier_of(line), tier, parse_line(line))
+        self.assertEqual(plan("run command make test").goal, "run make test")
+
+    def test_approve_does_not_run_a_deploy_target_and_approve_submit_does(self):
+        # A stand-in Makefile: its deploy target only leaves a file behind.
+        (self.root / "Makefile").write_text("deploy:\n\ttouch deployed\n")
+        actor = _actor(files=self.library)
+        actor.runtime.notes["project"] = "demo"
+        said = actor.accept("run command make deploy")
+        # Before: "Say approve to run make deploy." and approve ran it.
+        self.assertEqual(said, "Say approve submit to run make deploy, which may publish or push outside this "
+                               "computer.")
+        self.assertEqual(actor.accept("approve"), "Say approve submit.")
+        self.assertFalse((self.root / "deployed").exists())
+        said = actor.accept("approve submit")
+        self.assertTrue(said.startswith("Ran make deploy in demo: it finished."), said)
+        self.assertTrue((self.root / "deployed").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

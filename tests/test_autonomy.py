@@ -340,6 +340,22 @@ class AutopilotParseTests(unittest.TestCase):
         run = check_step({"run": "git fetch origin"}, plan)
         self.assertEqual((run.phrase, run.tier, run.capability), ("run command git fetch origin", 1, "run_command"))
 
+    def test_a_run_step_named_to_publish_waits_for_approve_submit_and_an_install_is_refused(self):
+        # s1-publish-install-targets-tier-2: each was a step at tier 2, run after a plain approve.
+        for line in ("make deploy", "npm run publish", "python3 setup.py upload", "cmake --build build --target deploy"):
+            with self.subTest(line=line):
+                run = check_step({"run": line}, plan)
+                self.assertEqual((run.phrase, run.tier), (f"run command {line}", 3))
+                self.assertEqual((run.spec.tier, run.spec.approval), (3, "approve submit"))
+                self.assertEqual(run.spec.goal, f"run {line}, which may publish or push outside this computer")
+        for line in ("make install", "npm run postinstall", "python3 setup.py install",
+                     "cmake --build build --target install"):
+            with self.subTest(line=line):
+                self.assertEqual(check_step({"run": line}, plan),
+                                 f"{line}: {line} is never run by Voice OS: installing can change the whole system; "
+                                 "do it yourself.")
+        self.assertEqual(check_step({"run": "make -j8"}, plan).tier, 2)
+
     def test_explicit_goal_words(self):
         self.assertEqual(explicit_goal("autopilot open youtube and find kalman filter talks"),
                          "open youtube and find kalman filter talks")

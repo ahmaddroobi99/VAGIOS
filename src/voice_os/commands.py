@@ -13,6 +13,13 @@ Risk is the rule's, in code: reading (git status, grep, ls, df, nvidia-smi,
 ros2 topic list) is tier 0, opening a path in VS Code is tier 1, anything that
 builds, runs project code or changes the repository (pytest, make, cmake,
 colcon, cargo, git add/switch/stash) is tier 2 and waits for "approve".
+A build target or script is known here only by its name: a make target, an
+npm run script, a Python script or its words, or a cmake --target whose name
+says publish, push, deploy, release or upload is tier 3 and waits for
+"approve submit", and one whose name holds install is refused, since an
+install can change the whole system (sudo inside a Makefile would reach the
+real one). The list cannot see inside a Makefile, package.json or script: a
+target named build that pushes still runs at tier 2.
 Deleting, privileges, network fetch-and-run, commits and pushes are not on
 the list at all and are refused by name. ``git fetch`` reaches only a remote
 the project already has: its one word is a plain remote name (never an
@@ -89,6 +96,11 @@ NEVER_GIT = frozenset({"push", "commit", "reset", "clean", "rebase", "merge", "r
 # A remote's name as git fetch takes it: no ":", "/", "@", "?", "=" or "%" (an address) and no leading "." (a folder).
 _FETCH = ("git", "fetch")
 _REMOTE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}")
+# Rules whose words name what runs: every word (None), or only the word after a flag (cmake's --target).
+_NAMED_RUNS: dict[tuple[str, ...], str | None] = {("make",): None, ("npm", "run"): None, ("python3",): None,
+                                                  ("python",): None, ("cmake",): "--target"}
+# A name holding one of these may publish beyond this computer: tier 3. One holding "install" is refused.
+_PUBLISHES = ("publish", "push", "deploy", "release", "upload")
 
 
 @dataclass(frozen=True)
@@ -230,15 +242,23 @@ RULES: tuple[Rule, ...] = (
 
 @dataclass(frozen=True)
 class CommandLine:
+    """A checked line; ``publishes`` is the target or script name that says it may publish (tier 3), else ""."""
+
     argv: tuple[str, ...]
     rule: Rule
+    publishes: str = ""
 
     @property
     def tier(self) -> int:
-        return self.rule.tier
+        return max(self.rule.tier, 3) if self.publishes else self.rule.tier
 
     def shown(self) -> str:
         return " ".join(self.argv)
+
+    def goal(self) -> str:
+        """What the step does, read inside "Say approve to ...", so it stays lower case."""
+        said = f"run {self.shown()}"
+        return f"{said}, which may publish or push outside this computer" if self.publishes else said
 
 
 def _match(words: list[str]) -> Rule | None:
@@ -249,6 +269,23 @@ def _match(words: list[str]) -> Rule | None:
         if tuple(words[:size]) == rule.prefix and (best is None or size > len(best.prefix)):
             best = rule
     return best
+
+
+def _named_effect(words: list[str], rule: Rule) -> tuple[str, str]:
+    """("install" or "publish", the word) when a target or script name says so; ("", "") otherwise."""
+    if rule.prefix not in _NAMED_RUNS:
+        return "", ""
+    after = _NAMED_RUNS[rule.prefix]
+    rest = words[len(rule.prefix):]
+    if after is None:
+        names = [word for word in rest if not word.startswith("-")]
+    else:
+        names = [word for before, word in zip(rest, rest[1:], strict=False) if before == after]
+    for kind, found in (("install", ("install",)), ("publish", _PUBLISHES)):
+        for word in names:
+            if any(name in word.casefold() for name in found):
+                return kind, word
+    return "", ""
 
 
 def _operand_problem(token: str, rule: Rule) -> str:
@@ -287,6 +324,9 @@ def parse_line(line: str) -> CommandLine | str:
     rule = _match(words)
     if rule is None:
         return f"{' '.join(words[:2])} is not on the command allowlist."
+    effect, named = _named_effect(words, rule)
+    if effect == "install":
+        return f"{' '.join(words)} is never run by Voice OS: installing can change the whole system; do it yourself."
     operands = 0
     for token in words[len(rule.prefix):]:
         if token.startswith("-"):
@@ -303,7 +343,7 @@ def parse_line(line: str) -> CommandLine | str:
         script = next((word for word in words[1:] if not word.startswith("-")), "")
         if not script.endswith(".py"):
             return "Python runs only a .py file from the project."
-    return CommandLine(tuple(words), rule)
+    return CommandLine(tuple(words), rule, named if effect == "publish" else "")
 
 
 def tier_of(line: str) -> int:
