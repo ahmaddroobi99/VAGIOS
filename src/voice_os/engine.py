@@ -77,7 +77,7 @@ class Engine:
         self.audit = audit
         self.profile = profile
         self._action_runtime: Runtime | None = None
-        self.dictator = Dictator(self.desktop, self.a11y, self.screen, self.session)
+        self.dictator = Dictator(self.desktop, self.a11y, self.screen, self.session, read_only=read_only)
         if installer is not None:
             self.installer = installer
         elif dry_run:

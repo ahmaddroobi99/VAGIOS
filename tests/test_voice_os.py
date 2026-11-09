@@ -304,6 +304,29 @@ class EngineTests(unittest.TestCase):
         self.assertEqual([call[-1] for call in calls if call[:2] == ["xdotool", "type"]], ["Hello there"])
         self.assertEqual(said, [NO_ENTER] * 3)
 
+    def test_listen_mode_keeps_read_only(self):
+        # "./voice-os --read-only listen" lost the flag, and the Dictator never had it, so it typed as usual.
+        from unittest import mock
+
+        import voice_os.__main__ as cli
+
+        built: list[dict[str, object]] = []
+        with mock.patch.object(cli, "ensure_model", lambda: None), \
+                mock.patch.object(cli, "run_voice", lambda *_args: None), \
+                mock.patch.object(cli, "Transcriber", lambda: None), \
+                mock.patch.object(cli, "Engine", lambda *_args, **flags: built.append(flags)):
+            cli.main(["--read-only", "listen"])
+        self.assertEqual([flags.get("read_only") for flags in built], [True])
+        engine = Engine(self.spoken.append, read_only=True, desktop=self.desktop, session=self.engine.session,
+                        installer=self.installer, a11y=NoA11y(), screen=None)
+        said = [engine.handle(phrase, follow=True).say
+                for phrase in ("computer start writing", "computer write hello", "next field")]
+        # A session file kept from an earlier run that was writing: still nothing is typed.
+        self.engine.session.begin_writing(7, "Notes", "mousepad")
+        said += [engine.handle(phrase).say for phrase in ("hello", "scratch that", "computer resume")]
+        self.assertEqual((self.desktop.typed, self.desktop.keys), ([], []))
+        self.assertEqual(said, ["Read only mode will not type."] * 6)
+
     def test_download_is_three_spoken_steps(self):
         addon = Addon("uBlock Origin", "ublock-origin", "uBlock0@raymondhill.net", "https://example/addon", "https://example/file.xpi")
         spoken = []

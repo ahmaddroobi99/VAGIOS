@@ -18,14 +18,18 @@ from voice_os.text import apply_punctuation
 TERMINAL = "I will not write into a terminal. Click in a text field, then say start writing."
 NO_ENTER = ("Listen mode never presses Enter, because Enter can send or submit. For a new line, use dictation in the "
             "Voice OS window: it checks the field first, and sending waits for approve submit.")
+READ_ONLY = "Read only mode will not type."
 
 
 class Dictator:
-    def __init__(self, desktop: Desktop, a11y: A11y, screen: Screen | None, session: Session):
+    def __init__(self, desktop: Desktop, a11y: A11y, screen: Screen | None, session: Session, *,
+                 read_only: bool = False):
         self.desktop = desktop
         self.a11y = a11y
         self.screen = screen
         self.session = session
+        # --read-only: nothing is typed, pressed or clicked.
+        self.read_only = read_only
 
     def start(self, fresh: bool = False) -> str:
         return self._begin(fresh) or "Writing."
@@ -33,8 +37,9 @@ class Dictator:
     def _begin(self, fresh: bool) -> str:
         """Writing starts in the active window; "" then, or why not."""
         window = self.desktop.active_window()
-        if window is not None and _terminal(window.cls):
-            return TERMINAL
+        refused = self._refusal(window.cls if window is not None else "")
+        if refused:
+            return refused
         if window is None:
             self.session.begin_writing(None, "", "", fresh=fresh)
         else:
@@ -68,8 +73,9 @@ class Dictator:
         return NO_ENTER
 
     def scratch(self) -> str:
-        if self.session.target is not None and _terminal(self.session.target.app):
-            return TERMINAL
+        refused = self._refusal(self.session.target.app if self.session.target is not None else "")
+        if refused:
+            return refused
         if self.session.pop_chunk() is None:
             return "Nothing to scratch."
         self._focus(self.session.target)
@@ -131,8 +137,9 @@ class Dictator:
         target = self.session.select(field=stored_field, sheet=sheet)
         if target is None:
             return "Nothing to resume."
-        if _terminal(target.app):
-            return TERMINAL
+        refused = self._refusal(target.app)
+        if refused:
+            return refused
         self._focus(target)
         if target.kind == "sheet" and target.sheet_name:
             if not (self.a11y.focus_sheet(target.sheet_name) or self._click_label(target.sheet_name)):
@@ -154,7 +161,13 @@ class Dictator:
         target only in a session file kept from before terminals were refused."""
         if self.session.mode != "writing" or self.session.target is None:
             return self._begin(fresh=True)
-        return TERMINAL if _terminal(self.session.target.app) else ""
+        return self._refusal(self.session.target.app)
+
+    def _refusal(self, classes: str) -> str:
+        """Why nothing is done in a window with these WM_CLASS words: read-only mode, or a terminal; "" otherwise."""
+        if self.read_only:
+            return READ_ONLY
+        return TERMINAL if _terminal(classes) else ""
 
     def _focus(self, target: Target | None) -> None:
         if target is None or target.window_id is None:

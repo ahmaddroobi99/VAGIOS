@@ -79,7 +79,7 @@ def main(argv: list[str] | None = None) -> int:
                     file=sys.stderr,
                 )
                 return 2
-            return _listen(profile=args.profile)
+            return _listen(profile=args.profile, read_only=args.read_only)
         if args.dry_run:
             print(
                 'The status window has nothing to dry-run. Use: ./voice-os run --dry-run "open mousepad"',
@@ -195,9 +195,9 @@ def _panel(read_only: bool = False) -> int:
     return run_panel(read_only=read_only)
 
 
-def _listen(profile: str | None) -> int:
+def _listen(profile: str | None, read_only: bool = False) -> int:
     ensure_model()
-    engine = Engine(_speak, profile=profile)
+    engine = Engine(_speak, profile=profile, read_only=read_only)
     run_voice(engine, Transcriber(), _speak)
     return 0
 
