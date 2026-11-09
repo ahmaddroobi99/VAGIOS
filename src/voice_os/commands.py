@@ -294,9 +294,12 @@ def _operand_problem(token: str, rule: Rule) -> str:
                 "or a folder")
     if not _OPERAND.match(token):
         return f"{token} is not a plain name"
-    if rule.paths and (token.startswith(("/", "~")) or ".." in token.split("/")):
+    # git's <revision>:<path> names a file after its first ":" (git show HEAD:.env), VS Code's -g <file>:<line>
+    # before it: the path part gets every check the whole word gets.
+    places = (token, token.partition(":")[2]) if rule.prefix[0] == "git" and ":" in token else (token,)
+    if rule.paths and any(place.startswith(("/", "~")) or ".." in place.split("/") for place in places):
         return f"{token} points outside the project"
-    if _SECRET_NAME.search(token):
+    if any(_SECRET_NAME.search(part) for part in (token, *token.split(":"))):
         return f"{token} looks like a secret file"
     return ""
 

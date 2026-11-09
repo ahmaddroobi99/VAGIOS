@@ -178,5 +178,46 @@ class NamedEffectTests(_Project):
         self.assertTrue((self.root / "deployed").exists())
 
 
+class RevisionPathTests(_Project):
+    """s2-git-show-revision-path-secret: the file in git's <revision>:<path> gets the checks a file name gets."""
+
+    SECRET = ("git show HEAD:.env", "git show :.env", "git show main:id_rsa", "git show HEAD:.env.local",
+              "git show HEAD:.netrc", "git diff HEAD:.env HEAD:a.txt", "git blame HEAD:.env", "code -g .env:3")
+    OUTSIDE = ("git show HEAD:../other/a.txt", "git show HEAD:/etc/hostname")
+    KEPT = ("git show HEAD:a.txt", "git show HEAD:src/app.py", "git show --stat HEAD", "git show HEAD",
+            "git log --oneline main..feature", "grep -rn https://example.invalid/x src", "code -g src/app.py:3")
+
+    def test_a_secret_file_named_after_a_revision_is_refused_as_cat_refuses_it(self):
+        self.assertEqual(parse_line("cat .env"), "I did not run it: .env looks like a secret file.")
+        for line in self.SECRET:
+            with self.subTest(line=line):
+                token = next(word for word in line.split()[2:] if ".env" in word or "id_" in word or ".netrc" in word)
+                # Before: tier 0 for git show, git diff and git blame, tier 1 for code, so each ran at once.
+                self.assertEqual(parse_line(line), f"I did not run it: {token} looks like a secret file.")
+                self.assertEqual(tier_of(line), 4)
+        # A "/" before the name was caught before too, and still is.
+        self.assertEqual(parse_line("git show HEAD:config/.env"),
+                         "I did not run it: HEAD:config/.env looks like a secret file.")
+        for line in self.OUTSIDE:
+            with self.subTest(line=line):
+                self.assertEqual(parse_line(line), f"I did not run it: {line.split()[2]} points outside the project.")
+        for line in self.KEPT:
+            with self.subTest(line=line):
+                self.assertLessEqual(tier_of(line), 1, parse_line(line))
+
+    def test_a_committed_env_file_is_neither_said_nor_logged(self):
+        _repository(self.root, "plain\n")
+        # Invented values: one plain, one shaped like a key.
+        (self.root / ".env").write_text("DEMO_SETTING=invented-plain-4711\nDEMO_API_KEY=sk-test-0000000000000000000000\n")
+        _git(self.root, "add", "-f", ".env")
+        _git(self.root, "commit", "-q", "-m", "two")
+        said = self.run_line("git show HEAD:.env")
+        # Before: "Ran git show HEAD:.env in demo: it finished. Last lines: DEMO_SETTING=invented-plain-4711 /
+        # [withheld]", and the log in state/commands held both lines.
+        self.assertEqual(said, "I did not run it: HEAD:.env looks like a secret file.")
+        self.assertNotIn("command", self.ctx.notes)
+        self.assertEqual(self.logs(), [])
+
+
 if __name__ == "__main__":
     unittest.main()
