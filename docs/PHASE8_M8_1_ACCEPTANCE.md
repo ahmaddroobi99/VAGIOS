@@ -26,6 +26,12 @@ documented human steps; do not bypass a browser prompt.
    application. Check an ordinary fresh `go back` in Firefox separately.
 6. Request a multi-step plan containing `fill the form` or the actor's fix loop. Expect preflight refusal naming
    the unsupported step, with no earlier step executed. Test the direct command separately if desired.
+7. Window process ids (review, 2026-11-08). A window step of tier 1 or higher is bound to its window's process,
+   read from `_NET_WM_PID` (`xdotool getwindowpid`). A window without one is refused with "I could not check the
+   window's process identity, so I did nothing." For Firefox, VS Code, Mousepad, the file manager and a
+   terminal, run `xprop _NET_WM_PID` in a terminal and click the window. Expect `_NET_WM_PID(CARDINAL) = <number>`.
+   Then say one harmless tier-1 action in each window (`zoom in`, then `reset zoom`). Record any app that
+   reports no pid or is refused.
 
 Known limit (review, 2026-11-08): tier 3 for an installer or archive result needs the Bridge. Only the Bridge reports
 a result's exact link (`pagecontrol.bind_pick_result`, DuckDuckGo results). Without it a pick is tier 1. A result
