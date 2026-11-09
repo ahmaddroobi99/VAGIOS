@@ -233,6 +233,25 @@ class SubmitOutcomeTests(unittest.TestCase):
         self.assertIs(classify(record), Outcome.UNKNOWN)
         self.assertEqual(page.presses, [True])
 
+    def test_stop_while_the_form_is_read_for_the_press_presses_nothing(self):
+        page = Page()
+        actor = page.actor()
+        actor.accept("submit the form")
+        read = page.inspect
+
+        def inspect():
+            # The Stop button while the form is read again just before the press: the panel cancels the token.
+            actor.cancel.cancel()
+            return read()
+
+        actor.forms.inspect = inspect
+        self.assertEqual(actor.accept("approve submit"), "Stopped. I have not submitted the form.")
+        self.assertEqual(page.presses, [])
+        record = actor.runtime.audit.records[-1]
+        self.assertEqual((record["capability"], record["verified"], record["evidence"]),
+                         ("submit_form", False, "cancelled"))
+        self.assertIs(classify(record), Outcome.CANCELLED)
+
     def test_an_error_while_the_form_is_read_again_leaves_the_press_recorded_and_unconfirmed(self):
         page = Page()
         actor = page.actor()

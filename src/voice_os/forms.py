@@ -243,7 +243,8 @@ class FormSession:
     ) -> None:
         self.audit = audit
         self.clock = clock
-        # The actor's token (voice_os.ptt.Actor.use_cancel): Stop after a submit's press ends the wait for what it did.
+        # The actor's token (voice_os.ptt.Actor.use_cancel): Stop before a submit's press keeps it from happening,
+        # and Stop after it ends the wait for what it did.
         self.cancel = cancel
         self.sleep = sleep
         # Fill (tier 2) and submit (tier 3) wait in the actor's shared broker (voice_os.approvals).
@@ -390,6 +391,10 @@ class FormSession:
             self._log("submit_form", 3, "There is no submit button.", False, "not clicked", 0, "", "rejected")
             return "There is no submit button."
         before = _Seen.of(current)
+        if self._stopped():
+            # Stop came while the form was read for the press: nothing is pressed, as dictation's Enter is not.
+            self._log("submit_form", 3, "Stopped. I have not submitted the form.", False, "cancelled", 0, "", "spoken")
+            return "Stopped. I have not submitted the form."
         # Pressed once; whatever is seen afterwards, never again for this approval.
         pressed = button.press()
         if pressed is not None and not pressed:
