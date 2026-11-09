@@ -63,7 +63,7 @@ class (S0-S3 of the work it closes, or "-") · **Auth** (A = authorized, H = Ahm
 | ID | Task | Depends on | Files | Acceptance | Tests | Security | Auth | Evidence | Status |
 |---|---|---|---|---|---|---|---|---|---|
 | P7-01 | Phase 7 acceptance documents: matrix, final acceptance (ten live tasks, UAT-01..10), audit findings, security review, integration report, browser trials, speech results | - | `docs/PHASE7_*.md` | independently reviewed; nothing live marked passed | figure checks by the reviewer | - | A | commit `9d27efa` on `docs/p7-acceptance`; review in workflow `wf_05152d6a-8e9` | written, reviewed, fixes applied; a check of the fix round before the pull request |
-| P7-02 | Outstanding hardware acceptance checklist: every check that needs Ahmad, the devices or a live account, in order, with the exact commands | P7-01 | `docs/HARDWARE_ACCEPTANCE_CHECKLIST.md` | lists Bridge pairing, the 20 live browser trials, MIC-06..12, Phase 6 Test I, one live agent job, the ten live tasks and UAT-01..10, with prerequisites and evidence to keep | - | - | A (document); H (the checks) | the document | to do |
+| P7-02 | Outstanding hardware acceptance checklist: every check that needs Ahmad, the devices or a live account, in order, with the exact commands | P7-01 | `docs/HARDWARE_ACCEPTANCE_CHECKLIST.md` | lists Bridge pairing, the 20 live browser trials, MIC-06..12, Phase 6 Test I, one live agent job, the ten live tasks and UAT-01..10, with prerequisites and evidence to keep | - | - | A (document); H (the checks) | the document | done: `docs/HARDWARE_ACCEPTANCE_CHECKLIST.md`, reviewed; pull request 22 |
 | P7-03 | Speech harness, the second methodology reviewer's points: correct the prose figure (12 decodes, not 6), add the wake results, relabel the wake metric, probe every approval state hands-free mode admits (yes/no questions, plan and file-batch approvals, agent jobs), rerun the safety and wake sets, both reviewers re-review | - | `scripts/voice_conditions.py`, `tests/test_voice_conditions.py`, `docs/PHASE7_SPEECH_RESULTS.md` | both reviewers approve the method | harness unit tests; reruns | S2 | A | records under `state/acceptance/` | to do |
 | P7-04 | Live acceptance: Bridge pairing and P7-1..4, 20 live browser trials, MIC-06..12, Phase 6 Test I, one live coding-agent job, the ten live tasks, UAT-01..10 | P7-01, P7-02 | - | Ahmad runs them | - | - | **H** | his records | blocked on Ahmad |
 
@@ -83,7 +83,7 @@ class (S0-S3 of the work it closes, or "-") · **Auth** (A = authorized, H = Ahm
 
 | ID | Task | Depends on | Files | Acceptance | Tests | Security | Auth | Evidence | Status |
 |---|---|---|---|---|---|---|---|---|---|
-| TST-01 | Test matrix: map the categories voice, browser, desktop, memory, files, agents, security, autonomy, reliability, performance to the test files (`scripts/test_report.py`), find the gaps, and fill the ones that guard a safety rule | SEC-02 | `scripts/test_report.py`, new tests | every category has tests; every gap listed with its owner | the report | - | A | `docs/TEST_MATRIX.md` | to do |
+| TST-01 | Test matrix: map the categories voice, browser, desktop, memory, files, agents, security, autonomy, reliability, performance to the test files (`scripts/test_report.py`), find the gaps, and fill the ones that guard a safety rule | SEC-02 | `scripts/test_report.py`, new tests | every category has tests; every gap listed with its owner | the report | - | A | `docs/TEST_MATRIX.md` | done: `docs/TEST_MATRIX.md`, reviewed; pull request 22 (the gap fills are separate tasks) |
 | TST-02 | A fault-harness test per target kind (window, tab, file, project, job) | P8-01 | `tests/faults.py` and users | in P8-01 | - | S1 | A | in P8-01 | running (in P8-01) |
 
 ### P2 Phases 9-12
@@ -102,7 +102,7 @@ class (S0-S3 of the work it closes, or "-") · **Auth** (A = authorized, H = Ahm
 | ID | Task | Depends on | Files | Acceptance | Tests | Security | Auth | Evidence | Status |
 |---|---|---|---|---|---|---|---|---|---|
 | PERF-01 | Performance baseline of `4b3efc8` and the same measurement at the end; optimize only what a profile shows | - | `scripts/perf_probe.py` | before and after figures from the same probe | - | - | A | `state/backups/program/perf-baseline-4b3efc8.json` | baseline running (in SEC-02's workflow) |
-| DOC-01 | `docs/NEXT_DEVELOPMENT_BASELINE.md` (Stage 0) | - | docs | facts with sources | - | - | A | the document | being written |
+| DOC-01 | `docs/NEXT_DEVELOPMENT_BASELINE.md` (Stage 0) | - | docs | facts with sources | - | - | A | the document | done; pull request 22 |
 | DOC-02 | `docs/SECURITY_REMEDIATION_REPORT.md` | SEC-01..06 | docs | every finding's status with evidence | - | - | A | the document | waiting |
 | DOC-03 | Ten release acceptance scenarios (browser search, semantic result choice, article summary, memory after restart, file organization and undo, VS Code navigation, read-only coding agent, cross-application research, cancellation, recovery), phrases checked against the planner; `docs/AIOS_NEXT_RELEASE_REPORT.md` | P8 slices | docs | phrases verified; nothing live marked passed | planner checks | - | A | the documents | waiting |
 | DOC-04 | `CLAUDE.md`, `docs/STATUS.md`, `docs/DECISIONS.md`, `docs/TESTLOG.md`, architecture notes kept current at each merge | - | docs | match git | - | - | A | each merge | ongoing |

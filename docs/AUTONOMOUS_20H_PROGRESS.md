@@ -4,6 +4,26 @@ Plan: `docs/AUTONOMOUS_20H_PLAN.md`. Resume procedure: `docs/AUTONOMOUS_20H_RESU
 the machine clock (MST). A line here records work done; it does not prove a background job is still alive (check
 with `git log`, the workflow journals and `pgrep`).
 
+## 2026-11-08 20:25 (elapsed about 3 h 32 min)
+
+- **Completed:** DOC-01 `docs/NEXT_DEVELOPMENT_BASELINE.md`; P7-02 `docs/HARDWARE_ACCEPTANCE_CHECKLIST.md` (37 checks in five
+  sittings, all pending); TST-01 `docs/TEST_MATRIX.md` (31 minimum validations, 15 gaps by risk). An independent reviewer
+  checked the checklist and the matrix; its two major issues were applied (HW-2.8: "organize my robotics notes" scans the
+  whole home folder to depth 4, so a scratch folder does not confine it; the expected undo count). Branch
+  `docs/next-cycle` rebased onto `main` `b6d6c64`, pushed, **pull request 22** opened for Ahmad.
+- **P8-01 review (`feat/p8-contract`):** criteria approve, integrity approve (full suite on the branch: 1840 passed, 5549
+  subtests, 0 failed, 180.97 s; `mypy --strict src` clean on 118 files; Ruff clean; `ptt.py` 1987 and `autopilot.py` 1092
+  lines, unchanged), authorization requested changes (two major: the tier-2 fill-form approval was bound to a process id
+  only; only the window kind had a fault-harness test). Rework running; first fix `1643bfc` (a fill approval is bound to
+  the previewed form).
+- **SEC-02:** the five lost reviewers and the coverage critic finished (the critic adds, among others: "open the <menu>
+  menu" presses Alt+letter at tier 1 into whatever window is in front, including a dialog, where it presses that
+  dialog's button); deduplication and the verify-and-fix batch plan are running.
+- **Tests executed by the lead:** none (the reviewers' runs are above).
+- **Memory/CPU:** 3.1 GiB available at 20:05.
+- **Next authorized task:** push `feat/p8-contract` and open its pull request when the re-review approves; then the S0/S1
+  batches.
+
 ## 2026-11-08 19:20 (elapsed about 2 h 27 min, of which about 1 h 05 min stopped by the usage limit)
 
 - **Usage limit.** At about 17:25 the account's 5-hour usage limit stopped every agent of this session (it reset at
