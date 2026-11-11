@@ -27,7 +27,7 @@ pipeline find", "compare the answers" and "cancel the pipeline" follow it; Stop 
        Say approve submit to run a pipeline of 2 read-only jobs, one after the other, in Robotics-Sim (/home/…/Robotics-Sim):
        step 1, Codex 0.166.0: find why the tests fail in my robotics repository; step 2, Claude Code 2.1.317, given the
        answer before it as quoted data: review that answer. No test run is available, so Codex is asked in step 1 to read
-       the tests instead. Codex may read files and run commands in a read-only sandbox; what it reads goes to OpenAI.
+       the tests instead. Codex may read files and run commands in a read-only sandbox, which can also read files outside the folder; what it reads goes to OpenAI.
        Claude Code may read files there and change none; what it reads goes to Anthropic.
 
    With steps in different folders each step says its own ("step 2, Claude Code 2.1.317, in Apps-Web (…), given …").
@@ -39,7 +39,12 @@ pipeline find", "compare the answers" and "cancel the pipeline" follow it; Stop 
 5. The thread waits for the step's job to be final (`Board.finished`), takes its state, and when it answered starts
    the next step: checked again just before (`agentjobs.checked`), its agent free, the earlier answers in its request.
    A step that fails, times out (`JOB_SECONDS`, 20 min) or is cancelled ends the pipeline; the steps after it are
-   skipped, never started. The approval is spent once; no later step asks again.
+   skipped, never started. The approval is spent once; no later step asks again. A later step whose earlier answer
+   was emptied or removed since its step answered does not start: `… stopped at step 2 of 2, Claude Code: the answer
+   of step 1, Codex, is empty or gone, so I started nothing.` (2026-11-11).
+   If the pipeline cannot be saved once step 1's job runs, that job is ended before the failure is reported (`That
+   did not finish.`; "what did the pipeline find": `… Voice OS could not save the pipeline, so I stopped this step
+   (…)`); a later step's job is ended the same way by the pipeline's thread (2026-11-11).
 
 ## What a later step is sent
 
@@ -80,7 +85,12 @@ ended within 0.03 seconds. Step 2, Claude Code, was not run.` Stop (`Actor.halt`
 through `agentpipes.stop_all`: every running pipeline marked in memory first (Stop: cancelled; quitting:
 interrupted), then `agentjobs.stop_all` ends the jobs (quitting waits for them), then the pipelines are saved, so no
 disk write sits between Stop and SIGTERM. A Stop said while step 2 is being checked, before it starts, starts nothing
-(`test_stop_between_two_steps_starts_no_later_step`).
+(`test_stop_between_two_steps_starts_no_later_step`). A cancel that lands just after the step's job ended, before the
+pipeline took its answer, ends nothing and measures nothing, and says so: `Cancelled the pipeline on Robotics-Sim; step
+1 of 2, Codex, had already ended before the cancel reached it. Step 2, Claude Code, was not run.` (2026-11-11). The
+jobs end on Stop and at quit whatever the pipelines folder holds: a damaged pipeline file (a step's agent that is not a
+name, any field of the wrong type) is skipped like any unreadable one, and an error reading the pipelines never keeps
+`agentjobs.stop_all` from running (2026-11-11).
 
 Measured (scratchpad `p10-measure/stop_latency.py`, through the actor, fake Codex with one grandchild honouring
 SIGTERM, 8 trials each, 2026-11-08): **"cancel the pipeline" → process group gone: median 33.9 ms, max 34.2 ms; Stop:
@@ -95,7 +105,9 @@ failed, cancelled, skipped, interrupted), job id and error. Each step's job keep
 
 On first use after a restart (`Pipelines.recover`, after `Board.recover`): a pipeline still marked running is never
 resumed. A step that was running takes its job's settled state (done when it answered while Voice OS was away);
-otherwise interrupted; steps not started are skipped; the pipeline is done when every step answered, else interrupted:
+otherwise interrupted; steps not started are skipped; the pipeline is done when every step answered, failed (or
+cancelled) when a step's job had ended so while Voice OS was away, its reason said as for any failed step
+(2026-11-11: it was said to be interrupted, and the reason dropped), else interrupted:
 `The pipeline on Robotics-Sim was interrupted when Voice OS stopped, at step 1 of 2, Codex. Step 2, Claude Code, was
 not run. Nothing of it resumes without a new approval: ask again to run it.` (or "before step 2 of 2, Claude Code,
 started"). "approve submit" then says "There is nothing to approve."

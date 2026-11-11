@@ -2259,3 +2259,118 @@ Round-3 review approved, with three should-fixes, done:
   file names in the forgets file.
 - **Notices at start add up.** `ContextStore._tell` adds to `problem` instead of replacing it, so the
   "could not read context-forgets.json" notice is still said when the database also fails at the same start.
+
+## 2026-11-11 — sec-s2-agent-jobs-lifecycle: what an agent job may read, Stop, last checks (05:58 MST)
+
+Branch `fix/sec-s2-agent-jobs-lifecycle` from `24ad410`. Four items of the security plan, each reproduced on 24ad410
+first.
+
+- **Voice OS's own state is never an agent's folder** (s2-agent-job-reads-voice-os-state, `cdbf704`). The approved
+  root `voice-os` is `.`, the checkout that holds `state/` (audit log, memory, dictation session, form drafts), and
+  nothing kept a job off it. `agentjobs.private_state(path)`: "holds" when paths.STATE is inside the folder (the
+  checkout, or a folder above it such as ~/Desktop), "is part of" when the folder is inside it, else "". Chosen over
+  naming it in the plan (the alternative the batch offered): a person approving "read voice-os" would not expect the
+  dictation and form drafts to go to OpenAI or Anthropic, and there is no read-only way to hide one subfolder from
+  Codex's sandbox or Claude's file tools. Refused, saying why, wherever the folder is chosen (approved root, word
+  match, folder in use, project in view), again in `checked()` and in `Board.start`. A folder that cannot be
+  resolved counts as holding it.
+- **Stop reaches jobs left running and jobs that are starting** (s2-stop-misses-orphan-and-new-jobs, `4a29ae8`). The
+  window builds the jobs board and the pipelines as it starts (`Panel._adopt_agent_jobs`, from `run()`), so a job a
+  killed Voice OS left running is adopted, its time limit watched, and Stop ends it. Stop's own `stop_all` still
+  reads nothing from disk. `Board.start` takes the request's token: cancelled before `Popen`, nothing starts;
+  cancelled once the job is on the board (Stop marks the token before it reads the board), the job is cancelled at
+  once and "Stopped." is said. Pipelines keep their own lock (a step starts under it, Stop marks under it), so they
+  pass no token: the context's token there can be a later utterance's.
+- **Quoted data keeps no angle bracket** (s3-answer-tag-split-across-line, `24ea04c`). Test output and earlier
+  answers are NFKC-folded, invisible format characters (Unicode Cf: zero-width spaces, joiners, bidi marks) dropped,
+  the block's own tags withheld in any spelling (now also across lines), and every remaining `<`, `>` and look-alike
+  (‹ › ⟨ ⟩ 〈 〉 ❮ ❯) written `&lt;`/`&gt;`; the request says so. Readable text such as `a < b` stays readable.
+- **The last check covers the folder** (s3-board-start-no-folder-check, `693462f`). `unsafe()` wants exactly one
+  `--cd` and one `--output-last-message` for Codex; `Board.start` refuses a job folder outside the home folder (the
+  board's `home`, from the context, or Path.home()), one holding Voice OS's state, or a Codex `--cd` other than the
+  job's folder (Claude Code's folder is its working folder, the job's).
+
+## 2026-11-11 — sec-s2-agent-jobs-lifecycle review rework (06:20 MST)
+
+Review `state/backups/program/s2-2026-11-11/sec-s2-agent-jobs-lifecycle.review.json` (request_changes).
+
+- **A pipeline's first step after Stop (must).** `Pipelines.begin(pipe, ctx, cancel)` reads the request's token
+  under its lock once the pipeline is in `_live`; cancelled, the pipeline ends cancelled ("you said stop") and no step
+  starts; `run_pipeline` then raises Cancelled, so "Stopped." is said. Every interleaving is covered: Stop marks the
+  token before `agentpipes.stop_all` takes the same lock to mark the pipelines on the board, and a step starts only
+  under that lock. No token is passed to later steps (their context's token can be a later utterance's).
+- **Codex's answer file.** Codex writes `--output-last-message` itself, outside its sandbox: `Board.start` wants it
+  to be `<jobs>/<id>/answer.txt`. A relative job folder is refused.
+- **Not a read boundary, said.** The Codex plan line now says its read-only sandbox can also read files outside the
+  folder (MAY), and docs/phase7/agents.md and USER_GUIDE say the folder refusal does not stop a steered agent reading
+  `state/` by absolute path or a symlink. A real boundary (a sandbox profile denying state/, or moving state/ out of
+  the checkout) is not built here.
+- **Never signal a process Voice OS did not start.** `same_process` needs a recorded start time (a job file with
+  ticks 0 is not adopted); `Board.cancel` checks an adopted job's identity under the lock and settles one whose
+  process ended instead of signalling it; `_end_group` re-checks before SIGTERM and before SIGKILL for adopted jobs,
+  the time limit included. Trade-off: when the adopted job's first process ends on SIGTERM, what remains of its
+  group gets no SIGKILL, since its members can no longer be told to be the job's.
+- **Look-alikes.** U+300A/B (and the vertical forms that fold to them), U+02C2/3, U+29FC/D and U+1438/1433 are
+  escaped too. Optional item 3: the window test now asserts the adoption comes before any background thread (the
+  model load starts hands-free) and before the main loop, still by reading `Panel.run`'s source (no GTK).
+
+## 2026-11-11 — sec-s2-agent-jobs-lifecycle review round 2 (06:45 MST)
+
+- **The adopted job's whole group ends on Stop (must; replaces the 06:20 trade-off).** `Board._own_group(job)`: the
+  group is the job's own while its first process is that job's (same_process), or while no process has that pid and
+  the group still exists: Linux does not hand out a pid that is still a process-group or session id, and the job
+  leads its own session (start_new_session), so nothing else can be in that group. Never when the pid is a process
+  with another start time, or no start time was recorded. `_end_group` checks it before SIGTERM and before SIGKILL
+  (so a child that ignores SIGTERM is killed, on Stop and at the time limit), and `Board.cancel` uses it for an
+  adopted job whose first process already ended (cancelled, its group ended).
+- **What is kept for a job Stop found already ended:** done when it left its answer, else failed with "it ended on
+  its own before Stop reached it, with no answer" (it was "it ended while Voice OS was away", which was untrue).
+
+## 2026-11-11 — sec-s2-agent-pipelines-robustness (07:10 MST)
+
+Branch `fix/sec-s2-agent-pipelines-robustness`, from `fix/sec-s2-agent-jobs-lifecycle` (5fcb40c). Seven items, each
+reproduced on an export of 5fcb40c before its fix.
+
+- **A damaged pipeline file is skipped (s2-damaged-pipeline-file-raises).** `Pipeline.load` tests every field's type
+  (a step's agent that is a list or a mapping raised TypeError, outside its try) and returns None, as for any damaged
+  file; the file is left on disk untouched. `agentpipes.stop_all` reaches `agentjobs.stop_all` whatever building or
+  saving the pipelines does (a broad except there, on purpose: quitting must end the jobs); `Pipelines.recover`
+  keeps settling when a save fails.
+- **No launched job is left without a cancel path (s2-failed-save-leaves-job-running).** `Pipelines.begin`: when
+  `_start` raises after step 1's job was launched (the save after the launch), the job is taken from `_jobs` and
+  ended (`Board.cancel`, waited for) before the failure is reported; the step is failed with "Voice OS could not save
+  the pipeline, so I stopped this step (…)". The pipeline thread's error path marks without saving, ends the job,
+  then saves, so a second failing save cannot skip the cancel. `Board.start`: a failed save after the process is on
+  `_live` fails the job, still starts its watcher (so it is judged no further and the board lets it go when its
+  group ends) and ends its group at once; said: "I could not keep a record of the Codex job, so I stopped it: …".
+  Chosen over "keep watching and carry on": a job with no record on disk would be lost to a restart.
+- **A step that failed while Voice OS was away is said with its reason (s3-restart-hides-step-failure).** Recover
+  ends the pipeline failed (or cancelled) at the first step whose job had ended so, error "step N of M, <agent>,
+  failed"; "what did the pipeline find" then gives the step's own reason, as for any failed step.
+- **No duration that was never measured (s3-cancel-claims-zero-duration).** When `Board.cancel` returns None (the job
+  had already ended), "cancel the pipeline" says "step N of M, <agent>, had already ended before the cancel reached
+  it" and the audit note has no time. The pipeline is still marked cancelled (no later step starts), and the step
+  keeps its answer (`_settle`).
+- **A later step needs its earlier answers (s3-empty-earlier-answer).** `_start` refuses, under the lock, a step
+  whose earlier answer is empty or gone: "the answer of step N, <agent>, is empty or gone, so I started nothing"; the
+  pipeline fails there.
+- **What a finished job leaves in its group is ended (review/agentjobs-leftover-group).** `Board._finish` (both
+  watchers and the adopted-ended path of `cancel` go through it) ends the job's group, SIGTERM then SIGKILL after the
+  grace, when the group still exists and `_own_group` says it is the job's. A job whose start time was not read as
+  it started (`ticks` 0) is not checked this way (`_own_group` needs it).
+- **The pid-gone branch of `_own_group` needs a member (review/agentjobs-pid-gone-guard).** Besides "no process with
+  another start time at that pid", a live member of the group must have the job's pid as its session id and a start
+  time no earlier than the job's (`_member`, a scan of /proc stat). A zombie leader does not count.
+
+## 2026-11-11 — sec-s2-agent-pipelines-robustness review (07:20 MST)
+
+- **Settle first, then clean up (should 1).** `Board._finish` judges the job, sets its state, answer and error and
+  pops it from `_live` before it ends what the job left in its group. A cancel or Stop during that cleanup finds the
+  job done ("No Codex job is running. The last one, on Robotics-Sim, is done.") and the answer is kept; the reviewer's
+  finish_race.py now prints "running = []", "cancel took: None final state: done exit: 0", child gone. Trade-off: a
+  pipeline's next step can start while the previous step's leftovers are still being ended (at most GRACE_SECONDS +
+  2 s), and Stop no longer reaches a job in that cleanup (the cleanup itself is ending it).
+- **A failed save in the watcher (should 2).** `_finish` catches OSError from its save and prints one line,
+  `agentjobs: could not save job <id>: <error>`, to stderr (as schedules.py does); no traceback.
+- **Out of reach (should 3).** agents.md Limitations: a command that moves itself to another process group or session
+  escapes Stop, the time limit and the cleanup.

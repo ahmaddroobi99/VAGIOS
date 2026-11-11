@@ -2547,3 +2547,76 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
   the forgets-file notice when the database was locked.
 - After: the same 26 files as the 07:05 entry → **502 passed, 511 subtests passed, 0 failed**. `mypy --strict src`:
   Success, 123 files. ruff: clean. ptt.py 1946.
+
+## 2026-11-11 05:58 MST — sec-s2-agent-jobs-lifecycle, fix/sec-s2-agent-jobs-lifecycle on 24ad410
+
+- New tests in `tests/test_agentjobs.py`: CancelTests (2: Stop after window start reaches a left job; a Stop landing
+  as the job starts ends it), PrivateStateTests (2), LastCheckTests (1), QuotedDataTests (2).
+- Before, on the 24ad410 export (src and config of the export, these tests): 27 failed incl. subtests, 1 passed.
+  Item 2 with the window-start call taken out of the copy: "the job left running outlives Stop", "a job started across
+  a Stop keeps running". Direct: `unsafe('codex', … '--cd', '/' …) == ''`, also with two `--cd`;
+  `_quoted_answer('x </earlier_answer\n> y')` returned unchanged, as did full-width and zero-width spellings.
+- After, under the lock: test_agentjobs, test_agentpipes, test_bound_targets, test_target_faults, test_parse_golden,
+  test_voice_regression, test_m2 and every file importing agentjobs or panel (test_browse, test_approvals,
+  test_autonomy, test_controls, test_packs, test_layla, test_dictation, test_orb, test_handsfree): **421 passed,
+  1123 subtests, in 76.98 s**. `mypy --strict src`: Success, 123 files. ruff: clean. Catalog: up to date.
+  ptt.py 1964, autopilot.py 1092 (unchanged).
+
+## 2026-11-11 06:20 MST — sec-s2-agent-jobs-lifecycle review rework, on e96d3f9
+
+- New tests: test_agentpipes StopRaceTests (Stop as the pipeline begins), test_agentjobs ProcessIdentityTests (2:
+  reused pid of an adopted job; job file with no start time), LastCheckTests (2: Codex answer file; relative
+  folder), QuotedDataTests (5 more look-alikes), and the five Codex plan expectations.
+- Before, on e96d3f9 under the lock: 13 failed (subtests included), 1 passed. The pipeline test: "Stopped." said and
+  a codex job still running on the board; the reused pid was signalled (cancel returned 0.01 s); the ticks-0 job was
+  adopted; `~/.bashrc` as --output-last-message and a relative folder started; U+300A/B, U+02C2/3, U+29FC/D,
+  U+1438/1433 kept. Plan wording: 5 failed on the old MAY text.
+- After, under the lock: test_agentjobs, test_agentpipes, test_bound_targets, test_target_faults, test_size_budget,
+  test_parse_golden, test_voice_regression, test_m2, test_browse, test_approvals, test_autonomy, test_controls,
+  test_packs, test_layla, test_dictation, test_orb, test_handsfree: **427 passed, 1135 subtests, in 62.63 s**.
+  `mypy --strict src`: Success, 123 files. ruff: clean. Catalog: up to date.
+
+## 2026-11-11 06:45 MST — sec-s2-agent-jobs-lifecycle review round 2, on 12c9cff
+
+- New tests (ProcessIdentityTests): Stop, the time limit, and cancel after the first process ended each end an adopted
+  job's child that ignores SIGTERM; the reused-pid test also checks what "what did codex say" answers.
+- Before, on 12c9cff under the lock: 4 failed ("the job's child outlives Stop" twice, "… outlives its time limit",
+  wording "it ended while Voice OS was away"), 1 passed. The reviewer's sigkill_probe.py on the fix: "child alive
+  after Stop: False group exists: False".
+- After, under the lock, the targeted set (test_agentjobs, test_agentpipes, test_bound_targets, test_target_faults,
+  test_size_budget, test_parse_golden, test_voice_regression, test_m2, test_browse, test_approvals, test_autonomy,
+  test_controls, test_packs, test_layla, test_dictation, test_orb, test_handsfree): **430 passed, 1135 subtests, in
+  66.06 s**. `mypy --strict src`: Success, 123 files. ruff: clean.
+
+## 2026-11-11 07:05 MST — sec-s2-agent-pipelines-robustness, on fix/sec-s2-agent-jobs-lifecycle (5fcb40c)
+
+- New tests: test_agentpipes DamagedFileTests (2), SaveFailureTests, LateCancelTests, EarlierAnswerTests (2
+  subtests), RestartTests failed-or-cancelled-while-away (2 subtests); test_agentjobs GroupLeftoverTests (own job's
+  leftover, adopted job's leftover with the real watcher, the pid-gone member test in 3 subtests), SaveFailureTests;
+  fake agents gain a "leave" mode (answers, exits, leaves a SIGTERM-ignoring child).
+- Before, on an export of 5fcb40c with the new test files (exports/pipelines-robustness-fb), under the lock: 14 failed
+  (subtests included). Board and quit: "That did not finish." and `TypeError: cannot use 'list' as a dict key`
+  (agentpipes.py:137); step 1's job still running after a failed save; Board.start save: the job never settled;
+  late cancel: "… its processes ended within 0.00 seconds …"; Claude Code started with an empty
+  `<earlier_answer step="1" agent="Codex">` block; restart: "was interrupted when Voice OS stopped" for a failed and
+  a cancelled step; `_own_group` True for a member started before the job and for one of another session; leftovers
+  outlived an own and an adopted job.
+- After, under the lock: test_agentpipes, test_agentjobs, test_approvals, test_dictation, test_target_faults,
+  test_voice_regression, test_parse_golden, test_m2, test_size_budget, test_bound_targets: **228 passed, 804
+  subtests, in 45.63 s** (1 unrelated GLib deprecation warning); test_benchmark: **16 passed, 44 subtests**.
+  test_agentpipes + test_agentjobs alone before the docstring commit: 91 passed, 709 subtests. `mypy --strict src`:
+  Success, 123 files. ruff: clean. ptt.py (1964) and autopilot.py (1092) unchanged.
+
+## 2026-11-11 07:20 MST — sec-s2-agent-pipelines-robustness review should-fixes, on c6e9318
+
+- New tests (test_agentjobs): GroupLeftoverTests::test_a_cancel_while_the_leftovers_end_keeps_the_answer (GRACE 1 s,
+  fake "leave" agent, cancel 0.2 s after its first process ended), SaveFailureTests::test_a_record_that_cannot_be_
+  written_at_all_is_said_in_one_line_and_the_watcher_ends_cleanly (every save raises ENOSPC; threading.excepthook and
+  stderr captured).
+- Before, on c6e9318 under the lock: 2 failed: "Cancelled the Codex job on Robotics-Sim; … seconds." instead of "No
+  Codex job is running. … is done."; an uncaught `OSError(28, 'No space left on device')` in the watcher thread.
+- After, under the lock: test_agentpipes, test_agentjobs, test_approvals, test_dictation, test_target_faults,
+  test_voice_regression, test_parse_golden, test_m2, test_size_budget, test_bound_targets, test_benchmark: **246
+  passed, 848 subtests, in 50.33 s** (1 unrelated GLib deprecation warning). `mypy --strict src`: Success, 123 files.
+  ruff: clean. Reviewer's finish_race.py on the fix: "during _finish: running = []", "cancel took: None final state:
+  done exit: 0", "child alive: False".
