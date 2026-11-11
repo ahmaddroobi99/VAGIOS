@@ -532,6 +532,40 @@ class ReportRetentionTests(Base):
         self.assertEqual([entry[0] for entry in notes["reports"]], ["Newer page", "Old page"])
 
 
+class TwoProjectReportTests(Base):
+    """memory/memory-test-gaps (S3 2026-11-11): per-summary retention with two projects in one session."""
+
+    DAY = 24 * 3600.0
+
+    def test_a_projects_old_summary_expires_while_another_project_is_in_use_and_the_other_keeps_its_own(self):
+        store = self.store()
+        notes: dict[str, object] = {"project": "alpha"}
+        add_to_report(notes, "Alpha old", "Alpha old summary.", "https://alpha.example.org/old")
+        store.sync(notes)
+        self.clock.now += 3 * self.DAY
+        add_to_report(notes, "Alpha new", "Alpha new summary.", "https://alpha.example.org/new")
+        store.sync(notes)
+        notes["project"] = "beta"
+        store.sync(notes)
+        self.assertNotIn("reports", notes)
+        add_to_report(notes, "Beta page", "Beta summary.", "https://beta.example.org/page")
+        store.sync(notes)
+        self.clock.now += 4 * self.DAY
+        # Day 7: alpha's first summary is a week old; beta, in use, is not touched by it.
+        store.sync(notes)
+        self.assertEqual([entry[0] for entry in notes["reports"]], ["Beta page"])
+        notes["project"] = "alpha"
+        store.sync(notes)
+        self.assertEqual([entry[0] for entry in notes["reports"]], ["Alpha new"])
+        self.assertNotIn(b"Alpha old", self.raw())
+        self.assertIn(b"Beta summary", self.raw())
+        # After a restart each project has what it still keeps, and only its own.
+        again = self.store()
+        restored: dict[str, object] = {"project": "beta"}
+        again.enter(restored)
+        self.assertEqual([entry[0] for entry in restored["reports"]], ["Beta page"])
+
+
 class DamageTests(Base):
     def test_a_garbage_file_is_set_aside_privately_and_an_empty_store_started(self):
         self.state.mkdir(mode=0o700)
