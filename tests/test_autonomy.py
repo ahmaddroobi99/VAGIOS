@@ -514,6 +514,34 @@ class LoopTests(unittest.TestCase):
         self.assertTrue(said.endswith("The checking model's own words, not a record of what ran: I sent the email."),
                         said)
 
+    def _two_steps_waiting(self):
+        model = Scripted(_plan(["close the window", "say what is open"], {"part": 1, "do": "close this window"},
+                               {"part": 2, "do": "what windows are open", "needs": ["s1"]}))
+        pilot, _ = self._pilot(model, statuses=["awaiting_approval"])
+        pilot.start("close the window and say what is open")
+        return pilot, next(iter(pilot.stored))  # type: ignore[attr-defined]
+
+    def test_a_missing_run_record_after_an_approval_is_not_reported_done(self):
+        # sec-s3 orchestration/skipped-counted-verified: no record was read as "completed", every step "verified".
+        pilot, run_id = self._two_steps_waiting()
+        del pilot.stored[run_id]  # type: ignore[attr-defined]
+        said = pilot.resume("Closed.")
+        self.assertNotIn("carried out and checked", said)
+        self.assertIn("I have no record of what that run did", said)
+        self.assertIn("check it, then say resume the task", said)
+        self.assertEqual(pilot.last.done, {})
+        self.assertEqual(pilot.last.unknown, ["s1"])
+        self.assertEqual(pilot.last.state, "failed")
+
+    def test_a_skipped_step_is_not_counted_done(self):
+        pilot, run_id = self._two_steps_waiting()
+        pilot.stored[run_id] = ("completed", ["skipped", "skipped"])  # type: ignore[attr-defined]
+        said = pilot.resume("Nothing ran.")
+        self.assertNotIn("carried out and checked", said)
+        self.assertTrue(said.startswith("Nothing ran. Not done: part 1, close the window"), said)
+        self.assertEqual(pilot.last.done, {})
+        self.assertEqual(pilot.last.state, "failed")
+
     def test_the_step_limit_holds(self):
         steps = [{"part": 1, "do": "scroll down"}] * 15
         model = Scripted(_plan(["scroll a lot"], *steps))

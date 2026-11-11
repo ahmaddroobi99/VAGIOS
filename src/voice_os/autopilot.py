@@ -637,7 +637,8 @@ class Autopilot:
         session.waiting = None
         status, states = self.hooks.inspect(run_id)
         segment = session.plan.steps[first : first + count]
-        stop = self._absorb(session, segment, first, result, status or "completed", states)
+        known = result if status else f"{result} I have no record of what that run did."  # unknown, never "completed"
+        stop = self._absorb(session, segment, first, known, status, states)
         return stop if stop is not None else self._run(session)
 
     # Execute, Verify, Update, Continue.
@@ -709,12 +710,12 @@ class Autopilot:
                 return said
             return f"{said} Autopilot ended."
         if not states:
-            # No per-step record (tests, or a run that did not start): the run's status decides for all.
-            states = ["verified" if status == "completed" else "failed"] * len(segment)
+            # No per-step record (tests, or a run that did not start): its status decides; none at all is unknown.
+            states = [{"completed": "verified", "": "running"}.get(status, "failed")] * len(segment)
         failed_at: int | None = None
         for offset, step in enumerate(segment):
             state = states[offset] if offset < len(states) else "pending"
-            if state in {"verified", "skipped"}:
+            if state == "verified":  # "skipped" never ran: it is not done (as "pending")
                 session.done[step.id] = said
                 session.note(step.id, "verified")
                 session.steps_run += 1
@@ -768,7 +769,7 @@ class Autopilot:
             session.unknown.append(step.id)
             return self._finish(session, f"{said} I will not repeat a step that may have happened; check it, then "
                                          "say resume the task or tell me what to do next.")
-        if state == "pending":
+        if state in {"pending", "skipped"}:
             # The run stopped before this step for a reason of its own (dictation began, an approval was refused).
             return self._finish(session, said)
         if step.id not in session.retried and step.idempotent and step.tier <= 1 and _PASSING.search(said):
