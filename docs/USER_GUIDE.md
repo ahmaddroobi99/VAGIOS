@@ -321,7 +321,10 @@ submitting, buying, deleting, installing, downloading. A click is judged by its 
 buy, pay, order, delete, remove, publish, post, install, confirm, share, upload, reply and download, and the
 labels "save file" and "add to firefox", make it tier 3; `click save` stays tier 1. A click never presses more than
 you said: when your words are part of a longer label holding such a word, Voice OS says the whole label and clicks
-nothing.
+nothing. A control found by the name a page or program gave it is also judged by what it is: when the words shown
+on it, where its link leads, or the dialog or form it is in (from the Bridge add-on) name such an effect, the click
+waits for `approve submit` and the request says so ("click the learn more control, which the page also labels
+order"); when only the screen shows them ("That control shows place order"), say those words instead.
 
 **One at a time, used once, and they expire.** One request waits at a time. A new one replaces it, and the old one
 can then never be granted. A grant is spent at once, on exactly what was asked: the same command, the same

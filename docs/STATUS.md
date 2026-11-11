@@ -73,3 +73,11 @@ microphone driving, new external APIs, or deletion of user content.
   `b90df9b`: Codex's 887215c ported file by file, its reviewed defects fixed test-first (DECISIONS 2026-11-10).
   Not merged or pushed; it needs an independent review, then Ahmad's word. Schema 2 is one-way: back up
   `state/context.sqlite3` before running it. Results: TESTLOG 2026-11-10.
+
+## 2026-11-10 — Click resolution by page names (`fix/sec-s1-click-resolution-page-names`)
+
+- [x] s1-click-target-from-page-controlled-name: a control found by accessible name is judged by what it shows, where
+  its link leads and its dialog or form; those words raise the click to tier 3 and are named in the ask (`3eccd15`).
+- [x] bridge/editor-text-sent-as-control-name: editors and selects are named only by their label (`e83f112`), add-on
+  0.2.1.
+- [ ] Live Firefox with add-on 0.2.1: MANUAL-PENDING. Not merged or pushed.
