@@ -492,17 +492,30 @@ def start(token_file: Path = TOKEN_FILE, port: int = PORT) -> BrowserBridge | st
     return bridge
 
 
-# Firefox's own words after a page's title in its window title: the profile (Firefox's profile manager, seen live)
-# and the browser's name. A private window ends "Mozilla Firefox Private Browsing".
-_SUFFIX = re.compile(r"(?:\s+[—-]\s+[^—]{1,40}\bprofile)?(?:\s+[—-]\s+Mozilla Firefox)?")
+# Firefox's own words after a page's title in its window title: the browser's name and, with Firefox's profile
+# manager (seen live), " — <name> profile" right before it. A private window ends "Mozilla Firefox Private Browsing".
+_SUFFIX = re.compile(r"(?:\s+[—-]\s+Mozilla Firefox)?")
+_PROFILE = re.compile(r" — ([^—]{1,40}\bprofile) — Mozilla Firefox$")
 _PRIVATE = re.compile(r"\bPrivate Browsing\s*$", re.IGNORECASE)
 
 
-def window_shows(window_title: str, page_title: str) -> bool:
+def window_shows(window_title: str, page_title: str, profile: str | None = None) -> bool:
     """The Firefox window's title is the page's title, with only Firefox's own suffixes after it: a page titled
-    "GitHub" is not the window "GitHub Enterprise Admin — Mozilla Firefox"."""
+    "GitHub" is not the window "GitHub Enterprise Admin — Mozilla Firefox". The words before "Mozilla Firefox" are
+    page text unless they are ``profile``, the profile name every Firefox window shows (``firefox_profile``), so a
+    page titled "Settings — Edit profile" never passes for a page titled "Settings"."""
     window, page = " ".join(window_title.split()), " ".join(page_title.split())
-    return bool(page) and window.startswith(page) and _SUFFIX.fullmatch(window[len(page):]) is not None
+    if not page or not window.startswith(page):
+        return False
+    rest = window[len(page):]
+    return _SUFFIX.fullmatch(rest) is not None or (profile is not None and rest == f" — {profile} — Mozilla Firefox")
+
+
+def firefox_profile(titles: list[str]) -> str | None:
+    """The profile name in every one of these Firefox window titles, when they all end with the same one; None
+    otherwise (no profile, or windows that differ: then words before "Mozilla Firefox" are never Firefox's)."""
+    names = {found.group(1) if (found := _PROFILE.search(" ".join(title.split()))) else None for title in titles}
+    return next(iter(names)) if len(names) == 1 else None
 
 
 class BridgedScreen:
@@ -519,8 +532,9 @@ class BridgedScreen:
         self.desktop = desktop
         self.last_source = ""
         self.last_problem = ""
-        # Which Firefox window (its own id) each X window was found to be, once a report matched it.
-        self._firefox_windows: dict[int, int] = {}
+        # Which Firefox window (its own id) each X window was found to be, with the process that drew it, once a
+        # report matched it; dropped when the X window leaves the window list or another process owns its id.
+        self._firefox_windows: dict[int, tuple[int | None, int]] = {}
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._screen, name)
@@ -593,7 +607,7 @@ class BridgedScreen:
         if isinstance(found, str):
             self.last_problem = found.rstrip(".").replace("The browser bridge add-on", "the add-on")
             return None
-        if not found.title or not window_shows(title, found.title):
+        if not found.title or not window_shows(title, found.title, self._profile(wid, title)):
             self.last_problem = "the add-on reported another tab or window"
             return None
         x, y = found.screen_x * found.ratio, found.screen_y * found.ratio
@@ -602,9 +616,41 @@ class BridgedScreen:
             self.last_problem = "the add-on reported a page in another window"
             return None
         if found.tab is not None:
+            listed, pid = self._window_facts(wid)
             known = self._firefox_windows.get(wid)
-            if known is not None and known != found.tab.window_id:
+            if known is not None and known[0] == pid and known[1] != found.tab.window_id:
                 self.last_problem = "the add-on reported a tab in another Firefox window"
                 return None
-            self._firefox_windows[wid] = found.tab.window_id
+            if listed:
+                self._firefox_windows[wid] = (pid, found.tab.window_id)
         return found
+
+    def _profile(self, wid: int, title: str) -> str | None:
+        """The profile name all Firefox windows show (only ``wid`` when the windows cannot be listed)."""
+        lister = getattr(self.desktop, "firefox_windows", None)
+        titles = [title]
+        if callable(lister):
+            try:
+                titles = [str(self.desktop.title(other) or "") for other in lister()] or [title]
+            except Exception:
+                return None
+        return firefox_profile(titles)
+
+    def _window_facts(self, wid: int) -> tuple[bool, int | None]:
+        """Whether ``wid`` is still in the window list (bindings of windows no longer listed are dropped), and the
+        process that owns it. A desktop without a window list or process names counts as listed, process None."""
+        stacking, owner = getattr(self.desktop, "stacking", None), getattr(self.desktop, "pid", None)
+        listed, pid = True, None
+        try:
+            if callable(stacking):
+                alive = set(stacking())
+                for gone in [other for other in self._firefox_windows if other not in alive]:
+                    del self._firefox_windows[gone]
+                listed = wid in alive
+            if callable(owner):
+                pid = int(owner(wid))
+        except Exception:
+            # Unreadable now: nothing new is bound, and a binding already made still holds.
+            known = self._firefox_windows.get(wid)
+            return False, None if known is None else known[0]
+        return listed, pid

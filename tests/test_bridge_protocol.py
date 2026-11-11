@@ -319,6 +319,50 @@ class PageIdentityTests(unittest.TestCase):
                 self.desk.windows[self.desk.firefox]["title"] = title
                 self.assertEqual(self.screen.page_address(self.desk.firefox), PAGE["url"])
 
+    def test_page_words_cannot_pass_for_firefoxs_profile_suffix(self):
+        from voice_os.bridge import window_shows
+
+        # Review: the words after the report's title are page text unless they are Firefox's own.
+        self.assertFalse(window_shows("Settings - Edit profile — Mozilla Firefox", "Settings"))
+        self.assertFalse(window_shows("Bank - your profile", "Bank"))
+        self.assertFalse(window_shows("Settings — Edit profile — Mozilla Firefox", "Settings"))
+        self.assertTrue(window_shows("Settings — Original profile — Mozilla Firefox", "Settings", "Original profile"))
+        self.assertFalse(window_shows("Settings — Edit profile — Mozilla Firefox", "Settings", "Original profile"))
+        self.assertTrue(window_shows("Settings — Mozilla Firefox", "Settings"))
+
+    def test_a_profile_suffix_counts_only_when_every_firefox_window_has_it(self):
+        self._connect({"snapshot": {**PAGE, "title": "Settings"}})
+        other = self.desk.add("navigator firefox", "Settings — Original profile — Mozilla Firefox")
+        self.desk.firefox_windows = lambda: [self.desk.firefox, other]  # type: ignore[attr-defined]
+        # A page titled "Settings — Edit profile" in this window; the add-on reports the other window's "Settings".
+        self.desk.windows[self.desk.firefox]["title"] = "Settings — Edit profile — Mozilla Firefox"
+        self.assertIsNone(self.screen.page_address(self.desk.firefox))
+        self.assertEqual(self.screen.last_problem, "the add-on reported another tab or window")
+        self.desk.windows[self.desk.firefox]["title"] = "Settings — Original profile — Mozilla Firefox"
+        self.assertEqual(self.screen.page_address(self.desk.firefox), PAGE["url"])
+
+    def test_a_window_binding_ends_with_its_window_or_its_firefox(self):
+        # Review: an X id reused after Firefox restarts (another process), or a window gone from the list, is not
+        # held to the Firefox window it was before.
+        addon = self._connect({"snapshot": {**PAGE, "tab": TAB}})
+        pids = {self.desk.firefox: 100}
+        self.desk.pid = lambda wid: pids[wid]  # type: ignore[attr-defined]
+        listed = [self.desk.firefox]
+        self.desk.stacking = lambda: list(listed)  # type: ignore[attr-defined]
+        self.assertEqual(self.screen.page_address(self.desk.firefox), PAGE["url"])
+        pids[self.desk.firefox] = 200
+        addon.pages["snapshot"] = {**PAGE, "tab": {**TAB, "window_id": 1}}
+        self.assertEqual(self.screen.page_address(self.desk.firefox), PAGE["url"])
+        # Gone from the window list: the binding is dropped, so the same id later binds afresh.
+        listed.clear()
+        self.screen.page_address(self.desk.firefox)
+        listed.append(self.desk.firefox)
+        addon.pages["snapshot"] = {**PAGE, "tab": {**TAB, "window_id": 5}}
+        self.assertEqual(self.screen.page_address(self.desk.firefox), PAGE["url"])
+        # Still refused while the same process keeps the window.
+        addon.pages["snapshot"] = {**PAGE, "tab": {**TAB, "window_id": 6}}
+        self.assertIsNone(self.screen.page_address(self.desk.firefox))
+
     def test_a_private_window_is_never_read(self):
         self.desk.windows[self.desk.firefox]["title"] = f"{PAGE['title']} — Mozilla Firefox Private Browsing"
         self._connect({"snapshot": PAGE})
