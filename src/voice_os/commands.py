@@ -7,7 +7,12 @@ an allowlisted program and sub-command, every flag is one that rule lists, and
 every other word is a plain relative name inside the approved project
 (no ``/`` at the start, no ``..``, no ``~``, nothing that looks like a key
 file). There is no shell, so ``|``, ``;``, ``&&``, ``$( )`` and redirections
-cannot exist: those characters are refused before splitting.
+cannot exist: those characters are refused before splitting. Those checks see
+only words, so when a reading command (tier 0 or 1, git's aside) runs, every
+word that names something in the project is looked up: a link, or a path
+through one, is refused, since cat, head, grep, ls, code and the others follow
+it out of the project; grep searches folders with -r, which follows no link
+it finds (-R would), and rg is never given -L.
 
 Risk is the rule's, in code: reading (git status, grep, ls, df, nvidia-smi,
 ros2 topic list) is tier 0, opening a path in VS Code is tier 1, anything that
@@ -101,6 +106,8 @@ _NAMED_RUNS: dict[tuple[str, ...], str | None] = {("make",): None, ("npm", "run"
                                                   ("python",): None, ("cmake",): "--target"}
 # A name holding one of these may publish beyond this computer: tier 3. One holding "install" is refused.
 _PUBLISHES = ("publish", "push", "deploy", "release", "upload")
+# Flags left off because they follow links out of the project, and the flag that does not.
+_LINK_FLAGS = {("grep", "-R"): "-r"}
 
 
 @dataclass(frozen=True)
@@ -157,8 +164,8 @@ RULES: tuple[Rule, ...] = (
     _rule("tail", 0, "-n -[0-9]*", 3),
     _rule("cat", 0, "-n", 2),
     # -I skips binary files; with no folder named, -r searches the working folder (an --exclude-dir=.* glob would
-    # also exclude a "." given on the line, so voice_os.clispeak names none).
-    _rule("grep", 0, "-r -R -n -i -I -l -c -w -rn -rni -ri -in -nr -E -F -v --include=* --exclude=* --exclude-dir=* "
+    # also exclude a "." given on the line, so voice_os.clispeak names none). No -R: it follows every link it finds.
+    _rule("grep", 0, "-r -n -i -I -l -c -w -rn -rni -ri -in -nr -E -F -v --include=* --exclude=* --exclude-dir=* "
                      "-A -B -C -m", 4),
     _rule("rg", 0, "-n -i -l -c -w -F -t -g --type=* --glob=* -A -B -C -m", 4),
     # -not only negates a test, as in -not -path */.* (no -exec, -delete, -fprint or -prune).
@@ -334,6 +341,10 @@ def parse_line(line: str) -> CommandLine | str:
     for token in words[len(rule.prefix):]:
         if token.startswith("-"):
             if not rule.allows_flag(token):
+                instead = _LINK_FLAGS.get((rule.prefix[0], token))
+                if instead:
+                    return (f"{rule.prefix[0]} {token} follows links out of the project; say {rule.prefix[0]} "
+                            f"{instead}, which does not.")
                 return f"The flag {token} is not allowed for {' '.join(rule.prefix)}."
             continue
         problem = _operand_problem(token, rule)
@@ -452,6 +463,35 @@ def _remote_problem(command: CommandLine, root: ApprovedRoot) -> str:
             "takes only a remote the project already has.")
 
 
+def _link_problem(command: CommandLine, root: ApprovedRoot) -> str:
+    """Why a reading command is refused when it runs: a word names a link in the project, or a path through one, or
+    leads outside it ("" when none does). cat, head, grep, ls, code and the other readers (tier 0 and 1) follow a link
+    given to them, so a cloned project's notes -> ~/.ssh/... would be read out (voice_os.clispeak never follows one
+    either). git reads a link as the text it holds and refuses a path beyond one, so its words are not looked up;
+    a tier-2 command runs the project's own code, which can read anything, and is left to its approval."""
+    rule = command.rule
+    if not rule.paths or rule.tier > 1 or rule.prefix[0] == "git":
+        return ""
+    top = root.path.resolve()
+    for word in command.argv[len(rule.prefix):]:
+        if word.startswith("-"):
+            continue
+        # code -g <file>:<line> opens the file before the ":".
+        for name in dict.fromkeys((word, word.partition(":")[0])):
+            path = root.path
+            for part in Path(name).parts:
+                path = path / part
+                if path.is_symlink():
+                    return (f"I did not run it: {word} is a link or goes through one, and I read only files inside "
+                            f"{root.name}, never through a link.")
+                if not path.exists():
+                    break
+            else:
+                if not path.resolve().is_relative_to(top):
+                    return f"I did not run it: {word} is outside {root.name}."
+    return ""
+
+
 def run_command(arguments: dict[str, str], ctx: Any) -> str:
     checked = parse_line(arguments["line"])
     if isinstance(checked, str):
@@ -464,7 +504,7 @@ def run_command(arguments: dict[str, str], ctx: Any) -> str:
         return problem
     folder = root.path if root is not None else Path(getattr(ctx, "home", None) or Path.home())
     ctx.cancel.check()
-    problem = _remote_problem(checked, root) if root is not None else ""
+    problem = (_remote_problem(checked, root) or _link_problem(checked, root)) if root is not None else ""
     if problem:
         return problem
     private_dir(LOGS)

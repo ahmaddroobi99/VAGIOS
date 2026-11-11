@@ -219,5 +219,67 @@ class RevisionPathTests(_Project):
         self.assertEqual(self.logs(), [])
 
 
+class LinkTests(_Project):
+    """s2-tier0-readers-follow-symlinks: a reading command never follows a link in the project out of it."""
+
+    # Invented values outside the project: one plain, one shaped like a key, and a file in an outside folder.
+    PLAIN, KEY, FOLDER_VALUE = "invented-plain-4711", "sk-test-0000000000000000000000", "invented-folder-0815"
+
+    def setUp(self) -> None:
+        super().setUp()
+        outside = self.base / "outside"
+        (outside / "dir").mkdir(parents=True)
+        (outside / "notes.txt").write_text(f"DEMO_SETTING={self.PLAIN}\nDEMO_API_KEY={self.KEY}\n")
+        (outside / "dir" / "f.txt").write_text(f"{self.FOLDER_VALUE}\n")
+        (self.root / "a.txt").write_text("plain project line\n")
+        (self.root / "notes").symlink_to(outside / "notes.txt")
+        (self.root / "linkdir").symlink_to(outside / "dir")
+
+    def test_cat_of_a_link_is_refused_and_nothing_outside_is_said_or_shown(self):
+        said = self.run_line("cat notes")
+        # Before: "Ran cat notes in demo: it finished. Last lines: DEMO_SETTING=invented-plain-4711 / [withheld]",
+        # and CommandRun.observed() gave the model the plain line.
+        self.assertEqual(said, "I did not run it: notes is a link or goes through one, and I read only files inside "
+                               "demo, never through a link.")
+        self.assertNotIn("command", self.ctx.notes)
+        self.assertEqual(self.logs(), [])
+
+    def test_every_reader_refuses_a_link_and_a_path_through_one(self):
+        for line, word in (("head -n 5 notes", "notes"), ("tail notes", "notes"), ("wc -l notes", "notes"),
+                           ("grep -n DEMO notes", "notes"), ("rg DEMO notes", "notes"), ("ls -la notes", "notes"),
+                           ("cat linkdir/f.txt", "linkdir/f.txt"), ("grep -rn invented linkdir", "linkdir"),
+                           ("ls linkdir", "linkdir"), ("tree linkdir", "linkdir"), ("du -sh linkdir/", "linkdir/"),
+                           ("find linkdir/ -name f.txt", "linkdir/"), ("file linkdir/", "linkdir/"),
+                           ("stat linkdir/", "linkdir/")):
+            with self.subTest(line=line):
+                self.assertEqual(tier_of(line), 0)
+                # Before: each ran at once and read or listed what the link leads to.
+                self.assertEqual(self.run_line(line), f"I did not run it: {word} is a link or goes through one, and I "
+                                                      "read only files inside demo, never through a link.")
+        self.assertNotIn("command", self.ctx.notes)
+        self.assertEqual(self.logs(), [])
+
+    def test_opening_a_link_in_vs_code_is_refused_before_anything_starts(self):
+        with mock.patch.object(commands.subprocess, "Popen", side_effect=AssertionError("VS Code was started")):
+            said = self.run_line("code notes")
+        self.assertTrue(said.startswith("I did not run it: notes is a link"), said)
+
+    def test_grep_searches_recursively_without_following_links(self):
+        # Before: grep -R was allowed and printed "./notes:DEMO_SETTING=invented-plain-4711" from outside the project.
+        self.assertEqual(parse_line("grep -R invented ."),
+                         "grep -R follows links out of the project; say grep -r, which does not.")
+        said = self.run_line("grep -rn invented .")
+        self.assertTrue(said.startswith("Ran grep -rn invented . in demo: it ended with exit code 1."), said)
+        self.assertNotIn(self.PLAIN, self.ctx.notes["command"].output)
+        self.assertNotIn(self.FOLDER_VALUE, self.ctx.notes["command"].output)
+
+    def test_the_projects_own_files_are_still_read(self):
+        for line in ("cat a.txt", "wc -l a.txt", "ls -la", "grep -rn plain .", "git status"):
+            with self.subTest(line=line):
+                said = self.run_line(line)
+                self.assertTrue(said.startswith(f"Ran {line} in demo:"), said)
+        self.assertIn("plain project line", self.run_line("cat a.txt"))
+
+
 if __name__ == "__main__":
     unittest.main()
