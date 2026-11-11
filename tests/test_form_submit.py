@@ -425,7 +425,8 @@ class AccessibleReadTests(unittest.TestCase):
         # What the press is judged by: the window the form is in, and AT-SPI's invalid-entry state.
         atspi = types.SimpleNamespace(
             ROLE_PUSH_BUTTON="push button", ROLE_TEXT="text", ROLE_ENTRY="entry", ROLE_PASSWORD_TEXT="password text",
-            STATE_SHOWING="showing", STATE_EDITABLE="editable", STATE_REQUIRED="required",
+            ROLE_FRAME="frame", ROLE_DIALOG="dialog", ROLE_WINDOW="window", STATE_SHOWING="showing",
+            STATE_ACTIVE="active", STATE_EDITABLE="editable", STATE_REQUIRED="required",
             STATE_INVALID_ENTRY="invalid entry",
         )
         shown = {"showing", "editable", "required"}
@@ -434,7 +435,10 @@ class AccessibleReadTests(unittest.TestCase):
             _Node("entry", "Email", shown | {"invalid entry"}, text="ada@"),
             _Node("push button", "Submit", {"showing"}),
         ])
-        atspi.Registry = types.SimpleNamespace(getDesktop=lambda _index: [_Node("application", "Firefox", (), [page],
+        # Changed 2026-11-08: the page is in its Firefox window, as a real one is; a form is read only inside the
+        # window in front (voice_os.forms._front_window).
+        window = _Node("frame", TITLE, {"showing", "active"}, [page])
+        atspi.Registry = types.SimpleNamespace(getDesktop=lambda _index: [_Node("application", "Firefox", (), [window],
                                                                                 pid=50)])
         desktop = types.SimpleNamespace(active_window=lambda: types.SimpleNamespace(id=7, title=TITLE),
                                         pid=lambda _wid: 50)

@@ -1,5 +1,8 @@
 """Inspect a form, preview a fill, and stop before submit. This module does not use the network.
 
+A form is read, filled and submitted only in the window in front, never in another window of the same program
+(_front_window).
+
 A submit runs only after "approve submit", and presses the form's submit button once (REQ-P7-002). Pressed is not
 sent: the form is then read again, as it was read before the press, a moment apart for a few seconds at most (Stop
 ends the wait), until a read shows what the press did. The form gone from its window, whose title changed, is
@@ -111,6 +114,8 @@ class _FormTarget:
     window_id: str
     fields_digest: str
     submit_label: str
+    # Every submit-like button the form shows, sorted: one more, even labelled as the first, is another form.
+    submit_labels: tuple[str, ...]
     process_start: int | None
     command_digest: str
 
@@ -558,7 +563,11 @@ class FormSession:
         problem = self._guard(current)
         if problem:
             return problem
-        if _submit_button(current) is None:
+        several = _submit_buttons(current)
+        if len(several) > 1:
+            return _several(several)
+        button = _submit_button(current)
+        if button is None:
             return "There is no submit button."
         if self.read_only:
             return "Read only mode will not submit the form."
@@ -567,7 +576,7 @@ class FormSession:
         target = self._form_target(current)
         self.submit_ticket = self.approvals.ask(
             "forms", capability="submit_form", arguments=asdict(target), tier=3,
-            summary=f"submit the form in {current.window or current.title}", seconds=_APPROVAL_SECONDS, clock=self.clock,
+            summary=f"press {button.label} in the form in {current.window or current.title}", seconds=_APPROVAL_SECONDS, clock=self.clock,
             on_drop=self._dropped,
         )
         self.submit_pid = current.pid
@@ -595,7 +604,8 @@ class FormSession:
         return _FormTarget(
             current.pid, current.title, current.window, current.window_id,
             hashlib.sha256(payload.encode("utf-8")).hexdigest(),
-            "" if button is None else button.label, _proc_start(current.pid),
+            "" if button is None else button.label, tuple(sorted(item.label for item in _submit_buttons(current))),
+            _proc_start(current.pid),
             hashlib.sha256(command.encode("utf-8")).hexdigest(),
         )
 
@@ -740,7 +750,7 @@ def inspect_active(command_line: Any, desktop: Any = None) -> Snapshot:
     fields: list[Field] = []
     buttons: list[Button] = []
     unlabeled_box = [0]
-    stack = [app]
+    stack = [_front_window(app, window, title, pyatspi)]
     seen = 0
     while stack and seen < 500:
         node = stack.pop()
@@ -750,6 +760,8 @@ def inspect_active(command_line: Any, desktop: Any = None) -> Snapshot:
         except Exception:
             continue
         _collect(node, pyatspi, fields, buttons, unlabeled_box)
+        if _hidden_page(node, pyatspi):
+            continue
         for index in range(min(count, 40)):
             try:
                 stack.append(node.getChildAtIndex(index))
@@ -757,6 +769,56 @@ def inspect_active(command_line: Any, desktop: Any = None) -> Snapshot:
                 continue
     return Snapshot(title=title, pid=pid, fields=fields, buttons=buttons, unlabeled=unlabeled_box[0],
                     window=window, window_id=window_id)
+
+
+def _front_window(app: Any, title: str, program: str, pyatspi: Any) -> Any:
+    """The program's top-level window that is the one in front: the only part of it a form is read from, filled in
+    or submitted in. Walking the whole program let another of its windows, read first, receive the fill or the
+    press that was approved for the form in front.
+
+    It is the one showing frame, dialog or window of the program titled as the window manager titles the active
+    window (``title``). A page can give its window another's title, so when several are titled so, it is the one of
+    them AT-SPI marks active (the window with the focus), and a window titled so is not taken while AT-SPI marks
+    another of the program's windows active. Anything else cannot be told and raises FormNote; so does a window
+    that cannot be read, since it could be the one in front or one titled as it."""
+    wanted = title.strip()
+    named: list[Any] = []
+    active: list[Any] = []
+    try:
+        for index in range(int(app.childCount)):
+            top = app.getChildAtIndex(index)
+            if top.getRole() not in {pyatspi.ROLE_FRAME, pyatspi.ROLE_DIALOG, pyatspi.ROLE_WINDOW}:
+                continue
+            state = top.getState()
+            if not state.contains(pyatspi.STATE_SHOWING):
+                continue
+            if (top.name or "").strip() == wanted:
+                named.append(top)
+            if state.contains(pyatspi.STATE_ACTIVE):
+                active.append(top)
+    except Exception:
+        named, active = [], []
+    focused = [top for top in named if any(top is other for other in active)]
+    if active and len(focused) == 1:
+        return focused[0]
+    if not active and len(named) == 1:
+        return named[0]
+    if len(named) > 1:
+        windows = f"{program} windows" if program else "windows of this program"
+        raise FormNote(f"Several {windows} have the same title, so I cannot tell which form is meant. I have not "
+                       "touched it. Close the others and ask again.")
+    window = f"{program} window" if program else "window of this program"
+    raise FormNote(f"I cannot tell which {window} is in front, so I have not touched its form.")
+
+
+def _hidden_page(node: Any, pyatspi: Any) -> bool:
+    """``node`` is a page not showing, a browser's tab behind the one in front: nothing in it is read, filled or
+    pressed, whatever its own fields and buttons say of themselves. A page that cannot be read counts as hidden."""
+    pages = {getattr(pyatspi, name) for name in ("ROLE_DOCUMENT_WEB", "ROLE_DOCUMENT_FRAME") if hasattr(pyatspi, name)}
+    try:
+        return node.getRole() in pages and not node.getState().contains(pyatspi.STATE_SHOWING)
+    except Exception:
+        return True
 
 
 def _focused(desktop: Any) -> tuple[int, str, str] | None:
@@ -949,11 +1011,21 @@ def _unconfirmed(before: _Seen, after: _Seen | None, stopped: bool) -> _Verdict:
     return _Verdict(_UNSURE.format(seen), False, evidence, marked)
 
 
+def _submit_buttons(current: Snapshot) -> list[Button]:
+    return [button for button in current.buttons if normalize(button.label) in _SUBMIT_NAMES]
+
+
 def _submit_button(current: Snapshot) -> Button | None:
-    for button in current.buttons:
-        if normalize(button.label) in _SUBMIT_NAMES:
-            return button
-    return None
+    """The form's one submit button. With several, None: a page labels its controls as it likes, so which of them
+    is the form's own cannot be told, and the first one read is not chosen (_several)."""
+    buttons = _submit_buttons(current)
+    return buttons[0] if len(buttons) == 1 else None
+
+
+def _several(buttons: list[Button]) -> str:
+    names = _join(sorted(button.label for button in buttons))
+    return (f"The form has {len(buttons)} submit buttons, {names}, so I will not choose one. Press the one you mean "
+            "yourself. I have not submitted it.")
 
 
 def _fill_arguments(target: _FormTarget, changes: dict[str, str]) -> dict[str, Any]:
