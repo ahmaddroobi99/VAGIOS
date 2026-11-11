@@ -1431,3 +1431,67 @@ Written 2026-11-10 21:56 MST, after the independent review in main `state/backup
 - **Kept as recorded:** (b) every session without a project shares `session:legacy` (b90df9b's behaviour);
   (d) "that is wrong" is a generic tier-0 phrase that forgets only the newest remembered item and names it.
 - The migration tests now give empty approved roots (`93cc2ed`).
+
+## 2026-11-10 — One secret-text and one secret-name predicate (`fix/sec-s0-cloud-secret-withholding`)
+
+- **Decision:** `voice_os.files.SECRET_SHAPE` is the one pattern for text shaped like a secret. `files._withhold`
+  replaces every line it (or the older `_SECRET_TEXT`, a secret's name before ":" or "=") finds in, and every line
+  of a private key block from its BEGIN line to its END line (or to the end of the text); `llm.scrub`, applied to
+  every cloud prompt, cuts the same spans. Before, `_withhold` knew only `name:`/`name=` with the name right before
+  the separator, so `"api_key": "abc123"` in a JSON file reached the cloud chain through "explain the file".
+- **Coverage:** a labelled value whatever its quoting, prefix or short ending (`"password": "…"`,
+  `client_secret = '…'`, `'token' => '…'`, `<password>…`, `AWS_SECRET_ACCESS_KEY=…`, `passwd`, `passphrase`,
+  `pwd`, `private_key`, `session_id`); whole PEM/OpenSSH/PGP private key blocks; a password in an address
+  (`postgres://user:pass@`); a bearer token; a JWT; cookie headers; token prefixes `sk-` (not inside a word such as
+  `vosk-model`), `gsk_`, `AIza`, `ya29.`, `gh[oprsu]_`, `github_pat_`, `AKIA`, `ASIA`, `xox[abeprs]-`, `xapp-`,
+  `glpat-` and the other GitLab prefixes, `sk_/rk_live_/test_`, `hf_`, `npm_`, `pypi-AgE`, SendGrid `SG.`,
+  DigitalOcean `do[opr]_v1_`, Shopify `shp…_`. A quoted name needs a quoted value, so code such as
+  `"Authorization": f"Bearer {key}"` is kept. `assistant.prompt_for`'s "lines that may hold a secret replaced"
+  stays true, because the lines it counts are those `_withhold` replaced.
+- **Names:** `files.secret_name` is the one name test, used by `is_secret` and by `fileplan._secretish`: `.env*`,
+  `kubeconfig*`, `.netrc`, `.pgpass`, `.npmrc`, `.pypirc`, browser login stores, `id_*` but not `*.pub`,
+  `token.*`, `*_token`/`*-token`, names with password, passwd, secret, credential or service-account, and the
+  key, certificate, password-store, encrypted and VPN suffixes (`.pem .key .p12 .pfx .kdbx .kdb .gpg .asc .age
+  .ovpn .jks .keystore .ppk .p8 .wallet .keytab .token`). `is_secret` also refuses any file inside a folder named
+  keys, keyring(s), wallet(s), secrets, credentials, .ssh, .gnupg, .password-store, .aws, .kube or .docker.
+- **Known limit:** a secret with no label and no known prefix (a bare random string) is not recognised; a line
+  such as `token = tokens[0]` in code is withheld (as before).
+- **Rework after review (values on the next line):** a named secret with no value on its own line (nothing after
+  the separator, or only `(`, `[`, `{`, `\`, a YAML `|`/`>` indicator or an opening quote) has its value lines
+  withheld too, and counted: to the closing bracket, the end of the backslash continuation, the closing quote, or,
+  for a YAML block or an empty value, while the lines are indented deeper than the name (`SECRET_KEY = (` in Black
+  layout, `"password":` then the value, `password: |`). `files.scrub_text` (what `llm.scrub` is) does the same for a
+  cloud prompt, and `assistant.Assistant.ask` now scrubs its prompt and system text as `CloudModel.ask` does. The
+  separators no longer match across a line break, so `if token:` keeps the lines under it.
+- **Rework after review (names):** source code and documents (`.py .ts .js .go .rs .java .c .sh .md` and similar)
+  are exempt from the `id_*`, `token`, `kubeconfig`, `passwd` and service-account name rules, and from the folder
+  rule for folders that are not hidden, so `token.py`, `id_generator.py` and `keys/__init__.py` are read. Names with
+  password, secret or credential stay secret whatever the suffix, as on 58b3d70. `fileplan` uses `strict=True` and
+  protects the same names as before.
+- **Rework after review (labels):** docker's `"auth": "<base64>"` and `private_key_id` (an `_id` ending) are
+  caught. A match is not counted as a secret when its value is a plain number and its name has the word `tokens`
+  (`FIX_CONTEXT_TOKENS = 6144`, a token count), or when its value is one of its own name's words (`UI_KEY = "ui"`,
+  `"password": "Password"`, a form label); an upper-case name counts only when KEY, TOKEN and the like end a word
+  (`CODE_KEYBINDINGS` is not one). Over src/ of 58b3d70, `_withhold` refuses the same 37 of 118 files as before.
+  Known limits: a numeric value under any other name (`PASSWORD=123456`) is still withheld, as is a call or
+  identifier value (`NOTE_KEYS = frozenset(...)`, `TOKEN = os.environ.get("X", "default")`), because a call can
+  carry a literal default; a password equal to its own label (`"password": "password"`) is let through.
+- **Second review (plural names, last gaps):** plural names (`api_keys`, `passwords`, `secrets`, `tokens`) count
+  when their value is quoted, a list or map with a quoted item, a plain word after ":" that is not a type name
+  (`passwords: x`, not `input_tokens: int`), or a list, map or YAML block opened under them (`"passwords": [`,
+  `tokens:` then `- x`, `secrets:` then `db: x`, `SECRETS = {`); `tokens = line.split()` and a list comprehension
+  under `tokens = [` are kept. The value lines of an empty value go on past blank lines and include YAML list items
+  at the name's indent; a triple quote opening on the name's line, and comment lines inside a backslash
+  continuation, are followed to the value's end. `scrub_text` matches CRLF text, cuts a private key block that a
+  variable opens (`PRIVATE_KEY="-----BEGIN ...`), and now agrees with `_withhold`: a number under a `tokens` name is a
+  count only up to seven digits, and a value equal to a word of its name is harmless only when that word is the
+  label itself (`"password": "Password"`) or no word of the name says secret (`UI_KEY = "ui"`), so
+  `DB_PASSWORD = "db"` and `ADMIN_PASSWORD = "admin"` are cut. Upper-case names may now be the bare word
+  (`SECRETS`, `PASSWORD`), except a bare `KEY_` name (`KEY_LABELS`). Over src/ of 58b3d70 `_withhold` still refuses 37
+  of 118 files.
+- **Second review (names, speed, limits):** a name ending in `.env` is secret, and a source file in a secret folder
+  is read only when its own name matches no strict rule (`secrets/token.py` is refused, `secrets/settings.py` is
+  read). A line with none of the literals every pattern needs (`key`, `token`, `secret`, `passw`, `://`, `-----begin`,
+  the token prefixes, ...) is not searched; output is the same with and without that check over 351 files, and
+  `_withhold` over this repository's .py files went from 6.9 s to 1.5 s. Known limit: a plural name with an unquoted
+  value after `=` (`tokens = abc`) is not counted, so code such as `tokens = parts` is kept.
