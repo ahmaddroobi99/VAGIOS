@@ -115,7 +115,7 @@ class ResolutionTests(unittest.TestCase):
         for y in range(40, 50):
             frame[y][600:620] = [255] * 20
         after = Signature("notes.txt - Mousepad", 7, _thumbnail(frame), True)
-        self.assertEqual(sum(1 for old, new in zip(before.picture, after.picture) if old != new), 1)
+        self.assertEqual(sum(1 for old, new in zip(before.picture, after.picture, strict=True) if old != new), 1)
         self.assertEqual(judge(before, after).kind, UNCHANGED)
 
 

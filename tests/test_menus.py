@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from tests.test_clicks import ClickDesk
 from tests.test_controls import _actor
+from voice_os.contracts import Outcome, classify
 
 MENU_WINDOW = 900
 
@@ -131,7 +132,10 @@ class MenuTests(unittest.TestCase):
                          "did. Check it before trying again.")
         self.assertEqual(desk.keys, ["alt+s"])
         record = actor.runtime.audit.records[-1]
-        self.assertEqual((record["capability"], record["verified"]), ("menu_key", False))
+        self.assertEqual((record["capability"], record["verified"], record["evidence"]),
+                         ("menu_key", False, "window gone after key"))
+        # The key was pressed and what it did is unknown: never retried, never taken for a key not pressed.
+        self.assertEqual(classify(record), Outcome.UNKNOWN)
         # The menu was not seen open, so "next menu" does not press keys into whatever is in front now.
         self.assertNotIn("menu_open", actor.runtime.notes)
 

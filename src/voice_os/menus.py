@@ -29,6 +29,8 @@ from voice_os.dictation import window_in_use
 from voice_os.visualcheck import CHANGED, GONE, judge, take
 
 ACTIONS = frozenset({"open", "close", "next", "previous"})
+# The evidence of a key after which its window was no longer shown (voice_os.contracts._UNCONFIRMED).
+WINDOW_GONE_AFTER_KEY = "window gone after key"
 # Alt mnemonics by program, as each program's own menu bar underlines them.
 MNEMONICS: dict[str, dict[str, str]] = {
     "VS Code": {"file": "f", "edit": "e", "selection": "s", "view": "v", "go": "g", "run": "r", "terminal": "t",
@@ -129,7 +131,7 @@ def run_menu_key(arguments: dict[str, str], ctx: Any) -> str:
         # The click path's verdict (voice_os.visualcheck): a window that went away shows nothing about the key.
         verdict = judge(before, take(desktop, target.wid))
         if verdict.kind == GONE:
-            ctx.notes["menu"]["evidence"] = ""
+            ctx.notes["menu"].update(evidence="", gone=True)
             ctx.notes.pop("menu_open", None)
             return (f"I pressed {key}, and then {target.label} was no longer shown, so I cannot confirm what the key "
                     "did. Check it before trying again.")
@@ -171,5 +173,8 @@ def _seen(action: str, before: list[int], after: list[int], before_shapes: list[
 
 def verify_menu_key(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     note = ctx.notes.get("menu")
+    if isinstance(note, dict) and note.get("gone"):
+        # The key was pressed and its window went away: unconfirmed (voice_os.contracts reads it as UNKNOWN).
+        return False, WINDOW_GONE_AFTER_KEY
     evidence = str(note.get("evidence") or "") if isinstance(note, dict) else ""
     return bool(evidence), f"{note['key']}: {evidence}" if evidence and isinstance(note, dict) else said

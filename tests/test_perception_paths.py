@@ -275,9 +275,6 @@ class PhraseTests(unittest.TestCase):
                                  ("refuse", "Say the words on the control, such as where is the save button."))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class SlowScreen:
     """No accessibility tree; reading the words takes ``seconds`` unless the step's token is cancelled first, as the
@@ -362,3 +359,7 @@ class TrackedHelperTests(unittest.TestCase):
                 patch("voice_os.screen.private_dir", lambda _path: None):
             self.assertEqual(screen_module.Screen(SimpleNamespace()).control_words(7, cancel=token), [])
         self.assertEqual(calls, [("import", token), ("convert", token), ("tesseract", token)])
+
+
+if __name__ == "__main__":
+    unittest.main()
