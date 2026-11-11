@@ -388,7 +388,9 @@ how far along are you
 
 `long task` and then the steps, one after another, makes a task with a budget of its own: at most the steps and the
 time you say (minutes or hours, up to 30 steps and 8 hours). Without them it is twice the number of steps you said
-and 30 minutes. Only the time the steps run counts, so time while Voice OS is closed does not. The reply starts with
+and 30 minutes. Only the time the steps run counts (a step's approved run included), so time while Voice OS is
+closed, or while a step waits for your approve, does not. A step counts against the step budget as soon as it starts,
+so a step a crash cut off counts too. The reply starts with
 the budget: "Long task, with a budget of 20 steps and 30 minutes." Each step runs with its own check, and every
 step of tier 2 or 3 still asks `approve` or `approve submit` when its turn comes. A budget never approves anything:
 when it runs out, the task stops before the next step ("I stopped before step 4 of 6 because its budget of 3 steps is

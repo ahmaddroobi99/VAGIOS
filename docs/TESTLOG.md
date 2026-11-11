@@ -2090,3 +2090,17 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
   makefiles, parse golden, voice regression, m2: 226 passed, 251 subtests. `mypy --strict src`: Success, 119 source
   files. `ruff check src tests scripts`: All checks passed. Catalog check: up to date (no capability added).
   `ptt.py` 1973 lines (was 1987), `autopilot.py` 1092, unchanged. Not run: the full suite (the lead's), anything live.
+
+## 2026-11-10 — p11-long-horizon review rework (2026-11-10 23:51 MST)
+
+- Six new tests in `tests/test_longtask.py`, each failing on `43d5657` (the reviewed head) and passing after:
+  crash-cut step counted (before: used_steps seen while running `[0, 1]`, expected `[1, 2]`); a spent budget found on
+  resume ends the task and the older task is offered (before: progress said "It stopped while step 2 … Say resume the
+  task to go on. Budget used: 1 of 2 steps"); found checkpoint counted only for a skipped step (before: "2 of 3 steps
+  are done"); orphan rows deleted on open (before: `[1, 2]` rows); an approved run adds its seconds (before:
+  0.0022 s); "the long task is boring" not a long task, and help names it (before: "I did not find the steps in is
+  boring …"). One expectation changed on purpose: the end-to-end progress line now says "2 of 6 steps" (the cut-off
+  step counts). 18 passed.
+- Reviewer's 13 files plus test_m3, test_fuzzy (help), test_private_state, test_prepared_specs under the lock: **336
+  passed, 1149 subtests passed in 26.57s**. `mypy --strict src`: Success, 119 files. `ruff`: All checks passed.
+  `ptt.py` 1974 lines (budget 1987), `autopilot.py` 1092.

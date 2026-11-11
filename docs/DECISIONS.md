@@ -1530,3 +1530,26 @@ Written 2026-11-10 21:56 MST, after the independent review in main `state/backup
   `strip_aios` drops the name in front, including whatever name the Layla branch adds to the wake sounds) answers for
   the running or waiting task, else the newest one on record. Replies name no assistant. "long task …" drops the
   name through `strip_aios` with its own accept test.
+
+## 2026-11-10 — p11-long-horizon review rework (2026-11-10 23:51 MST)
+
+Review verdict: approve with minor findings (`state/backups/program/overnight-2026-11-11/p11-long-horizon.review.json`).
+
+- **A step counts against the step budget when it begins** (`Hooks.begins`, called right after the step is marked
+  running and before it runs), so the count is on disk before any effect and a step a crash cut off is counted.
+  Its seconds are added in a `finally` (`Hooks.ran`), and an approved run's seconds are added too (from
+  `Orchestrator.approving` to `after_approval`). Waiting for approval still does not count. This supersedes the
+  earlier entry's "a step a crash cut off is not counted".
+- **A spent budget found at resume ends the task:** `Orchestrator.resumable` moves it to cancelled, as `_run` does,
+  so it is not offered again and an older unfinished task can be. Progress says "It stopped because its budget …"
+  for any spent budget (unless a step is waiting for approval or running), whether or not a resume has ended it yet.
+- **Progress counts a `found` checkpoint only for a step whose state is `skipped`**, the view the resume offer has;
+  never on top of `verified`.
+- **Rollback to an older Voice OS (f50a5fd and before):** it opens the file (user_version 2; the two tables are
+  ignored), lists, interrupts and resumes tasks; a long task is resumed there with the ordinary offer ("check it
+  first", then approve runs the step that may have happened again, its own approval still asked) and without its
+  budget. Its "forget my tasks" leaves `budgets` and `checkpoints` rows (capability, digest, times only). This
+  version now deletes rows whose task is gone every time the file opens, independent of the schema number (so a later
+  schema 3 from feat/p8-observed does not change it). `TaskStore.drop_budget` (no caller) was removed.
+- `_START` no longer takes "the long task …"; the "everyday" help topic names "long task" and "how far along are
+  you".
