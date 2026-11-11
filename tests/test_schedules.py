@@ -17,6 +17,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
+from zoneinfo import ZoneInfo
 
 from tests.test_controls import _actor
 from tests.test_windows import WindowDesk
@@ -774,6 +775,48 @@ class DownloadRestartTests(unittest.TestCase):
         self.assertEqual(later.tick(), [])
         self.assertEqual(later.tick(), ["Your download finished: next.zip."])
         self.assertFalse(_book(folder)[0]["enabled"])
+
+
+class RepeatAndDaylightTests(unittest.TestCase):
+    """s3-p12-test-gaps: a real zone's rules (America/Denver) and repeated runs through Scheduler.ran."""
+
+    def test_a_daily_nine_oclock_schedule_runs_at_nine_local_on_both_sides_of_each_change(self):
+        denver = ZoneInfo("America/Denver")
+        for before, after, offsets in ((datetime(2026, 10, 31, 9, 0), datetime(2026, 11, 1, 9, 0), ("-06:00", "-07:00")),
+                                       (datetime(2027, 3, 13, 9, 0), datetime(2027, 3, 14, 9, 0), ("-07:00", "-06:00"))):
+            with self.subTest(change=after.date().isoformat()):
+                start = (before - timedelta(hours=21)).replace(tzinfo=denver)
+                box = Scheduled(moment=start, zone=denver)
+                box.say("every day at nine read my notes", "approve")
+                self.assertEqual(_book(box.folder)[0]["next_run"], f"{before.isoformat()}{offsets[0]}")
+                for day, offset in ((before, offsets[0]), (after, offsets[1])):
+                    box.wall.moment = (day - timedelta(minutes=1)).replace(tzinfo=denver)
+                    self.assertEqual(box.tick(), [])
+                    box.wall.moment = day.replace(tzinfo=denver)
+                    self.assertEqual(box.tick(), ["Reminder: read my notes."])
+                    [kept] = _book(box.folder)
+                    self.assertEqual(kept["last_run"], f"{day.isoformat()}{offset}")
+                following = after + timedelta(days=1)
+                self.assertEqual(_book(box.folder)[0]["next_run"], f"{following.isoformat()}{offsets[1]}")
+                # Nine local is a different hour of UTC on each side.
+                self.assertEqual(datetime.fromisoformat(f"{before.isoformat()}{offsets[0]}").utcoffset()
+                                 != datetime.fromisoformat(f"{after.isoformat()}{offsets[1]}").utcoffset(), True)
+
+    def test_a_weekday_command_runs_on_each_weekday_and_skips_the_weekend(self):
+        # Friday, November 13, 2026.
+        box = Scheduled(windows=True, moment=datetime(2026, 11, 13, 8, 0, tzinfo=ZONE))
+        box.say("every weekday at nine maximize firefox", "approve")
+        box.wall.moment = datetime(2026, 11, 13, 9, 0, tzinfo=ZONE)
+        self.assertEqual(box.tick(), ["Scheduled: maximize firefox. Firefox is maximized."])
+        self.assertEqual(_book(box.folder)[0]["next_run"], "2026-11-16T09:00:00-07:00")
+        box.desk.states[box.desk.wid] = set()
+        for day in (14, 15):
+            box.wall.moment = datetime(2026, 11, day, 9, 0, tzinfo=ZONE)
+            self.assertEqual(box.tick(), [])
+        box.wall.moment = datetime(2026, 11, 16, 9, 0, tzinfo=ZONE)
+        self.assertEqual(box.tick(), ["Scheduled: maximize firefox. Firefox is maximized."])
+        self.assertEqual([row["outcome"] for row in _fired(box)], ["ran", "ran"])
+        self.assertEqual(_book(box.folder)[0]["next_run"], "2026-11-17T09:00:00-07:00")
 
 
 if __name__ == "__main__":
