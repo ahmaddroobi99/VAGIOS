@@ -305,6 +305,36 @@ class ClaudePathTests(unittest.TestCase):
             self.assertNotIn(leak, sent)
 
 
+# Labels the first pass missed, and lines that only look like a secret.
+MORE_SECRETS = {
+    "docker auth": ('{"auths": {"r.example": {"auth": "dXNlcjpwYXNzd29yZA=="}}}', "dXNlcjpwYXNzd29yZA"),
+    "service account key id": ('  "private_key_id": "abcdef0123456789abcdef",', "abcdef0123456789abcdef"),
+    "numeric password": ("PASSWORD=123456", "123456"),
+    "quoted password": ('"password": "hunter2",', "hunter2"),
+}
+NOT_SECRETS = (
+    "FIX_CONTEXT_TOKENS = 6144",
+    "TESTGEN_CONTEXT_TOKENS = 6144",
+    'UI_KEY = "ui"',
+    '    "password": "Password",',
+    "CODE_KEYBINDINGS = Path(tempfile.mkdtemp())",
+)
+
+
+class LabelTests(unittest.TestCase):
+    def test_more_labels_are_withheld(self):
+        for name, (line, leak) in MORE_SECRETS.items():
+            with self.subTest(label=name):
+                self.assertEqual(_withhold(line)[1], 1)
+                self.assertNotIn(leak, scrub(line))
+
+    def test_a_count_or_a_name_for_its_own_label_is_not_a_secret(self):
+        for line in NOT_SECRETS:
+            with self.subTest(line=line):
+                self.assertEqual(_withhold(line), (line, 0))
+                self.assertEqual(scrub(line), line)
+
+
 # Source and documents with such words in their names, and credential files that keep their protection.
 SOURCE_NAMES = ("id_generator.py", "id_utils.ts", "token.py", "src/token.rs", "refresh_token.py", "jwt-token.ts",
                 "service_account.py", "passwd.c", "keys/__init__.py", "app/credentials/views.py", "docs/token.md")

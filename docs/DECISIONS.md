@@ -1400,3 +1400,11 @@ Details, alternatives and measurements per area: `docs/phase7/browser.md`, `docs
   rule for folders that are not hidden, so `token.py`, `id_generator.py` and `keys/__init__.py` are read. Names with
   password, secret or credential stay secret whatever the suffix, as on 58b3d70. `fileplan` uses `strict=True` and
   protects the same names as before.
+- **Rework after review (labels):** docker's `"auth": "<base64>"` and `private_key_id` (an `_id` ending) are
+  caught. A match is not counted as a secret when its value is a plain number and its name has the word `tokens`
+  (`FIX_CONTEXT_TOKENS = 6144`, a token count), or when its value is one of its own name's words (`UI_KEY = "ui"`,
+  `"password": "Password"`, a form label); an upper-case name counts only when KEY, TOKEN and the like end a word
+  (`CODE_KEYBINDINGS` is not one). Over src/ of 58b3d70, `_withhold` refuses the same 37 of 118 files as before.
+  Known limits: a numeric value under any other name (`PASSWORD=123456`) is still withheld, as is a call or
+  identifier value (`NOTE_KEYS = frozenset(...)`, `TOKEN = os.environ.get("X", "default")`), because a call can
+  carry a literal default; a password equal to its own label (`"password": "password"`) is let through.

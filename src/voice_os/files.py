@@ -81,7 +81,7 @@ _LABEL = (
     r"(?:api|access|secret|private|account|signing|encryption|master|client|auth)[_ -]?key|secret|token|password"
     r"|passwd|passphrase|pwd|authorization|session[_ -]?(?:id|key|token)"
 )
-_LABEL_END = r"(?:[_.-]?(?:hash|value|b64|base64|v?\d+))?"
+_LABEL_END = r"(?:[_.-]?(?:hash|value|b64|base64|id|v?\d+))?"
 _QUOTED = r"""[bBrRuU]{0,2}(?:"[^"\n]*"?|'[^'\n]*'?)"""
 _SEPARATOR = r"[ \t]*(?:=>|:=|[:=])[ \t]*"
 SECRET_SHAPE = re.compile(
@@ -99,7 +99,7 @@ SECRET_SHAPE = re.compile(
     r"|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*"
     r"|[A-Za-z][A-Za-z0-9+.-]*://[^\s/@]*:[^\s/@]*@"
     # A variable named for a secret, with its value ("AWS_SECRET_ACCESS_KEY=…"), and a cookie header to its line's end.
-    r"|\b[A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD|COOKIE|CREDENTIALS?)[A-Z0-9_]*[ \t]*=[ \t]*\S+"
+    r"|\b[A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD|COOKIE|CREDENTIALS?)S?(?:_[A-Z0-9_]*)?\b[ \t]*=[ \t]*\S+"
     r"|(?i:\b(?:set-)?cookie\s*:[^\n]*)"
     # A named secret with its value, however it is written: password: …, client_secret = '…', "api_key": "…",
     # 'token' => '…', <password>…; the name may have a prefix (client_, AWS_SECRET_ACCESS_) and a short ending
@@ -107,6 +107,8 @@ SECRET_SHAPE = re.compile(
     rf"|(?i:(?:{_LABEL}){_LABEL_END}{_SEPARATOR}(?:(?:bearer|basic)\s+)?(?:{_QUOTED}|\S+))"
     rf"|(?i:(?:{_LABEL}){_LABEL_END}[\"']{_SEPARATOR}{_QUOTED})"
     rf"|(?i:<(?:{_LABEL}){_LABEL_END}>[^<\n]+)"
+    # A docker registry login ("auth": base64 of user:password).
+    r"|(?i:[\"']auth[\"'][ \t]*:[ \t]*[\"'][A-Za-z0-9+/=]{8,}[\"'])"
     # A bearer token alone.
     r"|(?i:\bbearer\s+[A-Za-z0-9._~+/=-]{12,})"
 )
@@ -114,10 +116,12 @@ SECRET_SHAPE = re.compile(
 # bracket, a backslash, a YAML block indicator or an opening quote ('SECRET_KEY = (', 'password: |', '"token":').
 _OPEN_LABEL = re.compile(
     rf"^(?:.*[{{\[(,][ \t]*)?[ \t]*(?:[\"']?[\w.$-]*?(?:{_LABEL}){_LABEL_END}[\"']?"
-    r"|[\w.]*?(?-i:\b[A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD|CREDENTIALS?)[A-Z0-9_]*))"
+    r"|[\w.]*?(?-i:\b[A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD|CREDENTIALS?)S?(?:_[A-Z0-9_]*)?\b))"
     r"[ \t]*(?:=>|:=|[:=])[ \t]*(?P<open>[(\[{]|\\|[|>][-+0-9]*|\"\"\"|'''|[\"'])?[ \t]*(?:#.*|//.*)?$",
     re.IGNORECASE,
 )
+# A matched name and value (_harmless): what is before the first separator, and what is after it.
+_NAME_VALUE = re.compile(r"^(?P<name>[^:=<>]*?)[\"']?[ \t]*(?:=>|:=|[:=])[ \t]*(?P<value>.*)$", re.DOTALL)
 # The first and last lines of a private key block: _withhold withholds every line from one to the other.
 _KEY_BEGIN = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----")
 _KEY_END = re.compile(r"-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----")
@@ -380,9 +384,24 @@ BUNDLE_LIMIT = 90_000
 WITHHELD = "[a line that may hold a secret was withheld]"
 
 
+def _harmless(found: str) -> bool:
+    """A SECRET_SHAPE match that is not a secret: a token count (FIX_CONTEXT_TOKENS = 6144) or a value that is one of
+    its own name's words (UI_KEY = "ui", "password": "Password", a form's label)."""
+    parts = _NAME_VALUE.match(found)
+    if parts is None:
+        return False
+    words = [word for word in re.split(r"[^a-z0-9]+", parts["name"].casefold()) if word]
+    value = parts["value"].strip().rstrip(",;").strip().strip("\"'").strip().casefold()
+    if re.fullmatch(r"\d[\d_]*", value):
+        return "tokens" in words
+    return bool(value) and value in words
+
+
 def secret_line(text: str) -> bool:
-    """True when ``text`` may hold a secret: a shape SECRET_SHAPE knows, or a secret's name before ":" or "="."""
-    return SECRET_SHAPE.search(text) is not None or _SECRET_TEXT.search(text) is not None
+    """True when ``text`` may hold a secret: a shape SECRET_SHAPE knows (not a _harmless one), or a secret's name
+    before ":" or "="."""
+    return (any(not _harmless(found.group()) for found in SECRET_SHAPE.finditer(text))
+            or _SECRET_TEXT.search(text) is not None)
 
 
 def _indent(line: str) -> int:
@@ -436,7 +455,8 @@ def scrub_text(text: str) -> str:
     lines = text.split("\n")
     for index in _value_lines(lines):
         lines[index] = "[withheld]"
-    return SECRET_SHAPE.sub("[withheld]", "\n".join(lines))
+    return SECRET_SHAPE.sub(lambda found: found.group() if _harmless(found.group()) else "[withheld]",
+                            "\n".join(lines))
 
 
 def _withhold(text: str, mark: str = WITHHELD) -> tuple[str, int]:
