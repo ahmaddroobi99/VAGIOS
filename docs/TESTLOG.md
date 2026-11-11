@@ -2448,3 +2448,22 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
   test_size_budget, test_parse_golden, test_voice_regression, test_m2, test_browse, test_approvals, test_autonomy,
   test_controls, test_packs, test_layla, test_dictation, test_orb, test_handsfree): **430 passed, 1135 subtests, in
   66.06 s**. `mypy --strict src`: Success, 123 files. ruff: clean.
+
+## 2026-11-11 07:05 MST — sec-s2-agent-pipelines-robustness, on fix/sec-s2-agent-jobs-lifecycle (5fcb40c)
+
+- New tests: test_agentpipes DamagedFileTests (2), SaveFailureTests, LateCancelTests, EarlierAnswerTests (2
+  subtests), RestartTests failed-or-cancelled-while-away (2 subtests); test_agentjobs GroupLeftoverTests (own job's
+  leftover, adopted job's leftover with the real watcher, the pid-gone member test in 3 subtests), SaveFailureTests;
+  fake agents gain a "leave" mode (answers, exits, leaves a SIGTERM-ignoring child).
+- Before, on an export of 5fcb40c with the new test files (exports/pipelines-robustness-fb), under the lock: 14 failed
+  (subtests included). Board and quit: "That did not finish." and `TypeError: cannot use 'list' as a dict key`
+  (agentpipes.py:137); step 1's job still running after a failed save; Board.start save: the job never settled;
+  late cancel: "… its processes ended within 0.00 seconds …"; Claude Code started with an empty
+  `<earlier_answer step="1" agent="Codex">` block; restart: "was interrupted when Voice OS stopped" for a failed and
+  a cancelled step; `_own_group` True for a member started before the job and for one of another session; leftovers
+  outlived an own and an adopted job.
+- After, under the lock: test_agentpipes, test_agentjobs, test_approvals, test_dictation, test_target_faults,
+  test_voice_regression, test_parse_golden, test_m2, test_size_budget, test_bound_targets: **228 passed, 804
+  subtests, in 45.63 s** (1 unrelated GLib deprecation warning); test_benchmark: **16 passed, 44 subtests**.
+  test_agentpipes + test_agentjobs alone before the docstring commit: 91 passed, 709 subtests. `mypy --strict src`:
+  Success, 123 files. ruff: clean. ptt.py (1964) and autopilot.py (1092) unchanged.

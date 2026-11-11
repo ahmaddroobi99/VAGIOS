@@ -27,9 +27,11 @@ A Stop that lands after "approve submit" was checked and before the pipeline is 
 Pipelines.begin, which reads the request's token under that lock: the pipeline ends cancelled and no step starts.
 
 A pipeline is data on disk next to the jobs (state/agentjobs/pipelines/<id>.json; file 600, folder 700), written at
-each change. After a restart, a pipeline that was running is interrupted: reported by "what did the pipeline find" and
-on the board, never resumed; running it again takes the words again and a new approval. (A step's own job may still be
-watched to its end, as agentjobs adopts any job left running.)
+each change. After a restart, a pipeline that was running is interrupted (failed or cancelled, with its step's reason,
+when that step's job had ended so while Voice OS was away): reported by "what did the pipeline find" and on the board,
+never resumed; running it again takes the words again and a new approval. (A step's own job may still be watched to
+its end, as agentjobs adopts any job left running.) A damaged pipeline file is skipped; Stop and quitting end the jobs
+whatever the pipelines folder holds.
 
 "what are the agents doing" lists the jobs and pipelines, running ones first, then the newest (BOARD_ITEMS): agent,
 folder, state, how long, and a running pipeline's next step. "what did the pipeline find" reads the latest pipeline's

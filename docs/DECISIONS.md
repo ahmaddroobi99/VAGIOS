@@ -2107,3 +2107,39 @@ Review `state/backups/program/s2-2026-11-11/sec-s2-agent-jobs-lifecycle.review.j
   adopted job whose first process already ended (cancelled, its group ended).
 - **What is kept for a job Stop found already ended:** done when it left its answer, else failed with "it ended on
   its own before Stop reached it, with no answer" (it was "it ended while Voice OS was away", which was untrue).
+
+## 2026-11-11 — sec-s2-agent-pipelines-robustness (07:10 MST)
+
+Branch `fix/sec-s2-agent-pipelines-robustness`, from `fix/sec-s2-agent-jobs-lifecycle` (5fcb40c). Seven items, each
+reproduced on an export of 5fcb40c before its fix.
+
+- **A damaged pipeline file is skipped (s2-damaged-pipeline-file-raises).** `Pipeline.load` tests every field's type
+  (a step's agent that is a list or a mapping raised TypeError, outside its try) and returns None, as for any damaged
+  file; the file is left on disk untouched. `agentpipes.stop_all` reaches `agentjobs.stop_all` whatever building or
+  saving the pipelines does (a broad except there, on purpose: quitting must end the jobs); `Pipelines.recover`
+  keeps settling when a save fails.
+- **No launched job is left without a cancel path (s2-failed-save-leaves-job-running).** `Pipelines.begin`: when
+  `_start` raises after step 1's job was launched (the save after the launch), the job is taken from `_jobs` and
+  ended (`Board.cancel`, waited for) before the failure is reported; the step is failed with "Voice OS could not save
+  the pipeline, so I stopped this step (…)". The pipeline thread's error path marks without saving, ends the job,
+  then saves, so a second failing save cannot skip the cancel. `Board.start`: a failed save after the process is on
+  `_live` fails the job, still starts its watcher (so it is judged no further and the board lets it go when its
+  group ends) and ends its group at once; said: "I could not keep a record of the Codex job, so I stopped it: …".
+  Chosen over "keep watching and carry on": a job with no record on disk would be lost to a restart.
+- **A step that failed while Voice OS was away is said with its reason (s3-restart-hides-step-failure).** Recover
+  ends the pipeline failed (or cancelled) at the first step whose job had ended so, error "step N of M, <agent>,
+  failed"; "what did the pipeline find" then gives the step's own reason, as for any failed step.
+- **No duration that was never measured (s3-cancel-claims-zero-duration).** When `Board.cancel` returns None (the job
+  had already ended), "cancel the pipeline" says "step N of M, <agent>, had already ended before the cancel reached
+  it" and the audit note has no time. The pipeline is still marked cancelled (no later step starts), and the step
+  keeps its answer (`_settle`).
+- **A later step needs its earlier answers (s3-empty-earlier-answer).** `_start` refuses, under the lock, a step
+  whose earlier answer is empty or gone: "the answer of step N, <agent>, is empty or gone, so I started nothing"; the
+  pipeline fails there.
+- **What a finished job leaves in its group is ended (review/agentjobs-leftover-group).** `Board._finish` (both
+  watchers and the adopted-ended path of `cancel` go through it) ends the job's group, SIGTERM then SIGKILL after the
+  grace, when the group still exists and `_own_group` says it is the job's. A job whose start time was not read as
+  it started (`ticks` 0) is not checked this way (`_own_group` needs it).
+- **The pid-gone branch of `_own_group` needs a member (review/agentjobs-pid-gone-guard).** Besides "no process with
+  another start time at that pid", a live member of the group must have the job's pid as its session id and a start
+  time no earlier than the job's (`_member`, a scan of /proc stat). A zombie leader does not count.

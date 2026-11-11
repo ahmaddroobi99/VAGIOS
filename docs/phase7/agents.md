@@ -192,11 +192,19 @@ grace of 2.0 s the ignoring case took 2032 ms median, above AGENTS.md's 500 ms t
   state). Claude Code's `--restricted` confines its file tools to the folder; whether it follows a symlink out of it
   is unverified. The plan says Codex can read outside the folder; what either agent reads goes to its provider.
 - Stop on an adopted job (one a previous Voice OS started) signals its group only while the group is still the
-  job's own: its first process runs on (start time and command line), or no process has that pid while the group
-  lives on (Linux does not reuse a pid that is still a group's or session's id, and the job leads its own session).
-  Checked before SIGTERM and again before SIGKILL, the time limit included; never when the pid is a process with
-  another start time, and a job file without a start time is never adopted. One that had ended on its own is kept as
-  "it ended on its own before Stop reached it, with no answer" (or done, when it left its answer).
+  job's own: its first process runs on (start time and command line), or that process has ended while a member of
+  the group lives on whose session is the job's pid and which started no earlier than the job (Linux does not reuse
+  a pid that is still a group's or session's id, and the job leads its own session; the member test, 2026-11-11,
+  also covers that pid being freed and taken again by another program's group leader). Checked before SIGTERM and
+  again before SIGKILL, the time limit included; never when the pid is a process with another start time, and a job
+  file without a start time is never adopted. One that had ended on its own is kept as "it ended on its own before
+  Stop reached it, with no answer" (or done, when it left its answer).
+- When a job's first process ends on its own (a job this Voice OS started, or one it adopted), what it left running
+  in its group (a command its agent ran) is ended before the job is settled, SIGTERM then SIGKILL after the grace
+  time, by the same own-group test (2026-11-11): nothing of a finished job keeps running where no Stop reaches it. A
+  job whose start time could not be read as it started (its process ended at once) is not checked this way.
+- A job whose record cannot be saved as it starts (a full disk) is ended at once and failed: "I could not keep a
+  record of the Codex job, so I stopped it: No space left on device." (2026-11-11).
 - Job folders are never pruned.
 - The agent may read secret files inside the repository (a `.env`) and send them to its provider; the approval says
   the folder, and the spoken answer and failure reasons are scrubbed, but the agent's own reading is not filtered.

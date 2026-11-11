@@ -15,6 +15,14 @@ independent review; acceptance gate**.
 
 ## Resume here
 
+- **sec-s2-agent-pipelines-robustness, 2026-11-11 07:10 MST:** on `fix/sec-s2-agent-pipelines-robustness` (worktree
+  `.claude/worktrees/s2-agent-pipelines-robustness`, base `fix/sec-s2-agent-jobs-lifecycle` 5fcb40c), pending review; not
+  merged or pushed. A damaged pipeline file is skipped and quitting always ends the jobs; a failed save never leaves a
+  launched job running (pipelines and `Board.start`); a step that failed while Voice OS was away is said with its
+  reason; a late cancel claims no duration; a later step with an empty or missing earlier answer does not start;
+  what a finished job leaves in its group is ended while the group is the job's own, and that test now needs a
+  member of the job's session started after it. DECISIONS and TESTLOG 2026-11-11.
+
 - **sec-s2-agent-jobs-lifecycle, 2026-11-11 05:58 MST:** on `fix/sec-s2-agent-jobs-lifecycle` (worktree
   `.claude/worktrees/s2-agent-jobs-lifecycle`, base `24ad410`), pending review; not merged or pushed. No agent job
   reads a folder holding Voice OS's own `state/` (the `voice-os` root is refused, saying why); Stop reaches jobs a
