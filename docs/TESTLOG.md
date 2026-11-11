@@ -2408,3 +2408,23 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
   **327 passed, 274 subtests, 0 skipped, in 33.94s**. The 47 files importing orchestrator, taskstore, longtask, ptt
   or parse: **1174 passed, 3986 subtests in 69.40s**. `mypy --strict src`: Success, 123 files. ruff: clean.
   Catalog: up to date. ptt.py 1964, autopilot.py 1092.
+
+## 2026-11-11 06:36 MST — sec-s2-perception-verification, fix/sec-s2-perception-verification on 24ad410
+
+- Before, on a copy of 24ad410 (state/backups/program/s2-2026-11-11/exports/perception-verification) with the new
+  tests, under the lock: `tests/test_perception.py tests/test_perception_paths.py tests/test_hints.py
+  tests/test_menus.py tests/test_keyactions.py tests/test_visualcheck.py`: **22 failed, 191 passed, 872 subtests**
+  (14 new tests and 8 "where is" expectations now quoting names). Output:
+  `state/backups/program/s2-2026-11-11/sec-s2-perception-verification.before.txt`. Repros seen: fuse kept only the
+  card; "click three", "click here" and "open the selection menu" said Clicked / menu open after the window vanished;
+  run_list_controls returned a list after Stop and run_locate raised only after the 3 s read; locate said "Say click
+  save and send then say approve submit to press it". The reverify test
+  `bridge--what-can-i-click-misses-bridge-roles.test.py` failed on 24ad410 ("firefox lists no named controls.") and
+  passes after (2 passed). ResolutionTests passes on both: it records the limitation, not a fix.
+- After, in the worktree under the lock: the batch's six files plus test_parse_golden, test_voice_regression, test_m2
+  and every test file importing perception, hints, menus, keyactions, screen or clicks (31 files): **819 passed,
+  2002 subtests, 1 warning** (PyGIDeprecationWarning in test_orb, unrelated) in 58.21 s. `mypy --strict src`:
+  Success, 123 files. ruff: all checks passed. `scripts/capability_catalog.py --check`: up to date. ptt.py 1964,
+  autopilot.py 1092 (unchanged).
+- Live checks (real Tesseract under Stop, a real page with a large card, real window closing on a click):
+  MANUAL-PENDING.

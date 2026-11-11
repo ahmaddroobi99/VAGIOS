@@ -15,6 +15,8 @@ independent review; acceptance gate**.
 
 ## Resume here
 
+- **sec-s2-perception-verification, 2026-11-11:** on `fix/sec-s2-perception-verification` (base `24ad410`), pending review; not merged or pushed. OCR words inside a large element are kept unless they are its label; click number, click here and menu keys use the shared verdict (window gone = unconfirmed); Stop reaches list_controls and locate_control (tracked OCR helpers); "where is" speaks only a fresh reading with quoted names; text fields and options are listed; the p9-perception row says partial (no region signatures). Record: `state/backups/program/s2-2026-11-11/sec-s2-perception-verification.md`.
+
 - **screen-capture-private (F14), 2026-11-11 00:20 MST:** on `fix/screen-capture-private` (base `8eff52d`), pending review; not merged or pushed. No OCR read keeps a window picture on disk any more: `Screen.words` deletes its screenshot as soon as it is read, the add-on installer finds its buttons in the same picture held in memory (`Screen.shot`), and its failure pictures are gone. Record: `state/backups/program/overnight-2026-11-11/screen-capture-private.md`. Old `state/debug/*.png` files stay until Ahmad deletes them.
 
 - **p8-benchmark (Phase 8 M8.5), 2026-11-11 00:30 MST:** built on `feat/p8-benchmark` (worktree

@@ -2041,3 +2041,39 @@ Reviewer verdict `changes_requested` (state/backups/program/overnight-2026-11-11
   must stop recovery. The per-task count is not persisted: after a restart a resumed task may use 3 again. Page
   failed and browser not running get one try (2 s), not the network's three. App relaunch/reacquire, replan by
   class and the auth-wall class are not built.
+
+## 2026-11-11 — sec-s2-perception-verification: fusion, shared verdict, Stop, freshness (2026-11-11 06:36 MST)
+
+Batch sec-s2-perception-verification (state/backups/program/security/batches.json), on
+`fix/sec-s2-perception-verification` from 24ad410. Every item reproduced on 24ad410 first.
+
+- **Words inside a large element are its label only when that fits** (`perception.same_place`). An OCR phrase
+  inside a named element is that element's label when the element is leaf-sized around it (`leaf_sized`: at most 3
+  word heights tall and at most 6 word heights wider than the words) or when its name holds the words
+  (`clicks.name_fit`). Otherwise it is its own element: "Delete" drawn on an 800x600 card link named "Card: Weekly
+  report" is no longer dropped. The sizes are this project's heuristic, measured on the test boxes, not a paper's.
+  The rule that the tree wins over a misread inside a button-sized control stays.
+- **One verdict for every click path.** `click <number>` (hints), `click here` / double / right click
+  (keyactions) and the menu keys (menus) judge with `visualcheck.judge` / `wait_for_change`, as `click <words>`
+  does. A window no longer shown after the action is unconfirmed ("…and then its window was no longer shown, so I
+  cannot confirm what the click did"; evidence `window gone after click`, UNKNOWN), never "Clicked", even with
+  another window in front. A menu key after which the window vanished reports that and does not mark a menu open.
+  The unused `clicks._look` alias is gone.
+- **Stop reaches the screen reads.** `Screen.control_words(…, cancel=)` and `Screen.capture(…, cancel=)` run
+  import, convert and tesseract through `screen._run`: with a token, each helper runs in its own process group,
+  is tracked (`CancelToken.track`), is signalled at once by Stop, and Cancelled is raised; without a token it is
+  the old `subprocess.run`. `perceive` checks the token around every source and passes it to the OCR reader;
+  `run_list_controls` and `run_locate` pass `ctx.cancel`; the readers re-raise Cancelled instead of treating it
+  as an empty source. Other callers of `control_words` (hints, clicks) still call it without a token: not in this
+  batch.
+- **"where is" speaks only a fresh reading, names as quoted data.** `run_locate` reads the window's title and box
+  before and after perceiving: if either changed it says so and gives no place; an element older than
+  `FRESH_SECONDS` (10 s) is not said. Names are spoken in double quotes, and a name holding more than the words
+  said is described ("Its name holds more than the words you said. To press it, say click and its whole name"),
+  never spoken back as "Say click <page text>". `verify_locate` counts neither case as verified.
+- **"what can i click" lists text fields and options** (`_ROLE_GROUPS`: "text fields" for the Bridge's textbox and
+  searchbox, "options" for option). The add-on names them by label, never by value.
+- **The p9-perception row is partial** (docs/PROGRAM_PHASES_8_12.md): no region signatures exist
+  (`visualcheck.take` has the whole-window 32x32 thumbnail only; a 20x10 change in a 1920x1080 window moves one
+  thumbnail pixel, below PIXELS_CHANGED, test_visualcheck ResolutionTests), and the fused elements feed only the two
+  read paths. Region signatures are not built here.
