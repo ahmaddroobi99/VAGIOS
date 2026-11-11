@@ -79,7 +79,10 @@ class CancelToken:
     def track(self, process: subprocess.Popen[bytes] | None) -> None:
         """A helper this task owns, ended by cancel. Never a program opened for the user.
 
-        A step's helper is tracked by the utterance's token as well, so Stop ends it even after the step is over."""
+        A step's helper is tracked by the utterance's token as well, so Stop ends it even after the step is over. One
+        tracked on a token that is cancelled already (a step past its time limit whose worker went on) is signalled
+        once and remembered nowhere, so a later Stop never signals its process id, which may be another program's by
+        then."""
         if not isinstance(process, subprocess.Popen):
             return
         try:
@@ -94,6 +97,7 @@ class CancelToken:
                 stopped = stopped or token.cancelled
             token = token._parent
         if stopped:
+            self._forget({process.pid: pgid})
             _signal(pgid)
 
     def untrack(self, process: subprocess.Popen[bytes] | None) -> None:

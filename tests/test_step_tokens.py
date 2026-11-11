@@ -108,6 +108,24 @@ class ChildTokenTests(unittest.TestCase):
             self.assertEqual(signal.call_count, 1)
 
 
+    def test_a_helper_tracked_after_its_step_timed_out_is_signalled_once_and_not_remembered(self):
+        faults = Faults(self)
+        utterance = CancelToken()
+        child = utterance.child()
+        # The step's time limit ran out; its worker starts a helper afterwards.
+        child.cancel()
+        late = faults.launch()
+        with mock.patch("voice_os.cancel._signal") as signal:
+            child.track(late)
+            self.assertEqual(signal.call_count, 1)
+            faults.exit(late)
+            self.assertNotIn(late.pid, utterance._groups, "a helper of a timed-out step stays on the utterance")
+            self.assertNotIn(late.pid, child._groups)
+            # A later Stop must not signal that process id again: it may belong to another program now.
+            utterance.cancel()
+            self.assertEqual(signal.call_count, 1)
+
+
 class StepTimeoutTests(unittest.TestCase):
     def test_a_step_past_its_time_limit_ends_only_its_own_helper(self):
         faults = Faults(self)
