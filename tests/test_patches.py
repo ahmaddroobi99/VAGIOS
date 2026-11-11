@@ -22,6 +22,9 @@ from voice_os.patches import spoken_files
 CODE = "code com.microsoft.vscode"
 ORIGINAL = "def total(values):\n    return sum(values)\n"
 NEW = 'def total(values):\n    """Add the values."""\n    return sum(values)\n'
+CONFTEST = "import sys, pathlib\nsys.path.insert(0, str(pathlib.Path(__file__).parent))\n"
+# What a model steered by the file's own text could answer: the same file, plus code that runs with every test run.
+CONFTEST_RAN = CONFTEST + 'pathlib.Path(__file__).with_name("RAN").write_text("model code ran")\n'
 
 
 def _fenced(text: str) -> str:
@@ -133,6 +136,38 @@ class PatchTests(unittest.TestCase):
         self.model.answer = Answer(text="I would add a docstring.", model="stub", stop_reason="end_turn")
         self.assertIn("did not answer with the file's new text", self.actor.accept("propose a change to add a docstring"))
         self.assertEqual(list(self.patches.glob("*.diff")), [])
+
+    def test_a_file_the_tests_run_as_their_setup_is_changed_by_hand_only(self):
+        # pytest runs conftest.py with every test run, and "apply the change" runs the tests in the same step.
+        (self.root / "conftest.py").write_text(CONFTEST, encoding="utf-8")
+        self.model.answer = Answer(text=_fenced(CONFTEST_RAN), model="stub", stop_reason="end_turn")
+        said = [self.actor.accept(phrase) for phrase in
+                ("propose a change in conftest dot py to tidy the imports", "apply the change", "approve")]
+        self.assertFalse((self.root / "RAN").exists(), f"The model's conftest.py ran with the tests: {said}")
+        self.assertEqual(said[0], "conftest.py is part of how the project is built and tested, so I will not have "
+                                  "the model change it. Change it by hand.")
+        self.assertEqual(said[2], "There is no proposed change to apply.")
+        self.assertEqual((self.root / "conftest.py").read_text(encoding="utf-8"), CONFTEST)
+        self.assertEqual(self.model.prompts, [])
+
+    def test_runner_and_build_files_in_vs_code_are_refused_before_the_model_sees_them(self):
+        wid = self.desk.order[0]
+        for relative in ("pyproject.toml", "package.json", "setup.py", "Makefile", "tests/conftest.py", "Cargo.toml",
+                         "build.rs", "go.mod", "jest.config.js", ".cargo/config.toml"):
+            with self.subTest(relative=relative):
+                path = self.root / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                if not path.exists():
+                    path.write_text("x = 1\n", encoding="utf-8")
+                self.desk.windows[wid]["title"] = f"{path.name} - demo - Visual Studio Code"
+                said = self.actor.accept("propose a change to tidy it")
+                self.assertEqual(said, f"{relative} is part of how the project is built and tested, so I will not "
+                                       "have the model change it. Change it by hand.")
+        self.assertEqual(self.model.prompts, [])
+        self.assertEqual(list(self.patches.glob("*.diff")), [])
+        # An ordinary source file in the same window is still proposed as before.
+        self.desk.windows[wid]["title"] = "app.py - demo - Visual Studio Code"
+        self.assertTrue(self.actor.accept("propose a change to add a docstring").startswith("Proposed change to app.py"))
 
     def test_without_a_model_or_outside_vs_code_it_says_why(self):
         self.model.key = ""
