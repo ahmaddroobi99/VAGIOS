@@ -2923,3 +2923,32 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9`.
 - `mypy --strict src`: no issues in 123 files. `ruff check src tests scripts`: clean.
   `scripts/capability_catalog.py --check`: up to date. PASS.
 - Live checks for these batches: MANUAL-PENDING (listed in docs/reports/S2_SECURITY_2026-11-11_REPORT.md).
+
+## 2026-11-11 — ps2-dev-gate (feat/ps2-dev-gate)
+
+- Fail-before: tests/test_gate.py with no gate, under the lock: **29 failed, 1 passed** (the passing one expects exit
+  2, which a missing script also gives). Output: `state/backups/program/s2-2026-11-11/ps2-dev-gate.fail-before.txt`.
+- `flock state/pytest.lock .venv/bin/python -m pytest -q -p no:cacheprovider tests/test_gate.py
+  tests/test_size_budget.py`: **31 passed, 2 subtests passed in 10.78s**. PASS.
+- `mypy --strict src/voice_os/devgate.py scripts/gate.py`: Success, 2 files. The gate's own mypy check
+  (`mypy --strict src`): Success, 124 files. ruff clean. PASS.
+- `scripts/gate.py --targeted` on this branch (base eefa1f0, head 527f046): exit 0. Every check passed: mypy 124
+  files, ruff, catalog, size (ptt.py 1945/1945, autopilot.py 1092/1092), append_only, categories (122 files),
+  secrets (1314 added lines), commits (4), mic, revert (4 commits, back to the base, 4 revert alone), targeted
+  (tests/test_gate.py: 30 passed). 31 s.
+- `scripts/gate.py --repo <temporary worktree of fix/sec-s3-autopilot-reporting at 541f9bf> --base 2983a55
+  --targeted --json`: exit 0, no violation. mypy 123 files, size 1945/1945 and 1092/1092 (the branch's test
+  budget equals the base), categories 121, secrets 278 added lines, commits 8, revert 8 back to the base (5 revert
+  alone), targeted 24 files: **485 passed, 1208 subtests in 68.70s**. base_certification: false (TESTLOG records
+  the green run at fa61ecc; 2983a55 is a later docs commit, more than the gate's docs-only lookback finds on the first
+  parent). The worktree was removed. JSON: `state/backups/program/s2-2026-11-11/ps2-dev-gate.s3-autopilot-reporting.json`.
+- Retro run on fix/sec-s2-cloud-route-consent (ceba054) against 24ad410, git checks only: exit 1, one violation:
+  secrets, tests/test_cloud_route.py:200 (`sk-n...`, 17 characters, a fixture). Worktree removed.
+- `scripts/gate.py --history --ref 2983a55` (review files as of this run): 15 batches, 14 approved, 6 with N
+  assumed (no `round`); mean rounds to approve 1.86; mean β^N over all 0.770 (β 0.9); 10 merges found; **0 of 10
+  merges revert cleanly onto 2983a55**; 7 of 10 conflict only in DECISIONS/TESTLOG/STATUS. The other three also
+  conflict in scripts/test_report.py (addon-install-hardening), src/voice_os/runtime.py (file-effects), and
+  src/voice_os/ptt.py, docs/USER_GUIDE.md and scripts/test_report.py (memory-write-and-forget). Table:
+  `state/backups/program/s2-2026-11-11/ps2-dev-gate.history.md` (.json alongside).
+- Before the docs commit, the gate (secrets) flagged this entry's DECISIONS draft, which quoted the S2 fixture key
+  verbatim (docs/DECISIONS.md:2852). The line was reworded, and the gate then passed.

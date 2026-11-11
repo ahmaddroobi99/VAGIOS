@@ -2834,3 +2834,34 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9` (24ad410 + the reviewe
 - find and du exit 1 is verified only with an output line that is not their own "find:"/"du:" message
   (`commands._PARTIAL`); git grep and diff rows are dropped from `_READ_EXITS` (not allowlisted). The late notice
   stays as it is.
+
+## 2026-11-11 — ps2-dev-gate: a control-invariant layer for the agents' commits
+
+- **What:** `scripts/gate.py` (logic in `voice_os.devgate`, so `mypy --strict src` covers it), modelled on PS2 (Yun,
+  Li, Azizan, "Provably Safe, Yet Scalable RL"). Mapping, use and limits: docs/process/PS2_WORKFLOW.md. Every agent
+  runs it before each commit (AGENTS.md §4), not only the integrator: the paper's post-hoc-filter ablation.
+- **Base:** `--base`, by default `git merge-base HEAD origin/main`. Append-only, added lines (secrets, MIC) and the
+  revert chain are judged against it. Whether TESTLOG records a green whole-suite run at the base is reported as
+  information (`base_certification`), not re-run.
+- **Size budget = min(the test's BUDGET, the size at the base).** tests/test_size_budget.py on main still says 1987
+  and 1159. The brief's 1945 and 1092 are the sizes at 2983a55, and fix/sec-s3-autopilot-reporting (4e9a7b6) lowers
+  the test to them. The gate holds the line where the base left it and never above the test.
+- **Secrets: the key shapes of `files.SECRET_SHAPE`, not all of `scrub_text`.** On the S2 diff (24ad410..2983a55,
+  9466 added lines) `scrub_text` changes 39 lines, mostly `token = CancelToken()`. The matches with no name or
+  separator (provider prefixes, private key block, JSON web token, bearer) are 2 lines, both test fixtures. No new
+  regex list. A fixture builds a key-shaped value at run time. The gate flags the 17-character `sk-n...` fixture in
+  tests/test_cloud_route.py on fix/sec-s2-cloud-route-consent, and that flag is intended.
+- **Revert = the branch's first-parent commits, newest first, onto the head, on trees** (`git merge-tree
+  --merge-base=C <tree> C^1`). The result must be the base's tree. This is the tier-2 proof pattern for the whole
+  branch, with no worktree. Whether each commit reverts alone is information only: a later TESTLOG entry under an
+  earlier one makes the earlier one conflict, and that is allowed.
+- **MIC rule is a line heuristic:** MIC-06..MIC-12 (or a range over them), a pass word, and none of not / never /
+  pending / remains / only / … on the line. The gate's own first wording of its message tripped it, and was reworded.
+- **Merges are not judged for the trailer** (git writes their messages). They are counted in the detail.
+- **`--fix` applies only `ruff check --fix` (safe fixes) and the catalog regeneration, then judges again.** No option
+  drops or loosens a constraint. Checks not asked for are listed as "not run", not as passed. A check that cannot
+  run fails.
+- **History (β^N):** N comes from the review file's `round`. With no `round`, N = 1, marked `assumed`. Not approved
+  scores 0. A merge's revert onto the ref is measured with the same merge-tree revert. Numbers are in TESTLOG.
+- **Runtime proposal (approval projection, undo journal as backup) is documented only, not built:** it needs
+  Ahmad's decision.
