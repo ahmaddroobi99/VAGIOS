@@ -107,9 +107,11 @@ class FileAgentTests(unittest.TestCase):
         actor, spawned, home = _actor()
         self.assertTrue(actor.accept("show me its python files").startswith("I do not know which folder you mean."))
         actor.accept("which folder has my robotics simulation project")
+        # This actor keeps its memory in memory only (as the command line does): no file is changed.
         self.assertEqual(actor.accept("forget the context"),
-                         "Forgotten: the folder, file, options and likes I was keeping for this task, and the pages, "
-                         "summaries and files I remembered. The log of past actions is kept.")
+                         "Forgotten for this run only: the folder, file, options and likes I was keeping for this "
+                         "task, and the pages, summaries and files I remembered. The memory file is not changed. The "
+                         "log of past actions is kept.")
         self.assertEqual(place(actor.runtime.notes), (None, None))
 
     def test_walk_skips_hidden_links_and_tool_folders(self):

@@ -2104,3 +2104,39 @@ thread, so that is when the speech ends); for `ECHO_GUARD_SECONDS` (2.5 s, longe
 no tier-3 words are taken, named or not, and none hint again. The hint is said at most once per waiting request
 (`Gate.hinted`: the broker request id, else the send or form submit that waits); a new request gets its own. The
 wording is unchanged. Cost: a real "Layla, approve submit" within 2.5 s of the hint must be said again.
+
+## 2026-11-11 — sec-s2-memory-write-and-forget: memory writes and forgets say what happened (06:55 MST)
+
+Batch `sec-s2-memory-write-and-forget` (S2), on `fix/sec-s2-memory-write-and-forget` from the approvals branch
+(0395f7f), re-checked on the ported schema 2 store (per-project scopes). All six items reproduced there.
+
+- **A refused change waits for the next transaction** (`failed-write-not-retried-forget-claims-success`).
+  `ContextStore._apply_scopes` keeps the batches the file refused (`_unsaved`) and makes them first, in order, in
+  the next transaction; every sync runs one, so the next step's write-through retries. `forget_all` and
+  `forget_scope` go through it too (`ALL` deletes a scope's rows, or every row). Chosen over "mark seen after
+  success": that covers a write, not a forget, whose session state is already gone. Alternative not taken: hold the
+  session state until the file agrees (a forget would then not take effect in the session). Forget replies
+  (`forget that`, `that is wrong`, `clear this task context`, `forget this project`, `forget the context`) say
+  "I forgot … here, but I could not remove it from context.sqlite3 (<error>), so it may come back after a restart.
+  I will try again after your next command." and set no done note, so they are logged unverified.
+  `forget_context` is now verified by `verify_forget_context`, which reads the file (`ContextStore.holds_nothing`:
+  no row of any scope, nothing waiting).
+- **Restored notes are not "on the screen"** (`stale-memory-to-planner`). `Actor._observe` gets its result and
+  summary lines from `contextstore.planner_notes` (moved out of ptt.py, which shrank to 1946 lines). An item still
+  exactly as it was loaded from the file (`ContextStore.remembered_only`, recorded by `restore` and `enter`) is
+  labelled "… remembered from earlier, not on the screen:"; the summary goes to a cloud planner only with
+  `cloud_page_text`. Result titles keep going as before (the brief gated the summary only). Known limit: an item seen
+  again with the very same values is still labelled remembered.
+- **Expired names are forgotten** (`expired-names-survive-forget`): `forget_all` clears every scope's expired names,
+  `forget` pops the names it forgets.
+- **Forget replies are private** (`forget-replies-written-to-audit`): FORGET_LAST, CLEAR_TASK, CORRECT_WRONG and
+  FORGET_PROJECT set `private=True`; the audit log keeps the reply's length. The spoken reply is unchanged.
+- **The real reason a page is session-only** (`address-less-page-said-secret`): `Entry.refused` (from
+  `contextstore.refused`) says "I did not read its address, so it could not be opened again after a restart" for a
+  page without an address; anything else refused still says "it may hold a secret".
+- **The command line's memory** (`cli-memory-separate-forget-misleads`): a store without a file
+  (`ContextStore.run_only`) says "Forgotten for this run only: … The memory file is not changed." for `forget the
+  context` (and "for this run only" in the other forget replies), and recall says "I keep it for this run only, not
+  in the memory file." in place of "The command line keeps it until it ends" (also right for the window's fallback
+  when its file could not be opened). Alternative not taken: let the command line open the window's file (two
+  writers).

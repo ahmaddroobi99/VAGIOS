@@ -2455,3 +2455,27 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
   subtests**. `mypy --strict src`: Success, 123 files. ruff: clean. ptt.py 1951.
   Hands-free and actor users test_aios, test_autonomy, test_controls, test_phase7_flow, test_readiness,
   test_voice_os: **151 passed, 187 subtests**.
+
+## 2026-11-11 — sec-s2-memory-write-and-forget (07:05 MST)
+
+- Test-first, on an export of 0395f7f (`state/backups/program/s2-2026-11-11/exports/memwf-base`) with the new
+  tests copied in: `PYTHONPATH=<export>/src:<export> flock state/pytest.lock python -m pytest -q -p no:cacheprovider
+  tests/test_contextstore.py tests/test_remember.py -k "WriteFailure or ExpiredName or RefusedReason or PlannerNote
+  or HonestForget"` → **14 failed, 2 passed** (output: `sec-s2-memory-write-and-forget.before.txt`): a write under a
+  lock never retried (`('OperationalError: database is locked', []) != ('', ['page'])`), a forget under a lock not
+  done later (`['file', 'page'] != ['file']`), "Forgotten: …" said under a lock for forget the context, forget that
+  and clear this task context, `store.expired` still naming the page after forget_all/forget, "it may hold a secret"
+  for an address-less page, "Video results seen"/"Last page summary" for restored notes and with cloud_page_text
+  off, "The command line keeps it until it ends", and the forget replies (forget that, that is wrong, clear this task
+  context) naming Resume_2026 in the audit outcome. The 2 that passed are guards (the in-session results line).
+  `test_forget_the_context_is_verified_from_the_file_itself` was added after: it imports `verify_forget_context`,
+  which 0395f7f lacks.
+- After, in the worktree: tests/test_contextstore.py, test_remember.py, test_fileagent.py, test_recall.py,
+  test_private_state.py, test_size_budget.py, test_phase7_flow.py, test_parse_golden.py, test_voice_regression.py,
+  test_m2.py, test_benchmark.py, test_cancel_safety.py, test_click_context.py, test_bound_targets.py,
+  test_autonomy.py, test_injection.py, test_contracts.py, test_file_window_targeting.py, test_makefiles.py,
+  test_engine.py, and the approvals branch's test_audit_log.py, test_handsfree.py, test_layla.py, test_longtask.py,
+  test_orchestrator.py, test_task_approvals.py: **490 passed, 503 subtests passed, 0 failed**. `mypy --strict src`:
+  Success, 123 files. ruff: clean. `scripts/capability_catalog.py --check`: up to date. ptt.py 1946 lines.
+- Changed expectation: tests/test_fileagent.py `test_nothing_in_use_is_said_and_forget_clears_it` (an actor without
+  a context file) now hears "Forgotten for this run only: … The memory file is not changed. …".

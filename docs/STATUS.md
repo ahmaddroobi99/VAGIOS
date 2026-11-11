@@ -103,6 +103,11 @@ independent review; acceptance gate**.
 - **Approvals and audit** (2026-11-11, `fix/sec-s2-approvals-and-audit`): `forget my tasks` is tier 3 and deletes
   only the tasks it counted; hands-free `approve submit` needs "Layla" or the button; audit values are scrubbed
   with the shared secret predicate; "what failed" skips waiting records. Not merged.
+- **Memory write and forget** (2026-11-11, `fix/sec-s2-memory-write-and-forget`, on the approvals branch): a write
+  or forget `state/context.sqlite3` refused is retried with the next write-through; forget replies say when the file
+  kept it and are not verified then (the forget-context check reads the file); forget replies are private in the
+  audit log; restored results and summary are labelled remembered for the autopilot, summary gated by
+  `cloud_page_text`; the command line's forget says "for this run only". Not merged.
 - Older stored specs (format below 4) need a fresh plan; history is retained. The separate Phase 7 form
   effect-verification issue remains open. Binding protects only the observed form snapshot.
 

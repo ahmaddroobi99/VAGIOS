@@ -336,7 +336,19 @@ ITEMS: tuple[Item, ...] = (
     Item("made", ("made", "made_folder"), _clean_made, _load_made, _said_made, "the file or folder I made last"),
 )
 BY_NAME = {item.name: item for item in ITEMS}
+# In a change to the file (ContextStore._apply_scopes): every item of a scope, or every scope.
+ALL = "*"
 NOTE_KEYS = frozenset(key for item in ITEMS for key in item.keys)
+
+
+def refused(item: Item, raw: dict[str, Any]) -> str:
+    """Why what the session holds of ``item`` is not kept on disk, as said: a page whose address was not read cannot be
+    opened again after a restart; for anything else the sanitizer refused (a secret, or text too long), "it may hold a
+    secret", as before."""
+    page = raw.get(OPENED_PAGE)
+    if item.name == "page" and isinstance(page, dict) and clean_text(page.get("title")) and not page.get("url"):
+        return "I did not read its address, so it could not be opened again after a restart"
+    return "it may hold a secret"
 
 
 def _raw(item: Item, notes: dict[str, Any]) -> dict[str, Any]:
@@ -431,6 +443,8 @@ class Entry:
     action_id: str = ""
     audit_task_id: str = ""
     verified: bool = False
+    # Why the sanitizer refused it, as said ("" when kept): refused().
+    refused: str = ""
 
     @property
     def kept(self) -> bool:
@@ -473,8 +487,11 @@ class ContextStore:
         self.retention = retention
         # Said once by the actor: the file could not be read and was set aside.
         self.problem = ""
-        # The last write that failed ("" when none): what is remembered is then in the session only.
+        # The last write that failed ("" when none): what is remembered is then in the session only, and the changes
+        # the file refused (``_unsaved``) are made first in the next transaction, so a forget is not undone by a
+        # restart and a write is not lost while the session keeps the item unchanged.
         self.failed = ""
+        self._unsaved: list[tuple[str, list[Entry], list[str]]] = []
         # What is remembered, and what expired, by scope (scope_of): ``entries`` and ``expired`` are the current
         # scope's, the one the session's notes hold (enter).
         self._scoped: dict[str, dict[str, Entry]] = {}
@@ -484,6 +501,9 @@ class ContextStore:
         # Items that expired, by what they were, for "open it again" after a week.
         self.expired: dict[str, str] = self._expired.setdefault(self._active_scope, {})
         self._seen: dict[tuple[str, str], str] = {}
+        # What each item was when it was loaded from the file (restore, enter), by scope: while the session still
+        # holds that, it is remembered, not seen in this session (planner_notes).
+        self._loaded: dict[tuple[str, str], str] = {}
         self._order = 0
         self._memory: sqlite3.Connection | None = None
         self._open()
@@ -624,22 +644,32 @@ class ContextStore:
         self._apply_scopes([(scope or self._active_scope, writes, deletes)])
 
     def _apply_scopes(self, changes: list[tuple[str, list[Entry], list[str]]]) -> None:
-        """For each scope, its rows to write and the items to delete, all in one transaction."""
-        if not any(writes or deletes for _scope, writes, deletes in changes):
+        """For each scope, its rows to write and the items to delete, all in one transaction, after the changes an
+        earlier transaction could not make (in their order). ALL as an item deletes every row of the scope, ALL as the
+        scope every row of the file. When this one fails too, all of them wait for the next."""
+        batches = [*self._unsaved, *[change for change in changes if change[1] or change[2]]]
+        if not batches:
             return
         try:
             with self._db() as db:
-                for delete_scope, _writes, deletes in changes:
+                for scope, writes, deletes in batches:
                     for name in deletes:
-                        db.execute("DELETE FROM items WHERE scope = ? AND item = ?", (delete_scope, name))
-                for entry in (entry for _scope, writes, _deletes in changes for entry in writes):
-                    db.execute("INSERT OR REPLACE INTO items VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                               (entry.scope, entry.item, entry.task, json.dumps(entry.values, sort_keys=True),
-                                entry.created, entry.updated, entry.expires, entry.capability, entry.action_id,
-                                entry.audit_task_id, int(entry.verified)))
+                        if scope == ALL:
+                            db.execute("DELETE FROM items")
+                        elif name == ALL:
+                            db.execute("DELETE FROM items WHERE scope = ?", (scope,))
+                        else:
+                            db.execute("DELETE FROM items WHERE scope = ? AND item = ?", (scope, name))
+                    for entry in writes:
+                        db.execute("INSERT OR REPLACE INTO items VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                   (entry.scope, entry.item, entry.task, json.dumps(entry.values, sort_keys=True),
+                                    entry.created, entry.updated, entry.expires, entry.capability, entry.action_id,
+                                    entry.audit_task_id, int(entry.verified)))
             self.failed = ""
+            self._unsaved = []
         except (sqlite3.Error, OSError) as error:
             self.failed = f"{type(error).__name__}: {error}"[:200]
+            self._unsaved = batches
 
     def stored(self, *, scope: str | None = None) -> dict[str, tuple[str, dict[str, Any]]]:
         """What the file holds now, by item: (task, values). Read from the file itself, for "what do you remember"."""
@@ -675,6 +705,7 @@ class ContextStore:
                 item = BY_NAME[entry.item]
                 notes.update(item.load(entry.values))
                 self._seen[(self._active_scope, entry.item)] = _mark(_raw(item, notes))
+                self._loaded[(self._active_scope, entry.item)] = _mark(_raw(item, notes))
         return sum(1 for entry in self.entries.values() if entry.kept)
 
     def enter(self, notes: dict[str, Any]) -> None:
@@ -699,6 +730,7 @@ class ContextStore:
             entry = self.entries.get(item.name)
             if entry is not None and entry.values is not None:
                 notes.update(item.load(entry.values))
+                self._loaded[(scope, item.name)] = _mark(_raw(item, notes))
             elif entry is not None:
                 self.entries.pop(item.name)
             self._seen[(scope, item.name)] = _mark(_raw(item, notes))
@@ -751,7 +783,7 @@ class ContextStore:
             created = old.created if old is not None and old.task == task else now
             self._order += 1
             entry = Entry(item.name, task, created, now, now + self.retention, values, self._order, scope,
-                          capability, action_id, audit_task_id, verified)
+                          capability, action_id, audit_task_id, verified, refused(item, raw) if values is None else "")
             self.entries[item.name] = entry
             self.expired.pop(item.name, None)
             if values is None:
@@ -847,6 +879,8 @@ class ContextStore:
         known = [name for name in names if name in BY_NAME]
         paths = {path for name in known for path in named_paths(name, notes)}
         self._let_go(known, notes)
+        for name in known:
+            self.expired.pop(name, None)
         taken, writes, deletes = self._unname(paths, notes) if paths else ([], [], [])
         elsewhere = self._unname_elsewhere(paths) if paths else []
         self._apply_scopes([(self._active_scope, writes, [*known, *deletes]), *elsewhere])
@@ -918,16 +952,46 @@ class ContextStore:
             for key in BY_NAME[name].keys:
                 notes.pop(key, None)
             self._seen[(self._active_scope, name)] = ""
-        # Every scope's: the current one's dict stays the one ``entries`` is.
+        # Every scope's, and the names of what expired: the current one's dicts stay the ones ``entries`` and
+        # ``expired`` are.
         for remembered in self._scoped.values():
             remembered.clear()
+        for gone in self._expired.values():
+            gone.clear()
+        self._apply_scopes([(ALL, [], [ALL])])
+        return said
+
+    def remembered_only(self, name: str, notes: dict[str, Any]) -> bool:
+        """True while the session holds an item exactly as it was loaded from the file: it was remembered, not seen
+        or made in this session (or in this project since it was entered)."""
+        loaded = self._loaded.get((self._active_scope, name), "")
+        return bool(loaded) and loaded == _mark(_raw(BY_NAME[name], notes))
+
+    def not_removed(self, *, one: bool) -> str:
+        """After a forget: "" when the file holds none of it, else what a reply says instead of "Forgotten" (the
+        session let it go; the file refused, and the next write-through tries again, _apply_scopes)."""
+        if not self.failed:
+            return ""
+        them, they = ("it", "it") if one else ("them", "they")
+        where = self.path.name if self.path is not None else "memory"
+        return (f"here, but I could not remove {them} from {where} ({self.failed}), so {they} may come back after a "
+                "restart. I will try again after your next command.")
+
+    def holds_nothing(self) -> bool:
+        """True when the file holds no row of any scope, read from the file itself, and nothing waits to be written
+        (for "forget the context")."""
         try:
             with self._db() as db:
-                db.execute("DELETE FROM items")
-            self.failed = ""
+                count = int(db.execute("SELECT COUNT(*) FROM items").fetchone()[0])
         except (sqlite3.Error, OSError) as error:
             self.failed = f"{type(error).__name__}: {error}"[:200]
-        return said
+            return False
+        return count == 0 and not self._unsaved and not any(self._scoped.values())
+
+    def run_only(self) -> bool:
+        """True when nothing is kept on disk: the command line's memory, or the window's when its file could not be
+        opened. What it forgets is forgotten for this run only, and the memory file is not changed."""
+        return self.path is None
 
     # -- questions --------------------------------------------------------------------------------------------------
 
@@ -957,12 +1021,7 @@ class ContextStore:
             self._seen[(scope, name)] = ""
         remembered.clear()
         self._expired.get(scope, {}).clear()
-        try:
-            with self._db() as db:
-                db.execute("DELETE FROM items WHERE scope = ?", (scope,))
-            self.failed = ""
-        except (sqlite3.Error, OSError) as error:
-            self.failed = f"{type(error).__name__}: {error}"[:200]
+        self._apply_scopes([(scope, [], [ALL])])
         return said
 
     def current_task(self, *, active_only: bool = False) -> str:
@@ -975,3 +1034,22 @@ class ContextStore:
             return active
         newest = self.newest()
         return newest.task if newest is not None else ""
+
+
+def planner_notes(notes: dict[str, Any], memory: ContextStore | None, *, page_text: bool) -> list[str]:
+    """The result titles and the page summary as the autopilot's observation gives them (voice_os.ptt Actor._observe):
+    what was loaded from the file and not seen again is labelled remembered, not on the screen (it may be a week old);
+    the summary, derived from page text, only when ``page_text`` (a local planner, or cloud_page_text on)."""
+    lines: list[str] = []
+    results = notes.get("results")
+    if isinstance(results, list) and results:
+        listed = " | ".join(f"{number}. {title}" for number, title in enumerate(results[:10], 1))
+        old = memory is not None and memory.remembered_only("search", notes)
+        lines.append(("Results remembered from earlier, not on the screen: " if old else "Video results seen: ")
+                     + listed)
+    summary = notes.get("summary")
+    if page_text and isinstance(summary, str) and summary:
+        old = memory is not None and memory.remembered_only("summaries", notes)
+        lines.append(("Page summary remembered from earlier, not on the screen: " if old else "Last page summary: ")
+                     + summary)
+    return lines
