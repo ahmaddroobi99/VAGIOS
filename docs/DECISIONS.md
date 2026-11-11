@@ -2079,3 +2079,21 @@ Reviewer verdict `changes_requested` (state/backups/program/overnight-2026-11-11
   the p8-contract digest (reverify probe: no file written); a dry-run "what did you do with my files" over a cut-off
   journal did not change the journal on the base either (kept as a regression test); a new proposal while apply
   waits is refused by the Actor ("Say approve or reject.") and approve writes the change asked about (test added).
+
+## 2026-11-11 — sec-s2-file-effects review rework
+
+- **Stop during the last operation** (every file done) now says "Stopped after 3 of 3 files. ... say put everything
+  back to undo them." (`run_plan` also checks the token after the batch ran out); an undo stopped after its last
+  file says "Stopped after putting all 3 files back.".
+- **A put-back that cannot be done** (a different file was moved and its old name was taken again) no longer ends
+  "Nothing changed.": the reply says where that file is now, that the file at the old name is newer still, and that
+  nothing was deleted (`organize.STRAY`).
+- **Topic words split where a capital or a digit joins two words**, for topic matching only: "robotics" finds
+  "RoboticsNotes.txt" and "robotics2026.pdf" again. This replaces the earlier entry's note that run-together names
+  no longer match; an all-lower-case run-together name ("roboticsnotes.txt") still does not, and "ai"/"ros" still
+  do not find "email"/"across" (nor "emailRobot"/"AcrossTheBoard").
+- **The dry-run recovery test** now says "organize my robotics notes" in a dry run over a cut-off journal, which
+  reaches `_recover`; it fails on 24ad410 ("The last file change was cut off ...").
+- **History rewritten (branch never pushed):** the combined fileops commit is now two (dry-run state; Stop part
+  way), and the whole-word fix carries its own test. The pre-rewrite head is kept as the local branch
+  `backup/s2-file-effects-pre-split` (d6f5215); the trees differ only by the reworked dry-run test.

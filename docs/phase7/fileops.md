@@ -14,7 +14,7 @@ Nothing changes before the preview and the approval. Nothing is deleted or writt
 
 | Say | Capability (tier) | What happens |
 |---|---|---|
-| `organize my robotics notes` (`documents`, `pictures`, `pdf files`, `python files`, `files`) | `organize_files` (2) | Visible files below home (4 levels) whose names hold every topic word as a whole word (a plural s either way), of the kind, go into `Documents/Robotics` (made when missing; an existing `robotics` folder in any letter case is used) |
+| `organize my robotics notes` (`documents`, `pictures`, `pdf files`, `python files`, `files`) | `organize_files` (2) | Visible files below home (4 levels) whose names hold every topic word as a whole word (a plural s either way; a name is split where a capital or a digit joins two words), of the kind, go into `Documents/Robotics` (made when missing; an existing `robotics` folder in any letter case is used) |
 | `move these documents into a folder called reports`, `put these pictures in a folder called trip` | `move_files` (2) | "These": the list just shown (`show me the pdf files in downloads`), else the files directly in the folder in use, else Voice OS asks which files. Destination: a folder of that name beside them |
 | `move the pdf files in downloads into a folder called invoices` | `move_files` (2) | The same for the files directly in a named folder |
 | `rename these files consistently`, `rename the files in documents consistently`, `give these files consistent names` | `rename_files` (2) | Each file renamed where it is by the one scheme below |

@@ -932,7 +932,7 @@ list is in state/fileops/plan-3f9a2c1b4d5e.txt." A plan not approved within two 
 
 | Say | What happens |
 |---|---|
-| `organize my robotics notes` (also `documents`, `pictures`, `pdf files`, `files`) | Visible files below your home folder whose names hold the words as whole words ("robot" also finds "robots"; "ai" does not find "email") go into `Documents/Robotics`, made when missing |
+| `organize my robotics notes` (also `documents`, `pictures`, `pdf files`, `files`) | Visible files below your home folder whose names hold the words as whole words ("robot" also finds "robots", and "robotics" finds "RoboticsNotes" and "robotics2026"; "ai" does not find "email") go into `Documents/Robotics`, made when missing |
 | `move these documents into a folder called reports` | "These" are the files just listed (`show me the pdf files in downloads`), or the files in the folder in use; they go into a folder of that name beside them. With nothing to point at, Voice OS asks which files |
 | `move the pdf files in downloads into a folder called invoices` | The same, for the files directly in a folder you name |
 | `rename these files consistently`, `rename the files in documents consistently` | Lower-case words joined by hyphens, a leading date first as 2024-03-05, the extension kept: "Lab Report (Final).TXT" becomes lab-report-final.txt |

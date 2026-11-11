@@ -2428,3 +2428,12 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
   `sec-s2-file-effects.files.txt`): **1316 passed, 3199 subtests, 1 warning, 112.53 s**. PASS.
 - `mypy --strict src`: Success, 123 files. ruff (src tests scripts): clean. `scripts/capability_catalog.py --check`:
   up to date. ptt.py and autopilot.py unchanged.
+
+## 2026-11-11 06:26 MST — sec-s2-file-effects review rework
+
+- New or reworked tests on the base export 24ad410 (under the lock): **4 failed** (dry-run recovery via organize,
+  joined/digit topic names, Stop during the last move, put-back that cannot be done). Output:
+  `state/backups/program/s2-2026-11-11/sec-s2-file-effects.review-fail-before.txt`. In the worktree: **4 passed**.
+- After the history split, test_fileops.py at the topic commit: 55 passed; at the dry-run commit: 57 passed.
+- Targeted run, the same 62 files as before: **1319 passed, 3199 subtests, 1 warning, 113.54 s**. PASS.
+- `mypy --strict src`: Success, 123 files. ruff: clean. capability_catalog --check: up to date.
