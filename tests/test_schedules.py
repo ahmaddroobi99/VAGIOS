@@ -753,6 +753,21 @@ class BookTests(unittest.TestCase):
                          "Scheduled. Schedule 4: remind you: stand up, today at 2:42 PM.")
         self.assertEqual(box.say("cancel schedule three"), sched.NO_MATCH)
 
+    def test_a_bad_last_id_falls_back_to_the_highest_id_and_keeps_every_schedule(self):
+        # Review should-fix 5.
+        for bad in ("7", -1, 10 ** 7, True):
+            with self.subTest(last_id=bad):
+                box = Scheduled()
+                box.say("remind me in twenty minutes to stretch", "approve")
+                book = json.loads((box.folder / "schedules.json").read_text(encoding="utf-8"))
+                book["last_id"] = bad
+                (box.folder / "schedules.json").write_text(json.dumps(book), encoding="utf-8")
+                later = Scheduled(box.folder)
+                self.assertEqual(later.actor.schedules.problem, "")
+                self.assertEqual(later.say("remind me in ten minutes to stand up", "approve"),
+                                 "Scheduled. Schedule 2: remind you: stand up, today at 2:42 PM.")
+                self.assertEqual([item["id"] for item in _book(box.folder)], ["1", "2"])
+
 
 class DownloadRestartTests(unittest.TestCase):
     def test_a_download_that_finished_while_voice_os_was_off_is_named_once_at_start(self):

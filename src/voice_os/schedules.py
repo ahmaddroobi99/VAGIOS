@@ -615,7 +615,8 @@ def _load(path: Path) -> tuple[list[Schedule], int, str]:
         items = [_schedule(entry) for entry in raw["schedules"]]
         last = raw.get("last_id", 0)
         if type(last) is not int or not 0 <= last <= MAX_ID:
-            raise ValueError("its last id is not valid")
+            # Only bookkeeping: the highest id kept still keeps ids from being given twice.
+            last = 0
         return items, max([last, *(int(item.id) for item in items)]), ""
     except (ValueError, TypeError, KeyError) as error:
         return [], 0, str(error) or "it is not a schedule file"
