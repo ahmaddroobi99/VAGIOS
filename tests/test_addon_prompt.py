@@ -372,6 +372,24 @@ class PromptHeadingTests(unittest.TestCase):
         self.assertFalse(names_addon(line(1, ("Add", 30), ("Tab", 80), top=30) + line(2, ("It", 30), top=56)
                                      + line(3, ("Manager?", 30), top=82), "Tab Manager"))
 
+    def test_only_two_lines_that_look_like_one_heading_are_joined(self):
+        def at(text: str, left: int, top: int, number: int, height: int = 22) -> Word:
+            return Word(text, left, top, 10 * len(text), height, 92, (1, 1, number))
+
+        first = [at("Add", 30, 30, 1), at("Tab", 80, 30, 1), at("Session", 120, 30, 1)]
+        self.assertTrue(names_addon(first + [at("Manager?", 30, 56, 2)], "Tab Session Manager"))
+        for second, why in (
+            ([at("Manager?", 30, 120, 2)], "far below"),
+            ([at("Manager?", 200, 56, 2)], "another left edge"),
+            ([at("Manager?", 30, 56, 2, height=40)], "another text size"),
+            ([at("Manager?", 30, 10, 2)], "above"),
+        ):
+            with self.subTest(why=why):
+                self.assertFalse(names_addon(first + second, "Tab Session Manager"))
+        # A first line with a question mark anywhere is a whole sentence, not half a heading.
+        asked = [at("Add?", 30, 30, 1), at("Tab", 80, 30, 1), at("Session", 120, 30, 1)]
+        self.assertFalse(names_addon(asked + [at("Manager?", 30, 56, 2)], "Tab Session Manager"))
+
 
 class PromptHeadingSettleTests(SettleCase):
     """_settle with the review's prompts: a permission line naming the add-on, and a wrapped heading."""

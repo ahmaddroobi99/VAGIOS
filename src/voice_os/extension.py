@@ -576,7 +576,8 @@ def _query(name: str) -> str:
 def names_addon(words: list[Word], name: str) -> bool:
     """True when the prompt's heading is "Add <name>?": a line that starts with Add, then exactly the name's words,
     the last one ending with a question mark ("Add uBlock Origin?", not "Add uBlock Origin Lite?", not a permission
-    line that ends with the name). A heading Firefox wrapped onto the next OCR line counts as one line."""
+    line that ends with the name). A heading Firefox wrapped onto the next OCR line counts as one line, only when the
+    two look like one heading (_continues)."""
     wanted = ["add"] + [_bare(part) for part in name.split() if _bare(part)]
     if len(wanted) < 2:
         return False
@@ -588,12 +589,25 @@ def names_addon(words: list[Word], name: str) -> bool:
                      key=lambda group: min(item.top for item in group))
     for index, first in enumerate(ordered):
         candidates = [first]
-        if index + 1 < len(ordered) and not first[-1].text.rstrip().endswith("?"):
+        if index + 1 < len(ordered) and _continues(first, ordered[index + 1]):
             candidates.append(first + ordered[index + 1])
         for heading in candidates:
             if [_bare(item.text) for item in heading] == wanted and heading[-1].text.rstrip().endswith("?"):
                 return True
     return False
+
+
+def _continues(first: list[Word], second: list[Word]) -> bool:
+    """``second`` is the wrapped rest of heading line ``first``: no question mark in ``first``, ``second`` directly
+    below it (its top at most 1.5 line heights lower), the same left edge (within 6 px) and the same text height
+    (within 20%, at least 3 px)."""
+    if any("?" in word.text for word in first):
+        return False
+    top, second_top = min(word.top for word in first), min(word.top for word in second)
+    height, second_height = max(word.height for word in first), max(word.height for word in second)
+    left, second_left = min(word.left for word in first), min(word.left for word in second)
+    return (0 < second_top - top <= 1.5 * height and abs(second_left - left) <= 6
+            and abs(second_height - height) <= max(3, 0.2 * height))
 
 
 def _bare(text: str) -> str:
