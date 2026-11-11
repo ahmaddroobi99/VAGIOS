@@ -87,11 +87,13 @@ from voice_os.testgen import run_propose_tests, verify_propose_tests
 from voice_os.fixes import run_propose_fix, verify_propose_fix
 from voice_os.menus import ACTIONS as MENU_ACTIONS, MENU_NAMES, run_menu_key, verify_menu_key
 from voice_os.patches import (
+    bind_undo_change,
     run_apply_change,
     run_discard_change,
     run_propose_change,
     run_show_change,
     run_undo_change,
+    undo_tier,
     verify_apply_change,
     verify_discard_change,
     verify_propose_change,
@@ -255,6 +257,9 @@ def _control_arguments_ok(name: str, arguments: dict[str, object]) -> bool:
                 and plain_name(str(arguments.get("file", ""))))
     if name == controls.MOVE_BACK:
         return arguments == {}
+    if name == controls.UNDO_CHANGE:
+        # Only what voice_os.patches.bind_undo_change gives: the files undoing would delete.
+        return set(arguments) <= {"removes"} and len(str(arguments.get("removes", ""))) <= 1000
     if name == controls.SAVE_SUMMARY:
         return (set(arguments) == {"name", "where"} and arguments.get("where") in FOLDERS
                 and 1 <= len(str(arguments.get("name", ""))) <= 60)
@@ -1043,9 +1048,11 @@ CAPABILITIES: dict[str, Capability] = {
     controls.APPLY_CHANGE: _spec(controls.APPLY_CHANGE, 2, frozenset(), run_apply_change, verify_apply_change, 640.0, 0,
                                  idempotent=False, verify_level="effect", method="file", target_kind="file",
                                  expects="The project's files match the proposed change."),
-    controls.UNDO_CHANGE: _spec(controls.UNDO_CHANGE, 2, frozenset(), run_undo_change, verify_undo_change, 10.0, 0,
-                                idempotent=False, verify_level="effect", method="file", target_kind="file",
-                                expects="The changed files match their originals again."),
+    # Undo of a change that made a file deletes it: the binder names those files ("removes"), which makes it tier 3.
+    controls.UNDO_CHANGE: replace(_spec(controls.UNDO_CHANGE, 2, frozenset(), run_undo_change, verify_undo_change,
+                                        10.0, 0, idempotent=False, verify_level="effect", method="file",
+                                        target_kind="file", expects="The changed files match their originals again."),
+                                  bind=bind_undo_change, tier_of=undo_tier, bound_arguments=frozenset({"removes"})),
     controls.DISCARD_CHANGE: _spec(controls.DISCARD_CHANGE, 0, frozenset(), run_discard_change, verify_discard_change,
                                    5.0, 0, idempotent=True, verify_level="effect", method="file", target_kind="none",
                                    expects="The proposed change is discarded."),

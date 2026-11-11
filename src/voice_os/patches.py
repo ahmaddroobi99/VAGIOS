@@ -580,13 +580,40 @@ def verify_apply_change(_arguments: dict[str, str], ctx: Any, said: str) -> tupl
     return written and said.startswith("Applied the change"), evidence if written else said
 
 
-def run_undo_change(_arguments: dict[str, str], ctx: Any) -> str:
+def _deleted_by_undo(entry: Proposal | ChangeSet) -> str:
+    """The files undoing this change deletes (those it made), as said: "tests/test_ops.py"; "" for none."""
+    return ", ".join(member.relative for member in _members(entry) if member.new_file and member.applied)
+
+
+def bind_undo_change(arguments: dict[str, str], ctx: Any) -> str:
+    """Before "undo the change" is tiered and asked: the files it would delete become its "removes" argument, so the
+    ask names the deletion and a deletion is tier 3 ("approve submit", undo_tier). Always ""."""
+    entry = ctx.notes.get("patch")
+    removes = _deleted_by_undo(entry) if isinstance(entry, (Proposal, ChangeSet)) else ""
+    if removes:
+        arguments["removes"] = removes
+    else:
+        arguments.pop("removes", None)
+    return ""
+
+
+def undo_tier(arguments: dict[str, str]) -> int:
+    """Undo that deletes a file the change made is a delete: tier 3."""
+    return 3 if arguments.get("removes") else 2
+
+
+def run_undo_change(arguments: dict[str, str], ctx: Any) -> str:
     entry = ctx.notes.get("patch")
     if not isinstance(entry, (Proposal, ChangeSet)):
         return "There is no applied change to undo."
     members = _members(entry)
     if not all(member.applied and member.after is not None for member in members):
         return "There is no applied change to undo."
+    removes = _deleted_by_undo(entry)
+    if arguments.get("removes", "") != removes:
+        # The deletion was not what was approved (or not approved at all): nothing is deleted or put back.
+        return (f"Undoing this change deletes {removes or 'no file'}, which is not what was approved, so I did not "
+                "undo it. Say undo the change again.")
     try:
         _approved(members[0], ctx)
         # None or all: a file edited since the change keeps every file as it is.
