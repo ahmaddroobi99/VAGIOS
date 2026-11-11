@@ -487,7 +487,9 @@ class TierTests(unittest.TestCase):
                         # shortcuts are the window manager's (Ctrl+F4 is workspace four, pressed only while xfconf
                         # binds it so); closing an editor is tier 1 since VS Code and Mousepad ask before closing
                         # unsaved work.
-                        if action.name != "close_editor" and not action.bound:
+                        # VS Code's panel key, Ctrl+J, is a newline to a terminal, but VS Code keeps it from its
+                        # terminal panel (commandsToSkipShell), so there it only toggles the panel.
+                        if action.name not in {"close_editor", "panel"} and not action.bound:
                             self.assertGreaterEqual(action.tier, press_tier(combo))
         self.assertEqual(spoken_combo("ctrl+shift+e"), "Ctrl+Shift+E")
         self.assertEqual(spoken_combo("ctrl+k ctrl+h"), "Ctrl+K Ctrl+H")
@@ -1452,6 +1454,28 @@ class CodeEnterTests(Shortcuts):
         self.assertEqual(actor.accept("approve submit"), "Pressed Enter in Firefox.")
         self.assertEqual(firefox.keys, [(page, "Return")])
 
+    def test_ctrl_m_and_ctrl_j_are_enter_and_wait_for_approve_submit(self):
+        # s2-ctrl-m-enter-synonym-tier-1. A terminal reads Ctrl+M as Return (^M) and Ctrl+J as a newline (^J), so a
+        # terminal on a page runs the line typed there. VS Code keeps both from its terminal panel (its default
+        # commandsToSkipShell), so "toggle the panel" (Ctrl+J) stays tier 1 there.
+        for combo in ("ctrl+m", "ctrl+j"):
+            with self.subTest(combo=combo):
+                self.assertEqual(keyactions.press_tier(combo), 3)
+        firefox, page = _desk(FIREFOX, "Shell — Mozilla Firefox")
+        actor = _actor(firefox)
+        for phrase, keys in (("press control m", "Ctrl+M"), ("press control j", "Ctrl+J")):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(actor.accept(phrase), f"Say approve submit to press {keys} in the window titled "
+                                                       "Shell — Mozilla Firefox.")
+                self.assertEqual(actor.accept("approve"), "Say approve submit.")
+                self.assertEqual(actor.accept("reject"), "Rejected.")
+        self.assertEqual(firefox.keys, [])
+        self.assertEqual(actor.accept("press control m"), "Say approve submit to press Ctrl+M in the window titled "
+                                                          "Shell — Mozilla Firefox.")
+        self.assertEqual(actor.accept("approve submit"), "Pressed Ctrl+M in Firefox.")
+        self.assertEqual(firefox.keys, [(page, "ctrl+m")])
+        command = parse("toggle the panel")
+        self.assertEqual(tier_for(command.name, command.extra, CAPABILITIES), 1)
 
 if __name__ == "__main__":
     unittest.main()

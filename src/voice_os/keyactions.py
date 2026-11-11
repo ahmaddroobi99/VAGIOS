@@ -503,6 +503,11 @@ _CHANGES = frozenset({"ctrl+w", "ctrl+shift+w", "ctrl+q", "ctrl+shift+q", "alt+F
 _ENTER = frozenset({"Return", "KP_Enter", "ISO_Enter"})
 # Delete, with any modifier: in a list it deletes what is selected (Shift+Delete for good), not a character.
 _DELETE = frozenset({"Delete", "KP_Delete"})
+# Ctrl+M is Return (^M) and Ctrl+J a newline (^J) to a terminal, so a terminal on a page (xterm.js) runs the line
+# typed there, as with Enter. VS Code's terminal panel never gets them: both are in its default
+# terminal.integrated.commandsToSkipShell (Toggle Tab Key Moves Focus, Toggle Panel; read from the installed 1.143.1
+# workbench bundle on 2026-11-10), so there they are VS Code's own commands ("toggle the panel" is Ctrl+J).
+_ENTER_CHORDS = frozenset({"ctrl+m", "ctrl+j"})
 
 
 def never_reason(combo: str) -> str:
@@ -528,8 +533,8 @@ def never_reason(combo: str) -> str:
 
 
 def press_tier(combo: str) -> int:
-    """4 never; 3 for Enter, and Space without Ctrl, Alt or Super, since both press the button that has the keyboard
-    (a focused Send is sent by either), for Delete with any modifier, which deletes the selected files or messages
+    """4 never; 3 for Enter (Ctrl+M and Ctrl+J are Enter to a terminal), and Space without Ctrl, Alt or Super, since
+    both press the button that has the keyboard (a focused Send is sent by either), for Delete with any modifier, which deletes the selected files or messages
     (Shift+Delete for good), and for Alt with a letter without Ctrl or Super, which presses a dialog's button by its
     underlined letter (VS Code's "Don't Save" is Alt+N; a page's access key is Alt+Shift and its letter in Firefox);
     2 for Backspace and keys that close, quit, save, cut, undo or lock; else 1."""
@@ -539,7 +544,8 @@ def press_tier(combo: str) -> int:
     for chord in canonical(combo).split():
         *mods, key = chord.split("+")
         held = set(mods)
-        if key in _ENTER or (key == "space" and not held & _COMMAND_MODS) or key in _DELETE:
+        if (key in _ENTER or (key == "space" and not held & _COMMAND_MODS) or key in _DELETE
+                or chord in _ENTER_CHORDS):
             tier = max(tier, 3)
         elif "alt" in held and not held & {"ctrl", "super"} and key.isalpha() and len(key) == 1:
             tier = max(tier, 3)
