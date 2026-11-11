@@ -1,0 +1,22 @@
+# Test log: GIOS Phase B and Phase C unit 1 (branch docs/gios-phase-b, 2026-11-11)
+
+Per-batch entry file (instead of appending to docs/TESTLOG.md). Every run from the worktree root with
+`/home/ahmad/Desktop/OS/.venv/bin/python`, pytest and mypy under `flock /home/ahmad/Desktop/OS/state/pytest.lock`,
+targeted files only. The first column gives the tree each run used, anchored to git commit times (`git log --format=%cI`); runs were not individually timed. `scripts/gate.py` does not exist on this base (`5f3afbf`), so it was not run. Nothing live
+(desktop, Firefox, microphone) was run; Voice OS was not started or signalled.
+
+| Tree (git) | Command | Result | Verdict |
+|---|---|---|---|
+| `5f3afbf`, before `46a0394` (12:56) | `python -I docs/gios/phase-a/tools/import_graph.py --json <scratchpad>/ig.json` (output in scratchpad) | 124 modules, 59,630 lines; 440 module / 174 deferred / 3 typing / 20 dynamic edges; load-time acyclic; runtime SCC of 62 | PASS (measurement) |
+| `5f3afbf`, before `46a0394` | scratch transition recorder (scratchpad `record.py`, not committed) over test_orchestrator test_longtask test_supervise test_task_approvals test_autonomy test_step_tokens test_m2 test_engine test_action_specs test_prepared_specs test_reliability test_observed test_schedules test_form_submit, counting calls from `src/voice_os/` only | ran 356, 0 failures, 0 errors; transition counts in EXECUTION_STATE_MACHINE §3–§4 | PASS (measurement) |
+| `849cb26` + the new test (committed as `bd09b78`, 13:07) | `pytest -q -p no:cacheprovider tests/test_lifecycle_states.py` (before the module existed) | collection error: `ImportError: cannot import name 'lifecycle_states' from 'voice_os'` | FAIL (expected, test-first) |
+| `bd09b78` + module and adopters (committed `6fb9c6b`, `ed031bc`, 13:12:57) | `pytest -q -p no:cacheprovider tests/test_lifecycle_states.py` (module + adopters) | 23 passed, 21 subtests passed in 22.69s | PASS |
+| same working tree | mutation check: `VERIFYING → RUNNING` removed from `TASK_TRANSITIONS` in a scratch process, then `ConformanceTests` run | 1 failure: `('task', verifying, running): 51` refused | PASS (the conformance test detects a missing edge) |
+| same working tree | `pytest -q -p no:cacheprovider tests/test_recall.py tests/test_audit_log.py tests/test_longtask.py tests/test_orchestrator.py tests/test_supervise.py tests/test_private_state.py tests/test_task_approvals.py tests/test_size_budget.py tests/test_packs.py tests/test_step_tokens.py tests/test_autonomy.py tests/test_lifecycle_states.py` | 238 passed, 222 subtests passed in 45.16s | PASS |
+| same working tree | `pytest -q -p no:cacheprovider` on the other 22 files that import `taskstore`/`audit`/`recall` or say "what failed" (`test_action_specs test_cli_flags test_form_fill_target test_cross_safety test_contextstore test_form_target test_form_submit test_dictation test_aios test_m1 test_keyactions test_observed test_phase7_flow test_makefiles test_controls test_readiness test_remember test_context test_m2 test_reliability test_prepared_specs test_benchmark`) | 577 passed, 1072 subtests passed in 47.45s | PASS |
+| same working tree | `mypy --strict src` | Success: no issues found in 125 source files | PASS |
+| same working tree | `ruff check src tests scripts` | All checks passed! | PASS |
+| same working tree | `scripts/capability_catalog.py --check` | docs/CAPABILITIES.md is up to date (exit 0) | PASS |
+| same working tree | `wc -l src/voice_os/ptt.py src/voice_os/autopilot.py` | 1945, 1092 (untouched) | PASS |
+
+Not run: the whole suite (memory; by instruction), live checks (MANUAL-PENDING as before; this unit changes no reply).

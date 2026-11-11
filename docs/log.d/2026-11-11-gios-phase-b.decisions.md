@@ -1,0 +1,49 @@
+# Decisions: GIOS Phase B and Phase C unit 1 (branch docs/gios-phase-b, 2026-11-11)
+
+Per-batch entry file (Ahmad approved per-batch files instead of editing docs/DECISIONS.md). Times are the git commit times of the change each entry
+records (`git log --format=%cI`, UTC-7).
+
+## 2026-11-11 12:56 — Ahmad's three Phase A defaults recorded as ADR-0001, 0002, 0003
+
+- **Decision:** types land only with real users; budgets ptt.py 1,945 / autopilot.py 1,092, never raised; everything
+  stays in `src/voice_os/`, no §8 folder moves.
+- **Alternatives:** the directive's unused contracts first; `main`'s older 1,987 / 1,159 caps; §8 packages with shims.
+- **Reason / evidence:** Ahmad's word (2026-11-11); `tests/test_size_budget.py:15`; import graph re-run on `5f3afbf`
+  (124 modules, 62-module runtime component, unchanged).
+
+## 2026-11-11 12:57 — One lifecycle vocabulary that maps, not renames (ADR-0004, ADR-0009)
+
+- **Decision:** `lifecycle_states.State` (15 states) maps the five existing vocabularies (`Task.status`,
+  `taskstore.STATUSES`, `taskstore.STEP_STATES`, `contracts.Outcome`, `autopilot.Session.state`); stored strings are
+  unchanged; only states some vocabulary produces are members (VALIDATING, PLANNING, TIMED_OUT, FINALIZING wait).
+- **Alternatives:** rename stored statuses (a migration for no user benefit); extend `Outcome` (not a leaf, not a
+  lifecycle); put the enum in `taskstore` (heavy edge for `recall`).
+- **Evidence:** transitions recorded from `src/voice_os` while 356 existing tests ran (0 failed); see testlog.
+
+## 2026-11-11 12:57 — The transition tables are checked, not enforced, in unit 1
+
+- **Decision:** a conformance test records the code's transitions and fails on any not allowed; enforcing in
+  `TaskStore.move` is unit 2 (a refused write is a behaviour change). `test_supervise` is left out of the conformance
+  run because one test continues a finished task directly (`tests/test_supervise.py:335-348`), which no production
+  path does.
+
+## 2026-11-11 12:57 — Findings kept as they are (not fixed in unit 1)
+
+Dry run of a stored task stored as `cancelled`; "dictation is on" stores `completed` with steps not run; `unknown`
+stored as `failed`; `Outcome.BLOCKED` covers dry runs; `recall` and `classify` define "done" differently (agree on
+every writer seen). EXECUTION_STATE_MACHINE §2.2. Each is a later, separately approved unit.
+
+## 2026-11-11 13:01 — ADR-0005 to 0008
+
+New contracts are leaf modules (accepted for unit 1); one `authorise()` (proposed); `QuotedData` (proposed); parameter
+schema reading today's files (proposed). Proposed ones get no code until Ahmad accepts.
+
+## 2026-11-11 13:12 — Unit 1 adopters: taskstore constants, what failed, recall
+
+- `taskstore.STATUSES`, `OPEN`, `STEP_STATES` derived from the mapping (equal to the old literals, tested); new
+  `taskstore.RESUMABLE` replaces the SQL literal in `resumable`.
+- `AuditLog.last_failure`: skips records whose outcome maps outside `NOT_ACHIEVED` (exactly the old WAITING/CANCELLED
+  skip, because a `verified is False` record never classifies as SUCCEEDED).
+- `recall`: `record_completed` (the same rule: `verified is True` and not `dry_run`).
+- `ptt.py`, `autopilot.py` not touched (1,945 / 1,092 lines).
+- New test file categorised as `integration` in `scripts/test_report.py` (its conformance class runs integration tests).
