@@ -2923,3 +2923,21 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9`.
 - `mypy --strict src`: no issues in 123 files. `ruff check src tests scripts`: clean.
   `scripts/capability_catalog.py --check`: up to date. PASS.
 - Live checks for these batches: MANUAL-PENDING (listed in docs/reports/S2_SECURITY_2026-11-11_REPORT.md).
+
+## 2026-11-11 08:50 MST — sec-s3-memory-durability-retention
+
+- Fail-before, under the lock, on a copy of the `2983a55` export with the new tests (PYTHONPATH=<copy>/src:<copy>):
+  test_contextstore damaged-row tests 3 failed (`AttributeError: 'list' object has no attribute 'get'`);
+  deleted-file test 1 failed (`('OperationalError: no such table: items', 420)`, mode 0o644); set-aside copy tests 3
+  failed; ReportRetentionTests failed (`['Old page', 'Newer page'] != ['Newer page']`, `KeyError: 'report_times'`);
+  TwoProjectReportTests 1 failed; test_sourcelinks SecretAddressTests and the clean_link subtests failed (webhook,
+  reset-password addresses kept); test_agentjobs RetentionTests 4 failed (no `prune`, `MAX_OUTPUT_BYTES`, `JOB_KEEP`);
+  test_private_state import error (no `prune_set_aside`). The reverify repro tests: 9 failed, 1 passed (the text half
+  of the sanitizer gap, already closed at 2983a55).
+- Mutation from memory/memory-test-gaps (`_apply_scopes`' except branch made `pass`): test_contextstore +
+  test_remember **10 failed, 93 passed** (on 4b3efc8 the same mutation passed all 58).
+- After, targeted: the 43 test files that import contextstore, paths, taskstore, schedules, agentjobs, pagecontrol or
+  fileagent, plus test_parse_golden, test_voice_regression, test_m2, test_recall, test_private_state:
+  **1033 passed, 2669 subtests, 167.12 s**. PASS.
+- `mypy --strict src`: Success, 123 files. ruff (src tests scripts): clean. capability_catalog --check: up to date.
+  ptt.py 1945 lines, autopilot.py 1092 (unchanged).

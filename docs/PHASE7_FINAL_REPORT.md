@@ -163,8 +163,9 @@ Also: the live benchmark; one approved live agent job; the live steps in `docs/p
 
 - No new network listener; the Bridge stays opt-in, loopback-only, token-paired; the add-on gained no permission.
 - Page text, link names and agent answers are data: read out, never followed (tests feed injected instructions).
-- Nothing persisted holds a password, token, cookie, secret variable or credential URL (raw-byte tests); addresses go
-  through `source_link`.
+- Nothing persisted holds a password, token, cookie, secret variable or credential URL of the shapes the sanitizer
+  knows (raw-byte tests); addresses go through `source_link`. (2026-11-11: a blocklist of known shapes, not proof
+  that no secret can be kept; see `docs/architecture/security.md`.)
 - File operations cannot delete, overwrite, follow links out of scope, or touch protected paths (hidden, secret,
   Voice OS state, git projects, `~/Documents/robotics-notes*.txt`); approval is bound to the exact plan.
 - Agent jobs are read-only by construction and checked again (`unsafe()`) before every start; no Voice OS key is in
@@ -179,7 +180,10 @@ Also: the live benchmark; one approved live agent job; the live steps in `docs/p
   `state/backups/2026-11-06-phase7/`.
 - File changes made by voice: "put everything back" (from the journal, after a restart too); journals in
   `state/fileops/`.
-- Remembered context: "forget the context" or delete `state/context.sqlite3`; a corrupt one is set aside by itself.
+- Remembered context: "forget the context" or delete `state/context.sqlite3` while Voice OS is stopped (deleted while
+  it runs, the file is made again, empty and private, at the next write, and what the session still holds stays
+  until the restart); a corrupt one is set aside by itself and the copy deleted after 7 days or by "forget the
+  context".
 - A running agent job: Stop, or "cancel the codex job".
 
 ## 10. Commits

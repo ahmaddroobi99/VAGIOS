@@ -129,6 +129,23 @@ is never written anywhere by Voice OS.
   only an account name.
 - `state/debug/latest.png` keeps the last screenshot read by OCR. **Gap:** no
   retention rule yet.
+- What the memory file keeps is cleaned by one sanitizer (`contextstore.clean_text`, `clean_link`, `clean_path`):
+  the shared secret shapes of `files.SECRET_SHAPE` (through `llm.scrub`), named secrets with a value, and, for a web
+  address, `pagecontrol.source_link`, which also refuses an address that is itself a credential (known webhook hosts
+  and paths, a key-shaped path segment, a key after a reset, sign-in or invitation word). It is a blocklist of
+  known shapes: a secret in a shape it does not know can still be kept.
+
+### How long private state is kept
+
+| Store | Kept | Deleted by | Does "forget the context" reach it |
+|---|---|---|---|
+| `state/context.sqlite3` items | 7 days after the item's last change (`RETENTION_SECONDS`) | expiry at each step and at start | yes |
+| Each page summary in it | 7 days after that summary was made (a time per summary, in the file only) | expiry at each step and at start | yes |
+| `state/context-forgets.json` | until the forgets in it are made | the next transaction that succeeds | yes |
+| `<file>.corrupt-<UTC time>` copies of the context, task, schedule and forgets files | 7 days after being set aside, 3 copies of each file at most (`paths.SET_ASIDE_SECONDS`, `SET_ASIDE_KEEP`) | `paths.prune_set_aside`, when each store opens and after each set-aside | the context and forgets copies, yes |
+| `state/agentjobs/<id>/` (request, output, answer) | 30 days after the job's record was last written, 50 jobs at most (`agentjobs.JOB_KEEP_SECONDS`, `JOB_KEEP`); never a running job | `Board.prune`, as the jobs are read at start | no |
+| A job's `stdout.txt` / `stderr.txt` | at most 16 MB each (`MAX_OUTPUT_BYTES`): a job past it is stopped and failed, and the file cut | the job's watcher | no |
+| `state/tasks.sqlite3`, `state/schedules.json`, `state/audit.jsonl` | no time limit (KNOWN_LIMITS MEM-006) | "forget" of a task; never for the audit log | no |
 
 ## Threats and their status
 

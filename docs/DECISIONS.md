@@ -2834,3 +2834,32 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9` (24ad410 + the reviewe
 - find and du exit 1 is verified only with an output line that is not their own "find:"/"du:" message
   (`commands._PARTIAL`); git grep and diff rows are dropped from `_READ_EXITS` (not allowlisted). The late notice
   stays as it is.
+
+## 2026-11-11 — sec-s3-memory-durability-retention
+
+- **A damaged row is dropped, never fatal.** `ContextStore._read` deletes rows whose times, flag or columns are not
+  of the table's types before reading any; a value that is JSON but not an object counts as one that does not clean
+  (`_cleaned`); any other error while reading rows sets the file aside as a damaged file does (memory/damaged-row-stops-window-start).
+- **Every connection opens the memory file through `open_private`**, and an empty file gets the table: a file deleted
+  while Voice OS runs is made again 600 and written at the next step. What the session still holds is not written
+  back, so a file deleted to wipe memory stays wiped except for later changes; docs say to delete it while Voice OS
+  is stopped (memory/deleted-file-recreated-644).
+- **Set-aside copies: 7 days, 3 per file** (`paths.SET_ASIDE_SECONDS`, `SET_ASIDE_KEEP`). `set_aside` stamps the copy
+  with the time it was set aside and prunes; the context, task and schedule stores prune at open. 7 days because a copy
+  of the context should not outlive what it held. "forget the context" deletes the context and forgets copies, says
+  so, and is not verified while one is left (memory/corrupt-copies-kept-forever, critic/C5).
+- **Agent job folders: 30 days after the record was last written, 50 at most; output 16 MB per file.** Pruned at
+  start (`Board.prune`), never a running or watched job; age by job.json's mtime, since saved records may carry no
+  times. The watcher looks every 0.5 s and stops and fails a job past `MAX_OUTPUT_BYTES`, and the file is cut to it
+  (a soft cap: up to 0.5 s of output past it is written, then cut). RLIMIT_FSIZE was not used: it would need a
+  preexec_fn in a threaded process and would also cap the agent's own files (critic/C5).
+- **Each page summary has its own time**, kept in the summaries row only (`report_times`, `summary_time`), never in
+  the session's notes or report.py's tuples. A summary keeps its time while it is unchanged; summarized again it
+  takes the new time. A row from before this change gives all its summaries the row's first time (the oldest they can
+  be), so some may go sooner than 7 days after they were made, never later (memory/report-summaries-outlive-retention).
+- **Addresses that are credentials are refused by `source_link`** (known webhook hosts and `/webhook(s)/<id>` paths,
+  a 24+ character mixed-case alphanumeric segment, a 16+ character segment with a digit after a reset, sign-in,
+  token, invitation or verification word). Accepted false positives: such a segment in an ordinary page's path drops
+  its address (the summary is still saved, without it). The text shapes the finding named were already refused at
+  2983a55 by the shared `files.SECRET_SHAPE` through `llm.scrub`; a test keeps them. Docs now say "known shapes"
+  (memory/sanitizer-blocklist-gaps).
