@@ -424,11 +424,24 @@ def _harmless(found: str) -> bool:
     return value in _LABEL_WORDS or not any(word in _STRONG_WORDS for word in words)
 
 
+# Every shape SECRET_SHAPE, _SECRET_TEXT and _OPEN_LABEL know has one of these in it, case folded: a line with none
+# is not searched (the patterns cost about a millisecond a kilobyte; most lines have none of these).
+_NEEDLES = ("-----begin", "sk-", "gsk_", "aiza", "ya29.", "gho_", "ghp_", "ghr_", "ghs_", "ghu_", "github_pat_", "akia",
+            "asia", "xox", "xapp-", "glpat-", "glptt-", "gldt-", "glrt-", "k_live_", "k_test_", "hf_", "npm_",
+            "pypi-age", "sg.", "_v1_", "shp", "eyj", "://", "key", "token", "secret", "passw", "pwd", "cookie",
+            "credential", "passphrase", "auth", "session", "bearer")
+
+
+def _may_hold(text: str) -> bool:
+    low = text.casefold()
+    return any(needle in low for needle in _NEEDLES)
+
+
 def secret_line(text: str) -> bool:
     """True when ``text`` may hold a secret: a shape SECRET_SHAPE knows (not a _harmless one), or a secret's name
     before ":" or "="."""
-    return (any(not _harmless(found.group()) for found in SECRET_SHAPE.finditer(text))
-            or _SECRET_TEXT.search(text) is not None)
+    return _may_hold(text) and (any(not _harmless(found.group()) for found in SECRET_SHAPE.finditer(text))
+                                or _SECRET_TEXT.search(text) is not None)
 
 
 def _indent(line: str) -> int:
@@ -443,7 +456,7 @@ def _value_lines(lines: list[str]) -> set[int]:
     found: set[int] = set()
     index = 0
     while index < len(lines):
-        named = _OPEN_LABEL.match(lines[index])
+        named = _OPEN_LABEL.match(lines[index]) if _may_hold(lines[index]) else None
         if named is None:
             index += 1
             continue
@@ -489,6 +502,8 @@ def scrub_text(text: str) -> str:
     """``text`` with anything shaped like a key or password replaced by "[withheld]", and the lines that hold a named
     secret's value (_value_lines) too; applied to every cloud prompt. It finds what _withhold finds, so a line a model
     is shown is never cut differently by the two."""
+    if not _may_hold(text):
+        return text
     lines = text.split("\n")
     for index in _value_lines(lines):
         lines[index] = "[withheld]\r" if lines[index].endswith("\r") else "[withheld]"
@@ -507,7 +522,7 @@ def _withhold(text: str, mark: str = WITHHELD) -> tuple[str, int]:
     for index, line in enumerate(lines):
         begin = _KEY_BEGIN.search(line)
         if (begin is not None or inside or index in values or secret_line(line)
-                or _OPEN_LABEL.match(line) is not None):
+                or (_may_hold(line) and _OPEN_LABEL.match(line) is not None)):
             lines[index] = mark
             count += 1
         if begin is not None:
