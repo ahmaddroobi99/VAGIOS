@@ -2443,3 +2443,15 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
   test_orchestrator, test_longtask: **220 passed, 198 subtests**. Files importing ptt, parse, handsfree, audit or
   taskstore, two runs: **525 passed** and **520 passed**, 0 failed. `mypy --strict src`: Success, 123 files. ruff:
   clean. Catalog: up to date. ptt.py 1951, autopilot.py 1092.
+
+## 2026-11-11 — sec-s2-approvals-and-audit round-2 should-fix (07:00 MST)
+
+- Test-first, on HEAD 33aa019 before the change: `tests/test_handsfree.py -k "own_hint or new_request"` → **1 failed,
+  1 passed** (test_her_own_hint_cannot_grant_and_is_said_once_per_request: 'acted' != 'ignored' for "hey layla
+  approve submit" 1 s after the hint; test_a_new_request_gets_its_own_hint passes before and after, as a guard).
+  Output: `state/backups/program/s2-2026-11-11/sec-s2-approvals-and-audit.round2-before.txt`.
+- After: test_task_approvals, test_handsfree, test_audit_log, test_approvals, test_size_budget, test_parse_golden,
+  test_voice_regression, test_m2, test_layla, test_dictation, test_orchestrator, test_longtask: **222 passed, 198
+  subtests**. `mypy --strict src`: Success, 123 files. ruff: clean. ptt.py 1951.
+  Hands-free and actor users test_aios, test_autonomy, test_controls, test_phase7_flow, test_readiness,
+  test_voice_os: **151 passed, 187 subtests**.

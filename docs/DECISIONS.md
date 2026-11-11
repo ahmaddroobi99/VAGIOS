@@ -2095,3 +2095,12 @@ Review verdict `request_changes` (state/backups/program/s2-2026-11-11/sec-s2-app
 - **Audit:** keys are scrubbed as values are; bytes values become scrubbed text (before, they made `append` raise
   TypeError on json.dumps); "passwd" and "pwd" join the spoken names.
 - **Forget:** `TaskStore.forget` deletes budgets and confirmations of the chosen ids only, not every orphan row.
+
+## 2026-11-11 — sec-s2-approvals-and-audit round-2 should-fix: her own hint never grants (07:00 MST)
+
+The hint "Say Layla, approve submit. Nothing has been sent." holds a whole named grant, so an echo of her own voice
+could approve. `HandsFree.once` now calls `Gate.hint_said()` when `say` returns (the window speaks on the loop
+thread, so that is when the speech ends); for `ECHO_GUARD_SECONDS` (2.5 s, longer than the window's 0.6 s echo guard)
+no tier-3 words are taken, named or not, and none hint again. The hint is said at most once per waiting request
+(`Gate.hinted`: the broker request id, else the send or form submit that waits); a new request gets its own. The
+wording is unchanged. Cost: a real "Layla, approve submit" within 2.5 s of the hint must be said again.
