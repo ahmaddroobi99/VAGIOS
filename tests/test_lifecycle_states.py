@@ -181,6 +181,25 @@ class TransitionTests(unittest.TestCase):
         for name in lc.names(lc.STORED_TASK, lc.LIVE):
             self.assertTrue(lc.can_move("task", lc.STORED_TASK[name], State.INTERRUPTED), name)
 
+    def test_a_verified_command_is_not_settled_at_its_own_level(self):
+        # SETTLED is a task- and step-level rule: a command's "verified" is its last step's (finding 8).
+        self.assertTrue(lc.can_move("command", State.COMPLETED, State.FAILED))
+        for level in ("task", "step"):
+            for state in lc.SETTLED - lc.RESUME_FROM:
+                self.assertFalse(any(lc.can_move(level, state, after) for after in State if after is not state),
+                                 (level, state))
+
+    def test_each_vocabulary_names_its_level(self):
+        self.assertEqual(lc.level_of(lc.RUNTIME_TASK), "command")
+        self.assertEqual(lc.level_of(lc.STORED_TASK), "task")
+        self.assertEqual(lc.level_of(lc.AUTOPILOT), "task")
+        self.assertEqual(lc.level_of(lc.STORED_STEP), "step")
+        # An outcome is read from a step's records; it has no moves of its own.
+        with self.assertRaises(ValueError):
+            lc.level_of(lc.OUTCOME)
+        with self.assertRaises(ValueError):
+            lc.level_of(dict(lc.STORED_TASK))  # a copy is not a vocabulary of this module
+
     def test_only_a_resume_leaves_a_settled_task(self):
         for state in lc.SETTLED:
             for after in State:
@@ -217,8 +236,7 @@ class TransitionTests(unittest.TestCase):
                                      ("task", State.READY, State.WAITING_APPROVAL),
                                      ("task", State.READY, State.COMPLETED), ("task", State.READY, State.BLOCKED),
                                      ("task", State.READY, State.PREVIEWED),
-                                     ("task", State.WAITING_APPROVAL, State.BLOCKED),
-                                     ("task", State.WAITING_APPROVAL, State.FAILED)]:
+                                     ("task", State.WAITING_APPROVAL, State.BLOCKED)]:
             self.assertFalse(lc.can_move(level, before, after), (level, before, after))
 
     def test_a_resume_with_nothing_left_completes_the_task(self):
@@ -234,6 +252,25 @@ class TransitionTests(unittest.TestCase):
         # orchestrator.after_approval (:423 verified, :433 failed) when no approving() came first: direct calls only.
         self.assertTrue(lc.can_move("step", State.READY, State.COMPLETED))
         self.assertTrue(lc.can_move("step", State.READY, State.FAILED))
+        self.assertTrue(lc.can_move("task", State.WAITING_APPROVAL, State.FAILED))  # :434, the same call
+
+    def test_after_approval_called_directly_on_a_failed_step_makes_allowed_moves(self):
+        from tests.test_orchestrator import Run
+        from voice_os.orchestrator import Orchestrator
+        from voice_os.taskstore import TaskStore
+
+        run, store = Run(wait_on="close this window"), TaskStore(None)
+        orchestrator = Orchestrator(run.hooks(), store)
+        orchestrator.start("tidy", ["open firefox", "close this window", "open git hub"])
+        run.waiting = False
+        recorder = _Recorder()
+        with _recording(recorder):
+            said = orchestrator.after_approval([{"capability": "x", "verified": False, "outcome": "No.",
+                                                 "evidence": "title stayed", "approval": "granted"}], "No.")
+        self.assertEqual(said, "I did not run: open git hub.")
+        self.assertEqual(dict(recorder.seen), {("step", State.READY, State.FAILED): 1,
+                                               ("task", State.WAITING_APPROVAL, State.FAILED): 1})
+        self.assertEqual([key for key in recorder.seen if not lc.can_move(*key)], [])
 
 
 class AdoptionTests(unittest.TestCase):
@@ -299,7 +336,8 @@ class _Recorder:
         self.seen: Counter[tuple[str, State, State]] = Counter()
         self.unmapped: set[tuple[str, str]] = set()
 
-    def note(self, level: str, table: Any, before: str, after: str) -> None:
+    def note(self, table: Any, before: str, after: str) -> None:
+        level = lc.level_of(table)
         frame = sys._getframe(2)
         if f"{Path('src') / 'voice_os'}" not in frame.f_code.co_filename:
             return
@@ -317,27 +355,27 @@ def _recording(recorder: _Recorder) -> Iterator[None]:
     move, mark = store.move, store.mark_step
 
     def moved(self: Any, item: Any, status: str, screen: str | None = None) -> None:
-        recorder.note("task", lc.STORED_TASK, item.status, status)
+        recorder.note(lc.STORED_TASK, item.status, status)
         move(self, item, status, screen)
 
     def marked(self: Any, item: Any, index: int, state: str) -> None:
         if index < len(item.step_states):
-            recorder.note("step", lc.STORED_STEP, item.step_states[index], state)
+            recorder.note(lc.STORED_STEP, item.step_states[index], state)
         mark(self, item, index, state)
 
-    def watching(cls: type, attribute: str, table: Any, level: str) -> None:
+    def watching(cls: type, attribute: str, table: Any) -> None:
         setattrs[cls] = cls.__setattr__
 
         def setattr_(self: Any, name: str, value: Any) -> None:
             if name == attribute and attribute in self.__dict__:
-                recorder.note(level, table, self.__dict__[attribute], value)
+                recorder.note(table, self.__dict__[attribute], value)
             object.__setattr__(self, name, value)
 
         cls.__setattr__ = setattr_  # type: ignore[method-assign,assignment]
 
     store.move, store.mark_step = moved, marked  # type: ignore[method-assign]
-    watching(task.Task, "status", lc.RUNTIME_TASK, "command")
-    watching(autopilot.Session, "state", lc.AUTOPILOT, "task")
+    watching(task.Task, "status", lc.RUNTIME_TASK)
+    watching(autopilot.Session, "state", lc.AUTOPILOT)
     try:
         yield
     finally:
