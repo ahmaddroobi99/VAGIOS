@@ -72,12 +72,14 @@ class LongRequest:
 @dataclass(frozen=True)
 class Resumption:
     """How a stored task goes on: the step it runs from, the step a restart cut off that is not run again (-1 for
-    none) and whether a check found it had happened, and what is said about it."""
+    none) and whether a check found it had happened, and what is said about it. ``mark``: the state the step left
+    out gets ("skipped" for a resume; "verified" for a retry whose check found its effect, REQ-P8-003.5)."""
 
     start: int
     skip: int
     found: bool
     lines: tuple[str, ...]
+    mark: str = "skipped"
 
 
 def understand(text: str) -> LongRequest | str | None:
@@ -336,19 +338,28 @@ class LongTasks:
             lines.append(f"The screen changed since then: it was {task.screen}, now {now}.")
         lines.append(f"Say approve to continue from step {plan.start + 1}, or reject." if plan.start < total
                      else "Say approve to finish the task, or reject.")
+        return self.ask_go_on(task, plan, " ".join(lines))
 
-        def go_on() -> str:
-            if plan.skip >= 0:
-                # Not run again: found done by its check, or left to the person, who checked it and said approve.
-                store.mark_step(task, plan.skip, "skipped")
-                if plan.found:
-                    spec = task.specs[plan.skip] if plan.skip < len(task.specs) else None
-                    store.confirm(task.task_id, Confirmation(plan.skip, spec.capability if spec else "",
-                                                              spec.digest() if spec else "", "found", self.wall()))
-            if plan.start >= total:
-                store.move(task, "completed", actor._screen_note())
-                return f"Done: {task.goal}. Nothing else was left to run."
-            return str(actor._orchestrated(lambda: actor.orchestrator.run(task, plan.start), task.steps, plan.start))
+    def ask_go_on(self, task: StoredTask, plan: Resumption, question: str) -> str:
+        """Ask ``question`` (Actor._ask_confirm, tier 2); its approve goes on with ``task`` as ``plan`` says (go_on).
+        The approve is the question's own: a step of tier 2 or 3 still asks its approval when it runs."""
+        return str(self.actor._ask_confirm(question, lambda: self.go_on(task, plan), "resume_task",
+                                           {"task": task.task_id, "from": plan.start, "steps": task.steps}))
 
-        return str(actor._ask_confirm(" ".join(lines), go_on, "resume_task",
-                                      {"task": task.task_id, "from": plan.start, "steps": task.steps}))
+    def go_on(self, task: StoredTask, plan: Resumption) -> str:
+        """After the approve: the step ``plan`` leaves out is marked skipped (with a "found" confirmation when its
+        check found it done), then the task runs from ``plan.start``, or ends completed when nothing is left."""
+        actor = self.actor
+        store = actor.tasks
+        total = len(task.steps)
+        if plan.skip >= 0:
+            # Not run again: found done by its check, or left to the person, who checked it and said approve.
+            store.mark_step(task, plan.skip, plan.mark)
+            if plan.found:
+                spec = task.specs[plan.skip] if plan.skip < len(task.specs) else None
+                store.confirm(task.task_id, Confirmation(plan.skip, spec.capability if spec else "",
+                                                          spec.digest() if spec else "", "found", self.wall()))
+        if plan.start >= total:
+            store.move(task, "completed", actor._screen_note())
+            return f"Done: {task.goal}. Nothing else was left to run."
+        return str(actor._orchestrated(lambda: actor.orchestrator.run(task, plan.start), task.steps, plan.start))

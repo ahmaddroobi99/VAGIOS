@@ -40,6 +40,7 @@ from voice_os.text import normalize
 from voice_os.webcatalog import BY_KEY as WEB_SITES
 from voice_os.writing import WriteResult, Writer
 from voice_os.longtask import LongTasks
+from voice_os.supervise import Supervisor
 from voice_os.resume import ResumeDraft
 from voice_os.paths import STATE
 from voice_os.actorschedules import ActorSchedules
@@ -100,7 +101,7 @@ _TASK_HISTORY = {"task history", "show my tasks", "what tasks were interrupted",
 _CONTINUE_PLAN = {"continue the plan", "resume the plan", "continue autopilot", "resume autopilot", "go on with the plan"}
 _TASK_RESUME = {"resume the task", "resume my task", "continue the task", "continue my task", "resume the last task"}
 # "continue the task you were doing yesterday", "pick up my last task where you left off".
-_TASK_RESUME_ANY = re.compile(r"^(?:continue|resume|finish|carry on with|pick up) (?:the |my )?"
+_TASK_RESUME_ANY = re.compile(r"^(?:continue|resume|finish|carry on with|pick up) (?:the |my |this )?"
                               r"(?:last |previous |unfinished |interrupted )?task\b")
 _TASK_CANCEL = {"cancel the task", "cancel my task", "drop the task"}
 # The actor's own questions that run or resume a task or a plan: "cancel the task" refuses them with it.
@@ -330,7 +331,7 @@ class Actor:
                 announce=lambda line: self.runtime.on_plan(line) if self.runtime.on_plan is not None else None,
                 # Each step planned once into an ActionSpec, stored, rechecked on resume and run from it.
                 spec=self.runtime.spec_for, stale=self.runtime.spec_problem, hand=self.runtime.hold,
-                asked=lambda: self.approvals.current,
+                asked=lambda: self.approvals.current, held=lambda task: self.supervisor.holds(task),
                 paused=lambda: self.paused, observed=self.runtime.observed,
                 # A plan's checklist, the orb and "what are you doing" follow the step in hand (Autopilot.track); a
                 # verified step's confirmation is written first. A long task's budget stops it (voice_os.longtask).
@@ -341,7 +342,7 @@ class Actor:
             self.tasks,
         )
         self.runtime.on_prepared = self.orchestrator.prepared
-        self.long = LongTasks(self)
+        self.long, self.supervisor = LongTasks(self), Supervisor(self)
         self.approving_task: Any = None
         # One spoken goal, observed and re-planned round by round (voice_os.autopilot).
         self.autopilot = Autopilot(
@@ -487,7 +488,7 @@ class Actor:
         if text in _REPEAT:
             return self._say(self.last or "I have not said anything.")
         if text in _PLAN:
-            return self._say(self.runtime.plan_text or "There is no plan.")
+            return self._say(self.supervisor.plan_in_hand() or self.runtime.plan_text or "There is no plan.")
         if text in _LOG:
             return self._say(self.runtime.audit.latest())
         if text in _UNDO and self.field.drafting:
@@ -1226,10 +1227,10 @@ class Actor:
             self.last_granted = None
 
     def _task_command(self, text: str) -> str | None:
-        """Task history, resume, cancel and forget; None when the words are none of these."""
+        """Supervision (voice_os.supervise), task history, resume, cancel and forget; None for other words."""
         if text in _TASK_HISTORY:
-            return self._task_history()
-        long = self.long.handle(text)
+            return self.supervisor.history()
+        long = self.supervisor.handle(text) or self.long.handle(text)
         if long is not None:
             return long
         resume = text in _TASK_RESUME or _TASK_RESUME_ANY.match(text) is not None
@@ -1375,17 +1376,6 @@ class Actor:
                 self.approvals.end_lease("done")
 
         return self._ask_confirm(autofix.question(name), job, "lease", {"job": "fix the failing tests", "project": name})
-
-    def _task_history(self) -> str:
-        tasks = self.tasks.recent(3)
-        if not tasks:
-            return "There are no tasks of several steps on record."
-        parts = []
-        for task in tasks:
-            done = sum(1 for state in task.step_states if state == "verified")
-            status = task.status.replace("_", " ")
-            parts.append(f"{task.goal}: {status}, {done} of {len(task.steps)} steps done")
-        return "Most recent first. " + ". ".join(parts) + "."
 
     def _offer_resume(self) -> str:
         """"resume the task": the offer and its approve (voice_os.longtask.LongTasks.offer_resume)."""

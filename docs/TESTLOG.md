@@ -2373,3 +2373,38 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
     test_codehelp, test_remember, test_phase7_flow, test_faults, test_plan_eval: **199 passed, 462 subtests** (19.1 s).
   - `ruff check src tests scripts`: All checks passed. `mypy --strict src`: Success, 121 files.
 - Not run: the whole suite (the lead's), any live check (T12, MANUAL-PENDING).
+
+## 2026-11-11 — p8-supervision (Phase 8 M8.3) (2026-11-11 00:26 MST)
+
+- New `tests/test_supervise.py`, 18 tests. Fail-before on an export of `8eff52d`
+  (`state/backups/program/overnight-2026-11-11/exports/base-8eff52d-supervision`, PYTHONPATH=<export>/src:<export>,
+  under the lock): the file fails to collect (`ImportError: cannot import name 'recovery' from 'voice_os'`); a copy
+  without the unit classes that import the new modules (`tests/test_supervise_behaviour.py` in the export) gives **6
+  failed**: the mid-step pause (IndexError: no supervisor heard it), "show me the plan" and friends ("I did not catch
+  that."), the retry and why-it-failed tests ("No command does that, and answering questions needs the local
+  model…"), and the network recovery ("Step 2, navigate to git hub: I could not connect to GitHub: the network is
+  down."). Output: `state/backups/program/overnight-2026-11-11/p8-supervision.before.txt`.
+- After, in the worktree under the lock: `tests/test_supervise.py tests/test_orchestrator.py tests/test_longtask.py
+  tests/test_parse_golden.py tests/test_voice_regression.py tests/test_m2.py`: **84 passed, 80 subtests**.
+  `VocabularyTests` ran with the models present (not skipped): 1 passed, so every new grammar word is in the small
+  model. Every test file importing voice_os.orchestrator, taskstore, longtask, ptt or parse (47 files): **1166 passed,
+  3984 subtests passed in 69.82s**. `mypy --strict src`: Success, 123 files. `ruff check src tests scripts`: All
+  checks passed. `scripts/capability_catalog.py --check`: up to date. Golden fixture unchanged.
+- Line counts: ptt.py 1964 (was 1974), autopilot.py 1092.
+- Live checks (microphone, real desktop, real network): MANUAL-PENDING.
+
+## 2026-11-11 — p8-supervision review rework (2026-11-11 00:38 MST)
+
+- Test-first: 10 new tests in `tests/test_supervise.py` (DictationTests 2, WhyAfterSingleCommandTests 1,
+  WithdrawTests 2, RaceTests 2, RecoveryTests.test_the_retry_cap_is_kept_with_the_task_across_its_continuations)
+  and 5 changed expectations (task named in "why did it fail"; found step verified; network 2+4+8 s). On the
+  previous head 99be374: **14 failed, 14 passed** (writer and page dictation as SUBFAILED): the dictation tests got
+  "No task of several steps is in progress or on record.", the single-command "why" got "No step of the task what
+  windows are open minimize this window failed.", the withdraw/race/lock tests failed on the missing behaviour.
+  Output: `state/backups/program/overnight-2026-11-11/p8-supervision.rework-before.txt`.
+- After, under the lock with models present: the reviewer's 14 files plus test_dictation (test_supervise,
+  test_orchestrator, test_longtask, test_observed, test_engine, test_task_approvals, test_autonomy, test_reliability,
+  test_scenario, test_phase7_flow, test_parse_golden, test_voice_regression, test_m2, test_layla, test_dictation):
+  **327 passed, 274 subtests, 0 skipped, in 33.94s**. The 47 files importing orchestrator, taskstore, longtask, ptt
+  or parse: **1174 passed, 3986 subtests in 69.40s**. `mypy --strict src`: Success, 123 files. ruff: clean.
+  Catalog: up to date. ptt.py 1964, autopilot.py 1092.

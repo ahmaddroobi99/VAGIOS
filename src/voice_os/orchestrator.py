@@ -32,6 +32,14 @@ does not give, or declares no verification (no check, no level, no expected
 outcome). After each step ran, its checkpoint (voice_os.taskstore
 .StepCheckpoint: outcome, evidence and what it produced, read from
 Hooks.observed) is written to the task store.
+
+Supervision and recovery (Phase 8 M8.3): "pause the task" (voice_os.supervise) holds the task in hand before its
+next step (Hooks.held), as the window's Pause does, but without pausing the microphone: the step in flight finishes
+and is checked, the next one does not start and is not failed, and the task is left interrupted for "resume the
+task". A paused task that waited for an approve is held with its request withdrawn (hold_waiting). A step that failed
+is tried again only as voice_os.recovery decides by its failure class (the class is kept in its checkpoint): an
+idempotent step of tier 0 or 1 whose class passes by itself, after a short wait Stop ends, within a small fixed
+budget. That budget only stops work; it never approves a step.
 """
 
 from __future__ import annotations
@@ -43,6 +51,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
+from voice_os import recovery
 from voice_os.contracts import APPROVALS, VERIFY_LEVELS, ActionResult, ActionSpec, Outcome, result_from_records
 from voice_os.snapshot import ContextSnapshot
 from voice_os.taskstore import Budget, StepCheckpoint, StoredTask, TaskStore
@@ -68,6 +77,9 @@ class Hooks:
     asked: Callable[[], Any] = lambda: None
     # True while the person has paused (the window's Pause): the task holds before its next step.
     paused: Callable[[], bool] = lambda: False
+    # True when the person said "pause the task" for this task (voice_os.supervise.Supervisor.holds): it holds before
+    # its next step as for ``paused``, and the microphone stays on.
+    held: Callable[[StoredTask], bool] = lambda _task: False
     # A step's state was just written to the task store (the task, the step's index, the state): what shows a task's
     # progress (the autopilot's checklist, "what are you doing") follows the step in hand.
     marked: Callable[[StoredTask, int, str], None] = lambda _task, _index, _state: None
@@ -131,10 +143,16 @@ def plan_problem(steps: Sequence[str], specs: Sequence[ActionSpec | None],
 
 
 class Orchestrator:
-    def __init__(self, hooks: Hooks, store: TaskStore, clock: Callable[[], float] = time.monotonic) -> None:
+    def __init__(self, hooks: Hooks, store: TaskStore, clock: Callable[[], float] = time.monotonic,
+                 sleep: Callable[[float], None] = time.sleep) -> None:
         self.hooks = hooks
         self.store = store
         self.clock = clock
+        # What a recovery's wait sleeps with (voice_os.recovery.wait); tests pass one that does not sleep.
+        self.sleep = sleep
+        # Tries again of failed steps, by task id, across the runs of one task in this session (an approval or a resume
+        # goes on in a new run): voice_os.recovery.MAX_RECOVERIES is a task's, not a run's.
+        self.recovered: dict[str, int] = {}
         # The task waiting for an approval of one of its steps; continued or ended by the actor.
         self.waiting_task: StoredTask | None = None
         self.waiting_index = 0
@@ -241,6 +259,8 @@ class Orchestrator:
         done: list[str] = []
         previewed = False
         began = self.clock()
+        # Tries again of failed steps this task made already (voice_os.recovery.MAX_RECOVERIES).
+        used = self.recovered.get(task.task_id, 0)
         self.waiting_task, self.waiting_request = None, None
         for index in range(start, total):
             step = steps[index]
@@ -255,6 +275,11 @@ class Orchestrator:
             if budget is None and self.clock() - began > MAX_SECONDS:
                 self.store.move(task, "failed", self.hooks.screen())
                 return f"I stopped before step {index + 1}: the task ran longer than {int(MAX_SECONDS // 60)} minutes.{rest}"
+            if self.hooks.held(task):
+                # "Pause the task": held as for the window's Pause, and the microphone stays on.
+                self.store.move(task, "interrupted", self.hooks.screen())
+                return " ".join([*done, f"Paused the task before step {index + 1} of {total}, {step}. Nothing more "
+                                        "of it runs until you say resume the task."])
             if self.hooks.paused():
                 # Held, not failed: this step never started, so it stays pending and the task can go on from it.
                 self.store.move(task, "interrupted", self.hooks.screen())
@@ -263,21 +288,23 @@ class Orchestrator:
                     return " ".join(done)
                 return " ".join([*done, f"Paused before step {index + 1} of {total}, {step}. Resume listening, then "
                                         "say resume the task."])
-            self.hooks.announce(f"Step {index + 1} of {total}: {step}.")
-            self.store.move(task, "running")
-            self._mark(task, index, "running")
-            self.hooks.begins(task, index)
-            # The step runs from its stored spec, as planned; its words are not planned again.
-            self.hooks.hand(task.specs[index] if index < len(task.specs) else None)
-            started = self.clock()
-            try:
-                said, records = self.hooks.run(step)
-            finally:
-                self.hooks.hand(None)
-                self.hooks.ran(task, index, self.clock() - started)
-            self.store.move(task, "verifying")
-            result = result_from_records(records, said)
-            self._checkpoint(task, index, result)
+            said, records, result = self._attempt(task, index, f"Step {index + 1} of {total}: {step}.")
+            tried = 0
+            while result.outcome is Outcome.FAILED and task.source != "autopilot":
+                # A failure that can pass by itself: the same step once more, within its class's small budget. The
+                # autopilot recovers its own rounds (voice_os.autopilot), so they are never tried again here too.
+                spec = task.specs[index] if index < len(task.specs) else None
+                failure = recovery.classify(result)
+                pause = recovery.decide(failure, spec, tried, used)
+                if pause is None or self.hooks.budget(task, index):
+                    break
+                self.hooks.announce(f"Step {index + 1} failed: {recovery.spoken(failure)}. I try it once more in "
+                                    f"{pause:g} seconds.")
+                if not recovery.wait(pause, self.hooks.cancelled, self.sleep):
+                    break
+                tried, used = tried + 1, used + 1
+                self.recovered[task.task_id] = used
+                said, records, result = self._attempt(task, index, f"Step {index + 1} of {total} again: {step}.")
             if records and all(record.get("evidence") == "dry run" for record in records):
                 # A dry run previews every step and runs none of them.
                 self._mark(task, index, "skipped")
@@ -327,13 +354,35 @@ class Orchestrator:
             return f"Done, the last {total - start} of {total} steps. " + " ".join(done)
         return f"Done, {total} steps. " + " ".join(done)
 
+    def _attempt(self, task: StoredTask, index: int, line: str) -> tuple[str, list[dict[str, Any]], ActionResult]:
+        """Run step ``index`` once from its stored spec (``line`` announces it): marked running first, on the budget
+        before it can have any effect, and checkpointed after. What it said, its records and its result."""
+        self.hooks.announce(line)
+        self.store.move(task, "running")
+        self._mark(task, index, "running")
+        self.hooks.begins(task, index)
+        # The step runs from its stored spec, as planned; its words are not planned again.
+        self.hooks.hand(task.specs[index] if index < len(task.specs) else None)
+        started = self.clock()
+        try:
+            said, records = self.hooks.run(task.steps[index])
+        finally:
+            self.hooks.hand(None)
+            self.hooks.ran(task, index, self.clock() - started)
+        self.store.move(task, "verifying")
+        result = result_from_records(records, said)
+        self._checkpoint(task, index, result)
+        return said, records, result
+
     def _checkpoint(self, task: StoredTask, index: int, result: ActionResult) -> None:
-        """The step's checkpoint after it ran: its outcome, evidence and the desktop it left (Hooks.observed)."""
+        """The step's checkpoint after it ran: its outcome, evidence, failure class (voice_os.recovery.classify) and
+        the desktop it left (Hooks.observed)."""
         try:
             after = self.hooks.observed()
         except Exception:
             after = None
-        self.store.checkpoint(task, index, StepCheckpoint.of(result.outcome, result.done, result.evidence, after))
+        self.store.checkpoint(task, index, StepCheckpoint.of(result.outcome, result.done, result.evidence, after,
+                                                             failure=recovery.classify(result)))
 
     def _mark(self, task: StoredTask, index: int, state: str) -> None:
         """A step's state: in the task store first, then to whoever shows the task's progress (Hooks.marked)."""
@@ -405,6 +454,17 @@ class Orchestrator:
             self.store.move(task, "completed", self.hooks.screen())
             return ""
         return self.run(task, index + 1)
+
+    def hold_waiting(self) -> None:
+        """"Pause the task" while its step waits for an approve: the step did not run, so it is pending again, and the
+        task is held (interrupted) for "resume the task", which asks that step's approval again when it runs. The
+        request it waited on is withdrawn by the actor first, so no approve said now runs it."""
+        task, index = self.waiting_task, self.waiting_index
+        if task is None:
+            return
+        self.waiting_task, self.waiting_request = None, None
+        self._mark(task, index, "pending")
+        self.store.move(task, "interrupted", self.hooks.screen())
 
     def stop_waiting(self) -> None:
         """Stop while a step waits for approval: the task ends cancelled and nothing more of it runs."""
