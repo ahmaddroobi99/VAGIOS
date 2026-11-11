@@ -323,10 +323,19 @@ class CloudModel:
             return f"{self.provider.label} must be reached over https."
         return ""
 
+    def models_now(self) -> list[str]:
+        """The models one ask would try now, in order: the provider's model, then its fallbacks (each a request of
+        its own, possibly to another company: OpenRouter forwards openai/gpt-4o to OpenAI), less those skipped for
+        having no credit."""
+        now = self.clock() if self.no_credit_models else 0.0
+        return [name for name in (self.provider.model, *self.provider.fallbacks)
+                if self.no_credit_models.get(name, 0.0) <= now]
+
     def ask(self, prompt: str, system: str = "", purpose: str = "", budget: Budget | None = None,
-            **options: int) -> Answer:
+            only: Sequence[str] | None = None, **options: int) -> Answer:
         """``purpose`` (voice_os.report.PURPOSES) is only written to the usage log, as one fixed word. ``budget``
-        bounds the requests of this ask (ModelChain.within); Stop raises Cancelled before the next request."""
+        bounds the requests of this ask (ModelChain.within); Stop raises Cancelled before the next request. ``only``
+        (a routed send, ModelChain.allowed) keeps the models asked to those it names."""
         problem = self.ready()
         if problem:
             return Answer(problem=problem)
@@ -336,9 +345,7 @@ class CloudModel:
         ]
         tokens = max(self.max_tokens, int(options.get("answer_tokens", 0) or 0))
         budget = budget or UNBOUNDED
-        now = self.clock() if self.no_credit_models else 0.0
-        names = [name for name in (self.provider.model, *self.provider.fallbacks)
-                 if self.no_credit_models.get(name, 0.0) <= now]
+        names = [name for name in self.models_now() if only is None or name in only]
         answer = Answer(problem=f"The {self.provider.label} key has no credit left." if not names
                         else f"{self.provider.label} gave no answer.")
         word = purpose_word(purpose)
@@ -549,8 +556,10 @@ class ModelChain:
 
     def __init__(self, models: Sequence[ChatModel], purpose: str = "",
                  routes: Mapping[str, Sequence[ChatModel]] | None = None, clock: Callable[[], float] = time.monotonic,
-                 budget: Budget = UNBOUNDED) -> None:
+                 budget: Budget = UNBOUNDED, allowed: Mapping[int, Sequence[str]] | None = None) -> None:
         self.models = list(models)
+        # For a routed send (llm.routed): the models each cloud provider may ask, by id() of its CloudModel.
+        self.allowed = {key: tuple(names) for key, names in (allowed or {}).items()}
         self.purpose = purpose
         self.routes = {name: list(chain) for name, chain in (routes or {}).items()}
         self.last_used = ""
@@ -562,14 +571,14 @@ class ModelChain:
         asked after either, a request's socket timeout is cut to the time left, and a reasoning retry is sent only
         when another request would still fit."""
         deadline = self.clock() + seconds if seconds > 0 else 0.0
-        return ModelChain(self.models, self.purpose, self.routes, self.clock, Budget(deadline, cancel))
+        return ModelChain(self.models, self.purpose, self.routes, self.clock, Budget(deadline, cancel), self.allowed)
 
     def for_purpose(self, purpose: str) -> ModelChain:
         """The chain for one kind of request: its route when config/agent.txt has one, else this chain's own
         order. Its cloud requests are logged under that purpose ("other" for a word not in PURPOSES)."""
         word = purpose_word(purpose)
         models = self.routes.get(word) or self.routes.get(_ROUTE_BEFORE.get(word, ""), self.models)
-        return ModelChain(models, purpose=word, clock=self.clock, budget=self.budget)
+        return ModelChain(models, purpose=word, clock=self.clock, budget=self.budget, allowed=self.allowed)
 
     @property
     def label(self) -> str:
@@ -611,6 +620,8 @@ class ModelChain:
             asker: Any = model
             extra: dict[str, Any] = ({"purpose": self.purpose, "budget": self.budget} if isinstance(model, CloudModel)
                                      else {})
+            if id(model) in self.allowed:
+                extra["only"] = self.allowed[id(model)]
             answer: Answer = (asker.ask(prompt, system=system, **options, **extra) if system
                               else asker.ask(prompt, **options, **extra))
             if not answer.problem:
@@ -755,18 +766,36 @@ def files_model(chain: Any) -> Any:
 
 
 # The bound "route" of a capability that sends project files or screen words to a model (voice_os.registry ROUTED):
-# LOCAL_ROUTE, or the names of every cloud model the run may reach, in the order they are asked, joined by
-# ROUTE_SEPARATOR; the approval question names them all (voice_os.controls.route_phrase).
+# LOCAL_ROUTE, or every concrete cloud model the run may ask, in the order asked ("<model> at <provider>": a
+# provider's fallback models are named too, since OpenRouter forwards each to its own company), joined by
+# ROUTE_SEPARATOR. The full list is bound, audited and shown with the plan; the question groups it by company
+# (voice_os.controls.route_phrase).
 LOCAL_ROUTE = "local"
 ROUTE_SEPARATOR = ", "
 ROUTE_CHANGED = "The cloud models changed since I asked, so I sent nothing. Say it again."
+# Model ids that let the service pick any model (OpenRouter's free and auto routers); "" is a service's own default
+# (Developers Digest). A routed send never goes to them: nobody could say who reads it.
+ROUTER_MODELS = frozenset({"", "openrouter/free", "openrouter/auto"})
 _LABEL_CHARACTERS = re.compile(r"[^A-Za-z0-9 ./:_-]")
+
+
+def _clean(text: str) -> str:
+    return _LABEL_CHARACTERS.sub("", text).strip()[:80]
 
 
 def route_name(model: Any) -> str:
     """A model's label as a route names it: no separator or other character a step argument may not hold."""
-    label = _LABEL_CHARACTERS.sub("", str(getattr(model, "label", ""))).strip()[:80]
+    label = _clean(str(getattr(model, "label", "")))
     return label if label and label != LOCAL_ROUTE else "a cloud model"
+
+
+def route_entries(model: Any) -> list[str]:
+    """What a route names for one cloud member: each model a CloudModel would try now, as "<model> at
+    <provider>", less the router ids (ROUTER_MODELS); another cloud stand-in by its label."""
+    if not isinstance(model, CloudModel):
+        return [route_name(model)]
+    host = _clean(model.provider.label) or "a cloud provider"
+    return [f"{_clean(name)} at {host}" for name in model.models_now() if name not in ROUTER_MODELS and _clean(name)]
 
 
 def _members(model: Any, purpose: str) -> tuple[Any, list[Any]]:
@@ -781,25 +810,41 @@ def local_only(model: Any) -> Any:
 
 
 def _kept(model: Any, names: Sequence[str]) -> Any:
-    """``model`` with only its local models and the cloud models ``names`` names, in its own order."""
-    if isinstance(model, ModelChain):
-        kept = [member for member in model.models if not is_cloud(member) or route_name(member) in names]
-        return ModelChain(kept, model.purpose, clock=model.clock, budget=model.budget) if kept else None
-    if model is None or (is_cloud(model) and route_name(model) not in names):
+    """``model`` with only its local models and the cloud models ``names`` names, in its own order; each CloudModel
+    kept may ask only its named models (ModelChain.allowed)."""
+    members = model.models if isinstance(model, ModelChain) else [model] if model is not None else []
+    kept: list[Any] = []
+    allowed: dict[int, list[str]] = {}
+    for member in members:
+        if not is_cloud(member):
+            kept.append(member)
+        elif isinstance(member, CloudModel):
+            host = _clean(member.provider.label) or "a cloud provider"
+            mine = [name for name in member.models_now() if f"{_clean(name)} at {host}" in names
+                    and name not in ROUTER_MODELS]
+            if mine:
+                kept.append(member)
+                allowed[id(member)] = mine
+        elif route_name(member) in names:
+            kept.append(member)
+    if not kept:
         return None
-    return model
+    if isinstance(model, ModelChain):
+        return ModelChain(kept, model.purpose, clock=model.clock, budget=model.budget, allowed=allowed)
+    return model if not allowed else ModelChain(kept, allowed=allowed)
 
 
 def route_label(model: Any, purpose: str = "", cloud_allowed: bool = True) -> str:
-    """Where a request of ``purpose`` may go now: LOCAL_ROUTE when the first ready model of that route runs on
-    this computer (or none is ready, or ``cloud_allowed`` is False), else every ready cloud model of the route, in
-    order (a failing one falls through to the next). Computed in code from the configured chain, never from a
-    model's answer."""
+    """Where a request of ``purpose`` may go now: LOCAL_ROUTE when the first ready model of that route that may
+    get routed text runs on this computer (or none is ready, or ``cloud_allowed`` is False), else every concrete
+    cloud model of the route it may reach, in order (a failing one falls through to the next). Computed in code
+    from the configured chain, never from a model's answer."""
     _chain, members = _members(model, purpose)
-    first = next((member for member in members if not member.ready()), None)
-    if not cloud_allowed or first is None or not is_cloud(first):
+    ready = [member for member in members if not member.ready()]
+    usable = [member for member in ready if not is_cloud(member) or route_entries(member)]
+    if not cloud_allowed or not usable or not is_cloud(usable[0]):
         return LOCAL_ROUTE
-    names = [route_name(member) for member in members if is_cloud(member) and not member.ready()]
+    names = [name for member in usable if is_cloud(member) for name in route_entries(member)]
     return ROUTE_SEPARATOR.join(dict.fromkeys(names))
 
 
@@ -825,6 +870,7 @@ def routed(model: Any, arguments: Mapping[str, str], purpose: str = "", cloud_al
     return _kept(chain, route.split(ROUTE_SEPARATOR)), ""
 
 
-__all__ = ["LOCAL_ROUTE", "PROVIDERS", "ROUTE_CHANGED", "ROUTE_SEPARATOR", "Budget", "CloudModel", "ModelChain",
-           "Provider", "agent_chain", "default_chain", "files_model", "for_purpose", "local_only", "purpose_word",
-           "model_words", "record_usage", "route_label", "route_name", "routed", "scrub", "speakable", "usage_summary", "within_step"]
+__all__ = ["LOCAL_ROUTE", "PROVIDERS", "ROUTER_MODELS", "ROUTE_CHANGED", "ROUTE_SEPARATOR", "Budget", "CloudModel",
+           "ModelChain", "Provider", "agent_chain", "default_chain", "files_model", "for_purpose", "local_only",
+           "model_words", "purpose_word", "record_usage", "route_entries", "route_label", "route_name", "routed",
+           "scrub", "speakable", "usage_summary", "within_step"]

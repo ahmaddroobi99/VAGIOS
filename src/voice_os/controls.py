@@ -1208,10 +1208,35 @@ def goal_line(capability: str, arguments: dict[str, str]) -> str:
     return browsing.get(capability, "Run a control.")
 
 
+# The company that made a model, from its id ("openai/gpt-oss-120b" at Groq is still OpenAI's model).
+_MAKERS = {"deepseek": "DeepSeek", "openai": "OpenAI", "gpt": "OpenAI", "qwen": "Qwen", "meta-llama": "Meta",
+           "llama": "Meta", "google": "Google", "gemini": "Google", "mistralai": "Mistral", "mistral": "Mistral",
+           "anthropic": "Anthropic", "claude": "Anthropic", "nvidia": "NVIDIA", "moonshotai": "Moonshot",
+           "kimi": "Moonshot", "x-ai": "xAI", "grok": "xAI"}
+
+
+def _maker(model: str) -> str:
+    head = model.split("/", 1)[0] if "/" in model else model
+    for prefix, maker in _MAKERS.items():
+        if head == prefix or (("/" not in model) and head.startswith(prefix)):
+            return maker
+    return head.split("-", 1)[0] or model
+
+
+def _joined(words: list[str], last: str) -> str:
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + f" {last} {words[-1]}"
+
+
 def route_phrase(route: str) -> str:
-    """Every cloud model a bound route (voice_os.llm.route_label) may reach, in order: "A, a cloud model" or "A, or
-    if it fails B, or if that fails C, cloud models"."""
+    """The cloud models a bound route (voice_os.llm.route_label) may reach, said briefly: their makers in order and
+    the services they go through ("DeepSeek, then OpenAI models through OpenRouter, cloud models each named in the
+    plan"; "show the plan" says them). Every model is in the route itself, which is bound, audited and in the plan
+    (voice_os.task.describe). A route of stand-ins without a service names each one in order."""
     names = route.split(", ")
+    if all(" at " in name for name in names):
+        makers = list(dict.fromkeys(_maker(name.rsplit(" at ", 1)[0]) for name in names))
+        hosts = list(dict.fromkeys(name.rsplit(" at ", 1)[1] for name in names))
+        return f"{', then '.join(makers)} models through {_joined(hosts, 'and')}, cloud models each named in the plan"
     if len(names) == 1:
         return f"{names[0]}, a cloud model"
     later = "".join(f", or if that fails {name}" for name in names[2:])

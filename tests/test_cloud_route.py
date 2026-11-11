@@ -334,5 +334,76 @@ class HonestWordsTests(unittest.TestCase):
         self.assertEqual(said, "The cloud models changed since I asked, so I sent nothing. Say it again.")
 
 
+class ShippedChainTests(unittest.TestCase):
+    """The shipped config/agent.txt and config/cloud-models.txt, every key set, a fake transport: a provider's own
+    fallback models are named and bound like any other, and a router that picks the model never gets routed text."""
+
+    def _actor(self, transport: object) -> object:
+        import tempfile
+        from pathlib import Path
+
+        from tests.test_autonomy import Scripted
+        from tests.test_deepseek_routes import _shipped_chain
+
+        fix_tests.FixTests.setUp(self)  # type: ignore[arg-type]
+        log = Path(tempfile.mkdtemp()) / "usage.jsonl"
+        self.chain = _shipped_chain(transport, log, Scripted("local words"))  # type: ignore[arg-type]
+        return _actor(self.desk, files=self.actor.runtime.files, local_model=self.chain)  # type: ignore[attr-defined]
+
+    def test_flash_rate_limited_falls_back_to_gpt_4o_only_because_gpt_4o_is_named(self):
+        from tests.test_deepseek_routes import FLASH as DS_FLASH, Requests, _reply
+
+        transport = Requests(429, _reply("It adds two numbers.", model="openai/gpt-4o"))
+        actor = self._actor(transport)
+        asked = actor.accept("explain this file")  # type: ignore[attr-defined]
+        self.assertEqual(asked, "Say approve to send project files to DeepSeek, then OpenAI, then Qwen, then Google "
+                                "models through OpenRouter, Groq and Google Gemini, cloud models each named in the "
+                                "plan, to explain the file open in VS Code.")
+        route = actor.runtime.pending.steps[0].arguments["route"]  # type: ignore[attr-defined]
+        self.assertTrue(route.startswith(f"{DS_FLASH} at OpenRouter, openai/gpt-4o at OpenRouter, openai/gpt-oss-120b "
+                                         "at Groq, qwen/qwen3.8-27b at Groq"), route)
+        # Developers Digest's own default model is the service's choice: it never gets routed text.
+        self.assertNotIn("Developers Digest", route)
+        self.assertIn("openai/gpt-4o at OpenRouter", actor.accept("show the plan"))  # type: ignore[attr-defined]
+        self.assertEqual(transport.seen, [])
+        self.assertEqual(actor.accept("approve"), "About calc/ops.py. It adds two numbers.")  # type: ignore[attr-defined]
+        self.assertEqual(transport.models, [DS_FLASH, "openai/gpt-4o"])
+        record = actor.runtime.audit.records[-1]  # type: ignore[attr-defined]
+        self.assertEqual(record["arguments"]["route"], route)
+
+    def test_a_model_out_of_credit_after_the_question_changes_the_route_and_nothing_is_sent(self):
+        from tests.test_deepseek_routes import FLASH as DS_FLASH, Requests
+
+        transport = Requests()
+        actor = self._actor(transport)
+        actor.accept("explain this file")  # type: ignore[attr-defined]
+        openrouter = next(model for model in self.chain.models if getattr(model, "label", "") == f"OpenRouter {DS_FLASH}")
+        openrouter.no_credit_models[DS_FLASH] = openrouter.clock() + 600.0
+        self.assertEqual(actor.accept("approve"),  # type: ignore[attr-defined]
+                         "The cloud models changed since I asked, so I sent nothing. Say it again.")
+        self.assertEqual(transport.seen, [])
+
+    def test_a_router_that_picks_any_model_never_gets_routed_text(self):
+        from dataclasses import replace
+
+        from tests.test_autonomy import Scripted
+        from tests.test_deepseek_routes import Requests, _provider
+        from voice_os.llm import CloudModel, route_label, routed
+
+        transport = Requests(429, 429)
+        free = CloudModel(replace(_provider("openrouter-free"), model="x/a:free", fallbacks=("openrouter/free",)),
+                          environ={"OPENROUTER_API_KEY": "k"}, opener=transport)
+        local = Scripted("local words")
+        chain = ModelChain([free, local])
+        route = route_label(chain)
+        self.assertEqual(route, "x/a:free at OpenRouter free models")
+        model, changed = routed(chain, {"route": route})
+        self.assertEqual((model.ask("explain").text, changed), ("local words", ""))
+        self.assertEqual(transport.models, ["x/a:free"])
+        # A chain whose only cloud model is a service's own pick is a local route.
+        digest = CloudModel(_provider("devdigest"), environ={"DEVDIGEST_API_KEY": "k"}, opener=transport)
+        self.assertEqual(route_label(ModelChain([digest, local])), "local")
+
+
 if __name__ == "__main__":
     unittest.main()
