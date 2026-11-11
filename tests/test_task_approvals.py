@@ -9,6 +9,7 @@ the real desktop: desktops, screens, /proc and the fix job are fakes.
 from __future__ import annotations
 
 import contextlib
+import io
 import os
 import re
 import shutil
@@ -390,6 +391,78 @@ class CancelTaskTests(unittest.TestCase):
         self.assertFalse(self.plan_file.exists())
         self.assertEqual(actor.tasks.recent(1)[0].status, "cancelled")
         self.assertEqual(actor.accept("continue the plan"), "There is no paused plan.")
+
+    def _restored_behind_the_store(self, saves: bool = True):
+        """EXECUTION_STATE_MACHINE §7, known limit: Autopilot.save swallows an OSError (autopilot.py:311-314). After a
+        failed save and a restart the kept plan counts fewer rounds than the task store holds, so its next round's id
+        is one already stored, and the task store refuses that create. ``saves``: whether the plan file can be written
+        after the restart. The restarted actor, its plan's id and goal."""
+        import voice_os.autopilot as autopilot
+        from voice_os import taskstore
+
+        old = autopilot.SEGMENT
+        autopilot.SEGMENT = 1  # one step a round: Pause holds the plan between rounds
+        self.addCleanup(setattr, autopilot, "SEGMENT", old)
+        goal = "tell me what windows are open and save the file"
+        actor = self._actor(_plan(["tell me what windows are open", "save the file"],
+                                  {"part": 1, "do": "what windows are open"}, {"part": 2, "do": "save the file"}))
+        run = actor.orchestrator.hooks.run
+
+        def run_then_pause(step):
+            said = run(step)
+            actor.paused = True  # the window's Pause, pressed while the first step ran
+            return said
+
+        actor.orchestrator.hooks.run = run_then_pause
+        self.assertTrue(actor.accept(f"autopilot {goal}").endswith(
+            "Paused the plan after 1 of 2 steps. Resume listening, then say continue the plan, or stop."))
+        plan_id = actor.autopilot.held.task_id
+        # Round 2 was stored (it failed before its step ran), but the plan file that counted it was not written.
+        lost = actor.tasks.create(f"{plan_id}-2", goal, ["save the file"], [2], "autopilot")
+        actor.tasks.move(lost, "planned")
+        actor.tasks.move(lost, "failed")
+        later = self._actor()  # a restart: the plan is restored from its file, which still counts one round
+        self._refused(later, plan_id, saves)
+        return later, plan_id, goal
+
+    def _refused(self, actor, plan_id, saves):
+        from voice_os import taskstore
+
+        failing = mock.patch("voice_os.autopilot.write_private", side_effect=OSError("disk full"))
+        with contextlib.redirect_stderr(io.StringIO()), failing if not saves else contextlib.nullcontext(), \
+                self.assertRaises(taskstore.TransitionRefused) as caught:
+            actor.accept("continue the plan")
+        self.assertEqual(caught.exception.refusal, taskstore.Refusal(f"{plan_id}-2", "task", "failed", "created",
+                                                                     taskstore.STORED))
+        self.assertEqual(self.desk.keys, [])
+
+    def test_a_round_id_already_stored_is_refused_once_and_the_plan_goes_on_when_asked_again(self):
+        later, _plan_id, _goal = self._restored_behind_the_store()
+        # The refused round was counted and saved before it started, so the next one has a new id; its step never ran,
+        # so it runs now, once, after its own approve. A restart in between goes on the same way.
+        again = self._actor()
+        self.assertEqual(again.accept("continue the plan"),
+                         "Say approve to press the keys for save in the window titled parse.py - OS - Visual Studio "
+                         "Code.")
+        self.assertTrue(again.accept("approve").startswith("Pressed Ctrl+S in VS Code: parse.py is saved."))
+        self.assertEqual(self.desk.keys, [(102, "ctrl+s")])
+        self.assertEqual(again.accept("continue the plan"), "There is no paused plan.")
+
+    def test_a_round_id_already_stored_ends_with_cancel_the_task(self):
+        later, plan_id, goal = self._restored_behind_the_store(saves=False)
+        # Where the plan file still cannot be written, each restart repeats the one refusal; "cancel the task" ends it.
+        later = self._actor()
+        self._refused(later, plan_id, saves=False)
+        self.assertEqual(later.accept("cancel the task"), f"Cancelled the task {goal}. Nothing more of it will run.")
+        self.assertFalse(self.plan_file.exists())
+        self.assertEqual(later.accept("continue the plan"), "There is no paused plan.")
+        self.assertEqual(self.desk.keys, [])
+        # The plan's restored round count named round 1 as its latest, so the stored round 2 stays failed and "resume the
+        # task" offers it on its own, behind its approve (as for any failed task: unchanged behaviour).
+        self.assertEqual(later.tasks.get(f"{plan_id}-2").status, "failed")
+        self.assertTrue(later.accept("resume the task").endswith("Say approve to continue from step 1, or reject."))
+        later.accept("reject")
+        self.assertEqual(self.desk.keys, [])
 
     def test_cancel_while_pause_holds_a_plan_cancels_that_plan_not_an_older_task(self):
         import voice_os.autopilot as autopilot
