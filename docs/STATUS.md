@@ -73,3 +73,11 @@ microphone driving, new external APIs, or deletion of user content.
   `b90df9b`: Codex's 887215c ported file by file, its reviewed defects fixed test-first (DECISIONS 2026-11-10).
   Not merged or pushed; it needs an independent review, then Ahmad's word. Schema 2 is one-way: back up
   `state/context.sqlite3` before running it. Results: TESTLOG 2026-11-10.
+
+## 2026-11-10 — Schedule runs bound to what was approved (`fix/sec-s1-schedule-fire-binding`)
+
+- Worktree `/home/ahmad/Desktop/OS/.claude/worktrees/sec-s1-schedule-fire-binding`, branch
+  `fix/sec-s1-schedule-fire-binding` from `f50a5fd`. Security batch items s1, s2 and s3 were reproduced on
+  `f50a5fd` and fixed test-first (DECISIONS and TESTLOG 2026-11-10). Not merged or pushed. A schedule file written
+  before this change has no capability recorded for its commands, so those commands are refused when they fall due
+  and must be scheduled again. Reminders are unaffected.

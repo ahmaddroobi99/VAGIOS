@@ -2066,3 +2066,33 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
 - **Static checks:** `mypy --strict src`: Success: no issues found in 118 source files. `ruff check src tests
   scripts`: All checks passed! `scripts/capability_catalog.py --check`: up to date. `ptt.py` 1987,
   `autopilot.py` 1092, unchanged.
+
+## 2026-11-10 — sec-s1-schedule-fire-binding (`fix/sec-s1-schedule-fire-binding`, base `f50a5fd`)
+
+- **Fail before:** `tests/test_schedules.py`, copied into an export of `f50a5fd`
+  (`state/backups/program/overnight-2026-11-11/exports/sec-s1-f50a5fd`, PYTHONPATH set to the export), under the
+  lock: 14 failed, 21 passed. Observed on the base:
+  - s1: "at nine pm click ok" was previewed as "It runs without asking, as when you say it." A `click ok` that
+    fell due clicked: "Scheduled: click ok. I clicked ok in git-cola, but nothing visible changed." The same
+    happened for "click continue", "click the third button" and "switch to the next tab". "press enter" was kept
+    at tier 3.
+  - s2: with an autofix lease open for `run_tests` in calc, a scheduled "run the tests of calc", previewed as "It
+    will ask you to say approve each time", ran unasked: "Scheduled: run the tests of calc. Tests of calc, … 2
+    failed." When the words planned to `launch_application` at fire time, the run tried to open Mousepad.
+    No `run_schedule` audit row was written.
+  - s3: no outcome was kept in the file (KeyError 'outcome'), and an expired question produced no record and
+    nothing was said.
+- **Pass after (worktree):** `tests/test_schedules.py` 30 passed, 15 subtests passed. The new tests are in
+  `FireBindingTests`. `FireTests.test_a_due_task_runs…` now finds the step's row before the `run_schedule` row.
+  `tests/test_action_specs.py` (`click send` is now refused, not kept at tier 3) 26 passed, 26 subtests.
+- **Targeted runs under the lock:**
+  - test_schedules, test_action_specs, test_approvals, test_autofix, test_parse_golden, test_voice_regression,
+    test_m2, test_voice_conditions, test_agentjobs, test_clicks, test_bound_targets: 281 passed + the
+    action_specs fix (26 passed) on a rerun.
+  - test_context, test_autonomy, test_capability_contract, test_engine, test_commands, test_cancel_safety,
+    test_fileagent, test_faults, test_fuzzy, test_plan_eval, test_remember, test_injection: 301 passed, 1797
+    subtests.
+  - test_m6, test_m3, test_target_faults, test_planning, test_webcatalog, test_step_tokens, test_taskplan: 119
+    passed, 1024 subtests.
+- **Static checks:** `mypy --strict src`: Success, 118 source files. `ruff check src tests scripts`: All checks
+  passed! `capability_catalog.py --check`: up to date. ptt.py is 1987 lines and autopilot.py 1092, both unchanged.
