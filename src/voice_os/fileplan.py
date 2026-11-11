@@ -327,19 +327,24 @@ def relative_to_home(home: Path, path: Path) -> PurePosixPath | None:
     return None
 
 
+# Where a name joins two words with no mark between: a lower-case letter then a capital ("RoboticsNotes"), or a letter
+# beside a digit ("robotics2026"). Split there for topic words only, so "robotics" is found in both.
+_JOINS = re.compile(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Za-z])(?=[0-9])|(?<=[0-9])(?=[A-Za-z])")
+
+
 def _has_word(name: set[str], word: str) -> bool:
     return word in name or word + "s" in name or (word.endswith("s") and word[:-1] in name)
 
 
 def organize_sources(home: Path, words: list[str], kind: str, inside: PurePosixPath) -> list[PurePosixPath]:
     """Visible files below home whose names hold every word as a whole word (a plural "s" either way: "robot" finds
-    "robots"), of the kind, not already inside ``inside``. "ai" is not in "email", nor "ros" in "across"."""
+    "robots"; words joined by a capital or a digit are apart: "RoboticsNotes", "robotics2026"), of the kind, not already inside ``inside``. "ai" is not in "email", nor "ros" in "across"."""
     found: list[PurePosixPath] = []
     for path in fileagent.walk(home, depth=DEPTH):
         relative = relative_to_home(home, path)
         if relative is None or relative.parts[: len(inside.parts)] == inside.parts:
             continue
-        name = set(_name_words(path.name).split())
+        name = set(_name_words(_JOINS.sub(" ", path.name)).split())
         if all(_has_word(name, word) for word in words) and of_kind(path.name, kind):
             found.append(relative)
     return found

@@ -307,6 +307,20 @@ class OrganizeTests(FileOpsCase):
         self.assertTrue(said.startswith("I would move 3 files into Documents/Robotics"), said)
         self.assertFalse((self.home / "Documents" / "Robotics").exists())
 
+    def test_topic_words_are_found_beside_digits_and_inside_joined_capitalized_names(self):
+        wanted = [_touch(self.home / "Desktop" / name) for name in
+                  ("robotics_notes.txt", "robotics-2026.pdf", "my.robotics.txt", "robotics2026.pdf", "RoboticsNotes.txt")]
+        for name in ("emailRobot.txt", "AcrossTheBoard.txt", "roboticsnotes.txt"):
+            _touch(self.home / "Desktop" / name)
+        self.remember()
+        said = self.say("organize my robotics files")
+        self.assertTrue(said.startswith("Say approve to move 5 files into"), said)
+        self.assertEqual(sorted(operation.source for operation in self.waiting_plan().moves()),
+                         sorted(str(path.relative_to(self.home)) for path in wanted))
+        self.say("reject")
+        self.assertIn("I found no", self.say("organize my ai files"))
+        self.assertIn("I found no", self.say("organize my ros files"))
+
     def test_dry_run_and_read_only_write_no_state(self):
         self.robotics()
         self.remember()
