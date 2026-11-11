@@ -709,9 +709,8 @@ class Autopilot:
                 # A dry run previews every step and runs none.
                 return said
             return f"{said} Autopilot ended."
-        if not states:
-            # No per-step record (tests, or a run that did not start): its status decides; none at all is unknown.
-            states = [{"completed": "verified", "": "running"}.get(status, "failed")] * len(segment)
+        if not states:  # no per-step record (tests, a run that did not start): its status decides; none: unknown
+            states = [{"completed": "verified", "": "unknown"}.get(status, "failed")] * len(segment)
         failed_at: int | None = None
         for offset, step in enumerate(segment):
             state = states[offset] if offset < len(states) else "pending"
@@ -764,11 +763,11 @@ class Autopilot:
         assert plan is not None
         session.state = "recovering"
         session.note(step.id, f"failed ({state})")
-        if state == "running":
-            # The outcome is unknown: the step may have happened. It is never repeated.
+        if state in {"running", "unknown"}:
+            # The outcome is unknown: the step may have happened. It is never repeated ("unknown": no record to resume).
             session.unknown.append(step.id)
-            return self._finish(session, f"{said} I will not repeat a step that may have happened; check it, then "
-                                         "say resume the task or tell me what to do next.")
+            then = "yourself" if state == "unknown" else "then say resume the task or tell me what to do next"
+            return self._finish(session, f"{said} I will not repeat a step that may have happened; check it {then}.")
         if state in {"pending", "skipped"}:
             # The run stopped before this step for a reason of its own (dictation began, an approval was refused).
             return self._finish(session, said)

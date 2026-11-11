@@ -528,7 +528,9 @@ class LoopTests(unittest.TestCase):
         said = pilot.resume("Closed.")
         self.assertNotIn("carried out and checked", said)
         self.assertIn("I have no record of what that run did", said)
-        self.assertIn("check it, then say resume the task", said)
+        # Nothing of that run is left to resume: the person is not told to say resume the task.
+        self.assertIn("I will not repeat a step that may have happened; check it yourself.", said)
+        self.assertNotIn("resume", said)
         self.assertEqual(pilot.last.done, {})
         self.assertEqual(pilot.last.unknown, ["s1"])
         self.assertEqual(pilot.last.state, "failed")
