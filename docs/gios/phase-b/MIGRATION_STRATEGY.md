@@ -48,7 +48,7 @@ gateway is not).
 | # | Unit | Depends on | Touches | Status |
 |---|---|---|---|---|
 | 1 | `lifecycle_states` + read-only adopters (`taskstore` constants, `audit.last_failure`, `recall`) | — | 1 new module, 3 small edits, tests | **this branch** |
-| 2 | `TaskStore.move` enforces `TASK_TRANSITIONS`; `mark_step` enforces `STEP_TRANSITIONS` | 1 | `taskstore`, tests | proposed (behaviour change: an illegal write raises) |
+| 2 | `TaskStore.move` enforces `TASK_TRANSITIONS`; `mark_step` enforces `STEP_TRANSITIONS` | 1 | `taskstore`, `longtask.go_on`, tests | branch `feat/lifecycle-enforce` (an illegal write raises; EXECUTION_STATE_MACHINE §7) |
 | 3 | `parameters` reading `config/` unchanged + ignored-line report | — | new leaf; `report`, `motion` loaders | proposed |
 | 4 | `CapabilityManifest` generated from the registry, checked by `capability_catalog.py --check` | — | new leaf; script | proposed |
 | 5 | `authorise()` and migration of the five askers | — | new leaf; `forms`, `writing`, `runtime`; `ptt` only net-negative | proposed |

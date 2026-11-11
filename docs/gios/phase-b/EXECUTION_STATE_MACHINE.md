@@ -260,6 +260,65 @@ Implements (`lifecycle_states.py`, no `voice_os` import): `State`; `LIVE`, `RESU
 `COMMAND_TRANSITIONS`, `TASK_TRANSITIONS`, `STEP_TRANSITIONS`, `can_move`, `level_of`; `names(vocabulary, states)`; `record_completed(record)`.
 Adopted by `taskstore` (`STATUSES`, `OPEN`, `STEP_STATES`, the resumable statuses), `audit.last_failure`, `recall`.
 
-Leaves for later units, each separately approved: enforcing transitions in `TaskStore.move` (a refused write is a
-behaviour change); a V2 `previewed` status (schema 5); one rule for "done" shared by `classify` and `recall`
+Leaves for later units, each separately approved: enforcing transitions in `TaskStore.move` (done in unit 2, §7); a V2 `previewed` status (schema 5); one rule for "done" shared by `classify` and `recall`
 (§2.2.5); adopting the vocabulary in `runtime`, `orchestrator`, `autopilot`, `ptt` (budgets apply).
+
+## 7. What unit 2 enforces (branch `feat/lifecycle-enforce`, 2026-11-11)
+
+`voice_os.taskstore` checks **every write of a stored task** against this document's tables, through
+`lifecycle_states.level_of`: `STORED_TASK` → `TASK_TRANSITIONS` for the status, `STORED_STEP` → `STEP_TRANSITIONS` for
+each step's state. The table is deterministic data in `lifecycle_states`; the store adds no move of its own.
+
+| Write | Checked |
+|---|---|
+| `TaskStore.move` | the status, stored row → new |
+| `TaskStore.mark_step` | the step's state, stored row → new; and the status the caller's copy holds |
+| `TaskStore.checkpoint`, and the re-save `orchestrator.prepared` makes (`move(task, task.status)`) | the status and every step state the caller's copy holds, against the row |
+| `TaskStore.create` | refused when the id is already stored (it would reset the task to `created`); reason `STORED` |
+| `TaskStore.interrupt_open` (its SQL) | matches only `INTERRUPTIBLE`: the open statuses the task table lets become `interrupted`, derived from the table (equal to `OPEN` today, tested) |
+| `set_budget`, `confirm`, `forget`, trimming | no lifecycle state; unchanged, but written in the same kind of transaction |
+
+**Atomic.** Check and write are one SQLite transaction: `BEGIN IMMEDIATE` (the write lock is taken before the row is
+read), the stored `status` and `step_states` read, the move checked **from the stored row, never from the caller's
+copy**, then `UPDATE … WHERE id = ? AND status = ? AND step_states = ?` with the row count verified (1, or the reason
+`CHANGED`). An in-process lock serialises the in-memory store's one shared connection. Tested with a second connection
+holding the file's lock while a move waits (the move then sees the other writer's `cancelled` and is refused), and
+with two connections and two threads racing `completed` against `cancelled` (15 rounds each: exactly one wins).
+
+**Resume edges.** A move out of `interrupted` or `failed` (`RESUME_FROM`), at the task or the step level, other than to
+`cancelled`, is allowed only inside `TaskStore.resuming(task_id)`, which `LongTasks.go_on` holds while it marks the
+skipped step, completes the task or runs it on (that is where "resume the task" and "retry the failed step" go after
+their approve, §3.2). Cancelling an interrupted or failed task needs no resume (`ptt` "cancel the task", a spent budget
+in `orchestrator.resumable`).
+
+**Idempotency.** Writing the state the row already has is **no move**: allowed from every state, settled ones
+included, and the row's other fields (screen, specs, checkpoints) are written as given (`prepared` relies on it). So
+a retried `move`, `mark_step` or `checkpoint` of the same values leaves the same row, and a stale copy repeating a
+move another copy already made is a no-op. `confirm` was already keyed by (task, step).
+
+**Rejection.** A refused write writes nothing and leaves the caller's object as it was. It is logged on stderr as one
+line, as the stores log their errors (`taskstore: refused task <id>: <from> -> <to> (<level> level): <reason>`; ids
+and stored words only, never the goal), kept in `TaskStore.refusals` (last 20), and raised as
+`taskstore.TransitionRefused` (a `ValueError`, what `move` already raised for a word that is no status) carrying a
+frozen `taskstore.Refusal(task_id, level, from_state, to_state, reason, index)`. Reasons: `NOT_ALLOWED` (the table),
+`NOT_A_RESUME`, `UNKNOWN` (a stored word this Voice OS does not know), `CHANGED`, `STORED`. **No caller catches it**: the
+run stops at the refused write, so nothing more of that task runs (tested: a task cancelled by another writer while
+its step ran stops before its next step). No caller's reply was changed. What a person would hear on a refusal is the
+window's existing reply for any error, "That did not finish." (`panel._worker`); no path the suite reaches makes a
+refused write.
+
+**Stored data.** No schema change. Rows in states the tables cannot move out of (`completed`, `cancelled`) or with a
+word this Voice OS does not know load, list, are offered or not by `resumable`, are forgotten and trimmed exactly as
+before; only a move out of them is refused. A row that is missing (forgotten while its task ran) is written again by
+the next write, as before: there is no stored state to move from. A damaged `step_states` list is not checked step by
+step.
+
+**Evidence.** Before the change a scratch recorder over 30 modules (651 tests) saw no refused move from `src/` and
+only test fixtures writing moves no code makes (created → running/failed/completed/awaiting_approval, completed →
+interrupted, completed → running in `test_the_retry_cap_is_kept_with_the_task_across_its_continuations`). Those fixtures
+now move by allowed paths; that one test now holds its task before step 3 ("pause the task") and continues it inside
+`resuming`, its assertions on the continuation unchanged; `ConformanceTests` leaves no test out. Commands and counts:
+`docs/log.d/2026-11-11-lifecycle-enforce.testlog.md`.
+
+Not enforced by unit 2: the command level (`Task.status`, in memory in `runtime`) and the autopilot's `Session.state`
+(in memory and `state/autopilot.json`, not the task store); both stay under the conformance recorder.
