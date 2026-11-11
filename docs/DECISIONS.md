@@ -1495,3 +1495,35 @@ Written 2026-11-10 21:56 MST, after the independent review in main `state/backup
   the token prefixes, ...) is not searched; output is the same with and without that check over 351 files, and
   `_withhold` over this repository's .py files went from 6.9 s to 1.5 s. Known limit: a plural name with an unquoted
   value after `=` (`tokens = abc`) is not counted, so code such as `tokens = parts` is kept.
+
+## 2026-11-10 — A schedule's run is bound to the capability and tier it was approved for (`fix/sec-s1-schedule-fire-binding`)
+
+- **Decision (s1):** a schedule never keeps a command whose capability clicks, presses keys or picks on whatever
+  the screen shows then (`schedules.SCREEN_METHODS`: method `click`, `keys` or `atspi`, so click_control,
+  click_hint, click_pointer, press_keys, key_action, menu_key, pick_result, the on-screen options, switch_tab and
+  page_control). The check uses the spec's capability, not the words, and it runs again when the schedule falls due,
+  so a click written into the file by hand is refused too. "open firefox" and "maximize firefox" still schedule.
+  **Alternative:** ask at fire time with the approval bound to the resolved window and control. **Reason:** nobody
+  may be present at fire time. The control does not exist when the schedule is made, so no approval given then can
+  cover it. A tier-1 "click ok" pressed whatever dialog was in front: on `f50a5fd` it clicked OK in a
+  "Push to origin?" dialog.
+- **Decision (s2):** the schedule file keeps the capability and tier its preview named (`Schedule.capability`,
+  `.tier`). The words are still planned when they fire (2026-11-08 decision; no ActionSpec or target is stored).
+  The run sets `Runtime.unattended`, and `_begin_step` refuses a first step of another capability or tier, or a task
+  of more than one step. It says "Its words now mean another command than the one you scheduled, so I did not run
+  it." and logs the refusal. A schedule's step never spends an approvals lease. Every run writes one `run_schedule`
+  audit row (schedule id, capability, tier, outcome, task id in the evidence; not the words), and so does whatever
+  becomes of its question. **Alternative:** store the whole ActionSpec and run it with `run_spec`. That needs
+  Ahmad's word, because it reverses the 2026-11-08 decision. **Reason:** without this binding, the approval of a
+  sentence could cover a different action later. On `f50a5fd`, a live autofix lease let a scheduled "run the tests
+  of calc" run unasked, even though its preview said it would ask.
+- **Decision (s3):** the run is still marked as started (`Scheduler.ran`) before it runs, so a crash can never run it
+  twice or late. The outcome is then written to the file (`Schedule.outcome`: ran, failed, refused, asked) and to
+  the audit log. A question the run asked is followed (`ActorSchedules._settle`) until it is approved, rejected,
+  expired or dropped. Each of those ends is recorded too. When the question expired or was dropped, the run did not
+  happen, and Voice OS says so. **Alternative:** mark the run only after it finishes. **Reason:** that alternative
+  breaks the no-double-run guarantee after a crash, and an expired one-shot is past its grace time anyway. What
+  was missing was the record, and this adds it.
+- **Compatibility:** schedule entries without `capability`, `tier` or `outcome` still load. A command entry
+  without a capability is refused when it falls due ("It was not kept with the command you approved … Schedule it
+  again."). It is never re-planned unbound.
