@@ -327,7 +327,18 @@ during a long step (an autopilot plan, a test run, a web search and its click) u
 details window, or Escape there. It cancels at once and also cuts a spoken reply short. Measured so far, without
 the microphone: the worker's process group was gone 3.4 ms after a stop (docs/TESTLOG.md, 2026-10-28, S3 cancel),
 and with a fake desktop a stop returned in 201 ms and no later step ran (docs/TESTLOG.md, 2026-10-31, synthetic
-cancellation timing). A spoken stop through the microphone has not been timed: MIC-06 is MANUAL-PENDING.
+cancellation timing). The Stop button during several steps with the real desktop is MIC-06, still MANUAL-PENDING;
+a spoken stop while a command runs is not heard, so it is not timed.
+A command or test run that ignores the polite stop signal (a build or server that traps SIGTERM) is ended with
+SIGKILL 0.3 s later; measured without the microphone, its last write came 280-300 ms after Stop (docs/TESTLOG.md,
+2026-11-11, sec-s2-step-timeouts-and-stop). If a step runs past its time limit you hear "That timed out.". If its
+work still finishes afterwards, the window shows and says "A step that timed out finished after all: ..."; if it
+may have done its work but could not say so, "A step that timed out may have finished after all: ... Check it
+before you ask for it again." (for a private step it names the step, not your words). The log records either as
+unverified. Meanwhile the same command is not started again: a step that changes something (one you approve)
+until that work has ended, so check it first; a read for at most ten times its time limit, and the reply says how
+many seconds to wait. The late line is said when the work ends, even while another reply is being said, the way a
+due reminder is.
 
 **Pause listening.** `pause listening`, or the **Pause** button, turns the microphone off. The orb turns orange:
 "Paused · microphone off". A plan that is running holds before its next step ("Paused the plan after 2 of 5 steps.

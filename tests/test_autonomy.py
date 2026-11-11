@@ -158,7 +158,19 @@ class CloudModelTests(unittest.TestCase):
         self.assertEqual(scrub("plain words"), "plain words")
 
 
+def _private_logs(test: unittest.TestCase) -> None:
+    """The command logs of ``test`` go to a temporary folder, never the repository's state/commands."""
+    folder = tempfile.TemporaryDirectory()
+    test.addCleanup(folder.cleanup)
+    patcher = mock.patch.object(commands, "LOGS", Path(folder.name) / "commands")
+    patcher.start()
+    test.addCleanup(patcher.stop)
+
+
 class CommandTests(unittest.TestCase):
+    def setUp(self) -> None:
+        _private_logs(self)
+
     def test_the_allowlist_and_its_tiers(self):
         allowed = {
             "git status": 0,
@@ -245,6 +257,51 @@ class CommandTests(unittest.TestCase):
             said = commands.run_command({"project": "demo", "line": "git status --short"}, ctx)
             self.assertIn("finished", said)
             self.assertIn("a.txt", ctx.notes["command"].observed())
+
+    def test_a_command_that_fails_is_not_verified_and_a_search_that_finds_nothing_is(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "fail.py").write_text("import sys\nprint('build broke')\nsys.exit(3)\n")
+            (root / "a.txt").write_text("one\n")
+            ctx = SimpleNamespace(files=FileLibrary((ApprovedRoot("demo", root),)), notes={}, cancel=CancelToken(),
+                                  desktop=None)
+            arguments = {"project": "demo", "line": "python3 fail.py"}
+            said = commands.run_command(arguments, ctx)
+            self.assertTrue(said.startswith("Ran python3 fail.py in demo: it ended with exit code 3."), said)
+            ok, evidence = commands.verify_run_command(arguments, ctx, said)
+            self.assertFalse(ok, "a tier-2 command that exited 3 was recorded as verified")
+            self.assertIn("exit 3", evidence)
+            # A search with no match exits 1; it still read what it was asked to read.
+            arguments = {"project": "demo", "line": "grep -rn nothing-here a.txt"}
+            said = commands.run_command(arguments, ctx)
+            self.assertIn("exit code 1", said)
+            ok, evidence = commands.verify_run_command(arguments, ctx, said)
+            self.assertTrue(ok, evidence)
+            self.assertIn("exit 1 (no match)", evidence)
+            # A tier-0 read that exits non-zero with output still read what it could (find over an unreadable
+            # folder); the evidence says how it ended.
+            (root / "locked").mkdir()
+            (root / "found.txt").write_text("x\n")
+            os.chmod(root / "locked", 0)
+            try:
+                arguments = {"project": "demo", "line": "find . -name found.txt"}
+                said = commands.run_command(arguments, ctx)
+            finally:
+                os.chmod(root / "locked", 0o700)
+            self.assertIn("exit code 1", said)
+            self.assertIn("found.txt", ctx.notes["command"].output)
+            ok, evidence = commands.verify_run_command(arguments, ctx, said)
+            self.assertTrue(ok, evidence)
+            self.assertIn("exit 1 (find: some folders could not be read)", evidence)
+            # stderr is in the output too, so output alone proves nothing: a read that failed is not verified.
+            # find and du of a name that is not there exit 1 with only their own complaint: nothing was read.
+            for line, code in (("cat missing.txt", 1), ("ls nothere", 2), ("git status", 128), ("find nothere", 1),
+                               ("du nothere", 1)):
+                arguments = {"project": "demo", "line": line}
+                said = commands.run_command(arguments, ctx)
+                self.assertIn(f"exit code {code}", said)
+                ok, evidence = commands.verify_run_command(arguments, ctx, said)
+                self.assertFalse(ok, f"{line} exited {code} and was verified: {evidence}")
 
     def test_secret_lines_in_output_are_withheld(self):
         run = commands.CommandRun("p", "cat x", 0, 0.1, "fine line\nAPI_KEY=zzz\n", "log")
@@ -698,6 +755,9 @@ if __name__ == "__main__":
 
 class DeveloperFlowTests(unittest.TestCase):
     """The autopilot runs real allowlisted commands in an approved folder and reads their output."""
+
+    def setUp(self) -> None:
+        _private_logs(self)
 
     def test_read_only_commands_run_alone_and_a_build_waits_for_approve(self):
         with tempfile.TemporaryDirectory() as folder:

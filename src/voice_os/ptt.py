@@ -265,9 +265,7 @@ class Actor:
             desktop,
             dry_run=dry_run,
             read_only=read_only,
-            clock=clock or time.monotonic,
-            cancel=cancel,
-            code_focus=code_focus,
+            clock=clock or time.monotonic, cancel=cancel, code_focus=code_focus,
             # A terminal agent's box is proved on its screen (termagents); a chat page by the add-on's address.
             terminal_text=getattr(screen, "terminal_text", None), page_address=getattr(screen, "page_address", None),
         )
@@ -343,7 +341,8 @@ class Actor:
             ),
             self.tasks,
         )
-        self.runtime.on_prepared = self.orchestrator.prepared
+        # A timed-out step that finished later is said the way a due reminder is (notify; voice_os.runtime._late).
+        self.runtime.on_prepared, self.runtime.notify = self.orchestrator.prepared, lambda text: self.notify(text)
         self.long, self.supervisor = LongTasks(self), Supervisor(self)
         self.approving_task: Any = None
         # One spoken goal, observed and re-planned round by round (voice_os.autopilot).

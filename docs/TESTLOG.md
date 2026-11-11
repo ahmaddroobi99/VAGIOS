@@ -2849,3 +2849,68 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
   send_verification target_faults reliability scenario orchestrator engine injection cross_safety click_tiers
   clicks plan_eval) → 901 passed, 2549 subtests passed. ruff All checks passed; mypy --strict src no issues (123
   files); ptt.py 1964 lines. PASS.
+
+## 2026-11-11 07:00 MST — sec-s2-step-timeouts-and-stop
+
+Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9`.
+
+- Reverify probes on the export of 12acaa9 (under the lock): orchestration/test-writes-real-state **failed** (four
+  new logs in `<export>/state/commands` after the CommandTests/DeveloperFlowTests run); desktop/spoken-stop MIC-06
+  check **failed** ('while it works: "stop"'), its hands-free half passed. In the worktree: **1 passed** and
+  **2 passed**; the worktree's `state/commands` stayed empty.
+- New tests on the export of 12acaa9, worktree test files, under the lock: **9 failed, 1 passed**. Failures: late
+  helper stays in the utterance's groups; a late in-process effect leaves no record; a step ending just after its
+  limit says "That timed out."; the same step starts again while the late one runs; run_command and execute_tests
+  past their limit, and Stop during run_command, never end a SIGTERM-ignoring script (thread still alive after 3-4 s);
+  a tracked SIGTERM-ignoring helper survives Stop; a tier-2 command exiting 3 is verified. The passing one is the
+  spec_problem timeout_s regression test (enforced since p8-contract). Output:
+  `state/backups/program/s2-2026-11-11/sec-s2-step-timeouts-and-stop.fail-before.txt`. Worktree: **10 passed**.
+- Stop -> last side effect, a helper that ignores SIGTERM and writes every 20 ms, 5 runs (scratch probe with the
+  worktree's voice_os.cancel): 297.1, 296.4, 296.6, 296.9, 296.5 ms (SIGKILL after the 0.3 s grace). The tests
+  assert < 500 ms for Stop through run_command and for a tracked helper.
+- Targeted run under the lock: test_step_tokens, test_cancel_safety, test_devtools, test_autonomy, test_action_specs,
+  test_faults, test_parse_golden, test_voice_regression, test_m2 and every test file importing cancel, commands,
+  devtools or runtime (70 files, list in `sec-s2-step-timeouts-and-stop.files.txt`): **1483 passed, 5304 subtests,
+  1 warning, 129.27 s**. PASS.
+- `mypy --strict src`: Success, 123 files. ruff (src tests scripts): clean. ptt.py 1964 lines (unchanged).
+- MIC-06 remains MANUAL-PENDING; only its wording changed.
+
+## 2026-11-11 07:33 MST — sec-s2-step-timeouts-and-stop review rework
+
+- New tests on the pre-rework head 8a96688 (under the lock): **9 failed, 5 passed** (Actor never says the late
+  finish; notes-refused late effect recorded "ended after its time limit"; late row in a later since() window;
+  private notice speaks the goal; refusal wording and no expiry; finished command still tracked; SIGTERM to a reaped
+  helper; find over an unreadable folder unverified). Output:
+  `state/backups/program/s2-2026-11-11/sec-s2-step-timeouts-and-stop.rework-before.txt`. After: all pass.
+- Reviewer probe probe_late_notes.py in the worktree: folder made, audit "outcome unknown after its time limit",
+  heard "A step that timed out may have finished after all: make a folder. Check it before you ask for it again.".
+- Stop -> last side effect, SIGTERM-ignoring helper, 5 runs: 280.9, 286.5, 281.8, 280.3, 299.3 ms; reviewer's
+  probe_latency.py through run_command: 282.3, 300.2, 280.6 ms, thread returned in 303 ms. StubbornHelpers 3 reruns:
+  6 passed each.
+- test_contracts' timed-out step (it slept 0.3 s, inside the grace) failed after 918cf2d; it now sleeps 0.8 s.
+- Targeted run: the earlier 70 files plus every test importing audit, contracts or ptt / the Actor (105 files, list
+  in `sec-s2-step-timeouts-and-stop.files-rework.txt`): **2102 passed, 6190 subtests, 1 warning, 192.82 s**. PASS.
+  The worktree's state/commands stayed empty.
+- `mypy --strict src`: Success, 123 files. ruff: clean. ptt.py 1963 lines.
+
+## 2026-11-11 08:02 MST — sec-s2-step-timeouts-and-stop review round 2
+
+- New tests on b0072d5..f074f35 (under the lock): **2 failed, 1 passed**: a tier-2 step started again after 10x its
+  limit while its worker ran; find's evidence lacked the named meaning (cat missing.txt exit 1, ls nothere exit 2
+  and git status exit 128 verified per the reviewer's probe_tier0.py). The test_contracts rework passed before (test
+  hygiene). Output: `state/backups/program/s2-2026-11-11/sec-s2-step-timeouts-and-stop.round2-before.txt`. After:
+  all pass; probe_tier0.py now gives False for all six lines.
+- Stop -> last side effect, SIGTERM-ignoring helper, 5 runs: 297.8, 297.4, 281.6, 299.5, 282.5 ms. StubbornHelpers
+  3 reruns: 6 passed each.
+- Targeted run, the same 105 files: **2103 passed, 6190 subtests, 1 warning, 195.63 s**. PASS. state/commands empty.
+- `mypy --strict src`: Success, 123 files. ruff: clean. ptt.py 1963 lines.
+
+## 2026-11-11 08:10 MST — sec-s2-step-timeouts-and-stop review round 3 items
+
+- New cases on 7c9090c (under the lock): test_autonomy `-k fails_is_not_verified` **1 failed** ("find nothere
+  exited 1 and was verified"). Output: `state/backups/program/s2-2026-11-11/sec-s2-step-timeouts-and-stop.round3-before.txt`.
+- After: test_autonomy, test_commands, test_step_tokens, test_cancel_safety, test_injection, test_devtools,
+  test_contracts: **138 passed, 345 subtests**. find over a partly unreadable folder with a result stays verified;
+  find/du of a missing name, cat, ls and git status failures are unverified. git grep and diff rows removed from
+  `_READ_EXITS` (not allowlisted).
+- `mypy --strict src`: Success, 123 files. ruff: clean.

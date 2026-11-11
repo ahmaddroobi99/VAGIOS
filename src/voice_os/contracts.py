@@ -532,9 +532,10 @@ def classify(record: Mapping[str, Any]) -> Outcome:
 def result_from_records(records: Iterable[Mapping[str, Any]], said: str) -> ActionResult:
     """What one spoken step achieved, judged from the audit records it wrote.
 
-    A step that wrote nothing could not be checked, so it is UNKNOWN.
+    A step that wrote nothing could not be checked, so it is UNKNOWN. A row a worker wrote late for an earlier,
+    timed-out step ("late", voice_os.runtime.Runtime._late) is not this step's and is left out.
     """
-    items = list(records)
+    items = [item for item in records if not item.get("late")]
     if not items:
         return ActionResult(Outcome.UNKNOWN, said)
     outcomes = [classify(item) for item in items]

@@ -2759,3 +2759,78 @@ Review (state/backups/program/s2-2026-11-11/sec-s2-browser-navigation-proof.revi
   that could not be checked at all, and pageverify keeps title-only SUCCESS per the open policy question): the step
   stays verified, and verify_pick_result's evidence starts "address unchecked; " whenever the address signal could
   not decide.
+
+## 2026-11-11 — sec-s2-step-timeouts-and-stop
+
+Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9` (24ad410 + the reviewed sec-s2-file-effects batch).
+
+- **A timed-out step whose worker goes on is recorded when it ends (`runtime._once`, `_late`).** Python cannot
+  stop a thread, and a capability past its last token check cannot be made unable to commit in general, so the
+  record follows the world instead: when the worker ends after "That timed out.", an audit row is added for the same
+  task and step ("Finished after its time limit: ...", evidence "finished after its time limit; not verified", or
+  "ended after its time limit" when it ended with no result), and the runtime's speaker says "A step that timed out
+  finished after all: <goal>". It is never verified, as its notes can no longer be written (StepNotes). While that
+  worker lives, the same capability is refused ("... is still running, so I did not start it again.", evidence
+  "still running"), so a command said again cannot do the same thing twice. A worker that finishes within the 0.4 s
+  after its limit says and verifies its result (evidence suffix "; finished after its time limit") instead of
+  "That timed out.". Alternative rejected: refuse every step while any late worker lives (one hung read would block
+  unrelated commands).
+- **SIGKILL escalation (`cancel._signal`, `cancel.end_group`).** A signalled group gets SIGKILL after
+  `GRACE_SECONDS` = 0.3 s, only while it is its own group (pgid == leader pid, never our own group) and its leader
+  was never waited for, so its id cannot have been given to another program. run_command and execute_tests use
+  `end_group`: SIGTERM at the time limit, 0.3 s, SIGKILL, 0.3 s, then stop reading output a process outside the
+  group still holds open. 0.3 s keeps Stop -> last side effect under 500 ms (measured 296-297 ms for a helper that
+  ignores SIGTERM; a helper that honours it ends at once).
+- **A helper tracked on a cancelled token** is signalled once and forgotten in every token above it.
+- **run_command is verified only on exit 0**, or exit 1 of grep/rg (no match; evidence "exit 1 (no match)"),
+  at every tier: a failed read (cat of a missing file) is not verified either.
+- **Test hygiene:** CommandTests and DeveloperFlowTests patch `commands.LOGS`.
+- **MIC-06** now says to press Stop in the details window or Escape while the command runs; a spoken stop is heard
+  only between commands. MIC-06 stays MANUAL-PENDING.
+- Regression test added: `spec_problem` refuses a stored spec whose `timeout_s` differs (already enforced on the
+  base since p8-contract; the test passes there).
+
+## 2026-11-11 — sec-s2-step-timeouts-and-stop review rework
+
+- **The late notice reaches the desktop app.** `Runtime.notify` is new; the Actor points it at its own `notify`,
+  which the window sets to show and speak (as a due reminder). `Runtime.speaker` (the `listen` CLI; a stdout print
+  in the panel) is only the fallback, so the panel does not say it twice. A private capability's notice names the
+  step ("the <capability> step."), never the request's words.
+- **A late worker refused its notes write is "outcome unknown", not "not finished".** StepNotes raises
+  `NotesRevoked` (a `Cancelled`), which most capabilities hit right after their effect (makefiles, run_command,
+  editor). That ending, and a late exception, is recorded as "outcome unknown after its time limit" and said: "A
+  step that timed out may have finished after all: <goal> Check it before you ask for it again." A plain token
+  check refusal (before acting) is recorded as "ended after its time limit" and not said. In the 0.4 s grace a
+  refused notes write replies "That timed out, and it may have finished just after; check it ...".
+- **Late rows are not a later request's.** They carry `late: true` and their own task id; `AuditLog.since` and
+  `contracts.result_from_records` leave them out; `AuditLog.append` and `since` take a lock.
+- **The refusal to start the same capability again expires** after 10 times its limit (`OVERDUE_FACTOR`), and the
+  reply names the step and how many seconds to wait, so one hung worker does not block it until restart.
+- **No SIGTERM to a reaped helper** (`_signal` checks `returncode` too); run_command and execute_tests untrack their
+  process after `end_group`.
+- **Tier-0 verification keeps reads:** tier 1-2 only on exit 0; tier 0 on exit 0, grep/rg exit 1 (no match), or
+  another exit with output (find/du over an unreadable folder, which, pip show), evidence "exit N (a read: its
+  output is in the log)". This replaces the earlier entry's "at every tier".
+- test_injection patches `commands.LOGS`; HARDWARE_ACCEPTANCE_CHECKLIST HW-4.2 and USER_GUIDE "How fast" updated
+  for MIC-06 (still MANUAL-PENDING).
+
+## 2026-11-11 — sec-s2-step-timeouts-and-stop review round 2
+
+- **Tier-0 verification is a table, not "any output".** run_command merges stderr into its output, so output
+  proves nothing. A non-zero exit is verified only as exit 1 of the reads in `commands._READ_EXITS` (grep, rg, git
+  grep: no match; find, du: unreadable folders; which, pip show: not found; diff: files differ), with that meaning
+  in the evidence. cat of a missing file (1), ls of a missing name (2) and git status outside a repository (128) are
+  unverified again. git grep and diff are not allowlisted today; their rows say what exit 1 would mean if they are.
+  This replaces the previous entry's tier-0 rule.
+- **A tier 2-3 step stays refused until its late worker ends** ("... so I did not start it again; check it before
+  you ask again."); tier 0-1 keep the 10x-limit expiry.
+- **The late notice is not queued for an idle moment.** The panel has no such hook: a due reminder is said through
+  the same `_confirm` at once, from its timer's thread. The late notice behaves the same; queuing both is left for
+  a later change to the panel.
+- test_contracts picks the timed-out row by its evidence and waits for the late row.
+
+## 2026-11-11 — sec-s2-step-timeouts-and-stop review round 3
+
+- find and du exit 1 is verified only with an output line that is not their own "find:"/"du:" message
+  (`commands._PARTIAL`); git grep and diff rows are dropped from `_READ_EXITS` (not allowlisted). The late notice
+  stays as it is.
