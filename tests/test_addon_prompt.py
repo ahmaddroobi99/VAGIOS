@@ -104,8 +104,8 @@ class Screens:
         return self.shot(wid).words
 
 
-class SettleTests(unittest.TestCase):
-    """_settle after the page's Add to Firefox click: what it clicks, with and without a prompt."""
+class SettleCase(unittest.TestCase):
+    """A fake throwaway Firefox for _settle: its window, clicks recorded, the clock and the page address faked."""
 
     def setUp(self) -> None:
         folder = tempfile.TemporaryDirectory()
@@ -143,6 +143,10 @@ class SettleTests(unittest.TestCase):
 
     def _prompt(self, heading: list[Word], buttons: list[Word], blue: tuple[int, int, int, int] | None = None) -> Shot:
         return Seen(heading + buttons, picture(blue, size=(520, 420)) if blue else picture(size=(520, 420)))
+
+
+class SettleTests(SettleCase):
+    """_settle after the page's Add to Firefox click: what it clicks, with and without a prompt."""
 
     def test_with_no_prompt_a_blue_log_in_button_on_the_page_is_not_clicked(self):
         # The page shows a blue "Log in" at the top right and no prompt window is open.
@@ -369,7 +373,7 @@ class PromptHeadingTests(unittest.TestCase):
                                      + line(3, ("Manager?", 30), top=82), "Tab Manager"))
 
 
-class PromptHeadingSettleTests(SettleTests):
+class PromptHeadingSettleTests(SettleCase):
     """_settle with the review's prompts: a permission line naming the add-on, and a wrapped heading."""
 
     def test_a_permission_line_naming_the_add_on_is_not_a_heading(self):
