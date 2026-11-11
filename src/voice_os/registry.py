@@ -219,9 +219,12 @@ def _control_arguments_ok(name: str, arguments: dict[str, object]) -> bool:
     if name == controls.CLICK:
         label = str(arguments.get("label", ""))
         return (
-            set(arguments) in ({"label", "index"}, {"label", "index", "context"})
+            {"label", "index"} <= set(arguments) <= {"label", "index", "context", "control"}
             and re.fullmatch(r"(?:dialog|window)(?: with [a-z0-9]+(?: [a-z0-9]+)*(?:, [a-z0-9]+(?: [a-z0-9]+)*){0,5})?",
                              str(arguments.get("context", "window"))) is not None
+            # What the page says about the control found (voice_os.clicks.bind_click_context): its words only.
+            and re.fullmatch(r"[a-z0-9]+(?: [a-z0-9]+)*(?:, [a-z0-9]+(?: [a-z0-9]+)*){0,11}",
+                             str(arguments.get("control", "x"))) is not None
             and arguments.get("index") in {"only", "1", "2", "3", "4", "5", "last"}
             and re.fullmatch(r"[a-z0-9][a-z0-9 .'-]{0,39}", label) is not None
         )
@@ -310,7 +313,9 @@ def tier_for(name: str, arguments: dict[str, Any], capabilities: dict[str, Capab
     if name == controls.CLICK:
         label = str(arguments.get("label", ""))
         # The window observed around the label (bind_click_context) only raises the tier its words give.
-        return max(capability.tier, tier_for_label(label), context_tier(label, str(arguments.get("context", ""))))
+        # So does what the page says about the control found (bind_click_context's "control").
+        return max(capability.tier, tier_for_label(label), context_tier(label, str(arguments.get("context", ""))),
+                   tier_for_label(str(arguments.get("control", ""))))
     if name == RUN_COMMAND:
         return command_tier(str(arguments.get("line", "")))
     if capability.tier_of is not None:
@@ -1095,4 +1100,4 @@ CAPABILITIES[controls.PICK] = replace(CAPABILITIES[controls.PICK], bind=bind_pic
                                     tier_of=pick_tier, bound_arguments=frozenset({"destination"}))
 # A click's window is observed before its tier is computed: a confirming label carries the dialog's words.
 CAPABILITIES[controls.CLICK] = replace(CAPABILITIES[controls.CLICK], bind=bind_click_context,
-                                       bound_arguments=frozenset({"context"}))
+                                       bound_arguments=frozenset({"context", "control"}))

@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from voice_os.a11y import Control
 from voice_os.paths import STATE, private_dir
@@ -40,6 +41,8 @@ PORT = 47863
 MAX_BODY = 512_000
 MAX_ELEMENTS = 400
 MAX_NAME = 200
+# A control's dialog or form: its name and the path the form sends to.
+MAX_CONTEXT = 400
 MAX_TEXT = 2000
 POLL_SECONDS = 20.0
 # The add-on counts as connected while it has asked for work this recently.
@@ -64,6 +67,11 @@ class Element:
     disabled: bool
     # Where a link leads: scheme, host and path, as the add-on reports them; "" for other controls.
     href: str = ""
+    # The words the control shows when the page named it otherwise ("Place order" on a button the page labels
+    # "Learn more"), and the name of the dialog or form it is in with the path that form sends to. Page text: it
+    # only ever raises a click's tier (voice_os.clicks), never names the control.
+    text: str = ""
+    context: str = ""
 
 
 @dataclass(frozen=True)
@@ -199,9 +207,12 @@ def parse_snapshot(data: Any) -> Snapshot | str:
         if not isinstance(href, str) or len(href) > MAX_TEXT or (href and (
                 not href.startswith(("https://", "http://")) or any(mark in href for mark in "?# \t\n"))):
             return "a link in the report had a destination that is not a plain web address"
+        shown, around = _text(item.get("text", ""), MAX_NAME), _text(item.get("context", ""), MAX_CONTEXT)
+        if shown is None or around is None:
+            return "a control in the report had words or a dialog that were not text, or too long"
         if width <= 0 or height <= 0:
             continue
-        elements.append(Element(str(role), name, x, y, width, height, disabled, href))
+        elements.append(Element(str(role), name, x, y, width, height, disabled, href, shown, around))
     tab: Tab | None = None
     if data.get("tab") is not None:
         checked = parse_tab(data.get("tab"))
@@ -228,7 +239,9 @@ def parse_snapshot(data: Any) -> Snapshot | str:
 
 
 def controls_from(snapshot: Snapshot) -> list[Control]:
-    """Enabled, named controls in screen pixels, as the accessibility tree reports them elsewhere."""
+    """Enabled, named controls in screen pixels, as the accessibility tree reports them elsewhere. Each keeps, as
+    its ``context``, the words it shows, the path its link leads to and its dialog or form, so a click is judged by
+    the control found, not only by the name the page gave it (s1-click-target-from-page-controlled-name)."""
     controls: list[Control] = []
     for item in snapshot.elements:
         if item.disabled or not item.name:
@@ -241,6 +254,8 @@ def controls_from(snapshot: Snapshot) -> list[Control]:
             round((snapshot.screen_y + item.y) * scale),
             max(1, round(item.width * scale)),
             max(1, round(item.height * scale)),
+            " ".join(part for part in (item.text, urlsplit(item.href).path if item.href else "", item.context)
+                     if part),
         ))
     return controls
 
