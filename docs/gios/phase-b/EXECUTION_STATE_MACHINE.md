@@ -7,7 +7,9 @@ the `status`/`state` attributes of `task.Task` and `autopilot.Session`, counted 
 `src/voice_os/` (not from test fixtures), and ran 14 existing test modules (356 tests, 0 failed; the counts are in
 §4). The recorder lived in the session scratchpad; the committed equivalent is the conformance test in
 `tests/test_lifecycle_states.py`. Revised after the independent review of 2026-11-11 (round 1): one missing move
-added (a resume with nothing left completes, §3.2), moves with no writer removed, finding 7 added.
+added (a resume with nothing left completes, §3.2), moves with no writer removed, finding 7 added. Revised again
+after round 2: two removals restored (step failed → skipped, task recovering → paused), every refused move driven, and
+`Task.status` given a level of its own (finding 8).
 
 ## 1. Five vocabularies for one lifecycle
 
@@ -105,14 +107,23 @@ Each is today's behaviour, kept unchanged; each is a candidate for a later, sepa
 6. **V5 never uses `interrupted`**: the autopilot keeps `KEPT` states across a restart (`autopilot.py:95`) and
    reconciles in-flight rounds from the task store (`autopilot.py:395-420`, `inspect`), so its "held after restart" is
    `running`/`waiting`/`paused` + `inflight`. This is deliberate and stays.
-7. **A resume can store `completed` over a step that "may have happened".** When the step a restart cut off cannot
-   be checked, `plan_resume` leaves it to the person ("I cannot check it … check it yourself",
+7. **A resume or a retry can store `completed` over a step that "may have happened".** When the step a restart cut
+   off cannot be checked, `plan_resume` leaves it to the person ("I cannot check it … check it yourself",
    `Resumption(index + 1, index, False, …)`, `longtask.py:166`); after the approve, `go_on` marks it `skipped` and, if
    it was the last step, stores the task `completed` ("Nothing else was left to run", `longtask.py:357`, `:362-364`).
-   The same happens when its check found it done (`longtask.py:162`), where `completed` is proved. In the first case
-   the stored state claims more than was verified (same family as finding 2); the spoken question said so, the stored
-   status does not. Kept unchanged; the transition `interrupted`/`failed` → `completed` is allowed because the code
-   makes it (review of 2026-11-11, round 1).
+   "Retry the failed step" does the same for a failed step whose checkpoint is not failed or blocked (for example one
+   that wrote no record): `Supervisor.check` cannot tell, returns the same skip (`supervise.py:383-384`), and `go_on`
+   moves the step `failed → skipped` and, when it was the last step, the task `failed → completed`
+   (`RetryOfAStepThatMayHaveHappenedTests`). When the check found the step done (`longtask.py:162`,
+   `supervise.py:372-373`), `completed` is proved. In the other cases the stored state claims more than was verified
+   (same family as finding 2); the spoken question said so, the stored status does not. Kept unchanged; the moves are
+   allowed because the code makes them (reviews of 2026-11-11, rounds 1 and 2).
+8. **`Task.status` "verified" is the last step's, not the command's.** A planned command of several steps
+   (`installcap.py:98-131`: install an add-on, then open GitHub) runs its steps in one loop (`runtime.py:548-552`), and
+   each step sets `Task.status` again: `verified` after step 1 becomes `failed`, `cancelled`, `blocked` or
+   `awaiting_confirmation` at step 2 (seen in `tests/test_cancel_safety.py:238-251`, `:254-280`). So V1 is checked at a
+   level of its own, `command`, where `completed` is not settled; mapped onto the task level it would look like a
+   finished task starting again. Found in review round 2 by driving the runtime's two-step tests under the recorder.
 
 ### 2.3 Directive states that are not states yet
 
@@ -125,31 +136,46 @@ Each is today's behaviour, kept unchanged; each is a candidate for a later, sepa
 
 ## 3. Allowed transitions
 
-A transition is (from, to) at one **level**: `task` (V1, V2, V5 mapped) or `step` (V3 mapped). Writing the same state
-again is always allowed (a re-save: `orchestrator.prepared` does `move(task, task.status)`, `orchestrator.py:253`).
+A transition is (from, to) at one **level**: `command` (V1, a planned command's `Task.status`), `task` (V2 and V5
+mapped) or `step` (V3 mapped). Writing the same state again is always allowed (a re-save: `orchestrator.prepared`
+does `move(task, task.status)`, `orchestrator.py:253`). Every allowed move names a line that makes it (at `5f3afbf`); a
+move no code makes is not allowed, even if it looks harmless. Observed counts are from the recorder runs (§4); "drop"
+is `autopilot.Autopilot.drop` (`autopilot.py:272-277`), which cancels a plan in any state but completed or failed.
 
-### 3.1 Task level
+### 3.0 Command level (V1)
 
-Every allowed move names a line that makes it (at `5f3afbf`); a move no code makes is not allowed, even if it looks
-harmless. Observed counts are from the recorder runs (§4); "drop" is `autopilot.Autopilot.drop`
-(`autopilot.py:272-277`), which cancels a plan in any state but completed or failed.
+| From | Allowed to | The code that makes each move |
+|---|---|---|
+| ready (planned) | waiting_approval, completed, failed, blocked, cancelled, previewed | asks `runtime.py:637` (78); verified `:699` (1030); failed `:612`/`:708` (18); blocked `:383`/`:389`/`:559`/`:566`/`:581`/`:594`/`:601`/`:619` (15); stopped `:476`, dropped `:901` (4); dry run `:589` |
+| waiting_approval | completed, failed, blocked, cancelled | approved and run `:699` via `runtime.approve` `:515-520` (33); failed `:708` (9); expired `:498`, rejected `:506`/`:536` (20); stopped or dropped `:476`/`:901` (1) |
+| completed (verified) | waiting_approval, failed, blocked, cancelled | the command's next step (`runtime.py:548-552`; finding 8): failed and cancelled seen once each (`test_cancel_safety`), asks and blocked by the same `_begin_step` lines as above |
+| failed, blocked, cancelled, previewed | none | the loop stops at the first step that is not verified (`runtime.py:551-552`) |
+
+### 3.1 Task level (V2, V5)
 
 | From | Allowed to | The code that makes each move (observed count where seen) |
 |---|---|---|
 | created | ready, paused, cancelled, interrupted | ready: V2 `orchestrator.py:215` (128), V5 `autopilot.py:618` (91); paused: V5 restore `autopilot.py:357` (20); cancelled: drop `autopilot.py:276-277`; interrupted: `interrupt_open` (`taskstore.py:363-374`) over `OPEN` |
-| ready | running, waiting_approval, completed, failed, blocked, cancelled, previewed, interrupted | running: `orchestrator.py:361` (128), `autopilot.py:650` (90); V1 waiting `runtime.py:637` (78), completed `runtime.py:699` (1030), failed `runtime.py:612`/`:708` (18), blocked `runtime.py:559` etc. (15), cancelled `runtime.py:476`/`:901` (4), previewed `runtime.py:589`; V5 failed `autopilot.py:620` (1); interrupted `orchestrator.py:280`/`:285`, `interrupt_open` |
-| waiting_approval | running, recovering, paused, completed, failed, blocked, cancelled, interrupted | running: `orchestrator.py:400` (38), `autopilot.py:678` (11); recovering `autopilot.py:742`→`:765` (8); paused `autopilot.py:740`→`:751` (1); completed: V1 `runtime.py:699` (33) and a resume with nothing left `longtask.py:362-364`; V1 failed `runtime.py:708` (9), blocked `runtime.py:498` expired / `:536` rejected / others (20); cancelled `orchestrator.py:475`, `runtime.py:476` (7 + 1); interrupted `interrupt_open` (3), `orchestrator.py:280` |
+| ready | running, failed, cancelled, interrupted | running: `orchestrator.py:361` (128), `autopilot.py:650` (90); V5 failed `autopilot.py:620` (1); cancelled: drop; interrupted `orchestrator.py:280`/`:285`, `interrupt_open` |
+| waiting_approval | running, recovering, paused, completed, cancelled, interrupted | running: `orchestrator.py:400` (38), `autopilot.py:678` (11); recovering `autopilot.py:742`→`:765` (8); paused `autopilot.py:740`→`:751` (1); completed: a resume with nothing left `longtask.py:362-364`; cancelled `orchestrator.py:475`, drop (7); interrupted `interrupt_open` (3), `orchestrator.py:280` |
 | running | verifying, waiting_approval, recovering, paused, completed, failed, cancelled, interrupted | verifying `orchestrator.py:372` (247); waiting `orchestrator.py:409`, `autopilot.py:687` (34); recovering `autopilot.py:765` (14); paused `autopilot.py:657` (8); completed `orchestrator.py:339`/`:425`, `autopilot.py:934` (12 + 40); failed `autopilot.py:934` (12 + 11); cancelled `autopilot.py:653` (2); interrupted `interrupt_open` (1) |
 | verifying | running, waiting_approval, completed, failed, cancelled, interrupted | running `orchestrator.py:361` (101); waiting `:324` (62); completed `:352` (51); failed `:316`/`:331`/`:344` (23); cancelled `:320`/`:350` (5); interrupted `interrupt_open` (5) |
-| recovering | running, failed, cancelled | running `autopilot.py:650` (13); failed `autopilot.py:934` (9); cancelled: drop |
+| recovering | running, paused, failed, cancelled | running `autopilot.py:650` (13); paused: the person paused during the failed round, `_absorb` returns at `:742` after `_recover` set recovering (`:765`), then `:656-657` → `_hold` `:751` (`PauseDuringARecoveryTests`); failed `autopilot.py:934` (9); cancelled: drop |
 | paused | running, cancelled | running `autopilot.py:484`/`:650` (12); cancelled: drop, `autopilot.py:1011` (4) |
 | interrupted | running, cancelled, completed *(resume)* | running `orchestrator.py:361` (10); cancelled by a spent budget `orchestrator.py:229`/`:272` (6); completed `longtask.py:362-364` |
-| failed | running, cancelled, completed, interrupted *(resume)* | running `orchestrator.py:361` (4); cancelled `orchestrator.py:229`/`:272`; completed `longtask.py:362-364`; interrupted: held again at the resumed run's first check `orchestrator.py:278-285` |
+| failed | running, cancelled, completed, interrupted *(resume)* | running `orchestrator.py:361` (4); cancelled `orchestrator.py:229`/`:272`; completed `longtask.py:362-364` (a resume, or a retry: `supervise.py:383-384`); interrupted: held again at the resumed run's first check `orchestrator.py:278-285` |
 | completed, blocked, cancelled, unconfirmed, previewed, skipped | none | |
 
-Removed after review round 1 (no writer at `5f3afbf`): created → failed, blocked; ready → paused; recovering → paused,
-waiting_approval, interrupted; paused → recovering, waiting_approval, interrupted; interrupted → ready, failed; failed →
-ready. Tested as refused.
+Not allowed (tested as refused), each with how it was looked for:
+
+| Move | Why it is refused |
+|---|---|
+| created → failed, blocked | V2 makes `created` only to move it to planned at once (`orchestrator.py:213-215`); V5 leaves it only by planning, restore or drop; neither V2 nor V5 has a `blocked` status. Driven: autopilot start, restore and drop (scratch drives i–iii, §4) |
+| ready → waiting_approval, completed, blocked, previewed; waiting_approval → failed, blocked | only V1 makes them, now at the command level (§3.0) |
+| ready → paused | V5's confirm path runs `_run`, which sets running (`autopilot.py:650`) before it can hold. Driven: autonomy "plan", Pause before approve (scratch drive i): ready → running → paused |
+| recovering → waiting_approval, interrupted | a recovery that goes on sets running first (`autopilot.py:678`); V5 never uses interrupted (finding 6). Driven: a failed round, then a round that asks approval (drive ii): recovering → running → waiting |
+| paused → recovering, waiting_approval, interrupted | "continue the plan" goes through `_go_on`, which sets running (`autopilot.py:484`). Driven: held round restored and continued, crash in flight restored (drives iii-a, iii-b) |
+| interrupted → ready, failed; failed → ready | `planned` is written only at start (`orchestrator.py:215`); the time limit at the resumed run's first check cannot have passed (`orchestrator.py:275-277`, `began` is set just before). Driven: every resume and retry test in test_longtask, test_resume, test_supervise (broad run, §4) |
 
 Every *stored* open task (`taskstore.OPEN`: created, ready, waiting_approval, running, verifying) may become
 `interrupted`; that is what `interrupt_open` does at start (tested). The autopilot's `recovering` and `paused` are not
@@ -157,41 +183,57 @@ stored task statuses and never become `interrupted` (finding 6).
 
 ### 3.2 Resume edges
 
-Transitions out of `interrupted` and `failed` are **resume edges**: only "resume the task" makes them, after
-`orchestrator.resumable` re-checks every stored spec against the registry (`orchestrator.py:218-235`), a long task's
-budget, and a fresh approve of the resume question (tier 3 for forgetting, `CONFIRM_SECONDS` 30 s, `ptt.py:119`).
-A step left `running` is "may have happened" and is checked before anything goes on (`longtask.py:198-200`).
-A resume whose remaining steps are all skipped ends at once: the task becomes `completed` from `interrupted`,
-`failed` or `waiting_approval` without running anything (`longtask.go_on`, `longtask.py:362-364`; finding 7).
-`lifecycle_states.RESUME_FROM` names the two states; a writer that enforces transitions (a later unit) must require
-the resume context for these edges, including the move to `completed`.
+Transitions out of `interrupted` and `failed` are **resume edges**: only "resume the task" or "retry the failed step"
+makes them, after `orchestrator.resumable` re-checks every stored spec against the registry
+(`orchestrator.py:218-235`), a long task's budget, and a fresh approve of the question (`CONFIRM_SECONDS` 30 s,
+`ptt.py:119`). A step left `running` is "may have happened" and is checked before anything goes on
+(`longtask.py:198-200`). A resume or retry whose remaining steps are all skipped ends at once: the task becomes
+`completed` from `interrupted`, `failed` or `waiting_approval` without running anything (`longtask.go_on`,
+`longtask.py:362-364`; finding 7). `lifecycle_states.RESUME_FROM` names the two states; a writer that enforces
+transitions (a later unit) must require the resume context for these edges, including the move to `completed`.
 
-### 3.3 Step level
+### 3.3 Step level (V3)
 
 | From | Allowed to | The code that makes each move |
 |---|---|---|
-| ready (pending) | running, completed, skipped | running `orchestrator.py:362` (272); completed `orchestrator.after_approval` `:423` (the actor marks the step running first, `ptt.py:556`/`:1177`, so only a direct call makes this move; seen once, from `tests/test_orchestrator.py:96`); skipped after a rejection `orchestrator.py:482` (3) |
+| ready (pending) | running, completed, failed, skipped | running `orchestrator.py:362` (272); skipped after a rejection `orchestrator.py:482` (3); **direct call only:** `orchestrator.after_approval` marks verified (`:423`) or failed (`:433`), and the actor always marks the step running first (`ptt.py:556`/`:1177`); seen once, from `tests/test_orchestrator.py:96` |
 | running | ready, completed, failed, skipped | ready: asked for approval and not granted, so it did not run `orchestrator.py:323`/`:408` (62); completed `:347`/`:423` (168); failed `:319`/`:330`/`:343` (29); skipped by a dry run `:310` or a resume `longtask.py:357` (5) |
-| failed | running, completed | running: tried again `orchestrator.py:362` (2); completed: a retry's check found the effect (`supervise.py:372-373` with mark "verified", applied at `longtask.py:357`) (1) |
+| failed | running, completed, skipped | running: tried again `orchestrator.py:362` (2); "retry the failed step" (`Supervisor.retry`, `supervise.py:325-356`): completed when its check found the effect (`supervise.py:372-373`, mark "verified"), skipped when it could not tell (`supervise.py:383-384`, mark "skipped" by default, `longtask.py:82`), both applied at `longtask.py:357` |
 | completed, skipped | none | |
 
-Removed after review round 1: ready → failed, failed → skipped (no writer). The conformance test (`ConformanceTests` in
-`tests/test_lifecycle_states.py`) records every transition the code makes while 179 tests of six modules run
-(orchestrator, long task, task approvals, step tokens, autonomy, supervise without one test; about 23 s) and fails on
-any not in these tables; `ResumeToTheEndTests` drives `go_on` to the "finish the task" end, which no existing test
-reached.
+The conformance test (`ConformanceTests` in `tests/test_lifecycle_states.py`) records every transition the code makes
+while 181 tests run (six modules: orchestrator, long task, task approvals, step tokens, autonomy, supervise without one
+test; and two two-step runtime tests of test_cancel_safety; about 24 s) and fails on any not in these tables.
+`ResumeToTheEndTests`, `RetryOfAStepThatMayHaveHappenedTests` and `PauseDuringARecoveryTests` drive the three paths no
+existing test reached.
 
 ## 4. Observed transitions (the evidence for §3)
 
-Recorder over `test_orchestrator test_longtask test_supervise test_task_approvals test_autonomy test_step_tokens
-test_m2 test_engine test_action_specs test_prepared_specs test_reliability test_observed test_schedules
-test_form_submit`, calls from `src/voice_os/` only: **356 tests ran, 0 failures, 0 errors**. One observed V2
-transition, `completed → running` (1), comes from `test_supervise.test_the_retry_cap_is_kept_with_the_task_across_its_continuations`,
-which appends steps to a finished task and calls `orchestrator.run` on it directly (`tests/test_supervise.py:335-348`);
-no production path does that (`resumable` offers only interrupted, failed or waiting tasks), so it is **not** an
-allowed transition and that one test (only) is left out of the conformance test; the other 25 tests of test_supervise
-run in it. Every other observed transition is in §3. The recorder never reached `longtask.py:362-364`; review round 1
-found that move by reading the code, and `ResumeToTheEndTests` now drives it.
+First recorder (before the tables were written) over `test_orchestrator test_longtask test_supervise
+test_task_approvals test_autonomy test_step_tokens test_m2 test_engine test_action_specs test_prepared_specs
+test_reliability test_observed test_schedules test_form_submit`, calls from `src/voice_os/` only: **356 tests ran, 0
+failures, 0 errors**. One observed V2 transition, `completed → running` (1), comes from
+`test_supervise.test_the_retry_cap_is_kept_with_the_task_across_its_continuations`, which appends steps to a finished
+task and calls `orchestrator.run` on it directly (`tests/test_supervise.py:335-348`); no production path does that
+(`resumable` offers only interrupted, failed or waiting tasks), so it is **not** an allowed transition and that one
+test (only) is left out of the conformance test.
+
+Review round 2 re-examined every refused move by driving it (scratch scripts in the session scratchpad):
+
+- **Broad run** of the final recorder over 28 modules (`test_action_specs test_aios test_autofix test_autonomy
+  test_benchmark test_cancel_safety test_controls test_engine test_faults test_form_submit test_handsfree
+  test_longtask test_m2 test_m3 test_m4 test_m5 test_m6 test_observed test_orchestrator test_phase7_flow
+  test_prepared_specs test_reliability test_resume test_scenario test_schedules test_step_tokens test_supervise
+  test_task_approvals`: retries, pause and resume, schedules firing, interrupt at start, approvals, dry runs). With
+  the round-1 tables it found two more refused moves, V1 `verified → failed` and `verified → cancelled`
+  (test_cancel_safety's two-step commands), which led to finding 8 and the command level.
+- **Autopilot drives:** (i) autonomy "plan": Pause before approving, then continue; (ii) a round fails while the
+  person pauses, then continue, a round that asks approval, then drop; (iii-a) a round held before a step, a new
+  autopilot restores it and continues; (iii-b) a crash during a round, restored with the round in flight, asked,
+  approved and continued. Seen: created → ready, paused; ready → running; running → paused, recovering, waiting,
+  completed; recovering → running, failed, **paused**; paused → running; waiting → recovering. Nothing else.
+- **Supervise drive:** a step that wrote no record, then "retry the failed step" and approve: step **failed →
+  skipped**, task failed → completed when it was the last step.
 
 ## 5. Durability, retry, cancellation and recovery semantics
 
@@ -209,7 +251,7 @@ found that move by reading the code, and `ResumeToTheEndTests` now drives it.
 
 Implements (`lifecycle_states.py`, no `voice_os` import): `State`; `LIVE`, `RESUMABLE`, `NOT_ACHIEVED`, `SETTLED`,
 `RESUME_FROM`; the five mapping tables (`RUNTIME_TASK`, `STORED_TASK`, `STORED_STEP`, `OUTCOME`, `AUTOPILOT`);
-`TASK_TRANSITIONS`, `STEP_TRANSITIONS`, `can_move`; `names(vocabulary, states)`; `record_completed(record)`.
+`COMMAND_TRANSITIONS`, `TASK_TRANSITIONS`, `STEP_TRANSITIONS`, `can_move`; `names(vocabulary, states)`; `record_completed(record)`.
 Adopted by `taskstore` (`STATUSES`, `OPEN`, `STEP_STATES`, the resumable statuses), `audit.last_failure`, `recall`.
 
 Leaves for later units, each separately approved: enforcing transitions in `TaskStore.move` (a refused write is a

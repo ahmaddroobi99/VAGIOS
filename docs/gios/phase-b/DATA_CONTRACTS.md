@@ -33,8 +33,8 @@ LIVE, SETTLED, RESUMABLE, NOT_ACHIEVED, RESUME_FROM: frozenset[State]
 RUNTIME_TASK, STORED_TASK, STORED_STEP, OUTCOME, AUTOPILOT: Mapping[str, State]   (read-only; insertion order =
                           the existing vocabulary's order where it has one, e.g. taskstore.STATUSES)
 
-TASK_TRANSITIONS, STEP_TRANSITIONS: Mapping[State, frozenset[State]]
-can_move(level: "task" | "step", before: State, after: State) -> bool     same state → True
+COMMAND_TRANSITIONS, TASK_TRANSITIONS, STEP_TRANSITIONS: Mapping[State, frozenset[State]]
+can_move(level: "command" | "task" | "step", before: State, after: State) -> bool     same state → True
 names(vocabulary: Mapping[str, State], states: Iterable[State]) -> tuple[str, ...]   in the vocabulary's order
 record_completed(record: Mapping[str, Any]) -> bool    record["verified"] is True and not record.get("dry_run")
 ```
