@@ -61,6 +61,11 @@ if mode == "leave":
     child = subprocess.Popen([sys.executable, "-c", code])
     with open(os.path.join(HERE, NAME + "-child"), "w") as handle:
         handle.write(str(child.pid))
+if mode == "flood":
+    while True:
+        sys.stdout.write("x" * 65536)
+        sys.stdout.flush()
+        time.sleep(0.01)
 answer = config.get("answer", "")
 if mode == "fail":
     sys.stderr.write("starting\\nerror: the login expired, api_key=sk-abcdefghijklmnopqrstuvwx\\nsee the docs\\n")
@@ -748,6 +753,69 @@ class JobTests(Fixture):
         self.assertEqual(self.sentinel.read_text(encoding="utf-8"), before)
         self.assertEqual((self.fakes / "codex-record.json").read_text(encoding="utf-8"), record_before)
         self.assertEqual(Path(job.output).read_text(encoding="utf-8"), hostile)
+
+
+class RetentionTests(Fixture):
+    """S3 2026-11-11 critic/C5: job folders were never deleted and what a job printed was written without a bound."""
+
+    DAY = 24 * 3600.0
+
+    def done(self, jobs: Path, job_id: str, age_days: float, state: str = "done") -> None:
+        """A job record of that age, written as an earlier Voice OS left it (no board reads the folder meanwhile)."""
+        writer = getattr(self, "writer", None)
+        if writer is None or writer.folder != jobs:
+            writer = self.writer = Board(jobs)
+        writer.save(Job(job_id, "codex", "1", str(self.sim), "Robotics-Sim", "r", state=state))
+        (jobs / job_id / "answer.txt").write_text("private answer", encoding="utf-8")
+        stamp = time.time() - age_days * self.DAY
+        os.utime(jobs / job_id / "job.json", (stamp, stamp))
+
+    def test_a_job_that_prints_without_end_is_stopped_failed_and_its_output_cut(self):
+        self.configure("codex", mode="flood")
+        with mock.patch.object(agentjobs, "MAX_OUTPUT_BYTES", 300_000):
+            self.ask_and_approve()
+            job = self.finished()
+            self.assertTrue(_wait(lambda: self.board.finished(job)))
+        self.assertEqual((job.state, job.error), ("failed", "it printed more than 0.3 MB, so I stopped it"))
+        self.assertLessEqual((self.folder / "jobs" / job.id / "stdout.txt").stat().st_size, 300_000)
+        self.assertTrue(_wait(lambda: _gone(job.pid), 5))
+        self.assertEqual(self.actor.accept("what did codex say"),
+                         "Codex could not finish on Robotics-Sim: it printed more than 0.3 MB, so I stopped it.")
+
+    def test_finished_job_folders_older_than_the_retention_are_deleted_as_the_jobs_are_read(self):
+        jobs = self.folder / "kept"
+        self.done(jobs, "old", 31)
+        self.done(jobs, "old-cancelled", 40, state="cancelled")
+        self.done(jobs, "recent", 29)
+        # A job left running stays whatever its age: its process is gone, so it is settled first (done: it left its
+        # answer), and its record is written now.
+        self.done(jobs, "old-running", 90, state="running")
+        (jobs / "no-record").mkdir()
+        stamp = time.time() - 31 * self.DAY
+        os.utime(jobs / "no-record", (stamp, stamp))
+        (jobs / "new-no-record").mkdir()
+        board = Board(jobs)
+        self.assertEqual(board.pruned, 3)
+        self.assertEqual(sorted(path.name for path in jobs.iterdir()), ["new-no-record", "old-running", "recent"])
+        self.assertEqual(board.get("old-running").state, "done")
+
+    def test_only_the_newest_finished_jobs_are_kept(self):
+        jobs = self.folder / "many"
+        for number in range(agentjobs.JOB_KEEP + 5):
+            self.done(jobs, f"job-{number:02d}", 10 - number / 10)
+        Board(jobs)
+        kept = sorted(path.name for path in jobs.iterdir())
+        self.assertEqual(kept, [f"job-{number:02d}" for number in range(5, agentjobs.JOB_KEEP + 5)])
+
+    def test_a_job_this_board_watches_is_never_deleted(self):
+        self.configure("codex", mode="sleep")
+        self.ask_and_approve()
+        self.assertTrue(_wait(lambda: self.record("codex") is not None))
+        job = self.board.running("codex")[0]
+        stamp = time.time() - 90 * self.DAY
+        os.utime(self.folder / "jobs" / job.id / "job.json", (stamp, stamp))
+        self.assertEqual(self.board.prune(), 0)
+        self.assertTrue((self.folder / "jobs" / job.id).is_dir())
 
 
 class CancelTests(Fixture):

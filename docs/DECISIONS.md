@@ -2878,3 +2878,59 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9` (24ad410 + the reviewe
 - **A missing run record ends "check it yourself"**, not "say resume the task": `_absorb` marks such steps
   "unknown" (not "running"), and `_recover` words that state without the resume offer, since nothing of that run is
   left for `TaskStore.resumable` to offer. A step left "running" keeps its wording.
+
+## 2026-11-11 — sec-s3-memory-durability-retention
+
+- **A damaged row is dropped, never fatal.** `ContextStore._read` deletes rows whose times, flag or columns are not
+  of the table's types before reading any; a value that is JSON but not an object counts as one that does not clean
+  (`_cleaned`); any other error while reading rows sets the file aside as a damaged file does (memory/damaged-row-stops-window-start).
+- **Every connection opens the memory file through `open_private`**, and an empty file gets the table: a file deleted
+  while Voice OS runs is made again 600 and written at the next step. What the session still holds is not written
+  back, so a file deleted to wipe memory stays wiped except for later changes; docs say to delete it while Voice OS
+  is stopped (memory/deleted-file-recreated-644).
+- **Set-aside copies: 7 days, 3 per file** (`paths.SET_ASIDE_SECONDS`, `SET_ASIDE_KEEP`). `set_aside` stamps the copy
+  with the time it was set aside and prunes; the context, task and schedule stores prune at open. 7 days because a copy
+  of the context should not outlive what it held. "forget the context" deletes the context and forgets copies, says
+  so, and is not verified while one is left (memory/corrupt-copies-kept-forever, critic/C5).
+- **Agent job folders: 30 days after the record was last written, 50 at most; output 16 MB per file.** Pruned at
+  start (`Board.prune`), never a running or watched job; age by job.json's mtime, since saved records may carry no
+  times. The watcher looks every 0.5 s and stops and fails a job past `MAX_OUTPUT_BYTES`, and the file is cut to it
+  (a soft cap: up to 0.5 s of output past it is written, then cut). RLIMIT_FSIZE was not used: it would need a
+  preexec_fn in a threaded process and would also cap the agent's own files (critic/C5).
+- **Each page summary has its own time**, kept in the summaries row only (`report_times`, `summary_time`), never in
+  the session's notes or report.py's tuples. A summary keeps its time while it is unchanged; summarized again it
+  takes the new time. A row from before this change gives all its summaries the row's first time (the oldest they can
+  be), so some may go sooner than 7 days after they were made, never later (memory/report-summaries-outlive-retention).
+- **Addresses that are credentials are refused by `source_link`** (known webhook hosts and `/webhook(s)/<id>` paths,
+  a 24+ character mixed-case alphanumeric segment, a 16+ character segment with a digit after a reset, sign-in,
+  token, invitation or verification word). Accepted false positives: such a segment in an ordinary page's path drops
+  its address (the summary is still saved, without it). The text shapes the finding named were already refused at
+  2983a55 by the shared `files.SECRET_SHAPE` through `llm.scrub`; a test keeps them. Docs now say "known shapes"
+  (memory/sanitizer-blocklist-gaps).
+
+## 2026-11-11 — sec-s3-memory-durability-retention review round 1
+
+- **Task and schedule copies are never deleted by age.** Those stores have no time limit, so a damaged copy is the
+  only copy of the user's tasks or reminders. `set_aside`/`prune_set_aside` keep the newest `SET_ASIDE_KEEP` (3) by
+  default; only the memory and forgets copies are also deleted after `SET_ASIDE_SECONDS`. The task and schedule notices
+  end "I keep the last 3 such copies." This replaces the earlier entry's "7 days, 3 per file" for those two stores.
+- **A damaged memory file set aside while a forget waited is deleted, not kept**: the copy holds what the person asked
+  to forget and a damaged file cannot be edited. The notice says so.
+- **Only damage sets the memory file aside**: sqlite3.DatabaseError (not OperationalError) and the row-shape errors
+  (ValueError, TypeError, KeyError, AttributeError). An OSError from `open_private` or while reading (EMFILE, EACCES,
+  ENOSPC), and any other error, leave the file as it is and remember for this session only, as a locked file does.
+- **"forget the context" with a copy left** names it and is not marked done; it no longer says "Forgotten".
+- **Output cap wording**: checked every 0.5 s, so a fast writer can pass 16 MB briefly before it is stopped and its file
+  cut; a bound on what is kept, not on what is written meanwhile.
+
+## 2026-11-11 — sec-s3-memory-durability-retention review round 2
+
+- **Set aside only on damage SQLite reports** (a sqlite3.DatabaseError that is not an OperationalError). ValueError,
+  TypeError, KeyError and AttributeError at start join OSError and other errors: the file is left as it is, memory is
+  this session's only, and the problem is said. Rows of another shape never raise (they are deleted by `_DAMAGED`, a
+  value of another shape is ignored by `_cleaned`). This replaces round 1's row-shape errors in the set-aside branch.
+- **A copy that cannot be deleted never stops the start**: an OSError on unlinking the copy that held a waiting forget
+  is said with the copy's name ("Delete it yourself …"); a damaged file that cannot be moved aside or replaced leaves
+  the store in memory with the reason.
+- **Known limit (KNOWN_LIMITS MEM-006):** a transient "database disk image is malformed" (a network filesystem, say)
+  sets the file aside like real damage; the copy is kept 7 days and can be put back by hand while Voice OS is stopped.

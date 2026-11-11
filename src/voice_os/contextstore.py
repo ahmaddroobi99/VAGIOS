@@ -8,7 +8,8 @@ Three kinds of memory, kept apart:
   and file in use, the last web search and its result titles, the page and the file last opened, the page summaries,
   and the file or folder last made. After every step the runtime runs, each item whose notes changed is cleaned by
   one sanitizer and written through to ``state/context.sqlite3`` with the task it belongs to, when it was remembered
-  and when it expires (RETENTION_SECONDS after its last change). The window restores them at start (a search made
+  and when it expires (RETENTION_SECONDS after its last change; each page summary RETENTION_SECONDS after it was
+  made, by a time kept with it in the file only). The window restores them at start (a search made
   before the restart only as information, which never chooses a pick); the command line keeps them in memory, as it
   keeps tasks.
 - Execution history: ``state/audit.jsonl`` (voice_os.audit, voice_os.recall). It is read, never copied here.
@@ -37,12 +38,13 @@ import re
 import sqlite3
 import time
 import urllib.parse
+from datetime import datetime, timezone
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from voice_os.paths import open_private, private_dir, set_aside, write_private
+from voice_os.paths import SET_ASIDE_SECONDS, open_private, prune_set_aside, set_aside, set_aside_copies, write_private
 
 if TYPE_CHECKING:
     from voice_os.files import ApprovedRoot
@@ -243,10 +245,18 @@ def _clean_summaries(raw: dict[str, Any]) -> dict[str, Any] | None:
         link = clean_link(raw.get("summary_url"))
         if link:
             kept["summary_url"] = link
+        stamp = _time(raw.get("summary_time"))
+        if stamp is not None:
+            kept["summary_time"] = stamp
     reports = raw.get("reports")
     if isinstance(reports, list):
-        entries = []
-        for entry in reports[-MAX_REPORTS:]:
+        # Each entry's time, as the file keeps it (_stamped): only when there is one for every entry.
+        stamps = raw.get("report_times")
+        times = stamps if isinstance(stamps, list) and len(stamps) == len(reports) else []
+        entries: list[list[str]] = []
+        kept_times: list[float | None] = []
+        first = max(0, len(reports) - MAX_REPORTS)
+        for index, entry in enumerate(reports[first:], first):
             if not isinstance(entry, (tuple, list)) or len(entry) < 2:
                 continue
             name, text = clean_text(entry[0]), clean_text(entry[1], MAX_SUMMARY)
@@ -258,9 +268,58 @@ def _clean_summaries(raw: dict[str, Any]) -> dict[str, Any] | None:
                 if len(entry) > 3 and isinstance(entry[3], str) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", entry[3]):
                     kept_entry.append(entry[3])
                 entries.append(kept_entry)
+                kept_times.append(_time(times[index]) if times else None)
         if entries:
             kept["reports"] = entries
+            if all(stamp is not None for stamp in kept_times):
+                kept["report_times"] = kept_times
     return kept or None
+
+
+# The times _stamped adds to the summaries item: on disk only, never in the session's notes.
+_SUMMARY_TIMES = ("report_times", "summary_time")
+
+
+def _time(value: Any) -> float | None:
+    """A time as the file keeps one: a finite number of seconds; None for anything else."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value or abs(value) == float("inf"):
+        return None
+    return float(value)
+
+
+def _without_times(values: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in values.items() if key not in _SUMMARY_TIMES}
+
+
+def _stamped(values: dict[str, Any], before: dict[str, Any] | None, now: float) -> dict[str, Any]:
+    """The summaries item's values with the time of each page summary (REQ-P8-005.8, S3 2026-11-11
+    memory/report-summaries-outlive-retention): a summary ``before`` held keeps its time, a new one gets ``now``. Each
+    expires RETENTION_SECONDS after its own time (ContextStore._expire_reports), not after the newest one's."""
+    held: dict[str, float] = {}
+    if before is not None:
+        for entry, stamp in zip(before.get("reports") or [], before.get("report_times") or [], strict=False):
+            held.setdefault(json.dumps(entry), float(stamp))
+    stamped = _without_times(values)
+    if "reports" in stamped:
+        stamped["report_times"] = [held.get(json.dumps(entry), now) for entry in stamped["reports"]]
+    if "summary" in stamped:
+        same = before is not None and before.get("summary") == stamped["summary"] and "summary_time" in before
+        stamped["summary_time"] = float(before["summary_time"]) if same and before is not None else now
+    return stamped
+
+
+def _fresh(values: dict[str, Any], since: float) -> dict[str, Any] | None:
+    """The summaries item's values without the page summaries whose time is ``since`` or earlier; None when none is
+    left."""
+    kept = dict(values)
+    reports, times = list(kept.pop("reports", [])), list(kept.pop("report_times", []))
+    pairs = [(entry, stamp) for entry, stamp in zip(reports, times, strict=False) if stamp > since]
+    if pairs:
+        kept["reports"], kept["report_times"] = [entry for entry, _ in pairs], [stamp for _, stamp in pairs]
+    if "summary" in kept and float(kept.get("summary_time", since)) <= since:
+        for key in ("summary", "summary_url", "summary_time"):
+            kept.pop(key, None)
+    return kept if _without_times(kept) else None
 
 
 def _load_summaries(values: dict[str, Any]) -> dict[str, Any]:
@@ -491,6 +550,30 @@ _CREATE = ("CREATE TABLE items (scope TEXT NOT NULL, item TEXT NOT NULL, task TE
            "PRIMARY KEY (scope, item))")
 
 
+def _create(db: sqlite3.Connection) -> None:
+    """The table, in an empty file, and its schema version."""
+    db.execute(_CREATE.replace("CREATE TABLE items", "CREATE TABLE IF NOT EXISTS items", 1))
+    db.execute(f"PRAGMA user_version = {SCHEMA}")
+
+
+# The rows _read deletes before it reads any: a column not of the type the table was made with.
+_DAMAGED = ("DELETE FROM items WHERE typeof(created) NOT IN ('integer', 'real') "
+            "OR typeof(updated) NOT IN ('integer', 'real') OR typeof(expires) NOT IN ('integer', 'real') "
+            "OR typeof(verified) != 'integer' OR typeof(scope) != 'text' OR typeof(item) != 'text' "
+            "OR typeof(task) != 'text' OR typeof(value) != 'text' OR typeof(capability) != 'text' "
+            "OR typeof(action_id) != 'text' OR typeof(audit_task_id) != 'text'")
+
+
+def _cleaned(item: Item, value: str) -> dict[str, Any] | None:
+    """What may be kept of a row's value: the item's sanitizer over it when it is a JSON object, else None. A value of
+    any other shape (a list, a string, an object whose parts are not what the item writes) is None, never an error."""
+    try:
+        stored = json.loads(value)
+        return item.clean(stored) if isinstance(stored, dict) else None
+    except Exception:
+        return None
+
+
 def approved_roots() -> tuple[ApprovedRoot, ...]:
     """The approved project folders (config/approved-roots.txt, voice_os.files), read only to migrate a schema 1
     file."""
@@ -533,6 +616,8 @@ class ContextStore:
         self._partial: set[tuple[str, str]] = set()
         # The forgets that wait are in forgets_path.
         self.forgets_kept = False
+        # How many files of damaged copies set aside the last forget_all deleted (said by "forget the context").
+        self.copies_removed = 0
         # What is remembered, and what expired, by scope (scope_of): ``entries`` and ``expired`` are the current
         # scope's, the one the session's notes hold (enter).
         self._scoped: dict[str, dict[str, Entry]] = {}
@@ -560,10 +645,24 @@ class ContextStore:
                 self._memory = sqlite3.connect(":memory:", check_same_thread=False)
                 self._memory.execute("PRAGMA secure_delete=ON")
             return self._memory
-        private_dir(self.path.parent)
+        # Made 600 (in a 700 folder) before SQLite opens it, at every connection: a file deleted while Voice OS runs
+        # is made again private, not with the umask's mode as SQLite would make it. An empty file (new, or made again
+        # here) gets the table, so the next write goes in; what the deleted file held is not written back.
+        descriptor = open_private(self.path, os.O_WRONLY)
+        try:
+            empty = os.fstat(descriptor).st_size == 0
+        finally:
+            os.close(descriptor)
         db = sqlite3.connect(self.path, timeout=5)
         # Per connection: a deleted or replaced row's bytes are overwritten with zeros in the file.
         db.execute("PRAGMA secure_delete=ON")
+        if empty:
+            try:
+                with db:
+                    _create(db)
+            except BaseException:
+                db.close()
+                raise
         return db
 
     @contextlib.contextmanager
@@ -582,6 +681,18 @@ class ContextStore:
         """state/context-forgets.json beside the file: the forgets the file refused, by scope and item name only."""
         return None if self.path is None else self.path.with_name(f"{self.path.stem}-forgets.json")
 
+    def _moment(self) -> datetime:
+        return datetime.fromtimestamp(self.clock(), timezone.utc)
+
+    def _copied(self) -> list[Path]:
+        """The files whose damaged copies voice_os.paths.set_aside keeps beside them: the memory file and the forgets
+        file."""
+        return [] if self.path is None or self.forgets_path is None else [self.path, self.forgets_path]
+
+    def set_aside_left(self) -> list[Path]:
+        """The damaged copies of the memory file and the forgets file still on disk."""
+        return [copy for copied in self._copied() for copy in set_aside_copies(copied)]
+
     def _tell(self, problem: str) -> None:
         """One more thing to say once at start (problem): each is kept, none replaces another."""
         self.problem = f"{self.problem} {problem}" if self.problem else problem
@@ -596,7 +707,7 @@ class ContextStore:
         found = _read_forgets(where)
         if found is None:
             with contextlib.suppress(OSError):
-                set_aside(where)
+                set_aside(where, self._moment(), max_age=SET_ASIDE_SECONDS)
             self._tell(f"I could not read {where.name}, so I set it aside: something you asked me to forget may "
                        "still be remembered. Say forget the context to be sure.")
             return
@@ -629,41 +740,103 @@ class ContextStore:
 
     def _open(self) -> None:
         if self.path is not None:
-            # Made 600 before SQLite opens it (SQLite would make it 644); its journal takes the same mode.
-            os.close(open_private(self.path, os.O_WRONLY))
-            self._load_forgets()
-            if self.waiting():
-                # Before anything is read: what was forgotten is not read back.
-                self._apply_scopes([])
+            # Copies of a damaged file set aside earlier are kept SET_ASIDE_SECONDS, as long as what they held.
+            for copied in self._copied():
+                prune_set_aside(copied, now=self.clock(), max_age=SET_ASIDE_SECONDS)
+            try:
+                # Made 600 before SQLite opens it (SQLite would make it 644); its journal takes the same mode.
+                os.close(open_private(self.path, os.O_WRONLY))
+            except OSError as error:
+                self._session_only(error)
+            else:
+                self._load_forgets()
+                if self.waiting():
+                    # Before anything is read: what was forgotten is not read back.
+                    self._apply_scopes([])
         try:
-            rows = self._read()
-        except sqlite3.OperationalError as error:
+            self._take_rows(self._read())
+        except sqlite3.DatabaseError as error:
             if self.path is None:
                 raise
-            # Locked, or not openable: that is not a damaged file, so it is left as it is, and this session remembers
-            # in memory only.
-            self._tell(f"I could not open {self.path.name} ({error}), so what I remember now is kept for this "
-                       "session only.")
-            self.path = None
-            rows = self._read()
-        except sqlite3.DatabaseError:
+            if isinstance(error, sqlite3.OperationalError):
+                # Locked, or not openable: that is not a damaged file.
+                self._session_only(error)
+            else:
+                # Damage SQLite itself reports (not a database, a failed quick_check, an unknown schema): the file is
+                # set aside and nothing taken from it is kept. Rows of another shape never get here: _read deletes
+                # them (_DAMAGED) and _cleaned ignores a value of another shape.
+                try:
+                    self._set_aside_damaged()
+                except OSError as failed:
+                    # The file could not be moved, or a new one made: it is left, and memory is this session's only.
+                    self._session_only(failed)
+            self._take_rows(self._read())
+        except Exception as error:
+            # Not damage SQLite reports (an OSError such as EMFILE, EACCES or ENOSPC, a ValueError, TypeError, KeyError
+            # or AttributeError, an error in this code): the file is left as it is, as a locked one is.
             if self.path is None:
                 raise
-            aside = set_aside(self.path)
-            self._tell(f"I could not read what I remembered in {self.path.name}, so I set the file aside as "
-                       f"{aside.name} and started with nothing remembered.")
-            os.close(open_private(self.path, os.O_WRONLY))
-            rows = self._read()
-        for scope, item, task, value, created, updated, expires, capability, action_id, audit_task_id, verified in rows:
-            if self._forgotten_row(scope, item):
-                continue
-            self._take(scope, item, task, value, created, updated, expires, capability, action_id, audit_task_id,
-                       verified)
+            self._session_only(error)
+            self._take_rows(self._read())
         for scope, gone in self._expired.items():
             for item in [item for item in gone if self._forgotten_row(scope, item)]:
                 gone.pop(item)
         if self.waiting():
             self._apply_scopes([])
+
+    def _session_only(self, error: BaseException) -> None:
+        """The file could not be opened or read for a reason that is not damage: it is left as it is, and this session
+        remembers in memory only, saying why once."""
+        assert self.path is not None
+        self._tell(f"I could not open {self.path.name} ({error}), so what I remember now is kept for this session "
+                   "only.")
+        self.path = None
+        self._let_go_held()
+
+    def _set_aside_damaged(self) -> None:
+        """A damaged file is set aside and an empty one started. When a forget still waited for it, the copy holds what
+        the person asked to forget, and a damaged file cannot be edited: the copy is deleted instead, and said."""
+        assert self.path is not None
+        self._let_go_held()
+        forgets = bool(self._clear_all or self._clear_scopes or self._forgets)
+        aside = set_aside(self.path, self._moment(), max_age=SET_ASIDE_SECONDS)
+        if forgets:
+            failed: OSError | None = None
+            for copy in [aside, *(aside.with_name(aside.name + suffix) for suffix in ("-journal", "-wal", "-shm"))]:
+                try:
+                    copy.unlink()
+                except FileNotFoundError:
+                    continue
+                except OSError as error:
+                    failed = failed or error
+            if failed is None:
+                self._tell(f"I could not read what I remembered in {self.path.name}, and it still held something you "
+                           "asked me to forget, so I deleted it and started with nothing remembered.")
+            else:
+                self._tell(f"I could not read what I remembered in {self.path.name}, so I started with nothing "
+                           f"remembered; it still held something you asked me to forget, and I could not delete it: "
+                           f"{aside.name} is left ({failed}). Delete it yourself to forget what it holds.")
+        else:
+            self._tell(f"I could not read what I remembered in {self.path.name}, so I set the file aside as "
+                       f"{aside.name} and started with nothing remembered.")
+        os.close(open_private(self.path, os.O_WRONLY))
+
+    def _take_rows(self, rows: list[tuple[str, str, str, str, float, float, float, str, str, str, int]]) -> None:
+        for scope, item, task, value, created, updated, expires, capability, action_id, audit_task_id, verified in rows:
+            if self._forgotten_row(scope, item):
+                continue
+            self._take(scope, item, task, value, created, updated, expires, capability, action_id, audit_task_id,
+                       verified)
+
+    def _let_go_held(self) -> None:
+        """Nothing read from a file that failed half way is kept: what was taken, the names of what expired, and the
+        rewrites of rows that wait (the forgets that wait stay)."""
+        for remembered in self._scoped.values():
+            remembered.clear()
+        for gone in self._expired.values():
+            gone.clear()
+        self._expired_paths.clear()
+        self._pending = {key: entry for key, entry in self._pending.items() if entry is None}
 
     def _read(self) -> list[tuple[str, str, str, str, float, float, float, str, str, str, int]]:
         """The rows that have not expired, after checking the file; expired rows are deleted first."""
@@ -674,8 +847,7 @@ class ContextStore:
             version = int(db.execute("PRAGMA user_version").fetchone()[0])
             tables = {str(row[0]) for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
             if version == 0 and not tables:
-                db.execute(_CREATE)
-                db.execute(f"PRAGMA user_version = {SCHEMA}")
+                _create(db)
             elif version == 1 and "items" in tables:
                 # One transaction: a migration cut short leaves the file at version 1, as it was.
                 db.execute("BEGIN IMMEDIATE")
@@ -691,6 +863,9 @@ class ContextStore:
                 db.execute(f"PRAGMA user_version = {SCHEMA}")
             elif version != SCHEMA or "items" not in tables:
                 raise sqlite3.DatabaseError(f"unknown schema {version}")
+            # A row of another shape (a time or a flag that is not a number, a column that is not text, as an edit by
+            # hand or another program may leave) is deleted, as a value that does not clean is (_take).
+            db.execute(_DAMAGED)
             now = self.clock()
             for scope, item, value in db.execute("SELECT scope, item, value FROM items WHERE expires <= ?",
                                                  (now,)).fetchall():
@@ -713,18 +888,12 @@ class ContextStore:
         item = BY_NAME.get(name)
         if item is None:
             return ""
-        try:
-            values = item.clean(json.loads(value))
-        except (ValueError, TypeError, KeyError):
-            values = None
+        values = _cleaned(item, value)
         return item.said(values) if values is not None else item.label
 
     def _paths_raw(self, name: str, value: str) -> set[str]:
         item = BY_NAME.get(name)
-        try:
-            values = item.clean(json.loads(value)) if item is not None else None
-        except (ValueError, TypeError, KeyError):
-            values = None
+        values = _cleaned(item, value) if item is not None else None
         return named_paths(name, item.load(values)) if item is not None and values is not None else set()
 
     def _take(self, scope: str, name: str, task: str, value: str, created: float, updated: float,
@@ -734,9 +903,16 @@ class ContextStore:
         item = BY_NAME.get(name)
         try:
             stored = json.loads(value)
-            values = item.clean(stored) if item is not None and isinstance(stored, dict) else None
-        except (ValueError, TypeError, KeyError):
-            values = None
+        except (ValueError, RecursionError):
+            stored = None
+        values = _cleaned(item, value) if item is not None else None
+        if item is not None and item.name == "summaries" and values is not None:
+            # A row written before each summary had its time: every summary takes the row's first time (the oldest
+            # it can be), so none is kept longer than it was said. Those whose time is up are let go here.
+            if not all(key in values for key, part in (("report_times", "reports"), ("summary_time", "summary"))
+                       if part in values):
+                values = _stamped(values, None, created)
+            values = _fresh(values, self.clock() - self.retention)
         if item is None or values is None:
             self._apply([], [name], scope=scope)
             return
@@ -931,6 +1107,8 @@ class ContextStore:
                 task = self.current_task(active_only=True)
             values = item.clean(raw)
             old = self.entries.get(item.name)
+            if values is not None and item.name == "summaries":
+                values = _stamped(values, old.values if old is not None else None, now)
             created = old.created if old is not None and old.task == task else now
             self._order += 1
             entry = Entry(item.name, task, created, now, now + self.retention, values, self._order, scope,
@@ -955,7 +1133,32 @@ class ContextStore:
             self._expired_paths[(self._active_scope, entry.item)] = (
                 named_paths(entry.item, BY_NAME[entry.item].load(values)) if values is not None else set())
         self._drop([entry.item for entry in gone], notes)
+        self._expire_reports(notes, moment)
         return [entry.item for entry in gone]
+
+    def _expire_reports(self, notes: dict[str, Any], moment: float) -> None:
+        """The page summaries whose own time is up leave the session's report and the file; the rest stay, with their
+        times (_stamped). A summary the session holds that the file does not (refused, or not written yet) is left."""
+        entry = self.entries.get("summaries")
+        if entry is None or entry.values is None:
+            return
+        fresh = _fresh(entry.values, moment - self.retention)
+        if fresh == entry.values:
+            return
+        gone = [part for part in entry.values.get("reports") or [] if part not in (fresh or {}).get("reports", [])]
+        reports = notes.get("reports")
+        if gone and isinstance(reports, list):
+            left = [part for part in reports if (_clean_summaries({"reports": [part]}) or {}).get("reports", [None])[0]
+                    not in gone]
+            if left:
+                notes["reports"] = left
+            else:
+                notes.pop("reports", None)
+        if "summary" in entry.values and (fresh is None or "summary" not in fresh):
+            notes.pop("summary", None)
+            notes.pop("summary_url", None)
+        writes, deletes = self._rewritten(["summaries"], notes)
+        self._apply(writes, deletes)
 
     def _let_go(self, names: list[str], notes: dict[str, Any]) -> None:
         """These items leave the session's notes and what is remembered (the file is changed by the caller)."""
@@ -981,7 +1184,10 @@ class ContextStore:
                 continue
             raw = _raw(item, notes)
             self._seen[(self._active_scope, name)] = _mark(raw)
+            before = entry.values
             entry.values = item.clean(raw) if raw else None
+            if entry.values is not None and name == "summaries":
+                entry.values = _stamped(entry.values, before, self.clock())
             if not raw:
                 self.entries.pop(name, None)
             if entry.values is None:
@@ -1102,7 +1308,8 @@ class ContextStore:
         values = item.clean(raw) if raw else None
         held = self.stored(scope=self._active_scope).get(name)
         expected = None if values is None else json.loads(json.dumps(values, sort_keys=True))
-        return not self.failed and (held[1] if held is not None else None) == expected
+        found = _without_times(held[1]) if held is not None else None
+        return not self.failed and found == expected
 
     def forget_all(self, notes: dict[str, Any]) -> list[str]:
         """Forget every item, in the session and in the file (rows of any item, known or not)."""
@@ -1120,6 +1327,8 @@ class ContextStore:
             gone.clear()
         self._expired_paths.clear()
         self._apply_scopes([(ALL, [], [ALL])])
+        # The copies of a damaged memory file set aside hold remembered items too: they go with the rest.
+        self.copies_removed = sum(prune_set_aside(copied, keep=0) for copied in self._copied())
         return said
 
     def remembered_only(self, name: str, notes: dict[str, Any]) -> bool:
@@ -1160,7 +1369,7 @@ class ContextStore:
         except (sqlite3.Error, OSError) as error:
             self.failed = f"{type(error).__name__}: {error}"[:200]
             return False
-        return count == 0 and not self.waiting() and not any(self._scoped.values())
+        return count == 0 and not self.waiting() and not any(self._scoped.values()) and not self.set_aside_left()
 
     def run_only(self) -> bool:
         """True when nothing is kept on disk: the command line's memory, or the window's when its file could not be

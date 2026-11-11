@@ -604,10 +604,17 @@ def run_forget_context(_arguments: dict[str, str], ctx: Any) -> str:
             "remembered")
     if memory is not None:
         memory.forget_all(ctx.notes)
+        if getattr(memory, "copies_removed", 0):
+            what += ", and the damaged copies of the memory file I had set aside"
         refused = memory.not_removed(one=False)
         if refused:
             # Not verified (no DONE_NOTE): the file still holds them until a write-through succeeds.
             return f"I forgot {what} {refused} The log of past actions is kept."
+        left = [copy.name for copy in memory.set_aside_left()] if hasattr(memory, "set_aside_left") else []
+        if left:
+            # Not verified (no DONE_NOTE): a copy that could not be deleted still holds what was remembered.
+            return (f"I forgot {what} in the memory file, but I could not delete {' and '.join(left)}: delete it "
+                    "yourself to forget what it holds. The log of past actions is kept.")
         if memory.run_only():
             ctx.notes[DONE_NOTE] = "context cleared for this run"
             return (f"Forgotten for this run only: {what}. The memory file is not changed. The log of past actions "

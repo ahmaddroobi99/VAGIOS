@@ -2958,3 +2958,42 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9`.
   tests/test_taskplan.py`: 263 passed, 245 subtests. The 20 test files that use autopilot or taskplan: 423 passed,
   1058 subtests. PASS.
 - `mypy --strict src`: no issues in 123 files. ruff: clean. autopilot.py 1092, ptt.py 1945. PASS.
+
+## 2026-11-11 08:50 MST — sec-s3-memory-durability-retention
+
+- Fail-before, under the lock, on a copy of the `2983a55` export with the new tests (PYTHONPATH=<copy>/src:<copy>):
+  test_contextstore damaged-row tests 3 failed (`AttributeError: 'list' object has no attribute 'get'`);
+  deleted-file test 1 failed (`('OperationalError: no such table: items', 420)`, mode 0o644); set-aside copy tests 3
+  failed; ReportRetentionTests failed (`['Old page', 'Newer page'] != ['Newer page']`, `KeyError: 'report_times'`);
+  TwoProjectReportTests 1 failed; test_sourcelinks SecretAddressTests and the clean_link subtests failed (webhook,
+  reset-password addresses kept); test_agentjobs RetentionTests 4 failed (no `prune`, `MAX_OUTPUT_BYTES`, `JOB_KEEP`);
+  test_private_state import error (no `prune_set_aside`). The reverify repro tests: 9 failed, 1 passed (the text half
+  of the sanitizer gap, already closed at 2983a55).
+- Mutation from memory/memory-test-gaps (`_apply_scopes`' except branch made `pass`): test_contextstore +
+  test_remember **10 failed, 93 passed** (on 4b3efc8 the same mutation passed all 58).
+- After, targeted: the 43 test files that import contextstore, paths, taskstore, schedules, agentjobs, pagecontrol or
+  fileagent, plus test_parse_golden, test_voice_regression, test_m2, test_recall, test_private_state:
+  **1033 passed, 2669 subtests, 167.12 s**. PASS.
+- `mypy --strict src`: Success, 123 files. ruff (src tests scripts): clean. capability_catalog --check: up to date.
+  ptt.py 1945 lines, autopilot.py 1092 (unchanged).
+
+## 2026-11-11 09:03 MST — sec-s3-memory-durability-retention review round 1
+
+- Fail-before on 4f0af71 (under the lock): test_contextstore and test_private_state, the new and extended cases:
+  **5 failed** (the reply was "Forgotten: …" with a copy left; the Kalman copy was kept, notice "so I set the file
+  aside as context.sqlite3.corrupt-…"; an OSError at start set the good file aside; task copies 90 days old deleted
+  (`[] != ['tasks.sqlite3.corrupt-20260102T000000Z', …]`); task notice lacked "I keep the last 3 such copies.").
+- After: the same 43+5 targeted files: **1036 passed, 2671 subtests, 167.71 s**. PASS. The Kalman probe: copy deleted,
+  no file in the state folder holds b"Kalman".
+- `mypy --strict src`: Success, 123 files. ruff (src tests scripts): clean. scripts/gate.py: not on this base.
+  ptt.py 1945, autopilot.py 1092 (unchanged).
+
+## 2026-11-11 09:15 MST — sec-s3-memory-durability-retention review round 2
+
+- Fail-before on d8e7439 (under the lock, test_contextstore DamageTests with the new tests): **7 failed** (a
+  ValueError/TypeError/KeyError/AttributeError at start set the file aside; a PermissionError on unlinking the
+  forgotten copy raised out of ContextStore(); a set_aside PermissionError raised out of ContextStore()). The
+  word-for-word forget-the-context reply test passed before too (it guards round 1's fix).
+- After: the same 48 targeted files: **1039 passed, 2675 subtests, 170.14 s**. PASS.
+- `mypy --strict src`: Success, 123 files. ruff (src tests scripts): clean. scripts/gate.py: not on this base.
+  ptt.py 1945, autopilot.py 1092 (unchanged).
