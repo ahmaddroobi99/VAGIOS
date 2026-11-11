@@ -2428,3 +2428,16 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
   autopilot.py 1092 (unchanged).
 - Live checks (real Tesseract under Stop, a real page with a large card, real window closing on a click):
   MANUAL-PENDING.
+
+## 2026-11-11 07:03 MST — sec-s2-perception-verification review rework
+
+- Before, on the 24ad410 copy with the reworked tests (`tests/test_perception.py tests/test_clicks.py tests/test_menus.py
+  tests/test_perception_paths.py`): **22 failed, 86 passed, 34 subtests**, including the new
+  test_words_that_send_pay_or_delete_on_a_control_named_otherwise_stay_their_own, test_clicks
+  test_stop_while_the_words_are_read_ends_the_read_at_once, and the menu test now asserting
+  `window gone after key` / UNKNOWN. ReaderTests passes on the base trivially (its word_elements has no cancel
+  parameter, so the call raises TypeError there too). Output:
+  `state/backups/program/s2-2026-11-11/sec-s2-perception-verification.rework-before.txt`.
+- After, in the worktree under the lock, the same 31 files as before plus test_contracts (32): **834 passed, 2031
+  subtests, 1 warning** (PyGIDeprecationWarning in test_orb, unrelated) in 57.83 s. `mypy --strict src`: Success, 123
+  files. `ruff check src tests scripts`: All checks passed. Catalog: up to date.

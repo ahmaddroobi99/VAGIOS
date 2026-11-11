@@ -2077,3 +2077,25 @@ Batch sec-s2-perception-verification (state/backups/program/security/batches.jso
   (`visualcheck.take` has the whole-window 32x32 thumbnail only; a 20x10 change in a 1920x1080 window moves one
   thumbnail pixel, below PIXELS_CHANGED, test_visualcheck ResolutionTests), and the fused elements feed only the two
   read paths. Region signatures are not built here.
+
+## 2026-11-11 — sec-s2-perception-verification review rework (2026-11-11 07:03 MST)
+
+Review verdict request_changes (state/backups/program/s2-2026-11-11/sec-s2-perception-verification.review.json).
+
+- **Must:** ruff B905 in ResolutionTests fixed (`zip(..., strict=True)`).
+- **A menu key whose window went away is UNKNOWN, not FAILED:** `menus.verify_menu_key` records
+  `window gone after key`, added to `contracts._UNCONFIRMED`, so a plan does not take the key for unpressed.
+- **The token reaches every direct OCR read of a step:** `click` (clicks.py popups and window), `show numbers` and
+  `click <number>` (hints.py), `click here` (keyactions.py) call `control_words(..., cancel=ctx.cancel)`. Two
+  helpers without a ctx (`clicks._shown`, the confirm-label context read in `clicks`) still read untracked; each
+  step checks the token right after them.
+- **Risky drawn words are never folded into a gentler name:** OCR words inside a leaf-sized control stay their own
+  element when they add a consequential word (`clicks.consequential`) that the control's name lacks ("Delete" on
+  "Archive", "Pay now" on "Next"); "where is delete" finds them at tier 3. A gentle misread stays the control's.
+- **Spoken marker, not only quotes:** speech does not voice quotes, so "where is" says "There is a push button
+  labelled \"Save\" …" / "text that reads \"Open\"" and "Clicking the one labelled \"Send\" …". README reworded.
+- **Freshness limits documented:** only the title and the box are compared; a page that only scrolls during the read
+  is not noticed (run_locate docstring, README). The click path reads the window again before it clicks.
+- **A reader without the cancel parameter fails loudly:** `word_elements` re-raises TypeError instead of treating
+  it as no words; called without a token, an old reader is read as before.
+- test_perception_paths: `unittest.main` moved below the new classes.
