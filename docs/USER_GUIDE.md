@@ -970,6 +970,9 @@ job; `cancel the codex job` (or Stop) ends it. Its answer is read out and kept i
   the page itself: `open the second result` clicks the exact link and says where it landed ("Opened …, at <address>");
   a page whose address is not the result's is said to be unconfirmed, never opened. `find the search box`, `select
   the documentation tab`, `read this article` also work. Without the add-on, the screen is read as before.
+  A button or link that something covers (a cookie banner, a dialog's backdrop) or that is scrolled out of view is
+  not offered; scroll or close the banner first. Private windows are never read by the add-on (0.2.2; reload it in
+  `about:debugging` after updating). A short page text from the add-on is checked against the screen.
 - `save the summaries to a text file called …` now says what the file will hold, then waits for `approve`.
 - `research <topic>, summarize three useful papers, and save the results in my notes` searches, opens and summarizes
   the first three results one by one, and saves them after your approve.

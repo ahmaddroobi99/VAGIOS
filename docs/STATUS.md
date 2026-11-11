@@ -126,6 +126,13 @@ microphone driving, new external APIs, or deletion of user content.
   before this change has no capability recorded for its commands, so those commands are refused when they fall due
   and must be scheduled again. Reminders are unaffected.
 
+## 2026-11-11 — Bridge add-on snapshot (`fix/sec-s2-bridge-addon-snapshot`, base `24ad410`)
+
+- [x] Nine Bridge findings fixed test-first (covered/hidden controls, view clipping, results filter, page identity,
+  private windows, dead poll, file: history, hidden/div text, gating tests); add-on 0.2.2 (`7cc9259`, `729c98c`,
+  `64810c4`). Not merged or pushed.
+- [ ] Live Firefox with add-on 0.2.2: MANUAL-PENDING.
+
 ## 2026-11-10 — Click resolution by page names (`fix/sec-s1-click-resolution-page-names`)
 
 - [x] s1-click-target-from-page-controlled-name: a control found by accessible name is judged by what it shows, where

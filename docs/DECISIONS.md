@@ -2041,3 +2041,42 @@ Reviewer verdict `changes_requested` (state/backups/program/overnight-2026-11-11
   must stop recovery. The per-task count is not persisted: after a restart a resumed task may use 3 again. Page
   failed and browser not running get one try (2 s), not the network's three. App relaunch/reacquire, replan by
   class and the auth-wall class are not built.
+
+## 2026-11-11 — sec-s2-bridge-addon-snapshot: what the Bridge reports is what a click reaches (2026-11-11 06:21 MST)
+
+Branch `fix/sec-s2-bridge-addon-snapshot` (base `24ad410`). Nine re-verified Bridge findings
+(state/backups/2026-11-06-phase7/reverify/bridge--*.json), each reproduced on an export of 24ad410 first.
+
+- **Covered and hidden controls are not reported** (bridge/covered-controls-reported). content.js keeps a control
+  only when `document.elementFromPoint` at the centre of its visible box is the control or inside it, and
+  `checkVisibility({visibilityProperty, opacityProperty})` is true (fallback: own style plus ancestors' display).
+  Alternative "report it flagged covered" rejected: the click path has no use for a control it must not click, and
+  the accessibility tree or OCR is the fallback. Without `elementFromPoint` nothing is reported (fail closed).
+- **Boxes are clipped to the view** (bridge/centre-outside-viewport). The add-on reports the visible part of each box
+  and `view_width`/`view_height`; `parse_snapshot` clips again with the view size and drops boxes wholly outside, so
+  controls_from and web_results_from (unchanged) click the visible centre. An older add-on without a view size keeps
+  whole boxes (no way to know the view); add-on bumped to 0.2.2.
+- **Results filter** (bridge/ddg-result-filter-drops-results): only duckduckgo.com, duck.com, duck.ai (equal or a
+  subdomain) are the site's own links; google.com and bing.com are left out only for their `/search` pages ("search
+  on Google" links), so firebase.google.com is a result. The title floor is 2 characters (NumPy, YouTube).
+- **Page identity** (bridge/page-identity-checks-loose): the window title must be the report's title followed only by
+  Firefox's suffixes (profile, " — Mozilla Firefox"), not merely start with it; the Bridge's results are used only
+  when the parsed host is duckduckgo.com (or a subdomain) with a non-empty `q`; BridgedScreen remembers each X
+  window's Firefox `window_id` and refuses a report from another. Only a forward map: Firefox window ids reset on
+  restart while X ids are new, so a reverse check could refuse a correct report.
+- **Private windows** (bridge/private-windows-not-excluded): manifest `"incognito": "not_allowed"`, background.js
+  answers nothing for `tab.incognito` and keeps no history for it, BridgedScreen refuses a window whose title ends
+  "Private Browsing" (title form unverified live).
+- **Connection** (bridge/dead-poll-and-stale-connection): a waiting poll checks its socket (select + MSG_PEEK) before
+  taking a request and leaves it queued when the add-on has gone; a failed reply re-queues; a snapshot timeout
+  marks the add-on not connected until its next poll (so later requests fall back at once instead of waiting 2 s
+  each); handler socket timeout 30 s; a non-numeric Content-Length is 400. tests/test_faults.py's silent-add-on test
+  pinned the old "still connected" behaviour and was changed to the new contract.
+- **file: history** (bridge/file-url-history-voids-reports): background.js sends `file:///path` (URL.origin is
+  "null" for files).
+- **Text report** (bridge/text-report-hidden-and-missed-text): hidden ancestors are skipped; a div with words and no
+  block inside is read as a block; read_page checks a Bridge text under 60 characters against OCR and reads the
+  screen's words when they hold at least twice as much.
+- **Tests** (bridge/addon-js-and-gating-untested): the window-geometry branch has a test (fails on the `if False:`
+  mutant); content.js and background.js run under node with stand-in DOMs in tests/test_addon_js.py.
+- Not done: live Firefox (MANUAL-PENDING); sticky headers and iframes over controls are not modelled.
