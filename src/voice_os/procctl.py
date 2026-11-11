@@ -18,7 +18,7 @@ file-system user ids), is part of the desktop session (NEVER), is Voice OS itsel
 - "quit mousepad" (tier 2, "approve"): SIGTERM to each of its processes, then up to STOP_SECONDS for them to end,
   checked in /proc: the PID is gone, now belongs to a newer process (another start time), or is a zombie (it
   has ended; its parent has not collected it yet).
-- "force quit mousepad" (tier 3, "approve submit"): SIGKILL, only to processes that a quit in this session
+- "force quit mousepad" (tier 2, a second "approve"): SIGKILL, only to processes that a quit in this session
   asked to end within FORCE_WITHIN seconds and that are still the same processes. Never a first step.
 - Before each approve, the terminals the app holds and the agent sessions below it (Claude Code, Codex ..., in a
   terminal or not) are counted aloud (terminal_work), and counted again when the approve is given: if a terminal
@@ -501,7 +501,7 @@ def _stop(arguments: dict[str, str], ctx: Any, action: str) -> str:
     left = _wait_gone(system, sent, STOP_SECONDS, ctx)
     if left:
         return (f"{app.label} is still running {STOP_SECONDS:g} seconds after I asked it to quit ({_numbers(left)}). "
-                f"To end it at once, say force quit {word}, then approve submit; {_loss(arguments, 'will')}.")
+                f"To end it at once, say force quit {word}, then approve; {_loss(arguments, 'will')}.")
     ended = f"{app.label} has quit: {_numbers(sent)} ended." if sent else f"{app.label} has quit."
     if action != "restart":
         return ended
@@ -803,8 +803,7 @@ PACK = Pack(
         ),
         PackCapability(
             name="force_stop_app",
-            # SIGKILL leaves the app no time to save and ends its terminals' work at once: "approve submit" (S3).
-            tier=3,
+            tier=2,
             arguments=frozenset({"app"}),
             run=run_force_stop_app,
             preview=_work_preview(force=True),

@@ -246,16 +246,14 @@ class PackStepTests(unittest.TestCase):
                 if stubborn:
                     # The SIGKILL comes only after a quit that did not end it, and its own second approve.
                     actor.accept("quit mousepad")
-                    self.assertIn("say force quit mousepad, then approve submit", actor.accept("approve"))
+                    self.assertIn("say force quit mousepad, then approve", actor.accept("approve"))
 
                 def send(pid: int, number: int, start: int, sender=sender) -> str:
                     self._crash()
                     return sender(pid, number, start)
 
                 actor.runtime.send_signal = send
-                # SIGKILL is tier 3 (S3, 2026-11-11): it waits for "approve submit".
-                words = "approve submit" if stubborn else "approve"
-                self._check(actor, step, words, f"Say {words} to")
+                self._check(actor, step, "approve", "Say approve to")
 
 
 class FormStepTests(unittest.TestCase):

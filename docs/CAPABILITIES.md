@@ -146,6 +146,7 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `apply_change` | 2 | no | 640 s | file | file | effect | none |  | apply the change (2) |
 | `close_window` | 2 | no | 12 s | window | subprocess | effect | class, title, wid, window |  | close this window (2) |
 | `explain_with_claude` | 2 | no | 130 s | project | model | self_reported | project |  | ask claude to explain the architecture (2) |
+| `force_stop_app` | 2 | no | 13 s | app | subprocess | effect | app | process control | force quit firefox (2); force quit mousepad (2) |
 | `move_back` | 2 | no | 10 s | file | file | effect | none |  | move it back (2) |
 | `move_download` | 2 | no | 10 s | file | file | effect | file, to |  | move my newest download to my documents folder (2) |
 | `move_files` | 2 | no | 120 s | folder | file | effect | digest, folder, kind, plan, where | file changes | move these documents into a folder called reports (2) |
@@ -158,7 +159,6 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `undo_change` | 2 | no | 10 s | file | file | effect | none |  | undo the change (2) |
 | `undo_files` | 2 | no | 120 s | folder | file | effect | digest, plan | file changes | put everything back (2); undo the file changes (2) |
 | `use_option` | 2 | yes | 25 s | window | atspi | self_reported | kind, name, option, window | choose in apps | set it as my theme (2); use it (2); use that theme (2) |
-| `force_stop_app` | 3 | no | 13 s | app | subprocess | effect | app | process control | force quit firefox (3); force quit mousepad (3) |
 | `install_option` | 3 | no | 90 s | window | atspi | self_reported | kind, name, option, window | choose in apps | install it (3) |
 | `send_message` | 3 | no | 8 s | window | keys | effect | message |  | no recorded phrase |
 | `start_agent_job` | 3 | no | 20 s | project | subprocess | delivered | agent, digest, name, repo, request, tests, version | coding agents as read-only jobs | ask claude code to explain the failing tests (3); ask codex to inspect my robotics repository and explain the failing tests (3) |

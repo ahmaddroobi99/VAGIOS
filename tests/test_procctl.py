@@ -157,25 +157,22 @@ class QuitTests(unittest.TestCase):
         self.actor.accept("quit mousepad")
         said = self.actor.accept("approve")
         self.assertEqual(said, "Mousepad is still running 0.3 seconds after I asked it to quit (process 4242). To end it "
-                               "at once, say force quit mousepad, then approve submit; unsaved work in it will be lost.")
+                               "at once, say force quit mousepad, then approve; unsaved work in it will be lost.")
         record = self.actor.runtime.audit.records[-1]
         self.assertEqual((record["verified"], record["evidence"]), (False, "process 4242 still in /proc"))
         self.assertEqual(self.actor.accept("force quit mousepad"),
-                         "Say approve submit to force Mousepad to quit at once; unsaved work in it will be lost.")
+                         "Say approve to force Mousepad to quit at once; unsaved work in it will be lost.")
         self.assertEqual(len(sender.sent), 1)
-        # SIGKILL is tier 3: a plain "approve" does not send it.
-        self.assertEqual(self.actor.accept("approve"), "Say approve submit.")
-        self.assertEqual(len(sender.sent), 1)
-        self.assertEqual(self.actor.accept("approve submit"), "Forced Mousepad to quit: process 4242 ended.")
+        self.assertEqual(self.actor.accept("approve"), "Forced Mousepad to quit: process 4242 ended.")
         self.assertEqual(sender.sent, [(4242, signal.SIGTERM, 5000), (4242, signal.SIGKILL, 5000)])
         record = self.actor.runtime.audit.records[-1]
         self.assertEqual((record["capability"], record["tier"], record["approval"], record["verified"]),
-                         ("force_stop_app", 3, "spoken", True))
+                         ("force_stop_app", 2, "spoken", True))
 
     def test_force_quit_is_never_the_first_signal(self):
         sender = self._sender()
         self.actor.accept("force quit mousepad")
-        self.assertEqual(self.actor.accept("approve submit"), "Say quit mousepad first. I force an app to quit only when it did "
+        self.assertEqual(self.actor.accept("approve"), "Say quit mousepad first. I force an app to quit only when it did "
                                                        "not quit after I asked it to.")
         self.assertEqual(sender.sent, [])
         self.assertFalse(self.actor.runtime.audit.records[-1]["verified"])
@@ -188,7 +185,7 @@ class QuitTests(unittest.TestCase):
         self.proc.end(4242)
         self.proc.add(4242, "mousepad", "/usr/bin/mousepad", start=9999)
         self.actor.accept("force quit mousepad")
-        self.assertEqual(self.actor.accept("approve submit"), "The Mousepad I asked to quit has ended. To stop the one open "
+        self.assertEqual(self.actor.accept("approve"), "The Mousepad I asked to quit has ended. To stop the one open "
                                                        "now, say quit mousepad first.")
         self.assertEqual(sender.sent, [(4242, signal.SIGTERM, 5000)])
         self.assertFalse(self.actor.runtime.audit.records[-1]["verified"])
@@ -200,7 +197,7 @@ class QuitTests(unittest.TestCase):
         self.proc.end(4242)
         self.desk.close_of(4242)
         self.actor.accept("force quit mousepad")
-        self.assertEqual(self.actor.accept("approve submit"), "Mousepad has already quit.")
+        self.assertEqual(self.actor.accept("approve"), "Mousepad has already quit.")
         self.assertEqual(len(sender.sent), 1)
         self.assertTrue(self.actor.runtime.audit.records[-1]["verified"])
 
@@ -287,20 +284,19 @@ class QuitTests(unittest.TestCase):
         self.assertEqual(self.actor.accept("quit mousepad"),
                          "Say approve to quit Mousepad; unsaved work in it may be lost.")
 
-    def test_force_quit_is_tier_three_and_names_the_terminal_work_it_kills(self):
+    def test_force_quit_names_the_terminal_work_it_kills(self):
         self._vs_code_with_terminals()
         sender = self._sender(stubborn={5246})
         self.actor.accept("quit vs code")
-        self.assertIn("say force quit vs code, then approve submit", self.actor.accept("approve"))
+        self.assertIn("say force quit vs code, then approve;", self.actor.accept("approve"))
         self.assertEqual(self.actor.accept("force quit vs code"),
-                         f"{self.WORK} Say approve submit to force Visual Studio Code to quit at once; unsaved work in "
-                         "it will be lost.")
-        self.assertEqual(self.actor.accept("approve"), "Say approve submit.")
+                         f"{self.WORK} Say approve to force Visual Studio Code to quit at once; unsaved work in it will "
+                         "be lost.")
         self.assertEqual(sender.sent, [(5246, signal.SIGTERM, 5000)])
-        self.assertEqual(self.actor.accept("approve submit"), "Forced Visual Studio Code to quit: process 5246 ended.")
+        self.assertEqual(self.actor.accept("approve"), "Forced Visual Studio Code to quit: process 5246 ended.")
         self.assertEqual(sender.sent, [(5246, signal.SIGTERM, 5000), (5246, signal.SIGKILL, 5000)])
         record = self.actor.runtime.audit.records[-1]
-        self.assertEqual((record["capability"], record["tier"], record["verified"]), ("force_stop_app", 3, True))
+        self.assertEqual((record["capability"], record["tier"], record["verified"]), ("force_stop_app", 2, True))
 
     def test_a_session_started_while_the_approve_waits_cancels_it(self):
         self._vs_code_with_terminals()
@@ -509,7 +505,7 @@ class ActorRefusalTests(unittest.TestCase):
                                      (capability, 2, "spoken", False))
                     # Nothing was asked to quit, so there is nothing to force: SIGKILL is never a first signal.
                     actor.accept("force quit mousepad")
-                    self.assertTrue(actor.accept("approve submit").startswith("Say quit mousepad first."))
+                    self.assertTrue(actor.accept("approve").startswith("Say quit mousepad first."))
                     self.assertEqual(sender.sent, [])
                     self.assertTrue(procctl.alive(self.proc.root, pid, 5000))
 
@@ -749,8 +745,8 @@ class PhraseTests(unittest.TestCase):
             "exit the vs code app": ("stop_app", "vs code", 2),
             "end the firefox process": ("stop_app", "firefox", 2),
             "can you quit my task manager please": ("stop_app", "task manager", 2),
-            "force quit firefox": ("force_stop_app", "firefox", 3),
-            "force mousepad to close": ("force_stop_app", "mousepad", 3),
+            "force quit firefox": ("force_stop_app", "firefox", 2),
+            "force mousepad to close": ("force_stop_app", "mousepad", 2),
             "restart the file manager": ("restart_app", "files", 2),
             "is vs code not responding": ("app_status", "vs code", 0),
         }
