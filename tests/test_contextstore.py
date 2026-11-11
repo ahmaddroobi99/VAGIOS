@@ -698,10 +698,60 @@ class DamageTests(Base):
             said = run_forget_context({}, ctx)
         self.assertEqual(len(self.copies()), 1)
         self.assertEqual(verify_forget_context({}, ctx, said), (False, said))
+        # Review 2026-11-11: the reply does not say "Forgotten" while a copy is left, and names it.
+        self.assertFalse(said.startswith("Forgotten"), said)
+        self.assertIn(f"but I could not delete {self.copies()[0]}", said)
+        self.assertNotIn("file_done", ctx.notes)
+
+    def test_a_file_set_aside_while_a_forget_waited_is_deleted_and_said(self):
+        """Review 2026-11-11 (Kalman probe): the copy of a damaged file still held the item the person had asked to
+        forget, and the waiting forget was then dropped as done."""
+        notes: dict[str, object] = {OPENED_PAGE: {"title": "Kalman filter - Wikipedia", "url": WIKI}}
+        store = self.store()
+        store.sync(notes)
+        with _locked(self.path):
+            store.forget(["page"], notes)
+        self.assertTrue(store.forgets_kept)
+        with open(self.path, "r+b") as handle:
+            handle.write(b"garbage!" * 16)
+        again = self.store()
+        self.assertIn("I could not read what I remembered in context.sqlite3, and it still held something you asked "
+                      "me to forget, so I deleted it and started with nothing remembered.", again.problem)
+        self.assertEqual(self.copies(), [])
+        for path in self.state.iterdir():
+            self.assertNotIn(b"Kalman", path.read_bytes(), path.name)
+
+    def test_an_error_that_is_not_damage_leaves_the_file_and_remembers_for_this_session_only(self):
+        """Review 2026-11-11: an OSError (EMFILE, EACCES, ENOSPC) or an unforeseen error at start set a good file
+        aside; now it is left as it is, as a locked one is."""
+        self.store().sync({OPENED_FILE: "/home/a/Documents/notes.txt"})
+        good = self.path.read_bytes()
+        real = ContextStore._read
+        calls: list[int] = []
+
+        def once(store: ContextStore) -> object:
+            calls.append(1)
+            if len(calls) == 1:
+                raise OSError(24, "Too many open files")
+            return real(store)
+
+        for patch in (mock.patch.object(ContextStore, "_read", once),
+                      mock.patch.object(ContextStore, "_take", side_effect=RuntimeError("unexpected"))):
+            calls.clear()
+            with self.subTest(patch=patch), patch:
+                store = self.store()
+            self.assertIn("so what I remember now is kept for this session only", store.problem)
+            self.assertTrue(store.run_only())
+            self.assertEqual((self.copies(), self.path.read_bytes()), ([], good))
+        with mock.patch("voice_os.contextstore.open_private", side_effect=PermissionError(13, "Permission denied")):
+            store = self.store()
+        self.assertIn("I could not open context.sqlite3 ([Errno 13] Permission denied)", store.problem)
+        self.assertEqual((store.run_only(), self.copies()), (True, []))
+        self.assertEqual(self.store().restore({}), 1)
 
     def test_an_error_reading_rows_sets_the_file_aside_instead_of_stopping_the_start(self):
         self.store().sync({OPENED_FILE: "/home/a/Documents/notes.txt"})
-        with mock.patch.object(ContextStore, "_take", side_effect=RuntimeError("unexpected")):
+        with mock.patch.object(ContextStore, "_take", side_effect=ValueError("a row of another shape")):
             store = self.store()
         self.assertIn("I could not read what I remembered in context.sqlite3, so I set the file aside", store.problem)
         self.assertEqual(len([path for path in self.state.iterdir() if ".corrupt-" in path.name]), 1)

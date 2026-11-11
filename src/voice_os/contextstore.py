@@ -743,40 +743,68 @@ class ContextStore:
             # Copies of a damaged file set aside earlier are kept SET_ASIDE_SECONDS, as long as what they held.
             for copied in self._copied():
                 prune_set_aside(copied, now=self.clock(), max_age=SET_ASIDE_SECONDS)
-            # Made 600 before SQLite opens it (SQLite would make it 644); its journal takes the same mode.
-            os.close(open_private(self.path, os.O_WRONLY))
-            self._load_forgets()
-            if self.waiting():
-                # Before anything is read: what was forgotten is not read back.
-                self._apply_scopes([])
+            try:
+                # Made 600 before SQLite opens it (SQLite would make it 644); its journal takes the same mode.
+                os.close(open_private(self.path, os.O_WRONLY))
+            except OSError as error:
+                self._session_only(error)
+            else:
+                self._load_forgets()
+                if self.waiting():
+                    # Before anything is read: what was forgotten is not read back.
+                    self._apply_scopes([])
         try:
             self._take_rows(self._read())
-        except sqlite3.OperationalError as error:
+        except (sqlite3.DatabaseError, ValueError, TypeError, KeyError, AttributeError) as error:
             if self.path is None:
                 raise
-            # Locked, or not openable: that is not a damaged file, so it is left as it is, and this session remembers
-            # in memory only.
-            self._tell(f"I could not open {self.path.name} ({error}), so what I remember now is kept for this "
-                       "session only.")
-            self.path = None
-            self._let_go_held()
+            if isinstance(error, sqlite3.OperationalError):
+                # Locked, or not openable: that is not a damaged file.
+                self._session_only(error)
+            else:
+                # Damaged, or a row of a shape no check foresaw: the start never stops on what the file holds; the
+                # file is set aside and nothing taken from it is kept.
+                self._set_aside_damaged()
             self._take_rows(self._read())
-        except Exception:
-            # Damaged (sqlite3.DatabaseError), or a row that cannot be read in a way no check foresaw: the start never
-            # stops on what the file holds; the file is set aside and nothing taken from it is kept.
+        except Exception as error:
+            # Not damage (an OSError such as EMFILE, EACCES or ENOSPC, or an error in this code): the file is left as it
+            # is, as a locked one is.
             if self.path is None:
                 raise
-            self._let_go_held()
-            aside = set_aside(self.path, self._moment(), max_age=SET_ASIDE_SECONDS)
-            self._tell(f"I could not read what I remembered in {self.path.name}, so I set the file aside as "
-                       f"{aside.name} and started with nothing remembered.")
-            os.close(open_private(self.path, os.O_WRONLY))
+            self._session_only(error)
             self._take_rows(self._read())
         for scope, gone in self._expired.items():
             for item in [item for item in gone if self._forgotten_row(scope, item)]:
                 gone.pop(item)
         if self.waiting():
             self._apply_scopes([])
+
+    def _session_only(self, error: BaseException) -> None:
+        """The file could not be opened or read for a reason that is not damage: it is left as it is, and this session
+        remembers in memory only, saying why once."""
+        assert self.path is not None
+        self._tell(f"I could not open {self.path.name} ({error}), so what I remember now is kept for this session "
+                   "only.")
+        self.path = None
+        self._let_go_held()
+
+    def _set_aside_damaged(self) -> None:
+        """A damaged file is set aside and an empty one started. When a forget still waited for it, the copy holds what
+        the person asked to forget, and a damaged file cannot be edited: the copy is deleted instead, and said."""
+        assert self.path is not None
+        self._let_go_held()
+        forgets = bool(self._clear_all or self._clear_scopes or self._forgets)
+        aside = set_aside(self.path, self._moment(), max_age=SET_ASIDE_SECONDS)
+        if forgets:
+            for copy in [aside, *(aside.with_name(aside.name + suffix) for suffix in ("-journal", "-wal", "-shm"))]:
+                with contextlib.suppress(FileNotFoundError):
+                    copy.unlink()
+            self._tell(f"I could not read what I remembered in {self.path.name}, and it still held something you "
+                       "asked me to forget, so I deleted it and started with nothing remembered.")
+        else:
+            self._tell(f"I could not read what I remembered in {self.path.name}, so I set the file aside as "
+                       f"{aside.name} and started with nothing remembered.")
+        os.close(open_private(self.path, os.O_WRONLY))
 
     def _take_rows(self, rows: list[tuple[str, str, str, str, float, float, float, str, str, str, int]]) -> None:
         for scope, item, task, value, created, updated, expires, capability, action_id, audit_task_id, verified in rows:
