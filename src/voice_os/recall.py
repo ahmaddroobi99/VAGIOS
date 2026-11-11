@@ -13,6 +13,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from voice_os.lifecycle_states import record_completed
+
 SPOKEN = 3
 _TAIL_BYTES = 256 * 1024
 
@@ -61,7 +63,7 @@ def recent_actions(records: list[dict[str, Any]], now: datetime, limit: int = SP
     spoken: list[str] = []
     last_goal = ""
     for item in reversed(records):
-        if item.get("verified") is not True or item.get("dry_run") or item.get("capability") == "recall_activity":
+        if not record_completed(item) or item.get("capability") == "recall_activity":
             continue
         if item.get("source") == "command line":
             continue

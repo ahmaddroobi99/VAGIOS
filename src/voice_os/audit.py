@@ -17,8 +17,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from voice_os.contracts import Outcome, classify
+from voice_os.contracts import classify
 from voice_os.files import scrub_text
+from voice_os.lifecycle_states import NOT_ACHIEVED, OUTCOME
 from voice_os.paths import append_private
 
 # Records kept in memory; the file keeps them all. Past the limit the older half is dropped.
@@ -92,7 +93,8 @@ class AuditLog:
         for item in reversed(self.records):
             if item.get("verified") is not False:
                 continue
-            if classify(item) in {Outcome.WAITING, Outcome.CANCELLED} or item.get("evidence") == "dry run":
+            # Of these, only failed, blocked and unconfirmed (voice_os.lifecycle_states.NOT_ACHIEVED) are a failure.
+            if OUTCOME[classify(item).value] not in NOT_ACHIEVED or item.get("evidence") == "dry run":
                 continue
             outcome = str(item.get("outcome") or "").strip()
             if not outcome:
