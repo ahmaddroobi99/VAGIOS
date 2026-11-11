@@ -38,8 +38,9 @@ from voice_os.paths import ROOT, STATE, open_private, private_dir
 AGENT_FILE = ROOT / "config" / "agent.txt"
 REPORTS = STATE / "reports"
 # The kinds of model request a "route" line may name: autopilot plans and decisions, the check of what was done,
-# page summaries, and code (explanations, code changes, new tests). The usage log records one of these words.
-PURPOSES = ("plan", "check", "summary", "code")
+# page summaries, code (explanations of files and test failures) and change (code changes, fixes, new tests; with no
+# "change" route they ask the "code" route). The usage log records one of these words.
+PURPOSES = ("plan", "check", "summary", "code", "change")
 READ_REPORT = "read_report"
 SAVE_REPORT = "save_report"
 
@@ -54,7 +55,7 @@ class AgentSettings:
     cloud_choice_text: bool = False
     # Project files (explanations, code changes, tests written): may they go to a cloud model?
     cloud_files: bool = True
-    providers: tuple[str, ...] = ("openrouter", "groq", "gemini", "devdigest", "cerebras", "openrouter-free")
+    providers: tuple[str, ...] = ("openrouter", "groq", "gemini", "devdigest", "cerebras", "openrouter-free", "openrouter-pro")
     # (purpose, providers) from "route <purpose> <provider> ..." lines, in the order of PURPOSES.
     routes: tuple[tuple[str, tuple[str, ...]], ...] = ()
 

@@ -172,12 +172,13 @@ class MainTests(unittest.TestCase):
         for argv, said in (([], "Name the providers to ask"),
                            (["--providers", "devdigest"], "devdigest spends money or credits: add --paid"),
                            (["--providers", "groq", "openrouter"], "openrouter spends money or credits"),
+                           (["--providers", "openrouter-pro"], "openrouter-pro spends money or credits"),
                            (["--providers", "nonesuch"], "Unknown provider: nonesuch")):
             with self.subTest(argv=argv):
                 code, out = self._main(argv, build=never)
                 self.assertEqual(code, 2)
                 self.assertIn(said, out)
-        self.assertEqual(plan_eval.PAID, frozenset({"openrouter", "devdigest"}))
+        self.assertEqual(plan_eval.PAID, frozenset({"openrouter", "openrouter-pro", "devdigest"}))
 
     def test_a_provider_that_is_not_ready_stops_the_run_before_any_request(self):
         unready = Scripted(problem="GROQ_API_KEY is not set.")

@@ -143,7 +143,8 @@ class CloudModelTests(unittest.TestCase):
         local = Scripted()
         chain = default_chain(environ={}, key_file=Path("/nonexistent"), local=local, order=["gemini", "groq"],
                               overrides={"gemini": "gemini-x"})
-        self.assertEqual([m.label for m in chain.models], ["Google Gemini", "Groq", "scripted"])
+        # A cloud model's label names its model (2026-11-10).
+        self.assertEqual([m.label for m in chain.models], ["Google Gemini gemini-x", "Groq openai/gpt-oss-120b", "scripted"])
         self.assertEqual(chain.models[0].provider.model, "gemini-x")
         self.assertEqual(chain.label, "scripted")
         self.assertFalse(chain.cloud)
@@ -728,7 +729,10 @@ class UsageTests(unittest.TestCase):
     """Cost and latency tracking (2026-11-01): numbers only, never prompts or answers."""
 
     def _openrouter(self, usage_path: Path, **kwargs):
-        provider = next(p for p in PROVIDERS if p.name == "openrouter")
+        from dataclasses import replace
+
+        # The first paid model alone: its fallback (openai/gpt-4o since 2026-11-10) would be a second request.
+        provider = replace(next(p for p in PROVIDERS if p.name == "openrouter"), fallbacks=())
         return CloudModel(provider, environ={"OPENROUTER_API_KEY": "sk-or-test"}, usage=usage_path, **kwargs)
 
     def test_each_request_logs_seconds_tokens_and_the_reported_cost_but_no_text(self):

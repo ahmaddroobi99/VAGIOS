@@ -110,3 +110,16 @@ microphone driving, new external APIs, or deletion of user content.
 - Evidence: TESTLOG 2026-11-10 (1771 related tests passed; mypy and ruff clean). Pending: panel poll sharing the
   cache, `expects` compared with the after-snapshot, restart re-establishing the produced URL (REQ-P8-004.4),
   live checks.
+
+## 2026-11-10 — DeepSeek through OpenRouter (`feat/deepseek-routes`)
+
+- Worktree `/home/ahmad/Desktop/OS/.claude/worktrees/deepseek-routes`, branch `feat/deepseek-routes`, base `f50a5fd`.
+  Not merged or pushed.
+- DeepSeek v4.1 flash (OpenRouter) answers plans, checks, summaries and code first. GPT-4o is behind it, then the
+  old providers, with the local model last. DeepSeek v4 pro (`openrouter-pro`) answers code changes, fixes and new
+  tests first (new purpose `change`). Reasoning-only replies are retried once with more room and never used as
+  answers. Labels name the model. DECISIONS and TESTLOG 2026-11-10; who sees what: docs/AUTONOMY.md.
+- Review rework: one code-change ask is bounded by its step's time limit less 15 s and by Stop (`within_step`).
+  Pro is the last cloud provider on the providers line. A model without credit is skipped for 10 minutes.
+- [ ] Live check (MANUAL-PENDING): `./voice-os check` names "OpenRouter deepseek/deepseek-v4.1-flash", and one
+  autopilot goal and one "propose a change" answer from DeepSeek (`state/logs/model-usage.jsonl`).
