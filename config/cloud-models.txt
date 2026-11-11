@@ -2,9 +2,13 @@
 # These were current when written; check the provider's model list if one stops answering.
 groq llama-3.3-70b-versatile
 gemini gemini-2.5-flash
-# openai/gpt-4o is paid (about $0.00004 for a one-word answer, 2026-11-01); the old :free Llama slug is gone.
-# Models after the first are asked when it has no credit, is gone or is busy.
-openrouter openai/gpt-4o
+# OpenRouter, paid (Ahmad's key; there is no separate DeepSeek key). DeepSeek v4.1 flash first since 2026-11-10 (1M
+# context, about $0.05/M in and $0.57/M out; a one-word call answered in 0.56 s), then openai/gpt-4o (about $0.00004
+# for a one-word answer, 2026-11-01). Models after the first are asked when it has no credit, is gone or is busy.
+openrouter deepseek/deepseek-v4.1-flash openai/gpt-4o
+# DeepSeek v4 pro on the same key (about $0.96/M in, $1.91/M out), for code changes only (route change). It reasons
+# before answering: with max_tokens 20 it returned content None, so it is sent 8,000 tokens of room and 120 s.
+openrouter-pro deepseek/deepseek-v4-pro
 # Groq's free tier (Ahmad's key since 2026-11-01). Its /models list that day: gpt-oss-120b, qwen3.8-27b, gpt-oss-20b
 # (the Llama models answer 404). The next is asked when one is busy or its daily cap is used.
 groq openai/gpt-oss-120b qwen/qwen3.8-27b openai/gpt-oss-20b

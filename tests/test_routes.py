@@ -118,7 +118,7 @@ class ChainTests(unittest.TestCase):
             # What may be shown to the planner is decided on the whole chain (voice_os.ptt), so it must say cloud.
             self.assertTrue(chain.cloud)
             self.assertFalse(ModelChain([local]).cloud)
-            self.assertIn("Routes: plan Groq.", chain.status())
+            self.assertIn("Routes: plan Groq openai/gpt-oss-120b.", chain.status())
 
 
 class PurposeTests(unittest.TestCase):

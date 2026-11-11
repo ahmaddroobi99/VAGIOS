@@ -21,14 +21,16 @@ is ready, so a rate-limited or missing provider falls through to the next and,
 finally, to the local Ollama model. Text sent to a cloud provider leaves this
 computer; the agent decides what may be sent (voice_os.autopilot), and
 config/agent.txt says whether project files may be sent (``cloud_files``).
-OpenRouter also serves paid models with the same key (``openrouter openai/gpt-4o``
-in config/cloud-models.txt, set 2026-11-01). Each cloud request appends one
+OpenRouter also serves paid models with the same key: DeepSeek v4.1 flash first since 2026-11-10, then
+``openai/gpt-4o`` (config/cloud-models.txt), and DeepSeek v4 pro as its own provider ("openrouter-pro") for code
+changes, where deeper reasoning pays. A reasoning model that spends its whole budget thinking answers with empty
+content: it is asked once more with more room, and its reasoning is never taken as the answer. Each cloud request appends one
 line to state/logs/model-usage.jsonl: provider, model, purpose, seconds, tokens
 and the cost the provider reports; never the prompt or the answer.
 
 Per-task routes: a "route <purpose> <provider> ..." line in config/agent.txt
 gives one kind of request its own provider order (voice_os.report.PURPOSES:
-plan, check, summary, code). ``agent_chain()`` builds the chain of the
+plan, check, summary, code, change; a chain with no "change" route uses its "code" route). ``agent_chain()`` builds the chain of the
 providers line with those routes attached, and each caller asks
 ``for_purpose(model, "plan")`` and so on for its own. A route may only reorder
 or narrow the providers line, so it never sends text to a provider that line
@@ -60,6 +62,12 @@ USAGE_LOG = STATE / "logs" / "model-usage.jsonl"
 USAGE_LIMIT = 512_000
 CLOUD_TIMEOUT = 40.0
 CLOUD_ANSWER_TOKENS = 2000
+# A reasoning model thinks before it answers: room for both, more time, and one more try with twice the room (up to
+# REASONING_TOKENS_MAX) when the thinking used up the budget. DeepSeek v4 pro with max_tokens 20 returned content None
+# (2026-11-10).
+REASONING_TOKENS = 8000
+REASONING_TOKENS_MAX = 16000
+REASONING_TIMEOUT = 120.0
 
 
 @dataclass(frozen=True)
@@ -74,6 +82,8 @@ class Provider:
     # "openai": /chat/completions with messages. "prompt": one prompt string to <base_url>/text, answered with
     # {text, model, creditsSpent, balance} (Developers Digest).
     style: str = "openai"
+    # A reasoning model's effort ("low", "medium", "high"), sent as OpenRouter's "reasoning" field; "" sends none.
+    reasoning: str = ""
 
 
 PROVIDERS: tuple[Provider, ...] = (
@@ -87,13 +97,18 @@ PROVIDERS: tuple[Provider, ...] = (
         "GEMINI_API_KEY",
         "Google Gemini",
     ),
+    # DeepSeek v4.1 flash (1M context, about $0.05/M in and $0.57/M out; "ready" in 0.56 s, 2026-11-10), then GPT-4o.
     Provider(
         "openrouter",
         "https://openrouter.ai/api/v1",
-        "openai/gpt-4o",
+        "deepseek/deepseek-v4.1-flash",
         "OPENROUTER_API_KEY",
         "OpenRouter",
+        ("openai/gpt-4o",),
     ),
+    # DeepSeek v4 pro, a reasoning model (about $0.96/M in, $1.91/M out), with the same key: the "change" route only.
+    Provider("openrouter-pro", "https://openrouter.ai/api/v1", "deepseek/deepseek-v4-pro", "OPENROUTER_API_KEY",
+             "OpenRouter", reasoning="medium"),
     Provider("cerebras", "https://api.cerebras.ai/v1", "llama-3.3-70b", "CEREBRAS_API_KEY", "Cerebras"),
     # GitHub Models is not here: GitHub retired it on 2026-07-30, and models.github.ai answers "OK" to everything.
     # Developers Digest (Ahmad's key, 2026-11-01): one prompt per request, 1-3 credits each by model tier, 20
@@ -255,7 +270,8 @@ class CloudModel:
         self.max_tokens = max_tokens
         self.usage = usage
         self.clock = clock
-        self.label = provider.label
+        # The label names the model ("OpenRouter deepseek/deepseek-v4.1-flash"): two providers share OpenRouter.
+        self.label = f"{provider.label} {provider.model}" if provider.model else provider.label
         # After a "no credit" answer the model is skipped for NO_CREDIT_SECONDS, so the chain moves on at once.
         self.no_credit_until = 0.0
         # The credit balance a credit-priced provider last reported; None until it has answered once.
@@ -288,25 +304,34 @@ class CloudModel:
         ]
         tokens = max(self.max_tokens, int(options.get("answer_tokens", 0) or 0))
         names = (self.provider.model, *self.provider.fallbacks)
-        answer = Answer(problem=f"{self.label} gave no answer.")
+        answer = Answer(problem=f"{self.provider.label} gave no answer.")
         word = purpose_word(purpose)
+        codes: list[int] = []
         for number, name in enumerate(names):
             answer, code = self._ask_model(name, key, messages, tokens, word)
+            codes.append(code)
             if name == "openrouter/free" and answer.problem.endswith("returned no answer."):
                 # OpenRouter's free router picks another free model on the next request: one more try.
                 answer, code = self._ask_model(name, key, messages, tokens, word)
             if code in _FALL_THROUGH and number + 1 < len(names):
                 # No credit, gone or busy: the same provider's next model is asked instead.
                 continue
-            return answer
+            break
+        if codes and set(codes) == {402}:
+            # Every model of the account refused for credit: skip the provider for a while, so the chain moves on.
+            self.no_credit_until = self.clock() + NO_CREDIT_SECONDS
         return answer
 
     def _ask_model(self, name: str, key: str, messages: list[dict[str, str]], tokens: int,
-                   purpose: str = "other") -> tuple[Answer, int]:
-        """One request to one model: the answer, and the HTTP error code when there was one (else 0)."""
+                   purpose: str = "other", again: bool = True) -> tuple[Answer, int]:
+        """One request to one model: the answer, and the HTTP error code when there was one (else 0).
+
+        A reply with empty content and a reasoning field, cut at the token limit, is asked once more (``again``) with
+        twice the room: the model spent the budget thinking. The reasoning is the model's draft, never its answer.
+        """
         if self.provider.style == "prompt":
             return self._ask_prompt(name, key, messages, purpose)
-        body = {
+        body: dict[str, Any] = {
             "model": name,
             "messages": messages,
             "temperature": 0.1,
@@ -325,6 +350,11 @@ class CloudModel:
             # (2026-11-01). Low effort and room for both; they cost nothing.
             body["reasoning"] = {"effort": "low"}
             body["max_tokens"] = max(tokens, 4000)
+        timeout = self.timeout
+        if self.provider.reasoning:
+            body["reasoning"] = {"effort": self.provider.reasoning}
+            body["max_tokens"] = max(tokens, REASONING_TOKENS)
+            timeout = max(timeout, REASONING_TIMEOUT)
         headers = {
             "Content-Type": "application/json",
             "Authorization": f"Bearer {key}",
@@ -339,31 +369,38 @@ class CloudModel:
         )
         began = self.clock()
         try:
-            with self.opener(request, self.timeout) as response:
+            with self.opener(request, timeout) as response:
                 reply: dict[str, Any] = json.loads(response.read().decode("utf-8"))
         except urllib.error.HTTPError as error:
             self._record(name, began, False, f"status {error.code}", purpose=purpose)
             if error.code in {401, 403}:
-                return Answer(problem=f"{self.label} refused the key in {self.provider.key_env}."), error.code
+                return Answer(problem=f"{self.provider.label} refused the key in {self.provider.key_env}."), error.code
             if error.code == 402:
-                if name == self.provider.model and not self.provider.fallbacks:
-                    self.no_credit_until = self.clock() + NO_CREDIT_SECONDS
                 return Answer(problem=f"The {self.provider.label} key has no credit left."), error.code
             if error.code == 429:
-                return Answer(problem=f"{self.label} is rate limited right now."), error.code
-            return Answer(problem=f"{self.label} had an error, status {error.code}."), error.code
+                return Answer(problem=f"{self.provider.label} is rate limited right now."), error.code
+            return Answer(problem=f"{self.provider.label} had an error, status {error.code}."), error.code
         except TimeoutError:
             self._record(name, began, False, "timeout", purpose=purpose)
-            return Answer(problem=f"{self.label} did not answer in time."), 0
+            return Answer(problem=f"{self.provider.label} did not answer in time."), 0
         except (OSError, ValueError):
             self._record(name, began, False, "unreachable", purpose=purpose)
-            return Answer(problem=f"I could not reach {self.label}. Check the network."), 0
+            return Answer(problem=f"I could not reach {self.provider.label}. Check the network."), 0
         choices = reply.get("choices") or []
         first = choices[0] if choices and isinstance(choices[0], dict) else {}
         message = first.get("message") or {}
         raw = str(message.get("content") or "")
         usage = reply.get("usage") or {}
-        self._record(name, began, bool(raw.strip()), "", usage, purpose=purpose)
+        thought = bool(str(message.get("reasoning") or message.get("reasoning_content") or "").strip())
+        self._record(name, began, bool(raw.strip()), "" if raw.strip() or not thought else "reasoning only", usage,
+                     purpose=purpose)
+        cut = str(first.get("finish_reason") or "") == "length"
+        if not raw.strip() and thought and cut:
+            room = min(max(2 * int(body["max_tokens"]), REASONING_TOKENS), REASONING_TOKENS_MAX)
+            if again and room > int(body["max_tokens"]):
+                return self._ask_model(name, key, messages, room, purpose, again=False)
+            return Answer(model=f"{self.provider.name}:{reply.get('model') or name}", stop_reason="length",
+                          problem=f"{self.provider.label} spent its whole answer on reasoning and gave none."), 0
         meta = Answer(
             model=f"{self.provider.name}:{reply.get('model') or name}",
             stop_reason=str(first.get("finish_reason") or ""),
@@ -372,7 +409,7 @@ class CloudModel:
         )
         if not raw.strip():
             return Answer(meta.text, meta.model, meta.stop_reason, meta.input_tokens, meta.output_tokens,
-                          f"{self.label} returned no answer."), 0
+                          f"{self.provider.label} returned no answer."), 0
         # JSON plans keep their braces; speakable() would only strip markdown marks.
         text = re.sub(r"<think>.*?</think>", " ", raw, flags=re.DOTALL).strip()
         return Answer(text, meta.model, meta.stop_reason, meta.input_tokens, meta.output_tokens), 0
@@ -386,7 +423,7 @@ class CloudModel:
         """
         prompt = "\n\n".join(message["content"] for message in messages if message.get("content"))
         if len(prompt) > PROMPT_LIMIT:
-            return Answer(problem=f"The request is too long for {self.label} ({len(prompt)} characters)."), 413
+            return Answer(problem=f"The request is too long for {self.provider.label} ({len(prompt)} characters)."), 413
         body: dict[str, Any] = {"prompt": prompt}
         if name:
             body["model"] = name
@@ -401,18 +438,18 @@ class CloudModel:
         except urllib.error.HTTPError as error:
             self._record(name or "default", began, False, f"status {error.code}", purpose=purpose)
             if error.code in {401, 403}:
-                return Answer(problem=f"{self.label} refused the key in {self.provider.key_env}."), error.code
+                return Answer(problem=f"{self.provider.label} refused the key in {self.provider.key_env}."), error.code
             if error.code == 402:
-                return Answer(problem=f"The {self.label} account has no credits left."), error.code
+                return Answer(problem=f"The {self.provider.label} account has no credits left."), error.code
             if error.code == 429:
-                return Answer(problem=f"{self.label} is rate limited right now (20 requests per 5 minutes)."), error.code
-            return Answer(problem=f"{self.label} had an error, status {error.code}."), error.code
+                return Answer(problem=f"{self.provider.label} is rate limited right now (20 requests per 5 minutes)."), error.code
+            return Answer(problem=f"{self.provider.label} had an error, status {error.code}."), error.code
         except TimeoutError:
             self._record(name or "default", began, False, "timeout", purpose=purpose)
-            return Answer(problem=f"{self.label} did not answer in time."), 0
+            return Answer(problem=f"{self.provider.label} did not answer in time."), 0
         except (OSError, ValueError):
             self._record(name or "default", began, False, "unreachable", purpose=purpose)
-            return Answer(problem=f"I could not reach {self.label}. Check the network."), 0
+            return Answer(problem=f"I could not reach {self.provider.label}. Check the network."), 0
         raw = str(reply.get("text") or "")
         used = str(reply.get("model") or name or "default")
         credits, balance = reply.get("creditsSpent"), reply.get("balance")
@@ -420,7 +457,7 @@ class CloudModel:
         if isinstance(balance, (int, float)):
             self.balance = balance
         if not raw.strip():
-            return Answer(model=f"{self.provider.name}:{used}", problem=f"{self.label} returned no answer."), 0
+            return Answer(model=f"{self.provider.name}:{used}", problem=f"{self.provider.label} returned no answer."), 0
         text = re.sub(r"<think>.*?</think>", " ", raw, flags=re.DOTALL).strip()
         return Answer(text, f"{self.provider.name}:{used}", "stop"), 0
 
@@ -449,6 +486,10 @@ PROMPT_LIMIT = 24000
 _FALL_THROUGH = frozenset({402, 404, 429, 503})
 
 
+# A purpose with no route of its own uses this one's: a code change ("change") asks the "code" route.
+_ROUTE_BEFORE = {"change": "code"}
+
+
 class ModelChain:
     """The first ready model answers; a failure (rate limit, network) falls through to the next one.
 
@@ -468,7 +509,8 @@ class ModelChain:
         """The chain for one kind of request: its route when config/agent.txt has one, else this chain's own
         order. Its cloud requests are logged under that purpose ("other" for a word not in PURPOSES)."""
         word = purpose_word(purpose)
-        return ModelChain(self.routes.get(word, self.models), purpose=word)
+        models = self.routes.get(word) or self.routes.get(_ROUTE_BEFORE.get(word, ""), self.models)
+        return ModelChain(models, purpose=word)
 
     @property
     def label(self) -> str:
@@ -563,7 +605,7 @@ def _named(model: Any) -> str:
     if not isinstance(model, CloudModel):
         return str(model.label)
     later = f" (then {', '.join(model.provider.fallbacks)})" if model.provider.fallbacks else ""
-    return f"{model.label} {model.provider.model or 'default model'}{later}"
+    return f"{model.label if model.provider.model else model.label + ' default model'}{later}"
 
 
 def default_chain(
