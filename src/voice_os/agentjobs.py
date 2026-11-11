@@ -67,6 +67,7 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
+from voice_os.cancel import CancelToken
 from voice_os.packs import Match, Pack, PackCapability
 from voice_os.paths import STATE, open_private, private_dir, write_private
 
@@ -761,18 +762,25 @@ class Board:
         return settled
 
     # Start.
-    def start(self, job: Job, argv: list[str], environment: dict[str, str], request: str) -> str:
+    def start(self, job: Job, argv: list[str], environment: dict[str, str], request: str,
+              cancel: CancelToken | None = None) -> str:
         """Start the job's process in its own process group and watch it; "" when it started, else what to say.
 
         The last check before any agent runs, whoever calls this: the argument list (unsafe()) and the folder, which
         must be inside the home folder, hold none of Voice OS's own state (private_state) and be Codex's one --cd
-        (Claude Code's folder is its working folder)."""
+        (Claude Code's folder is its working folder).
+
+        ``cancel``: the request's token. A Stop that lands while the process starts (after the caller's last check,
+        before the job is on the board, where Stop looks) is seen once it is there: the job is cancelled at once and
+        "Stopped." is said."""
         problem = unsafe(job.agent, argv)
         if problem:
             return f"I will not start {AGENTS[job.agent].label} that way ({problem}): it might change something."
         problem = self._wrong_folder(job, argv)
         if problem:
             return f"I will not start {AGENTS[job.agent].label} in {job.repo}: {problem}."
+        if cancel is not None and cancel.cancelled:
+            return "Stopped."
         folder = private_dir(self.folder / job.id)
         write_private(folder / "request.txt", request)
         job.started, job.argv = time.time(), list(argv)
@@ -797,6 +805,11 @@ class Board:
             self._live[job.id] = (job, process)
         self.save(job)
         threading.Thread(target=self._watch, args=(job, process), daemon=True, name=f"agent-job-{job.id}").start()
+        # Stop marks the token before it ends the jobs on the board, so a Stop that read the board before this job
+        # was on it is seen here.
+        if cancel is not None and cancel.cancelled:
+            self.cancel(job, wait=False)
+            return "Stopped."
         return ""
 
     def _wrong_folder(self, job: Job, argv: list[str]) -> str:
@@ -914,7 +927,9 @@ def board(ctx: Any) -> Board:
 
 
 def stop_all(ctx: Any, *, quitting: bool = False) -> int:
-    """Stop's part: the running jobs end. Nothing is read from disk when no job was used since Voice OS started.
+    """Stop's part: the running jobs end. Nothing is read from disk here when no board was made since Voice OS
+    started; the window makes it as it starts (voice_os.panel.Panel._adopt_agent_jobs), so a job a Voice OS killed
+    outright left running is on it, watched, and Stop reaches it.
 
     Quitting (voice_os.ptt.Actor.quit): a job runs in its own session, so once Voice OS is gone no watcher, time limit
     or Stop would reach it. The jobs on disk are read then (one that a Voice OS killed outright left running is adopted,
@@ -1082,17 +1097,17 @@ def checked(arguments: Mapping[str, str], ctx: Any) -> tuple[Found, tuple[Path, 
 
 
 def launch(arguments: Mapping[str, str], found: Found, tests: tuple[Path, bytes] | None, jobs: Board,
-           earlier: Sequence[tuple[int, str, str]] = ()) -> tuple[Job, str]:
+           earlier: Sequence[tuple[int, str, str]] = (), cancel: CancelToken | None = None) -> tuple[Job, str]:
     """Start the job of these exact, checked arguments: a new id, command_line()'s argument list (checked by unsafe()
     in Board.start), the agent's short environment and request_text() on standard input. The job, and "" when it
-    started, else what to say."""
+    started, else what to say. ``cancel``: the request's token (Board.start)."""
     spec = AGENTS[arguments["agent"]]
     repo = Path(arguments["repo"])
     job = Job(f"{time.strftime('%Y%m%d-%H%M%S')}-{spec.key}-{uuid.uuid4().hex[:6]}", spec.key, arguments["version"],
               str(repo), arguments["name"], arguments["request"], arguments["tests"] if tests is not None else "")
     argv = command_line(spec.key, found.path, repo, jobs.folder / job.id / "answer.txt")
     return job, jobs.start(job, argv, agent_environment(), request_text(arguments["request"], repo, arguments["name"],
-                                                                          tests, earlier))
+                                                                          tests, earlier), cancel)
 
 
 def run_start(arguments: dict[str, str], ctx: Any) -> str:
@@ -1103,8 +1118,10 @@ def run_start(arguments: dict[str, str], ctx: Any) -> str:
         return ready
     found, tests = ready
     ctx.cancel.check()
-    job, problem = launch(arguments, found, tests, board(ctx))
+    job, problem = launch(arguments, found, tests, board(ctx), cancel=ctx.cancel)
     if problem:
+        # Stop came while it started (Board.start ended it): said as every Stop is.
+        ctx.cancel.check()
         return problem
     ctx.notes[NOTE] = job.id
     without = (" No test run was available, so it reads the tests itself."

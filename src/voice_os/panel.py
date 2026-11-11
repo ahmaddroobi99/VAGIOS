@@ -793,6 +793,7 @@ class Panel:
     def run(self) -> None:
         from gi.repository import GLib
 
+        self._adopt_agent_jobs()
         threading.Thread(target=self._load_model, daemon=True).start()
         threading.Thread(target=self._watch_screen, daemon=True).start()
         # Schedules are checked inside this process only, while it runs: no cron job, timer unit or service.
@@ -814,6 +815,17 @@ class Panel:
         for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
             GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, number, self._on_signal, number)
         self._gtk.main()
+
+    def _adopt_agent_jobs(self) -> None:
+        """Coding-agent jobs and pipelines a Voice OS killed outright left running are taken over as the window starts,
+        not at the first agent phrase: their time limit is watched again and Stop reaches them (voice_os.agentpipes.
+        pipelines, voice_os.agentjobs.Board.recover). A failure is logged; the window starts anyway."""
+        from voice_os.agentpipes import pipelines
+
+        try:
+            pipelines(self.actor.runtime)
+        except Exception as exc:
+            print(f"agent jobs: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
 
     def _follow(self) -> bool:
         """Every 0.7 s: a second launch's request, the window in front for the orb and the numbers, and the orb's

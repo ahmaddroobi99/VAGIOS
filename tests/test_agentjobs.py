@@ -825,6 +825,54 @@ class CancelTests(Fixture):
     def test_cancel_with_nothing_running_says_so(self):
         self.assertEqual(self.actor.accept("cancel the claude job"), "No Claude Code job is running.")
 
+    def test_stop_reaches_a_job_a_killed_voice_os_left_running_once_the_window_has_started(self):
+        """The window takes over the jobs (and pipelines) a Voice OS killed outright left running when it starts, not at
+        the first agent phrase: Stop before any agent phrase ends them, and their time limit is watched."""
+        import inspect
+        from types import SimpleNamespace
+
+        from voice_os import panel
+
+        marker = f"marker-{uuid.uuid4().hex}"
+        pid = _orphan(marker)
+        try:
+            Board(agentjobs.JOBS).save(Job("left", "codex", "1", str(self.sim), "Robotics-Sim", "r", pid=pid,
+                                           ticks=agentjobs._ticks(Path("/proc"), pid)[1], started=time.time(),
+                                           argv=[sys.executable, "-c", SLEEPER, marker]))
+            self.actor.runtime.agent_jobs = None
+            panel.Panel._adopt_agent_jobs(SimpleNamespace(actor=self.actor))
+            self.boards.append(self.actor.runtime.agent_jobs)
+            self.assertEqual(self.actor.accept("stop"), "Stopped.")
+            self.assertTrue(_wait(lambda: _gone(pid), 5), "the job left running outlives Stop")
+            self.assertEqual(Board(agentjobs.JOBS).get("left").state, "cancelled")
+        finally:
+            _kill(pid)
+        self.assertIn("self._adopt_agent_jobs()", inspect.getsource(panel.Panel.run))
+
+    def test_a_stop_that_lands_while_the_job_starts_ends_it(self):
+        """Stop between the last cancel check and the job being on the board: the job is ended as soon as it is there,
+        and Stopped is said, not Started."""
+        self.configure("codex", mode="sleep")
+        real = subprocess.Popen
+        started: list[int] = []
+
+        def popen(*args, **kwargs):
+            process = real(*args, **kwargs)
+            if "cwd" in kwargs:
+                started.append(process.pid)
+                self.actor.halt()
+            return process
+
+        asked = self.actor.accept("ask codex to inspect my robotics repository and explain the failing tests")
+        self.assertTrue(asked.startswith("Say approve submit"), asked)
+        with mock.patch.object(agentjobs.subprocess, "Popen", popen):
+            said = self.actor.accept("approve submit")
+        self.assertEqual(len(started), 1)
+        self.assertTrue(_wait(lambda: _gone(started[0]), 5), "a job started across a Stop keeps running")
+        self.assertEqual(said, "Stopped.")
+        self.assertEqual(self.finished().state, "cancelled")
+        self.assertEqual(self.board.running(), [])
+
 
 class PrivateStateTests(Fixture):
     """Voice OS's own state folder (paths.STATE: the audit log, memory, dictation and form drafts) is never a folder an
