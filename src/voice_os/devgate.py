@@ -440,16 +440,23 @@ _NEGATIONS = frozenset({"not", "never", "no", "nor", "without", "until", "unless
                         "wasn't", "hasn't", "haven't", "aren't", "pending"})
 
 
+# Where a clause ends: a negation before it says nothing about a mark after it ("No regressions; <step> passed").
+# A hyphen inside a word (the step's own, or one in a compound) is not a dash.
+_CLAUSE = re.compile(r"[,;:.!?()]|—|–|(?:^|\s)-+(?=\s|$)")
+
+
 def _negated(text: str, at: int) -> bool:
-    """A negation (_NEGATIONS) among the three words before position ``at``."""
-    return bool(_NEGATIONS & set(re.findall(r"[\w'-]+", text[:at].casefold())[-3:]))
+    """A negation (_NEGATIONS) among the three words before position ``at``, in the same clause."""
+    before = _CLAUSE.split(text[:at])[-1]
+    return bool(_NEGATIONS & set(re.findall(r"[\w'-]+", before.casefold())[-3:]))
 
 
 def check_mic(scanned: Scan, check: Check) -> None:
     """Only Ahmad's answer (scripts/acceptance_guide.py) settles a microphone step. A line that HEAD, the index or
     the working tree adds versus the base, or a commit message, that names one of steps 6 to 12 (MIC-06, MIC 7,
     MIC_12, or a range over them) and has a mark (_MARK) is a violation, unless a negation is among the three words
-    before that mark or before every such step. A line heuristic: see docs/process/PS2_WORKFLOW.md §4."""
+    before that mark or before every such step, in the same clause (up to , ; : . or a dash). A line heuristic: see
+    docs/process/PS2_WORKFLOW.md §4."""
     seen: set[tuple[str, str]] = set()
     for added in scanned.lines:
         steps = []

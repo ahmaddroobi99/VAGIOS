@@ -973,6 +973,25 @@ class CollectRoundTwoTests(unittest.TestCase):
         self.assertNotIn("Traceback", out)
 
 
+class StepClauseTests(unittest.TestCase):
+    def test_a_negation_in_an_earlier_clause_does_not_excuse_a_mark(self):
+        for line in (f"No regressions; {STEP}07 passed", f"No issues, {STEP}08 passed",
+                     f"Nothing pending — {STEP}10 passed", f"No blockers: {STEP}11 done",
+                     f"Not flaky. {STEP}12 verified", f"No regressions - {STEP}09 passed"):
+            with self.subTest(line=line):
+                repo = _repo(self)
+                _write(repo, "docs/ACCEPT.md", line + "\n")
+                self.assertEqual(_gate(repo, "--base", "base", "--checks", "mic")[0], 1)
+
+    def test_a_negation_in_the_marks_own_clause_still_excuses_it(self):
+        for line in (f"{STEP}07 not yet passed", f"{STEP}09: pending, not passed", f"Until {STEP}11 passes",
+                     f"{STEP}06–12 are not passed"):
+            with self.subTest(line=line):
+                repo = _repo(self)
+                _write(repo, "docs/ACCEPT.md", line + "\n")
+                self.assertEqual(_gate(repo, "--base", "base", "--checks", "mic")[0], 0)
+
+
 class EntryNameRoundTwoTests(unittest.TestCase):
     def test_an_entry_file_with_an_impossible_date_is_advised(self):
         for name in ("2026-99-99-feature.testlog.md", "2026-02-30-feature.decisions.md"):
