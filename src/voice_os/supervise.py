@@ -27,11 +27,12 @@ are not supervision words, and supervision never grants or makes a request it co
 from __future__ import annotations
 
 import re
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from voice_os.contracts import APPROVALS
+from voice_os.contracts import APPROVALS, Outcome, classify
 from voice_os.longtask import PROBES, Resumption
 from voice_os.parse import LEFT_PHRASES, PAUSE_TASK_PHRASES, PLAN_PHRASES, RETRY_PHRASES, WHY_FAILED_PHRASES
 from voice_os.recovery import CHECK_FAILED, NOT_RUN, STOPPED, UNCONFIRMED, spoken
@@ -164,14 +165,15 @@ def why_line(view: TaskView) -> str:
     step = view.failed()
     if step is None:
         return f"No step of the task {_short(view.goal)} failed."
+    head = f"The task {_short(view.goal)}: step {step.number}, {step.words},"
     point = step.checkpoint
     if point is None:
-        return f"Step {step.number}, {step.words}, did not finish, and its outcome was not recorded."
+        return f"{head} did not finish, and its outcome was not recorded."
     failure = point.failure or {"cancelled": STOPPED, "blocked": NOT_RUN, "unknown": UNCONFIRMED}.get(
         point.outcome, CHECK_FAILED)
     evidence = quoted(point.evidence)
     said = f" The evidence it recorded, quoted as data: “{evidence}”." if evidence else " It recorded no evidence."
-    return f"Step {step.number}, {step.words}, failed: {spoken(failure)}.{said}"
+    return f"{head} failed: {spoken(failure)}.{said}"
 
 
 def quoted(evidence: str) -> str:
@@ -201,15 +203,42 @@ class Supervisor:
         self.hold: StoredTask | None = None
         # The id of the task last paused by voice, for "show the plan" while it is held.
         self.held = ""
+        # Every read of the task in hand and what is done on it (handle) and the orchestrator's check of the hold
+        # (holds) take this lock, so a step that ends while words are handled on another thread is never claimed
+        # paused, and a retry never acts on a task that started running meanwhile. Reentrant: words handled on the
+        # thread a step runs on (Actor.accept inside a step) take it again.
+        self.lock = threading.RLock()
 
     def handle(self, text: str) -> str | None:
-        """A supervision phrase's answer; None for any other words."""
-        if text not in WORDS:
+        """A supervision phrase's answer; None for any other words, and for every word while dictation is on (field,
+        writer or page): then "why did it fail" or "what is left" are words to write, as before M8.3."""
+        actor = self.actor
+        if text not in WORDS or actor.field.drafting or actor.writer.drafting or actor.page.drafting:
             return None
-        view = self.view()
-        if view is None:
-            return "No task of several steps is in progress or on record."
-        return route(text, view, Controls(self.pause, self.retry))
+        with self.lock:
+            view = self.view()
+            if view is None:
+                return "No task of several steps is in progress or on record."
+            if text in WHY:
+                single = self.single_failure(view)
+                if single:
+                    return single
+            return route(text, view, Controls(self.pause, self.retry))
+
+    def single_failure(self, view: TaskView) -> str:
+        """For "why did it fail" about the newest task on record (none in hand): when the last thing done was a single
+        command that failed (its audit record is no step of that task), that failure, said as not a task's; ""."""
+        orchestrator = self.actor.orchestrator
+        if orchestrator.running is not None or orchestrator.waiting_task is not None:
+            return ""
+        records = self.actor.runtime.audit.records
+        last = records[-1] if records else None
+        if last is None or classify(last) in {Outcome.SUCCEEDED, Outcome.WAITING}:
+            return ""
+        if str(last.get("action_id") or "").startswith(f"{view.task_id}:"):
+            return ""
+        return ("The last command was a single command, not a step of a task of several steps: "
+                f"{self.actor.runtime.audit.last_failure()}")
 
     def history(self) -> str:
         """"Task history": the three newest tasks of several steps, each with its state and how many steps are done."""
@@ -244,11 +273,12 @@ class Supervisor:
 
     def holds(self, task: StoredTask) -> bool:
         """Hooks.held: True once, before the next step of the run "pause the task" holds."""
-        if self.hold is None or task is not self.hold:
-            return False
-        self.hold = None
-        self.held = task.task_id
-        return True
+        with self.lock:
+            if self.hold is None or task is not self.hold:
+                return False
+            self.hold = None
+            self.held = task.task_id
+            return True
 
     def pause(self, view: TaskView) -> str:
         actor = self.actor
@@ -257,24 +287,34 @@ class Supervisor:
         if view.source == "autopilot":
             return ("That is a round of a plan; the window's Pause holds a plan. Say cancel the task to end it, or "
                     "continue the plan.")
-        if view.running:
-            self.hold = orchestrator.running
+        running = orchestrator.running
+        if running is not None and running.task_id == view.task_id:
+            # Read again under the lock: a view that said running for a step that has ended since holds nothing.
+            self.hold = running
             step = view.next
             now = f" after step {step.number}, {step.words}, which runs now" if step is not None else ""
             return (f"I will pause the task {goal}{now}: it finishes and is checked first, and nothing after it "
                     "starts until you say resume the task. The microphone stays on.")
         waiting = orchestrator.waiting_task
         if waiting is not None and waiting.task_id == view.task_id:
-            asked = actor.approvals.current
-            if asked is not None and asked is orchestrator.waiting_request:
-                # Withdrawn, so no "approve" said now runs the step it asked about.
+            # The step's own request is withdrawn, current or not, so no "approve" said now runs the step it asked
+            # about; one that cannot be withdrawn leaves the task as it is (never a pending action outside its task).
+            asked = orchestrator.waiting_request
+            if asked is not None:
                 actor._refuse(asked)
+            if self._live(asked):
+                return ("I could not withdraw the approval this task waits for, so I did not pause it. Say reject "
+                        "to refuse it.")
             index = orchestrator.waiting_index
             orchestrator.hold_waiting()
             self.held = view.task_id
             return (f"Paused the task {goal} at step {index + 1}, {waiting.steps[index]}. It was waiting for your "
                     "approval; that request is withdrawn, so approve runs nothing of it now. Say resume the task to "
                     "go on; that step asks its approval again when it runs. The microphone stays on.")
+        if view.running:
+            # The step ended between the view and now: answer from the task as it is now.
+            stored = actor.tasks.get(view.task_id)
+            view = TaskView.of(stored) if stored is not None else view
         step = view.next
         if view.status == "interrupted" and step is not None:
             return (f"The task {goal} is already paused before step {step.number}, {step.words}. Say resume the task "
@@ -286,7 +326,7 @@ class Supervisor:
         """Ask to retry the failed step of the newest task that stopped part way, after a check that it did not
         happen; never run here, and never a step that may have happened without a way to tell."""
         actor = self.actor
-        if view.running:
+        if actor.orchestrator.running is not None:
             return "A step runs now; I retry nothing while it runs. Say pause the task first."
         if actor.runtime.pending is not None or actor.confirm_wait is not None:
             return "Say approve or reject first."
@@ -328,8 +368,9 @@ class Supervisor:
         happened, seen = probe(spec.capability, dict(spec.arguments), self.actor.runtime) \
             if probe is not None and spec is not None else (None, "")
         if happened:
+            # REQ-P8-003.5: the effect is present, so the step is verified (a "found" confirmation), not run again.
             return Resumption(index + 1, index, True, (f"{head} did not finish, but its effect is there now: {seen}. "
-                                                       f"I will not run it again.{after}",))
+                                                       f"I will not run it again.{after}",), "verified")
         if happened is False:
             return Resumption(index, -1, False, (f"{head} did not happen: {seen}. So it is safe to run again.",))
         if point is not None and point.outcome in {"failed", "blocked"} and task.step_states[index] == "failed":
@@ -341,3 +382,14 @@ class Supervisor:
                                                  "again.",))
         return Resumption(index + 1, index, False, (f"{head} may have happened, and I cannot check it, so I will not "
                                                     f"run it again; check it yourself.{after}",))
+
+    def _live(self, request: Any) -> bool:
+        """True while ``request`` can still be granted: the runtime's step or a form's fill or submit still waits on
+        it, or the broker still has it as current."""
+        actor = self.actor
+        if request is None:
+            return actor.runtime.pending is not None or actor.forms.pending is not None or actor.confirm_wait is not None
+        return ((actor.runtime.pending is not None and request is actor.runtime.ticket)
+                or (actor.forms.pending is not None and request is actor.forms.fill_ticket)
+                or (bool(actor.forms.submit_pid) and request is actor.forms.submit_ticket)
+                or request is actor.approvals.current)
