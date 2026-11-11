@@ -599,6 +599,34 @@ class FailureTests(FileOpsCase):
         self.assertTrue(all(path.exists() for path in files.values()))
 
 
+    def _stop_on(self, call: int):
+        """move_noreplace that says stop right after its call number ``call`` (the move itself is done)."""
+        real = filejournal.move_noreplace
+        calls: list[int] = []
+
+        def then_stop(*arguments):
+            real(*arguments)
+            calls.append(1)
+            if len(calls) == call:
+                self.actor.cancel.cancel()
+
+        return mock.patch.object(filejournal, "move_noreplace", then_stop)
+
+    def test_stop_during_the_last_move_still_says_the_count(self):
+        files = self.robotics()
+        self.remember()
+        self.say("organize my robotics notes")
+        with self._stop_on(3):
+            said = self.say("approve")
+        self.assertEqual(said, "Stopped after 3 of 3 files. The 3 done stay done; say put everything back to undo them.")
+        self.assertFalse(any(path.exists() for path in files.values()))
+        self.actor.use_cancel(CancelToken())
+        self.say("put everything back")
+        with self._stop_on(3):
+            said = self.say("approve")
+        self.assertEqual(said, "Stopped after putting all 3 files back.")
+        self.assertTrue(all(path.exists() for path in files.values()))
+
     def test_stop_while_putting_back_says_how_many_went_back(self):
         files = self.robotics()
         self.remember()

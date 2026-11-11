@@ -421,8 +421,8 @@ def run_plan(arguments: dict[str, str], ctx: Any) -> str:
             return "Another file change is running, so I changed nothing. Try again when it ends."
         outcome = filejournal.execute(plan, folder, ctx.cancel)
     files = [index for index in outcome.done if plan.operations[index].kind in {"move", "rename"}]
-    if outcome.stopped:
-        # Stop still ends the task, saying what stays done and how to put it back (the runtime says this, not
+    if outcome.stopped or (ctx.cancel.cancelled and not outcome.why):
+        # Stop said during the last operation leaves every file done; it is said the same way. Stop still ends the task, saying what stays done and how to put it back (the runtime says this, not
         # "Stopped."). A stopped step's notes cannot be written (runtime.StepNotes); the journal keeps the batch, so
         # "put everything back" finds it.
         raise Cancelled(_said_stopped(plan, outcome))
@@ -507,7 +507,9 @@ def run_undo(arguments: dict[str, str], ctx: Any) -> str:
             return "That change moved on after you were asked, so I put nothing back. Say put everything back again."
         outcome = filejournal.execute_undo(plan, batch, ctx.cancel)
     restored = [operation for operation in outcome.restored if operation.kind in {"move", "rename"}]
-    if outcome.stopped:
+    if outcome.stopped or ctx.cancel.cancelled:
+        if len(restored) == len(plan.moves()):
+            raise Cancelled(f"Stopped after putting all {_counted(len(restored))} back.")
         raise Cancelled(f"Stopped after putting {_counted(len(restored))} of {len(plan.moves())} back. "
                         "Say put everything back to put back the rest.")
     ctx.notes[RAN] = {"kind": "undo", "batch": str(batch.path), "planned": len(plan.moves()),
