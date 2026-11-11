@@ -108,6 +108,20 @@ class ListTests(unittest.TestCase):
         self.assertEqual(actor.accept("what can i click"),
                          "In Firefox, the browser bridge lists tabs: Code; check boxes: Remember me. Say click and a name.")
 
+    def test_the_pages_text_fields_and_options_are_listed_by_their_labels(self):
+        # The add-on names a field by its label, never its value (browser-extension/voice-os-bridge/content.js).
+        page = {**PAGE, "elements": [
+            {"role": "textbox", "name": "Email address", "x": 40, "y": 10, "width": 200, "height": 24,
+             "disabled": False},
+            {"role": "searchbox", "name": "Search docs", "x": 40, "y": 50, "width": 200, "height": 24,
+             "disabled": False},
+            {"role": "option", "name": "Blue", "x": 40, "y": 90, "width": 100, "height": 24, "disabled": False},
+        ]}
+        _desk, _tree, actor = _firefox(page)
+        self.assertEqual(actor.accept("what can i click"),
+                         "In Firefox, the browser bridge lists text fields: Email address, Search docs; options: Blue. "
+                         "Say click and a name.")
+
     def test_a_terminals_words_are_never_read_out_as_controls(self):
         desk, _wid, actor = _with(words=[_w("Save", 20, 10)], cls="xfce4-terminal xfce4-terminal", title="Terminal")
         self.assertEqual(actor.accept("what can i click"), "the terminal does not list its controls to me. Say click "

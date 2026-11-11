@@ -297,6 +297,10 @@ _ROLE_GROUPS = (
     ("check boxes", {"check box", "radio button", "checkbox", "radio", "switch"}),
     ("lists", {"combo box", "combobox"}),
     ("menu items", {"menu item", "check menu item", "radio menu item", "menuitem"}),
+    # Named by their labels, never their values (the add-on, browser-extension/voice-os-bridge/content.js); a click
+    # on one only puts the cursor there (voice_os.clicks.field_places).
+    ("text fields", {"textbox", "searchbox"}),
+    ("options", {"option"}),
 )
 MAX_LISTED = 15
 _LISTS = {BRIDGE: "the browser bridge lists", ACCESSIBILITY: "the accessibility tree lists"}
