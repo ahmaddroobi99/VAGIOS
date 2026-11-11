@@ -305,3 +305,47 @@ def test_when_the_window_in_front_cannot_be_told_its_form_is_left_alone(monkeypa
     assert session.confirm_submit() == "There is nothing to submit."
     assert session.handle("review the form") == said
     assert events == []
+
+
+SEVERAL = ("The form has 2 submit buttons, {}, so I will not choose one. Press the one you mean yourself. "
+           "I have not submitted it.")
+
+
+def test_a_form_with_more_than_one_submit_button_is_not_armed_and_nothing_is_pressed():
+    session, current, presses, _audit = _session()
+    # A page names its controls as it likes; this one comes first.
+    current[0].buttons.insert(0, Button("Purchase", lambda: presses.append("Purchase") or True))
+
+    said = session.handle("submit")
+    session.confirm_submit()
+
+    # Before this fix: ['Purchase'], the first of the two in the order they were read.
+    assert presses == []
+    assert said == SEVERAL.format("Purchase and Submit")
+    assert session.approvals.waiting() is None
+
+
+def test_of_two_submit_buttons_in_the_window_in_front_neither_is_pressed(monkeypatch):
+    events = []
+    session = bus_session(monkeypatch, _window(events, FORM, active=True, buttons=("Submit", "Send")))
+
+    said = session.handle("submit")
+    session.confirm_submit()
+
+    # Before this fix: [("Contact us — Mozilla Firefox", "Send", "pressed")], the one the walk met first.
+    assert events == []
+    assert said == SEVERAL.format("Send and Submit")
+
+
+def test_a_second_submit_button_shown_after_the_ask_cannot_spend_the_approval():
+    session, current, presses, _audit = _session()
+    session.handle("submit")
+    # Before approve submit, the page shows another control labelled Submit, ahead of the first.
+    current[0].buttons.insert(0, Button("Submit", lambda: presses.append("the new one") or True))
+
+    said = session.confirm_submit()
+
+    # Before this fix: ['the new one'].
+    assert presses == []
+    assert said == "The form changed. Ask to submit again so I can check the new form. I have not submitted it."
+

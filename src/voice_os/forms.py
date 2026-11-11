@@ -114,6 +114,8 @@ class _FormTarget:
     window_id: str
     fields_digest: str
     submit_label: str
+    # Every submit-like button the form shows, sorted: one more, even labelled as the first, is another form.
+    submit_labels: tuple[str, ...]
     process_start: int | None
     command_digest: str
 
@@ -561,7 +563,11 @@ class FormSession:
         problem = self._guard(current)
         if problem:
             return problem
-        if _submit_button(current) is None:
+        several = _submit_buttons(current)
+        if len(several) > 1:
+            return _several(several)
+        button = _submit_button(current)
+        if button is None:
             return "There is no submit button."
         if self.read_only:
             return "Read only mode will not submit the form."
@@ -570,7 +576,7 @@ class FormSession:
         target = self._form_target(current)
         self.submit_ticket = self.approvals.ask(
             "forms", capability="submit_form", arguments=asdict(target), tier=3,
-            summary=f"submit the form in {current.window or current.title}", seconds=_APPROVAL_SECONDS, clock=self.clock,
+            summary=f"press {button.label} in the form in {current.window or current.title}", seconds=_APPROVAL_SECONDS, clock=self.clock,
             on_drop=self._dropped,
         )
         self.submit_pid = current.pid
@@ -598,7 +604,8 @@ class FormSession:
         return _FormTarget(
             current.pid, current.title, current.window, current.window_id,
             hashlib.sha256(payload.encode("utf-8")).hexdigest(),
-            "" if button is None else button.label, _proc_start(current.pid),
+            "" if button is None else button.label, tuple(sorted(item.label for item in _submit_buttons(current))),
+            _proc_start(current.pid),
             hashlib.sha256(command.encode("utf-8")).hexdigest(),
         )
 
@@ -992,11 +999,21 @@ def _unconfirmed(before: _Seen, after: _Seen | None, stopped: bool) -> _Verdict:
     return _Verdict(_UNSURE.format(seen), False, evidence, marked)
 
 
+def _submit_buttons(current: Snapshot) -> list[Button]:
+    return [button for button in current.buttons if normalize(button.label) in _SUBMIT_NAMES]
+
+
 def _submit_button(current: Snapshot) -> Button | None:
-    for button in current.buttons:
-        if normalize(button.label) in _SUBMIT_NAMES:
-            return button
-    return None
+    """The form's one submit button. With several, None: a page labels its controls as it likes, so which of them
+    is the form's own cannot be told, and the first one read is not chosen (_several)."""
+    buttons = _submit_buttons(current)
+    return buttons[0] if len(buttons) == 1 else None
+
+
+def _several(buttons: list[Button]) -> str:
+    names = _join(sorted(button.label for button in buttons))
+    return (f"The form has {len(buttons)} submit buttons, {names}, so I will not choose one. Press the one you mean "
+            "yourself. I have not submitted it.")
 
 
 def _fill_arguments(target: _FormTarget, changes: dict[str, str]) -> dict[str, Any]:
