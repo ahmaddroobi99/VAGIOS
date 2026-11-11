@@ -11,7 +11,10 @@ sentences of commands and autopilot goals need no name, each one renewing it,
 while other speech is ignored; "that's all" ends it at once. Without the name,
 only these act: stop words, the words of a waiting approval or VS Code
 question, and dictation while it is on (dictated words are typed into the
-proven field, as with the button). Listening pauses while Voice OS speaks and
+proven field, as with the button). "approve submit" is the exception: it
+grants tier 3 (send, submit, push, delete), so it needs her name ("Layla,
+approve submit") or the button, every time, even in a follow-up, a
+conversation or dictation; said alone it is shown and does nothing. Listening pauses while Voice OS speaks and
 while the button is held.
 
 Paused ("Layla, pause listening") still listens, with the lamp and orb saying
@@ -48,6 +51,8 @@ _ASKS = re.compile(r"^(?:what|why|how|tell me|explain|define|describe)\b")
 # While paused, only her name with one of these resumes (a television saying "resume" does not).
 _RESUME = frozenset({"resume", "resume listening"})
 _RESUME_AFTER = frozenset({"resume layla", "resume listening layla"})
+# Grants tier 3, so it counts only with her name (or the button): Gate.admit.
+_TIER_3 = "approve submit"
 _ANSWERS = frozenset({"approve", "approve step", "approve submit", "reject", "reject step", "yes", "no", "yeah", "nope"})
 
 
@@ -185,6 +190,11 @@ class Gate:
             return None
         if text in _STOP:
             return text
+        if text == _TIER_3:
+            # Speech that did not address her never grants tier 3 (SPEC Appendix A R7): a video or someone nearby
+            # saying it while an approval waits must not send, submit or delete. A bare "approve" (tier 2) still
+            # answers a waiting question below.
+            return None
         if actor.field.drafting or actor.writer.drafting or actor.page.drafting:
             return text
         waiting = (

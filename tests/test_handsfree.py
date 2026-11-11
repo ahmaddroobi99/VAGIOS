@@ -7,7 +7,9 @@ decoding, windows and OCR are fakes.
 from __future__ import annotations
 
 import struct
+import tempfile
 import unittest
+from pathlib import Path
 
 from tests.test_dictation import Box, Desk, _actor
 from voice_os.awareness import open_windows, screen_line
@@ -200,8 +202,22 @@ class GateTests(unittest.TestCase):
         self.actor.field.drafting = False
         self.assertIsNone(self.gate.admit("approve submit", self.actor))
         self.actor.runtime.pending = object()
-        self.assertEqual(self.gate.admit("approve submit", self.actor), "approve submit")
+        self.assertEqual(self.gate.admit("approve", self.actor), "approve")
+        self.assertEqual(self.gate.admit("reject", self.actor), "reject")
         self.assertIsNone(self.gate.admit("delete everything", self.actor))
+
+    def test_approve_submit_needs_her_name_even_while_an_approval_waits(self):
+        # Tier 3 (send, submit, push, delete) is never granted by speech that did not address her (SPEC Appendix A
+        # R7; speech-03). Before the fix (24ad410) the bare words passed while anything waited.
+        self.actor.runtime.pending = object()
+        self.assertIsNone(self.gate.admit("approve submit", self.actor))
+        self.assertEqual(self.gate.admit("hey layla approve submit", self.actor), "approve submit")
+        # Not in the follow-up window or the conversation after a named command either, nor while dictating.
+        self.assertEqual(self.gate.admit("hey layla open you tube", self.actor), "open you tube")
+        self.gate.acted()
+        self.assertIsNone(self.gate.admit("approve submit", self.actor))
+        self.actor.field.drafting = True
+        self.assertIsNone(self.gate.admit("approve submit", self.actor))
 
     def test_paused_hears_only_resume(self):
         # Paused still listens (2026-11-10 review), so resume needs the name: a television saying "resume listening"
@@ -249,6 +265,27 @@ class LoopTests(unittest.TestCase):
         loop, log = self._loop("a i o s open firefox", audio=b"x" * 100)
         self.assertEqual(loop.once(), "silence")
         self.assertEqual(log["acted"], [])
+
+    def test_unnamed_approve_submit_is_shown_and_runs_nothing(self):
+        # A tier-3 question of the actor's own waits: "forget my tasks" deletes the stored tasks.
+        desk, _firefox, _page = _desk()
+        actor = _actor(desk, tasks=Path(tempfile.mkdtemp()) / "tasks.sqlite3")
+        actor.tasks.create("t-1", "look", ["what windows are open"], [0], "voice")
+        self.assertTrue(actor.accept("forget my tasks").startswith("Say approve submit"))
+        acted: list[str] = []
+        ignored: list[str] = []
+        heard = ["approve submit"]
+
+        def act(text: str) -> None:
+            acted.append(actor.accept(text))
+
+        loop = HandsFree(record=lambda _keep: b"x" * MIN_AUDIO_BYTES, decode=lambda _audio: heard[0], act=act,
+                         ignored=ignored.append, ready=lambda: True, actor=actor, sleep=lambda _seconds: None)
+        self.assertEqual(loop.once(), "ignored")
+        self.assertEqual((acted, ignored, actor.tasks.count()), ([], ["approve submit"], 1))
+        heard[0] = "hey layla approve submit"
+        self.assertEqual(loop.once(), "acted")
+        self.assertEqual((acted, actor.tasks.count()), (["Deleted 1 stored tasks. The audit log is kept."], 0))
 
     def test_stopping_the_loop_tells_the_recorder_to_let_go(self):
         loop, log = self._loop("a i o s open firefox")
