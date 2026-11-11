@@ -686,8 +686,11 @@ def _only(scanned: Scan, trees: list[Tree]) -> Scan:
 
 
 def _uncommitted(repo: Path) -> list[str]:
-    """Tracked files whose index or working tree differs from HEAD."""
-    return _names_of(run_git(repo, "diff", "--name-only", "-z", "HEAD", "--").stdout)
+    """What a tool reading the working tree would see that HEAD does not have: tracked files whose index or working
+    tree differs from HEAD, and untracked files that are not ignored (a module a test imports but nobody added)."""
+    changed = _names_of(run_git(repo, "diff", "--name-only", "-z", "HEAD", "--").stdout)
+    untracked = _names_of(run_git(repo, "ls-files", "-z", "--others", "--exclude-standard").stdout)
+    return changed + [f"{name} (untracked)" for name in untracked]
 
 
 def _names_of(raw: bytes) -> list[str]:
@@ -722,12 +725,13 @@ def run(options: Options) -> dict[str, object]:
 
     def tool(judge: Callable[[Check], None]) -> Callable[[Check], None]:
         """With --committed, a tool check (which can judge only the working tree) fails when the working tree or
-        the index is not HEAD."""
+        the index is not HEAD, untracked files included."""
         def guarded(check: Check) -> None:
             if dirty:
-                check.add(Violation(check.name, f"--committed judges HEAD, and the index or working tree differs from "
-                                    f"it in {len(dirty)} file(s) ({', '.join(dirty[:5])}): this tool reads the working "
-                                    "tree", "run --committed in a clean worktree of the commit (git worktree add)"))
+                check.add(Violation(check.name, f"--committed judges HEAD, and the working tree is not HEAD in "
+                                    f"{len(dirty)} file(s) ({', '.join(dirty[:5])}): this tool reads the working "
+                                    "tree, untracked files too", "commit or remove them, or run --committed in a "
+                                    "clean worktree of the commit (git worktree add --detach)"))
                 return
             judge(check)
         return guarded
@@ -949,7 +953,7 @@ def _arguments(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--message-file", type=Path, default=None, help="also judge this pending commit message")
     parser.add_argument("--committed", action="store_true", help="judge HEAD alone and fail on its violations "
                         "(review, integration): the index, the working tree and untracked files are not judged, and "
-                        "the tool checks fail unless they match HEAD")
+                        "the tool checks fail unless the working tree, untracked files included, is HEAD")
     parser.add_argument("--integrator", action="store_true", help="this branch integrates batches: it may edit "
                         "docs/DECISIONS.md, docs/TESTLOG.md and docs/STATUS.md, and may --collect")
     parser.add_argument("--strict-logs", action="store_true", help="the logs check fails instead of advising")

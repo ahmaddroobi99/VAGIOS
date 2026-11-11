@@ -1107,5 +1107,18 @@ class MergeThenRemovedSecretTests(unittest.TestCase):
                 self.assertNotIn(OPENAI, out)
 
 
+class CommittedUntrackedTests(unittest.TestCase):
+    def test_committed_fails_the_tool_checks_when_an_untracked_file_could_be_read(self):
+        repo = _repo(self)
+        _write(repo, "tests/test_alpha.py", "from helper import VALUE\n\n\ndef test_alpha():\n    assert VALUE\n")
+        _commit(repo, "test: alpha uses a helper")
+        _write(repo, "tests/helper.py", "VALUE = 1\n")
+        code, report, out = _gate(repo, "--base", "base", "--checks", "targeted", "--committed")
+        self.assertEqual(code, 1, out)
+        [found] = _violations(report, "targeted")
+        self.assertIn("untracked", str(found["message"]))
+        self.assertIn("tests/helper.py", str(found["message"]))
+
+
 if __name__ == "__main__":
     unittest.main()
