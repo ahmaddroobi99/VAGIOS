@@ -769,7 +769,10 @@ def _matches(path: Path, relative: str, tokens: list[str]) -> bool:
     text = _safe_text_from_file(path)
     if text is None:
         return False
-    # Lines that may hold a secret are left out, so a search never confirms which file holds a given token.
+    if not all(token in hay + "\n" + text.lower() for token in tokens):
+        return False
+    # Lines that may hold a secret are left out, so a search never confirms which file holds a given token. (Only
+    # for a file that matches as it is: withholding every file searched is too slow for a whole tree.)
     hay = hay + "\n" + _withhold(text, "")[0].lower()
     return all(token in hay for token in tokens)
 
