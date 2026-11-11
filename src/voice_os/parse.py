@@ -498,6 +498,19 @@ PROGRESS_PHRASES = (
     "how far along are you", "how far along", "how far are you", "how far along is the task", "how is the task going",
     "how far is the task", "progress report", "what is the progress", "task progress",
 )
+# Supervising the task in hand (voice_os.supervise, Phase 8 M8.3): the whole plan with each step's state, pause this
+# task (never the microphone), retry the failed step after a check that it did not happen, why it failed, and what is
+# done and what is left. "Resume this task" is "resume the task" (voice_os.ptt). None of them can approve anything.
+PLAN_PHRASES = ("show me the plan", "show me the whole plan", "show the whole plan", "read me the plan",
+                "what is the whole plan")
+PAUSE_TASK_PHRASES = ("pause the task", "pause this task", "pause my task", "hold the task")
+RETRY_PHRASES = ("retry the failed step", "retry the step", "retry that step", "try the failed step again",
+                 "try that step again")
+WHY_FAILED_PHRASES = ("why did it fail", "why did the step fail", "why did the task fail", "why did that fail")
+LEFT_PHRASES = ("what is done and what is left", "what is left", "what is left to do", "what is done so far",
+                "what is still left")
+SUPERVISION_PHRASES = (*PLAN_PHRASES, *PAUSE_TASK_PHRASES, *RETRY_PHRASES, *WHY_FAILED_PHRASES, *LEFT_PHRASES,
+                       "resume this task")
 # What Voice OS tells the person to say about a task or a plan, and the other words the actor takes for it
 # (voice_os.ptt: _STATUS, _PLAN, _FAILED, _CONTINUE_PLAN, _TASK_RESUME, _TASK_CANCEL, _TASK_HISTORY, _TASK_FORGET;
 # the replies of voice_os.autopilot and voice_os.orchestrator). Both grammars hold them: without its phrase the
@@ -532,6 +545,7 @@ TASK_PHRASES = (
     "delete my task history",
     "clear my task history",
     *PROGRESS_PHRASES,
+    *SUPERVISION_PHRASES,
 )
 
 
