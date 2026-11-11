@@ -9,6 +9,7 @@ import subprocess
 import time
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -172,6 +173,7 @@ class ExtensionInstaller:
         if not self._wait_addon_page(addon):
             self._note("download failed")
             raise ActionError(f"The page for {addon.name} did not open.")
+        self._require_amo_address(addon)
         # The button is white on blue. Give the page a few paints before falling back.
         for _ in range(4):
             if self._click_add_button():
@@ -212,7 +214,7 @@ class ExtensionInstaller:
                     continue
             elif clicked_page < 1 and time.time() >= page_wait_until:
                 clicked_page += 1
-                if self._on_addon_page(addon) and self._click_add_button():
+                if self._on_addon_page(addon) and self._require_amo_address(addon) and self._click_add_button():
                     page_wait_until = time.time() + 3
                     time.sleep(1.2)
                     continue
@@ -222,6 +224,29 @@ class ExtensionInstaller:
             return
         self._note("settle failed")
         raise ActionError(f"{addon.name} was not installed.")
+
+    def _require_amo_address(self, addon: Addon) -> bool:
+        """The page's final address, read from the address bar, is still on addons.mozilla.org; else ActionError.
+
+        The title alone does not prove it: a redirect after load, or another site's page titled with the add-on's
+        name, would pass. Read with pagecontrol.read_address (the clipboard is put back); an address that cannot
+        be read refuses too.
+        """
+        from voice_os import pagecontrol
+        from voice_os.cancel import CancelToken
+
+        assert self.wid is not None
+        ctx = SimpleNamespace(desktop=self.desktop, screen=self.screen, cancel=self.cancel or CancelToken())
+        address, problem = pagecontrol.read_address(ctx, self.wid)
+        if not address:
+            self._note(f"address not read: {problem}")
+            raise ActionError(f"I could not read the address of the page for {addon.name} ({problem}), "
+                              "so I did not press Add to Firefox.")
+        if not allowed_page(address):
+            self._note("address left addons.mozilla.org")
+            raise ActionError(f"The page for {addon.name} is not on addons.mozilla.org any more, "
+                              "so I did not press Add to Firefox.")
+        return True
 
     def _on_addon_page(self, addon: Addon) -> bool:
         assert self.wid is not None
