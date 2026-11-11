@@ -5,6 +5,7 @@ agent runs, nothing reaches the network, every folder is a temporary home."""
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import stat
@@ -420,6 +421,56 @@ class StopTests(PipelineFixture):
                 else:
                     self.assertEqual([step["state"] for step in saved["steps"]], ["done", "failed"])
                 self.assertNotIn("sk-abc", said)
+
+
+class DamagedFileTests(PipelineFixture):
+    """A pipeline file whose step agent is not a name (a list, a mapping) is set aside like any damaged file: every
+    pipeline phrase still answers, and quitting still ends the running jobs."""
+
+    def _damage(self) -> None:
+        self.pipes.mkdir(parents=True, mode=0o700)
+        for number, agent in enumerate((["x"], {"codex": 1}, 7), start=1):
+            steps = [{"agent": agent, "request": "r", "repo": str(self.sim), "name": "Robotics-Sim", "version": "1",
+                      "state": "running", "job": ""},
+                     {"agent": "claude", "request": "r", "repo": str(self.sim), "name": "Robotics-Sim",
+                      "version": "2.1.317", "state": "waiting", "job": ""}]
+            (self.pipes / f"p-bad-{number}.json").write_text(json.dumps(
+                {"id": f"p-bad-{number}", "state": "running", "started": time.time() - 60, "steps": steps}),
+                encoding="utf-8")
+
+    def test_every_pipeline_phrase_still_answers_and_a_new_pipeline_runs(self):
+        from voice_os import agentpipes
+
+        self._damage()
+        self.assertEqual(self.actor.accept("what are the agents doing"),
+                         f"No coding agent has a job or a pipeline yet. Say, for example, {agentpipes.EXAMPLE}.")
+        self.assertEqual(self.actor.accept("what did the pipeline find"),
+                         f"No pipeline has run yet. Say, for example, {agentpipes.EXAMPLE}.")
+        self.assertEqual(self.actor.accept("cancel the pipeline"), "No pipeline is running.")
+        self.assertTrue(self.approve().startswith("Started the pipeline on Robotics-Sim"))
+        self.assertEqual(self.settled()["state"], "done")
+
+    def test_quitting_ends_the_running_jobs_whatever_the_pipelines_folder_holds(self):
+        from voice_os import agentpipes
+
+        self._damage()
+        cases = (("a damaged file", None), ("the pipelines cannot be read", OSError(5, "Input/output error")))
+        for label, error in cases:
+            with self.subTest(label):
+                self.forget_records()
+                self.configure("codex", mode="sleep")
+                self.actor.runtime.agent_pipelines = None
+                said = self.actor.accept("ask codex to inspect my robotics repository and explain the failing tests")
+                self.assertTrue(said.startswith("Say approve submit"), said)
+                self.assertTrue(self.actor.accept("approve submit").startswith("Started Codex"))
+                self.assertTrue(_wait(lambda: (self.fakes / "codex-child").is_file()))
+                job = self.board.running("codex")[0]
+                child = int((self.fakes / "codex-child").read_text())
+                patch = (mock.patch.object(agentpipes.Pipelines, "recover", side_effect=error) if error is not None
+                         else contextlib.nullcontext())
+                with patch:
+                    self.actor.quit()
+                self.assertTrue(_gone(job.pid) and _gone(child), "the job outlives Voice OS")
 
 
 class RestartTests(PipelineFixture):

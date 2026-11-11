@@ -132,11 +132,13 @@ class Pipeline:
                                       if key in {"id", "state", "started", "ended", "error"}})
         except (TypeError, AttributeError):
             return None
-        if (not isinstance(pipe.id, str) or not isinstance(pipe.state, str) or not 2 <= len(steps) <= MAX_STEPS
+        # Every field is tested for its type before it is used (a list or a mapping as a step's agent cannot be looked
+        # up), so a damaged file is skipped, like any other, and never stops the board, cancel or quitting's Stop.
+        if (not all(isinstance(value, str) for value in (pipe.id, pipe.state, pipe.error))
+                or not 2 <= len(steps) <= MAX_STEPS
                 or not isinstance(pipe.started, (int, float)) or not isinstance(pipe.ended, (int, float))
-                or any(step.agent not in AGENTS or not isinstance(step.state, str) or not isinstance(step.name, str)
-                       or not isinstance(step.request, str) or not isinstance(step.job, str)
-                       or _JOB_ID.fullmatch(step.job) is None for step in steps)):
+                or any(not all(isinstance(getattr(step, item.name), str) for item in fields(Stage))
+                       or step.agent not in AGENTS or _JOB_ID.fullmatch(step.job) is None for step in steps)):
             return None
         return pipe
 
@@ -411,14 +413,25 @@ def pipelines(ctx: Any) -> Pipelines:
 def stop_all(ctx: Any, *, quitting: bool = False) -> int:
     """Stop's part and quitting's (voice_os.ptt.Actor.halt and quit): every running pipeline is marked first, so none
     starts its next step, then every running job ends (agentjobs.stop_all; quitting, it waits for them). Nothing is read
-    from disk for Stop when no pipeline was used since Voice OS started. How many jobs were running."""
-    found = pipelines(ctx) if quitting else getattr(ctx, "agent_pipelines", None)
-    if not isinstance(found, Pipelines):
-        return agentjobs.stop_all(ctx, quitting=quitting)
-    marked = found.stop_all(quitting=quitting)
+    from disk for Stop when no pipeline was used since Voice OS started. How many jobs were running.
+
+    The jobs end whatever the pipelines' side does: a pipelines folder that cannot be read, or a save that fails, never
+    keeps a job running past Stop or past Voice OS."""
+    found = getattr(ctx, "agent_pipelines", None)
+    if quitting:
+        try:
+            found = pipelines(ctx)
+        except Exception:
+            # The pipelines this Voice OS holds are still marked; the jobs end below either way.
+            pass
+    marked = found.stop_all(quitting=quitting) if isinstance(found, Pipelines) else []
     stopped = agentjobs.stop_all(ctx, quitting=quitting)
-    for pipe in marked:
-        found.save(pipe)
+    if isinstance(found, Pipelines):
+        for pipe in marked:
+            try:
+                found.save(pipe)
+            except OSError:
+                pass
     return stopped
 
 
