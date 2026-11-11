@@ -2952,3 +2952,15 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9`.
   `state/backups/program/s2-2026-11-11/ps2-dev-gate.history.md` (.json alongside).
 - Before the docs commit, the gate (secrets) flagged this entry's DECISIONS draft, which quoted the S2 fixture key
   verbatim (docs/DECISIONS.md:2852). The line was reworded, and the gate then passed.
+
+## 2026-11-11 — ps2-dev-gate: base certification, correction
+
+- This corrects the entry above. It said base_certification was false for 2983a55 "more than the lookback finds".
+  The real cause: the check read TESTLOG line by line, and an entry names its commit in the heading and gives its
+  counts on a later line. 5da4464 reads whole entries. Now `scripts/gate.py --base 2983a55 --checks size --json`
+  gives certified: true, run_at fa61ecc ("2434 passed, 0 failed, 0 errors, …"), docs only since. eefa1f0 (main
+  after PR #28) gives certified: false: no entry within 20 first-parent commits that differ from it only under
+  docs/.
+- Fail-before on a1742fa..36f7af4's devgate: the new BaseCertificationTests, **1 failed, 1 passed**. After:
+  `flock … pytest -q -p no:cacheprovider tests/test_gate.py`: **32 passed in 12.78s**. `scripts/gate.py --targeted`
+  before the commit: exit 0. PASS.
