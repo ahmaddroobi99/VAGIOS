@@ -370,7 +370,7 @@ class ResumeToTheEndTests(unittest.TestCase):
 
 
 class ConformanceTests(unittest.TestCase):
-    """Runs six test modules again (about 180 tests, about 25 s) under the recorder: add a module only knowing that it
+    """Runs six test modules again (179 tests, about 23 s on 2026-11-11) under the recorder: add a module only knowing it
     runs twice in a full run."""
 
     MODULES = ("tests.test_orchestrator", "tests.test_longtask", "tests.test_task_approvals", "tests.test_step_tokens",
