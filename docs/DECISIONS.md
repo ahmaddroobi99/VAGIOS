@@ -2095,3 +2095,15 @@ Review `state/backups/program/s2-2026-11-11/sec-s2-agent-jobs-lifecycle.review.j
 - **Look-alikes.** U+300A/B (and the vertical forms that fold to them), U+02C2/3, U+29FC/D and U+1438/1433 are
   escaped too. Optional item 3: the window test now asserts the adoption comes before any background thread (the
   model load starts hands-free) and before the main loop, still by reading `Panel.run`'s source (no GTK).
+
+## 2026-11-11 — sec-s2-agent-jobs-lifecycle review round 2 (06:45 MST)
+
+- **The adopted job's whole group ends on Stop (must; replaces the 06:20 trade-off).** `Board._own_group(job)`: the
+  group is the job's own while its first process is that job's (same_process), or while no process has that pid and
+  the group still exists: Linux does not hand out a pid that is still a process-group or session id, and the job
+  leads its own session (start_new_session), so nothing else can be in that group. Never when the pid is a process
+  with another start time, or no start time was recorded. `_end_group` checks it before SIGTERM and before SIGKILL
+  (so a child that ignores SIGTERM is killed, on Stop and at the time limit), and `Board.cancel` uses it for an
+  adopted job whose first process already ended (cancelled, its group ended).
+- **What is kept for a job Stop found already ended:** done when it left its answer, else failed with "it ended on
+  its own before Stop reached it, with no answer" (it was "it ended while Voice OS was away", which was untrue).

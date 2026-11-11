@@ -2436,3 +2436,15 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
   test_parse_golden, test_voice_regression, test_m2, test_browse, test_approvals, test_autonomy, test_controls,
   test_packs, test_layla, test_dictation, test_orb, test_handsfree: **427 passed, 1135 subtests, in 62.63 s**.
   `mypy --strict src`: Success, 123 files. ruff: clean. Catalog: up to date.
+
+## 2026-11-11 06:45 MST — sec-s2-agent-jobs-lifecycle review round 2, on 12c9cff
+
+- New tests (ProcessIdentityTests): Stop, the time limit, and cancel after the first process ended each end an adopted
+  job's child that ignores SIGTERM; the reused-pid test also checks what "what did codex say" answers.
+- Before, on 12c9cff under the lock: 4 failed ("the job's child outlives Stop" twice, "… outlives its time limit",
+  wording "it ended while Voice OS was away"), 1 passed. The reviewer's sigkill_probe.py on the fix: "child alive
+  after Stop: False group exists: False".
+- After, under the lock, the targeted set (test_agentjobs, test_agentpipes, test_bound_targets, test_target_faults,
+  test_size_budget, test_parse_golden, test_voice_regression, test_m2, test_browse, test_approvals, test_autonomy,
+  test_controls, test_packs, test_layla, test_dictation, test_orb, test_handsfree): **430 passed, 1135 subtests, in
+  66.06 s**. `mypy --strict src`: Success, 123 files. ruff: clean.
