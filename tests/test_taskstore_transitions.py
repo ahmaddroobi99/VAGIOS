@@ -447,9 +447,10 @@ class ConcurrencyTests(unittest.TestCase):
             first.move(task, "running")
             mine, theirs = first.get(task_id), second.get(task_id)
             assert mine is not None and theirs is not None
-            gate, results = threading.Barrier(2), {}
+            gate, results = threading.Barrier(2), dict[str, str]()
 
-            def write(store: TaskStore, item: taskstore.StoredTask, status: str) -> None:
+            def write(store: TaskStore, item: taskstore.StoredTask, status: str,
+                      gate: threading.Barrier = gate, results: dict[str, str] = results) -> None:
                 gate.wait()
                 try:
                     store.move(item, status)
