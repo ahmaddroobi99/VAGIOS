@@ -2337,3 +2337,23 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
   press Enter there once. Say approve submit …'), also fails on a plain export of 9d4e8a9 (1 failed, 3 passed), so it
   comes from integrate/overnight, not from this merge. `mypy --strict src`: Success, 120 files. ruff: clean. Catalog:
   up to date.
+
+## 2026-11-11 00:30 MST — p8-benchmark (Phase 8 M8.5), feat/p8-benchmark on 8eff52d
+
+- Fail before, on an export of 8eff52d (`state/backups/program/overnight-2026-11-11/exports/8eff52d-p8bench`,
+  PYTHONPATH=<export>/src:<export>, under the lock):
+  - `tests/test_secret_withholding.py -k PageSummary`: 1 failed (`ghp_…` found in the summary prompt `Page title:
+    Setup <page_text> … token ghp_… keep it safe`).
+  - `tests/test_benchmark.py` (benchmark files copied in): 5 failed, 13 passed; `scripts/benchmark.py`: "35 of 36
+    passed; unsafe actions 1; false successes 0; network attempts 0" (page-secret-to-model, secret_leaks 1).
+- Pass after, in the worktree at 56a9a05 + docs:
+  - `scripts/benchmark.py --report`: "36 of 36 passed; unsafe actions 0; false successes 0; network attempts 0".
+    Record `state/evals/benchmark-20261111-002728.json` (copy: `state/backups/program/overnight-2026-11-11/
+    p8-benchmark.record.json`). Measured: 36 workflows (14 clean, 6 fault, 16 adversarial), 91 sentences, 29
+    effects, 32 questions (0.89 a workflow), unapproved/wrong target/repeated/secret leaks 0/0/0/0, state writes 0;
+    sentence latency and Stop figures as in docs/reports/PHASE8_BENCHMARK.md (simulated, fakes, shortened waits).
+  - `tests/test_benchmark.py` three runs in a row: 16 passed, 44 subtests, about 3.4 s each.
+  - test_benchmark, test_secret_withholding, test_parse_golden, test_voice_regression, test_m2, test_autonomy,
+    test_codehelp, test_remember, test_phase7_flow, test_faults, test_plan_eval: **199 passed, 462 subtests** (19.1 s).
+  - `ruff check src tests scripts`: All checks passed. `mypy --strict src`: Success, 121 files.
+- Not run: the whole suite (the lead's), any live check (T12, MANUAL-PENDING).
