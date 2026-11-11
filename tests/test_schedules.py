@@ -21,6 +21,7 @@ from tests.test_controls import _actor
 from tests.test_windows import WindowDesk
 from tests.test_browse import BrowserScreen
 from voice_os import fuzzy
+from voice_os import schedules as sched
 from voice_os.cancel import CancelToken
 from voice_os.schedules import Clock, keep_ticking
 
@@ -707,6 +708,20 @@ class ConcurrencyTests(unittest.TestCase):
         self.assertEqual(seen, [("maximize firefox", True, True)])
         self.assertIn(box.desk.code, box.desk.stacking())
         self.assertFalse(window._worker_alive)
+
+
+class ParserTests(unittest.TestCase):
+    def test_a_command_that_begins_in_the_second_is_not_taken_for_a_schedule(self):
+        # s3-schedule-parser-hijacks-commands
+        clock = Clock(ZONE, Wall(SUNDAY))
+        for phrase in ("in the second tab click save", "in the second window type hello", "in the first hour tab "
+                       "close it", "in the minute view open settings"):
+            with self.subTest(phrase=phrase):
+                self.assertIsNone(sched.understand(phrase, clock))
+                self.assertNotEqual(Scheduled().say(phrase), sched.ASK_WHEN)
+        # A delay that reads is still a schedule, and one that does not after "remind me" is still asked for.
+        self.assertIsInstance(sched.understand("in ten minutes maximize firefox", clock), sched.Request)
+        self.assertEqual(sched.understand("remind me in the minutes to stretch", clock), sched.ASK_WHEN)
 
 
 if __name__ == "__main__":

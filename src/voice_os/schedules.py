@@ -355,6 +355,9 @@ def understand(text: str, clock: Clock) -> Request | str | None:
         return ASK_WHEN
     found = _IN_DO.match(words)
     if found:
+        if _delay(found.group("amount"), found.group("unit")) is None:
+            # "in the second tab click save" says no delay: a command, not a schedule (the planner gets it).
+            return None
         return _task(found.group("what"), clock) or _after(found.group("amount"), found.group("unit"),
                                                           found.group("what"), False, now)
     found = _AT_DO.match(words) or _EVERY_DO.match(words)
