@@ -87,6 +87,10 @@ NOT_A_RESUME = "only an approved resume moves a task or step out of interrupted 
 UNKNOWN = "the stored state is not one this Voice OS knows"
 CHANGED = "the stored row changed while it was written"
 STORED = "a task with this id is already stored"
+STEPS_CHANGED = "a settled task's steps cannot change"
+# The stored statuses no move leaves but a resume out of failed (lifecycle_states.SETTLED): their steps are kept as
+# they are, one state a step.
+SETTLED = frozenset(lifecycle_states.names(lifecycle_states.STORED_TASK, lifecycle_states.SETTLED))
 # Refusals kept in memory (TaskStore.refusals), newest last.
 KEEP_REFUSALS = 20
 
@@ -382,8 +386,15 @@ class TaskStore:
                 stored_status, stored_states = str(row[0]), str(row[1])
                 refusal = self._check(task.task_id, TASK_LEVEL, stored_status, status)
                 before = _states(stored_states)
-                for index, (old, new) in enumerate(zip(before, states, strict=False)):
-                    refusal = refusal or self._check(task.task_id, STEP_LEVEL, old, new, index)
+                settled = stored_status in SETTLED
+                if refusal is None and settled and len(before) != len(states):
+                    # Steps added to or dropped from a finished task: they could not be checked one for one.
+                    refusal = Refusal(task.task_id, TASK_LEVEL, stored_status, status, STEPS_CHANGED)
+                elif refusal is None:
+                    # One for one on a settled row (equal lengths, checked above); an open row's new steps start
+                    # pending and are checked when they move.
+                    for index, (old, new) in enumerate(zip(before, states, strict=settled)):
+                        refusal = refusal or self._check(task.task_id, STEP_LEVEL, old, new, index)
                 if refusal is None:
                     cursor = db.execute(
                         "UPDATE tasks SET goal = ?, source = ?, status = ?, steps = ?, step_states = ?, tiers = ?, "
@@ -391,6 +402,8 @@ class TaskStore:
                         "WHERE id = ? AND status = ? AND step_states = ?",
                         (*values, task.task_id, stored_status, stored_states))
                     if cursor.rowcount != 1:
+                        # Defensive only (belt and braces): BEGIN IMMEDIATE already holds the write lock between the
+                        # read above and this UPDATE, so no test can reach this branch.
                         refusal = Refusal(task.task_id, TASK_LEVEL, stored_status, status, CHANGED)
         if refusal is not None:
             raise self._refuse(refusal)
