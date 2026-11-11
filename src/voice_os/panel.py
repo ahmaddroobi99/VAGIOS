@@ -1146,6 +1146,7 @@ class Panel:
             ignored=lambda heard: self._set_heard(f"{heard}{NOT_FOR_ME}"),
             ready=self._hands_free_ready,
             actor=self.actor,
+            say=self._hands_free_hint,
         )
         threading.Thread(target=self.hands_free.run, daemon=True).start()
         self._idle_show(*self._resting())
@@ -1174,6 +1175,14 @@ class Panel:
         if self.actor.paused:
             return "paused"
         return "free" if busy else ("page" if self.actor.site_mode else "commands")
+
+    def _hands_free_hint(self, line: str) -> None:
+        """Tier-3 words heard without her name while one waits (handsfree.HINT): say how to give them. It grants
+        nothing and runs nothing; Stop still cuts it short."""
+        if self._worker_alive or self._closed:
+            return
+        self._speak(line, self.cancel)
+        self._idle_show(*self._resting())
 
     def _hands_free_act(self, text: str) -> None:
         """What a release of the button does, for words heard without it."""

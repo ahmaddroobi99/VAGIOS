@@ -2437,3 +2437,113 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
 - After the history split, test_fileops.py at the topic commit: 55 passed; at the dry-run commit: 57 passed.
 - Targeted run, the same 62 files as before: **1319 passed, 3199 subtests, 1 warning, 113.54 s**. PASS.
 - `mypy --strict src`: Success, 123 files. ruff: clean. capability_catalog --check: up to date.
+
+## 2026-11-11 — sec-s2-approvals-and-audit (05:55 MST)
+
+- Fail-before on an export of 24ad410 (`state/backups/program/s2-2026-11-11/exports/base-24ad410-approvals`,
+  PYTHONPATH=<export>/src:<export>, under the lock), the changed test files test_audit_log, test_handsfree,
+  test_task_approvals, test_layla, test_orchestrator, test_longtask: **14 failed (9 tests, 5 subtests), 109
+  passed**. Output: `state/backups/program/s2-2026-11-11/sec-s2-approvals-and-audit.before.txt`. Script repro on the
+  same export: forget asked tier 2, "approve" deleted 3 tasks (2 counted); `Gate().admit("approve submit")` with
+  runtime.pending returned the words; `AuditLog().append` kept the password, token= and sk- values; last_failure
+  said "Say approve to Save. Evidence: waiting.".
+- After, in the worktree under the lock: test_task_approvals, test_handsfree, test_audit_log (new), test_approvals,
+  test_size_budget, test_parse_golden, test_voice_regression, test_m2, test_layla, test_orchestrator,
+  test_longtask: **166 passed, 172 subtests**. The reverify test
+  `orchestration--what-failed-reports-pending.test.py`: **1 passed** (failed on 24ad410 per its record). Every
+  test file importing audit, handsfree, taskstore or ptt, and every file reading audit records, in four runs:
+  **576 passed, 1 failed** (test_layla's hands-free send test, which sent on unnamed "approve submit"; its
+  expectation was updated and test_layla then gave 25 passed), **332**, **371**, **426 passed**, 0 failed. `mypy --strict src`:
+  Success, 123 files. ruff: clean. `capability_catalog.py --check`: up to date. ptt.py 1963 (was 1964),
+  autopilot.py 1092.
+
+## 2026-11-11 — sec-s2-approvals-and-audit review rework (06:40 MST)
+
+- Fail-before on an export of the reviewed head b022404 (`exports/head-b022404`, PYTHONPATH=<export>/src:<export>,
+  under the lock), new and changed tests (test_handsfree TierThreeLoopTests 5, test_layla hands-free send,
+  test_audit_log bytes/keys/passwd, test_task_approvals chosen rows): **29 failed, 3 passed** (most loop tests fail
+  on the new `say` argument; the bytes test on "bytes is not JSON serializable"; the rows test (False, 0) != (True,
+  1)). Output: `state/backups/program/s2-2026-11-11/sec-s2-approvals-and-audit.rework-before.txt`. Behaviour probe
+  (real Actor + Gate, "forget my tasks" waiting at tier 3; 8 phrasings x idle/follow-up/conversation/after the bare
+  name): on b022404 **22 combinations deleted the tasks** (i/a approve submit, "approve submit." and "?", ios,
+  "and i", "computer"); after the rework **only "approve submit" after the bare "layla"** (intended).
+- After, worktree under the lock: test_task_approvals, test_handsfree, test_audit_log, test_approvals,
+  test_size_budget, test_parse_golden, test_voice_regression, test_m2, test_layla, test_dictation,
+  test_orchestrator, test_longtask: **220 passed, 198 subtests**. Files importing ptt, parse, handsfree, audit or
+  taskstore, two runs: **525 passed** and **520 passed**, 0 failed. `mypy --strict src`: Success, 123 files. ruff:
+  clean. Catalog: up to date. ptt.py 1951, autopilot.py 1092.
+
+## 2026-11-11 — sec-s2-approvals-and-audit round-2 should-fix (07:00 MST)
+
+- Test-first, on HEAD 33aa019 before the change: `tests/test_handsfree.py -k "own_hint or new_request"` → **1 failed,
+  1 passed** (test_her_own_hint_cannot_grant_and_is_said_once_per_request: 'acted' != 'ignored' for "hey layla
+  approve submit" 1 s after the hint; test_a_new_request_gets_its_own_hint passes before and after, as a guard).
+  Output: `state/backups/program/s2-2026-11-11/sec-s2-approvals-and-audit.round2-before.txt`.
+- After: test_task_approvals, test_handsfree, test_audit_log, test_approvals, test_size_budget, test_parse_golden,
+  test_voice_regression, test_m2, test_layla, test_dictation, test_orchestrator, test_longtask: **222 passed, 198
+  subtests**. `mypy --strict src`: Success, 123 files. ruff: clean. ptt.py 1951.
+  Hands-free and actor users test_aios, test_autonomy, test_controls, test_phase7_flow, test_readiness,
+  test_voice_os: **151 passed, 187 subtests**.
+
+## 2026-11-11 — sec-s2-memory-write-and-forget (07:05 MST)
+
+- Test-first, on an export of 0395f7f (`state/backups/program/s2-2026-11-11/exports/memwf-base`) with the new
+  tests copied in: `PYTHONPATH=<export>/src:<export> flock state/pytest.lock python -m pytest -q -p no:cacheprovider
+  tests/test_contextstore.py tests/test_remember.py -k "WriteFailure or ExpiredName or RefusedReason or PlannerNote
+  or HonestForget"` → **14 failed, 2 passed** (output: `sec-s2-memory-write-and-forget.before.txt`): a write under a
+  lock never retried (`('OperationalError: database is locked', []) != ('', ['page'])`), a forget under a lock not
+  done later (`['file', 'page'] != ['file']`), "Forgotten: …" said under a lock for forget the context, forget that
+  and clear this task context, `store.expired` still naming the page after forget_all/forget, "it may hold a secret"
+  for an address-less page, "Video results seen"/"Last page summary" for restored notes and with cloud_page_text
+  off, "The command line keeps it until it ends", and the forget replies (forget that, that is wrong, clear this task
+  context) naming Resume_2026 in the audit outcome. The 2 that passed are guards (the in-session results line).
+  `test_forget_the_context_is_verified_from_the_file_itself` was added after: it imports `verify_forget_context`,
+  which 0395f7f lacks.
+- After, in the worktree: tests/test_contextstore.py, test_remember.py, test_fileagent.py, test_recall.py,
+  test_private_state.py, test_size_budget.py, test_phase7_flow.py, test_parse_golden.py, test_voice_regression.py,
+  test_m2.py, test_benchmark.py, test_cancel_safety.py, test_click_context.py, test_bound_targets.py,
+  test_autonomy.py, test_injection.py, test_contracts.py, test_file_window_targeting.py, test_makefiles.py,
+  test_engine.py, and the approvals branch's test_audit_log.py, test_handsfree.py, test_layla.py, test_longtask.py,
+  test_orchestrator.py, test_task_approvals.py: **490 passed, 503 subtests passed, 0 failed**. `mypy --strict src`:
+  Success, 123 files. ruff: clean. `scripts/capability_catalog.py --check`: up to date. ptt.py 1946 lines.
+- Changed expectation: tests/test_fileagent.py `test_nothing_in_use_is_said_and_forget_clears_it` (an actor without
+  a context file) now hears "Forgotten for this run only: … The memory file is not changed. …".
+
+## 2026-11-11 — sec-s2-memory-write-and-forget review should-fixes (07:24 MST)
+
+- Test-first, on HEAD cfa5abc: `flock state/pytest.lock python -m pytest -q -p no:cacheprovider
+  tests/test_contextstore.py tests/test_remember.py -k "merged or crash or ExpiredElsewhere or still_asks or
+  choose_gives or forget_this_project_under"` → **5 failed, 2 passed, 2 subtests passed** (output:
+  `sec-s2-memory-write-and-forget.review-before.txt`): no forgets file after a refused forget (FileNotFoundError),
+  no merged queue (`'ContextStore' object has no attribute 'waiting'`), project b's expired name left
+  (`{'file': 'the file notes.txt you opened, in Documents'} != {}`), "that is wrong" without a file lost "What should
+  I remember instead?", result titles sent to a cloud planner with cloud_page_text and cloud_choice_text off. The
+  "forget this project" lock test passed before (coverage the review asked for); one subtest of the titles test is
+  the allowed case.
+- After the split, each commit checked: commit 1 (retry): test_contextstore, test_remember, test_fileagent,
+  test_recall, test_private_state, test_phase7_flow → 108 passed, 55 subtests; commit 2 (planner notes):
+  test_contextstore, test_autonomy, test_injection, test_size_budget → 110 passed, 174 subtests; ruff clean at each.
+- Final head: the same 26 files as the 07:05 entry → **496 passed, 506 subtests passed, 0 failed**. ptt.py 1946.
+
+## 2026-11-11 — sec-s2-memory-write-and-forget round-2 review (07:50 MST)
+
+- Test-first, on HEAD 3e80798: `flock state/pytest.lock python -m pytest -q -p no:cacheprovider
+  tests/test_contextstore.py -k "newer_write_behind or rewrote_other or ForgetsFile"` → **7 failed, 1 passed**
+  (output: `sec-s2-memory-write-and-forget.round2-before.txt`): the forget with a newer write behind it left no
+  forgets file (FileNotFoundError on context-forgets.json); after a crash the rewritten file in use came back
+  (`{'place': {'folder': '/home/a/Documents', 'file': '/home/a/Documents/Resume_2026.pdf'}} != {}`); damaged forgets
+  files wiped memory (`{"all": true, "scopes": 5, …}` and `"all": "no"`: restore 0 != 1), an unknown item was not
+  set aside (no problem said), and deep nesting raised RecursionError out of ContextStore(). The one that passed is
+  the existing lone-forget crash test.
+- After: the same 26 files as the 07:05 entry → **499 passed, 511 subtests passed, 0 failed**. `mypy --strict src`:
+  Success, 123 files. ruff: clean. ptt.py 1946.
+
+## 2026-11-11 — sec-s2-memory-write-and-forget round-3 review (07:55 MST)
+
+- Test-first, on HEAD 1e38405: `flock state/pytest.lock python -m pytest -q -p no:cacheprovider
+  tests/test_contextstore.py -k "rewrote_other or another_project_is_named or stale_forgets or same_start"` →
+  **4 failed** (output: `sec-s2-memory-write-and-forget.round3-before.txt`): the reply did not name project b
+  (two tests); the stale forgets file was still there after a successful sync (`True is not false`); problem lost
+  the forgets-file notice when the database was locked.
+- After: the same 26 files as the 07:05 entry → **502 passed, 511 subtests passed, 0 failed**. `mypy --strict src`:
+  Success, 123 files. ruff: clean. ptt.py 1946.

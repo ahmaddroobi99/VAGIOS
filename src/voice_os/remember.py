@@ -209,7 +209,7 @@ def run_recall_context(arguments: dict[str, str], ctx: Any) -> str:
             day = datetime.fromtimestamp(entry.updated).astimezone().strftime("%A")
             said += f" (from {day})"
         if not entry.kept:
-            said += " (for this session only: it may hold a secret)"
+            said += f" (for this session only: {entry.refused or 'it may hold a secret'})"
         elif entry.item not in on_disk:
             said += " (for this session only: it could not be written)"
         parts.append(said)
@@ -219,8 +219,8 @@ def run_recall_context(arguments: dict[str, str], ctx: Any) -> str:
         kept = sum(1 for entry in entries if entry.item in on_disk)
         if kept:
             them = "them" if kept > 1 else "it"
-            lines.append(f"I keep {them} for {RETENTION_SAID}." if memory.path is not None
-                         else f"The command line keeps {them} until it ends.")
+            lines.append(f"I keep {them} for {RETENTION_SAID}." if not memory.run_only()
+                         else f"I keep {them} for this run only, not in the memory file.")
     else:
         lines = ["I remember nothing about this task." if about_task else "I remember nothing yet."]
     extra = _session_only(ctx.notes)
@@ -247,6 +247,12 @@ def _gone_everywhere(ctx: Any, names: list[str]) -> bool:
     return not memory.failed and all(name not in memory.entries and name not in on_disk for name in names)
 
 
+def _forgotten(memory: Any) -> str:
+    """"Forgotten", and "for this run only" when the memory is not on disk (the command line keeps its own, and the
+    window's file is not changed)."""
+    return "Forgotten for this run only" if memory.run_only() else "Forgotten"
+
+
 def run_forget_last(_arguments: dict[str, str], ctx: Any) -> str:
     ctx.notes.pop(DONE_NOTE, None)
     memory = _memory(ctx)
@@ -259,13 +265,18 @@ def run_forget_last(_arguments: dict[str, str], ctx: Any) -> str:
     else:
         # With it, the same file or folder wherever another item names it ("also …", voice_os.contextstore).
         said = memory.forget([newest.item], ctx.notes)
+    refused = memory.not_removed(one=True)
+    if refused:
+        # Not verified: the file still holds it until a write-through succeeds.
+        return f"I forgot {'; '.join(said)} {refused} {KEPT_LOG}"
     ctx.notes[DONE_NOTE] = newest.item + (PART if newest.item in memory.entries else "")
-    return f"Forgotten: {'; '.join(said)}. {KEPT_LOG}"
+    return f"{_forgotten(memory)}: {'; '.join(said)}. {KEPT_LOG}"
 
 
 def run_correct_wrong(_arguments: dict[str, str], ctx: Any) -> str:
     said = run_forget_last({}, ctx)
-    if said.startswith("Forgotten:"):
+    # "Forgotten:" or "Forgotten for this run only:"; not a forget the file refused ("I forgot … here, but").
+    if said.startswith("Forgotten"):
         return said.replace(f". {KEPT_LOG}", f". What should I remember instead? {KEPT_LOG}")
     return said
 
@@ -299,8 +310,12 @@ def run_clear_task(_arguments: dict[str, str], ctx: Any) -> str:
     if not entries:
         return "I remember nothing about this task, so there is nothing to clear."
     said = memory.forget([entry.item for entry in entries], ctx.notes)
+    refused = memory.not_removed(one=False)
+    if refused:
+        return f"I cleared what I remembered for this task: {'; '.join(said)} {refused} {KEPT_LOG}"
     ctx.notes[DONE_NOTE] = ",".join(entry.item for entry in entries)
-    return f"Cleared what I remembered for this task: {'; '.join(said)}. {KEPT_LOG}"
+    run_only = " for this run only" if memory.run_only() else ""
+    return f"Cleared{run_only} what I remembered for this task: {'; '.join(said)}. {KEPT_LOG}"
 
 
 def verify_clear_task(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
@@ -320,10 +335,14 @@ def run_forget_project(_arguments: dict[str, str], ctx: Any) -> str:
         return "I do not know which project is current, so nothing was forgotten."
     scope = memory.scope_of(ctx.notes)
     said = memory.forget_scope(scope, ctx.notes)
+    refused = memory.not_removed(one=False)
+    if refused:
+        return f"I forgot for this project {'; '.join(said) or 'what I remembered'} {refused} {KEPT_LOG}"
     ctx.notes[DONE_NOTE] = scope
     if not said:
         return "I remember nothing for this project, so there is nothing to forget."
-    return f"Forgotten for this project: {'; '.join(said)}. {KEPT_LOG}"
+    run_only = ", for this run only" if memory.run_only() else ""
+    return f"Forgotten for this project{run_only}: {'; '.join(said)}. {KEPT_LOG}"
 
 
 def verify_forget_project(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
@@ -568,6 +587,8 @@ PACK = Pack(
             valid=lambda arguments: not arguments,
             goal=lambda _arguments: "Forget the last thing I remembered.",
             timeout_s=5.0,
+            # What was forgotten is named in the reply: the audit log keeps its length only.
+            private=True,
             idempotent=False,
             verify_level="effect",
             method="file",
@@ -584,6 +605,8 @@ PACK = Pack(
             valid=lambda arguments: not arguments,
             goal=lambda _arguments: "Forget what I remembered for this task.",
             timeout_s=5.0,
+            # What was forgotten is named in the reply: the audit log keeps its length only.
+            private=True,
             idempotent=False,
             verify_level="effect",
             method="file",
@@ -600,6 +623,8 @@ PACK = Pack(
             valid=lambda arguments: not arguments,
             goal=lambda _arguments: "Correct the last thing I remembered.",
             timeout_s=5.0,
+            # What was forgotten is named in the reply: the audit log keeps its length only.
+            private=True,
             idempotent=False,
             verify_level="effect",
             method="file",
@@ -616,6 +641,8 @@ PACK = Pack(
             valid=lambda arguments: not arguments,
             goal=lambda _arguments: "Forget what I remember for this project.",
             timeout_s=5.0,
+            # What was forgotten is named in the reply: the audit log keeps its length only.
+            private=True,
             idempotent=False,
             verify_level="effect",
             method="file",

@@ -59,8 +59,11 @@ toggle" (how the model once heard "lay it on the table") and "Layla is my sister
 wakes before a question only when it starts with what, why, how, tell me, explain, define or describe); `later`, `lay`, `louder` and `well` never
 count. `stop` and `stop Layla` stop her. `who are you` gets "I'm Layla…".
 
-**Hands-free answers, without the details window.** While she waits for you, `approve`, `approve submit` and
-`reject` need no name. `stop` always works. `Layla, pause listening` pauses her without a click to come back:
+**Hands-free answers, without the details window.** While she waits for you, `approve` and `reject` need no
+name. `approve submit` (tier 3: send, submit, push, delete) always needs it: say `Layla, approve submit` (or
+`Layla`, then `approve submit` as your next words), or hold the button. Said without her name it is shown as not
+for her, and while something waits for it she says "Say Layla, approve submit. Nothing has been sent." The old
+names ("AIOS", "computer") do not count for it. `stop` always works. `Layla, pause listening` pauses her without a click to come back:
 the microphone stays on, the lamp is orange and the orb says "Paused · say “Layla, resume”", and she listens only
 for `Layla, resume` (or `resume, Layla`) and the stop words. Everything else said while paused is dropped: not
 acted on, not shown, not kept, and a plain "resume" (from a video, say) does not unpause her. To close the
@@ -155,7 +158,8 @@ orb shows only words meant for Voice OS.
 Without the name, only these act:
 
 - the stop words (see [Stop](#4-stop));
-- `approve`, `approve submit`, `reject`, `yes` and `no` while something waits for them;
+- `approve`, `reject`, `yes` and `no` while something waits for them (`approve submit` needs the name:
+  `Layla, approve submit`);
 - your words while dictation is on: they are typed.
 
 **After a reply** the name is not needed for a while:
@@ -429,7 +433,8 @@ when it stopped and may have happened; check it first." Look at the screen, then
 `reject`. When the screen changed since then, it says that too: "The screen changed since then: it was …, now …".
 
 `task history` gives the last three tasks and how far each got. `cancel the task` drops the unfinished task.
-`forget my task history` waits for `approve`; the audit log is kept.
+`forget my task history` deletes stored data, so it waits for `approve submit`, and deletes only the tasks it
+counted when it asked; the audit log is kept.
 
 ### Long tasks, their budget and how far along they are (Phase 11)
 
@@ -977,7 +982,13 @@ job; `cancel the codex job` (or Stop) ends it. Its answer is read out and kept i
   the first three results one by one, and saves them after your approve.
 - `what do you remember (about this task)`, `forget that`, `clear this task context`, `open it again`, `summarize it`:
   the folder, file, results, page and summaries of your task are kept for 7 days in `state/context.sqlite3`, also
-  after a restart; never passwords, tokens or private addresses.
+  after a restart; never passwords, tokens or private addresses. If the file cannot be changed (another program holds
+  it), a forget says so instead of "Forgotten" and is made after your next command, or at the next start (it is
+  noted, by item name only, in `state/context-forgets.json`). The command line
+  (`./voice-os run`) keeps its own memory: what it forgets is "for this run only", and the window's file is not
+  changed. Results and summaries remembered from before a restart are told to the autopilot as remembered, not as on
+  the screen; result titles reach a cloud planner only with `cloud_choice_text` or `cloud_page_text` on, a summary
+  only with `cloud_page_text`.
 
 ### Talking to Claude Code or Codex in a terminal
 

@@ -11,7 +11,17 @@ sentences of commands and autopilot goals need no name, each one renewing it,
 while other speech is ignored; "that's all" ends it at once. Without the name,
 only these act: stop words, the words of a waiting approval or VS Code
 question, and dictation while it is on (dictated words are typed into the
-proven field, as with the button). Listening pauses while Voice OS speaks and
+proven field, as with the button). "approve submit" is the exception: it
+grants tier 3 (send, submit, push, delete), so it needs her name ("Layla,
+approve submit", or "Layla" alone and then "approve submit" as the next
+words) or the button, every time, even in a follow-up, a conversation or
+dictation. The words are judged as the actor will read them (parse.heard_words
+then parse.strip_aios), so "i approve submit" or "approve submit." are the
+same words; the sounds heard for "AIOS", "computer" and the other old wake
+words do not name her for it. Said without her name it is shown, and while a
+tier-3 approval waits she answers HINT, once per request; for
+ECHO_GUARD_SECONDS after saying it no tier-3 grant is taken (it holds the
+words of one); nothing is granted. Listening pauses while Voice OS speaks and
 while the button is held.
 
 Paused ("Layla, pause listening") still listens, with the lamp and orb saying
@@ -27,7 +37,8 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from voice_os.parse import AIOS_SOUNDS, WAKES, is_command_phrase, strip_layla, strip_wake
+from voice_os.parse import (AIOS_SOUNDS, LAYLA_WAKES, WAKES, heard_words, is_command_phrase, strip_aios,
+                            strip_layla, strip_wake)
 from voice_os.text import normalize
 
 FOLLOW_SECONDS = 8.0
@@ -48,6 +59,13 @@ _ASKS = re.compile(r"^(?:what|why|how|tell me|explain|define|describe)\b")
 # While paused, only her name with one of these resumes (a television saying "resume" does not).
 _RESUME = frozenset({"resume", "resume listening"})
 _RESUME_AFTER = frozenset({"resume layla", "resume listening layla"})
+# Grants tier 3, so it counts only with her name (or the button): Gate.admit.
+_TIER_3 = "approve submit"
+# Said when those words are heard without her name while a tier-3 approval waits (HandsFree.once).
+HINT = "Say Layla, approve submit. Nothing has been sent."
+# The hint holds a whole named grant, so for this long after it has been said no tier-3 grant is taken: an echo of her
+# own voice (longer than the window's 0.6 s echo guard) must not approve. Said once per waiting request.
+ECHO_GUARD_SECONDS = 2.5
 _ANSWERS = frozenset({"approve", "approve step", "approve submit", "reject", "reject step", "yes", "no", "yeah", "nope"})
 
 
@@ -146,6 +164,17 @@ def _sounds_then_a_name(text: str) -> bool:
     return not text.startswith(("open ", "go to ", "navigate to ")) and _opens_by_name(text)
 
 
+def _tier_3_waiting(actor: Any) -> str:
+    """Which tier-3 approval waits ("" for none): the broker's request by its id (a step, the actor's own question),
+    else a send or a form submit by what holds it."""
+    request = actor.approvals.waiting()
+    if request is not None and request.tier >= 3:
+        return str(request.request_id)
+    if actor.field.awaiting_confirmation:
+        return f"send:{id(actor.field)}"
+    return f"submit:{actor.forms.submit_pid}" if actor.forms.submit_pid else ""
+
+
 class Gate:
     """Decides, for each stretch of speech, what the actor hears. None means it is ignored.
 
@@ -161,6 +190,13 @@ class Gate:
         self.follow_until = 0.0
         self.talk_until = 0.0
         self.renew = False
+        # Until when her name said alone ("Layla", "hey Layla") names the next words, for tier 3; one stretch only.
+        self.named_until = 0.0
+        # What to say about the last words ignored ("" for nothing): HINT for tier-3 words without her name.
+        self.hint = ""
+        # The waiting request the hint was said for (said once per request), and until when no tier-3 grant is taken.
+        self.hinted = ""
+        self.grant_after = 0.0
 
     def conversing(self) -> float:
         """Seconds left in the conversation (no name needed for commands); 0 when the name is needed."""
@@ -168,13 +204,32 @@ class Gate:
 
     def admit(self, heard: str, actor: Any) -> str | None:
         self.renew = False
+        self.hint = ""
+        named_just_now, self.named_until = self.clock() < self.named_until, 0.0
         rest, woke = addressed(heard)
         if actor.paused:
             # Paused: only a stop, or her name with resume ("Layla, resume"), is taken; nothing else is.
             if rest in _STOP or (woke and rest in _RESUME):
                 return rest
             return "resume" if rest in _RESUME_AFTER else None
+        if strip_aios(heard_words(rest)) == _TIER_3:
+            # What the actor will read grants tier 3, so speech that did not address her never may (SPEC Appendix A
+            # R7): a video or someone nearby must not send, submit or delete. Only her own name counts, said with
+            # the words or alone just before them; "a i o s", "computer" and name-like sounds do not.
+            words = heard_words(heard)
+            if self.clock() < self.grant_after:
+                # Just after her hint: maybe its echo. Not granted, and not hinted again.
+                return None
+            # After the name alone only the very words count, as heard: no lead-in sound, nothing around them.
+            if strip_layla(words) or (named_just_now and " ".join(heard.lower().split()) == _TIER_3):
+                return _TIER_3
+            asked = _tier_3_waiting(actor)
+            if asked and asked != self.hinted:
+                self.hint, self.hinted = HINT, asked
+            return None
         if woke:
+            if not rest and heard_words(heard) in {*LAYLA_WAKES, "i layla"}:
+                self.named_until = self.clock() + FOLLOW_SECONDS
             self.follow_until = self.clock() + FOLLOW_SECONDS
             self.talk_until = self.clock() + CONVERSATION_SECONDS
             self.renew = bool(rest)
@@ -213,6 +268,10 @@ class Gate:
             return text
         return None
 
+    def hint_said(self) -> None:
+        """The hint has been said in full: no tier-3 grant for ECHO_GUARD_SECONDS from now."""
+        self.grant_after = self.clock() + ECHO_GUARD_SECONDS
+
     def acted(self) -> None:
         """The reply has been spoken: a command's follow-up window and the conversation start now."""
         if self.renew:
@@ -226,7 +285,8 @@ class HandsFree:
 
     ``record(keep_going)`` returns one stretch of speech or b"";
     ``decode(audio)`` returns the words; ``act(text)`` runs them and speaks the reply;
-    ``ignored(words)`` shows speech that was not for Voice OS; ``ready()`` says whether to listen now.
+    ``ignored(words)`` shows speech that was not for Voice OS; ``ready()`` says whether to listen now;
+    ``say(line)``, when given, speaks the gate's hint about ignored words (Gate.hint), which grants nothing.
     """
 
     def __init__(
@@ -239,6 +299,7 @@ class HandsFree:
         actor: Any,
         gate: Gate | None = None,
         sleep: Callable[[float], None] = time.sleep,
+        say: Callable[[str], None] | None = None,
     ) -> None:
         self.record = record
         self.decode = decode
@@ -248,6 +309,7 @@ class HandsFree:
         self.actor = actor
         self.gate = gate or Gate()
         self.sleep = sleep
+        self.say = say
         self.running = True
         # True only while this loop holds the microphone.
         self.recording = False
@@ -270,6 +332,10 @@ class HandsFree:
             # While paused nothing that was not "Layla, resume" is shown either: it is dropped here, unkept.
             if heard.strip() and not self.actor.paused:
                 self.ignored(heard)
+            if self.gate.hint and self.say is not None:
+                # ``say`` returns when the hint has been said (the window speaks it on this thread).
+                self.say(self.gate.hint)
+                self.gate.hint_said()
             return "ignored"
         self.act(text)
         self.gate.acted()
@@ -287,4 +353,4 @@ class HandsFree:
         self.running = False
 
 
-__all__ = ["FOLLOW_SECONDS", "Gate", "HandsFree", "WAKES", "addressed"]
+__all__ = ["ECHO_GUARD_SECONDS", "FOLLOW_SECONDS", "HINT", "Gate", "HandsFree", "WAKES", "addressed"]

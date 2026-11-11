@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from tests.test_autonomy import Scripted
+from tests.test_contextstore import _locked
 from tests.test_bridge_results import BridgeScreen, ClickDesk, WIKI, _snapshot, results_page
 from tests.test_browse import NOTES
 from tests.test_fileagent import _home
@@ -653,6 +654,83 @@ class SecretTests(MemoryTestCase):
                                "it may hold a secret); the page Kalman filter - Wikipedia, at en.wikipedia.org. I keep "
                                "it for 7 days.")
         self.assertNotIn("hunter2", said)
+
+
+class HonestForgetTests(MemoryTestCase):
+    """S2 2026-11-11: what the forget replies say is what happened to the file, and what they name is not copied into
+    the audit log."""
+
+    def test_forget_that_under_a_lock_says_the_file_kept_it_is_not_verified_and_is_done_next_step(self):
+        # memory/failed-write-not-retried-forget-claims-success
+        actor = self.actor()
+        actor.accept("find the latest version of my resume")
+        actor.accept("open it")
+        with _locked(self.state / "context.sqlite3"):
+            said = actor.accept("forget that")
+        self.assertIn(b"Resume_2026", self.raw())
+        self.assertFalse(said.startswith("Forgotten"), said)
+        self.assertTrue(said.startswith("I forgot the file Resume_2026.pdf you opened, in Downloads; also "
+                                        "Resume_2026.pdf as the file in use here, but I could not remove it from "
+                                        "context.sqlite3 (OperationalError: database is locked)"), said)
+        self.assertFalse(actor.runtime.audit.records[-1]["verified"])
+        # The next command's write-through finishes it.
+        actor.accept("what do you remember")
+        self.assertNotIn(b"Resume_2026", self.raw())
+        self.assertNotIn("the file Resume_2026.pdf you opened", self.actor().accept("what do you remember"))
+
+    def test_clear_this_task_context_under_a_lock_says_the_file_kept_it(self):
+        actor = self.actor()
+        actor.accept("open the second result and find the latest version of my resume")
+        with _locked(self.state / "context.sqlite3"):
+            said = actor.accept("clear this task context")
+        self.assertFalse(said.startswith("Cleared"), said)
+        self.assertIn("but I could not remove them from context.sqlite3", said)
+        self.assertFalse(actor.runtime.audit.records[-1]["verified"])
+
+    def test_forget_this_project_under_a_lock_says_the_file_kept_it_and_is_done_next_step(self):
+        # Review should-fix 6: the refused branch, and the whole-scope delete it waits to make.
+        actor = self.actor()
+        actor.runtime.notes["project"] = "voice-os"
+        actor.accept("find the latest version of my resume")
+        actor.accept("open it")
+        with _locked(self.state / "context.sqlite3"):
+            said = actor.accept("forget this project")
+        self.assertTrue(said.startswith("I forgot for this project the file Resume_2026.pdf you opened"), said)
+        self.assertIn("but I could not remove them from context.sqlite3 (OperationalError: database is locked)", said)
+        self.assertFalse(actor.runtime.audit.records[-1]["verified"])
+        self.assertIn(b"Resume_2026", self.raw())
+        actor.accept("what do you remember")
+        self.assertNotIn(b"Resume_2026", self.raw())
+
+    def test_the_forget_replies_are_not_kept_in_the_audit_log(self):
+        # memory/forget-replies-written-to-audit
+        for command in ("forget that", "that is wrong", "clear this task context"):
+            with self.subTest(command=command):
+                self.state = Path(tempfile.mkdtemp()) / "state"
+                actor = self.actor()
+                actor.accept("find the latest version of my resume")
+                actor.accept("open it")
+                said = actor.accept(command)
+                self.assertIn("Resume_2026.pdf", said)
+                record = actor.runtime.audit.records[-1]
+                self.assertTrue(record["verified"], record)
+                self.assertNotIn("Resume_2026", record["outcome"])
+                self.assertNotIn("Resume_2026", str(record.get("evidence", "")))
+
+    def test_the_command_lines_memory_says_its_forget_is_for_this_run_only(self):
+        # memory/cli-memory-separate-forget-misleads: the command line keeps its own memory, in memory.
+        window = self.actor()
+        window.accept("find the latest version of my resume")
+        cli = Actor(ClickDesk(), CancelToken(), audit=AuditLog(self.state / "audit.jsonl"),
+                    tasks=self.state / "tasks.sqlite3")
+        cli.runtime.home = self.home
+        cli.accept("find the latest version of my resume")
+        self.assertIn("I keep it for this run only, not in the memory file.", cli.accept("what do you remember"))
+        said = cli.accept("forget the context")
+        self.assertEqual(said, "Forgotten for this run only: the folder, file, options and likes I was keeping for "
+                               "this task, and the pages, summaries and files I remembered. The memory file is not "
+                               "changed. The log of past actions is kept.")
+        self.assertIn(b"Resume_2026", self.raw())
 
 
 if __name__ == "__main__":

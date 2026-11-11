@@ -370,7 +370,7 @@ How a tier is found:
 - `Runtime.approve` computes the tier again when the words arrive: a grant for tier 2 cannot run a step that has become tier 3.
 - `--dry-run` previews any step below tier 4 (`preview`) and runs nothing.
 - With `autonomy auto` in `config/agent.txt`, plan steps of tier 0–1 run without asking; tier 2 still waits for approve and tier 3 for approve submit.
-- The actor's own questions (resume a task, run a model's plan, forget task history, the bounded `fix the failing tests` job) are tier 2 and wait 30 s. A "Did you mean" question waits 20 s, never offers tier 3 or 4, and a tier-2 command it offers still waits for approve after "yes".
+- The actor's own questions (resume a task, run a model's plan, the bounded `fix the failing tests` job) are tier 2 and wait 30 s; forget task history deletes stored data, so it is tier 3 (`approve submit`), bound to the ids of the tasks it counted (2026-11-11). A "Did you mean" question waits 20 s, never offers tier 3 or 4, and a tier-2 command it offers still waits for approve after "yes".
 
 ## 11. Permission and safety controls
 

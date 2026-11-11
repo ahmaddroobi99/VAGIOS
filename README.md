@@ -170,7 +170,7 @@ After a YouTube search, `play the second video` reads the results on screen with
 
 ## Hands-free listening
 
-Listening (Settings → **Listen (say “AIOS” to start a conversation)**, or a left click on the orb) keeps the microphone on, so you hold nothing. The lamp then says Hands-free and stays red, because the microphone is on. Start each command with the name: “AIOS, open Firefox”, or “computer, open Firefox”. The small speech model hears “AIOS” as several short sounds, so one of them alone, such as “and” or “I” at the start of a sentence, never counts. For 8 seconds after the reply to a named command, the next words need no name (“AIOS, open YouTube” … “search for robotics”). Another command in that time starts the 8 seconds again after its reply; free words, such as a search topic or words typed into a chat page, act once and do not, so talk near the microphone cannot keep the window open. Speech without the name is shown in the details window as “not for me” and nothing runs. Without the name, only these act: stop words, “approve” or “reject” while something waits, “yes” or “no” to the VS Code question, and dictation while it is on (your words are typed into the field you proved, as with the button; say “stop dictation” to end it).
+Listening (Settings → **Listen (say “AIOS” to start a conversation)**, or a left click on the orb) keeps the microphone on, so you hold nothing. The lamp then says Hands-free and stays red, because the microphone is on. Start each command with the name: “AIOS, open Firefox”, or “computer, open Firefox”. The small speech model hears “AIOS” as several short sounds, so one of them alone, such as “and” or “I” at the start of a sentence, never counts. For 8 seconds after the reply to a named command, the next words need no name (“AIOS, open YouTube” … “search for robotics”). Another command in that time starts the 8 seconds again after its reply; free words, such as a search topic or words typed into a chat page, act once and do not, so talk near the microphone cannot keep the window open. Speech without the name is shown in the details window as “not for me” and nothing runs. Without the name, only these act: stop words, “approve” or “reject” while something waits (“approve submit”, tier 3, always needs her name: “Layla, approve submit”, or “Layla” and then the words, or the button; “AIOS” and “computer” do not count, and without the name she answers “Say Layla, approve submit. Nothing has been sent.”), “yes” or “no” to the VS Code question, and dictation while it is on (your words are typed into the field you proved, as with the button; say “stop dictation” to end it).
 
 Listening pauses while Voice OS speaks and for 0.6 seconds after, and gives the microphone to Space while you hold it in the details window. “AIOS, pause listening” or the Pause button turns the microphone off; click Resume, or say “resume listening”. Heard words are not written to disk. The setting is kept in `state/settings.json` as `hands_free`.
 
@@ -471,7 +471,7 @@ A sentence with several commands is one **task**. It runs step by step through t
 task history                 the last three tasks and how far each got
 resume the task              says what is done and what is next (and whether a step may already have happened), then waits for approve
 cancel the task
-forget my task history       waits for approve; the audit log is kept
+forget my task history       waits for approve submit; deletes only the tasks it counted; the audit log is kept
 ```
 
 When a request is not one of the fixed commands and has four words or more, the local model (if it is ready) may propose a **plan made only of commands Voice OS already knows** (“open git hub”, “find my classroom os repository”, “run the tests” …). Every phrase is checked by the same fixed planner as speech; one unknown or forbidden step refuses the whole plan.
@@ -627,7 +627,7 @@ The design as built is in [docs/architecture/](docs/architecture/system-overview
 - `config/` — approved roots, spoken names, GitHub owner, agent settings and model routes (`config/agent.txt`), cloud models
 - `state/settings.json` — listening (`hands_free`) and how Voice OS starts (`ui`)
 - `state/session.json` — writing session, so resume survives a restart
-- `state/audit.jsonl` — action log, without secrets
+- `state/audit.jsonl` — action log, without secrets: fields named like one are replaced, and every value is scrubbed of key-shaped text, labelled values, passwords in addresses, private query values and the word after a spoken secret's name
 - `state/autopilot.json` — an autopilot plan, only while it can go on
 - `state/tasks.sqlite3` — tasks and the state of each step
 - `state/commands/` — the full output of each command line (mode 600)

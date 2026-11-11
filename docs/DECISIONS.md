@@ -2097,3 +2097,165 @@ Reviewer verdict `changes_requested` (state/backups/program/overnight-2026-11-11
 - **History rewritten (branch never pushed):** the combined fileops commit is now two (dry-run state; Stop part
   way), and the whole-word fix carries its own test. The pre-rewrite head is kept as the local branch
   `backup/s2-file-effects-pre-split` (d6f5215); the trees differ only by the reworked dry-run test.
+
+## 2026-11-11 — sec-s2-approvals-and-audit: who grants tier 3, forgetting tasks, what the audit log keeps (05:55 MST)
+
+Branch `fix/sec-s2-approvals-and-audit` from `24ad410`. All four items reproduced on an export of 24ad410 first.
+
+- **Forget my tasks is tier 3, bound to ids** (s2-forget-tasks-tier-2-delete). It asked at tier 2 and ran
+  `DELETE FROM tasks`; the digest held the count, so "approve" also deleted a task stored after the question
+  (repro: 2 counted, 3 deleted, broker history `requested 2`, `granted 2`). Deleting stored data is delete-class
+  (AGENTS.md section 6), so the question is now tier 3 ("approve submit"), its arguments are the sorted task ids,
+  and `TaskStore.forget(ids)` deletes only those (with their budgets and confirmations). `_ask_confirm` takes the
+  tier; the confirm branch now also takes "approve submit", and words that do not grant the question's tier answer
+  "Say approve submit. Nothing has run." with the question still waiting. Alternative not taken: a count digest
+  re-checked at approve (refuses instead of keeping a later task; ids say exactly what goes).
+- **"approve submit" needs her name or the button** (s2-handsfree-grants-approvals; speech-03, SPEC Appendix A R7).
+  `Gate.admit` passed the bare words whenever anything waited, before any wake test. Now unnamed "approve submit" is
+  dropped (shown as not for her) everywhere: waiting, follow-up window, conversation and dictation. "Layla, approve
+  submit" and push-to-talk are unchanged. Bare "approve" (tier 2) and "reject" still answer a waiting question,
+  as the spec allows. Cost: hands-free users must say the name for tier 3; the spoken prompt still says "Say
+  approve submit" (not changed: ptt.py budget). Speaker identity is still not checked by anything.
+- **Audit values are scrubbed** (s2-audit-redaction-keys-only). `redact` now also passes every string value at any
+  depth through `audit.redact_text`: the shared predicate `files.scrub_text` (from sec-s0-cloud-secret-withholding:
+  labelled values whatever the quoting, key and token prefixes, PEM blocks, JWTs, URL userinfo, cookies), plus
+  private query values (a parameter named, after an optional prefix, sig, signature, credential, session, sid,
+  auth, otp, nonce, ticket, key, apikey, code, state, jwt, token, secret, password, pass, pwd; `keywords=`, `q=`
+  and `page=` stay), plus the word after a spoken secret's name ("password hunter2", "my api key is …"; after
+  secret, token and pin only with "is"/"was"; common following words such as field, settings, manager are kept).
+  Keys named like a secret are still replaced whole. Old records already on disk are not rewritten. Known gaps: a
+  secret spoken with no name before it, or a name the list lacks, is kept.
+- **What failed skips waiting records** (orchestration/what-failed-reports-pending). `last_failure` passes over
+  records `contracts.classify` calls WAITING or CANCELLED and dry-run previews; rejected and blocked records are
+  still failures to report.
+
+## 2026-11-11 — sec-s2-approvals-and-audit review rework (06:40 MST)
+
+Review verdict `request_changes` (state/backups/program/s2-2026-11-11/sec-s2-approvals-and-audit.review.json).
+
+- **The gate reads tier-3 words as the actor will.** The check compared the raw words, while `Actor._accept`
+  strips " ?.!" and a leading "i"/"a" (`strip_aios`), so "i approve submit", "a approve submit" and "approve
+  submit." granted tier 3 in the follow-up window, the conversation and after the bare name. `ptt._words` moved to
+  `parse.heard_words` (ptt imports it under the old name for scripts and tests); `Gate.admit` now tests
+  `strip_aios(heard_words(rest))` against "approve submit" before every other branch except paused.
+- **Only her own name names tier 3.** A Layla reading (`parse.strip_layla`: "Layla", "hey Layla", "i layla",
+  "lila" …) with the words, or her name said alone and then exactly "approve submit" as the very next stretch of
+  speech within FOLLOW_SECONDS (`Gate.named_until`, spent by any next words). The "AIOS" sound runs, "a i o s",
+  "ios", "computer" and the "hey os"/"desktop" wakes no longer count for tier 3; they still wake every other command.
+- **A spoken hint instead of silence.** When tier-3 words are refused while a tier-3 approval waits (the broker's
+  request at tier 3, a send waiting, or a form submit waiting), `HandsFree` calls its new `say` callback with
+  `handsfree.HINT` "Say Layla, approve submit. Nothing has been sent."; the window speaks it
+  (`panel._hands_free_hint`, skipped while a turn runs). It grants nothing. Alternative not taken: change every
+  tier-3 prompt to say "Layla, approve submit" in hands-free (some ten modules; push-to-talk does not need it).
+  The panel wiring is not covered by a unit test (needs GTK and audio): MANUAL-PENDING.
+- **Audit:** keys are scrubbed as values are; bytes values become scrubbed text (before, they made `append` raise
+  TypeError on json.dumps); "passwd" and "pwd" join the spoken names.
+- **Forget:** `TaskStore.forget` deletes budgets and confirmations of the chosen ids only, not every orphan row.
+
+## 2026-11-11 — sec-s2-approvals-and-audit round-2 should-fix: her own hint never grants (07:00 MST)
+
+The hint "Say Layla, approve submit. Nothing has been sent." holds a whole named grant, so an echo of her own voice
+could approve. `HandsFree.once` now calls `Gate.hint_said()` when `say` returns (the window speaks on the loop
+thread, so that is when the speech ends); for `ECHO_GUARD_SECONDS` (2.5 s, longer than the window's 0.6 s echo guard)
+no tier-3 words are taken, named or not, and none hint again. The hint is said at most once per waiting request
+(`Gate.hinted`: the broker request id, else the send or form submit that waits); a new request gets its own. The
+wording is unchanged. Cost: a real "Layla, approve submit" within 2.5 s of the hint must be said again.
+
+## 2026-11-11 — sec-s2-memory-write-and-forget: memory writes and forgets say what happened (06:55 MST)
+
+Batch `sec-s2-memory-write-and-forget` (S2), on `fix/sec-s2-memory-write-and-forget` from the approvals branch
+(0395f7f), re-checked on the ported schema 2 store (per-project scopes). All six items reproduced there.
+
+- **A refused change waits for the next transaction** (`failed-write-not-retried-forget-claims-success`).
+  `ContextStore._apply_scopes` keeps the batches the file refused (`_unsaved`) and makes them first, in order, in
+  the next transaction; every sync runs one, so the next step's write-through retries. `forget_all` and
+  `forget_scope` go through it too (`ALL` deletes a scope's rows, or every row). Chosen over "mark seen after
+  success": that covers a write, not a forget, whose session state is already gone. Alternative not taken: hold the
+  session state until the file agrees (a forget would then not take effect in the session). Forget replies
+  (`forget that`, `that is wrong`, `clear this task context`, `forget this project`, `forget the context`) say
+  "I forgot … here, but I could not remove it from context.sqlite3 (<error>), so it may come back after a restart.
+  I will try again after your next command." and set no done note, so they are logged unverified.
+  `forget_context` is now verified by `verify_forget_context`, which reads the file (`ContextStore.holds_nothing`:
+  no row of any scope, nothing waiting).
+- **Restored notes are not "on the screen"** (`stale-memory-to-planner`). `Actor._observe` gets its result and
+  summary lines from `contextstore.planner_notes` (moved out of ptt.py, which shrank to 1946 lines). An item still
+  exactly as it was loaded from the file (`ContextStore.remembered_only`, recorded by `restore` and `enter`) is
+  labelled "… remembered from earlier, not on the screen:"; the summary goes to a cloud planner only with
+  `cloud_page_text`. Result titles keep going as before (the brief gated the summary only). Known limit: an item seen
+  again with the very same values is still labelled remembered.
+- **Expired names are forgotten** (`expired-names-survive-forget`): `forget_all` clears every scope's expired names,
+  `forget` pops the names it forgets.
+- **Forget replies are private** (`forget-replies-written-to-audit`): FORGET_LAST, CLEAR_TASK, CORRECT_WRONG and
+  FORGET_PROJECT set `private=True`; the audit log keeps the reply's length. The spoken reply is unchanged.
+- **The real reason a page is session-only** (`address-less-page-said-secret`): `Entry.refused` (from
+  `contextstore.refused`) says "I did not read its address, so it could not be opened again after a restart" for a
+  page without an address; anything else refused still says "it may hold a secret".
+- **The command line's memory** (`cli-memory-separate-forget-misleads`): a store without a file
+  (`ContextStore.run_only`) says "Forgotten for this run only: … The memory file is not changed." for `forget the
+  context` (and "for this run only" in the other forget replies), and recall says "I keep it for this run only, not
+  in the memory file." in place of "The command line keeps it until it ends" (also right for the window's fallback
+  when its file could not be opened). Alternative not taken: let the command line open the window's file (two
+  writers).
+
+## 2026-11-11 — sec-s2-memory-write-and-forget review should-fixes (07:24 MST)
+
+Review verdict approve with six should-fixes (`sec-s2-memory-write-and-forget.review.json`). cfa5abc was split into
+three fix commits (retry and honest forget replies; planner notes; the four wording and privacy items) plus docs;
+the old head is kept as branch `backup/sec-s2-memory-write-and-forget-cfa5abc`.
+
+- **"that is wrong" without a file asks again** (regression of cfa5abc): `run_correct_wrong` tests
+  `startswith("Forgotten")`, so "Forgotten for this run only:" gets the question; a refused forget ("I forgot …")
+  does not. In the split history the regression never exists.
+- **Expired names go with a forgotten file everywhere**: `ContextStore._expired_paths` keeps the files and folders
+  each expired item named (set by `expire` and at start by `_read`); `forget` drops every scope's expired name that
+  names a forgotten path.
+- **Result titles follow choose.py**: `planner_notes(notes, memory, cloud=…, settings=…)` gives a cloud planner the
+  titles only with `cloud_choice_text` or `cloud_page_text` (`choose._shares_options` for search results), the
+  summary only with `cloud_page_text`. `_observe`'s docstring says so.
+- **Bounded, crash-safe queue**: the changes that wait are merged (`_pending`: the last write or the delete per
+  scope and item; `_clear_scopes`; `_clear_all`; a clearing drops what waited for it and is made first), so twenty
+  refused syncs wait as one write. The forgets among them are written to `state/context-forgets.json` (beside the
+  file; `write_private`, mode 600; JSON of scope and item names only, never values) whenever the file refuses, and
+  removed once the file takes them. At start the store loads that file, tries the forgets before `_read`, skips any
+  row they still cover and its expired name, and tries again after reading. An unreadable forgets file is set aside.
+  With it written, the refused reply says "… yet. I will remove it after your next command, or when I start again.";
+  only if it cannot be written does it still say "may come back after a restart". Alternative not taken: keep the
+  forgotten rows' scope and item in a table of the same SQLite file (a locked file refuses that write too).
+- **"forget this project" under a lock** is tested (refused wording, unverified, the scope's delete made by the next
+  command).
+
+## 2026-11-11 — sec-s2-memory-write-and-forget round-2 review: every waiting forget survives a crash (07:43 MST)
+
+Round-2 review `request_changes` (`sec-s2-memory-write-and-forget.review.json`, head 3e80798).
+
+- **A forget stays in the forgets file until it is made** (must-fix 1). `ContextStore._forgets` holds every (scope,
+  item) a waiting forget must delete or rewrite, apart from `_pending`. A later write to the same item replaces the
+  pending delete in memory (it supersedes it in the next transaction), but the key stays in
+  `state/context-forgets.json` until a transaction that makes it succeeds. After a crash the start deletes the row
+  whole before reading: the unsaved newer write is lost, as the session never kept it.
+- **Rewrites are forgets too** (must-fix 2). `forget` (with `_unname` and `_unname_elsewhere`) and `forget_summary`
+  pass the keys of the items they rewrote; they join `_forgets` and `_partial`. At a start each is deleted whole. The
+  refused reply says so: "… I will remove it after your next command, or when I start again. If that has to wait for
+  the start, I will forget all of the folder and file in use then." (the labels of the rewritten items). Alternative
+  not taken: keep the forgotten paths in the file (file names in a second file).
+- **The forgets file is read strictly** (should-fix). `_read_forgets` reads at most 64 KiB (`MAX_FORGETS_BYTES`),
+  catches RecursionError, and accepts only exactly `{"all": bool, "scopes": [non-empty str], "items": [[non-empty
+  str, item name in BY_NAME]]}`; nothing is assigned until it all checks. Otherwise the file is set aside (an
+  OSError there is ignored), nothing of it is used, memory is kept, the store is made, and `problem` says once: "I
+  could not read context-forgets.json, so I set it aside: something you asked me to forget may still be remembered.
+  Say forget the context to be sure."
+
+## 2026-11-11 — sec-s2-memory-write-and-forget round-3 review should-fixes (07:55 MST)
+
+Round-3 review approved, with three should-fixes, done:
+
+- **A stale forgets file goes with the next success.** `_apply_scopes` removes `state/context-forgets.json`
+  after a successful transaction whenever the file is there, not only when `forgets_kept` is set. Before this, if a
+  rewrite of the file failed (`write_private` raising), the old file stayed and the next start deleted an item
+  written after the forget.
+- **Another project's item is named.** The refused reply's start sentence gives each rewritten item's label with
+  its place when it is not the current scope ("the folder and file in use in project b"; "outside any project" for a
+  session scope). The alternative, keeping only the path removal for project b's item, was not taken: it would put
+  file names in the forgets file.
+- **Notices at start add up.** `ContextStore._tell` adds to `problem` instead of replacing it, so the
+  "could not read context-forgets.json" notice is still said when the database also fails at the same start.
