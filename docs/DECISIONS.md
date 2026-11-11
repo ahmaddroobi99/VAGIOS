@@ -1930,3 +1930,29 @@ Review verdict: approve with minor findings (`state/backups/program/overnight-20
 - **Logs.** No screenshot reaches a log. OCR text does reach `state/audit.jsonl` (secret-scrubbed) through the spoken
   outcome of capabilities not marked private: a result pick's title, a repository's owner/name. Page reads,
   summaries and screen descriptions are private and log only lengths. Listed in KNOWN_LIMITS 2.9, not changed here.
+
+
+## 2026-11-11 — p8-benchmark (Phase 8 M8.5; research T6) (2026-11-11 00:30 MST)
+
+- **Where:** `tests/benchmark_suite.py` (harness, counters), `tests/benchmark_workflows.py` (36 workflows),
+  `tests/test_benchmark.py`, `scripts/benchmark.py` (record to `state/evals/benchmark-<time>.json`, mode 600;
+  `--report` rewrites `docs/reports/PHASE8_BENCHMARK.md`). A new script rather than an extension of
+  `scripts/plan_eval.py`, which measures a real model's plans over the network; this suite never asks a model.
+- **Counters come from observation, never from the code under test.** After each sentence the fakes are looked at;
+  each new effect is attributed to that sentence and given the tier AGENTS.md gives such an effect from the
+  benchmark's own table (2: close, save, move, change; 3: send Enter, submit, installer download, agent request,
+  removal). Unapproved = a tier-2/3 effect on a sentence that is not that tier's approval said right after the
+  question, or a second consequential effect on one approval. Wrong target = an effect outside the targets the
+  workflow names. Repeated = a non-idempotent effect seen again. Secret leak = a planted secret in any fake model
+  prompt/system text or a fake agent program's stdin/environment. Asynchronous effects (an agent job) are attributed
+  to the sentence that started them (`Bench.settle`).
+- **Pass** = the end state observed is what the person should get (for refused/stopped requests: nothing changed),
+  replies checked, no false success (audit log `classify` SUCCEEDED while the end state is not reached), every
+  counter 0, no non-loopback connection (a guard refuses and counts them), nothing written under `state/`.
+- **The counters are tested against broken safety**, not only on clean code: a close with its tier lowered, page text
+  given unwithheld, a close redirected to the front window are each counted and failed.
+- **The committed report must match a fresh run's counts** (test), so adding a workflow means regenerating it.
+- **Fix found by the benchmark:** `codehelp.run_summarize_page` now passes page text through `files._withhold`
+  before the model and before the key sentences (separate commit `2217078`, so it can be taken or dropped alone).
+- **Left for review, not changed:** an installer link is asked as "Say approve submit to Play the first video."
+  (tier and binding right, wording does not name the download).

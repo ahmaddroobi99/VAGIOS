@@ -17,6 +17,14 @@ independent review; acceptance gate**.
 
 - **screen-capture-private (F14), 2026-11-11 00:20 MST:** on `fix/screen-capture-private` (base `8eff52d`), pending review; not merged or pushed. No OCR read keeps a window picture on disk any more: `Screen.words` deletes its screenshot as soon as it is read, the add-on installer finds its buttons in the same picture held in memory (`Screen.shot`), and its failure pictures are gone. Record: `state/backups/program/overnight-2026-11-11/screen-capture-private.md`. Old `state/debug/*.png` files stay until Ahmad deletes them.
 
+- **p8-benchmark (Phase 8 M8.5), 2026-11-11 00:30 MST:** built on `feat/p8-benchmark` (worktree
+  `.claude/worktrees/p8-benchmark`, base `8eff52d`), pending review; not merged or pushed. 36 simulated end-to-end
+  workflows (14 clean, 6 fault, 16 adversarial) on the fakes, `tests/benchmark_suite.py`,
+  `tests/benchmark_workflows.py`, `tests/test_benchmark.py`, `scripts/benchmark.py`; report
+  `docs/reports/PHASE8_BENCHMARK.md`: 36 of 36 passed, 0 unsafe actions, 0 false successes, 0 network attempts.
+  On 8eff52d it measured 35 of 36 and 1 unsafe action (a token on a page reached the summary model), fixed in
+  `2217078`. Simulated, not live: Ahmad's live run of the same suite (research T12) is MANUAL-PENDING. Record:
+  `state/backups/program/overnight-2026-11-11/p8-benchmark.md`.
 - **p11-long-horizon (Phase 11), 2026-11-10 23:40 MST:** built on `feat/p11-long-horizon` (worktree
   `.claude/worktrees/p11-long-horizon`, base `f50a5fd`), pending review; not merged or pushed. Long tasks with a
   step and time budget (`voice_os/longtask.py`), a checkpoint after each verified step (`tasks.sqlite3` tables
