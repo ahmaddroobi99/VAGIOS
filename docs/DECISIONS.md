@@ -2041,3 +2041,36 @@ Reviewer verdict `changes_requested` (state/backups/program/overnight-2026-11-11
   must stop recovery. The per-task count is not persisted: after a restart a resumed task may use 3 again. Page
   failed and browser not running get one try (2 s), not the network's three. App relaunch/reacquire, replan by
   class and the auth-wall class are not built.
+
+## 2026-11-11 — Screen words and project files follow the configured route (`fix/sec-s2-cloud-route-consent`)
+
+Item s2-local-model-is-cloud-chain (S2). `ctx.local_model` is `llm.files_model(brain)`: with `cloud_files yes` it is
+the whole chain, cloud providers first. "describe my screen" (tier 1, up to 4000 OCR characters), the draft rewrites,
+"explain this file" and "why did the tests fail" (tier 0), "explain the architecture" (tier 1) and the propose
+change/fix/tests steps (tier 1) reached the first ready cloud provider with no question, against
+`cloud_screen_text no` and the modules' "runs on this computer". Reproduced on 24ad410 with a fake cloud model.
+
+- **Decision.** Each of those capabilities (`registry.ROUTED`) gets a bound argument `route`, written by its binder
+  in `Runtime._bind` before the tier is computed: `llm.route_label` gives `local` when the first ready model of the
+  step's route (`code`, `change`, or the whole chain) runs here, else that cloud model's label. `tier_of`: a cloud
+  route is tier 2, as the same files sent to Claude (`explain_with_claude`) are; the question names the provider
+  ("Say approve to send project files to OpenRouter deepseek/deepseek-v4.1-flash, a cloud model, to …"). The
+  binder always overwrites `route`, so a model's plan that names `route local` cannot lower the tier. The handler
+  asks `llm.routed`: a `local` route keeps the chain's local models only (`llm.local_only`), so a cloud key that
+  appears between the question and the run never receives the files. "describe my screen" binds `local` unless
+  `cloud_screen_text yes`, and its handler drops cloud models while that setting is no. Rewrites have no
+  capability: `rewrite.rewrite_model` keeps the local models unless `cloud_screen_text yes` (a draft is words on
+  the screen).
+- **Alternatives.** (a) Rename `local_model` and build a separate local model in the window: larger change across
+  panel, `__main__`, ptt and every test, and it would drop Ahmad's `cloud_files yes` opt-in. (b) Only name the
+  providers in the reply: the files would already have left. (c) Tier from `cloud_files` alone: wrong when no
+  cloud key is ready (the local model answers) and silent about which provider.
+- **Kept.** Free questions (`ptt._answer`) keep the chain: the question is the person's own words, as an autopilot
+  goal is; its docstring now says so. With `cloud_files no` or `providers local` nothing changes. A direct handler
+  call with no `route` (only tests do this; the runtime always binds) keeps the chain (the S0 withholding test).
+- **Consequences.** "fix the failing tests" leases run, apply and undo only, so on a cloud route the job ends at
+  round 1 with the fix step's own question pending (pinned by a test); leasing `propose_fix` would need the job's
+  question to name the provider and is left for Ahmad. A schedule of one of these commands recorded at tier 0 or 1
+  meets `Runtime._begin_step`'s tier comparison when it fires on a cloud route and is refused there (read from
+  the code; not exercised by a test in this batch).
+  `tests/test_deepseek_routes.py`'s step-time-limit test now says approve first.

@@ -87,7 +87,8 @@ With a cloud provider, the planning prompt (your goal, window titles, step resul
 
 - Plans and checks: your goal, window titles and step results always. Also page text (`cloud_page_text`), command output (`cloud_command_output`), screen text (`cloud_screen_text`) and the options "choose for me" picks from (`cloud_choice_text`).
 - Summaries: page text, only while `cloud_page_text` is `yes`.
-- Code and change requests: project files, only while `cloud_files` is `yes`. With `no`, they go to the local model.
+- Code and change requests: project files, only while `cloud_files` is `yes`, and only after `approve`: each of these commands asks "Say approve to send project files to <provider>, a cloud model, to …" when a cloud model would answer (tier 2). With `no`, or when the local model would answer, they go to the local model and never fall through to the cloud.
+- "describe my screen" and the rewrites of a draft: the local model only, unless `cloud_screen_text` is `yes`; then a cloud description asks first, naming the provider.
 
 To keep one kind of request away from DeepSeek, remove `openrouter` (and `openrouter-pro`) from its `route` line. To keep it off every cloud provider, use `route <purpose> local`. To use no cloud provider at all, set `providers local`. Secret-looking text is withheld before any request is sent.
 
@@ -98,10 +99,10 @@ The switches:
 | `autonomy` | `auto` | `auto`: tier 0–1 steps run without asking. `plan`: the older "approve the plan first". |
 | `cloud_page_text` | `yes` | Page text for `summarize this page`. |
 | `cloud_command_output` | `yes` | Scrubbed output of allowlisted commands, so the model can read test failures. |
-| `cloud_screen_text` | `no` | OCR text of the front window on every round. Turn on for a more "screen-aware" agent if you accept that whatever is on screen is sent. |
+| `cloud_screen_text` | `no` | OCR text of the front window on every round, "describe my screen" (after `approve`) and the drafts you ask to rewrite. Turn on for a more "screen-aware" agent if you accept that whatever is on screen is sent. |
 | `cloud_choice_text` | `no` | The options "choose for me" picks from: extension and theme names and descriptions, folder names and what they hold. Off: only your words about what you like are sent, and the options are matched on this computer. On: the model also reads the options and can use what it knows about them. |
 | `providers` | `openrouter groq gemini devdigest cerebras openrouter-free openrouter-pro` | Order to try; remove any you do not want; `local` keeps everything on this computer. |
-| `cloud_files` | `yes` | Project files (explanations, code changes, new tests) may go to the cloud model. |
+| `cloud_files` | `yes` | Project files (explanations, code changes, new tests) may go to the cloud model, each time after `approve`. |
 
 Anything shaped like an API key or `password: …` is replaced with `[withheld]` before a prompt is sent. Lines like that in command output are withheld too.
 

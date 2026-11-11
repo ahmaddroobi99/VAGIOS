@@ -2408,3 +2408,20 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
   **327 passed, 274 subtests, 0 skipped, in 33.94s**. The 47 files importing orchestrator, taskstore, longtask, ptt
   or parse: **1174 passed, 3986 subtests in 69.40s**. `mypy --strict src`: Success, 123 files. ruff: clean.
   Catalog: up to date. ptt.py 1964, autopilot.py 1092.
+
+## 2026-11-11 — sec-s2-cloud-route-consent (s2-local-model-is-cloud-chain) (06:5x MST)
+
+- Test-first: new `tests/test_cloud_route.py` (12 tests, category safety in scripts/test_report.py). On an export of
+  24ad410 (state/backups/program/s2-2026-11-11/exports/cloud-route-24ad410), under the lock:
+  **14 failed, 2 passed** (the 2 are regression guards: a local route explains at tier 0, and subtest containers).
+  The fake cloud model received the OCR words, the rewrite draft and the project file with no question; binders
+  absent (`TypeError: 'NoneType' object is not callable`); tiers 0/1 where 2 was expected. Output:
+  `state/backups/program/s2-2026-11-11/sec-s2-cloud-route-consent.fail-before.txt` and `.fail-before-summary.txt`.
+- After, in the worktree: `pytest tests/test_cloud_route.py tests/test_revision.py tests/test_codehelp.py
+  tests/test_autonomy.py tests/test_size_budget.py tests/test_deepseek_routes.py tests/test_secret_withholding.py
+  tests/test_autofix.py`: **156 passed, 342 subtests**. The 57 test files that import a changed module or use these
+  commands plus test_parse_golden, test_m2, test_size_budget, test_fuzzy, test_phase7_flow:
+  **1281 passed, 4187 subtests, 0 failed, in 116.78s**. `mypy --strict src`: Success, 123 files. ruff: clean.
+  `scripts/capability_catalog.py --check`: up to date. ptt.py 1964, autopilot.py 1092. PASS.
+- Changed expectation: test_deepseek_routes `test_propose_change_bounds_the_chain_by_its_step_time_limit` says
+  approve before the change is proposed (the cloud route is tier 2 now); its time-limit assertions are unchanged.

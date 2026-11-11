@@ -161,3 +161,13 @@ microphone driving, new external APIs, or deletion of user content.
   Pro is the last cloud provider on the providers line. A model without credit is skipped for 10 minutes.
 - [ ] Live check (MANUAL-PENDING): `./voice-os check` names "OpenRouter deepseek/deepseek-v4.1-flash", and one
   autopilot goal and one "propose a change" answer from DeepSeek (`state/logs/model-usage.jsonl`).
+
+## 2026-11-11 — Cloud route consent (`fix/sec-s2-cloud-route-consent`)
+
+- Worktree `/home/ahmad/Desktop/OS/.claude/worktrees/s2-cloud-route-consent`, branch `fix/sec-s2-cloud-route-consent`
+  from `24ad410`. Not merged or pushed.
+- [x] s2-local-model-is-cloud-chain: screen words and drafts stay on the local model unless `cloud_screen_text yes`;
+  project files reach a cloud model only after "approve" (tier 2 from the bound route), and the question names the
+  provider. DECISIONS and TESTLOG 2026-11-11.
+- [ ] Follow-up for Ahmad: on a cloud route "fix the failing tests" stops at its first fix step's own question
+  (the job lease does not cover sending files).
