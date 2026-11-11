@@ -405,6 +405,35 @@ class StoredDataTests(unittest.TestCase):
         self.assertEqual(caught.exception.refusal, Refusal("t1", "step", "half-done", "running", taskstore.UNKNOWN, 0))
 
 
+class CallerTests(unittest.TestCase):
+    """What a caller does on a refusal: nothing catches it, so the run stops there and nothing more of the task runs
+    (the window's worker then says its usual "That did not finish."; panel._worker)."""
+
+    def test_a_run_whose_task_was_cancelled_elsewhere_stops_before_its_next_step(self):
+        from tests.test_supervise import Flaky, _spec
+
+        store = TaskStore(None)
+        flaky = Flaky("unused", 0, _spec())
+        orchestrator = flaky.orchestrator(store)
+        real = orchestrator.hooks.run
+
+        def run(step: str):
+            said = real(step)
+            elsewhere = store.get("t1")
+            assert elsewhere is not None
+            store.move(elsewhere, "cancelled")  # another writer ended the task while its step ran
+            return said
+
+        orchestrator.hooks.run = run
+        with _quiet() as err, self.assertRaises(TransitionRefused) as caught:
+            orchestrator.start("goal", ["open git hub", "open git hub one"], task_id="t1")
+        self.assertEqual(caught.exception.refusal, Refusal("t1", "task", "cancelled", "verifying",
+                                                           taskstore.NOT_ALLOWED))
+        self.assertEqual(flaky.ran, ["open git hub"])
+        self.assertEqual(_row(store, "t1"), ("cancelled", ["running", "pending"]))
+        self.assertIn("taskstore: refused task t1: cancelled -> verifying", err.getvalue())
+
+
 class ConcurrencyTests(unittest.TestCase):
     """The check and the write are one transaction: a writer that changed the row first is seen, never overwritten."""
 
