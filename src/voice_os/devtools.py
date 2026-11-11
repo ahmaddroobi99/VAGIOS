@@ -21,13 +21,13 @@ from __future__ import annotations
 import json
 import os
 import re
-import signal
 import subprocess
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from voice_os.cancel import end_group
 from voice_os.files import ApprovedRoot
 from voice_os.paths import STATE, open_private, private_dir
 from voice_os.projects import resolve
@@ -191,16 +191,8 @@ def execute_tests(root: ApprovedRoot, command: TestCommand, ctx: Any) -> TestRun
     except OSError as error:
         return f"I could not start {command.shown()}: {error.strerror or error}."
     ctx.cancel.track(process)
-    timed_out = False
-    try:
-        output_bytes, _ = process.communicate(timeout=TEST_SECONDS)
-    except subprocess.TimeoutExpired:
-        timed_out = True
-        try:
-            os.killpg(process.pid, signal.SIGTERM)
-        except OSError:
-            pass
-        output_bytes, _ = process.communicate()
+    # Past its time limit it gets SIGTERM, then SIGKILL, and the wait for its output is bounded (voice_os.cancel).
+    output_bytes, timed_out = end_group(process, TEST_SECONDS)
     output = output_bytes.decode("utf-8", errors="replace")
     log = RUNS / f"{root.name}-{time.strftime('%Y%m%d-%H%M%S')}.log"
     with os.fdopen(open_private(log, os.O_WRONLY | os.O_TRUNC), "w", encoding="utf-8") as handle:

@@ -51,13 +51,13 @@ from __future__ import annotations
 import os
 import re
 import shlex
-import signal
 import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from voice_os.cancel import end_group
 from voice_os.devtools import _environment
 from voice_os.files import ApprovedRoot
 from voice_os.paths import STATE, open_private, private_dir
@@ -530,16 +530,8 @@ def run_command(arguments: dict[str, str], ctx: Any) -> str:
     except OSError as error:
         return f"I could not start {checked.shown()}: {error.strerror or error}."
     ctx.cancel.track(process)
-    timed_out = False
-    try:
-        output_bytes, _ = process.communicate(timeout=limit)
-    except subprocess.TimeoutExpired:
-        timed_out = True
-        try:
-            os.killpg(process.pid, signal.SIGTERM)
-        except OSError:
-            pass
-        output_bytes, _ = process.communicate()
+    # Past its time limit it gets SIGTERM, then SIGKILL, and the wait for its output is bounded (voice_os.cancel).
+    output_bytes, timed_out = end_group(process, limit)
     output = output_bytes.decode("utf-8", errors="replace")
     stamp = time.strftime("%Y%m%d-%H%M%S")
     name = root.name if root is not None else ""
