@@ -38,7 +38,8 @@ the plan says so and where what an agent reads goes; how far that sandbox lets C
 can reach the session bus, is unverified (docs/phase7/agents.md).
 
 A job is data on disk (state/agentjobs/<id>/: job.json, request.txt, stdout.txt, stderr.txt, answer.txt; files 600,
-folders 700). The agent runs in its own process group, watched by a background thread with a time limit, so the reply
+folders 700), kept JOB_KEEP_SECONDS after it ended, and only the JOB_KEEP newest (Board.prune, as Voice OS starts); a
+job that prints more than MAX_OUTPUT_BYTES to either output file is stopped and failed, and the file cut to that. The agent runs in its own process group, watched by a background thread with a time limit, so the reply
 comes at once. Its answer counts only with exit code 0 and a non-empty answer (Claude's JSON ``result`` without its
 error flag; Codex's --output-last-message file); anything else is failed, with a short scrubbed reason. "cancel the
 codex job" and Stop end the process group (SIGTERM, then SIGKILL after GRACE_SECONDS), a Stop that lands while a job
@@ -87,6 +88,14 @@ TEST_CHARS = 6000
 ANSWER_CHARS = 6000
 REQUEST_CHARS = 400
 OUTPUT_BYTES = 4_000_000
+# The most a job may print to stdout.txt or stderr.txt (seen by its watcher every WATCH_SECONDS): a job past it is
+# stopped and failed, and the files are cut to it, so a job never fills the disk with what it prints.
+MAX_OUTPUT_BYTES = 16_000_000
+WATCH_SECONDS = 0.5
+# How long a finished job's folder (its request, output and answer) is kept, and how many at most: older ones, and all
+# but the newest JOB_KEEP, are deleted when the jobs are read as Voice OS starts (Board.prune). A running job is never.
+JOB_KEEP_SECONDS = 30 * 24 * 3600.0
+JOB_KEEP = 50
 TEST_LOGS_READ = 200
 RUNNING, DONE, FAILED, CANCELLED, INTERRUPTED = "running", "done", "failed", "cancelled", "interrupted"
 START, CANCEL = "start_agent_job", "cancel_agent_job"
@@ -715,6 +724,7 @@ class Board:
         self._lock = threading.Lock()
         self._live: dict[str, tuple[Job, subprocess.Popen[bytes] | None]] = {}
         self.recovered = self.recover()
+        self.pruned = self.prune()
 
     # Disk.
     def save(self, job: Job) -> None:
@@ -785,6 +795,71 @@ class Board:
             self.save(job)
             settled += 1
         return settled
+
+    def prune(self, now: float | None = None) -> int:
+        """Delete the folders of finished jobs last written JOB_KEEP_SECONDS ago or more (by job.json's modification
+        time: the record is written last when the job ends), and of all but the JOB_KEEP newest; a folder with no
+        readable record only once it is that old. A running job's folder, one this board watches, and a link are never
+        deleted. How many folders went."""
+        moment = time.time() if now is None else now
+        with self._lock:
+            live = set(self._live)
+        try:
+            entries = [entry for entry in self.folder.iterdir() if entry.is_dir() and not entry.is_symlink()]
+        except OSError:
+            return 0
+        finished: list[tuple[float, Path]] = []
+        for entry in entries:
+            record = entry / "job.json"
+            job = Job.load(record)
+            if entry.name in live or (job is not None and job.state == RUNNING):
+                continue
+            try:
+                written = (record if job is not None else entry).stat().st_mtime
+            except OSError:
+                continue
+            if job is None or job.id != entry.name:
+                if moment - written >= JOB_KEEP_SECONDS:
+                    finished.append((float("-inf"), entry))
+                continue
+            finished.append((written, entry))
+        finished.sort(reverse=True)
+        removed = 0
+        for index, (written, entry) in enumerate(finished):
+            if index < JOB_KEEP and moment - written < JOB_KEEP_SECONDS:
+                continue
+            try:
+                shutil.rmtree(entry)
+            except OSError:
+                continue
+            removed += 1
+        return removed
+
+    def _too_long(self, job: Job) -> bool:
+        """The job printed more than MAX_OUTPUT_BYTES to stdout.txt or stderr.txt."""
+        for name in ("stdout.txt", "stderr.txt"):
+            try:
+                if (self.folder / job.id / name).stat().st_size > MAX_OUTPUT_BYTES:
+                    return True
+            except OSError:
+                continue
+        return False
+
+    def _stop_too_long(self, job: Job) -> None:
+        with self._lock:
+            if job.state == RUNNING:
+                job.state = FAILED
+                job.error = f"it printed more than {MAX_OUTPUT_BYTES / 1_000_000:g} MB, so I stopped it"
+
+    def _cut_output(self, job: Job) -> None:
+        """stdout.txt and stderr.txt cut to MAX_OUTPUT_BYTES (what was printed between two looks of the watcher)."""
+        for name in ("stdout.txt", "stderr.txt"):
+            path = self.folder / job.id / name
+            try:
+                if not path.is_symlink() and path.stat().st_size > MAX_OUTPUT_BYTES:
+                    os.truncate(path, MAX_OUTPUT_BYTES)
+            except OSError:
+                continue
 
     # Start.
     def start(self, job: Job, argv: list[str], environment: dict[str, str], request: str,
@@ -869,17 +944,26 @@ class Board:
 
     def _watch(self, job: Job, process: subprocess.Popen[bytes]) -> None:
         limit = JOB_SECONDS
+        deadline = time.monotonic() + limit
         timed_out = False
-        try:
-            code: int | None = process.wait(timeout=limit)
-        except subprocess.TimeoutExpired:
-            timed_out = True
-            with self._lock:
-                if job.state == RUNNING:
-                    job.state = FAILED
-                    job.error = f"it ran longer than {_duration(limit)}, so I stopped it"
+        while True:
+            try:
+                code: int | None = process.wait(timeout=max(0.0, min(WATCH_SECONDS, deadline - time.monotonic())))
+                break
+            except subprocess.TimeoutExpired:
+                if time.monotonic() < deadline and not self._too_long(job):
+                    continue
+            if time.monotonic() >= deadline:
+                timed_out = True
+                with self._lock:
+                    if job.state == RUNNING:
+                        job.state = FAILED
+                        job.error = f"it ran longer than {_duration(limit)}, so I stopped it"
+            else:
+                self._stop_too_long(job)
             self._end_group(job.pid)
             code = process.wait()
+            break
         self._finish(job, code, timed_out)
 
     def _watch_adopted(self, job: Job) -> None:
@@ -893,7 +977,11 @@ class Board:
                         job.error = f"it ran longer than {_duration(JOB_SECONDS)}, so I stopped it"
                 self._end_group(job.pid, None, job)
                 break
-            time.sleep(0.5)
+            if self._too_long(job):
+                self._stop_too_long(job)
+                self._end_group(job.pid, None, job)
+                break
+            time.sleep(WATCH_SECONDS)
         self._finish(job, None, False)
 
     def _finish(self, job: Job, code: int | None, timed_out: bool) -> None:
@@ -903,6 +991,9 @@ class Board:
         job's own (_own_group), so nothing of the job outlives its record. A record that cannot be written is said in
         one line (this runs in the watcher thread, where an error would end it with a traceback)."""
         folder = self.folder / job.id
+        if self._too_long(job):
+            self._stop_too_long(job)
+            self._cut_output(job)
         with self._lock:
             pending = job.state == RUNNING and not timed_out
         verdict = judge(job, folder, code) if pending else None
