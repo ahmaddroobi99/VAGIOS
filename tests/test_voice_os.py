@@ -279,6 +279,20 @@ class EngineTests(unittest.TestCase):
             self.assertEqual(engine.handle(phrase).say, TERMINAL, phrase)
         self.assertEqual((self.desktop.typed, self.desktop.keys), ([], []))
 
+    def test_listen_mode_checks_the_window_it_types_into_when_writing_began_with_none(self):
+        # Writing that began while no window was active types into whatever has the keyboard later: a terminal then
+        # is refused as one named at the start is.
+        self.desktop.window = None
+        self.assertEqual(self.engine.handle("computer start writing").say, "Writing.")
+        self.desktop.window = Window(9, "ahmad@laptop: ~", "xfce4-terminal xfce4-terminal")
+        self.assertEqual(self.engine.handle("echo hi").say, TERMINAL)
+        self.assertEqual(self.engine.handle("computer next field").say, TERMINAL)
+        self.assertEqual((self.desktop.typed, self.desktop.keys), ([], []))
+        # Any other window still takes the words.
+        self.desktop.window = Window(9, "Notes", "mousepad")
+        self.engine.handle("hello there")
+        self.assertEqual(self.desktop.typed, ["Hello there"])
+
     def test_listen_mode_never_presses_enter(self):
         # Enter sends a chat message or submits a form, which waits for approve submit; Desktop.type_text presses it
         # between the lines of a text when its paste fails. Here the real Desktop runs, recording its xdotool calls.

@@ -158,9 +158,13 @@ class Dictator:
 
     def _ensure(self) -> str:
         """Start writing in the active window unless already writing; "" then, or why not. A terminal can be the
-        target only in a session file kept from before terminals were refused."""
+        target only in a session file kept from before terminals were refused. Writing that began with no active
+        window types into whatever has the keyboard now, so that window is checked."""
         if self.session.mode != "writing" or self.session.target is None:
             return self._begin(fresh=True)
+        if self.session.target.window_id is None:
+            window = self.desktop.active_window()
+            return self._refusal(window.cls if window is not None else "")
         return self._refusal(self.session.target.app)
 
     def _refusal(self, classes: str) -> str:
