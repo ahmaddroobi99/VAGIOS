@@ -2810,3 +2810,42 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
 - Tier-2 proof: `tmp/sec-s2-addon-tier2-proof` = 6cd47c5 + `git revert --no-edit 7924f7b 8636a23`, exported to
   `exports/addon-tier2-proof`: **886 passed, 2890 subtests in 68.98s**; installcap tier=2, README says `approve`. PASS.
 - `mypy --strict src`: Success, 123 files. ruff clean. Catalog up to date. ptt.py 1964. PASS.
+
+## 2026-11-11 07:52 MST — sec-s2-browser-navigation-proof, on 047f22a
+
+- Fail-before: the new and changed tests copied into an archive of 047f22a
+  (state/backups/program/s2-2026-11-11/exports/navproof-base), run under the lock with PYTHONPATH=<export>/src:<export>.
+  test_browse: the page-field test fails (the base pastes into the field and returns 'did not open'); test_webplace:
+  10 failed (lookalike and title-only results clicked, title-verified, no host said); test_pagedraft: 6 failed (base
+  clicked (240, 470), inside 'Discard draft'; site taken from the title at claude.ai.example.net); test_bridge_results
+  glide tests, test_webresults download/installer/T3 wording, test_remember replay test: 6 failed, plus the reverify
+  repros tests--T3 and bridge--relocate-then-glide failing. FAIL as expected. Output:
+  state/backups/program/s2-2026-11-11/sec-s2-browser-navigation-proof.fail-before.txt.
+- Branch: ruff check src tests scripts → All checks passed. mypy --strict src → no issues in 123 files. PASS.
+- Branch, targeted set (browse webplace pagedraft bridge_results remember pageverify browser_trials
+  capability_contract parse_golden voice_regression m2 m3 m1 m4 m5 webresults controls sourcelinks codehelp makefiles
+  voice_os procctl contextstore handsfree fuzzy size_budget addon_js bridge_protocol faults phase7_flow recall
+  resultlist) → 583 passed, 1 failed (test_resultlist pinned 'Opened Robotics Research | NVIDIA.' for an OCR pick
+  with no readable address; changed to the new T3 wording), then resultlist + benchmark observed perception_paths
+  choose bound_targets send_verification target_faults reliability scenario orchestrator engine injection
+  cross_safety click_tiers clicks plan_eval → 319 passed. PASS.
+- Reverify repros on the branch: tests--T3 still fails by design (pageverify.judge's title-only SUCCESS is Ahmad's
+  decision; the spoken reply now says the address was not checked). bridge--relocate-then-glide still fails because
+  it moves the page inside click(); on the branch the glide happens in point() before the re-read, and click's glide
+  is then zero-length (motion.glide_path((300,310),(300,310),320) → [(300, 310)], no xdotool move); the adapted test
+  in test_bridge_results moves the page during point() and passes.
+- Live Firefox (second Ctrl+L keeps typed text in the bar; Bridge-reported fields on Claude/Grok/ChatGPT/Gmail; an
+  OCR results page with a .deb line): MANUAL-PENDING.
+
+## 2026-11-11 08:11 MST — sec-s2-browser-navigation-proof review rework, on 25725af
+
+- Fail-before: the new tests in the worktree with the code of 25725af: flock ... pytest -q -p no:cacheprovider
+  tests/test_webresults.py tests/test_webplace.py → 7 failed, 45 passed (pick_tier 1 != 3 for three ellipsis lines;
+  the '… deb …' result opened; bound-destination mismatch said 'downloads a file'; audit evidence without 'address
+  unchecked'; site_rank('lichess', 'https://lichess.org@evil.example/') 0). FAIL as expected. Output:
+  state/backups/program/s2-2026-11-11/sec-s2-browser-navigation-proof.rework-before.txt.
+- After d2bf94b: same files → 49 passed, 380 subtests passed. PASS.
+- Targeted set (the 32 files of the earlier entry plus benchmark observed perception_paths choose bound_targets
+  send_verification target_faults reliability scenario orchestrator engine injection cross_safety click_tiers
+  clicks plan_eval) → 901 passed, 2549 subtests passed. ruff All checks passed; mypy --strict src no issues (123
+  files); ptt.py 1964 lines. PASS.

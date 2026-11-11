@@ -806,7 +806,7 @@ comes from OCR, so a misread word on a button can be clicked at tier 1.
 | `search facebook for cats` | Refused: "I cannot search Facebook by voice. Say open facebook." | never |
 | `open calculator` (also `open gimp`, `open document viewer`) | An installed app of that name first; on this laptop calculator is MATE Calculator. With no app of that name, a web search, as for `open lichess`. | nothing |
 | `open the calculator` (also `open calculator app`) | Looks for an installed app only, never on the web: "There is no app called … on this computer." | nothing |
-| `open lichess` | No app or known site has the name, so Voice OS searches DuckDuckGo in Firefox and clicks the result whose own address names it (ads are skipped), then checks the page title. When no result names it, it says the first three titles and opens nothing; `open the second result` then opens one. | nothing |
+| `open lichess` | No app or known site has the name, so Voice OS searches DuckDuckGo in Firefox and clicks the result whose address is the site's own name (`lichess.org`; ads are skipped), then reads the opened page's address and says its host (`Opened ... at lichess.org.`). A host that only contains the name (`lichess.org.example.net`, `lichess.fandom.com`) or a title that names it is never opened on its own: it says the first three titles with their hosts and opens nothing; `open the second result` then opens the one you choose. | nothing |
 | `open lichess website` | The web only. | nothing |
 | `open anydesk`, `open transmission` | Never started, with the reason: remote access, and peer-to-peer file sharing. The same goes for system and settings tools, the session (log out, shut down), terminals other than `open terminal`, scripts, and programs in your home folder. | never |
 
@@ -1016,7 +1016,12 @@ approve a job only on a repository you trust.
   (`./voice-os run`) keeps its own memory: what it forgets is "for this run only", and the window's file is not
   changed. Results and summaries remembered from before a restart are told to the autopilot as remembered, not as on
   the screen; result titles reach a cloud planner only with `cloud_choice_text` or `cloud_page_text` on, a summary
-  only with `cloud_page_text`.
+  only with `cloud_page_text`. `open it again` opens only an https page, by its
+  host and path (no query), and never a file download.
+- `open the second result` never clicks a result whose address is an installer or archive unless the browser bridge
+  bound its exact address for `approve submit`; a click that only saves a file is said as a download. Writing into a
+  chat page (`start writing`) clicks the text field only where the browser bridge reports one; otherwise click it
+  yourself ("Typed where the cursor was").
 
 ### Talking to Claude Code or Codex in a terminal
 

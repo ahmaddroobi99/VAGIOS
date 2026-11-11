@@ -2697,3 +2697,65 @@ version is kept as branch `backup/sec-s2-addon-install-hardening-r1` (3e4eb6e).
   the first line, the second's top at most 1.5 line heights below the first's, the same left edge within 6 px and
   the same text height within 20% (at least 3 px). Otherwise each line is judged alone.
 - Both commits sit after the tier commits and touch no tier code; reverting 7924f7b and 8636a23 still leaves tier 2.
+
+## 2026-11-11 — sec-s2-browser-navigation-proof (`fix/sec-s2-browser-navigation-proof`, base `047f22a`)
+
+How a browser step proves the page or field it acts on before it presses Return or clicks. Built on the Bridge
+snapshot batch (`047f22a`); every item reproduced there first.
+
+- **Return only after the bar reads back** (s2-navigate-enter-without-address-bar-proof, `92f87a4`). browse._navigate
+  (find/open repository, README, my repositories) pastes after Ctrl+L, then reads the bar back with Ctrl+L,
+  Ctrl+Insert (pagecontrol.bar_text, split out of read_address; clipboard saved and restored) and presses Return only
+  when it holds exactly the address. A page that takes Ctrl+L keeps focus in its own field: nothing is selected, the
+  copy gives nothing, and the reply says Enter was not pressed and to check the page for pasted text. Limit: a hostile
+  page that fakes the copy can only receive its own Return; live behaviour of the second Ctrl+L in Firefox
+  (selects the typed text) is unverified (MANUAL-PENDING).
+- **"open <name>" opens only the site's own address** (s2-open-web-place-lookalike, `40cb127`). A result is clicked
+  only at site_rank 0 (the host's own label is the name). A host that merely contains it (lichess.org.example.net,
+  lichess.fandom.com, wolframalpha.com for "wolfram") or a title naming it is never clicked: the first three results
+  are said with their hosts and the person picks one ("open the second result"). Chosen over a tier-2 ask inside the
+  step: the existing pick path already lets the person choose after hearing the host. The opened page is checked by
+  its address (read_address: Bridge, else the bar; no Enter), never its title, and the reply names the host.
+  names_place (title check) was removed.
+- **PageDraft clicks only a reported field** (s2-pagedraft-blind-fraction-click, `aab46c4`). The field is the
+  textbox/searchbox the Bridge reports nearest the site's usual spot, on a page whose address host is the site's own
+  (sites.site_at); pointer, re-read, press only while a field still covers the spot. Without a report nothing is
+  clicked and the reply says "Typed where the cursor was in X". A page reported at another host is never written
+  into. Google Docs (canvas, no reported field) is now "where the cursor was" even with the add-on. ptt.py passes its
+  screen to PageDraft (no growth).
+- **Bridge pick after the glide** (bridge/relocate-then-glide, `76dccc6`): point, re-read, same destination and place,
+  then press (the click's glide is then from the spot to itself). A page still moving is followed once, then refused.
+- **Title-only picks** (tests/T3, `76dccc6`): a pick the add-on does not report reads the bar also when the title
+  agrees; when no address can be read the reply is "Opened X (I could not check its address)." **For Ahmad:**
+  pageverify.judge still gives SUCCESS 0.7 for title-only (the T3 judge-level repro still fails by design); options:
+  (a) keep, with the new wording (recommended, current); (b) make it UNCERTAIN, so OCR-only picks never verify.
+- **Downloads** (s3-download-navigation-tier-1, `f7afb40`): pick_tier also reads an OCR address line's last part
+  (› » >), so an installer/archive result found by OCR is not clicked by a pick or "open <name>"; a pick or
+  "open <name>" that opens no page but adds a file to Downloads says "opened no page: Firefox saved a file, NAME" and
+  notes pick_download; "open it again" never opens a download address. Limit: a link whose address names no file but
+  serves one is only detected after the fact.
+- **Open again** (s3-open-again-replays-query, `f7afb40`): replays https host and path only (pagecontrol.replay_link);
+  no query/fragment, http refused. "Queries on request at tier 2" was not built: nothing asks for it yet.
+- No add-on change (still 0.2.2).
+
+## 2026-11-11 — sec-s2-browser-navigation-proof review rework
+
+Review (state/backups/program/s2-2026-11-11/sec-s2-browser-navigation-proof.review.json): approve, five should-fixes.
+
+- **Ellipsis in an OCR address line**: pick_tier strips a trailing "…", "..." or "·" before taking the file ending,
+  so "example.com › file.deb …" is tier 3 and is not clicked.
+- **Host, not user part**: webplace._host takes urlsplit(...).hostname of the first address token, so
+  "https://lichess.org@evil.example/" is evil.example (no rank). When a known site (voice_os.sites, which includes
+  the web catalogue) has the name as its own label, rank 0 also requires that host or a subdomain of it ("grok" is
+  grok.com, never grok.xyz). For names no known site has, any registrable domain with the name as its label still
+  counts (lichess.xyz), and the reply says the host.
+- **Honest refusal**: an OCR pick whose address differs from an approval-bound destination says "That result's
+  address differs from the one I checked"; "downloads a file" only when the OCR address itself is tier 3.
+- **Known limit, address-bar read-back**: a page that takes Ctrl+L keeps focus, receives the pasted address, and can
+  answer the trusted Ctrl+Insert by selecting its own field or writing the clipboard, so the read-back passes and
+  Return goes to that page's field. The harm is that page posting the address it was given; no benign site does
+  this. A stronger proof (the Bridge's tab address changing after Return, or the bar via accessibility) is not built.
+- **Audit for title-only picks**: chosen "verified with a note", consistent with contracts (UNKNOWN is for a step
+  that could not be checked at all, and pageverify keeps title-only SUCCESS per the open policy question): the step
+  stays verified, and verify_pick_result's evidence starts "address unchecked; " whenever the address signal could
+  not decide.

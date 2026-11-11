@@ -216,3 +216,11 @@ microphone driving, new external APIs, or deletion of user content.
   routed text, the question is grouped by maker. DECISIONS and TESTLOG 2026-11-11.
 - [ ] Follow-up for Ahmad: on a cloud route "fix the failing tests" stops at its first fix step's own question
   (the job lease does not cover sending files).
+
+## 2026-11-11 — Browser navigation proof (`fix/sec-s2-browser-navigation-proof`, base `047f22a`)
+
+- [x] Seven findings fixed test-first: Return after a bar read-back, own-site-only "open <name>" checked by address,
+  PageDraft clicks only Bridge-reported fields, pick after the glide, title-only picks read the bar, downloads not
+  opened at tier 1, "open it again" without query (`92f87a4`, `40cb127`, `aab46c4`, `76dccc6`, `f7afb40`).
+  Not merged or pushed.
+- [ ] Ahmad: title-only SUCCESS policy (DECISIONS 2026-11-11). Live Firefox checks: MANUAL-PENDING.

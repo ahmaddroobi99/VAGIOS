@@ -10,16 +10,20 @@ an installed app only (open_installed_app), never on the web.
 
 The web search: a DuckDuckGo search for the name opens in Firefox, and the results are read from the page Firefox
 shows (voice_os.pagecontrol: no request of Voice OS's own reaches DuckDuckGo). The result whose own address names
-the place is clicked ("lichess" is named by "lichess.org", "chess com" by "chess.com"), else the first whose
-title names it; advertisements never count. The page that opens must name the place in its title. When no
-result names it, the first three titles are said and nothing is opened ("Say open the first result to open
-one."). A robot check is never answered (AGENTS.md). Page text is only compared and said, never followed.
+the place as the site's own name is clicked ("lichess" is named by "lichess.org", "chess com" by "chess.com");
+advertisements never count. A title never chooses the site, and neither does a host that only contains the name
+("lichess.org.example.net", "lichess.fandom.com", "lichessfree.com"): then the first three titles are said with
+their hosts and nothing is opened ("Say open the first result to open one."), so the person decides
+(s2-open-web-place-lookalike). The page that opens is checked by its address (pagecontrol.read_address: the bridge
+add-on, else the address bar read back), never by its title, and the reply says the host. A robot check is never
+answered (AGENTS.md). Page text is only compared and said, never followed.
 """
 
 from __future__ import annotations
 
 import re
 import time
+import urllib.parse
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -31,14 +35,19 @@ from voice_os.pagecontrol import (
     _URL_LINE,
     Result,
     _clean_title,
+    _download_said,
     _focus,
     _lines,
     _settled,
     _short,
     _title,
     _wait_page,
+    downloads_now,
     opened_result,
     page_name,
+    pick_tier,
+    read_address,
+    saved_since,
     target_browser,
 )
 from voice_os.screen import Word
@@ -162,21 +171,31 @@ def listed_results(words: Sequence[Word]) -> list[Result]:
 
 
 def _host(address: str) -> str:
-    found = re.search(r"https?://([a-z0-9.-]+)", address.casefold())
-    return found.group(1) if found else ""
+    """The host of an address or of a results page's address line ("https://lichess.org › training"): what
+    urlsplit takes as the host, so a user part ("lichess.org@evil.example") is never read as the site."""
+    found = re.search(r"https?://\S+", address.casefold())
+    if not found:
+        return ""
+    try:
+        host = urllib.parse.urlsplit(found.group(0)).hostname or ""
+    except ValueError:
+        return ""
+    return host if re.fullmatch(r"[a-z0-9.-]+", host) else ""
 
 
-def names_place(name: str, text: str) -> bool:
-    """True when the text names the place: all the name's words are words of it, or the words run together are
-    in it run together ("lichess" in "lichess.org • Free Online Chess")."""
-    wanted = re.findall(r"[a-z0-9]+", name.casefold())
-    have = re.findall(r"[a-z0-9]+", text.casefold())
-    if not wanted or not have:
-        return False
-    if all(word in have for word in wanted):
-        return True
-    joined = "".join(wanted)
-    return len(joined) >= 4 and joined in "".join(have)
+def _known_hosts(name: str) -> frozenset[str]:
+    """The hosts of known sites (voice_os.sites, voice_os.webcatalog) whose own name is ``name`` run together: when
+    there are any, only they are that place's own site ("grok" is grok.com, not grok.xyz)."""
+    from voice_os.sites import SITES
+
+    joined = "".join(re.findall(r"[a-z0-9]+", name.casefold()))
+    found = set()
+    for site in SITES.values():
+        host = (urllib.parse.urlsplit(site.url).hostname or "").casefold()
+        labels = [label.replace("-", "") for label in host.split(".") if label]
+        if labels and labels[_own(labels)] == joined:
+            found.add(host.removeprefix("www."))
+    return frozenset(found)
 
 
 # Second parts of a country's two-part endings ("bbc.co.uk", "abc.net.au"): the site's own name is left of them.
@@ -217,14 +236,21 @@ _AD = re.compile(r"(?:^|\s)(?:Ad|Ads|Sponsored)(?:\s|$)")
 
 
 def _choose_result(name: str, found: list[Result]) -> Result | None:
-    """The result whose own address names the place (the first of the best), else the first whose title names it;
-    advertisements are skipped."""
+    """The first result whose address is the place's own site (site_rank 0); advertisements are skipped. A host
+    that only contains the name, or a title that names it, is never enough: both are the page's to choose."""
     listed = [result for result in found if isinstance(result, Listed) and not _AD.search(result.address)]
-    ranked = [(rank, index) for index, result in enumerate(listed)
-              if (rank := site_rank(name, result.address)) is not None]
-    if ranked:
-        return listed[min(ranked)[1]]
-    return next((result for result in listed if names_place(name, result.title)), None)
+    known = _known_hosts(name)
+
+    def own(result: Listed) -> bool:
+        host = _host(result.address).removeprefix("www.")
+        return not known or any(host == item or host.endswith("." + item) for item in known)
+
+    return next((result for result in listed if site_rank(name, result.address) == 0 and own(result)), None)
+
+
+def _at(result: Result) -> str:
+    host = _host(result.address) if isinstance(result, Listed) else ""
+    return f", at {host}" if host else ""
 
 
 # Screens scrolled down when no result on the first one names the place.
@@ -277,27 +303,42 @@ def _find_on_web(name: str, ctx: Any) -> str:
             desktop.scroll(wid, scrolled, down=False)
         if not found:
             return f"I searched the web for {name}, but I cannot read any results. Say list the results."
-        listed = " ".join(f"{number}: {_short(result.title)}." for number, result in enumerate(found[:3], start=1))
-        return f"No result names {name}. The first results are: {listed} Say open the first result to open one."
+        listed = " ".join(f"{number}: {_short(result.title)}{_at(result)}." for number, result in
+                          enumerate(found[:3], start=1))
+        return (f"No result is the site of {name} itself. The first results are: {listed} Say open the first "
+                "result to open one.")
+    if pick_tier({"destination": chosen.address}) >= 3:
+        # An installer or archive is approve-submit (pagecontrol.pick_tier), never a tier-1 "open <name>".
+        return f"{_short(chosen.title)} downloads a file, so I did not click it."
     active = desktop.active_window()
     if active is None or active.id != wid:
         return "Firefox lost focus, so I did not click."
     ctx.cancel.check()
     ctx.notes["pick"] = chosen.title
+    held = downloads_now(ctx)
     desktop.click_word(wid, chosen.target)
     title = _wait_page(desktop, wid, before, chosen.title, ctx.cancel, opened_result)
     if not title:
+        saved = saved_since(ctx, held)
+        if saved:
+            ctx.notes["pick_download"] = saved
+            return _download_said(chosen.title, saved)
         return f"{_short(chosen.title)} did not open."
     if _robot(title):
         # Back to the results from here, so "open the second result" can try another (voice_os.pagecontrol).
         ctx.notes["web_pick"] = (wid, page_name(title), scrolled)
         return f"{_short(chosen.title)} asks for a robot check, which I do not answer."
     ctx.notes["web_pick"] = (wid, chosen.title, scrolled)
-    shown = page_name(title)
-    if not names_place(name, shown):
-        return f"Opened {_short(shown)}, but its title does not name {name}."
-    ctx.notes["web_place"] = ("web", name)
-    return f"Opened {_short(shown)}."
+    shown = _short(page_name(title))
+    # The title is the page's own; only the address says which site opened.
+    address, _why = read_address(ctx, wid)
+    host = _host(address)
+    if not host:
+        return f"Opened {shown}, but I could not check its address."
+    if site_rank(name, address) != 0:
+        return f"Opened {shown}, but it is at {host}, which is not the site of {name}."
+    ctx.notes["web_place"] = ("web", name, host)
+    return f"Opened {shown} at {host}."
 
 
 def run_open_web_place(arguments: dict[str, str], ctx: Any) -> str:
@@ -341,9 +382,11 @@ def verify_open_web_place(arguments: dict[str, str], ctx: Any, said: str) -> tup
         return site.title_token.casefold() in title.casefold() and not _robot(title), title
     active = ctx.desktop.active_window()
     firefox = active is not None and active.id in list(ctx.desktop.windows_by_class("firefox"))
-    if not said.startswith("Opened ") or not firefox:
+    if not said.startswith("Opened ") or not firefox or len(noted) != 3:
         return False, said
-    return names_place(arguments["name"], page_name(title)), title
+    # The host run read from the address after the page opened; the title is never the proof.
+    host = str(noted[2])
+    return noted[1] == arguments["name"] and site_rank(arguments["name"], f"https://{host}") == 0, host
 
 
 _NAME = re.compile(r"[a-z0-9]+(?: [a-z0-9]+){0,3}")

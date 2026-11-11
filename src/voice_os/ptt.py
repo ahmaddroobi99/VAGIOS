@@ -250,7 +250,7 @@ class Actor:
         self.phase = "idle"
         # One broker for every approval: runtime steps, forms, revisions and the actor's own questions.
         self.approvals = Broker(trail=approvals_log)
-        self.page = PageDraft(desktop)
+        self.page = PageDraft(desktop, screen)
         self.writer = Writer(
             desktop,
             dry_run=dry_run,
@@ -1781,7 +1781,7 @@ class Actor:
         except Exception:
             site = None
         if site is not None and has_text_field(site.key):
-            return f"Say start writing. I will click the text field in {site.label}."
+            return f"Say start writing. I will look for the text field in {site.label}."
         if site is not None:
             return f"Click the text field in {site.label}, then say start writing."
         return "Hold the button and say a phrase from the list."
