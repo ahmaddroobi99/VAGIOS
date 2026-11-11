@@ -11,6 +11,7 @@ from __future__ import annotations
 import tempfile
 import time
 import unittest
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -22,11 +23,13 @@ from tests.test_fileagent import _home
 from voice_os import pagecontrol, remember
 from voice_os.audit import AuditLog
 from voice_os.cancel import CancelToken
+from voice_os.files import load_library
 from voice_os.contextstore import OPENED_FILE, OPENED_PAGE, RETENTION_SECONDS, ContextStore
 from voice_os.options import place
 from voice_os.pagecontrol import web_results_from
 from voice_os.ptt import Actor
 from voice_os.registry import CAPABILITIES, tier_for
+from voice_os.runtime import Runtime
 
 WIKI_TITLE = "Kalman filter - Wikipedia — Mozilla Firefox"
 SUMMARY = "It explains how the filter estimates a state from noisy measurements."
@@ -478,6 +481,60 @@ class ProjectScopeTests(MemoryTestCase):
         self.assertEqual(place(actor.runtime.notes), (self.home / "Documents", None))
         self.assertEqual(actor.memory.stored()["place"][1], {"place": {"folder": str(self.home / "Documents")}})
         self.assertNotIn(b"Resume_2026", self.raw())
+
+    def test_a_folder_correction_while_an_approval_waits_cannot_change_what_the_approved_step_acts_on(self):
+        # Merge plan test (f). The actor answers "Say approve or reject." to anything else while an approval waits;
+        # the runtime itself does not, so the correction is sent to it directly, as another path could.
+        cv = self.home / "Documents" / "cv.pdf"
+        cv.write_bytes(b"%PDF cv")
+        actor = self.actor()
+        runtime = actor.runtime
+        runtime.notes["project"] = "voice-os"
+        self.assertTrue(actor.accept("find the latest version of my resume").startswith("The newest is Resume_2026"))
+        self.assertTrue(runtime.command("move these pdf files into a folder called invoices")
+                        .startswith("Say approve to move 1 file into Downloads/invoices, a new folder."))
+        self.assertEqual(actor.accept("no the folder is documents"), "Say approve or reject.")
+        self.assertEqual(place(runtime.notes)[0], self.home / "Downloads")
+        self.assertEqual(runtime.command("no the folder is documents"), "I will use Documents as the folder in use.")
+        self.assertEqual(place(runtime.notes)[0], self.home / "Documents")
+        self.assertEqual(runtime.approve("approve"), "Moved 1 file into Downloads/invoices. Say put everything back "
+                                                     "to undo it.")
+        # The approved files moved, and nothing of the corrected folder.
+        self.assertTrue((self.home / "Downloads" / "invoices" / "Resume_2026.pdf").is_file())
+        self.assertTrue(cv.is_file())
+        self.assertFalse((self.home / "Documents" / "invoices").exists())
+
+    def test_a_project_switch_while_an_approval_waits_refuses_the_approved_step(self):
+        # Merge plan test (f): the other project's memory comes into the notes (ContextStore.enter), and the step
+        # approved for the first project is refused by the target check, not run in the second.
+        for name in ("one", "two"):
+            (self.home / name).mkdir()
+        roots = self.home / "roots.txt"
+        roots.write_text(f"one\t{self.home / 'one'}\ntwo\t{self.home / 'two'}\n")
+        memory = ContextStore(self.state / "context.sqlite3")
+        memory.sync({"project": "two", "place": {"folder": str(self.home / "Documents")}})
+        ran: list[Any] = []
+        tests = replace(CAPABILITIES["run_tests"], run=lambda arguments, ctx: ran.append(ctx.notes.get("project")) or
+                        "Ran.")
+        runtime = Runtime(ClickDesk(), CancelToken(), files=load_library(roots), memory=memory,
+                          capabilities={**CAPABILITIES, "run_tests": tests})
+        runtime.home = self.home
+        runtime.notes["project"] = "one"
+        runtime.notes["place"] = {"folder": str(self.home / "Downloads")}
+        memory.sync(runtime.notes)  # as the step that found the folder writes it through
+        self.assertEqual(runtime.command("run the tests"),
+                         "Say approve to run the declared tests of this project, which runs its code here.")
+        runtime.notes["project"] = "two"
+        said = runtime.command("what do you remember")
+        self.assertIn("Documents", said)
+        self.assertNotIn("Downloads", said)
+        self.assertEqual(runtime.approve("approve"), "That target changed since you asked, so I did nothing. Say the "
+                                                     "command again for the target you want.")
+        self.assertEqual(ran, [])
+        self.assertFalse(runtime.audit.records[-1]["verified"])
+        # Neither project's memory took the other's folder.
+        self.assertEqual(memory.stored(scope="two")["place"][1], {"place": {"folder": str(self.home / "Documents")}})
+        self.assertEqual(memory.stored(scope="one")["place"][1], {"place": {"folder": str(self.home / "Downloads")}})
 
     def test_a_folder_correction_is_remembered_with_the_step_that_made_it(self):
         # Found in review of 887215c: the correction wrote its row itself, before the step's own write-through, so the
