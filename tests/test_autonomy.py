@@ -15,13 +15,18 @@ import subprocess
 import tempfile
 import unittest
 import urllib.error
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
+import voice_os.__main__ as cli
 from tests.test_browse import BrowserDesk, BrowserScreen
 from tests.test_controls import _actor
 from voice_os import commands
 from voice_os.assistant import Answer
+from voice_os.audit import AuditLog
 from voice_os.autopilot import (
     MAX_TOTAL_STEPS,
     Autopilot,
@@ -462,6 +467,71 @@ class ActorAutopilotTests(unittest.TestCase):
         said = actor.accept("reject")
         self.assertIn("Autopilot ended.", said)
         self.assertIsNone(actor.autopilot.paused)
+
+
+@contextmanager
+def _command_line(state: Path, desk: BrowserDesk) -> Iterator[None]:
+    """build_actor as for the real desktop (./voice-os run): every outside part is a stand-in, namely the desktop, its
+    screen, the players, volume, system facts, Claude, the model chain, page fetches and the state folder."""
+    with ExitStack() as stack:
+        stack.enter_context(mock.patch("voice_os.paths.STATE", state))
+        stack.enter_context(mock.patch("voice_os.desktop.Desktop", lambda: desk))
+        stack.enter_context(mock.patch("voice_os.screen.Screen", lambda _desktop: BrowserScreen(desk, {})))
+        for name in ("voice_os.media.Media", "voice_os.media.Volume", "voice_os.sysinfo.SystemInfo",
+                     "voice_os.assistant.Assistant"):
+            stack.enter_context(mock.patch(name, lambda: None))
+        stack.enter_context(mock.patch("voice_os.a11y.focused_in", None))
+        stack.enter_context(mock.patch("voice_os.webresults.fetch_text", lambda *args, **kwargs: ""))
+        stack.enter_context(mock.patch.object(cli, "agent_chain", lambda: Scripted()))
+        stack.enter_context(mock.patch.object(cli, "files_model", lambda _brain: None))
+        yield
+
+
+class CommandLinePlanTests(unittest.TestCase):
+    """s2-cli-resumes-window-plan: the plan the window keeps in state/autopilot.json is the window's. The command line
+    keeps its tasks in memory, so it neither runs that plan nor rewrites or removes its file."""
+
+    def test_the_command_line_does_not_continue_the_plan_the_window_paused(self):
+        state = Path(tempfile.mkdtemp())
+        plan_file = state / "autopilot.json"
+        opened: list[tuple[str, tuple[str, ...]]] = []
+        desk = BrowserDesk(["New Tab"])
+        # The window, as voice_os.panel builds it: its tasks and its plan on disk.
+        window = _actor(desk, screen=BrowserScreen(desk, {}), tasks=state / "tasks.sqlite3",
+                        agent_model=Scripted(_plan(["tell me what windows are open", "open github"],
+                                                   {"part": 1, "do": "what windows are open"},
+                                                   {"part": 2, "do": "open git hub"})),
+                        spawn=lambda argv: (opened.append(("window", tuple(argv))), desk._show("GitHub")))
+        window.autopilot.store = plan_file
+        run = window.orchestrator.hooks.run
+
+        def run_then_pause(step):
+            said = run(step)
+            window.paused = True  # the window's Pause, pressed while the first step ran
+            return said
+
+        window.orchestrator.hooks.run = run_then_pause
+        said = window.accept("autopilot tell me what windows are open and open github")
+        window.orchestrator.hooks.run = run
+        self.assertTrue(said.endswith("Paused the plan after 1 of 2 steps. Resume listening, then say continue the "
+                                      "plan, or stop."), said)
+        kept = plan_file.read_bytes()
+        # Another program types ./voice-os run "continue the plan" while the window holds that plan.
+        other = BrowserDesk(["New Tab"])
+        with _command_line(state, other):
+            said = cli.answer_phrase("continue the plan", audit=AuditLog(state / "command-line.jsonl"),
+                                     spawn=lambda argv: (opened.append(("command line", tuple(argv))),
+                                                         other._show("GitHub")))
+        # Before this fix the command line restored the window's plan, opened GitHub unasked and removed the file.
+        self.assertEqual(opened, [])
+        self.assertEqual(plan_file.read_bytes(), kept)
+        self.assertEqual(said, "The unfinished plan belongs to the Voice OS window. Say continue the plan there; "
+                               "the command line does not run or change it.")
+        # The window goes on with its plan, and the step runs once.
+        window.paused = False
+        said = window.accept("continue the plan")
+        self.assertEqual(opened, [("window", ("firefox", "--new-tab", "https://github.com/"))])
+        self.assertTrue(said.endswith("Every part of the request was carried out and checked: 2 parts, 2 steps."), said)
 
 
 class YouTubeTests(unittest.TestCase):
