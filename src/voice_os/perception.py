@@ -10,8 +10,9 @@ Three sources name the parts of a window, each with a box in screen pixels:
 
 perceive() fuses them into one list of UIElement. Two elements of different sources are the same thing when their
 boxes overlap with an intersection over union of at least 0.5, or when words read from the screen lie inside a named
-control (same_place); the element of the more exact source is kept: the Bridge, then accessibility, then OCR. Where
-two sources disagree about a place, the exact source's name stands. locate() finds elements by the words said, with
+control of leaf size, or inside a larger one whose name holds them (same_place); the element of the more exact
+source is kept: the Bridge, then accessibility, then OCR. Where two sources disagree about a place, the exact
+source's name stands. locate() finds elements by the words said, with
 the click's rules (voice_os.clicks): exact names win over names that only hold the words, and a name whose words send,
 pay, delete or install is clicked only after "approve submit" (tier_for_label), even when only part of it was said.
 
@@ -48,6 +49,10 @@ SAME_PLACE = 0.5
 # Words count as a named control's own label when this share of their box lies inside the control's box. A label's
 # box and its button's box have a low IoU (a 30x14 "Save" inside an 80x30 button: 0.175), so IoU alone would keep both.
 TEXT_INSIDE = 0.8
+# A control is leaf-sized around words when it is at most this many word heights tall, and at most LEAF_MARGIN word
+# heights wider than the words (leaf_sized): padding around one row of label, not a panel holding text.
+LEAF_ROWS = 3
+LEAF_MARGIN = 6
 
 
 @dataclass(frozen=True)
@@ -169,12 +174,31 @@ def _overlap(first: tuple[int, int, int, int], second: tuple[int, int, int, int]
     return width * height if width > 0 and height > 0 else 0
 
 
+def leaf_sized(control: tuple[int, int, int, int], words: tuple[int, int, int, int]) -> bool:
+    """True when ``control`` is no bigger than a control whose label is ``words``: at most LEAF_ROWS of the words'
+    height tall, and at most LEAF_MARGIN word heights wider than them. A button, a tab or a check box around its label
+    is; a card, a panel or a document holding words is not (a heuristic of this project, measured on the boxes of
+    tests/test_perception.py: an 80x30 button around a 30x14 label, a 24-pixel row around 20-pixel words)."""
+    height = max(1, words[3])
+    return control[3] <= LEAF_ROWS * height and control[2] <= words[2] + LEAF_MARGIN * height
+
+
+def _holds_words(control: UIElement, words: UIElement) -> bool:
+    """True when the words read are words of the control's name, in a row (voice_os.clicks.name_fit)."""
+    read = [_plain(part) for part in words.name.split() if _plain(part)]
+    return bool(name_fit([_plain(part) for part in control.name.split() if _plain(part)], read))
+
+
 def same_place(kept: UIElement, other: UIElement) -> bool:
     """True when ``other`` is the thing ``kept`` already reports: their boxes overlap with an IoU of SAME_PLACE or
-    more, or ``other`` is words read inside ``kept``, a named control (TEXT_INSIDE of the words' box)."""
+    more, or ``other`` is words read inside ``kept`` (TEXT_INSIDE of the words' box) that are its label: ``kept`` is a
+    named control of leaf size (leaf_sized), or its name holds the words read. Words inside a large element that its
+    name does not hold ("Delete" on a card named "Weekly report") are their own element, never its label."""
     if iou(kept.box, other.box) >= SAME_PLACE:
         return True
-    return other.source == OCR and kept.source != OCR and inside(other.box, kept.box) >= TEXT_INSIDE
+    if other.source != OCR or kept.source == OCR or inside(other.box, kept.box) < TEXT_INSIDE:
+        return False
+    return leaf_sized(kept.box, other.box) or _holds_words(kept, other)
 
 
 def fuse(*sources: Iterable[UIElement]) -> list[UIElement]:

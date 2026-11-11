@@ -162,6 +162,23 @@ class ConflictTests(unittest.TestCase):
         notice = _element(OCR, "Saved two minutes ago", (10, 300, 180, 14))
         self.assertEqual(fuse([save], [dialog_save, straddling, notice]), [save, dialog_save, straddling, notice])
 
+    def test_words_inside_a_large_element_that_its_name_does_not_hold_are_kept_as_their_own(self):
+        # A card link the page names, with a Delete button drawn on it that only OCR reads.
+        card = _element(BRIDGE, "Card: Weekly report", (0, 0, 800, 600), role="link")
+        delete = _element(OCR, "Delete", (100, 100, 40, 14))
+        self.assertFalse(same_place(card, delete))
+        self.assertEqual(fuse([card], [delete]), [card, delete])
+        self.assertEqual([found.element for found in locate(fuse([card], [delete]), "delete")], [delete])
+        # The card's own title read on it is the card, as a label is its button.
+        title = _element(OCR, "Weekly report", (20, 20, 120, 14))
+        self.assertEqual(fuse([card], [title, delete]), [card, delete])
+
+    def test_a_wide_row_keeps_its_own_label_but_not_other_words_on_it(self):
+        row = _element(ACCESSIBILITY, "Open", (0, 40, 300, 24), role="menu item")
+        self.assertEqual(fuse([row], [_element(OCR, "Open", (30, 45, 36, 14))]), [row])
+        shortcut = _element(OCR, "Remove", (220, 45, 54, 14))
+        self.assertEqual(fuse([row], [shortcut]), [row, shortcut])
+
     def test_one_sources_own_elements_are_never_merged(self):
         outer = _element(ACCESSIBILITY, "Documents", (0, 100, 300, 24), role="list item")
         button = _element(ACCESSIBILITY, "Open", (0, 100, 300, 24))
