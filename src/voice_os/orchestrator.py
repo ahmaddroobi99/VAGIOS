@@ -20,7 +20,10 @@ window's Pause), it holds before the next step: that step does not run and
 is not failed, and the task is left interrupted, so "resume the task" (or a
 plan's "continue the plan") goes on from it. A step that may have happened
 unconfirmed is never repeated. Limits: MAX_STEPS steps, MAX_SECONDS in all,
-and no command more than MAX_REPEATS times in one task.
+and no command more than MAX_REPEATS times in one task. A long task
+(voice_os.longtask) has a budget of its own instead of MAX_STEPS and
+MAX_SECONDS (Hooks.budget), checked before every step and before a resume;
+a budget only stops work, and never stands in for a step's approval.
 """
 
 from __future__ import annotations
@@ -33,7 +36,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from voice_os.contracts import ActionSpec, Outcome, result_from_records
-from voice_os.taskstore import StoredTask, TaskStore
+from voice_os.taskstore import Budget, StoredTask, TaskStore
 
 MAX_STEPS = 10
 MAX_SECONDS = 300.0
@@ -69,12 +72,17 @@ class Hooks:
     # The stored spec of the step about to run, then None once it ran: the runtime runs that spec instead of planning
     # the step's words again (voice_os.runtime.Runtime.hold).
     hand: Callable[[ActionSpec | None], None] = lambda _spec: None
+    # Before each step (the task, the step's index): None for a task with no budget of its own (MAX_SECONDS applies),
+    # "" while its budget has room, or why the budget stops it (a clause such as "its budget of 5 steps is used up").
+    budget: Callable[[StoredTask, int], str | None] = lambda _task, _index: None
+    # After each step ran (the task, the step's index, the seconds it took by the orchestrator's clock).
+    ran: Callable[[StoredTask, int, float], None] = lambda _task, _index, _seconds: None
 
 
-def check_limits(steps: list[str]) -> str:
+def check_limits(steps: list[str], most: int = MAX_STEPS) -> str:
     """Why a list of steps is refused before anything runs, or ""."""
-    if len(steps) > MAX_STEPS:
-        return f"That is {len(steps)} steps; I run at most {MAX_STEPS} in one task. Say fewer at a time."
+    if len(steps) > most:
+        return f"That is {len(steps)} steps; I run at most {most} in one task. Say fewer at a time."
     repeated = [step for step, count in Counter(steps).items() if count > MAX_REPEATS]
     if repeated:
         return f"The task repeats {repeated[0]} more than {MAX_REPEATS} times, so I did not start it."
@@ -125,9 +133,11 @@ class Orchestrator:
         return tiers, specs, ""
 
     def start(self, goal: str, steps: list[str], tiers: list[int] | None = None, source: str = "sentence",
-              task_id: str = "", specs: Sequence[ActionSpec | None] = ()) -> str:
-        """Plan, store and run a task. ``specs``: the steps' ActionSpecs when a checked plan made them already."""
-        refused = check_limits(steps)
+              task_id: str = "", specs: Sequence[ActionSpec | None] = (), budget: Budget | None = None,
+              most: int = MAX_STEPS) -> str:
+        """Plan, store and run a task. ``specs``: the steps' ActionSpecs when a checked plan made them already.
+        ``budget``: a long task's own budget, stored with it before its first step (``most``: its step limit)."""
+        refused = check_limits(steps, most)
         if refused:
             return refused
         checked, made, refused = self.validate(steps, given=specs)
@@ -135,6 +145,8 @@ class Orchestrator:
             return refused
         task_id = task_id or uuid.uuid4().hex[:12]
         task = self.store.create(task_id, goal, steps, tiers or checked, source, _stamped(task_id, made))
+        if budget is not None:
+            self.store.set_budget(task_id, budget)
         self.store.move(task, "planned", self.hooks.screen())
         return self.run(task, 0)
 
@@ -146,6 +158,9 @@ class Orchestrator:
         once, and keeps that spec. A spec that could not be read back refuses the task."""
         if task.unreadable:
             return f"Its stored plan cannot be used: {task.unreadable}. I did not start it, so nothing ran."
+        spent = self.hooks.budget(task, first)
+        if spent:
+            return f"It stopped because {spent}, so nothing more of it runs."
         _tiers, specs, refused = self.validate(task.steps, first, task.specs)
         if not refused:
             task.specs = _stamped(task.task_id, specs)
@@ -182,7 +197,13 @@ class Orchestrator:
             step = steps[index]
             left = steps[index + 1 :]
             rest = f" I did not run: {', '.join(left)}." if left else ""
-            if self.clock() - began > MAX_SECONDS:
+            budget = self.hooks.budget(task, index)
+            if budget:
+                # A long task's own budget: it stops the task here, and nothing more of it runs.
+                self.store.move(task, "cancelled", self.hooks.screen())
+                return " ".join([*done, f"I stopped before step {index + 1} of {total} because {budget}. I did not "
+                                        f"run: {', '.join(steps[index:])}."])
+            if budget is None and self.clock() - began > MAX_SECONDS:
                 self.store.move(task, "failed", self.hooks.screen())
                 return f"I stopped before step {index + 1}: the task ran longer than {int(MAX_SECONDS // 60)} minutes.{rest}"
             if self.hooks.paused():
@@ -198,10 +219,12 @@ class Orchestrator:
             self._mark(task, index, "running")
             # The step runs from its stored spec, as planned; its words are not planned again.
             self.hooks.hand(task.specs[index] if index < len(task.specs) else None)
+            started = self.clock()
             try:
                 said, records = self.hooks.run(step)
             finally:
                 self.hooks.hand(None)
+            self.hooks.ran(task, index, self.clock() - started)
             self.store.move(task, "verifying")
             if records and all(record.get("evidence") == "dry run" for record in records):
                 # A dry run previews every step and runs none of them.
