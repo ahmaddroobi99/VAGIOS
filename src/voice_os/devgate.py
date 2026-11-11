@@ -87,6 +87,7 @@ class Options:
     integrator: bool = False
     strict_logs: bool = False
     require_certified: bool = False
+    committed: bool = False  # judge HEAD alone (review, integration): what is not committed is not judged
 
 
 def default_base(repo: Path) -> tuple[str, str]:
@@ -673,38 +674,63 @@ ADVISORY_UNLESS: dict[str, Callable[[Options], bool]] = {
 def _tool_drift(repo: Path) -> list[str]:
     """Files whose working-tree content differs from the index: mypy, ruff, the catalog and pytest judged the
     working tree, which is not what a commit of the index takes."""
-    return [name.decode("utf-8", "replace") for name in run_git(repo, "diff", "--name-only", "-z").stdout.split(b"\0")
-            if name]
+    return _names_of(run_git(repo, "diff", "--name-only", "-z").stdout)
 
 
 def _only(scanned: Scan, trees: list[Tree]) -> Scan:
-    """The lines of a net scan that belong to these states (commit messages go with the index: they are judged
-    whenever the index is)."""
+    """The lines of a net scan that belong to these states, and the commit messages (judged with every state)."""
     names = {tree.name for tree in trees}
     lines = [line for line in scanned.lines if line.source in names
-             or ("index" in names and line.source.startswith(("message", "pending")))]
+             or line.source.startswith(("message", "pending"))]
     return Scan(lines, scanned.skipped)
 
 
+def _uncommitted(repo: Path) -> list[str]:
+    """Tracked files whose index or working tree differs from HEAD."""
+    return _names_of(run_git(repo, "diff", "--name-only", "-z", "HEAD", "--").stdout)
+
+
+def _names_of(raw: bytes) -> list[str]:
+    return [name.decode("utf-8", "replace") for name in raw.split(b"\0") if name]
+
+
 # Checks that judge content state by state. A violation found only in HEAD, which the index already fixes, is a
-# warning ("commit it"), not a violation: otherwise the gate would refuse the very commit that fixes it.
+# warning ("commit it"), not a violation: otherwise the gate would refuse the very commit that fixes it. --committed
+# judges HEAD alone, and there such a violation fails.
 STATEFUL = ("size", "append_only", "categories", "mic", "logs")
+TOOLS = ("mypy", "ruff", "catalog", "targeted")
 
 
 def run(options: Options) -> dict[str, object]:
     base = RevTree(options.repo, options.base, "base")
     head, *staged = states(options.repo)
+    if options.committed:
+        staged = [head]
     scans: dict[str, Scan] = {}
 
     def added() -> Scan:
         if "history" not in scans:
-            scans["history"] = scan(options.repo, options.base, options.message_file)
+            scans["history"] = scan(options.repo, options.base, options.message_file, committed=options.committed)
         return scans["history"]
 
     def present() -> Scan:
         if "net" not in scans:
-            scans["net"] = net_scan(options.repo, options.base, options.message_file)
+            scans["net"] = net_scan(options.repo, options.base, options.message_file, committed=options.committed)
         return scans["net"]
+
+    dirty = _uncommitted(options.repo) if options.committed and set(TOOLS) & set(options.checks) else []
+
+    def tool(judge: Callable[[Check], None]) -> Callable[[Check], None]:
+        """With --committed, a tool check (which can judge only the working tree) fails when the working tree or
+        the index is not HEAD."""
+        def guarded(check: Check) -> None:
+            if dirty:
+                check.add(Violation(check.name, f"--committed judges HEAD, and the index or working tree differs from "
+                                    f"it in {len(dirty)} file(s) ({', '.join(dirty[:5])}): this tool reads the working "
+                                    "tree", "run --committed in a clean worktree of the commit (git worktree add)"))
+                return
+            judge(check)
+        return guarded
 
     stateful: dict[str, Callable[[Check, list[Tree]], None]] = {
         "size": lambda check, trees: check_size(options, base, trees, check),
@@ -728,6 +754,7 @@ def run(options: Options) -> dict[str, object]:
         return lambda check: judge(check, staged)
 
     runners.update({name: bound(judge) for name, judge in stateful.items()})
+    runners.update({name: tool(runners[name]) for name in TOOLS})
     pending: list[str] = []
 
     def judged(name: str) -> Check:
@@ -740,7 +767,7 @@ def run(options: Options) -> dict[str, object]:
         strict = ADVISORY_UNLESS.get(name)
         if check.status == "fail" and strict is not None and not strict(options):
             check.status = "advisory"
-        if name in stateful:
+        if name in stateful and not options.committed:
             in_head = Check(name)
             try:
                 stateful[name](in_head, [head])
@@ -764,8 +791,8 @@ def run(options: Options) -> dict[str, object]:
         checks.append(check)
     violations = [asdict(v) for check in checks if check.status == "fail" for v in check.violations]
     advisories = [asdict(v) for check in checks if check.status == "advisory" for v in check.violations]
-    tools = {"mypy", "ruff", "catalog", "targeted"} & set(options.checks)
-    drift = _tool_drift(options.repo) if tools else []
+    tools = set(TOOLS) & set(options.checks)
+    drift = _tool_drift(options.repo) if tools and not options.committed else []
     warnings = ([f"the working tree differs from the index in {len(drift)} file(s) ({', '.join(drift[:5])}): "
                  f"{', '.join(sorted(tools))} judged the working tree; stage what was judged before committing"]
                 if drift else []) + pending
@@ -776,6 +803,7 @@ def run(options: Options) -> dict[str, object]:
         "base": options.base,
         "head": out(options.repo, "rev-parse", "HEAD"),
         "ok": not violations,
+        "committed": options.committed,
         "checks": [{"name": c.name, "status": c.status, "violations": [asdict(v) for v in c.violations],
                     "advice": [asdict(v) for v in c.advice], "detail": c.detail} for c in checks],
         "violations": violations,
@@ -787,7 +815,8 @@ def run(options: Options) -> dict[str, object]:
 
 
 def _print(report: dict[str, object]) -> None:
-    print(f"gate: base {str(report['base'])[:7]} ({report['base_ref']}), head {str(report['head'])[:7]}")
+    print(f"gate: base {str(report['base'])[:7]} ({report['base_ref']}), head {str(report['head'])[:7]}"
+          + (" (--committed: HEAD alone)" if report["committed"] else ""))
     checks = report["checks"]
     assert isinstance(checks, list)
     labels = {"pass": "PASS", "fail": "FAIL", "advisory": "ADVISE"}
@@ -918,6 +947,9 @@ def _arguments(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--python", default=sys.executable, help="the interpreter for mypy, ruff and pytest")
     parser.add_argument("--trailer", default=TRAILER, help="the line every commit message ends with")
     parser.add_argument("--message-file", type=Path, default=None, help="also judge this pending commit message")
+    parser.add_argument("--committed", action="store_true", help="judge HEAD alone and fail on its violations "
+                        "(review, integration): the index, the working tree and untracked files are not judged, and "
+                        "the tool checks fail unless they match HEAD")
     parser.add_argument("--integrator", action="store_true", help="this branch integrates batches: it may edit "
                         "docs/DECISIONS.md, docs/TESTLOG.md and docs/STATUS.md, and may --collect")
     parser.add_argument("--strict-logs", action="store_true", help="the logs check fails instead of advising")
@@ -966,13 +998,15 @@ def main(argv: list[str] | None = None) -> int:
             _emit(devlogs.collect(repo, args.trailer), args.json, devlogs.print_collected)
             return 0
         checks = _selected(args.checks, args.targeted)
+        if args.committed and (args.message_file is not None or args.fix):
+            raise GateError("--committed judges HEAD alone: --message-file and --fix are for a commit still to be made")
         if args.base:
             base, base_ref = commit_of(repo, args.base), args.base
         else:
             base, base_ref = default_base(repo)
         lock = args.lock or _main_checkout(repo) / "state" / "pytest.lock"
         options = Options(repo, base, base_ref, checks, args.fix, args.python, lock, args.trailer, args.message_file,
-                          args.integrator, args.strict_logs, args.require_certified)
+                          args.integrator, args.strict_logs, args.require_certified, args.committed)
     except GateError as error:
         print(f"gate: {error}", file=sys.stderr)
         return 2

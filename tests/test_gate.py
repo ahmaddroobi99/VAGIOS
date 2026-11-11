@@ -1034,6 +1034,41 @@ class PathTests(unittest.TestCase):
         self.assertEqual(_path('+++ "b/tab\\there"'), "tab\there")
 
 
+class CommittedModeTests(unittest.TestCase):
+    def test_committed_judges_head_alone_and_fails_on_a_violation_the_index_fixes(self):
+        repo = _repo(self)
+        _write(repo, "docs/TESTLOG.md", "# Test log\n\n## one, rewritten\n\n- first run\n")
+        _commit(repo, "docs: rewrite")
+        _write(repo, "docs/TESTLOG.md", "# Test log\n\n## one\n\n- first run\n")
+        _git(repo, "add", "docs/TESTLOG.md")
+        self.assertEqual(_gate(repo, "--base", "base", "--checks", "append_only")[0], 0)
+        code, report, out = _gate(repo, "--base", "base", "--checks", "append_only", "--committed")
+        self.assertEqual(code, 1, out)
+        self.assertIn("HEAD", str(_violations(report, "append_only")[0]["message"]))
+
+    def test_committed_does_not_judge_what_is_not_committed(self):
+        repo = _repo(self)
+        _write(repo, "conf.env", f"KEY={OPENAI}\n")
+        _write(repo, "docs/ACCEPT.md", f"{STEP}07 passed\n")
+        self.assertEqual(_gate(repo, "--base", "base", "--checks", "secrets,mic")[0], 1)
+        code, _, out = _gate(repo, "--base", "base", "--checks", "secrets,mic", "--committed")
+        self.assertEqual(code, 0, out)
+
+    def test_committed_fails_the_tool_checks_on_a_changed_working_tree(self):
+        repo = _repo(self)
+        _write(repo, "src/voice_os/ptt.py", "x = 1\n")
+        code, report, out = _gate(repo, "--base", "base", "--checks", "ruff", "--committed")
+        self.assertEqual(code, 1, out)
+        self.assertIn("HEAD", str(_violations(report, "ruff")[0]["message"]))
+
+    def test_committed_refuses_a_pending_message_or_fix(self):
+        repo = _repo(self)
+        message = repo.parent / "MSG"
+        message.write_text(f"x\n\n{TRAILER}\n", encoding="utf-8")
+        self.assertEqual(_gate(repo, "--base", "base", "--committed", "--message-file", str(message))[0], 2)
+        self.assertEqual(_gate(repo, "--base", "base", "--committed", "--fix")[0], 2)
+
+
 class LogEntryCertificationTests(unittest.TestCase):
     def test_a_whole_suite_run_in_a_testlog_entry_file_at_the_base_certifies_it(self):
         repo = _repo(self)
