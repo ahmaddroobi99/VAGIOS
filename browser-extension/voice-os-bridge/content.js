@@ -1,5 +1,7 @@
 // Voice OS Bridge, page side: on request, lists the visible controls of this page, or its readable text.
-// Reported per control: role, accessible name and box. Never field values, never password fields.
+// Reported per control: role, accessible name and box; the words it shows when the page named it otherwise, where a
+// link leads and the dialog or form it is in. Never field values (an editor or select is named only by its label,
+// placeholder or title), never password fields.
 "use strict";
 
 const SELECTOR = 'a[href], button, input, select, textarea, summary, [role], [tabindex]:not([tabindex="-1"])';
@@ -31,16 +33,37 @@ function textOf(node) {
   return (node && node.textContent ? node.textContent : "").replace(/\s+/g, " ").trim();
 }
 
-function nameOf(el) {
+// The page's own name for an element: aria-labelledby, then aria-label.
+function labelOf(el) {
   const ids = (el.getAttribute("aria-labelledby") || "").trim();
   if (ids) {
     const joined = ids.split(/\s+/).map((id) => textOf(document.getElementById(id))).join(" ").trim();
     if (joined) return joined;
   }
-  const aria = (el.getAttribute("aria-label") || "").trim();
-  if (aria) return aria;
-  if (el.labels && el.labels.length) return textOf(el.labels[0]);
+  return (el.getAttribute("aria-label") || "").trim();
+}
+
+// A <label>'s words without those of the field inside it (a textarea's text, a select's options).
+function labelText(label, el) {
+  const whole = textOf(label);
+  const inner = typeof label.contains === "function" && label.contains(el) ? textOf(el) : "";
+  return (inner ? whole.replace(inner, " ") : whole).replace(/\s+/g, " ").trim();
+}
+
+// A field someone types in or picks from: its text is what they wrote or the choices, never a name.
+function editor(el, role) {
   const tag = el.tagName.toLowerCase();
+  const editable = el.getAttribute("contenteditable");
+  return tag === "textarea" || tag === "select" || role === "textbox" || role === "searchbox" ||
+    role === "combobox" || el.isContentEditable === true || (editable !== null && editable.toLowerCase() !== "false");
+}
+
+function nameOf(el, role) {
+  const named = labelOf(el);
+  if (named) return named;
+  if (el.labels && el.labels.length) return labelText(el.labels[0], el);
+  const tag = el.tagName.toLowerCase();
+  if (editor(el, role)) return (el.getAttribute("placeholder") || el.getAttribute("title") || "").trim();
   if (tag === "input") {
     const type = (el.getAttribute("type") || "text").toLowerCase();
     if (["button", "submit", "reset"].includes(type)) return (el.value || type).trim();
@@ -52,6 +75,46 @@ function nameOf(el) {
   const image = el.querySelector("img[alt]");
   if (image) return (image.getAttribute("alt") || "").trim();
   return (el.getAttribute("title") || "").trim();
+}
+
+// What a control shows when the page named it otherwise ("Place order" on a button labelled "Learn more"), so Voice
+// OS can judge the control by its words as well as its name. Never an editor's or a select's text.
+function shownOf(el, role, name) {
+  if (editor(el, role)) return "";
+  let shown = "";
+  if (el.tagName.toLowerCase() === "input") {
+    const type = (el.getAttribute("type") || "text").toLowerCase();
+    if (["button", "submit", "reset"].includes(type)) shown = (el.value || "").trim();
+  } else {
+    shown = textOf(el);
+  }
+  return shown.toLowerCase() === name.toLowerCase() ? "" : shown.slice(0, 200);
+}
+
+// The name of a dialog or form a control sits in, and the path a form sends to (no host, query or fragment):
+// "Delete this account?", "/account/delete". Never the fields' contents.
+function regionOf(box) {
+  return labelOf(box) || textOf(box.querySelector("h1, h2, h3, h4, h5, h6, legend"));
+}
+
+function actionOf(form, el) {
+  const raw = (el.getAttribute("formaction") || form.getAttribute("action") || "").trim();
+  if (!raw) return "";
+  try {
+    const url = new URL(raw, location.href);
+    return url.protocol === "https:" || url.protocol === "http:" ? url.pathname.slice(0, 200) : "";
+  } catch (error) {
+    return "";
+  }
+}
+
+function contextOf(el) {
+  const parts = [];
+  const box = el.closest('dialog, [role="dialog"], [role="alertdialog"]');
+  if (box) parts.push(regionOf(box));
+  const form = el.closest("form");
+  if (form) parts.push(regionOf(form), actionOf(form, el));
+  return parts.filter(Boolean).join(" ").replace(/\s+/g, " ").trim().slice(0, 400);
 }
 
 // Where a link leads, so Voice OS can check the page that opens: scheme, host and path only. The query and the
@@ -83,14 +146,19 @@ function snapshot() {
     if (!role) continue;
     const rect = el.getBoundingClientRect();
     if (!visible(el, rect)) continue;
+    const name = nameOf(el, role).slice(0, 200);
     const item = {
       role,
-      name: nameOf(el).slice(0, 200),
+      name,
       x: rect.left, y: rect.top, width: rect.width, height: rect.height,
       disabled: Boolean(el.disabled) || el.getAttribute("aria-disabled") === "true",
     };
     const where = hrefOf(el);
     if (where) item.href = where;
+    const shown = shownOf(el, role, name);
+    if (shown) item.text = shown;
+    const around = contextOf(el);
+    if (around) item.context = around;
     elements.push(item);
   }
   return {
