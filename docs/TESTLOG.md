@@ -2467,3 +2467,16 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
   in test_bridge_results moves the page during point() and passes.
 - Live Firefox (second Ctrl+L keeps typed text in the bar; Bridge-reported fields on Claude/Grok/ChatGPT/Gmail; an
   OCR results page with a .deb line): MANUAL-PENDING.
+
+## 2026-11-11 08:11 MST — sec-s2-browser-navigation-proof review rework, on 25725af
+
+- Fail-before: the new tests in the worktree with the code of 25725af: flock ... pytest -q -p no:cacheprovider
+  tests/test_webresults.py tests/test_webplace.py → 7 failed, 45 passed (pick_tier 1 != 3 for three ellipsis lines;
+  the '… deb …' result opened; bound-destination mismatch said 'downloads a file'; audit evidence without 'address
+  unchecked'; site_rank('lichess', 'https://lichess.org@evil.example/') 0). FAIL as expected. Output:
+  state/backups/program/s2-2026-11-11/sec-s2-browser-navigation-proof.rework-before.txt.
+- After d2bf94b: same files → 49 passed, 380 subtests passed. PASS.
+- Targeted set (the 32 files of the earlier entry plus benchmark observed perception_paths choose bound_targets
+  send_verification target_faults reliability scenario orchestrator engine injection cross_safety click_tiers
+  clicks plan_eval) → 901 passed, 2549 subtests passed. ruff All checks passed; mypy --strict src no issues (123
+  files); ptt.py 1964 lines. PASS.

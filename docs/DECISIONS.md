@@ -2138,3 +2138,25 @@ snapshot batch (`047f22a`); every item reproduced there first.
 - **Open again** (s3-open-again-replays-query, `f7afb40`): replays https host and path only (pagecontrol.replay_link);
   no query/fragment, http refused. "Queries on request at tier 2" was not built: nothing asks for it yet.
 - No add-on change (still 0.2.2).
+
+## 2026-11-11 — sec-s2-browser-navigation-proof review rework
+
+Review (state/backups/program/s2-2026-11-11/sec-s2-browser-navigation-proof.review.json): approve, five should-fixes.
+
+- **Ellipsis in an OCR address line**: pick_tier strips a trailing "…", "..." or "·" before taking the file ending,
+  so "example.com › file.deb …" is tier 3 and is not clicked.
+- **Host, not user part**: webplace._host takes urlsplit(...).hostname of the first address token, so
+  "https://lichess.org@evil.example/" is evil.example (no rank). When a known site (voice_os.sites, which includes
+  the web catalogue) has the name as its own label, rank 0 also requires that host or a subdomain of it ("grok" is
+  grok.com, never grok.xyz). For names no known site has, any registrable domain with the name as its label still
+  counts (lichess.xyz), and the reply says the host.
+- **Honest refusal**: an OCR pick whose address differs from an approval-bound destination says "That result's
+  address differs from the one I checked"; "downloads a file" only when the OCR address itself is tier 3.
+- **Known limit, address-bar read-back**: a page that takes Ctrl+L keeps focus, receives the pasted address, and can
+  answer the trusted Ctrl+Insert by selecting its own field or writing the clipboard, so the read-back passes and
+  Return goes to that page's field. The harm is that page posting the address it was given; no benign site does
+  this. A stronger proof (the Bridge's tab address changing after Return, or the bar via accessibility) is not built.
+- **Audit for title-only picks**: chosen "verified with a note", consistent with contracts (UNKNOWN is for a step
+  that could not be checked at all, and pageverify keeps title-only SUCCESS per the open policy question): the step
+  stays verified, and verify_pick_result's evidence starts "address unchecked; " whenever the address signal could
+  not decide.
