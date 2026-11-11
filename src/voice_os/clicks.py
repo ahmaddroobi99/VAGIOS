@@ -40,11 +40,10 @@ CHANGE_SECONDS = 2.5
 # The evidence of a click after which its window was no longer shown: unconfirmed (voice_os.contracts reads it as
 # UNKNOWN, never repeated).
 WINDOW_GONE = "window gone after click"
-# The window signature and its comparison now live in voice_os.visualcheck; voice_os.hints, menus and keyactions
-# judge their own actions with them under these older names.
+# The window signature and its comparison live in voice_os.visualcheck; voice_os.hints, menus and keyactions judge
+# their own actions with its verdict (judge, wait_for_change), as run_click does. Older names kept for callers.
 _PIXEL_STEP, _PIXELS_CHANGED = PIXEL_STEP, PIXELS_CHANGED
 Look = Signature
-_look = take
 changed = difference
 _MIN_CONFIDENCE = 30.0
 ORDINALS = {"first": "1", "second": "2", "third": "3", "fourth": "4", "fifth": "5", "last": "last"}
