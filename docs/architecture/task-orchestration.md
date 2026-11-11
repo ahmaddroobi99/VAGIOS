@@ -38,7 +38,7 @@ Each step's outcome is read from the audit records that step wrote
 | `verified: true` | SUCCEEDED | goes on |
 | `approval: pending` | WAITING | stops and names the steps to say after approving |
 | `approval: cancelled` | CANCELLED | “Stopped after N of M steps.” |
-| `approval: rejected / expired`, or evidence `dry run`, `read only`, `blocked`, `unknown capability`, bad arguments | BLOCKED | stops; names unrun steps |
+| `approval: rejected / expired`, or evidence `dry run`, `read only`, `blocked`, `unknown capability`, bad arguments, `target changed`, `context stale` (the window in use changed before a tier 2 or 3 step ran: “What I saw is out of date; say it again.”) | BLOCKED | stops; names unrun steps |
 | evidence `timeout`, `error`, `title unchanged`, `no read-back`, `no read-back after Enter`, `screen unchanged after Enter`; `insert_text` read-back differed | UNKNOWN | stops: “I could not confirm it, so I stopped and will not repeat it.” |
 | anything else unverified | FAILED | stops; names unrun steps |
 | no record at all | UNKNOWN | stops if steps remain (“I could not check it”) |
@@ -89,9 +89,9 @@ reports that step as UNKNOWN, not as a stop.
 
 | Blueprint | Today | Status |
 |---|---|---|
-| Typed task graph (DAG) with dependencies | Ordered list of steps | Partial |
+| Typed task graph (DAG) with dependencies | Ordered list of steps; `plan_problem` refuses a step that needs one not before it, a permission its tier does not give (and acting steps in read-only mode), or no declared verification | Partial |
 | Planner proposes, policy validates | Deterministic parser proposes; registry and gate validate | Built without a model |
-| Durable checkpoints, resume after restart | Nothing persists except the Mousepad session | Planned |
+| Durable checkpoints, resume after restart | `tasks.sqlite3` (schema 3): each step marked running with its spec before it runs, and its checkpoint (outcome, evidence, what it produced) after; resume from the stored specs | Partial (M8.2) |
 | Idempotency keys | Single-use approvals; non-idempotent capabilities never retried | Partial |
 | Out-of-band emergency stop | Stop button and spoken stop share `halt()`; Escape | Built |
 | Per-step evidence typed records | Evidence strings in the audit log; `ActionResult` per step | Partial |

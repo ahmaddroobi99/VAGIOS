@@ -3,7 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
 from voice_os.contracts import ActionSpec, TargetRef
+
+if TYPE_CHECKING:
+    from voice_os.snapshot import ContextSnapshot
 
 
 @dataclass
@@ -19,6 +24,9 @@ class Step:
     on_cancel: str
     target: TargetRef | None = None
     prepared: ActionSpec | None = None
+    # What Voice OS saw when a tier 2 or 3 step was prepared, compared again just before it runs (voice_os.snapshot).
+    # Observation only: never part of its approval.
+    seen: ContextSnapshot | None = None
 
 
 @dataclass

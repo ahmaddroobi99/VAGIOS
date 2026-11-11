@@ -25,6 +25,7 @@ from voice_os.files import CONFIG, FileIntent, FileLibrary, interpret, load_libr
 from voice_os.parse import heard_slips, parse
 from voice_os.policy import gate
 from voice_os.registry import CAPABILITIES, validate, tier_for
+from voice_os.snapshot import STALE, STALE_LINE, WINDOW_KINDS, ContextSnapshot, drift, take, usable
 from voice_os.sites import (
     ask_search_line,
     blocked_search_line,
@@ -192,6 +193,8 @@ class Runtime:
         # Set by a schedule's run for the next step that begins (Unattended), None otherwise.
         self.unattended: Unattended | None = None
         self.on_prepared: Callable[[ActionSpec], None] | None = None
+        # The last snapshot of the desktop (voice_os.snapshot), reused only while young enough for the tier asking.
+        self.seen: ContextSnapshot | None = None
 
     def _step_revoked(self) -> bool:
         """On a step's worker thread, whether that step's own token was cancelled; never elsewhere."""
@@ -259,6 +262,9 @@ class Runtime:
             return "That is not a command I can run."
         if tier >= 4:
             return "That is never allowed."
+        if self.read_only and tier >= 1:
+            # Refused while the plan is made, so no earlier step of it runs first (policy.gate would block this one).
+            return "I am in read-only mode, so I can only look and read."
         return spec_from(planned, phrase, tier, capability)
 
     def spec_problem(self, spec: ActionSpec) -> str:
@@ -277,6 +283,26 @@ class Runtime:
                     capability.method, capability.target_kind)):
             return "That step's execution contract changed, so I will not run it as planned."
         return ""
+
+    def snapshot(self, tier: int, task_id: str = "") -> ContextSnapshot:
+        """The desktop now for a step of ``tier``: the cached snapshot while it is young enough for that tier
+        (voice_os.snapshot.usable; never at tier 2 or 3), else a new one, with the add-on's report of a Firefox
+        tab when the screen has the add-on. Observation only."""
+        now = self.clock()
+        if usable(self.seen, tier, now) and self.seen is not None:
+            return self.seen
+        bridge = self.screen if callable(getattr(self.screen, "page_snapshot", None)) else None
+        self.seen = take(self.desktop, bridge=bridge, project=str(self.notes.get("project", "") or ""),
+                         task_id=task_id or self.task_id, clock=self.clock)
+        return self.seen
+
+    def observed(self) -> ContextSnapshot | None:
+        """What the last step left on the desktop, for its checkpoint (voice_os.orchestrator); None when it could not
+        be read. A step's run drops the cached snapshot, so this is read after it."""
+        try:
+            return self.snapshot(0)
+        except Exception:
+            return None
 
     def hold(self, spec: ActionSpec | None) -> None:
         """The stored spec of the task step about to run (voice_os.orchestrator.Hooks.hand), or None once it ran."""
@@ -540,6 +566,11 @@ class Runtime:
                 self._log(task, step, approval="rejected", outcome=target, verified=False, evidence="target unavailable")
                 return target
             step.target = target
+        # What the person sees as a tier 2 or 3 step is asked about (or run, with no question), compared again in its
+        # worker. A step acting on a window or tab is checked by its bound target instead (targets.changed and its own
+        # check of the window in use, which name the window); voice_os.snapshot says why.
+        step.seen = (self.snapshot(tier, task.id) if tier >= 2 and capability.target_kind not in WINDOW_KINDS
+                     else None)
         shown, ready = self._preview(step) if decision in {"confirm", "confirm_echo"} else ("", True)
         if not ready:
             task.status = "failed"
@@ -638,7 +669,7 @@ class Runtime:
                 return said
             if not _can_retry(said) or attempt + 1 >= attempts:
                 break
-        task.status = "blocked" if evidence == "target changed" else "failed"
+        task.status = "blocked" if evidence in {"target changed", STALE} else "failed"
         self._log(task, step, approval=approval, outcome=said, verified=False, evidence=evidence)
         return said
 
@@ -661,6 +692,11 @@ class Runtime:
                     if problem:
                         box["target_changed"] = problem
                         return
+                # After the target check, never instead of it: a tier 2 or 3 step runs only on the desktop it was
+                # asked about (voice_os.snapshot.drift).
+                if step.seen is not None and drift(step.seen, self.snapshot(3, step.seen.task_id), page=False):
+                    box["stale"] = True
+                    return
                 token.check()
                 box["said"] = capability.run(step.arguments, self)
             except Cancelled:
@@ -671,6 +707,8 @@ class Runtime:
         worker = threading.Thread(target=work, daemon=True)
         worker.start()
         worker.join(capability.timeout_s)
+        # The step may have changed the desktop: what was seen before it is not reused after it.
+        self.seen = None
         if worker.is_alive():
             # Ends this step's helpers only: the utterance's token, its spoken reply and an app a step opened stay.
             token.cancel()
@@ -682,6 +720,8 @@ class Runtime:
             return "That did not finish.", False, "error"
         if box.get("target_changed"):
             return str(box["target_changed"]), False, "target changed"
+        if box.get("stale"):
+            return STALE_LINE, False, STALE
         said = str(box.get("said") or "")
         verified, evidence = capability.verify(step.arguments, self, said)
         return said, verified, evidence
