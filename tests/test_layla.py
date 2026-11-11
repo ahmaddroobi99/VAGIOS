@@ -240,17 +240,22 @@ class HandsFreeAnswersTests(unittest.TestCase):
         # The browser add-on reports the page's address (fix/sec-s1-field-send-proof: never the title alone).
         actor.field.page_address = lambda _wid: "https://chatgpt.com/"
         clock = Clock()
-        queue = ["layla start dictation", "hello there", "layla send it", "approve", "approve submit"]
+        # Unnamed "approve submit" is shown and sends nothing (sec-s2-approvals-and-audit, 2026-11-11: tier 3 needs her
+        # name or the button); "Layla, approve submit" sends.
+        queue = ["layla start dictation", "hello there", "layla send it", "approve", "approve submit",
+                 "layla approve submit"]
         replies: list[str] = []
+        ignored: list[str] = []
         loop = HandsFree(record=lambda _keep_going: bytes(MIN_AUDIO_BYTES), decode=lambda _audio: queue.pop(0),
-                         act=lambda text: replies.append(actor.accept(text)), ignored=lambda _words: None,
+                         act=lambda text: replies.append(actor.accept(text)), ignored=ignored.append,
                          ready=lambda: True, actor=actor, gate=Gate(clock))
-        for _ in range(5):
+        for _ in range(6):
             loop.once()
             clock.now += 120
         self.assertEqual(replies[2], 'I will send "Hello there" to chatgpt.com in Firefox. Say approve '
                                      "submit to send the message in Firefox.")
         self.assertEqual(replies[3], "Say approve submit.")
+        self.assertEqual(ignored, ["approve submit"])
         self.assertEqual(replies[4], "Sent.")
         self.assertEqual(page.enters, 1)
 
