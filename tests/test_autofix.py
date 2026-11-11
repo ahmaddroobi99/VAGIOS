@@ -103,6 +103,25 @@ class FixLoopTests(unittest.TestCase):
         self.assertEqual(self.model.prompts, [])
 
 
+class SetupFileLoopTests(unittest.TestCase):
+    def setUp(self):
+        test_fixes.SetupFileTests.setUp(self)  # the failure is in the project's own conftest.py
+        self.model = Answers([test_fixes.SETUP_FIX])
+        self.actor.runtime.local_model = self.model
+
+    def test_the_lease_never_applies_a_model_change_to_the_tests_setup(self):
+        self.actor.accept("fix the failing tests")
+        said = self.actor.accept("approve")
+        self.assertFalse((self.root / "RAN").exists(), f"A leased apply ran the model's conftest.py: {said}")
+        leased = [record["capability"] for record in self.actor.runtime.audit.records
+                  if str(record["approval"]).startswith("lease ")]
+        self.assertEqual(leased, ["run_tests"])
+        self.assertEqual(said, "At the start, 1 failing. Round 1: no fix was proposed. The failures point to "
+                               "conftest.py, part of how the project is built and tested, which I will not have the "
+                               "model change. Fix it by hand, then say run the tests.")
+        self.assertEqual(self.model.prompts, [])
+
+
 class LeaseTests(unittest.TestCase):
     def setUp(self):
         self.now = [0.0]
