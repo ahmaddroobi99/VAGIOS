@@ -18,8 +18,10 @@ pay, delete or install is clicked only after "approve submit" (tier_for_label), 
 
 Nothing here clicks or moves the pointer. Names are data: page and screen text never sets a tier or becomes a command.
 The spoken paths: "what can i click" lists the fused elements and where they came from (run_list_controls), and
-"where is the save button" says where one is and which source saw it, or that it is not visible (run_locate). Neither
-reads a terminal's words: terminals are never numbered or read for controls (voice_os.hints).
+"where is the save button" says where one is and which source saw it, or that it is not visible (run_locate), from a
+fresh reading only, with names in quotes. Neither reads a terminal's words: terminals are never numbered or read for
+controls (voice_os.hints). Stop reaches every read: the token is checked around each source and goes to the OCR reader,
+whose helpers it tracks.
 """
 
 from __future__ import annotations
@@ -445,9 +447,35 @@ def _by(element: UIElement) -> str:
     return _BY[element.source]
 
 
+def _quoted(name: str) -> str:
+    """A name from a page, a program or the screen, said as quoted data: in double quotes, its own quotes made single,
+    so its words never read as part of what Voice OS says to do."""
+    return '"' + _shown(name).replace('"', "'") + '"'
+
+
+def _title(desktop: Any, wid: int) -> str | None:
+    try:
+        return str(desktop.title(wid) or "")
+    except Exception:
+        return None
+
+
+# What "where is" says only about elements read at most this long ago (UIElement.observed_at): the Bridge and the
+# tree answer within 2 s each and Tesseract in under 1 s on this laptop, so an older element is from a slow read the
+# window may have outlived.
+FRESH_SECONDS = 10.0
+_NOT_SEEN = "not visible"
+_CHANGED = "window changed while read"
+_STALE = "read too long ago"
+
+
 def run_locate(arguments: dict[str, str], ctx: Any) -> str:
     """Where the control with these words is in the window in use, which source saw it, and whether clicking it waits
-    for "approve submit"; or that it is not visible. Read only: nothing is pointed at or clicked."""
+    for "approve submit"; or that it is not visible. Read only: nothing is pointed at or clicked.
+
+    Only a fresh reading is said: nothing when the window's title or box changed while it was read, and no element
+    read more than FRESH_SECONDS ago. Names are quoted data (_quoted); no command is made from them: a name that holds
+    more than the words said is described, never spoken back as "say click <name>"."""
     label = arguments["label"]
     ctx.notes.pop("located", None)
     target = window_in_use(ctx.desktop)
@@ -455,19 +483,29 @@ def run_locate(arguments: dict[str, str], ctx: Any) -> str:
         return "I cannot see a window."
     if ctx.screen is None:
         return "I cannot read the screen."
+    seen = (_title(ctx.desktop, target.wid), _geometry(ctx.desktop, target.wid))
     found = locate(perceive(ctx.screen, target.wid, words=target.kind != "terminal", cancel=ctx.cancel), label)
-    if not found:
-        ctx.notes["located"] = "not visible"
-        return f"I cannot see {label} in {target.label}."
     geometry = _geometry(ctx.desktop, target.wid)
+    if (_title(ctx.desktop, target.wid), geometry) != seen:
+        ctx.notes["located"] = _CHANGED
+        return f"{target.label} changed while I read it, so I cannot say where {label} is. Ask again."
+    now = time.monotonic()
+    fresh = [item for item in found if now - item.element.observed_at <= FRESH_SECONDS]
+    if found and not fresh:
+        ctx.notes["located"] = _STALE
+        return f"Reading {target.label} took too long to be sure where {label} is now. Ask again."
+    found = fresh
+    if not found:
+        ctx.notes["located"] = _NOT_SEEN
+        return f"I cannot see {label} in {target.label}."
     ctx.notes["located"] = "; ".join(
         f"{item.element.source} at {item.element.center[0]}, {item.element.center[1]}" for item in found)
     if len(found) > 1:
-        shown = [f"{_shown(item.element.name)}, {_what(item.element)}"
+        shown = [f"{_quoted(item.element.name)}, {_what(item.element)}"
                  + (f" {_at(_place(item.element, geometry))}" if _place(item.element, geometry) else "")
                  + f" ({_FROM[item.element.source]})" for item in found[:3]]
         more = f"; and {len(found) - 3} more" if len(found) > 3 else ""
-        risky = [_shown(item.element.name) for item in found if item.tier == 3]
+        risky = [_quoted(item.element.name) for item in found if item.tier == 3]
         warn = f" Clicking {' or '.join(risky)} waits for approve submit." if risky else ""
         return f"I see {len(found)} places called {label} in {target.label}: {'; '.join(shown)}{more}.{warn}"
     item = found[0]
@@ -475,9 +513,10 @@ def run_locate(arguments: dict[str, str], ctx: Any) -> str:
     place = _place(element, geometry)
     where = f"{_at(place)} of {target.label}" if place else f"in {target.label}"
     x, y = element.center
-    said = f"{_shown(element.name)} is {_what(element)} {where}, at {x}, {y} on the screen. {_by(element)}"
+    said = f"{_quoted(element.name)} is {_what(element)} {where}, at {x}, {y} on the screen. {_by(element)}"
     if item.beyond(label):
-        said += f" That control says {item.whole}. Say click {item.whole} to press it; I will ask for approve submit."
+        said += (" Its name holds more than the words you said. To press it, say click and its whole name; I will "
+                 "ask for approve submit.")
     elif item.tier == 3:
         said += " Clicking it waits for approve submit."
     return said
@@ -487,7 +526,7 @@ def verify_locate(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool
     located = ctx.notes.get("located")
     if not isinstance(located, str):
         return False, said
-    return located != "not visible", located
+    return located not in {_NOT_SEEN, _CHANGED, _STALE}, located
 
 
 PACK = Pack(
