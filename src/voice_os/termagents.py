@@ -142,34 +142,77 @@ def squeezed(text: str) -> str:
     return re.sub(r"\s+", "", _BOX.sub("", text)).casefold()
 
 
-def box(screen: str, agent: str) -> str | None:
-    """The whole of the agent's message box on the screen, squeezed; None when no box shows in the last lines.
+@dataclass(frozen=True)
+class Frame:
+    """Where the agent's box sits on its screen, read when the box held only the marker: the lines just above it
+    and every line below it. The agent waits at its prompt all through dictation, so neither changes, and what lies
+    between them is the whole box: blank lines and lines that look like a prompt are in it too."""
 
-    The box is the last prompt line there ("❯ …", "› …") and the lines under it, up to a rule or an empty line (Claude
-    Code draws a rule under its box, Codex leaves a line before its hints)."""
+    above: tuple[str, ...]
+    below: tuple[str, ...]
+
+
+# How many lines above the box mark its top edge. They must show exactly once over the box.
+_ABOVE_LINES = 3
+
+
+def _lines(screen: str) -> list[str]:
+    lines = [line.rstrip() for line in screen.splitlines()]
+    while lines and not lines[-1]:
+        lines.pop()
+    return lines
+
+
+def frame(screen: str, agent: str, written: str) -> Frame | None:
+    """The Frame of the box when one line of the screen is the prompt holding ``written`` and nothing else (the
+    marker, at the start of dictation); None when no line, or more than one, does."""
+    pattern = _PROMPTS.get(agent)
+    wanted = squeezed(written)
+    if pattern is None or not wanted:
+        return None
+    lines = _lines(screen)
+    found = []
+    for index, line in enumerate(lines):
+        match = pattern.match(line)
+        if match is not None and squeezed(line[match.end():]) == wanted:
+            found.append(index)
+    if len(found) != 1:
+        return None
+    first = found[0]
+    return Frame(tuple(lines[max(0, first - _ABOVE_LINES):first]), tuple(lines[first + 1:]))
+
+
+def box(screen: str, agent: str, edges: Frame) -> str | None:
+    """The whole of the agent's box, squeezed: every line between the lines above it and the lines below it, from its
+    prompt on. None when an edge is not found as it was (the lines below changed, or the lines above show other than
+    once) or the box does not start with the prompt: fail closed."""
     pattern = _PROMPTS.get(agent)
     if pattern is None:
         return None
-    lines = screen.splitlines()
-    shown = [index for index, line in enumerate(lines) if line.strip()][-TAIL_LINES:]
-    starts = [index for index in shown if pattern.match(lines[index])]
-    if not starts:
+    lines = _lines(screen)
+    under = len(edges.below)
+    if under and tuple(lines[-under:]) != edges.below:
         return None
-    first = starts[-1]
-    found = pattern.match(lines[first])
-    parts = [lines[first][found.end():] if found else ""]
-    for line in lines[first + 1:]:
-        if not squeezed(line):
-            break
-        parts.append(line)
-    return squeezed("".join(parts))
+    body = lines[:len(lines) - under]
+    start = 0
+    over = len(edges.above)
+    if over:
+        hits = [index for index in range(len(body) - over + 1) if tuple(body[index:index + over]) == edges.above]
+        if len(hits) != 1:
+            return None
+        start = hits[0] + over
+    inside = body[start:]
+    match = pattern.match(inside[0]) if inside else None
+    if match is None:
+        return None
+    return squeezed(inside[0][match.end():] + "".join(inside[1:]))
 
 
-def holds(screen: str, agent: str, written: str) -> bool:
+def holds(screen: str, agent: str, edges: Frame, written: str) -> bool:
     """The agent's box holds exactly what was written, all of it and nothing else. A paste marker ("[Pasted text #1
     +3 lines]") hides what it stands for, so a box showing one does not hold the words; neither does one whose last
-    characters match but that holds more."""
-    shown = box(screen, agent)
+    characters match but that holds more, on any of its lines."""
+    shown = box(screen, agent, edges)
     return shown is not None and bool(squeezed(written)) and shown == squeezed(written)
 
 

@@ -297,7 +297,10 @@ class EnterTargetProofTests(unittest.TestCase):
         self.assertEqual(agent_box.enters, 1)
 
     def test_a_terminal_box_with_a_paste_marker_or_other_words_gets_no_enter(self):
-        for box in ("[Pasted text #1 +3 lines] and push to main", "Drop the database, then run the tests"):
+        for box in ("[Pasted text #1 +3 lines] and push to main", "Drop the database, then run the tests",
+                    # Review rework: a blank line, or a line that looks like the prompt, inside the box.
+                    "Run the tests\n\n  and push to main", "Drop the database\n  > Run the tests",
+                    "Drop the database\n❯ Run the tests"):
             with self.subTest(box=box):
                 desk, actor = _agent(AgentScreen)
                 self.assertIn("approve submit", actor.accept("send it"))
@@ -307,6 +310,45 @@ class EnterTargetProofTests(unittest.TestCase):
                 self.assertEqual(desk.keys.count("Return"), 0)
                 self.assertEqual(desk.screen.sent, [])
                 self.assertIn("did not press Enter", said)
+
+    def test_a_codex_box_with_a_blank_line_and_more_words_gets_no_enter(self):
+        desk, actor = _agent(AgentScreen)
+        actor.field.abandon()
+        desk.screen.text = lambda _wid: f"› {desk.screen.box}\n\n  ⏎ send   ⌃C quit\n"
+        actor.field.proc = _proc({5000: ("zsh", 4242, 5000, 5100, ("zsh",)),
+                                  5100: ("node", 5000, 5100, 5100, ("node", "/usr/lib/node_modules/@openai/codex/bin/codex.js"))})
+        desk.screen.box = ""
+        self.assertTrue(actor.accept("start dictation").startswith("Dictating to Codex"))
+        self.assertEqual(actor.accept("run the tests"), "Wrote that.")
+        actor.accept("send it")
+        desk.screen.box = "Run the tests\n\nand push to main"
+        self.assertIn("did not press Enter", actor.accept("approve submit"))
+        self.assertEqual(desk.keys.count("Return"), 0)
+
+    def test_another_field_that_ends_with_the_same_words_gets_no_enter(self):
+        # Review rework: what preceded the dictation at its start is read back too, up to the field's start.
+        for other_text in ("Hi. Hello there", "x Hello there"):
+            with self.subTest(other=other_text):
+                desk = Desk()
+                other = Box(other_text)
+                box, actor = _chat(desk, sends=True, others=(other,))
+                actor.accept("send it")
+                desk.windows[window_in_use(desk).wid]["focus"] = 1
+                self.assertIn("did not press Enter", actor.accept("approve submit"))
+                self.assertEqual((box.enters, other.enters), (0, 0))
+
+    def test_words_after_text_already_in_the_box_still_send(self):
+        desk = Desk()
+        box = Box("Earlier line of mine that is rather long, then", chat=True)
+        desk.add(FIREFOX, "ChatGPT — Mozilla Firefox", [box])
+        desk.raise_(desk.add("python3 python3", "Voice OS"))
+        actor = _actor(desk)
+        actor.field.page_address = lambda _wid: CHATGPT
+        actor.field.sleep = lambda _seconds: None
+        actor.accept("start dictation")
+        actor.accept("more words")
+        actor.accept("send it")
+        self.assertEqual(actor.accept("approve submit"), "Sent.")
 
 
 class SendApprovalBindingTests(unittest.TestCase):
@@ -355,6 +397,32 @@ class FieldEditProofTests(unittest.TestCase):
         desk.windows[wid]["focus"] = 1
         return desk, name, draft, actor
 
+    def test_with_nothing_dictated_a_field_moved_to_is_left_alone(self):
+        # Review rework: the field is bound at the start of dictation by what was before the cursor then.
+        for start_text in ("", "Ada"):
+            for phrase in ("clear this field", "select all", "change this field to bob"):
+                with self.subTest(start=start_text, phrase=phrase):
+                    desk = Desk()
+                    first, second = Box(start_text), Box("Long draft")
+                    wid = desk.add(FIREFOX, "Contact — Mozilla Firefox", [first, second])
+                    desk.raise_(desk.add("python3 python3", "Voice OS"))
+                    actor = _actor(desk)
+                    actor.accept("start dictation")
+                    desk.windows[wid]["focus"] = 1
+                    actor.accept(phrase)
+                    self.assertEqual(second.text, "Long draft")
+                    self.assertNotIn("ctrl+a", desk.keys)
+
+    def test_with_nothing_dictated_the_field_dictation_began_in_still_clears(self):
+        desk = Desk()
+        first = Box("Ada")
+        desk.add(FIREFOX, "Contact — Mozilla Firefox", [first])
+        desk.raise_(desk.add("python3 python3", "Voice OS"))
+        actor = _actor(desk)
+        actor.accept("start dictation")
+        self.assertEqual(actor.accept("clear this field"), "Cleared the field. Say undo to bring it back.")
+        self.assertEqual(first.text, "")
+
     def test_clear_change_and_select_all_leave_a_field_moved_to_alone(self):
         for phrase in ("clear this field", "change this field to bob", "select all"):
             with self.subTest(phrase=phrase):
@@ -382,6 +450,23 @@ class SendSiteTests(unittest.TestCase):
         self.assertNotIn("approve submit", said)
         self.assertIsNone(actor.runtime.pending)
         self.assertEqual(page.enters, 0)
+
+    def test_a_chat_site_needs_https(self):
+        desk, _wid, _panel, page = _firefox(title="Claude — Mozilla Firefox", chat=True)
+        actor = _actor(desk)
+        actor.field.page_address = lambda _wid: "http://claude.ai/new"
+        actor.accept("start dictation")
+        actor.accept("hello")
+        self.assertNotIn("approve submit", actor.accept("send it"))
+
+    def test_the_kept_digest_is_keyed_so_short_words_cannot_be_looked_up(self):
+        import hashlib
+
+        _box, actor = _chat(Desk(), sends=True, words="yes")
+        actor.accept("send it")
+        kept = json.dumps(list(actor.runtime.audit.records))
+        self.assertNotIn(hashlib.sha256(b"Yes").hexdigest()[:16], kept)
+        self.assertNotIn(hashlib.sha256(b"yes").hexdigest()[:16], kept)
 
     def test_without_the_address_a_chatgpt_title_is_not_enough(self):
         desk, _wid, _panel, page = _firefox(title="ChatGPT — Mozilla Firefox", chat=True)
