@@ -929,9 +929,26 @@ class CodeTests(Shortcuts):
         self.assertTrue(actor.accept("toggle the terminal").startswith(
             "Your VS Code keybindings.json changes Ctrl+Backtick"))
         self.assertEqual(actor.accept("show the problems"), "Pressed Ctrl+Shift+M in VS Code: problems.")
-        # Keys said by name are the person's own choice.
-        self.assertEqual(actor.accept("press control shift e"), "Pressed Ctrl+Shift+E in VS Code.")
-        self.assertEqual(desk.keys, [(wid, "ctrl+shift+m"), (wid, "ctrl+shift+e")])
+        # Keys said by name are refused too: what the file binds them to is not read (s3-press-keys-ignores-vscode-bindings).
+        self.assertEqual(actor.accept("press control shift e"), "Your VS Code keybindings.json changes Ctrl+Shift+E, "
+                                                                "so I do not know what it does there. Nothing was "
+                                                                "pressed.")
+        self.assertEqual(desk.keys, [(wid, "ctrl+shift+m")])
+
+    def test_a_key_the_keybindings_file_binds_is_not_pressed_by_name(self):
+        # s3-press-keys-ignores-vscode-bindings. Ctrl+Alt+P bound to git.push would push at tier 1.
+        keyactions.CODE_KEYBINDINGS.write_text(
+            '[\n  { "key": "ctrl+alt+p", "command": "git.push" }\n]\n', encoding="utf-8")
+        desk, wid = _desk()
+        actor = _actor(desk)
+        self.assertEqual(actor.accept("press control alt p"), "Your VS Code keybindings.json changes Ctrl+Alt+P, so I "
+                                                              "do not know what it does there. Nothing was pressed.")
+        self.assertEqual(desk.keys, [])
+        # Keys it does not name are pressed as before, and the same keys elsewhere.
+        self.assertEqual(actor.accept("press control shift p"), "Pressed Ctrl+Shift+P in VS Code.")
+        firefox, page = _desk(FIREFOX, "Docs — Mozilla Firefox")
+        self.assertEqual(_actor(firefox).accept("press control alt p"), "Pressed Ctrl+Alt+P in Firefox.")
+        self.assertEqual((desk.keys, firefox.keys), ([(wid, "ctrl+shift+p")], [(page, "ctrl+alt+p")]))
 
     def test_the_same_keys_are_pressed_elsewhere(self):
         desk, wid = _desk(FIREFOX, "Docs — Mozilla Firefox")

@@ -1145,6 +1145,15 @@ def run_press_keys(arguments: dict[str, str], ctx: Any) -> str:
         return never
     if context == FIREFOX and robot_check(target.title):
         return "This page is a robot check, which I do not answer, so I pressed nothing."
+    if context == VSCODE:
+        # A key keybindings.json binds may run anything there (git.push), whatever press_tier says of its keys.
+        rebound = code_rebound()
+        if rebound is None:
+            return "I cannot read VS Code's keybindings.json, so I do not know what its keys do there. Nothing was pressed."
+        changed_here = combo if combo in rebound else next((chord for chord in combo.split() if chord in rebound), "")
+        if changed_here:
+            return (f"Your VS Code keybindings.json changes {spoken_combo(changed_here)}, so I do not know what it "
+                    "does there. Nothing was pressed.")
     bound = shortcuts()
     if not bound:
         # Unread, any key may start a run dialog, the task manager or a logout here (Alt+F2, Super+R,

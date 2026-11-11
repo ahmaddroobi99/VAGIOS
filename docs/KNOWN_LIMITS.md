@@ -178,7 +178,7 @@ From each slice's finish report and review, one or two sentences each. Every phr
 - `go to the last tab` still means a switch to a tab named "last" (an older parse). Firefox's last-tab key is not offered, and `go to tab nine` is refused.
 - Desktop actions (`switch window`, `next workspace`, `show desktop`, `open the application menu`, `lock the screen`) need xfconf and a running xfwm4. If the shortcut list cannot be read, nothing is pressed. Whether the Whisker menu and show desktop change the active window is unverified; if they do not, the reply says unconfirmed.
 - Only Xfce Terminal gets keys, and only its own view keys (zoom, tabs, scrolling, copy, full screen). Other terminal emulators get no keys and are not scrolled.
-- Named VS Code actions use the Linux defaults read from VS Code 1.143.1 and refuse any key a `keybindings.json` changes; `press <keys>` presses what is said.
+- Named VS Code actions use the Linux defaults read from VS Code 1.143.1 and refuse any key a `keybindings.json` changes; so does `press <keys>` in VS Code. Keys an extension binds (its package.json contributes) are not read, so `press <keys>` in VS Code may still run an extension's command.
 - The comment above `clicks.KEY_LABELS` still says Enter is never pressed by voice. `press enter` now presses it once, after "approve submit" (tier 3), and never in VS Code.
 - Nothing was tried live (keys live steps 1–9).
 
