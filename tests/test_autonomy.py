@@ -278,11 +278,21 @@ class CommandTests(unittest.TestCase):
             ok, evidence = commands.verify_run_command(arguments, ctx, said)
             self.assertTrue(ok, evidence)
             self.assertIn("exit 1 (no match)", evidence)
-            # A tier-0 read that failed outright is not verified either.
-            arguments = {"project": "demo", "line": "cat missing.txt"}
-            said = commands.run_command(arguments, ctx)
+            # A tier-0 read that exits non-zero with output still read what it could (find over an unreadable
+            # folder); the evidence says how it ended.
+            (root / "locked").mkdir()
+            (root / "found.txt").write_text("x\n")
+            os.chmod(root / "locked", 0)
+            try:
+                arguments = {"project": "demo", "line": "find . -name found.txt"}
+                said = commands.run_command(arguments, ctx)
+            finally:
+                os.chmod(root / "locked", 0o700)
+            self.assertIn("exit code 1", said)
+            self.assertIn("found.txt", ctx.notes["command"].output)
             ok, evidence = commands.verify_run_command(arguments, ctx, said)
-            self.assertFalse(ok, evidence)
+            self.assertTrue(ok, evidence)
+            self.assertIn("exit 1 (a read: its output is in the log)", evidence)
 
     def test_secret_lines_in_output_are_withheld(self):
         run = commands.CommandRun("p", "cat x", 0, 0.1, "fine line\nAPI_KEY=zzz\n", "log")

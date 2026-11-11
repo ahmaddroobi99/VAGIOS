@@ -555,15 +555,24 @@ _NO_MATCH = frozenset({"grep", "rg"})
 
 
 def verify_run_command(arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
-    """Verified only when the command exited 0, or a search ended 1 for finding no match: a build, switch or script
-    that failed is never recorded as done, so a later plan step does not build on a state never reached."""
+    """A command that changes something or runs project code (tier 1-2) is verified only when it exited 0, so a
+    failed build, switch or script is never recorded as done and a later plan step does not build on a state never
+    reached. A tier-0 read is verified when it exited 0, when a search ended 1 for finding no match, or when it
+    ended otherwise with output (find or du over an unreadable folder, which or pip show of a missing name): what
+    it read is in the log, and the evidence says how it ended."""
     run = ctx.notes.get("command")
     if not isinstance(run, CommandRun) or run.timed_out or run.exit_code is None or not said.startswith("Ran "):
         return False, said
+    if run.exit_code == 0:
+        return True, f"exit 0; log {run.log}"
     checked = parse_line(arguments.get("line", ""))
-    if run.exit_code == 1 and not isinstance(checked, str) and checked.argv[0] in _NO_MATCH:
+    if isinstance(checked, str) or checked.tier != 0:
+        return False, f"exit {run.exit_code}; log {run.log}"
+    if run.exit_code == 1 and checked.argv[0] in _NO_MATCH:
         return True, f"exit 1 (no match); log {run.log}"
-    return run.exit_code == 0, f"exit {run.exit_code}; log {run.log}"
+    if run.output.strip():
+        return True, f"exit {run.exit_code} (a read: its output is in the log); log {run.log}"
+    return False, f"exit {run.exit_code}; log {run.log}"
 
 
 _SPOKEN = re.compile(r"^(?i:please\s+)?(?i:run|execute)\s+(?i:the\s+)?(?i:command)\s+(?P<line>.+)$")
