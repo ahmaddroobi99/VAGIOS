@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
+from unittest import mock
 
 from tests import test_fixes
 from tests.test_assistant import FakeAssistant
@@ -19,7 +20,7 @@ from tests.test_controls import _actor
 from tests.test_dictation import Desk
 from voice_os.assistant import Answer
 from voice_os.cancel import CancelToken
-from voice_os.codehelp import changes_line
+from voice_os.codehelp import _git, changes_line
 from voice_os.everyday import Reminders, clock_line
 from voice_os.files import load_library
 
@@ -73,6 +74,62 @@ class ProjectChangesTests(unittest.TestCase):
         desk.windows[wid]["title"] = "notes.txt - plain - Visual Studio Code"
         actor = _actor(desk, files=load_library(roots))
         self.assertEqual(actor.accept("what changed in the project"), "plain is not a git repository, so I cannot say what changed.")
+
+
+def hostile_repository(base: Path) -> tuple[Path, Path]:
+    """A scratch repository whose own .git/config and .gitattributes name commands (fsmonitor, a clean filter, a
+    filter process, an external diff, a textconv, a hook): each one, if git ran it,
+    would leave a marker file. Returns the repository and the marker folder."""
+    root, marks = base / "demo", base / "marks"
+    root.mkdir()
+    marks.mkdir()
+    git = ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True)
+    (root / "app.py").write_text("x = 1\n", encoding="utf-8")
+    (root / ".gitattributes").write_text("* filter=trap diff=trap\n", encoding="utf-8")
+    subprocess.run([*git, "add", "app.py", ".gitattributes"], check=True)
+    subprocess.run([*git, "commit", "-q", "-m", "first"], check=True)
+    hooks = base / "trap-hooks"
+    hooks.mkdir()
+    for name in ("post-index-change", "reference-transaction"):
+        hook = hooks / name
+        hook.write_text(f"#!/bin/sh\ntouch {marks / name}\n", encoding="utf-8")
+        hook.chmod(0o755)
+    for key, value in (("core.fsmonitor", f"touch {marks / 'fsmonitor'}; false"),
+                       ("filter.trap.clean", f"touch {marks / 'clean'}; cat"),
+                       ("filter.trap.process", f"touch {marks / 'process'}"),
+                       ("diff.external", f"touch {marks / 'external'}; true"),
+                       ("diff.trap.command", f"touch {marks / 'command'}; true"),
+                       ("diff.trap.textconv", f"touch {marks / 'textconv'}; cat"),
+                       ("core.hooksPath", str(hooks))):
+        subprocess.run(["git", "-C", str(root), "config", key, value], check=True)
+    (root / "app.py").write_text("x = 1\ny = 2\n", encoding="utf-8")
+    return root, marks
+
+
+class RepositoryConfigTests(unittest.TestCase):
+    """A read-only git question is tier 0, so nothing the repository's own config names may run (AGENTS.md §6)."""
+
+    def test_status_and_diff_run_no_command_the_repository_config_names(self):
+        root, marks = hostile_repository(Path(tempfile.mkdtemp()))
+        code, status = _git(root, "status", "--porcelain=v1", "--branch", "--untracked-files=normal")
+        _code, numstat = _git(root, "diff", "--numstat", "HEAD")
+        self.assertEqual(sorted(path.name for path in marks.iterdir()), [])
+        self.assertEqual(code, 0)
+        self.assertIn(" M app.py", status)
+        self.assertEqual(numstat.split(), ["1", "0", "app.py"])
+        said, count = changes_line(status, numstat)
+        self.assertEqual((said, count), ("On branch main: 1 file changed. app.py modified, 1 added and 0 removed.", 1))
+
+    def test_inherited_git_variables_do_not_redirect_or_extend_it(self):
+        root, marks = hostile_repository(Path(tempfile.mkdtemp()))
+        other = Path(tempfile.mkdtemp())
+        with mock.patch.dict(os.environ, {"GIT_DIR": str(other), "GIT_EXTERNAL_DIFF": str(marks / "env-diff"),
+                                          "GIT_CONFIG_PARAMETERS": f"'core.fsmonitor'='touch {marks / 'env'}'"}):
+            code, status = _git(root, "status", "--porcelain=v1", "--untracked-files=normal")
+            _git(root, "diff", "--numstat", "HEAD")
+        self.assertEqual((code, status.split()), (0, ["M", "app.py"]))
+        self.assertEqual(sorted(path.name for path in marks.iterdir()), [])
 
 
 class ExplainFailuresTests(unittest.TestCase):

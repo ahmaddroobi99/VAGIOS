@@ -58,12 +58,50 @@ ANSWER_SYSTEM = (
 _STATES = {"M": "modified", "A": "added", "D": "deleted", "R": "renamed", "C": "copied", "U": "in conflict", "?": "new"}
 
 
-def _git(root: Path, *arguments: str) -> tuple[int, str]:
+# What a repository's own configuration could make a read-only git question run, switched off for every call (S3,
+# 2026-11-11: core.fsmonitor and a filter process ran on "git status"): no fsmonitor, hooks, pager, external diff
+# or signature check. A filter driver is named by the repository, so each one it names is emptied too (_filters).
+_SAFE_CONFIG = ("core.fsmonitor=false", "core.hooksPath=/dev/null", "core.pager=cat", "diff.external=",
+                "log.showSignature=false", "status.submoduleSummary=false")
+# Commands that compare contents: no external diff or textconv, and no submodule (its own config is not checked).
+_NO_DIFF_COMMANDS = {"diff": ("--no-ext-diff", "--no-textconv", "--ignore-submodules=all"),
+                     "log": ("--no-ext-diff", "--no-textconv"), "status": ("--ignore-submodules=all",)}
+
+
+def _environment() -> dict[str, str]:
+    """The environment without secret-looking variables or inherited GIT_ ones (GIT_DIR, GIT_EXTERNAL_DIFF,
+    GIT_CONFIG_PARAMETERS could point git elsewhere or add commands), with no system config and no prompt."""
     environment = {name: value for name, value in os.environ.items()
-                   if not any(word in name.upper() for word in ("TOKEN", "SECRET", "PASSWORD", "KEY", "AUTH"))}
-    environment.update({"GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"})
+                   if not name.upper().startswith("GIT_")
+                   and not any(word in name.upper() for word in ("TOKEN", "SECRET", "PASSWORD", "KEY", "AUTH"))}
+    environment.update({"GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_NOSYSTEM": "1",
+                        "LC_ALL": "C"})
+    return environment
+
+
+def _filters(root: Path, environment: dict[str, str]) -> list[str]:
+    """``-c`` settings that empty every filter driver the repository's config names (reading config runs nothing)."""
     try:
-        done = subprocess.run(["git", "-C", str(root), *arguments], capture_output=True, timeout=GIT_SECONDS,
+        done = subprocess.run(["git", "-C", str(root), "config", "--name-only", "--get-regexp", r"^filter\."],
+                              capture_output=True, timeout=GIT_SECONDS, env=environment, stdin=subprocess.DEVNULL,
+                              check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    drivers = {line.rpartition(".")[0] for line in done.stdout.decode("utf-8", errors="replace").splitlines()
+               if line.count(".") >= 2}
+    return [part for driver in sorted(drivers)
+            for part in ("-c", f"{driver}.clean=", "-c", f"{driver}.smudge=", "-c", f"{driver}.process=",
+                         "-c", f"{driver}.required=false")]
+
+
+def _git(root: Path, *arguments: str) -> tuple[int, str]:
+    """git, read only, in ``root``: nothing its .git/config, .gitattributes or the inherited environment names runs."""
+    environment = _environment()
+    settings = [part for setting in _SAFE_CONFIG for part in ("-c", setting)] + _filters(root, environment)
+    command, *rest = arguments
+    try:
+        done = subprocess.run(["git", "--no-pager", "-C", str(root), *settings, command,
+                               *_NO_DIFF_COMMANDS.get(command, ()), *rest], capture_output=True, timeout=GIT_SECONDS,
                               env=environment, stdin=subprocess.DEVNULL, check=False)
     except (OSError, subprocess.TimeoutExpired):
         return -1, ""
