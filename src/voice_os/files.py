@@ -613,7 +613,7 @@ def secret_name(name: str, *, strict: bool = False) -> bool:
     token, kubeconfig, passwd and service-account rules unless ``strict`` (voice_os.fileplan) is set."""
     low = name.casefold()
     stem = low.split(".", 1)[0]
-    if (low.startswith(".env") or low in _SECRET_FILES or low.endswith(SECRET_SUFFIXES)
+    if (low.startswith(".env") or low.endswith(".env") or low in _SECRET_FILES or low.endswith(SECRET_SUFFIXES)
             or _SECRET_WORDS.search(low) is not None):
         return True
     if not strict and low.endswith(_CODE_SUFFIXES):
@@ -631,7 +631,8 @@ def is_secret(path: Path, *, strict: bool = False) -> bool:
     """A file Voice OS never reads, lists, searches or sends: its name looks secret (secret_name), or it is inside a
     folder that holds keys or passwords (SECRET_FOLDERS), unless it is source code or a document in a folder that is
     not hidden. ``strict`` (voice_os.fileplan) makes no exception for source code."""
-    code = not strict and path.name.casefold().endswith(_CODE_SUFFIXES)
+    code = (not strict and path.name.casefold().endswith(_CODE_SUFFIXES)
+            and not secret_name(path.name, strict=True))
     return secret_name(path.name, strict=strict) or any(
         part.casefold() in SECRET_FOLDERS and (part.startswith(".") or not code) for part in path.parts[:-1])
 

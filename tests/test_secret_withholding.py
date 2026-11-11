@@ -465,6 +465,14 @@ class PluralAndGapTests(unittest.TestCase):
                 self.assertNotIn(leak, _withhold(text)[0])
                 self.assertNotIn(leak, _claude_sent(text))
 
+    def test_more_credential_names(self):
+        for name in ("prod.env", "config/staging.env", "secrets/token.py", "keys/id_ed25519"):
+            with self.subTest(name=name):
+                self.assertTrue(is_secret(Path(name)))
+        for name in ("secrets/settings.py", "app/credentials/views.py", "token.py", "environment.py"):
+            with self.subTest(name=name):
+                self.assertFalse(is_secret(Path(name)))
+
 
 if __name__ == "__main__":
     unittest.main()
