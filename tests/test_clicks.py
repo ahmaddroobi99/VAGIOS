@@ -468,6 +468,31 @@ class ClickTests(unittest.TestCase):
         self.assertEqual(tokens, [actor.runtime.cancel])
         self.assertEqual(desk.clicks, [])
 
+    def test_stop_reaches_the_reads_of_a_confirming_labels_window_and_of_a_controls_words(self):
+        from voice_os.cancel import CancelToken
+        from voice_os.clicks import _shown, observe_context
+
+        desk, wid, _actor = _setup(SAVE_BAR)
+
+        def slow(_wid, cancel=None):
+            end = time.monotonic() + 3.0
+            while time.monotonic() < end:
+                if cancel is not None and cancel.cancelled:
+                    raise Cancelled()
+                time.sleep(0.02)
+            return list(SAVE_BAR)
+
+        screen = FakeScreen(SAVE_BAR)
+        screen.control_words = slow
+        for read in (lambda token: observe_context(desk, screen, wid, "notes.txt - Mousepad", "ok", cancel=token),
+                     lambda token: _shown(screen, wid, SAVE_BAR[1], cancel=token)):
+            token = CancelToken()
+            threading.Timer(0.3, token.cancel).start()
+            started = time.monotonic()
+            with self.assertRaises(Cancelled):
+                read(token)
+            self.assertLess(time.monotonic() - started, 1.5)
+
     def test_stop_immediately_after_click_interrupts_verification(self):
         desk, _wid, actor = _setup(SAVE_BAR)
         desk.on_click = lambda _x, _y: actor.cancel.cancel()

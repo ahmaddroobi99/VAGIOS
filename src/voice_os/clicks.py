@@ -30,6 +30,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from voice_os.a11y import Control
+from voice_os.cancel import Cancelled
 from voice_os.dictation import window_in_use
 from voice_os.screen import Word
 from voice_os.visualcheck import (
@@ -211,7 +212,7 @@ def browser_file_chooser(desktop: Any, wid: int, title: str) -> bool:
     return named and _window_kind(desktop, wid) == "dialog" and any(name in classes for name in _BROWSERS)
 
 
-def observe_context(desktop: Any, screen: Any, wid: int, title: str, label: str) -> str:
+def observe_context(desktop: Any, screen: Any, wid: int, title: str, label: str, cancel: Any = None) -> str:
     """What the window says around a label, as code reads it: "dialog" or "window", and for a confirming label the
     consequential words it carries ("dialog with push"). A window's text is read only for a confirming label."""
     dialog = _window_kind(desktop, wid) == "dialog"
@@ -223,7 +224,9 @@ def observe_context(desktop: Any, screen: Any, wid: int, title: str, label: str)
         tokens += _tokens(title)
     if dialog or " ".join(_tokens(label)) in AGREE:
         try:
-            tokens += [token for word in screen.control_words(wid) for token in _tokens(str(word.text))]
+            tokens += [token for word in _words(screen, wid, cancel) for token in _tokens(str(word.text))]
+        except Cancelled:
+            raise
         except Exception:
             # Unread, a dialog's label is still tier 2; an ordinary window's stays as its words make it.
             pass
@@ -304,7 +307,8 @@ def bind_click_context(arguments: dict[str, str], ctx: Any) -> str:
     if browser_file_chooser(ctx.desktop, target.wid, target.title):
         return CHOOSER_REFUSAL
     label = str(arguments.get("label", ""))
-    arguments["context"] = observe_context(ctx.desktop, ctx.screen, target.wid, target.title, label)
+    arguments["context"] = observe_context(ctx.desktop, ctx.screen, target.wid, target.title, label,
+                                           getattr(ctx, "cancel", None))
     marked = _marked(ctx.screen, target.wid, label, str(arguments.get("index", "only")))
     if marked:
         arguments["control"] = marked
@@ -463,10 +467,18 @@ def _accessible(screen: Any, wid: int) -> list[Control]:
         return []
 
 
-def _shown(screen: Any, wid: int, box: Word) -> str:
-    """The words the screen shows inside a control's box (screen pixels), in reading order; "" when unread."""
+def _words(screen: Any, wid: int, cancel: Any) -> list[Word]:
+    """Screen.control_words, given the step's token when there is one, so Stop ends its OCR helpers at once."""
+    return list(screen.control_words(wid) if cancel is None else screen.control_words(wid, cancel=cancel))
+
+
+def _shown(screen: Any, wid: int, box: Word, cancel: Any = None) -> str:
+    """The words the screen shows inside a control's box (screen pixels), in reading order; "" when unread. Stop
+    (``cancel``) is never taken for an unread screen."""
     try:
-        words = list(screen.control_words(wid))
+        words = _words(screen, wid, cancel)
+    except Cancelled:
+        raise
     except Exception:
         return ""
     inside = [word for word in words if word.conf >= _MIN_CONFIDENCE and _plain(word.text)
@@ -568,7 +580,8 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
     if confirm_label(label):
         # The window is read again: a dialog that now asks more than the one this was asked and approved in.
         bound = context_tier(label, arguments.get("context", ""))
-        now = context_tier(label, observe_context(desktop, ctx.screen, target.wid, target.title, label))
+        now = context_tier(label, observe_context(desktop, ctx.screen, target.wid, target.title, label,
+                                                     ctx.cancel))
         if now > bound:
             asked = "approve submit" if now >= 3 else "approve"
             return (f"The window around {label} in {target.label} asks more than before, so I did not click. "
@@ -620,7 +633,7 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
         # Its name came from the page or program: what the screen shows on it, and what the page says about it now,
         # must not name more than was said and approved (bind_click_context).
         approved = f"{label} {arguments.get('control', '')}"
-        shown = _shown(ctx.screen, target.wid, chosen.word)
+        shown = _shown(ctx.screen, target.wid, chosen.word, ctx.cancel)
         ctx.cancel.check()
         if _uncovered(page_items(shown), approved):
             return f"That control shows {shown}. Say click {shown} to press it; I will ask for approve submit."
