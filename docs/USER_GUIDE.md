@@ -324,6 +324,11 @@ details window, or Escape there. It cancels at once and also cuts a spoken reply
 the microphone: the worker's process group was gone 3.4 ms after a stop (docs/TESTLOG.md, 2026-10-28, S3 cancel),
 and with a fake desktop a stop returned in 201 ms and no later step ran (docs/TESTLOG.md, 2026-10-31, synthetic
 cancellation timing). A spoken stop through the microphone has not been timed: MIC-06 is MANUAL-PENDING.
+A command or test run that ignores the polite stop signal (a build or server that traps SIGTERM) is ended with
+SIGKILL 0.3 s later; measured without the microphone, its last write came 296-297 ms after Stop (docs/TESTLOG.md,
+2026-11-11, sec-s2-step-timeouts-and-stop). If a step runs past its time limit you hear "That timed out."; if its
+work still finishes afterwards, Voice OS says "A step that timed out finished after all: ..." and the log records
+it as unverified, and the same command is not started again until that work has ended.
 
 **Pause listening.** `pause listening`, or the **Pause** button, turns the microphone off. The orb turns orange:
 "Paused · microphone off". A plan that is running holds before its next step ("Paused the plan after 2 of 5 steps.

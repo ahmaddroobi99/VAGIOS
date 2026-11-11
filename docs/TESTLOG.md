@@ -2437,3 +2437,28 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
 - After the history split, test_fileops.py at the topic commit: 55 passed; at the dry-run commit: 57 passed.
 - Targeted run, the same 62 files as before: **1319 passed, 3199 subtests, 1 warning, 113.54 s**. PASS.
 - `mypy --strict src`: Success, 123 files. ruff: clean. capability_catalog --check: up to date.
+
+## 2026-11-11 07:00 MST — sec-s2-step-timeouts-and-stop
+
+Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9`.
+
+- Reverify probes on the export of 12acaa9 (under the lock): orchestration/test-writes-real-state **failed** (four
+  new logs in `<export>/state/commands` after the CommandTests/DeveloperFlowTests run); desktop/spoken-stop MIC-06
+  check **failed** ('while it works: "stop"'), its hands-free half passed. In the worktree: **1 passed** and
+  **2 passed**; the worktree's `state/commands` stayed empty.
+- New tests on the export of 12acaa9, worktree test files, under the lock: **9 failed, 1 passed**. Failures: late
+  helper stays in the utterance's groups; a late in-process effect leaves no record; a step ending just after its
+  limit says "That timed out."; the same step starts again while the late one runs; run_command and execute_tests
+  past their limit, and Stop during run_command, never end a SIGTERM-ignoring script (thread still alive after 3-4 s);
+  a tracked SIGTERM-ignoring helper survives Stop; a tier-2 command exiting 3 is verified. The passing one is the
+  spec_problem timeout_s regression test (enforced since p8-contract). Output:
+  `state/backups/program/s2-2026-11-11/sec-s2-step-timeouts-and-stop.fail-before.txt`. Worktree: **10 passed**.
+- Stop -> last side effect, a helper that ignores SIGTERM and writes every 20 ms, 5 runs (scratch probe with the
+  worktree's voice_os.cancel): 297.1, 296.4, 296.6, 296.9, 296.5 ms (SIGKILL after the 0.3 s grace). The tests
+  assert < 500 ms for Stop through run_command and for a tracked helper.
+- Targeted run under the lock: test_step_tokens, test_cancel_safety, test_devtools, test_autonomy, test_action_specs,
+  test_faults, test_parse_golden, test_voice_regression, test_m2 and every test file importing cancel, commands,
+  devtools or runtime (70 files, list in `sec-s2-step-timeouts-and-stop.files.txt`): **1483 passed, 5304 subtests,
+  1 warning, 129.27 s**. PASS.
+- `mypy --strict src`: Success, 123 files. ruff (src tests scripts): clean. ptt.py 1964 lines (unchanged).
+- MIC-06 remains MANUAL-PENDING; only its wording changed.

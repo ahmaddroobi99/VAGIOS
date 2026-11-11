@@ -2097,3 +2097,33 @@ Reviewer verdict `changes_requested` (state/backups/program/overnight-2026-11-11
 - **History rewritten (branch never pushed):** the combined fileops commit is now two (dry-run state; Stop part
   way), and the whole-word fix carries its own test. The pre-rewrite head is kept as the local branch
   `backup/s2-file-effects-pre-split` (d6f5215); the trees differ only by the reworked dry-run test.
+
+## 2026-11-11 — sec-s2-step-timeouts-and-stop
+
+Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9` (24ad410 + the reviewed sec-s2-file-effects batch).
+
+- **A timed-out step whose worker goes on is recorded when it ends (`runtime._once`, `_late`).** Python cannot
+  stop a thread, and a capability past its last token check cannot be made unable to commit in general, so the
+  record follows the world instead: when the worker ends after "That timed out.", an audit row is added for the same
+  task and step ("Finished after its time limit: ...", evidence "finished after its time limit; not verified", or
+  "ended after its time limit" when it ended with no result), and the runtime's speaker says "A step that timed out
+  finished after all: <goal>". It is never verified, as its notes can no longer be written (StepNotes). While that
+  worker lives, the same capability is refused ("... is still running, so I did not start it again.", evidence
+  "still running"), so a command said again cannot do the same thing twice. A worker that finishes within the 0.4 s
+  after its limit says and verifies its result (evidence suffix "; finished after its time limit") instead of
+  "That timed out.". Alternative rejected: refuse every step while any late worker lives (one hung read would block
+  unrelated commands).
+- **SIGKILL escalation (`cancel._signal`, `cancel.end_group`).** A signalled group gets SIGKILL after
+  `GRACE_SECONDS` = 0.3 s, only while it is its own group (pgid == leader pid, never our own group) and its leader
+  was never waited for, so its id cannot have been given to another program. run_command and execute_tests use
+  `end_group`: SIGTERM at the time limit, 0.3 s, SIGKILL, 0.3 s, then stop reading output a process outside the
+  group still holds open. 0.3 s keeps Stop -> last side effect under 500 ms (measured 296-297 ms for a helper that
+  ignores SIGTERM; a helper that honours it ends at once).
+- **A helper tracked on a cancelled token** is signalled once and forgotten in every token above it.
+- **run_command is verified only on exit 0**, or exit 1 of grep/rg (no match; evidence "exit 1 (no match)"),
+  at every tier: a failed read (cat of a missing file) is not verified either.
+- **Test hygiene:** CommandTests and DeveloperFlowTests patch `commands.LOGS`.
+- **MIC-06** now says to press Stop in the details window or Escape while the command runs; a spoken stop is heard
+  only between commands. MIC-06 stays MANUAL-PENDING.
+- Regression test added: `spec_problem` refuses a stored spec whose `timeout_s` differs (already enforced on the
+  base since p8-contract; the test passes there).
