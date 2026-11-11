@@ -89,6 +89,25 @@ class SanitizerTests(unittest.TestCase):
         self.assertEqual(clean_link("javascript:alert(1)"), "")
         self.assertEqual(clean_link("https://example.org/a?q=password:hunter2"), "")
         self.assertEqual(clean_link(WIKI), WIKI)
+        # S3 2026-11-11 memory/sanitizer-blocklist-gaps: an address that is a credential is not kept at all.
+        for secret in ("https://hooks.slack.com/services/T0000AAAA/B0000BBBB/XXXXxxxxXXXXxxxxXXXXxxxx",
+                       "https://example.org/reset-password/0123456789abcdef0123456789abcdef"):
+            with self.subTest(secret=secret):
+                self.assertEqual(clean_link(secret), "")
+
+    def test_the_named_key_shapes_of_the_shared_secret_predicate_are_refused(self):
+        """memory/sanitizer-blocklist-gaps' text part: closed before this batch by the shared predicate
+        (voice_os.files.SECRET_SHAPE through llm.scrub); kept here so it stays closed."""
+        for secret in ("Your secret key: sk_live_51HxAbCdEfGhIjKlMnOpQr", "Secret key: AbCdEfGh12345678IjKl",
+                       "Token glpat-AbCdEfGh1234567890xy", "Use hf_AbCdEfGhIjKlMnOpQrStUvWxYz0123",
+                       "npm_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789 is the publish token",
+                       "the secret key = rk_live_abcdefghijklmnop1234", "ya29.a0AfH6SMBabcdefghijklmnop"):
+            with self.subTest(secret=secret):
+                self.assertEqual(clean_text(secret), "")
+        for plain in ("How to reset your password - Google Help", "API key management best practices",
+                      "Session tokens explained"):
+            with self.subTest(plain=plain):
+                self.assertEqual(clean_text(plain), plain)
 
     def test_paths_through_hidden_or_secret_looking_parts_are_refused(self):
         for path in ("/home/a/.ssh/id_rsa", "/home/a/secrets/plan.txt", "/home/a/Documents/passwords.txt",
