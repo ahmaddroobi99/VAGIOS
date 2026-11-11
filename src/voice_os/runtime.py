@@ -167,6 +167,10 @@ class Runtime:
         self.desktop = desktop
         # Each step's worker thread sees its own child of the utterance's token as ``cancel`` (_once).
         self._step = threading.local()
+        # The capabilities whose step ran past its time limit and whose worker still runs: not started again until it
+        # ends (_once), so a command said again cannot do the same thing twice.
+        self._overdue: set[str] = set()
+        self._overdue_lock = threading.Lock()
         self.cancel = cancel
         self.audit = audit or AuditLog()
         self.dry_run = dry_run
@@ -660,7 +664,7 @@ class Runtime:
         verified = False
         for attempt in range(attempts):
             self.cancel.check()
-            said, verified, evidence = self._once(capability, step)
+            said, verified, evidence = self._once(capability, step, self._late(task, step, approval))
             task.evidence.append(evidence)
             if verified:
                 task.status = "verified"
@@ -676,13 +680,49 @@ class Runtime:
         self._log(task, step, approval=approval, outcome=said, verified=False, evidence=evidence)
         return said
 
-    def _once(self, capability: Any, step: Step) -> tuple[str, bool, str]:
+    def _late(self, task: Task, step: Step, approval: str) -> Callable[[str | None], None]:
+        """What is recorded, and said, when a step's worker ends after the step was reported timed out: its result
+        (None when it ended without one), never verified, as its notes could no longer be written (StepNotes)."""
+
+        def ended(said: str | None) -> None:
+            if said is None:
+                self._log(task, step, approval=approval, outcome="It ended after its time limit without finishing.",
+                          verified=False, evidence="ended after its time limit")
+                return
+            self._log(task, step, approval=approval, outcome=f"Finished after its time limit: {said}", verified=False,
+                      evidence="finished after its time limit; not verified")
+            if self.speaker is not None:
+                self.speaker(f"A step that timed out finished after all: {task.goal}")
+
+        return ended
+
+    def _once(self, capability: Any, step: Step,
+              late: Callable[[str | None], None] | None = None) -> tuple[str, bool, str]:
+        with self._overdue_lock:
+            if step.capability in self._overdue:
+                return ("The last time it was asked, that step ran past its time limit and is still running, so I did "
+                        "not start it again."), False, "still running"
         box: dict[str, Any] = {}
         # The step's own token: Stop cancels it with the utterance's; its time limit cancels it alone (voice_os.cancel).
         token = self.cancel.child()
+        # Whether the worker ended, and whether the step was reported timed out first, decided under one lock.
+        ending = threading.Lock()
 
         def work() -> None:
             self._step.cancel = token
+            try:
+                body()
+            finally:
+                with ending:
+                    box["done"] = True
+                    overdue = bool(box.get("overdue"))
+                if overdue:
+                    with self._overdue_lock:
+                        self._overdue.discard(step.capability)
+                    if late is not None:
+                        late(str(box.get("said") or "") if "said" in box else None)
+
+        def body() -> None:
             try:
                 if step.prepared is not None and (self.spec_problem(step.prepared)
                                                   or dict(step.prepared.arguments) != step.arguments):
@@ -712,11 +752,23 @@ class Runtime:
         worker.join(capability.timeout_s)
         # The step may have changed the desktop: what was seen before it is not reused after it.
         self.seen = None
+        overdue = ""
         if worker.is_alive():
             # Ends this step's helpers only: the utterance's token, its spoken reply and an app a step opened stay.
             token.cancel()
             worker.join(0.4)
-            return "That timed out.", False, "timeout"
+            with ending:
+                if not box.get("done"):
+                    # Still working in-process: what it does later is recorded then (_late), and it is not started
+                    # again meanwhile.
+                    box["overdue"] = True
+                    with self._overdue_lock:
+                        self._overdue.add(step.capability)
+                    return "That timed out.", False, "timeout"
+            if "said" not in box and not self.cancel.cancelled:
+                return "That timed out.", False, "timeout"
+            # It finished in the time given after its limit: what it did is said and verified as usual.
+            overdue = "; finished after its time limit"
         if box.get("cancelled") or self.cancel.cancelled:
             stopped = box.get("cancelled")
             raise Cancelled(*([stopped] if isinstance(stopped, str) else []))
@@ -728,7 +780,7 @@ class Runtime:
             return STALE_LINE, False, STALE
         said = str(box.get("said") or "")
         verified, evidence = capability.verify(step.arguments, self, said)
-        return said, verified, evidence
+        return said, verified, evidence + overdue
 
     def _log(self, task: Task, step: Step | None, *, approval: str, outcome: str, verified: bool, evidence: str) -> None:
         capability = self.capabilities.get(step.capability) if step is not None else None
