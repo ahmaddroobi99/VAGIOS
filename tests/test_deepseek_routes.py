@@ -267,7 +267,11 @@ class DeadlineTests(unittest.TestCase):
         pro, flash = Slow(now, _thinking(), _thinking()), Slow(now, _reply(_fenced(NEW)))
         chain = self._chain(now, pro, flash, Scripted("unused"))
         actor = _actor(self.desk, files=self.actor.runtime.files, local_model=chain)
-        said = actor.accept("propose a change to add a docstring to total")
+        # A cloud route is approved first (test_cloud_route); the step's time limit starts when it runs.
+        asked = actor.accept("propose a change to add a docstring to total")
+        self.assertTrue(asked.startswith(f"Say approve to send project files to OpenRouter {PRO}"), asked)
+        self.assertEqual(pro.seen, [])
+        said = actor.accept("approve")
         self.assertTrue(said.startswith("Proposed change to app.py"), said)
         # propose_change has 170 s; 15 s are kept for the rest of the step. After pro's 120 s, the retry would leave no
         # room for another model, so flash answers with the 35 s left.

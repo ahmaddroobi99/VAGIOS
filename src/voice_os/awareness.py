@@ -4,8 +4,10 @@ Read on request ("what is on my screen") and, for the window's Screen line, as
 a title every few seconds. Words come from OCR of the front window only; the
 screenshot is deleted as soon as it is read, and nothing seen is written to
 the log. "describe my screen" gives those words to the local model, which
-runs on this computer. Lines that look like keys or passwords are replaced
-before the model sees them.
+runs on this computer, unless config/agent.txt says ``cloud_screen_text yes``:
+then a cloud model of the chain may read them, only after "approve" (tier 2,
+voice_os.registry.ROUTED), and the question names it. Lines that look like
+keys or passwords are replaced before any model sees them.
 """
 
 from __future__ import annotations
@@ -118,10 +120,13 @@ def verify_list_windows(_arguments: dict[str, str], ctx: Any, said: str) -> tupl
     return isinstance(names, list), f"{len(names or [])} windows in the stacking order"
 
 
-def run_describe_screen(_arguments: dict[str, str], ctx: Any) -> str:
+def run_describe_screen(arguments: dict[str, str], ctx: Any) -> str:
     from voice_os.assistant import Answer
+    from voice_os.llm import routed
+    from voice_os.report import load_settings
 
-    model = getattr(ctx, "local_model", None)
+    # The local models of the chain only, unless cloud_screen_text allows the cloud route that was approved.
+    model = routed(getattr(ctx, "local_model", None), arguments, cloud_allowed=load_settings().cloud_screen_text)
     if model is None:
         return "The local model is not connected."
     problem: str = model.ready()

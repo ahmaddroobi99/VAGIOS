@@ -26,7 +26,7 @@ from voice_os.copying import paste_text
 from voice_os.forms import FormSession
 from voice_os.orchestrator import Hooks, Orchestrator
 from voice_os.planning import looks_like_task, plan_request
-from voice_os.rewrite import GRAMMAR_ONLY, INSTRUCTIONS as REWRITES, rewriter
+from voice_os.rewrite import GRAMMAR_ONLY, INSTRUCTIONS as REWRITES, rewrite_model, rewriter
 from voice_os.taskstore import TaskStore
 from voice_os.runtime import Runtime, send_task, submit_task
 from voice_os.apps import resolve_app
@@ -527,7 +527,7 @@ class Actor:
         if text in REWRITES and not self.field.drafting:
             if self.runtime.pending or self.forms.pending is not None:
                 return self._say("Say approve or reject the current action first.")
-            model = self.runtime.local_model
+            model = rewrite_model(self.runtime.local_model)
             if model is None or str(model.ready() or ""):
                 if text in GRAMMAR_ONLY:
                     return self._logged(self.writer.propose_revision())
@@ -1051,7 +1051,7 @@ class Actor:
         )
 
     def _answer(self, question: str) -> str:
-        """A question no command covers: the local model answers in words only and cannot act. Not logged as text."""
+        """A question no command covers: the window's chain answers, in words only. Not logged as text."""
         from voice_os.assistant import speakable
         from voice_os.codehelp import ANSWER_SYSTEM
 

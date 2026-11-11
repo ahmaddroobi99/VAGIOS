@@ -1042,6 +1042,13 @@ def _window_label(window: str) -> str:
 
 def goal_line(capability: str, arguments: dict[str, str]) -> str:
     """The task goal for one control, as shown in the plan and the audit log."""
+    route = arguments.get("route", "local")
+    if route != "local":
+        # A cloud route (voice_os.registry.ROUTED), read inside "Say approve to ...": what leaves, and for whom.
+        what = "the words on the screen" if capability == DESCRIBE_SCREEN else "project files"
+        spoken = {key: value for key, value in arguments.items() if key != "route"}
+        doing = _lowered(goal_line(capability, spoken)).replace(" with the local model", "")
+        return f"send {what} to {route}, a cloud model, to {doing}"
     if capability == SCREEN:
         return "Say what is on the screen."
     if capability == DESCRIBE_SCREEN:

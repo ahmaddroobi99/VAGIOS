@@ -10,10 +10,11 @@ in config/agent.txt, one "<name> <value>" per line:
     autonomy auto              auto: steps of tier 0-1 run without asking; plan: ask before each model plan
     cloud_page_text yes        page text for "summarize this page"
     cloud_command_output yes   scrubbed output of allowlisted developer commands, for the autopilot
-    cloud_screen_text no       OCR text of the front window, for the autopilot (titles are always shared)
+    cloud_screen_text no       OCR text of the front window, for the autopilot (titles are always shared),
+                               "describe my screen" (after approve) and drafts to rewrite
     cloud_choice_text no       the options a list shows ("choose for me": names and descriptions), for picking one;
                                when no, only your own words about what you like go to the model (voice_os.options)
-    cloud_files yes            project files for explanations, code changes and new tests
+    cloud_files yes            project files for explanations, code changes and new tests, each after approve
     providers openrouter groq gemini devdigest cerebras openrouter-free   ("providers local": the local model only)
     route plan groq gemini     one kind of request (plan, check, summary, code) asks these providers in this order
 

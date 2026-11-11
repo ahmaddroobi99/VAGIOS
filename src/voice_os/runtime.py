@@ -149,7 +149,9 @@ class Runtime:
         self.dictation: Any = None
         # The Claude API client for read-only explanations. Set by the actor; None in tests unless faked.
         self.assistant: Any = None
-        # The local model on this computer, the default for explanations.
+        # The window's model chain (llm.files_model): the local model alone with cloud_files no, else the cloud
+        # providers of config/agent.txt first. Screen words and drafts go to its local models only (llm.local_only)
+        # unless cloud_screen_text allows; project files go to a cloud route after "approve" (registry.ROUTED).
         self.local_model: Any = None
         # The model for autopilot plans and summaries: free cloud providers, then the local model (voice_os.llm).
         self.agent_model: Any = None

@@ -190,11 +190,12 @@ def run_propose_fix(arguments: dict[str, str], ctx: Any) -> str:
         shown[relative] = text
         if relative in sources:
             edits[relative] = (text, snapshot)
-    from voice_os.llm import for_purpose, within_step
+    from voice_os.llm import routed, within_step
 
-    # The chain's "change" route (else its "code" route; config/agent.txt), or the local model alone when project
-    # files stay here; bounded by this step's time limit and Stop.
-    model = within_step(for_purpose(ctx.local_model, "change"), ctx, "propose_fix")
+    # The chain's "change" route (else its "code" route; config/agent.txt), or its local models alone when project
+    # files stay here or the step's route is local (a cloud route is approved first: registry.ROUTED); bounded by
+    # this step's time limit and Stop.
+    model = within_step(routed(ctx.local_model, arguments, "change"), ctx, "propose_fix")
     if model is None or str(model.ready() or ""):
         why = str(model.ready()) if model is not None else "no local model is set up."
         return f"Proposing a fix needs the local model: {why}"

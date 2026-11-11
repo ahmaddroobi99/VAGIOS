@@ -323,9 +323,13 @@ def _explain(arguments: dict[str, str], ctx: Any, model: Any, missing: str, size
 
 
 def run_explain_architecture(arguments: dict[str, str], ctx: Any) -> str:
-    """The local model, on this computer. Nothing leaves it."""
+    """The model chain of config/agent.txt (llm.files_model): on a local route the local model alone, on this
+    computer; on a cloud route the files go to that provider, after "approve" (tier 2, voice_os.registry.ROUTED)."""
+    from voice_os.llm import routed
+
     return _explain(
-        arguments, ctx, getattr(ctx, "local_model", None), "The local model is not connected.", _LOCAL_BUNDLE,
+        arguments, ctx, routed(getattr(ctx, "local_model", None), arguments), "The local model is not connected.",
+        _LOCAL_BUNDLE,
         "Or say ask claude to explain the architecture.",
     )
 

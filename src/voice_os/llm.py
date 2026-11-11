@@ -56,7 +56,7 @@ from voice_os.assistant import KEY_FILE, Answer, key_from_file, speakable
 from voice_os.cancel import CancelToken
 from voice_os.files import scrub_text
 from voice_os.paths import ROOT, STATE
-from voice_os.report import PURPOSES
+from voice_os.report import PURPOSES, is_cloud
 
 MODELS_FILE = ROOT / "config" / "cloud-models.txt"
 USAGE_LOG = STATE / "logs" / "model-usage.jsonl"
@@ -754,5 +754,44 @@ def files_model(chain: Any) -> Any:
     return chain if load_settings().cloud_files else LocalModel()
 
 
-__all__ = ["PROVIDERS", "Budget", "CloudModel", "ModelChain", "Provider", "agent_chain", "default_chain", "files_model", "for_purpose",
-           "purpose_word", "record_usage", "scrub", "speakable", "usage_summary", "within_step"]
+# The bound "route" of a capability that sends project files or screen words to a model (voice_os.registry ROUTED):
+# LOCAL, or the label of the cloud model that would answer, which the approval question names.
+LOCAL_ROUTE = "local"
+_LABEL_CHARACTERS = re.compile(r"[^A-Za-z0-9 ./:_-]")
+
+
+def local_only(model: Any) -> Any:
+    """``model`` without its cloud providers: the local models of a chain (None when it has none), the model
+    itself when it runs here, None for a cloud model."""
+    if isinstance(model, ModelChain):
+        kept = [member for member in model.models if not is_cloud(member)]
+        return ModelChain(kept, model.purpose, clock=model.clock, budget=model.budget) if kept else None
+    return None if model is None or is_cloud(model) else model
+
+
+def route_label(model: Any, purpose: str = "", cloud_allowed: bool = True) -> str:
+    """Where a request of ``purpose`` would go now: LOCAL_ROUTE when the first ready model of that route runs on
+    this computer (or none is ready, or ``cloud_allowed`` is False), else that cloud model's label. Computed in code
+    from the configured chain, never from a model's answer."""
+    chain = for_purpose(model, purpose) if purpose else model
+    members = chain.models if isinstance(chain, ModelChain) else [chain] if chain is not None else []
+    first = next((member for member in members if not member.ready()), None)
+    if not cloud_allowed or first is None or not is_cloud(first):
+        return LOCAL_ROUTE
+    label = _LABEL_CHARACTERS.sub("", str(getattr(first, "label", ""))).strip()[:80]
+    return label if label and label != LOCAL_ROUTE else "a cloud model"
+
+
+def routed(model: Any, arguments: Mapping[str, str], purpose: str = "", cloud_allowed: bool = True) -> Any:
+    """The model a routed capability asks: the chain's ``purpose`` route, kept to its local models when the step's
+    bound route is local (what was approved, or asked at all, was "on this computer") or ``cloud_allowed`` is
+    False. A step run without the runtime's binder (a direct call) has no route and keeps the chain."""
+    chain = for_purpose(model, purpose) if purpose else model
+    if not cloud_allowed or arguments.get("route") == LOCAL_ROUTE:
+        return local_only(chain)
+    return chain
+
+
+__all__ = ["LOCAL_ROUTE", "PROVIDERS", "Budget", "CloudModel", "ModelChain", "Provider", "agent_chain", "default_chain",
+           "files_model", "for_purpose", "local_only", "purpose_word", "record_usage", "route_label", "routed", "scrub",
+           "speakable", "usage_summary", "within_step"]

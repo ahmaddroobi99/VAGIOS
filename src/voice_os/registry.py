@@ -192,6 +192,9 @@ def validate(capability: Capability, arguments: dict[str, Any]) -> str | None:
         set(arguments) != {"project", "line"} or isinstance(parse_line(arguments.get("line", "")), str)
     ):
         return "bad argument"
+    if "route" in capability.bound_arguments and "route" in arguments:
+        # The bound route (_route_binder) is checked here; the spoken arguments are checked without it.
+        arguments = {key: value for key, value in arguments.items() if key != "route"}
     if capability.name in controls.CAPABILITIES and not _control_arguments_ok(capability.name, arguments):
         return "bad argument"
     return None
@@ -1107,3 +1110,34 @@ CAPABILITIES[controls.PICK] = replace(CAPABILITIES[controls.PICK], bind=bind_pic
 # A click's window is observed before its tier is computed: a confirming label carries the dialog's words.
 CAPABILITIES[controls.CLICK] = replace(CAPABILITIES[controls.CLICK], bind=bind_click_context,
                                        bound_arguments=frozenset({"context", "control"}))
+
+# Project files and screen words go where config/agent.txt's chain would send them now (voice_os.llm.route_label),
+# bound before the tier is computed: a cloud route is tier 2, as the same files sent to Claude are (explain_with_claude),
+# and the question names the provider. The binder always writes the route it finds, so a step that names its own
+# route (a model's plan) cannot lower its tier. The purpose is the chain's route each one asks (voice_os.report).
+from voice_os.llm import LOCAL_ROUTE, route_label  # noqa: E402
+
+ROUTED = {controls.EXPLAIN: "", controls.EXPLAIN_FILE: "code", controls.EXPLAIN_FAILURES: "code",
+          controls.PROPOSE_CHANGE: "change", controls.PROPOSE_FIX: "change", controls.PROPOSE_TESTS: "change",
+          controls.DESCRIBE_SCREEN: ""}
+
+
+def _route_binder(name: str) -> Callable[[dict[str, str], Any], str]:
+    def bind(arguments: dict[str, str], ctx: Any) -> str:
+        from voice_os.report import load_settings
+
+        # Screen words may go to a cloud model only while cloud_screen_text says yes.
+        allowed = name != controls.DESCRIBE_SCREEN or load_settings().cloud_screen_text
+        arguments["route"] = route_label(getattr(ctx, "local_model", None), ROUTED[name], allowed)
+        return ""
+
+    return bind
+
+
+def route_tier(arguments: dict[str, str]) -> int:
+    return 0 if arguments.get("route", LOCAL_ROUTE) == LOCAL_ROUTE else 2
+
+
+for _name in ROUTED:
+    CAPABILITIES[_name] = replace(CAPABILITIES[_name], bind=_route_binder(_name), tier_of=route_tier,
+                                  bound_arguments=frozenset({"route"}))

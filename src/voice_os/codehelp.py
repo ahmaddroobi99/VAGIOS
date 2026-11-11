@@ -132,7 +132,7 @@ def verify_project_changes(_arguments: dict[str, str], ctx: Any, said: str) -> t
     return isinstance(count, int) and said.startswith("In "), f"git status read; {count} changed files"
 
 
-def run_explain_failures(_arguments: dict[str, str], ctx: Any) -> str:
+def run_explain_failures(arguments: dict[str, str], ctx: Any) -> str:
     from voice_os.devtools import TestRun
     from voice_os.fixes import failing_files, failure_lines
 
@@ -146,10 +146,11 @@ def run_explain_failures(_arguments: dict[str, str], ctx: Any) -> str:
         log_text = Path(run.log).read_text(encoding="utf-8", errors="replace")
     except OSError:
         return "I could not read the last test output. Run the tests again."
-    from voice_os.llm import for_purpose
+    from voice_os.llm import routed
 
     reasons = failure_lines(log_text)
-    model: Any = for_purpose(getattr(ctx, "local_model", None), "code")
+    # The chain's "code" route; its local models alone unless a cloud route was approved (registry.ROUTED).
+    model: Any = routed(getattr(ctx, "local_model", None), arguments, "code")
     problem = str(model.ready() or "") if model is not None else "no local model is set up."
     if problem:
         errors = [line.removeprefix("E").strip() for line in reasons if line.startswith("E")]
@@ -292,7 +293,8 @@ FILE_SYSTEM = (
 
 
 def run_explain_file(arguments: dict[str, str], ctx: Any) -> str:
-    """The file open in VS Code (or a named one), explained by the local model; secret lines withheld."""
+    """The file open in VS Code (or a named one), explained by the chain's "code" route: the local model, or a
+    cloud model after "approve" (registry.ROUTED); secret lines withheld."""
     from voice_os.files import WITHHELD, _withhold
     from voice_os.patches import _target_file
     from voice_os.projects import resolve
@@ -307,9 +309,9 @@ def run_explain_file(arguments: dict[str, str], ctx: Any) -> str:
     relative = str(path.relative_to(root.path))
     if is_secret(path):
         return f"{relative} looks like a secret file, so I will not read it."
-    from voice_os.llm import for_purpose
+    from voice_os.llm import routed
 
-    model: Any = for_purpose(getattr(ctx, "local_model", None), "code")
+    model: Any = routed(getattr(ctx, "local_model", None), arguments, "code")
     problem = str(model.ready() or "") if model is not None else "no local model is set up."
     if problem:
         return f"Explaining a file needs the local model: {problem}"
