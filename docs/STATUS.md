@@ -56,6 +56,11 @@ independent review; acceptance gate**.
 - **Same-title tabs.** Without the Bridge, two Firefox tabs with the same title are not told apart (acceptance
   step 2).
 - **Windows without a pid.** A window without `_NET_WM_PID` is refused for tier-1-or-higher steps (step 7).
+- **Sending without the add-on** (2026-11-10, `fix/sec-s1-field-send-proof`): `send it` on ChatGPT, Claude or Grok
+  needs the browser add-on's page address; the title no longer counts. A terminal agent's box must show exactly
+  the dictated words, so a paste that the agent folds into "[Pasted text …]" is not sent. With nothing dictated,
+  `clear this field` cannot tell a second filled field from the first (one character before the cursor is all it
+  reads).
 - Older stored specs (format below 4) need a fresh plan; history is retained. The separate Phase 7 form
   effect-verification issue remains open. Binding protects only the observed form snapshot.
 

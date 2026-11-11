@@ -1495,3 +1495,33 @@ Written 2026-11-10 21:56 MST, after the independent review in main `state/backup
   the token prefixes, ...) is not searched; output is the same with and without that check over 351 files, and
   `_withhold` over this repository's .py files went from 6.9 s to 1.5 s. Known limit: a plural name with an unquoted
   value after `=` (`tokens = abc`) is not counted, so code such as `tokens = parts` is kept.
+
+## 2026-11-10 — Field proof before Enter and whole-field keys, send approvals bound to the words (`fix/sec-s1-field-send-proof`)
+
+Security batch sec-s1-field-send-proof (base `f50a5fd`), four items, all reproduced on an export of `f50a5fd`.
+
+- **Enter needs the field proved now (s1-enter-target-not-proved).** `_check_target` sees the window and its title
+  only; VS Code without accessibility gives an empty place that passed, and a page's focused element was never
+  read. `FieldDictation._unproved` now reads the dictated words back before the cursor (the module's
+  Shift+Left/Ctrl+Insert proof, then Right) right before Enter in `send` and `submit`; with none dictated, one
+  character of text must read back. Anything else stops dictation and presses nothing. Chosen over accessibility
+  because Snap Firefox and VS Code expose none here. For a terminal agent `termagents.shows` (last 60 squeezed
+  characters, or "[pastedtext" anywhere) is replaced by `termagents.holds`: the box, from the last prompt line to
+  the rule or blank line under it, must equal the words. A box with other words at start is refused too, since
+  they would be sent with the message. Cost: a paste the agent folds into "[Pasted text …]" can no longer be sent.
+- **The approval is bound to the words (s2-send-approval-unbound-arguments).** `send_message` and `submit_form`
+  take one argument, `message`: `dictation.words_digest` of the words (16 hex characters), never the words. So
+  every ask has its own digest. Each has a preview (said before "Say approve submit …": the words, the box and the
+  site), and `Runtime.approve` makes the preview again: words changed while it waits (`undo last action` runs
+  before the pending guard in ptt) make it not ready, the spec digest becomes "changed" and the grant is refused.
+  `send`/`submit` compare the digest again before any key. The pending audit record now keeps the request and
+  the preview's length, not the preview (for every capability with a preview: the words may be private, as
+  ActionSpec.preview_digest already assumed). ptt.py stays at 1987 lines (the undo order is handled by the digest).
+- **Whole-field keys prove the field (s2-clear-field-no-selection-proof).** `select_all`, `clear_field` and (through
+  it) `replace_field` run the same proof before Ctrl+A. Known limit: with nothing dictated, a second text field
+  holding text reads the same as the first.
+- **Chat sites by address (s3-can-send-by-page-title).** `can_send` no longer folds the title for "chatgpt",
+  "claude" or "grok". It takes the address the browser add-on reports for the window
+  (`BridgeScreen.page_address`, which already checks the reported title against the window's) and accepts
+  chatgpt.com, chat.openai.com, claude.ai and grok.com or a site under them; no address, no Enter. The ask names the
+  site ("to chatgpt.com in Firefox"). Address-bar OCR was not added: the add-on is the reliable source.

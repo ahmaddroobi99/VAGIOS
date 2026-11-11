@@ -2066,3 +2066,24 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
 - **Static checks:** `mypy --strict src`: Success: no issues found in 118 source files. `ruff check src tests
   scripts`: All checks passed! `scripts/capability_catalog.py --check`: up to date. `ptt.py` 1987,
   `autopilot.py` 1092, unchanged.
+
+## 2026-11-10 23:26 MST — sec-s1-field-send-proof (`fix/sec-s1-field-send-proof`, base `f50a5fd`, commit `bc02726`)
+
+- **Fail before:** the new tests in `tests/test_send_verification.py` (`EnterTargetProofTests`,
+  `SendApprovalBindingTests`, `FieldEditProofTests`, `SendSiteTests`) run on an export of `f50a5fd` with
+  PYTHONPATH=<export>/src:<export>, under the lock: **12 failed, 11 passed** (subtests included in the failures). Among
+  them: a dialog button got Enter ("(0, 1) != (0, 0)"), VS Code's terminal got Enter with no accessibility, the
+  terminal box "[Pasted text #1 +3 lines] and push to main" and "Drop the database, then run the tests" each got
+  Enter ("1 != 0"), "undo last action" while waiting then "approve submit" said "Sent." with the first phrase only,
+  two messages had one digest ("1 != 2"), "clear this field" in a field the cursor moved to erased "My long draft
+  of a complaint", and a GitHub page titled "Fix claude plugin …" was asked "Say approve submit to send …".
+  Output: main `state/backups/program/overnight-2026-11-11/sec-s1-field-send-proof.before.txt`.
+- **Pass after:** the same file 23 passed. Changed expectations: the send and submit asks now begin with the preview
+  (`tests/test_dictation.py` two tests, `tests/test_morning_setup.py` one); chat-page fakes report an address.
+- **Targeted run** under the lock (56 files: every test file that imports dictation or termagents or names
+  send_message, submit_form, previews, save_summary or the capability catalog, plus test_parse_golden,
+  test_voice_regression, test_m2, test_task_approvals, test_bound_targets, test_target_faults, test_approvals,
+  test_size_budget, test_morning_setup, test_agentjobs): **1237 passed, 4391 subtests passed in 88.94s**.
+- **Static checks:** `mypy --strict src`: Success: no issues found in 118 source files. `ruff check src tests
+  scripts`: All checks passed! `scripts/capability_catalog.py --check`: up to date after regenerating
+  (send_message and submit_form now list the argument "message"). `ptt.py` 1987 lines, unchanged.

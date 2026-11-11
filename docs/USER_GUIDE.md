@@ -208,13 +208,13 @@ yes or no." Say `yes` only when it is. Anything else, or 30 seconds without an a
 | `comma`, `period`, `question mark`, `new line`, `new paragraph` | Punctuation and line breaks. Enter is never pressed. |
 | `delete the last sentence`, `replace the last word with there` | Changes only text Voice OS wrote, after checking that it is still just before the cursor. |
 | `undo` (or `scratch that`) | Undoes Voice OS's last change in the field. |
-| `select everything` | Selects the whole field; the next phrase replaces it. |
+| `select everything` | Selects the whole field; the next phrase replaces it. Like `clear this field`, it first checks that your words (or, with none yet, text) are before the cursor. |
 | `paste it` | Pastes the clipboard as a phrase and reads it back. Up to 2,000 characters. |
 | `next field` | Moves to the next field on a Firefox page and proves it before typing. |
 | `read this field`, `change this field to london`, `clear this field` | A field on a Firefox page: read it, replace it, empty it. |
 | `pause dictation`, `resume dictation` | Pause, and go on. |
-| `send it` | Only in ChatGPT, Claude or Grok, or a coding agent's box in VS Code. Waits for `approve submit`, then presses Enter once. |
-| `submit the form` | A field on a Firefox page. Waits for `approve submit`, then presses Enter once. |
+| `send it` | Only in ChatGPT, Claude or Grok (known by the page's address from the browser add-on, never by its title), or a coding agent's box. First says the words and where they go, then waits for `approve submit`. If the words change meanwhile (`undo last action`, say), the approval no longer counts. Right before Enter your words must read back before the cursor; if a dialog or another field took the keyboard, nothing is pressed and dictation stops. |
+| `submit the form` | A field on a Firefox page. Waits for `approve submit`, checks the field again, then presses Enter once. |
 | `stop dictation` | Ends dictation. |
 
 **Writing in Mousepad.** With Mousepad in front, `start writing`, then speak. `write hello period` inserts
@@ -855,7 +855,9 @@ In Xfce Terminal running `claude` or `codex`, `start dictation` types into the a
 while the program in front of the terminal's shell is that agent and its screen shows the message box: nothing is
 typed while the agent asks a question ("Do you want to proceed? 1. Yes …") or works ("esc to interrupt"), and words
 starting with ! / # @ or ? are refused (they would run a command or open a picker there). Each phrase is read back
-on the screen. `send it` waits for `approve submit`, then presses Enter once. Editing commands are refused in the
+on the screen, and the whole box must be your words: words already in the box at the start, a box edited by hand or
+one that shows a paste marker (`[Pasted text #1 +3 lines]`) instead of the words stops dictation or sending.
+`send it` waits for `approve submit`, then presses Enter once. Editing commands are refused in the
 terminal: say `stop dictation` and fix the words yourself. Live on 2026-11-03 with Claude Code 2.1.317 (nothing
 sent).
 
