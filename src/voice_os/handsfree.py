@@ -19,7 +19,9 @@ dictation. The words are judged as the actor will read them (parse.heard_words
 then parse.strip_aios), so "i approve submit" or "approve submit." are the
 same words; the sounds heard for "AIOS", "computer" and the other old wake
 words do not name her for it. Said without her name it is shown, and while a
-tier-3 approval waits she answers HINT; nothing is granted. Listening pauses while Voice OS speaks and
+tier-3 approval waits she answers HINT, once per request; for
+ECHO_GUARD_SECONDS after saying it no tier-3 grant is taken (it holds the
+words of one); nothing is granted. Listening pauses while Voice OS speaks and
 while the button is held.
 
 Paused ("Layla, pause listening") still listens, with the lamp and orb saying
@@ -61,6 +63,9 @@ _RESUME_AFTER = frozenset({"resume layla", "resume listening layla"})
 _TIER_3 = "approve submit"
 # Said when those words are heard without her name while a tier-3 approval waits (HandsFree.once).
 HINT = "Say Layla, approve submit. Nothing has been sent."
+# The hint holds a whole named grant, so for this long after it has been said no tier-3 grant is taken: an echo of her
+# own voice (longer than the window's 0.6 s echo guard) must not approve. Said once per waiting request.
+ECHO_GUARD_SECONDS = 2.5
 _ANSWERS = frozenset({"approve", "approve step", "approve submit", "reject", "reject step", "yes", "no", "yeah", "nope"})
 
 
@@ -159,11 +164,15 @@ def _sounds_then_a_name(text: str) -> bool:
     return not text.startswith(("open ", "go to ", "navigate to ")) and _opens_by_name(text)
 
 
-def _tier_3_waits(actor: Any) -> bool:
-    """A tier-3 approval waits: the broker's request (a step, the actor's own question), a send or a form submit."""
+def _tier_3_waiting(actor: Any) -> str:
+    """Which tier-3 approval waits ("" for none): the broker's request by its id (a step, the actor's own question),
+    else a send or a form submit by what holds it."""
     request = actor.approvals.waiting()
-    return (request is not None and request.tier >= 3) or bool(actor.field.awaiting_confirmation) or bool(
-        actor.forms.submit_pid)
+    if request is not None and request.tier >= 3:
+        return str(request.request_id)
+    if actor.field.awaiting_confirmation:
+        return f"send:{id(actor.field)}"
+    return f"submit:{actor.forms.submit_pid}" if actor.forms.submit_pid else ""
 
 
 class Gate:
@@ -185,6 +194,9 @@ class Gate:
         self.named_until = 0.0
         # What to say about the last words ignored ("" for nothing): HINT for tier-3 words without her name.
         self.hint = ""
+        # The waiting request the hint was said for (said once per request), and until when no tier-3 grant is taken.
+        self.hinted = ""
+        self.grant_after = 0.0
 
     def conversing(self) -> float:
         """Seconds left in the conversation (no name needed for commands); 0 when the name is needed."""
@@ -205,11 +217,15 @@ class Gate:
             # R7): a video or someone nearby must not send, submit or delete. Only her own name counts, said with
             # the words or alone just before them; "a i o s", "computer" and name-like sounds do not.
             words = heard_words(heard)
+            if self.clock() < self.grant_after:
+                # Just after her hint: maybe its echo. Not granted, and not hinted again.
+                return None
             # After the name alone only the very words count, as heard: no lead-in sound, nothing around them.
             if strip_layla(words) or (named_just_now and " ".join(heard.lower().split()) == _TIER_3):
                 return _TIER_3
-            if _tier_3_waits(actor):
-                self.hint = HINT
+            asked = _tier_3_waiting(actor)
+            if asked and asked != self.hinted:
+                self.hint, self.hinted = HINT, asked
             return None
         if woke:
             if not rest and heard_words(heard) in {*LAYLA_WAKES, "i layla"}:
@@ -251,6 +267,10 @@ class Gate:
             self.renew = True
             return text
         return None
+
+    def hint_said(self) -> None:
+        """The hint has been said in full: no tier-3 grant for ECHO_GUARD_SECONDS from now."""
+        self.grant_after = self.clock() + ECHO_GUARD_SECONDS
 
     def acted(self) -> None:
         """The reply has been spoken: a command's follow-up window and the conversation start now."""
@@ -313,7 +333,9 @@ class HandsFree:
             if heard.strip() and not self.actor.paused:
                 self.ignored(heard)
             if self.gate.hint and self.say is not None:
+                # ``say`` returns when the hint has been said (the window speaks it on this thread).
                 self.say(self.gate.hint)
+                self.gate.hint_said()
             return "ignored"
         self.act(text)
         self.gate.acted()
@@ -331,4 +353,4 @@ class HandsFree:
         self.running = False
 
 
-__all__ = ["FOLLOW_SECONDS", "HINT", "Gate", "HandsFree", "WAKES", "addressed"]
+__all__ = ["ECHO_GUARD_SECONDS", "FOLLOW_SECONDS", "HINT", "Gate", "HandsFree", "WAKES", "addressed"]

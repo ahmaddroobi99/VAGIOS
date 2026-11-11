@@ -492,6 +492,36 @@ class TierThreeLoopTests(unittest.TestCase):
         self.assertEqual(turn("approve submit"), "ignored")
         self.assertEqual(actor.tasks.count(), 1)
 
+    def test_her_own_hint_cannot_grant_and_is_said_once_per_request(self):
+        # The hint holds a whole named grant ("Say Layla, approve submit."): an echo of her own voice heard just after
+        # it must not grant, so tier 3 is refused for ECHO_GUARD_SECONDS after the hint ends (round-2 review).
+        actor, clock, log, turn = self._loop()
+        self._waiting(actor, turn)
+        clock.now += CONVERSATION_SECONDS + 1
+        self.assertEqual(turn("approve submit"), "ignored")
+        self.assertEqual(log["hints"], [self.HINT])
+        clock.now += 1
+        self.assertEqual(turn("hey layla approve submit"), "ignored")
+        self.assertEqual(actor.tasks.count(), 1)
+        # The same request waits: unnamed words again are shown, with no second hint.
+        self.assertEqual(turn("approve submit"), "ignored")
+        self.assertEqual(log["hints"], [self.HINT])
+        clock.now += 3
+        self.assertEqual(turn("hey layla approve submit"), "acted")
+        self.assertEqual((log["said"][-1], actor.tasks.count()), ("Deleted 1 stored tasks. The audit log is kept.", 0))
+
+    def test_a_new_request_gets_its_own_hint(self):
+        actor, clock, log, turn = self._loop()
+        self._waiting(actor, turn)
+        clock.now += CONVERSATION_SECONDS + 1
+        turn("approve submit")
+        clock.now += 3
+        self.assertEqual(turn("hey layla reject"), "acted")
+        self._waiting(actor, turn)
+        clock.now += CONVERSATION_SECONDS + 1
+        turn("approve submit")
+        self.assertEqual(log["hints"], [self.HINT, self.HINT])
+
     def test_no_hint_when_nothing_of_tier_3_waits(self):
         actor, clock, log, turn = self._loop()
         self.assertEqual(turn("approve submit"), "ignored")
