@@ -80,4 +80,6 @@ microphone driving, new external APIs, or deletion of user content.
   its link leads and its dialog or form; those words raise the click to tier 3 and are named in the ask (`3eccd15`).
 - [x] bridge/editor-text-sent-as-control-name: editors and selects are named only by their label (`e83f112`), add-on
   0.2.1.
+- [x] Review rework: form owners and formaction, run-together path words, editor-safe labelledby, alt/title and
+  words past the cut (`76c81e5`, `51c736b`).
 - [ ] Live Firefox with add-on 0.2.1: MANUAL-PENDING. Not merged or pushed.

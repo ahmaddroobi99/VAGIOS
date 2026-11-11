@@ -1525,3 +1525,12 @@ Written 2026-11-10 21:56 MST, after the independent review in main `state/backup
   contenteditable) and selects are named only by aria-labelledby, aria-label, label (without the field's own text),
   placeholder or title; their text is never sent, so the manifest's "never sends what is in form fields" holds.
   Add-on version 0.2.1; the protocol is unchanged apart from the two optional fields, which an older add-on omits.
+- **Review rework (same day).** The form evidence is the control's form owner (`el.form`, which honours
+  `form="..."` outside the form) or else the enclosing form, plus the button's own `formaction` with or without a
+  form; before, a "Close" button tied to a `/checkout` form elsewhere carried no form path and stayed tier 1.
+  Run-together words part before they are judged (`/deleteAccount`, `/DeleteAccount`, `/account.delete2` say
+  "delete account"). aria-labelledby never names an editor by itself or by an element holding or held by it, and
+  no control by a target that holds or sits in an editor. Shown words include image alt, image-input alt and title;
+  a text past 200 characters sends each further word once (up to 200 more; `MAX_SHOWN` 420), a bounded report
+  rather than the whole text, so a word repeated only in a very long text's middle can still be dropped (known
+  limit). Over-escalation by path words is kept as is (safe direction).

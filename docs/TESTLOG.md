@@ -2087,3 +2087,16 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
 - **Static checks:** `mypy --strict src`: no issues in 118 files. `ruff check src tests scripts`: all passed.
   `capability_catalog.py --check`: up to date. ptt.py and autopilot.py untouched.
 - **MANUAL-PENDING:** add-on 0.2.1 not loaded into a live Firefox; no live click was made.
+
+## 2026-11-10 — sec-s1-click-resolution-page-names review rework
+
+- **Fail before** (export of `3a6f657` with the new tests, under the lock): 6 failed, 21 passed:
+  labelledby "['my pin is 4921', 'my pin is 4921', 'my pin is 4921', 'Notes'] != ['', '', 'Save', 'Notes']"; form
+  owner "KeyError: 'context'"; long text "'Place order' not found in 'x x x …'"; run-together paths (three
+  subtests) "I clicked close in Firefox, but nothing visible changed."
+- **Pass after** (`51c736b`): test_addon_js, test_bridge_protocol, test_clicks 74 passed, 34 subtests.
+- **Reviewer's list and related** under the lock: test_parse_golden, test_voice_regression, test_m2,
+  test_click_tiers, test_click_context, test_bridge, test_bridge_results, test_hints, test_perception,
+  test_perception_paths, test_contracts, test_capability_contract, test_keyactions, test_sourcelinks,
+  test_controls, test_action_specs: **357 passed, 1783 subtests**. `mypy --strict src`: no issues in 118 files.
+  `ruff check src tests scripts`: all passed. Live Firefox: MANUAL-PENDING.
