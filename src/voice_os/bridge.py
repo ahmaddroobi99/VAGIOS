@@ -22,7 +22,10 @@ import hmac
 import json
 import math
 import os
+import re
 import secrets
+import select
+import socket
 import threading
 import time
 import uuid
@@ -47,6 +50,8 @@ MAX_CONTEXT = 400
 MAX_SHOWN = 420
 MAX_TEXT = 2000
 POLL_SECONDS = 20.0
+# How long a connection may sit silent before the server closes it (a long poll answers within POLL_SECONDS).
+HANDLER_SECONDS = 30.0
 # The add-on counts as connected while it has asked for work this recently.
 CONNECTED_SECONDS = 45.0
 ROLES = frozenset({"button", "link", "textbox", "searchbox", "checkbox", "radio", "combobox", "menuitem", "tab",
@@ -106,9 +111,12 @@ class Snapshot:
     """One tab's controls as the add-on saw them; coordinates in CSS pixels of the visible page.
 
     ``reader`` is "page" when the page itself answered, "tab" when only Firefox's tab list did (a PDF in Firefox's
-    viewer, a page still loading): then there are no controls, and the place is the window's corner. ``headings``,
-    ``text`` and ``view_height`` come only with a text report (kind "text"). The page's ``url`` is its whole address,
-    used to check where Firefox is; anything said or saved goes through voice_os.pagecontrol.source_link first.
+    viewer, a page still loading): then there are no controls, and the place is the window's corner. ``headings``
+    and ``text`` come only with a text report (kind "text"). ``view_width`` and ``view_height`` are the visible
+    page's size (0 when an older add-on did not send it); each control's box is then its part inside the view, and
+    a control wholly outside it is left out, so a click at a box's centre stays on the page
+    (bridge/centre-outside-viewport). The page's ``url`` is its whole address, used to check where Firefox is;
+    anything said or saved goes through voice_os.pagecontrol.source_link first.
     """
 
     url: str
@@ -122,6 +130,7 @@ class Snapshot:
     headings: tuple[Heading, ...] = ()
     text: str = ""
     view_height: float = 0.0
+    view_width: float = 0.0
 
 
 def _plain_place(value: Any) -> bool:
@@ -181,10 +190,27 @@ def _text(value: Any, limit: int) -> str | None:
     return " ".join(value.split())
 
 
+def _in_view(x: float, y: float, width: float, height: float, view_width: float,
+             view_height: float) -> tuple[float, float, float, float] | None:
+    """The part of a box inside the view (a size of 0 is unknown, and that side is not cut); None when none is."""
+    left, top, right, bottom = x, y, x + width, y + height
+    if view_width > 0:
+        left, right = max(left, 0.0), min(right, view_width)
+    if view_height > 0:
+        top, bottom = max(top, 0.0), min(bottom, view_height)
+    if right <= left or bottom <= top:
+        return None
+    return left, top, right - left, bottom - top
+
+
 def parse_snapshot(data: Any) -> Snapshot | str:
     """A checked snapshot, or why the add-on's report was refused as a whole."""
     if not isinstance(data, dict):
         return "the report was not an object"
+    view_width = _number(data.get("view_width", 0), 0, 100000)
+    view_height = _number(data.get("view_height", 0), 0, 100000)
+    if view_width is None or view_height is None:
+        return "the report's view size was out of range"
     url, title = _text(data.get("url"), MAX_TEXT), _text(data.get("title"), MAX_TEXT)
     screen_x, screen_y = _number(data.get("screen_x"), -20000, 20000), _number(data.get("screen_y"), -20000, 20000)
     ratio = _number(data.get("ratio"), 0.25, 8)
@@ -212,9 +238,10 @@ def parse_snapshot(data: Any) -> Snapshot | str:
         shown, around = _text(item.get("text", ""), MAX_SHOWN), _text(item.get("context", ""), MAX_CONTEXT)
         if shown is None or around is None:
             return "a control in the report had words or a dialog that were not text, or too long"
-        if width <= 0 or height <= 0:
+        seen = _in_view(x, y, width, height, view_width, view_height) if width > 0 and height > 0 else None
+        if seen is None:
             continue
-        elements.append(Element(str(role), name, x, y, width, height, disabled, href, shown, around))
+        elements.append(Element(str(role), name, *seen, disabled, href, shown, around))
     tab: Tab | None = None
     if data.get("tab") is not None:
         checked = parse_tab(data.get("tab"))
@@ -233,11 +260,8 @@ def parse_snapshot(data: Any) -> Snapshot | str:
     text = data.get("text", "")
     if not isinstance(text, str) or len(text) > MAX_PAGE_TEXT:
         return "the report's page text was not text, or too long"
-    view_height = _number(data.get("view_height", 0), 0, 100000)
-    if view_height is None:
-        return "the report's view height was out of range"
     return Snapshot(url, title, screen_x, screen_y, ratio, tuple(elements), tab, str(reader), headings,
-                    text.strip(), view_height)
+                    text.strip(), view_height, view_width)
 
 
 def controls_from(snapshot: Snapshot) -> list[Control]:
@@ -304,6 +328,9 @@ class BrowserBridge:
         bridge = self
 
         class Handler(BaseHTTPRequestHandler):
+            # A connection that sends nothing is closed, not held by a thread for ever.
+            timeout = HANDLER_SECONDS
+
             def log_message(self, *_args: Any) -> None:
                 pass
 
@@ -350,6 +377,9 @@ class BrowserBridge:
                     self._kinds.pop(request, None)
                     if request in self._asked:
                         self._asked.remove(request)
+                    # Not connected until the add-on asks for work again: the next request is not kept waiting
+                    # on an add-on that has gone (bridge/dead-poll-and-stale-connection).
+                    self.last_seen = -1e9
                     return "The browser bridge add-on did not answer in time."
                 self._lock.wait(left)
             self._open.discard(request)
@@ -386,16 +416,34 @@ class BrowserBridge:
                 end = time.monotonic() + POLL_SECONDS
                 while not self._asked and time.monotonic() < end:
                     self._lock.wait(end - time.monotonic())
-                request = self._asked.pop(0) if self._asked else ""
-                kind = self._kinds.get(request, "snapshot")
-            self.last_seen = self.clock()
-            if request:
+                # A poll whose add-on has gone (Firefox closed, the add-on reloaded) leaves the request for the
+                # next poll instead of taking it to a closed connection.
+                if not self._asked or _gone(handler):
+                    request, kind = "", ""
+                else:
+                    request = self._asked.pop(0)
+                    kind = self._kinds.get(request, "snapshot")
+            if not request:
+                if not _gone(handler):
+                    self.last_seen = self.clock()
+                    self._reply(handler, 204)
+                return
+            try:
                 self._reply(handler, 200, {"id": request, "kind": kind})
-            else:
-                self._reply(handler, 204)
+            except OSError:
+                with self._lock:
+                    if request in self._open:
+                        self._asked.insert(0, request)
+                        self._lock.notify_all()
+                return
+            self.last_seen = self.clock()
             return
         if method == "POST" and handler.path == "/v1/result":
-            length = int(handler.headers.get("Content-Length") or 0)
+            try:
+                length = int(handler.headers.get("Content-Length") or 0)
+            except ValueError:
+                self._reply(handler, 400)
+                return
             if length <= 0 or length > MAX_BODY:
                 self._reply(handler, 413)
                 return
@@ -417,6 +465,18 @@ class BrowserBridge:
         self._reply(handler, 404)
 
 
+def _gone(handler: BaseHTTPRequestHandler) -> bool:
+    """The client closed its side: its socket reads as ended (a long poll sends nothing more while it waits)."""
+    connection = getattr(handler, "connection", None)
+    if not isinstance(connection, socket.socket):
+        return False
+    try:
+        ready, _, _ = select.select([connection], [], [], 0)
+        return bool(ready) and connection.recv(1, socket.MSG_PEEK) == b""
+    except (OSError, ValueError):
+        return True
+
+
 def wanted(settings: dict[str, object]) -> bool:
     """Off unless you turned it on (./voice-os bridge on): it opens a loopback port."""
     return settings.get("browser_bridge") is True
@@ -430,6 +490,19 @@ def start(token_file: Path = TOKEN_FILE, port: int = PORT) -> BrowserBridge | st
     except OSError as error:
         return f"The browser bridge could not listen on 127.0.0.1:{port}: {error.strerror or error}."
     return bridge
+
+
+# Firefox's own words after a page's title in its window title: the profile (Firefox's profile manager, seen live)
+# and the browser's name. A private window ends "Mozilla Firefox Private Browsing".
+_SUFFIX = re.compile(r"(?:\s+[—-]\s+[^—]{1,40}\bprofile)?(?:\s+[—-]\s+Mozilla Firefox)?")
+_PRIVATE = re.compile(r"\bPrivate Browsing\s*$", re.IGNORECASE)
+
+
+def window_shows(window_title: str, page_title: str) -> bool:
+    """The Firefox window's title is the page's title, with only Firefox's own suffixes after it: a page titled
+    "GitHub" is not the window "GitHub Enterprise Admin — Mozilla Firefox"."""
+    window, page = " ".join(window_title.split()), " ".join(page_title.split())
+    return bool(page) and window.startswith(page) and _SUFFIX.fullmatch(window[len(page):]) is not None
 
 
 class BridgedScreen:
@@ -446,6 +519,8 @@ class BridgedScreen:
         self.desktop = desktop
         self.last_source = ""
         self.last_problem = ""
+        # Which Firefox window (its own id) each X window was found to be, once a report matched it.
+        self._firefox_windows: dict[int, int] = {}
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._screen, name)
@@ -492,7 +567,10 @@ class BridgedScreen:
         return None if found is None else found.url
 
     def _snapshot(self, wid: int, kind: str = "snapshot") -> Snapshot | None:
-        """The add-on's report when it is about the page in Firefox window ``wid``: its title and its place match."""
+        """The add-on's report when it is about the page in Firefox window ``wid``: the window's title is the page's
+        title with only Firefox's own suffixes after it, the page sits inside the window, and its tab is in the
+        Firefox window this X window was found to be before (bridge/page-identity-checks-loose). A private window is
+        never read (bridge/private-windows-not-excluded)."""
         from voice_os.dictation import classify
 
         self.last_problem = ""
@@ -508,11 +586,14 @@ class BridgedScreen:
             self.last_problem = "the Firefox window could not be read"
             return None
         # The controls are asked for as in the first protocol; only a text report names its kind.
+        if _PRIVATE.search(title):
+            self.last_problem = "the window is a private window"
+            return None
         found = self.bridge.snapshot() if kind == "snapshot" else self.bridge.snapshot(kind=kind)
         if isinstance(found, str):
             self.last_problem = found.rstrip(".").replace("The browser bridge add-on", "the add-on")
             return None
-        if not found.title or not title.startswith(found.title):
+        if not found.title or not window_shows(title, found.title):
             self.last_problem = "the add-on reported another tab or window"
             return None
         x, y = found.screen_x * found.ratio, found.screen_y * found.ratio
@@ -520,4 +601,10 @@ class BridgedScreen:
         if not (left <= x <= left + width and top <= y <= top + height):
             self.last_problem = "the add-on reported a page in another window"
             return None
+        if found.tab is not None:
+            known = self._firefox_windows.get(wid)
+            if known is not None and known != found.tab.window_id:
+                self.last_problem = "the add-on reported a tab in another Firefox window"
+                return None
+            self._firefox_windows[wid] = found.tab.window_id
         return found

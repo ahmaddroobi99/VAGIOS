@@ -25,6 +25,8 @@ from voice_os.webcatalog import BY_KEY as WEB_SITES
 
 # Tab strip and toolbar height at 96 dpi; their words are not the page.
 CHROME = 90
+# A text report shorter than this (characters) is checked against the screen's words before it is read out.
+SHORT_REPORT = 60
 MAX_TABS = 15
 SPOKEN_LIMIT = 600
 # "my repository" means this account. Only the name is read; no token or password.
@@ -153,11 +155,15 @@ def run_read_page(_arguments: dict[str, str], ctx: Any) -> str:
         return problem
     ctx.notes.pop("read_page", None)
     report = _bridge_text(ctx, wid)
-    if report:
+    if report and len(report) >= SHORT_REPORT:
         # The page's own text from the bridge add-on: the article from its start, exact, with no OCR.
         text, via = report, "the browser bridge"
     else:
+        # No text from the add-on, or only a few words (a page whose text the add-on reads only part of): the
+        # screen is read, and its words are used when they hold more (bridge/text-report-hidden-and-missed-text).
         text, via = page_text(ctx.screen.words(wid)), "OCR"
+        if report and len(text) < 2 * len(report):
+            text, via = report, "the browser bridge"
     if not text:
         return "I could not read any text on this page."
     spoken = _short(text)
