@@ -23,7 +23,8 @@ import weakref
 
 
 class Cancelled(Exception):
-    """The user said stop. The caller must not take another step."""
+    """The user said stop. The caller must not take another step. Its message, when it has one, is what a step part
+    way through says it left done, and is said instead of "Stopped." (voice_os.runtime.Runtime._stopped)."""
 
 
 class CancelToken:

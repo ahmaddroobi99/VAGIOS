@@ -37,6 +37,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from voice_os import filejournal, fileplan
+from voice_os.cancel import Cancelled
 from voice_os.fileagent import KINDS
 from voice_os.fileplan import Operation, Plan, Wanted
 from voice_os.options import KIND_HOMEFILE, OptionSet, place
@@ -160,11 +161,17 @@ def _cut_off_line(cut: list[filejournal.Batch]) -> str:
             f"were done.{earlier}")
 
 
+def _looking_only(ctx: Any) -> bool:
+    """A dry run or a read-only session: plans are said, and nothing is written, not even a plan's list."""
+    return bool(getattr(ctx, "dry_run", False) or getattr(ctx, "read_only", False))
+
+
 def _recover(ctx: Any) -> str:
     """Resolve any batch a crash cut off (voice_os.filejournal.recover); what to say about it, "" for nothing. A batch
     is resolved once, so it is said once. While another Voice OS process runs a batch, nothing is looked at."""
     folder = journal_dir(ctx)
-    if not folder.is_dir():
+    if not folder.is_dir() or _looking_only(ctx):
+        # A dry run or read-only session changes nothing, Voice OS's own journal included.
         return ""
     with filejournal.locked(folder) as held:
         if not held:
@@ -190,19 +197,24 @@ def _offer(plan: Plan | str, arguments: dict[str, str], ctx: Any, asked: str, no
     approve, else what to say."""
     if isinstance(plan, str):
         return f"{note} {plan}".strip()
-    listing = journal_dir(ctx) / f"plan-{plan.plan_id}.txt"
-    try:
-        write_private(listing, fileplan.listing(plan, asked))
-    except (OSError, UnicodeError):
-        return "I could not write the plan's list, so I changed nothing."
-    shown = _shown_path(listing)
+    # Where the full list is, said after the plan; nothing is said or written in a dry run or read-only session.
+    shown = ""
+    if not _looking_only(ctx):
+        listing = journal_dir(ctx) / f"plan-{plan.plan_id}.txt"
+        try:
+            write_private(listing, fileplan.listing(plan, asked))
+        except (OSError, UnicodeError):
+            return "I could not write the plan's list, so I changed nothing."
+        shown = _shown_path(listing)
     if not any(operation.kind in {"move", "rename", "unfolder"} for operation in plan.operations):
         left = fileplan.skipped_line(plan.skipped)
         if plan.action == "undo":
-            return f"{note} Nothing can be put back. {left} The list is in {shown}.".replace("skipped:", "staying:").strip()
+            where = f" The list is in {shown}." if shown else ""
+            return f"{note} Nothing can be put back. {left}{where}".replace("skipped:", "staying:").strip()
         nothing = "Every file already has a consistent name." if plan.unchanged and not left else "There is nothing to change."
-        return f"{note} {nothing} {left} The full list is in {shown}.".replace("  ", " ").strip()
-    preview = f"{fileplan.summary(plan)}{' ' + note if note else ''} The full list is in {shown}"
+        where = f" The full list is in {shown}." if shown else ""
+        return f"{note} {nothing} {left}{where}".replace("  ", " ").strip()
+    preview = f"{fileplan.summary(plan)}{' ' + note if note else ''}{f' The full list is in {shown}' if shown else ''}"
     _remember_preview(plan.plan_id, preview)
     ctx.notes.setdefault(PLANS, {})[plan.plan_id] = (plan, _clock(ctx))
     arguments["plan"], arguments["digest"] = plan.plan_id, plan.digest()
@@ -409,9 +421,27 @@ def run_plan(arguments: dict[str, str], ctx: Any) -> str:
             return "Another file change is running, so I changed nothing. Try again when it ends."
         outcome = filejournal.execute(plan, folder, ctx.cancel)
     files = [index for index in outcome.done if plan.operations[index].kind in {"move", "rename"}]
+    if outcome.stopped:
+        # Stop still ends the task, saying what stays done and how to put it back (the runtime says this, not
+        # "Stopped."). A stopped step's notes cannot be written (runtime.StepNotes); the journal keeps the batch, so
+        # "put everything back" finds it.
+        raise Cancelled(_said_stopped(plan, outcome))
     ctx.notes[RAN] = {"kind": "do", "batch": str(outcome.path), "done": list(outcome.done),
                       "planned": len(plan.operations), "files": len(files)}
     return _said_done(plan, outcome)
+
+
+def _said_stopped(plan: Plan, outcome: filejournal.Outcome) -> str:
+    done = [plan.operations[index] for index in outcome.done]
+    files = len([operation for operation in done if operation.kind in {"move", "rename"}])
+    made = [operation.destination for operation in done if operation.kind == "folder"]
+    if files:
+        one = files == 1
+        return (f"Stopped after {files} of {len(plan.moves())} files. The {files} done {'stays' if one else 'stay'} "
+                f"done; say put everything back to undo {'it' if one else 'them'}.")
+    if made:
+        return f"Stopped before any file moved. Say put everything back to remove the folder {made[0]}."
+    return "Stopped. Nothing was changed."
 
 
 def _counted(count: int, noun: str = "file") -> str:
@@ -477,6 +507,9 @@ def run_undo(arguments: dict[str, str], ctx: Any) -> str:
             return "That change moved on after you were asked, so I put nothing back. Say put everything back again."
         outcome = filejournal.execute_undo(plan, batch, ctx.cancel)
     restored = [operation for operation in outcome.restored if operation.kind in {"move", "rename"}]
+    if outcome.stopped:
+        raise Cancelled(f"Stopped after putting {_counted(len(restored))} of {len(plan.moves())} back. "
+                        "Say put everything back to put back the rest.")
     ctx.notes[RAN] = {"kind": "undo", "batch": str(batch.path), "planned": len(plan.moves()),
                       "restored": [_record(operation) for operation in restored]}
     return _said_undone(plan, outcome)
