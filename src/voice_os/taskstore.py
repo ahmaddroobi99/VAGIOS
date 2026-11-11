@@ -157,6 +157,9 @@ class TaskStore:
                     "CREATE TABLE IF NOT EXISTS checkpoints (task_id TEXT, idx INTEGER, capability TEXT, digest TEXT, "
                     "how TEXT, at REAL, PRIMARY KEY (task_id, idx))"
                 )
+                # Rows whose task is gone (an older Voice OS's forget knows only the tasks table) go now.
+                db.execute("DELETE FROM budgets WHERE task_id NOT IN (SELECT id FROM tasks)")
+                db.execute("DELETE FROM checkpoints WHERE task_id NOT IN (SELECT id FROM tasks)")
                 # Raised, never lowered: a file a newer Voice OS wrote keeps its own number.
                 if int(db.execute("PRAGMA user_version").fetchone()[0]) < SCHEMA:
                     db.execute(f"PRAGMA user_version = {SCHEMA}")
@@ -219,9 +222,6 @@ class TaskStore:
         row = self._one("SELECT steps, seconds, used_steps, used_seconds, stopped FROM budgets WHERE task_id = ?",
                         (task_id,))
         return None if row is None else Budget(int(row[0]), float(row[1]), int(row[2]), float(row[3]), str(row[4]))
-
-    def drop_budget(self, task_id: str) -> None:
-        self._write("DELETE FROM budgets WHERE task_id = ?", (task_id,))
 
     def checkpoint(self, task_id: str, point: Checkpoint) -> None:
         if point.how not in CONFIRMED:
