@@ -163,9 +163,12 @@ _THIS = frozenset({"", "current", "this", "same", "open", "whole", "entire", "cu
 # all (_as_data), so no other spelling can either.
 _TEST_TAG = re.compile(r"<\s*/?\s*test[\s_-]*output\b[^<>]*>", re.IGNORECASE)
 _ANSWER_TAG = re.compile(r"<\s*/?\s*earlier[\s_-]*answer\b[^<>]*>", re.IGNORECASE)
-# Brackets that NFKC leaves apart from < and > but that read as one (U+2329 and U+232A fold to U+3008 and U+3009).
-_BRACKETS = str.maketrans({**dict.fromkeys("\u2039\u27e8\u3008\u276e", "&lt;"),
-                           **dict.fromkeys("\u203a\u27e9\u3009\u276f", "&gt;"), "<": "&lt;", ">": "&gt;"})
+# Brackets that NFKC leaves apart from < and > but that read as one (U+2329/U+232A and the vertical presentation forms
+# fold to U+3008/U+3009 and U+300A/U+300B): single and double angle quotation marks and brackets, modifier letter
+# arrowheads, curved angle brackets, Canadian syllabics PA and PO.
+_BRACKETS = str.maketrans({**dict.fromkeys("\u2039\u27e8\u3008\u300a\u276e\u02c2\u29fc\u1438", "&lt;"),
+                           **dict.fromkeys("\u203a\u27e9\u3009\u300b\u276f\u02c3\u29fd\u1433", "&gt;"),
+                           "<": "&lt;", ">": "&gt;"})
 _TEST_LINE = re.compile(r"^\$ (?P<command>.+?)  \(in (?P<folder>.+)\)$")
 _TEST_COMMAND = re.compile(r"(?:^|[\s/])(?:pytest|py\.test)\b|-m pytest\b|\b(?:npm|cargo|go|colcon) test\b|\bctest\b")
 
@@ -815,14 +818,22 @@ class Board:
         return ""
 
     def _wrong_folder(self, job: Job, argv: list[str]) -> str:
+        """Why the job's folder (or, for Codex, its --cd or answer file) is not one an agent may start in; "" when it
+        is. Codex writes the --output-last-message file itself, outside its read-only sandbox, so it must be this
+        job's own answer.txt."""
         repo = Path(job.repo)
-        if not job.repo or not _inside(repo, self.home or Path.home()):
+        if not job.repo or not repo.is_absolute() or not _inside(repo, self.home or Path.home()):
             return "it is not a folder inside your home folder"
         verb = private_state(repo)
         if verb:
             return f"it {verb} Voice OS's own private state"
-        if job.agent == "codex" and argv[argv.index("--cd") + 1] != job.repo:
+        if job.agent != "codex":
+            return ""
+        if argv[argv.index("--cd") + 1] != job.repo:
             return f"its --cd is {argv[argv.index('--cd') + 1]}, not that folder"
+        answer = argv[argv.index("--output-last-message") + 1]
+        if answer != str(self.folder / job.id / "answer.txt"):
+            return f"its --output-last-message is {answer}, not the job's answer file"
         return ""
 
     def _watch(self, job: Job, process: subprocess.Popen[bytes]) -> None:
