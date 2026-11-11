@@ -2066,3 +2066,26 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
 - **Static checks:** `mypy --strict src`: Success: no issues found in 118 source files. `ruff check src tests
   scripts`: All checks passed! `scripts/capability_catalog.py --check`: up to date. `ptt.py` 1987,
   `autopilot.py` 1092, unchanged.
+
+## 2026-11-10 — M8.2 observed effects and checkpoints (`feat/p8-observed`, 2026-11-10 23:40 MST)
+
+- **New tests:** `tests/test_observed.py`, 20 tests (snapshot fields and sources, reuse rule with a fake clock,
+  drift, freshness end to end through `Runtime.execute`/`approve`, checkpoints in memory, on disk and through the
+  runtime, a schema 2 file migrated to 3, plan validation). On an export of `f50a5fd` (PYTHONPATH=export/src:export)
+  the file fails at collection: "ImportError: cannot import name 'plan_problem' from 'voice_os.orchestrator'".
+  Behaviour probe on the same export (scratchpad `base_probe.py`): a tier 2 step asked, the window in use switched,
+  then "approve": "base approve after window switch: Tidied. ran: [1]"; `Runtime(read_only=True).spec_for("open git
+  hub")` gave an `ActionSpec`. In the worktree: 20 passed in 1.52 s.
+- **Changed tests:** `tests/test_action_specs.py` schema assertions 2 → 3 and the newer-file case 3 → 4.
+- **First related run** showed six existing tests whose refusal words were replaced by the snapshot line
+  (`test_target_binding` key, click and close cases; `test_action_specs` window switch; `test_target_faults`
+  switched): nothing was pressed or closed in any of them. The comparison was narrowed to steps not acting on a
+  window or tab (DECISIONS, same date); all six pass again.
+- **Related files** (91 test files importing runtime, orchestrator, taskstore, task, contracts or ptt, plus
+  test_m2, test_parse_golden, test_voice_regression; models/ present), in 8 batches of 12 under the lock:
+  224, 382, 303, 158, 177, 252, 152 and 123 passed, **1771 passed, 0 failed**, with 5680 subtests. Not the full
+  suite (the lead runs it).
+- **Static checks:** `mypy --strict src`: Success: no issues found in 119 source files. `ruff check src tests
+  scripts`: All checks passed! No capability changed (catalog not regenerated). `ptt.py` 1987 lines (one line
+  edited), `autopilot.py` 1092, unchanged.
+- **MANUAL-PENDING:** nothing was run against the live desktop, Bridge or microphone.

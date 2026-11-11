@@ -1495,3 +1495,53 @@ Written 2026-11-10 21:56 MST, after the independent review in main `state/backup
   the token prefixes, ...) is not searched; output is the same with and without that check over 351 files, and
   `_withhold` over this repository's .py files went from 6.9 s to 1.5 s. Known limit: a plural name with an unquoted
   value after `=` (`tokens = abc`) is not counted, so code such as `tokens = parts` is kept.
+
+## 2026-11-10 — M8.2 observed effects and checkpoints: snapshot freshness, step checkpoints, plan validation (`feat/p8-observed`)
+
+Base `f50a5fd`. Program slice p8-observed (`docs/PROGRAM_PHASES_8_12.md`), M8.2 in `PHASE8_ROADMAP.md`.
+
+- **`voice_os.snapshot.ContextSnapshot`** is the flat record of one observation: application (kind and name),
+  window id, pid, plain title, focused element, the add-on's tab id and address, selected text, project, task id,
+  capture time and a source per field. It is built from `contracts.observe_context` (kept as is) by `take()`. The
+  focused element (`"atspi"`) and the selection (`"request"`) are read only through readers the caller passes;
+  the runtime passes none, so both stay `None` with source `"none"` (REQ-P8-001.3, architecture R8). It has no
+  fingerprint or digest and is never part of an approval, a grant or a `TargetRef`.
+- **Reuse rule (REQ-P8-001.4):** `usable(snapshot, tier, now)` allows a cached snapshot up to 3 s old at tier 0
+  and 1.5 s at tier 1, never at tier 2 or 3. `Runtime.snapshot(tier)` applies it; a step's run drops the cache.
+- **Freshness before tier 2 and 3 steps.** `Runtime._begin_step` takes a snapshot before the step is asked about
+  (or run, with a lease). Inside the step's worker, after `targets.changed` and before `Capability.run`, it
+  observes again; `drift(seen, now, page=False)` reporting a change refuses the step with "What I saw is out of
+  date; say it again." (audit evidence `context stale`, in `contracts._NOT_RUN`, so the outcome is BLOCKED and the
+  task status `blocked`). This is only an extra refusal: the target check runs first, and the policy gate and the
+  approval are unchanged.
+- **Scope of the comparison (chosen after the first run of the related tests):** steps acting on a window or tab
+  (`target_kind` window/tab: `close_window`, `send_message`, `use_option`, `install_option`, `submit_form`, the key
+  and click capabilities) are not compared. Their window is bound when asked and re-checked by `targets.changed`
+  (whose identity already holds the plain title and the add-on's tab) and by the capability's own check of the
+  window in use; those refusals name the window ("... is no longer the window in use, so I pressed nothing"). Six
+  existing tests showed the snapshot line replacing those words, so the narrower scope keeps them. Every other tier
+  2 or 3 step (project, file, folder, app, job) is refused when the window in use changed (id, pid or kind, or it
+  could not be read now). A title change alone does not refuse such a step: pages finish loading and terminals
+  retitle while an approval waits, and that window is not what the step acts on. `drift` still reports title, tab
+  and address changes (`page=True`) for consumers that want them.
+- **Checkpoints (REQ-P8-004.1, partial).** `tasks.sqlite3` schema 3 adds `results`: one
+  `taskstore.StepCheckpoint` per step after it ran, with the outcome (from its audit records), whether it was
+  verified, its evidence codes (joined, at most 300 characters; a private capability's are lengths only, as in the
+  audit log) and what it produced (`ContextSnapshot.produced()`: window kind, plain title, window id, address,
+  each at most 300 characters). Never the spoken reply or page text. `Orchestrator` writes it after every step
+  and after an approved step (`after_approval`), reading `Hooks.observed` (wired to `Runtime.observed` on the
+  existing `paused=` line of `ptt.py`, so `ptt.py` stays 1987 lines). Schema 1 and 2 files gain the column with no
+  checkpoints; a damaged checkpoint list reads as none (checkpoints are only shown, never authority). The "before"
+  checkpoint is the existing `running` mark with the stored spec. The two `test_action_specs` schema assertions
+  moved from 2 to 3 (and the "newer file" case from 3 to 4).
+- **Plan validation.** `orchestrator.plan_problem(steps, specs, needs)` refuses the whole task before anything
+  runs when a step needs a step that does not come before it (itself, a later one or none; so no cycle can pass),
+  when its approval is not the one its tier gives, or when it declares no verification (no check name, level or
+  expected outcome). `Orchestrator.start` takes `needs`; `validate` applies it to the steps not yet done.
+  Permissions at plan time: in read-only mode `Runtime.spec_for` refuses any step of tier 1 or more, so a plan in
+  which a later step would be blocked is refused whole instead of running its first steps (it was: step 1 ran,
+  step 2 was blocked at the gate).
+- **Not done in this slice (pending):** the panel's 3 s poll does not yet share the cache; the "after" snapshot is
+  not compared with the capability's `expects`; specs resumed after a restart do not re-establish the produced URL
+  (REQ-P8-004.4); the form and dictation paths (`forms.pending`, field sends) keep their own checks and take no
+  snapshot; autopilot plans do not pass `needs` to the orchestrator (taskplan already checks them).

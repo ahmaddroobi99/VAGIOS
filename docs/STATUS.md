@@ -73,3 +73,16 @@ microphone driving, new external APIs, or deletion of user content.
   `b90df9b`: Codex's 887215c ported file by file, its reviewed defects fixed test-first (DECISIONS 2026-11-10).
   Not merged or pushed; it needs an independent review, then Ahmad's word. Schema 2 is one-way: back up
   `state/context.sqlite3` before running it. Results: TESTLOG 2026-11-10.
+
+## 2026-11-10 — Phase 8 M8.2 observed effects and checkpoints (`feat/p8-observed`)
+
+- Worktree `/home/ahmad/Desktop/OS/.claude/worktrees/p8-observed`, branch `feat/p8-observed` from `f50a5fd`.
+  Built, pending review; not merged or pushed. Commits `3e67bc4` (snapshot, freshness refusal, read-only plan
+  check) and `b02a3e9` (checkpoints, plan validation), then docs.
+- `voice_os.snapshot.ContextSnapshot`; tier 2 and 3 steps not acting on a window or tab are refused when the window
+  in use changed between the question and the run ("What I saw is out of date; say it again."). `tasks.sqlite3` is
+  now schema 3 (a `results` column; one-way: back up `state/tasks.sqlite3` first). Plans are refused whole for a
+  bad dependency, a mismatched permission, an acting step in read-only mode, or no declared verification.
+- Evidence: TESTLOG 2026-11-10 (1771 related tests passed; mypy and ruff clean). Pending: panel poll sharing the
+  cache, `expects` compared with the after-snapshot, restart re-establishing the produced URL (REQ-P8-004.4),
+  live checks.
