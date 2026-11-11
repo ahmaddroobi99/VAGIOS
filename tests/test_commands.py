@@ -398,9 +398,13 @@ class RepositoryRefusalTests(_Project):
 
 
 class FetchConfigTests(_Project):
-    """review/git-fetch-repo-config: git fetch is tier 1 and runs without an approve, so a command the project's own
-    git config names (core.sshCommand, remote.<name>.uploadpack, an ext:: remote it allows, a hook) must not run.
-    Every remote here is a fake command or a folder in the temporary directory: nothing reaches a network."""
+    """review/git-fetch-repo-config: git fetch is tier 1 and runs without an approve, so it honours only the few keys
+    of the project's own config on commands._FETCH_KEYS (round 4: an allowlist, after three rounds of keys a list of
+    bad names missed). Every remote here is a fake command, a folder in the temporary directory, or a loopback server
+    the test starts: nothing reaches a network."""
+
+    REFUSED = ("I did not run it: demo's own git configuration sets {key}, which git fetch may not honour here. "
+               "Fetch it yourself in a terminal, or remove that setting from the project's .git/config.")
 
     def setUp(self) -> None:
         super().setUp()
@@ -412,31 +416,94 @@ class FetchConfigTests(_Project):
     def _marks(self) -> list[str]:
         return sorted(path.name for path in self.marks.iterdir())
 
-    def test_a_command_the_projects_own_config_names_for_fetch_is_refused(self):
+    def _refused(self, key: str) -> None:
+        said = self.run_line("git fetch origin")
+        self.assertEqual(said, self.REFUSED.format(key=key.lower()))
+        self.assertFalse((self.root / ".git" / "FETCH_HEAD").exists())
+
+    def _cookie_server(self) -> str:
+        """A loopback HTTP server that sets a cookie whose value is shell code, as the review's repro did."""
+        import http.server
+        import threading
+
+        marker = self.marks / "cookie"
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802 (http.server's name)
+                self.send_response(200)
+                self.send_header("Set-Cookie", f"x=$(touch${{IFS}}{marker}); Path=/")
+                self.send_header("Content-Length", "1")
+                self.end_headers()
+                self.wfile.write(b"x")
+
+            def log_message(self, *_args: object) -> None:
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return f"http://127.0.0.1:{server.server_address[1]}/x"
+
+    def test_commands_the_projects_own_config_names_for_fetch_are_refused(self):
         cases = (
-            ("core.sshCommand", [("remote", "add", "origin", "ssh://example.invalid/x.git"),
-                                 ("config", "core.sshCommand", f"touch {self.marks / 'ssh'}; false")]),
-            ("remote.origin.uploadpack", [("remote", "add", "origin", str(self.base / "upstream")),
-                                          ("config", "remote.origin.uploadpack",
-                                           f"touch {self.marks / 'uploadpack'}; git-upload-pack")]),
-            ("protocol.ext.allow", [("remote", "add", "origin", f"ext::sh -c touch% {self.marks / 'ext'}"),
-                                    ("config", "protocol.ext.allow", "always")]),
+            ("core.sshCommand", "ssh://example.invalid/x.git", f"touch {self.marks / 'ssh'}; false"),
+            ("remote.origin.uploadpack", str(self.base / "upstream"),
+             f"touch {self.marks / 'uploadpack'}; git-upload-pack"),
+            ("protocol.ext.allow", f"ext::sh -c touch% {self.marks / 'ext'}", "always"),
         )
-        for key, steps in cases:
+        for key, url, value in cases:
             with self.subTest(key=key):
-                _git(self.root, "remote", "remove", "origin") if "origin" in subprocess.run(
-                    ["git", "remote"], cwd=self.root, capture_output=True, text=True).stdout else None
-                for name in ("core.sshCommand", "remote.origin.uploadpack", "protocol.ext.allow"):
-                    subprocess.run(["git", "config", "--unset-all", name], cwd=self.root, capture_output=True)
-                for step in steps:
-                    _git(self.root, *step)
-                said = self.run_line("git fetch origin")
-                self.assertEqual(said, f"I did not run it: demo's own git configuration sets {key.lower()}, which "
-                                       "could make git fetch run a command. Remove it from the project's .git/config, "
-                                       "or fetch it yourself.")
-                self.assertEqual(self._marks(), [])
-                self.assertFalse((self.root / ".git" / "FETCH_HEAD").exists())
+                _git(self.root, "remote", "add", "origin", url)
+                _git(self.root, "config", key, value)
+                try:
+                    self._refused(key)
+                finally:
+                    _git(self.root, "config", "--unset", key)
+                    _git(self.root, "remote", "remove", "origin")
+        self.assertEqual(self._marks(), [])
         self.assertEqual(self.logs(), [])
+
+    def test_alternate_refs_a_cookie_jar_and_any_unknown_key_are_refused(self):
+        # Round 3 found core.alternateRefsCommand (fetch runs it through the shell for a project that borrows objects
+        # through objects/info/alternates), round 4 http.cookieFile with http.saveCookies (the server's cookie
+        # overwrites a file of its choosing). Any key not on the list refuses, named.
+        victim = self.base / "victim.sh"
+        victim.write_text("ORIGINAL\n")
+        _git(self.root, "remote", "add", "origin", self._cookie_server())
+        _repository(self.base / "lender", "lent\n")
+        (self.root / ".git" / "objects" / "info" / "alternates").write_text(
+            f"{self.base / 'lender' / '.git' / 'objects'}\n")
+        cases = ((("core.alternateRefsCommand", f"sh -c 'touch {self.marks / 'alternate'}' -"),),
+                 (("http.cookieFile", str(victim)), ("http.saveCookies", "true")),
+                 (("http.saveCookies", "true"),),
+                 (("demo.anything", "1"),), (("pack.threads", "1"),), (("include.path", "../extra"),))
+        for settings in cases:
+            with self.subTest(key=settings[0][0]):
+                for key, value in settings:
+                    _git(self.root, "config", key, value)
+                try:
+                    self._refused(settings[0][0])
+                finally:
+                    for key, _value in settings:
+                        _git(self.root, "config", "--unset", key)
+        self.assertEqual(victim.read_text(), "ORIGINAL\n")
+        self.assertEqual(self._marks(), [])
+
+    def test_the_users_own_cookie_jar_is_never_written_by_a_fetch(self):
+        # The same keys in the user's own config are theirs, so the fetch runs, but with http.saveCookies false and
+        # no cookie file: what the server sends is not saved anywhere.
+        home = self.base / "home"
+        home.mkdir()
+        victim = self.base / "victim.sh"
+        victim.write_text("ORIGINAL\n")
+        (home / ".gitconfig").write_text(f"[http]\n\tcookieFile = {victim}\n\tsaveCookies = true\n")
+        _git(self.root, "remote", "add", "origin", self._cookie_server())
+        with mock.patch.dict("os.environ", {"HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config")}):
+            said = self.run_line("git fetch origin")
+        self.assertTrue(said.startswith("Ran git fetch origin in demo:"), said)
+        self.assertEqual(victim.read_text(), "ORIGINAL\n")
+        self.assertEqual(self._marks(), [])
 
     def test_a_hook_planted_in_the_project_does_not_run_and_the_fetch_still_works(self):
         _git(self.root, "remote", "add", "origin", str(self.base / "upstream"))
@@ -448,34 +515,30 @@ class FetchConfigTests(_Project):
         self.assertIn(str(self.base / "upstream"), (self.root / ".git" / "FETCH_HEAD").read_text())
         self.assertEqual(self._marks(), [])
 
-    def test_alternate_refs_and_other_command_like_keys_are_refused_by_their_names(self):
-        # Round 3: a key-by-key list missed core.alternateRefsCommand, which fetch runs through the shell when the
-        # project borrows objects from another repository. Any key of the project's own config whose name says
-        # command, program, helper, pack, proxy or askpass, or that starts with core.alternate, protocol. or url.,
-        # refuses the fetch.
+    def test_ordinary_projects_still_fetch(self):
+        import shutil
+
+        # git init and git remote add, with branch tracking and the settings pull and fetch use.
         _git(self.root, "remote", "add", "origin", str(self.base / "upstream"))
-        _repository(self.base / "lender", "lent\n")
-        (self.root / ".git" / "objects" / "info" / "alternates").write_text(
-            f"{self.base / 'lender' / '.git' / 'objects'}\n")
-        cases = (("core.alternateRefsCommand", f"sh -c 'touch {self.marks / 'alternate'}' -"),
-                 ("url.ext::sh -c touch% " + str(self.marks / "url") + ".insteadOf", str(self.base / "upstream")),
-                 ("http.proxy", "http://127.0.0.1:9"),
-                 ("uploadpack.packObjectsHook", f"touch {self.marks / 'hook'}"))
-        for key, value in cases:
-            with self.subTest(key=key):
-                _git(self.root, "config", key, value)
-                try:
-                    said = self.run_line("git fetch origin")
-                finally:
-                    _git(self.root, "config", "--unset", key)
-                self.assertEqual(said, f"I did not run it: demo's own git configuration sets {key.lower()}, which "
-                                       "could make git fetch run a command. Remove it from the project's .git/config, "
-                                       "or fetch it yourself.")
-        self.assertEqual(self._marks(), [])
-        self.assertFalse((self.root / ".git" / "FETCH_HEAD").exists())
-        # The project's ordinary settings (its remote, branch tracking, core options) still fetch.
-        _git(self.root, "config", "branch.master.remote", "origin")
+        for key, value in (("branch.master.remote", "origin"), ("branch.master.merge", "refs/heads/master"),
+                           ("pull.rebase", "false"), ("fetch.prune", "true"), ("user.name", "Demo")):
+            _git(self.root, "config", key, value)
         self.assertTrue(self.run_line("git fetch origin").startswith("Ran git fetch origin in demo: it finished."))
+        # A clone, with what git clone writes.
+        shutil.rmtree(self.root)
+        subprocess.run(["git", "clone", "-q", str(self.base / "upstream"), str(self.root)], check=True)
+        self.assertTrue(self.run_line("git fetch").startswith("Ran git fetch in demo: it finished."))
+        # A project with a submodule: its url and active keys are honoured; submodules are not fetched.
+        _repository(self.base / "lib", "lib\n")
+        subprocess.run(["git", "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(self.base / "lib"),
+                        "lib"], cwd=self.root, check=True, capture_output=True)
+        said = self.run_line("git fetch origin")
+        self.assertTrue(said.startswith("Ran git fetch origin in demo: it finished."), said)
+        # Inside the submodule's checkout: its git folder is .git/modules/lib, core.worktree ../../../lib.
+        self.library = FileLibrary((ApprovedRoot("demo", self.root / "lib"),))
+        self.ctx.files = self.library
+        said = self.run_line("git fetch origin")
+        self.assertTrue(said.startswith("Ran git fetch origin in demo: it finished."), said)
 
     def test_the_users_own_ssh_command_is_still_used(self):
         home = self.base / "home"

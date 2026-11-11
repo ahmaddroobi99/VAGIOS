@@ -76,7 +76,7 @@ def _config(root: Path, env: Mapping[str, str]) -> list[tuple[str, str]] | None:
     return entries
 
 
-def _outside(root: Path, value: str, env: Mapping[str, str]) -> bool:
+def outside(root: Path, value: str, env: Mapping[str, str]) -> bool:
     """A configured core.worktree that is not the project folder. A relative one counts from the real git folder
     (``git rev-parse --absolute-git-dir``): a submodule's is the superproject's .git/modules/<name>, whose
     core.worktree ../../../<name> is the submodule itself. Not knowing the git folder counts as outside."""
@@ -104,7 +104,7 @@ def prepare(root: Path, arguments: Sequence[str], base: Mapping[str, str]) -> Pr
     if entries is None:
         return (f"I did not run git in {root.name}: its git configuration could not be read in time, so I cannot be "
                 "sure that nothing it names would run.")
-    if any(name == "core.worktree" and _outside(root, value, env) for name, value in entries):
+    if any(name == "core.worktree" and outside(root, value, env) for name, value in entries):
         return (f"I did not run git in {root.name}: its git configuration puts the working tree outside the project "
                 "(core.worktree), and I read only inside it.")
     drivers = sorted({name.rpartition(".")[0] for name, _value in entries

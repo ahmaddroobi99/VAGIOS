@@ -485,24 +485,30 @@ def _remote_problem(command: CommandLine, root: ApprovedRoot) -> str:
             "takes only a remote the project already has.")
 
 
-# Settings of the project's own config (scope local or worktree: .git/config, config.worktree and what they
-# include) that refuse git fetch, named in the refusal; the same settings in the user's own config still apply.
-# By the shape of the name, not key by key (round 3: a list missed core.alternateRefsCommand): any name holding
-# command, program, helper, pack, proxy or askpass, starting with core.alternate, protocol. or url. (insteadOf can
-# send a remote anywhere), or a remote's vcs helper. Lower case, as git config --list gives names. Ordinary keys
-# (core.bare, remote.origin.url/fetch, branch.*) do not match.
-_FETCH_COMMANDS = re.compile(r"(?:command|program|helper|pack|proxy|askpass)|^(?:core\.alternate|protocol\.|url\.)|"
-                             r"^remote\..+\.vcs$")
+# The only keys of the project's own config (scope local or worktree: .git/config, config.worktree and anything they
+# include; include.path itself is not here) that git fetch may honour. Round 4: three rounds of bad names each
+# missed one (core.sshCommand ..., core.alternateRefsCommand, http.cookieFile with http.saveCookies), so any other
+# key refuses the fetch, named. What git init, git clone, git remote add, git submodule add and branch tracking
+# write, and a few settings of pull and fetch itself. Lower case, as git config --list gives names; core.worktree is
+# checked as a tier-0 read checks it (voice_os.readgit). The user's own config is not limited.
+_FETCH_KEYS = re.compile(
+    r"^(?:core\.(?:repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks|"
+    r"worktree)|extensions\.(?:objectformat|worktreeconfig|refstorage)|"
+    r"remote\.[^\n]+\.(?:url|fetch|tagopt|prune|prunetags|mirror)|branch\.[^\n]+\.(?:remote|merge|rebase)|"
+    r"submodule\.[^\n]+\.(?:url|active)|user\.(?:name|email)|pull\.(?:rebase|ff)|fetch\.(?:prune|prunetags)|"
+    r"init\.defaultbranch)$")
 # What every fetch gets on top: no hook (a planted .git/hooks/reference-transaction), no fsmonitor, no alternate refs
-# command (also refused above when the project sets it), no submodule fetch (each runs with its own config) and no
-# automatic maintenance afterwards.
+# command, no cookie saved (a user's own http.cookieFile with http.saveCookies would let the server write it), no
+# submodule fetch (each runs with its own config) and no automatic maintenance afterwards.
 _FETCH_SETTINGS = (("core.hooksPath", "/dev/null"), ("core.fsmonitor", "false"), ("core.alternateRefsCommand", ""),
-                   ("fetch.recurseSubmodules", "false"), ("maintenance.auto", "false"), ("gc.auto", "0"))
+                   ("http.saveCookies", "false"), ("http.cookieFile", ""), ("fetch.recurseSubmodules", "false"),
+                   ("maintenance.auto", "false"), ("gc.auto", "0"))
 
 
 def _fetch_environment(root: ApprovedRoot, env: dict[str, str]) -> dict[str, str] | str:
-    """git fetch's environment with _FETCH_SETTINGS, or why it is refused: the project's own config names a command
-    for it, or the config cannot be read in time (fails closed)."""
+    """git fetch's environment with _FETCH_SETTINGS, or why it is refused: the project's own config sets a key that is
+    not on _FETCH_KEYS (or a core.worktree outside the project), or the config cannot be read in time (fails
+    closed)."""
     try:
         listed = subprocess.run(["git", "-C", str(root.path), "config", "--list", "--show-scope", "-z"], env=env,
                                 stdin=subprocess.DEVNULL, capture_output=True, timeout=REMOTES_SECONDS, check=False)
@@ -512,10 +518,13 @@ def _fetch_environment(root: ApprovedRoot, env: dict[str, str]) -> dict[str, str
         return f"I did not run it: the git configuration of {root.name} could not be read, so I did not fetch."
     parts = listed.stdout.decode("utf-8", errors="replace").split("\0")
     for scope, entry in zip(parts[0::2], parts[1::2], strict=False):
-        name = entry.partition("\n")[0]
-        if scope in {"local", "worktree"} and _FETCH_COMMANDS.search(name):
-            return (f"I did not run it: {root.name}'s own git configuration sets {name}, which could make git fetch "
-                    "run a command. Remove it from the project's .git/config, or fetch it yourself.")
+        name, _newline, value = entry.partition("\n")
+        if scope not in {"local", "worktree"}:
+            continue
+        if not _FETCH_KEYS.match(name) or (name == "core.worktree" and readgit.outside(root.path, value, env)):
+            return (f"I did not run it: {root.name}'s own git configuration sets {name}, which git fetch may not "
+                    "honour here. Fetch it yourself in a terminal, or remove that setting from the project's "
+                    ".git/config.")
     fetched = {name: value for name, value in env.items() if not name.startswith("GIT_CONFIG_")}
     fetched["GIT_CONFIG_COUNT"] = str(len(_FETCH_SETTINGS))
     for number, (key, value) in enumerate(_FETCH_SETTINGS):
