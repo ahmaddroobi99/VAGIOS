@@ -532,8 +532,8 @@ class Actor:
                 if text in GRAMMAR_ONLY:
                     return self._logged(self.writer.propose_revision())
                 return self._say(unavailable(model, route))
-            return offer(route, lambda: self._logged(self.writer.propose_revision(
-                rewrite=rewriter(self.runtime.local_model, text, route))), self._ask_confirm, text)
+            return offer(route, lambda: self._logged(self.writer.propose_revision(rewrite=rewriter(
+                self.runtime.local_model, text, route))), self._ask_confirm, text, self.runtime)
         echo = self.runtime.pending and self.runtime.pending_mode == "echo"
         if text == "approve submit" and self.forms.submit_pid and not echo:
             # A form's submit or fill may be a step of a task: marked running first, and the task goes on after it.

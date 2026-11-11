@@ -315,6 +315,24 @@ class HonestWordsTests(unittest.TestCase):
         self.assertIn("hello  NASA . i work here", cloud.prompts[0])
         self.assertEqual(desk.body[wid], "hello  NASA . i work here")
 
+    def test_a_waiting_rewrite_question_has_its_full_model_list_in_the_plan(self):
+        from tests.test_deepseek_routes import FLASH as DS_FLASH, Requests, _provider, _reply
+        from voice_os.llm import CloudModel
+
+        transport = Requests(_reply("Hello NASA. I work here."))
+        openrouter = CloudModel(_provider("openrouter"), environ={"OPENROUTER_API_KEY": "k"}, opener=transport)
+        _desk_, _wid, actor = editor_setup(local_model=ModelChain([openrouter, Local()]))
+        with _settings(cloud_screen_text=True):
+            asked = actor.accept("make it shorter")
+            self.assertEqual(asked, "Say approve to send the draft to DeepSeek, then OpenAI models through OpenRouter, "
+                                    "cloud models each named in the plan, to make it shorter, or reject.")
+            plan = actor.accept("show the plan")
+            self.assertIn(f"It may send them to, in order: {DS_FLASH} at OpenRouter, openai/gpt-4o at OpenRouter.",
+                          plan)
+            self.assertEqual(transport.seen, [])
+            self.assertTrue(actor.accept("approve").startswith("Revision preview: Hello NASA. I work here."))
+        self.assertEqual(transport.models, [DS_FLASH])
+
     def test_a_free_question_that_a_cloud_model_fails_does_not_blame_a_local_model(self):
         actor = _actor(local_model=ModelChain([Failing()]))
         said = actor.accept("how does a kalman filter work")

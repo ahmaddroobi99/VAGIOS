@@ -54,12 +54,20 @@ def unavailable(model: Any, route: str) -> str:
     return f"Rewriting needs {kind}: {why} Offline cleanup is available: say proofread that."
 
 
-def offer(route: str, run: Callable[[], str], ask: Callable[[str, Any, str, dict[str, Any]], str], phrase: str) -> str:
+def offer(route: str, run: Callable[[], str], ask: Callable[[str, Any, str, dict[str, Any]], str], phrase: str,
+          runtime: Any = None) -> str:
     """A rewrite on the local route runs now; a draft goes to a cloud model only after "approve", and the question
-    names every cloud model that may read it (as "describe my screen" asks)."""
+    names the makers of every cloud model that may read it (as "describe my screen" asks). The runtime's plan, which
+    the window shows and "show the plan" says, lists each model in order while the question waits."""
     if route == "local":
         return run()
     from voice_os.controls import route_phrase
+
+    if runtime is not None:
+        runtime.plan_text = (f"Plan: send the draft to cloud models to {phrase}. awaiting confirmation. It may send "
+                             f"them to, in order: {route}.")
+        if getattr(runtime, "on_plan", None) is not None:
+            runtime.on_plan(runtime.plan_text)
 
     return ask(f"Say approve to send the draft to {route_phrase(route)}, to {phrase}, or reject.", run,
                "rewrite_draft", {"phrase": phrase, "route": route})
