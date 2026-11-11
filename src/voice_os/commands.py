@@ -550,28 +550,33 @@ def run_command(arguments: dict[str, str], ctx: Any) -> str:
     return run.summary()
 
 
-# Searches that exit 1 when they find no match: they still read what they were asked to read.
-_NO_MATCH = frozenset({"grep", "rg"})
+# The tier-0 reads whose exit 1 still means they read what they were asked to: what that exit says. Any other
+# non-zero exit of a read is a failure, whatever its output (stderr is in it: "cat: x: No such file").
+_READ_EXITS: dict[tuple[str, ...], str] = {
+    ("grep",): "no match",
+    ("rg",): "no match",
+    ("find",): "find: some folders could not be read",
+    ("du",): "du: some folders could not be read",
+    ("which",): "which: not found",
+    ("pip", "show"): "pip show: not installed",
+    ("git", "grep"): "no match",
+    ("diff",): "the files differ",
+}
 
 
 def verify_run_command(arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
-    """A command that changes something or runs project code (tier 1-2) is verified only when it exited 0, so a
-    failed build, switch or script is never recorded as done and a later plan step does not build on a state never
-    reached. A tier-0 read is verified when it exited 0, when a search ended 1 for finding no match, or when it
-    ended otherwise with output (find or du over an unreadable folder, which or pip show of a missing name): what
-    it read is in the log, and the evidence says how it ended."""
+    """Verified when the command exited 0, so a failed build, switch, script or read is never recorded as done and a
+    later plan step does not build on a state never reached. The one exception is a tier-0 read whose exit 1 means a
+    partial read or no match (_READ_EXITS): verified, and the evidence says what that exit means."""
     run = ctx.notes.get("command")
     if not isinstance(run, CommandRun) or run.timed_out or run.exit_code is None or not said.startswith("Ran "):
         return False, said
     if run.exit_code == 0:
         return True, f"exit 0; log {run.log}"
     checked = parse_line(arguments.get("line", ""))
-    if isinstance(checked, str) or checked.tier != 0:
-        return False, f"exit {run.exit_code}; log {run.log}"
-    if run.exit_code == 1 and checked.argv[0] in _NO_MATCH:
-        return True, f"exit 1 (no match); log {run.log}"
-    if run.output.strip():
-        return True, f"exit {run.exit_code} (a read: its output is in the log); log {run.log}"
+    meaning = "" if isinstance(checked, str) or checked.tier != 0 else _READ_EXITS.get(checked.rule.prefix, "")
+    if run.exit_code == 1 and meaning:
+        return True, f"exit 1 ({meaning}); log {run.log}"
     return False, f"exit {run.exit_code}; log {run.log}"
 
 

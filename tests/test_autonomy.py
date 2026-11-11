@@ -292,7 +292,14 @@ class CommandTests(unittest.TestCase):
             self.assertIn("found.txt", ctx.notes["command"].output)
             ok, evidence = commands.verify_run_command(arguments, ctx, said)
             self.assertTrue(ok, evidence)
-            self.assertIn("exit 1 (a read: its output is in the log)", evidence)
+            self.assertIn("exit 1 (find: some folders could not be read)", evidence)
+            # stderr is in the output too, so output alone proves nothing: a read that failed is not verified.
+            for line, code in (("cat missing.txt", 1), ("ls nothere", 2), ("git status", 128)):
+                arguments = {"project": "demo", "line": line}
+                said = commands.run_command(arguments, ctx)
+                self.assertIn(f"exit code {code}", said)
+                ok, evidence = commands.verify_run_command(arguments, ctx, said)
+                self.assertFalse(ok, f"{line} exited {code} and was verified: {evidence}")
 
     def test_secret_lines_in_output_are_withheld(self):
         run = commands.CommandRun("p", "cat x", 0, 0.1, "fine line\nAPI_KEY=zzz\n", "log")
