@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import ast
 import io
-import re
 import sys
 import unittest
 from collections import Counter
@@ -29,9 +28,54 @@ from voice_os.recall import recent_actions
 SOURCE = Path(__file__).resolve().parents[1] / "src" / "voice_os"
 
 
-def _assigned(module: str, pattern: str) -> set[str]:
-    """Every string literal ``pattern`` finds in a source file: what that module actually writes."""
-    return set(re.findall(pattern, (SOURCE / module).read_text(encoding="utf-8")))
+def _literals(node: ast.AST | None) -> set[str]:
+    """The strings an expression can be: a literal, or either branch of a conditional ("a" if … else "b")."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return {node.value}
+    if isinstance(node, ast.IfExp):
+        return _literals(node.body) | _literals(node.orelse)
+    return set()
+
+
+def _trees(*modules: str) -> Iterator[ast.AST]:
+    for module in modules or tuple(path.name for path in sorted(SOURCE.glob("*.py"))):
+        yield ast.parse((SOURCE / module).read_text(encoding="utf-8"))
+
+
+def _assigned(attribute: str, *modules: str) -> set[str]:
+    """Every string written to ``<anything>.<attribute>`` in those modules, in any assignment form."""
+    found: set[str] = set()
+    for tree in _trees(*modules):
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.Assign, ast.AnnAssign)):
+                targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+                if any(isinstance(target, ast.Attribute) and target.attr == attribute for target in targets):
+                    found |= _literals(node.value)
+    return found
+
+
+def _built(name: str, position: int, keyword: str) -> set[str]:
+    """Every string given to ``name(…)`` as argument ``position`` or as ``keyword=`` anywhere in voice_os."""
+    found: set[str] = set()
+    for tree in _trees():
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == name:
+                if len(node.args) > position:
+                    found |= _literals(node.args[position])
+                found |= {text for item in node.keywords if item.arg == keyword for text in _literals(item.value)}
+    return found
+
+
+def _passed(method: str, position: int, *modules: str) -> set[str]:
+    """Every string passed as argument ``position`` of a call to ``<anything>.<method>(…)`` in those modules (all of
+    voice_os when none is named)."""
+    found: set[str] = set()
+    for tree in _trees(*modules):
+        for node in ast.walk(tree):
+            if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == method
+                    and len(node.args) > position):
+                found |= _literals(node.args[position])
+    return found
 
 
 class LeafTests(unittest.TestCase):
@@ -52,27 +96,30 @@ class VocabularyTests(unittest.TestCase):
             self.assertEqual(state.value, state.name.lower())
 
     def test_the_runtime_task_statuses_are_all_mapped(self):
-        written = _assigned("runtime.py", r'task\.status = "([a-z_]+)"')
+        written = _assigned("status", "runtime.py", "orchestrator.py", "ptt.py", "actorschedules.py", "engine.py")
         written |= {"planned"}  # task.Task's default
         self.assertEqual(set(lc.RUNTIME_TASK), written)
 
     def test_the_stored_task_statuses_are_all_mapped_in_order(self):
         self.assertEqual(tuple(lc.STORED_TASK), ("created", "planned", "awaiting_approval", "running", "verifying",
                                                  "completed", "failed", "cancelled", "interrupted"))
-        moved = _assigned("orchestrator.py", r'move\(task, "([a-z_]+)"') | _assigned("longtask.py",
-                                                                                  r'move\(task, "([a-z_]+)"')
+        moved = _passed("move", 1)  # TaskStore.move(task, status, …) anywhere; window moves pass numbers
+        self.assertIn("cancelled", moved)
         self.assertLessEqual(moved, set(lc.STORED_TASK))
 
     def test_the_step_states_are_all_mapped_in_order(self):
         self.assertEqual(tuple(lc.STORED_STEP), ("pending", "running", "verified", "failed", "skipped"))
-        marked = _assigned("orchestrator.py", r'_mark\(task, index, "([a-z_]+)"')
+        marked = _passed("_mark", 2, "orchestrator.py") | _passed("mark_step", 2) | _built("Resumption", 4, "mark")
+        self.assertIn("verified", _built("Resumption", 4, "mark"))  # supervise's retry whose check found the effect
+        marked |= {"skipped"}  # longtask.Resumption.mark's default
         self.assertLessEqual(marked, set(lc.STORED_STEP))
 
     def test_every_outcome_is_mapped(self):
         self.assertEqual(set(lc.OUTCOME), {outcome.value for outcome in Outcome})
 
     def test_the_autopilot_states_are_all_mapped(self):
-        written = _assigned("autopilot.py", r'session\.state = "([a-z_]+)"') | {"created"}
+        # Session.state: any ".state =" of autopilot.py, and the actor's (ptt.py: plan.state = "cancelled").
+        written = _assigned("state", "autopilot.py", "ptt.py") | {"created"}  # the dataclass default
         self.assertEqual(set(lc.AUTOPILOT), written)
 
     def test_the_mapping_table(self):
@@ -122,9 +169,10 @@ class TransitionTests(unittest.TestCase):
             self.assertTrue(lc.can_move("task", state, state))
             self.assertTrue(lc.can_move("step", state, state))
 
-    def test_every_live_task_may_be_interrupted(self):
-        for state in lc.LIVE:
-            self.assertTrue(lc.can_move("task", state, State.INTERRUPTED), state)
+    def test_every_open_stored_task_may_be_interrupted(self):
+        # TaskStore.interrupt_open (taskstore.py:363-374) at start, over taskstore.OPEN.
+        for name in lc.names(lc.STORED_TASK, lc.LIVE):
+            self.assertTrue(lc.can_move("task", lc.STORED_TASK[name], State.INTERRUPTED), name)
 
     def test_only_a_resume_leaves_a_settled_task(self):
         for state in lc.SETTLED:
@@ -147,6 +195,23 @@ class TransitionTests(unittest.TestCase):
                                      ("task", State.INTERRUPTED, State.RUNNING), ("task", State.FAILED, State.RUNNING),
                                      ("step", State.RUNNING, State.READY), ("step", State.READY, State.SKIPPED)]:
             self.assertTrue(lc.can_move(level, before, after), (level, before, after))
+
+    def test_moves_no_code_makes_are_refused(self):
+        # Review of 2026-11-11: no writer at 5f3afbf (EXECUTION_STATE_MACHINE §3.1, §3.3).
+        for level, before, after in [("task", State.CREATED, State.FAILED), ("task", State.CREATED, State.BLOCKED),
+                                     ("task", State.READY, State.PAUSED), ("task", State.RECOVERING, State.PAUSED),
+                                     ("task", State.RECOVERING, State.WAITING_APPROVAL),
+                                     ("task", State.PAUSED, State.RECOVERING),
+                                     ("task", State.PAUSED, State.WAITING_APPROVAL),
+                                     ("task", State.INTERRUPTED, State.READY), ("task", State.INTERRUPTED, State.FAILED),
+                                     ("task", State.FAILED, State.READY), ("step", State.READY, State.FAILED),
+                                     ("step", State.FAILED, State.SKIPPED)]:
+            self.assertFalse(lc.can_move(level, before, after), (level, before, after))
+
+    def test_a_resume_with_nothing_left_completes_the_task(self):
+        # longtask.LongTasks.go_on (longtask.py:362-364) from any status TaskStore.resumable offers.
+        for before in lc.RESUMABLE:
+            self.assertTrue(lc.can_move("task", before, State.COMPLETED), before)
 
     def test_an_unknown_level_is_refused(self):
         with self.assertRaises(ValueError):
@@ -263,15 +328,73 @@ def _recording(recorder: _Recorder) -> Iterator[None]:
             cls.__setattr__ = original  # type: ignore[method-assign]
 
 
+class _Actor:
+    """What LongTasks.go_on reads of the actor: its task store and the screen note."""
+
+    def __init__(self) -> None:
+        from voice_os.taskstore import TaskStore
+
+        self.tasks = TaskStore(None)
+
+    def _screen_note(self) -> str:
+        return ""
+
+
+class ResumeToTheEndTests(unittest.TestCase):
+    """A resume whose last step was cut off and cannot be checked skips that step and stores the task completed
+    (voice_os.longtask.plan_resume, the "check it yourself" end; LongTasks.go_on, "Nothing else was left to run")."""
+
+    def test_a_resume_that_skips_the_last_step_finishes_the_task_by_an_allowed_move(self):
+        from voice_os.longtask import LongTasks, plan_resume
+
+        for status in ("interrupted", "failed", "awaiting_approval"):
+            with self.subTest(status=status):
+                actor = _Actor()
+                store = actor.tasks
+                task = store.create("t1", "goal", ["open firefox", "close this window"], [0, 2], "long", [None, None])
+                store.mark_step(task, 0, "verified")
+                store.mark_step(task, 1, "running")
+                store.move(task, status)
+                plan = plan_resume(task, None)
+                self.assertEqual((plan.start, plan.skip, plan.found), (2, 1, False))
+                recorder = _Recorder()
+                with _recording(recorder):
+                    said = LongTasks(actor).go_on(task, plan)
+                self.assertEqual(said, "Done: goal. Nothing else was left to run.")
+                self.assertEqual((task.status, task.step_states), ("completed", ["verified", "skipped"]))
+                before = lc.STORED_TASK[status]
+                self.assertEqual(dict(recorder.seen), {("step", State.RUNNING, State.SKIPPED): 1,
+                                                       ("task", before, State.COMPLETED): 1})
+                refused = [key for key in recorder.seen if not lc.can_move(*key)]
+                self.assertEqual(refused, [])
+
+
 class ConformanceTests(unittest.TestCase):
-    # test_supervise is left out: one of its tests appends steps to a finished task and runs it directly
-    # (EXECUTION_STATE_MACHINE §4), which no production path does.
+    """Runs six test modules again (about 180 tests, about 25 s) under the recorder: add a module only knowing that it
+    runs twice in a full run."""
+
     MODULES = ("tests.test_orchestrator", "tests.test_longtask", "tests.test_task_approvals", "tests.test_step_tokens",
-               "tests.test_autonomy")
+               "tests.test_autonomy", "tests.test_supervise")
+    # Appends steps to a finished task and runs it directly (completed → running), which no production path does
+    # (EXECUTION_STATE_MACHINE §4); every other test of these modules counts.
+    LEFT_OUT = frozenset({"test_the_retry_cap_is_kept_with_the_task_across_its_continuations"})
+
+    def _suite(self) -> unittest.TestSuite:
+        def flat(suite: unittest.TestSuite) -> Iterator[unittest.TestCase]:
+            for item in suite:
+                if isinstance(item, unittest.TestSuite):
+                    yield from flat(item)
+                else:
+                    yield item
+
+        cases = list(flat(unittest.defaultTestLoader.loadTestsFromNames(self.MODULES)))
+        kept = [case for case in cases if case.id().rsplit(".", 1)[-1] not in self.LEFT_OUT]
+        self.assertEqual(len(cases) - len(kept), len(self.LEFT_OUT))
+        return unittest.TestSuite(kept)
 
     def test_every_transition_the_code_makes_is_allowed(self):
         recorder = _Recorder()
-        suite = unittest.defaultTestLoader.loadTestsFromNames(self.MODULES)
+        suite = self._suite()
         with _recording(recorder):
             result = unittest.TextTestRunner(stream=io.StringIO(), verbosity=0).run(suite)
         self.assertTrue(result.wasSuccessful(), [str(item[1])[:300] for item in result.failures + result.errors])
