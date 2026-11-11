@@ -396,5 +396,85 @@ class PickTests(unittest.TestCase):
                 self.assertEqual(desk.points, [])
 
 
+
+class ResultFilterTests(unittest.TestCase):
+    """bridge/ddg-result-filter-drops-results: only the search site's own links are left out of the numbered list,
+    so its numbers match the screen."""
+
+    def _titles(self, *links: dict[str, object]) -> list[str]:
+        page = results_page()
+        page["elements"] = list(links)
+        return [result.title for result in web_results_from(_snapshot(page))]
+
+    def test_results_on_other_sites_subdomains_lookalikes_and_short_titles_are_kept(self):
+        self.assertEqual(self._titles(
+            _link("Firebase Documentation Guide", "https://firebase.google.com/docs", 100),
+            _link("Cloud Storage Overview", "https://cloud.google.com/storage", 140),
+            _link("Not Google at all", "https://notgoogle.com/x", 180),
+            _link("Bing Maps help", "https://help.bing.com/maps", 220),
+            _link("NumPy", "https://numpy.org/", 260),
+            _link("YouTube", "https://youtube.com/", 300),
+            _link("Not DuckDuckGo", "https://notduckduckgo.com/a", 340)),
+            ["Firebase Documentation Guide", "Cloud Storage Overview", "Not Google at all", "Bing Maps help", "NumPy",
+             "YouTube", "Not DuckDuckGo"])
+
+    def test_the_search_sites_own_links_and_other_engines_searches_are_left_out(self):
+        self.assertEqual(self._titles(
+            _link("All regions settings", "https://duckduckgo.com/settings", 10),
+            _link("Search Assist answer", "https://html.duckduckgo.com/html", 30),
+            _link("Duck.ai chat", "https://duck.ai/chat", 50),
+            _link("Email protection", "https://duck.com/email", 70),
+            _link("Search on Google", "https://www.google.com/search", 90),
+            _link("Search on Bing", "https://www.bing.com/search", 110),
+            _link("Kalman Filter Tutorial", TUTORIAL, 130)),
+            ["Kalman Filter Tutorial"])
+
+
+class ViewportTests(unittest.TestCase):
+    """bridge/centre-outside-viewport: a result is clicked inside the visible page, never past its edge."""
+
+    def test_a_result_cut_by_the_bottom_edge_is_clicked_inside_the_page(self):
+        page = {**results_page(), "screen_y": 100, "view_width": 1200, "view_height": 700}
+        # The page shows y 100..800 on the screen; the first link runs past its bottom, the second is below it.
+        page["elements"] = [_link("Cut Result Title Here", "https://a.example/x", 695),
+                            _link("Below The Page Title", "https://b.example/y", 720)]
+        found = web_results_from(_snapshot(page))
+        self.assertEqual([result.title for result in found], ["Cut Result Title Here"])
+        _x, y = found[0].screen or (0, 0)
+        self.assertTrue(795 <= y < 800, y)
+
+    def test_an_older_add_on_without_the_view_size_keeps_the_box_centre(self):
+        found = web_results_from(_snapshot(results_page()))
+        self.assertEqual(found[0].screen, (300, 210))
+
+
+class ResultsPageIdentityTests(unittest.TestCase):
+    """bridge/page-identity-checks-loose: the add-on's results are used only for a DuckDuckGo search, by the page's
+    parsed address (host and its q), not by the word "duckduckgo" anywhere in it."""
+
+    def test_a_page_that_only_names_duckduckgo_is_not_read_as_its_results(self):
+        for address in ("https://evil.example/duckduckgo/?q=kalman", "https://duckduckgo.com.evil.example/?q=kalman",
+                        "https://duckduckgo.com/settings", "https://evil.example/?u=https://duckduckgo.com/?q=x"):
+            with self.subTest(address=address):
+                desk = ClickDesk()
+                screen = BridgeScreen(desk)
+                screen.page = {**results_page(), "url": address}
+                said = _actor(desk, screen=screen).accept("open the first result")
+                self.assertEqual(said, "I cannot see results here. Search again, or say scroll down.")
+                self.assertEqual(desk.points, [])
+
+    def test_duckduckgo_searches_are_still_read(self):
+        from types import SimpleNamespace
+
+        for address in ("https://duckduckgo.com/?q=kalman+filter&ia=web", "https://html.duckduckgo.com/html/?q=x"):
+            with self.subTest(address=address):
+                desk = ClickDesk()
+                screen = BridgeScreen(desk)
+                screen.page = {**results_page(), "url": address}
+                ctx = SimpleNamespace(screen=screen, notes={})
+                found = pagecontrol._bridge_read(ctx, desk.wid)
+                self.assertEqual(len(found or []), 3)
+
+
 if __name__ == "__main__":
     unittest.main()
