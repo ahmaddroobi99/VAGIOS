@@ -23,6 +23,8 @@ A step that fails, or runs past agentjobs.JOB_SECONDS, stops the pipeline; the s
 started, and "what did the pipeline find" says which step stopped it and why. "cancel the pipeline" and Stop mark the
 pipeline first, under the lock a step holds while it starts, so no later step starts after them, then end the running
 step's process group (agentjobs.Board.cancel, agentjobs.stop_all); quitting Voice OS does the same and waits for it.
+A Stop that lands after "approve submit" was checked and before the pipeline is on the board is seen by
+Pipelines.begin, which reads the request's token under that lock: the pipeline ends cancelled and no step starts.
 
 A pipeline is data on disk next to the jobs (state/agentjobs/pipelines/<id>.json; file 600, folder 700), written at
 each change. After a restart, a pipeline that was running is interrupted: reported by "what did the pipeline find" and
@@ -49,6 +51,7 @@ from typing import Any
 
 from voice_os import agentjobs
 from voice_os.agentjobs import AGENTS, CANCELLED, DONE, FAILED, INTERRUPTED, NONE, RUNNING, Board, Job
+from voice_os.cancel import CancelToken
 from voice_os.packs import Match, Pack, PackCapability
 from voice_os.paths import write_private
 
@@ -228,11 +231,17 @@ class Pipelines:
         return settled
 
     # Run.
-    def begin(self, pipe: Pipeline, ctx: Any) -> str:
+    def begin(self, pipe: Pipeline, ctx: Any, cancel: CancelToken | None = None) -> str:
         """Keep the pipeline, start its first step and the thread that runs the rest; "" when step 1 started, else
-        what to say (the pipeline is kept, failed or stopped)."""
+        what to say (the pipeline is kept, failed or stopped).
+
+        ``cancel``: the request's token, read under the lock once the pipeline is on the board. Stop marks the token
+        before it marks the pipelines on the board (under this lock), so a Stop that came after the caller's last
+        check and before this pipeline was on the board is seen here: it ends cancelled and no step starts."""
         with self._lock:
             self._live[pipe.id] = pipe
+            if cancel is not None and cancel.cancelled:
+                self._end(pipe, CANCELLED, "you said stop")
         self.save(pipe)
         try:
             started = self._start(pipe, 0, ctx)
@@ -501,8 +510,10 @@ def run_pipeline(arguments: dict[str, str], ctx: Any) -> str:
             return ready if number == 1 else f"Step {number}: {ready}"
     ctx.cancel.check()
     pipe = Pipeline(f"{time.strftime('%Y%m%d-%H%M%S')}-pipeline-{uuid.uuid4().hex[:6]}", stages, started=time.time())
-    problem = pipelines(ctx).begin(pipe, ctx)
+    problem = pipelines(ctx).begin(pipe, ctx, ctx.cancel)
     if problem:
+        # Stop came while it began (begin ended it): said as every Stop is.
+        ctx.cancel.check()
         return problem
     ctx.notes[NOTE] = pipe.id
     first, count = stages[0], len(stages)

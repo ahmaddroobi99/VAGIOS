@@ -79,6 +79,30 @@ class PipelineFixture(Fixture):
             (self.fakes / f"{name}-child").unlink(missing_ok=True)
 
 
+class StopRaceTests(PipelineFixture):
+    def test_a_stop_that_lands_as_the_pipeline_begins_starts_no_step(self):
+        """Stop after the last cancel check, before the pipeline is on the board: no step starts, Stopped is said."""
+        from voice_os import agentpipes
+
+        self.configure("codex", mode="sleep")
+        asked = self.actor.accept(PHRASE)
+        self.assertTrue(asked.startswith("Say approve submit to run a pipeline of "), asked)
+        real = agentpipes.Pipelines.begin
+
+        def begin(pipes, pipe, ctx, *args, **kwargs):
+            self.actor.halt()
+            return real(pipes, pipe, ctx, *args, **kwargs)
+
+        with mock.patch.object(agentpipes.Pipelines, "begin", begin):
+            said = self.actor.accept("approve submit")
+        self.assertEqual(said, "Stopped.")
+        time.sleep(0.5)
+        self.assertEqual(self.board.running(), [])
+        self.assertEqual(self.board.jobs(), [])
+        self.assertIsNone(self.record("codex"))
+        self.assertEqual([pipe["state"] for pipe in self.saved()], ["cancelled"])
+
+
 class PlanTests(PipelineFixture):
     def test_the_plan_names_each_step_and_one_approve_submit_waits_for_the_whole_pipeline(self):
         said = self.actor.accept(PHRASE)
