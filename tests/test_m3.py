@@ -20,6 +20,7 @@ from voice_os.extension import (
     safe_profile,
 )
 from voice_os.installcap import browser_capabilities, browser_planner, verify_install
+from voice_os.paths import STATE
 from voice_os.ptt import Actor
 from voice_os.registry import CAPABILITIES, tier_for
 from voice_os.runtime import Runtime
@@ -126,11 +127,14 @@ class ProfileTests(unittest.TestCase):
             def firefox_windows(self):
                 return []
 
+        root = patch("voice_os.extension.PROFILE_ROOT", Path(folder.name))
+        root.start()
         try:
             installer = ExtensionInstaller(Quiet(), None, lambda _text: None, profile=str(Path(folder.name) / "profile"))
             with self.assertRaises(RuntimeError):
                 installer._open()
         finally:
+            root.stop()
             extension.subprocess.Popen = original
             extension.DEBUG = original_debug
             folder.cleanup()
@@ -158,10 +162,12 @@ class ProcessIdentityTests(unittest.TestCase):
                 self.assertTrue(is_daily_firefox_pid(424242))
 
     def test_a_recycled_historical_pid_is_decided_from_its_current_process(self):
+        # A throwaway profile is a folder inside the state folder (safe_profile).
+        throwaway = str(STATE / "voice-os-throwaway").encode()
         for command in (
             b"/usr/bin/python3\0script.py\0",
-            b"/usr/bin/firefox\0--profile\0/tmp/voice-os-throwaway\0",
-            b"/usr/bin/firefox\0--profile=/tmp/voice-os-throwaway\0",
+            b"/usr/bin/firefox\0--profile\0" + throwaway + b"\0",
+            b"/usr/bin/firefox\0--profile=" + throwaway + b"\0",
         ):
             with self.subTest(command=command), patch("voice_os.extension.Path.read_bytes", return_value=command):
                 self.assertFalse(is_daily_firefox_pid(301690))
@@ -516,8 +522,9 @@ class GateTests(unittest.TestCase):
         self.assertIsNone(actor.runtime.pending)
 
     def test_already_installed_is_reported_and_left_in_place(self):
-        with tempfile.TemporaryDirectory() as folder:
-            profile = Path(folder)
+        with tempfile.TemporaryDirectory() as folder, patch("voice_os.extension.PROFILE_ROOT", Path(folder)):
+            profile = Path(folder) / "profile"
+            profile.mkdir()
             path = profile / "extensions.json"
             payload = {
                 "addons": [

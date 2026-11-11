@@ -28,7 +28,9 @@ from voice_os.screen import (
 HOME = "https://addons.mozilla.org/en-US/firefox/extensions/"
 SEARCH = "https://addons.mozilla.org/en-US/firefox/search/?q="
 AMO_HOST = "addons.mozilla.org"
-THROWAWAY_PROFILE = STATE / "firefox-m3-profile"
+# A throwaway profile is a folder strictly inside this one (safe_profile): an allowlist, not a list of daily roots.
+PROFILE_ROOT = STATE
+THROWAWAY_PROFILE = PROFILE_ROOT / "firefox-m3-profile"
 _DAILY_CMDLINE = "stage-desk/index.html"
 
 
@@ -437,34 +439,23 @@ def prompt_screen_point(word: Word, geometry: tuple[int, int, int, int]) -> tupl
 
 
 def safe_profile(requested: str | None) -> str | None:
-    """A profile under this project, never the daily Firefox profile."""
+    """A throwaway profile: a folder strictly inside PROFILE_ROOT (the project's state folder), resolved.
+
+    An allowlist. Any other folder is refused, the daily Firefox roots (~/.mozilla/firefox, the snap's,
+    ~/.config/mozilla/firefox, the Flatpak's) among them, and so is a link inside the root to a folder outside it.
+    """
     path = Path(requested).expanduser() if requested else THROWAWAY_PROFILE
     try:
         resolved = path.resolve()
-    except OSError:
+        root = PROFILE_ROOT.resolve()
+    except (OSError, RuntimeError):
         return None
-    if _under_daily_firefox(resolved):
+    if resolved == root or not resolved.is_relative_to(root):
         return None
     text = str(resolved)
     if any(mark in text for mark in ("\n", ";", "|", "&", "$", "`")):
         return None
     return text
-
-
-def _under_daily_firefox(path: Path) -> bool:
-    if "fygc09xh.default" in path.parts:
-        return True
-    roots = (
-        Path.home() / "snap/firefox/common/.mozilla/firefox",
-        Path.home() / ".mozilla/firefox",
-    )
-    for root in roots:
-        try:
-            path.relative_to(root.resolve())
-        except (OSError, ValueError):
-            continue
-        return True
-    return False
 
 
 def is_daily_firefox_pid(pid: int) -> bool:
