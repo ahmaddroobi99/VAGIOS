@@ -826,6 +826,51 @@ class CancelTests(Fixture):
         self.assertEqual(self.actor.accept("cancel the claude job"), "No Claude Code job is running.")
 
 
+class PrivateStateTests(Fixture):
+    """Voice OS's own state folder (paths.STATE: the audit log, memory, dictation and form drafts) is never a folder an
+    agent reads: not the checkout that holds it (the approved root voice-os is "."), not a folder inside it."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.voice = self.home / "Desktop" / "OS"
+        self.state = self.voice / "state"
+        (self.state / "backups").mkdir(parents=True)
+        (self.voice / "tests").mkdir()
+        (self.state / "form-drafts.jsonl").write_text('{"field": "card", "text": "4111 1111 1111 1111"}\n',
+                                                      encoding="utf-8")
+        patch = mock.patch.object(agentjobs, "STATE", self.state)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def said(self, name: str, verb: str, label: str) -> str:
+        return (f"{name} {verb} Voice OS's own private state ({self.state}: its audit log, memory, dictation and form "
+                f"drafts), so {label} will not read it.")
+
+    def test_the_voice_os_checkout_and_its_state_folder_are_refused_saying_why(self):
+        actor = self.make_actor(roots=(ApprovedRoot("voice-os", self.voice), ApprovedRoot("Backups",
+                                                                                         self.state / "backups")))
+        for agent, label in (("codex", "Codex"), ("claude", "Claude Code")):
+            with self.subTest(agent=agent):
+                said = actor.accept(f"ask {agent} to explain the failing tests in my voice os project")
+                self.assertEqual(said, self.said("voice-os", "holds", label))
+                self.assertIsNone(actor.runtime.pending)
+        self.assertEqual(actor.accept("ask codex to review my backups project"),
+                         self.said("Backups", "is part of", "Codex"))
+        # Found by word match among the home folder's projects, not approved: the same.
+        self.assertEqual(self.actor.accept("ask codex to review my os project"), self.said("OS", "holds", "Codex"))
+        self.assertIsNone(self.actor.runtime.pending)
+        self.assertEqual(actor.runtime.agent_jobs.jobs(), [])
+        self.assertIsNone(self.record("codex"))
+        self.assertIsNone(self.record("claude"))
+
+    def test_the_check_just_before_the_start_refuses_it_too(self):
+        arguments = {"agent": "codex", "request": "explain the failing tests", "repo": str(self.voice), "name": "voice-os",
+                     "version": "0.166.0", "tests": agentjobs.NONE, "digest": agentjobs.NONE}
+        self.assertEqual(agentjobs.checked(arguments, self.actor.runtime),
+                         "voice-os holds Voice OS's own private state, so I started nothing.")
+        self.assertIsNone(self.record("codex"))
+
+
 class QuotedDataTests(Fixture):
     """Test output and an earlier agent's answer are quoted data that no spelling can close: no angle bracket of any
     form is left in them (Unicode compatibility forms folded, invisible format characters dropped)."""

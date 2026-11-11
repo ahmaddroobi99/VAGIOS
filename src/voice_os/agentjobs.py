@@ -306,14 +306,37 @@ def _home(ctx: Any) -> Path:
 
 def _inside_home(path: Path, ctx: Any) -> bool:
     """A folder inside the home folder, not a link, and not in a hidden folder."""
+    return _inside(path, _home(ctx))
+
+
+def _inside(path: Path, home: Path) -> bool:
     try:
-        home = _home(ctx).resolve()
         if path.is_symlink() or not path.is_dir():
             return False
-        inside = path.resolve().relative_to(home)
+        inside = path.resolve().relative_to(home.resolve())
     except (OSError, ValueError):
         return False
     return bool(inside.parts) and not any(part.startswith(".") for part in inside.parts)
+
+
+def private_state(path: Path) -> str:
+    """How the folder relates to Voice OS's own state folder (paths.STATE: the audit log, memory, dictation and form
+    drafts), which no agent reads: "holds" (the Voice OS checkout, approved as "voice-os", or a folder above it), "is
+    part of" (a folder inside it), else "" (none of it). A folder that cannot be resolved counts as holding it."""
+    try:
+        folder, state = path.resolve(), STATE.resolve()
+    except (OSError, RuntimeError):
+        return "holds"
+    if folder.is_relative_to(state):
+        return "is part of"
+    return "holds" if state.is_relative_to(folder) else ""
+
+
+def _withheld(name: str, path: Path, spec: Agent) -> str:
+    """What is said for a folder that holds Voice OS's own state; "" for any other."""
+    verb = private_state(path)
+    return (f"{name} {verb} Voice OS's own private state ({STATE}: its audit log, memory, dictation and form drafts), "
+            f"so {spec.label} will not read it.") if verb else ""
 
 
 def _where(path: Path, ctx: Any) -> str:
@@ -344,7 +367,7 @@ def repository(request: str, ctx: Any, agent: str = "codex",
 
     folder, _file = place(getattr(ctx, "notes", {}))
     if folder is not None and _inside_home(folder, ctx):
-        return folder, folder.name
+        return _withheld(folder.name, folder, spec) or (folder, folder.name)
     here = getattr(ctx, "project_here", None)
     library = getattr(ctx, "files", None)
     try:
@@ -353,7 +376,7 @@ def repository(request: str, ctx: Any, agent: str = "codex",
     except Exception:
         root = None
     if root is not None and _inside_home(Path(root.path), ctx):
-        return Path(root.path), str(root.name)
+        return _withheld(str(root.name), Path(root.path), spec) or (Path(root.path), str(root.name))
     return (f"Which repository should {spec.label} read? Say, for example, ask {spec.spoken} to explain the failing "
             "tests in my robotics repository.")
 
@@ -369,7 +392,7 @@ def _described(words: str, ctx: Any, spec: Agent) -> tuple[Path, str] | str:
         if root is not None:
             if not _inside_home(Path(root.path), ctx):
                 return f"{root.name} is not a folder inside your home folder, so {spec.label} will not read it."
-            return Path(root.path), str(root.name)
+            return _withheld(str(root.name), Path(root.path), spec) or (Path(root.path), str(root.name))
     terms = terms_of(words)
     scored: list[tuple[float, Path]] = []
     for number, folder in enumerate(_project_roots(ctx), start=1):
@@ -384,7 +407,7 @@ def _described(words: str, ctx: Any, spec: Agent) -> tuple[Path, str] | str:
     if len(top) > 1:
         shown = " and ".join(f"{folder.name} in {_where(folder, ctx)}" for folder in top[:3])
         return f"Several repositories fit {words}: {shown}. Say the request again with the folder's name."
-    return top[0], top[0].name
+    return _withheld(top[0].name, top[0], spec) or (top[0], top[0].name)
 
 
 def latest_test_output(repo: Path) -> Path | None:
@@ -1005,8 +1028,9 @@ def bind_start(arguments: dict[str, str], ctx: Any) -> str:
 
 def checked(arguments: Mapping[str, str], ctx: Any) -> tuple[Found, tuple[Path, bytes] | None] | str:
     """Just before a job starts, what was approved still holds: the agent is the version approved and still confirmed
-    read-only, the folder is still inside the home folder, and the test output is the one fingerprinted. The agent
-    found and the test output to send; else what to say (nothing is started)."""
+    read-only, the folder is still inside the home folder and holds none of Voice OS's own state (private_state), and
+    the test output is the one fingerprinted. The agent found and the test output to send; else what to say (nothing
+    is started)."""
     spec = AGENTS[arguments["agent"]]
     found = detect(spec.key)
     if found.problem:
@@ -1017,6 +1041,9 @@ def checked(arguments: Mapping[str, str], ctx: Any) -> tuple[Found, tuple[Path, 
     repo = Path(arguments["repo"])
     if not _inside_home(repo, ctx):
         return f"{arguments['name']} is no longer a folder inside your home folder, so I started nothing."
+    verb = private_state(repo)
+    if verb:
+        return f"{arguments['name']} {verb} Voice OS's own private state, so I started nothing."
     tests: tuple[Path, bytes] | None = None
     if arguments["tests"] != NONE:
         log = Path(arguments["tests"])
