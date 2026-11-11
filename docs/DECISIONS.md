@@ -2901,3 +2901,16 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9` (24ad410 + the reviewe
   "named by comm" part of the first entry.
 - **The force quit tier is its own commit.** b3c5644 puts force_stop_app back to tier 2 everywhere. 325a8e2 is
   exactly its inverse (tier 3: code, tests, CAPABILITIES.md, user docs), so `git revert 325a8e2` restores tier 2.
+
+## 2026-11-11 — sec-s3-process-and-git-hardening, review round 3
+
+- **The fetch refusal goes by the shape of a key's name.** A key-by-key list missed `core.alternateRefsCommand`
+  (fetch ran it through the shell for a project with objects/info/alternates). Any local- or worktree-scope key
+  (includes count in the including file's scope) whose name holds command, program, helper, pack, proxy or askpass,
+  or starts with core.alternate, protocol. or url., or remote.<name>.vcs, refuses the fetch and is named. Some
+  harmless keys match (pack.threads, core.packedGitLimit): refusing them is the cost of not listing keys. Every
+  fetch also gets core.alternateRefsCommand="". This replaces the list in the round 2 entry.
+- **A relative core.worktree counts from `git rev-parse --absolute-git-dir`**, so a submodule checkout (git folder
+  .git/modules/<name>, core.worktree ../../../<name>) is read, not refused. An unknown git folder still refuses.
+- **The narrow quit-approval voiding case is recorded in KNOWN_LIMITS, not fixed.** It needs code already running
+  below the app (a program briefly under an agent's name, or one opening its own pty), and it fails closed.
