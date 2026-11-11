@@ -153,7 +153,8 @@ def word_elements(screen: Any, wid: int, clock: Clock = time.monotonic, wall: Cl
         return []
     try:
         words = list(reader(wid) if cancel is None else reader(wid, cancel=cancel))
-    except Cancelled:
+    except (Cancelled, TypeError):
+        # A reader that cannot take the token is a programming error, never "no words on the screen".
         raise
     except Exception:
         return []
@@ -204,14 +205,21 @@ def _holds_words(control: UIElement, words: UIElement) -> bool:
 
 def same_place(kept: UIElement, other: UIElement) -> bool:
     """True when ``other`` is the thing ``kept`` already reports: their boxes overlap with an IoU of SAME_PLACE or
-    more, or ``other`` is words read inside ``kept`` (TEXT_INSIDE of the words' box) that are its label: ``kept`` is a
-    named control of leaf size (leaf_sized), or its name holds the words read. Words inside a large element that its
-    name does not hold ("Delete" on a card named "Weekly report") are their own element, never its label."""
+    more, or ``other`` is words read inside ``kept`` (TEXT_INSIDE of the words' box) that are its label: ``kept``'s
+    name holds the words read, or ``kept`` is a named control of leaf size (leaf_sized) and the words add no word that
+    sends, pays or deletes (voice_os.clicks.consequential) to its name. Words inside a large element that its name does
+    not hold ("Delete" on a card named "Weekly report"), and risky words drawn on a control named otherwise ("Pay now"
+    on "Next"), are their own element, never its label."""
     if iou(kept.box, other.box) >= SAME_PLACE:
         return True
     if other.source != OCR or kept.source == OCR or inside(other.box, kept.box) < TEXT_INSIDE:
         return False
-    return leaf_sized(kept.box, other.box) or _holds_words(kept, other)
+    if _holds_words(kept, other):
+        return True
+    # Drawn words that send, pay or delete are never hidden by a gentler name ("Delete" on a control named "Archive").
+    if consequential(other.name.split()) - consequential(kept.name.split()):
+        return False
+    return leaf_sized(kept.box, other.box)
 
 
 def fuse(*sources: Iterable[UIElement]) -> list[UIElement]:
@@ -452,9 +460,16 @@ def _by(element: UIElement) -> str:
 
 
 def _quoted(name: str) -> str:
-    """A name from a page, a program or the screen, said as quoted data: in double quotes, its own quotes made single,
-    so its words never read as part of what Voice OS says to do."""
+    """A name from a page, a program or the screen in double quotes, its own quotes made single (for the window and the
+    transcript; speech does not voice quotes, so _called also says it with a spoken marker)."""
     return '"' + _shown(name).replace('"', "'") + '"'
+
+
+def _called(element: UIElement) -> str:
+    """What an element is and its name, with a spoken marker before the name: 'a push button labelled "Save"', 'text
+    that reads "Open"'. A listener hears where the page's words start, so they are not heard as Voice OS's own."""
+    marker = "that reads" if element.source == OCR else "labelled"
+    return f"{_what(element)} {marker} {_quoted(element.name)}"
 
 
 def _title(desktop: Any, wid: int) -> str | None:
@@ -478,8 +493,10 @@ def run_locate(arguments: dict[str, str], ctx: Any) -> str:
     for "approve submit"; or that it is not visible. Read only: nothing is pointed at or clicked.
 
     Only a fresh reading is said: nothing when the window's title or box changed while it was read, and no element
-    read more than FRESH_SECONDS ago. Names are quoted data (_quoted); no command is made from them: a name that holds
-    more than the words said is described, never spoken back as "say click <name>"."""
+    read more than FRESH_SECONDS ago. Only the title and the box are compared: a page that scrolls during the read
+    keeps both, so its spoken position can be out of date (the click path reads the window again before it clicks).
+    Names are said as data after a spoken marker (_called); no command is made from them: a name that holds more than
+    the words said is described, never spoken back as "say click <name>"."""
     label = arguments["label"]
     ctx.notes.pop("located", None)
     target = window_in_use(ctx.desktop)
@@ -505,19 +522,19 @@ def run_locate(arguments: dict[str, str], ctx: Any) -> str:
     ctx.notes["located"] = "; ".join(
         f"{item.element.source} at {item.element.center[0]}, {item.element.center[1]}" for item in found)
     if len(found) > 1:
-        shown = [f"{_quoted(item.element.name)}, {_what(item.element)}"
+        shown = [_called(item.element)
                  + (f" {_at(_place(item.element, geometry))}" if _place(item.element, geometry) else "")
                  + f" ({_FROM[item.element.source]})" for item in found[:3]]
         more = f"; and {len(found) - 3} more" if len(found) > 3 else ""
         risky = [_quoted(item.element.name) for item in found if item.tier == 3]
-        warn = f" Clicking {' or '.join(risky)} waits for approve submit." if risky else ""
+        warn = f" Clicking the one labelled {' or '.join(risky)} waits for approve submit." if risky else ""
         return f"I see {len(found)} places called {label} in {target.label}: {'; '.join(shown)}{more}.{warn}"
     item = found[0]
     element = item.element
     place = _place(element, geometry)
     where = f"{_at(place)} of {target.label}" if place else f"in {target.label}"
     x, y = element.center
-    said = f"{_quoted(element.name)} is {_what(element)} {where}, at {x}, {y} on the screen. {_by(element)}"
+    said = f"There is {_called(element)} {where}, at {x}, {y} on the screen. {_by(element)}"
     if item.beyond(label):
         said += (" Its name holds more than the words you said. To press it, say click and its whole name; I will "
                  "ask for approve submit.")

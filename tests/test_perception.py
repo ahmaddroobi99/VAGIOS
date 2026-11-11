@@ -13,8 +13,9 @@ import unittest
 from tests.test_bridge import PAGE, FirefoxDesk
 from voice_os.a11y import Control
 from voice_os.bridge import BridgedScreen, parse_snapshot
+from voice_os.cancel import CancelToken
 from voice_os.perception import (
-    ACCESSIBILITY, BRIDGE, OCR, TEXT, UIElement, fuse, inside, iou, locate, perceive, same_place,
+    ACCESSIBILITY, BRIDGE, OCR, TEXT, UIElement, fuse, inside, iou, locate, perceive, same_place, word_elements,
 )
 from voice_os.screen import Word
 
@@ -173,6 +174,19 @@ class ConflictTests(unittest.TestCase):
         title = _element(OCR, "Weekly report", (20, 20, 120, 14))
         self.assertEqual(fuse([card], [title, delete]), [card, delete])
 
+    def test_words_that_send_pay_or_delete_on_a_control_named_otherwise_stay_their_own(self):
+        # A page may name a button "Archive" or "Next" and draw "Delete" or "Pay now" on it: the drawn risky words are
+        # never hidden by the gentler name, so "where is delete" finds them and "click delete" asks for approve submit.
+        archive = _element(BRIDGE, "Archive", (0, 0, 120, 40))
+        delete = _element(OCR, "Delete", (35, 13, 50, 14))
+        self.assertEqual(fuse([archive], [delete]), [archive, delete])
+        self.assertEqual([found.tier for found in locate(fuse([archive], [delete]), "delete")], [3])
+        following = _element(ACCESSIBILITY, "Next", (0, 0, 160, 60))
+        pay = _element(OCR, "Pay now", (40, 16, 80, 28))
+        self.assertEqual(fuse([following], [pay]), [following, pay])
+        # A gentle misread on a control stays the control's, as before.
+        self.assertEqual(fuse([following], [_element(OCR, "Nest", (40, 16, 40, 28))]), [following])
+
     def test_a_wide_row_keeps_its_own_label_but_not_other_words_on_it(self):
         row = _element(ACCESSIBILITY, "Open", (0, 40, 300, 24), role="menu item")
         self.assertEqual(fuse([row], [_element(OCR, "Open", (30, 45, 36, 14))]), [row])
@@ -183,6 +197,19 @@ class ConflictTests(unittest.TestCase):
         outer = _element(ACCESSIBILITY, "Documents", (0, 100, 300, 24), role="list item")
         button = _element(ACCESSIBILITY, "Open", (0, 100, 300, 24))
         self.assertEqual(fuse([outer, button]), [outer, button])
+
+
+class ReaderTests(unittest.TestCase):
+    def test_a_reader_that_cannot_take_the_token_fails_loudly_instead_of_reading_nothing(self):
+        class Old:
+            def control_words(self, wid):
+                return [_w("Save", 20, 10)]
+
+        token = CancelToken()
+        with self.assertRaises(TypeError):
+            word_elements(Old(), WID, cancel=token)
+        # Without a token the old reader is read as before.
+        self.assertEqual([element.name for element in word_elements(Old(), WID)], ["Save"])
 
 
 class LocateTests(unittest.TestCase):
