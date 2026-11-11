@@ -246,9 +246,10 @@ class HandsFreeAnswersTests(unittest.TestCase):
                  "layla approve submit"]
         replies: list[str] = []
         ignored: list[str] = []
+        hints: list[str] = []
         loop = HandsFree(record=lambda _keep_going: bytes(MIN_AUDIO_BYTES), decode=lambda _audio: queue.pop(0),
                          act=lambda text: replies.append(actor.accept(text)), ignored=ignored.append,
-                         ready=lambda: True, actor=actor, gate=Gate(clock))
+                         ready=lambda: True, actor=actor, gate=Gate(clock), say=hints.append)
         for _ in range(6):
             loop.once()
             clock.now += 120
@@ -256,6 +257,8 @@ class HandsFreeAnswersTests(unittest.TestCase):
                                      "submit to send the message in Firefox.")
         self.assertEqual(replies[3], "Say approve submit.")
         self.assertEqual(ignored, ["approve submit"])
+        # The bare words are answered with how to give them, and nothing is sent (review of 2026-11-11).
+        self.assertEqual(hints, ["Say Layla, approve submit. Nothing has been sent."])
         self.assertEqual(replies[4], "Sent.")
         self.assertEqual(page.enters, 1)
 

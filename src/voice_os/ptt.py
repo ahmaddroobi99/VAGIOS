@@ -33,7 +33,9 @@ from voice_os.apps import resolve_app
 from voice_os.appcatalog import NO_SUCH_APP
 from voice_os.agents import agent_named
 from voice_os.controls import control_command
-from voice_os.parse import NAME_SOUNDS, agent_slip, parse, strip_aios
+# _words: the name scripts and tests import; the gate reads speech with the same function (voice_os.handsfree).
+from voice_os.parse import agent_slip, parse, strip_aios
+from voice_os.parse import heard_words as _words
 from voice_os.sites import SITES, PageDraft, has_text_field, help_speech, help_topic, site_followup
 from voice_os.layla import Switch, saved_switch, spoken_setting
 from voice_os.text import normalize
@@ -1947,17 +1949,3 @@ def _code_text(raw: str) -> str:
     text = "\n".join(lines).strip("\n")
     return text[:MAX_WRITTEN]
 
-
-def _words(transcript: str | None) -> str:
-    if transcript is None:
-        return ""
-    tokens = normalize(transcript).split()
-    # Stopping is always safe: "stop [unk]" and "stop ios" (a heard "stop AIOS") still stop.
-    if tokens and tokens[0] in {"stop", "cancel"} and all(
-        token == "[unk]" or token in NAME_SOUNDS for token in tokens[1:]
-    ):
-        return tokens[0]
-    if "[unk]" in transcript.lower():
-        return ""
-    text = normalize(transcript).replace("[unk]", " ")
-    return " ".join(text.split()).strip(" ?.!")

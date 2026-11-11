@@ -283,6 +283,7 @@ class LoopTests(unittest.TestCase):
                          ignored=ignored.append, ready=lambda: True, actor=actor, sleep=lambda _seconds: None)
         self.assertEqual(loop.once(), "ignored")
         self.assertEqual((acted, ignored, actor.tasks.count()), ([], ["approve submit"], 1))
+        # Without a say callback the hint is not spoken; the window passes one (panel._hands_free_hint).
         heard[0] = "hey layla approve submit"
         self.assertEqual(loop.once(), "acted")
         self.assertEqual((acted, actor.tasks.count()), (["Deleted 1 stored tasks. The audit log is kept."], 0))
@@ -400,6 +401,101 @@ class AwarenessTests(unittest.TestCase):
         desk, _firefox, _page = _desk()
         self.assertEqual(screen_line(desk), "Screen: Firefox, Install notes")
         self.assertEqual(open_windows(desk), ["Firefox", "VS Code"])
+
+
+class TierThreeLoopTests(unittest.TestCase):
+    """The real Actor behind the real Gate, through the loop: "forget my tasks" waits at tier 3 (approve submit), so
+    a grant shows as "Deleted 1 stored tasks." and an empty store. Every turn below is one stretch of speech."""
+
+    HINT = "Say Layla, approve submit. Nothing has been sent."
+
+    def _loop(self):
+        desk, _firefox, _page = _desk()
+        actor = _actor(desk, tasks=Path(tempfile.mkdtemp()) / "tasks.sqlite3")
+        actor.tasks.create("t-1", "look", ["what windows are open"], [0], "voice")
+        clock = Clock()
+        log: dict[str, list[str]] = {"said": [], "ignored": [], "hints": []}
+        heard: list[str] = []
+
+        def act(text: str) -> None:
+            log["said"].append(actor.accept(text))
+
+        loop = HandsFree(record=lambda _keep: b"x" * MIN_AUDIO_BYTES, decode=lambda _audio: heard.pop(0), act=act,
+                         ignored=log["ignored"].append, ready=lambda: True, actor=actor, gate=Gate(clock),
+                         sleep=lambda _seconds: None, say=log["hints"].append)
+
+        def turn(words: str) -> str:
+            heard.append(words)
+            return loop.once()
+
+        return actor, clock, log, turn
+
+    def _waiting(self, actor, turn) -> None:
+        self.assertEqual(turn("hey layla forget my tasks"), "acted")
+        self.assertTrue(actor.approvals.waiting() is not None and actor.approvals.waiting().tier == 3)
+
+    def test_unnamed_tier_3_words_are_refused_however_the_actor_would_clean_them(self):
+        # Review of 2026-11-11: the gate compared the raw words, and the actor's own cleaning (strip " ?.!", drop a
+        # leading "i" or "a") turned "i approve submit" into a tier-3 grant in the follow-up window, the
+        # conversation and after the name alone.
+        for words in ("approve submit", "i approve submit", "a approve submit", "approve submit.", "approve submit?"):
+            for where in ("follow-up", "conversation", "after the name alone"):
+                with self.subTest(words=words, where=where):
+                    actor, clock, log, turn = self._loop()
+                    self._waiting(actor, turn)
+                    if where in {"follow-up", "conversation"}:
+                        self.assertEqual(turn("hey layla what windows are open"), "acted")
+                        clock.now += 1 if where == "follow-up" else FOLLOW_SECONDS + 5
+                    else:
+                        turn("layla")
+                    if where == "after the name alone" and words == "approve submit":
+                        continue  # the name was said: test_the_name_alone_then_approve_submit_grants
+                    self.assertEqual(turn(words), "ignored")
+                    self.assertEqual(actor.tasks.count(), 1)
+                    self.assertFalse(any(said.startswith("Deleted") for said in log["said"]), log["said"])
+                    self.assertEqual(log["hints"], [self.HINT])
+
+    def test_name_like_sounds_and_other_wake_words_do_not_name_tier_3(self):
+        for words in ("and i approve submit", "a i approve submit", "ios approve submit", "a i o s approve submit",
+                      "computer approve submit", "hey os approve submit"):
+            with self.subTest(words=words):
+                actor, _clock, log, turn = self._loop()
+                self._waiting(actor, turn)
+                _clock.now += CONVERSATION_SECONDS + 1
+                self.assertEqual(turn(words), "ignored")
+                self.assertEqual((actor.tasks.count(), log["hints"]), (1, [self.HINT]))
+
+    def test_her_name_grants_tier_3(self):
+        for words in ("hey layla approve submit", "layla approve submit", "hi layla approve submit."):
+            with self.subTest(words=words):
+                actor, clock, log, turn = self._loop()
+                self._waiting(actor, turn)
+                clock.now += CONVERSATION_SECONDS + 1
+                self.assertEqual(turn(words), "acted")
+                self.assertEqual((log["said"][-1], actor.tasks.count(), log["hints"]),
+                                 ("Deleted 1 stored tasks. The audit log is kept.", 0, []))
+
+    def test_the_name_alone_then_approve_submit_grants(self):
+        actor, clock, log, turn = self._loop()
+        self._waiting(actor, turn)
+        clock.now += CONVERSATION_SECONDS + 1
+        self.assertEqual(turn("layla"), "ignored")
+        clock.now += 2
+        self.assertEqual(turn("approve submit"), "acted")
+        self.assertEqual((log["said"][-1], actor.tasks.count()), ("Deleted 1 stored tasks. The audit log is kept.", 0))
+        # The name alone counts for the next words only.
+        actor.tasks.create("t-2", "look", ["what windows are open"], [0], "voice")
+        self._waiting(actor, turn)
+        clock.now += CONVERSATION_SECONDS + 1
+        turn("layla")
+        turn("what is the weather like")
+        self.assertEqual(turn("approve submit"), "ignored")
+        self.assertEqual(actor.tasks.count(), 1)
+
+    def test_no_hint_when_nothing_of_tier_3_waits(self):
+        actor, clock, log, turn = self._loop()
+        self.assertEqual(turn("approve submit"), "ignored")
+        self.assertEqual((log["hints"], log["ignored"]), ([], ["approve submit"]))
 
 
 if __name__ == "__main__":
