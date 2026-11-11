@@ -65,6 +65,7 @@ class Check:
     status: str = "pass"  # pass, fail, or advisory (found, reported, not failing)
     violations: list[Violation] = field(default_factory=list)
     detail: dict[str, object] = field(default_factory=dict)
+    advice: list[Violation] = field(default_factory=list)  # advisory whatever the mode: never fails
 
     def add(self, violation: Violation) -> None:
         if violation not in self.violations:
@@ -400,27 +401,34 @@ def check_categories(options: Options, trees: list[Tree], check: Check) -> None:
     check.detail["files"] = counted
 
 
-def check_secrets(scanned: Scan, check: Check) -> None:
+def check_secrets(scans: list[Scan], check: Check) -> None:
     """A value shaped like a key (voice_os.files.KEY_SHAPE: provider prefixes, a private key block, a JSON web token,
-    a bearer value), anywhere on an added line, in any commit of the branch, the index, the working tree or a commit
-    message: inside "NAME=value", '"api_key": "..."', "Authorization: Bearer ..." and "user:key@host" too. The named
-    forms with a value of no known shape (password = "...") are left to the cloud filter: they match ordinary code."""
+    a bearer value), anywhere on an added line, in any commit of the branch, in HEAD's content against the base (a
+    merge's own resolution), the index, the working tree or a commit message: inside "NAME=value",
+    '"api_key": "..."', "Authorization: Bearer ..." and "user:key@host" too. The named forms with a value of no known
+    shape (password = "...") are left to the cloud filter: they match ordinary code. A file too large to scan is an
+    advisory that names it."""
     found: dict[tuple[str, str], list[Added]] = {}
-    for added in scanned.lines:
+    lines = [added for scanned in scans for added in scanned.lines]
+    for added in lines:
         for match in KEY_SHAPE.finditer(added.text):
             found.setdefault((added.path, match.group()), []).append(added)
     for (path, value), where in found.items():
         first = where[0]
         sources = sorted({added.source for added in where})
-        in_history = any(source.startswith(("commit", "message")) for source in sources)
+        in_history = any(source.startswith(("commit", "message")) or source == "HEAD" for source in sources)
         fix = ("remove it (and rotate the key if it is real); a test fixture builds the value at run time "
                '("sk-" + "..."), as tests/test_audit_log.py does for its ghp_ token')
         if in_history:
             fix += "; it is in the branch's history, so the commit or message that added it must be rewritten too"
         check.add(Violation("secrets", f"a value shaped like a key or token was added ({value[:4]}..., "
                             f"{len(value)} characters; in {', '.join(sources)})", fix, path, first.line))
-    check.detail["added_lines"] = len(scanned.lines)
-    check.detail["skipped"] = scanned.skipped
+    skipped = {path: why for scanned in scans for path, why in scanned.skipped.items()}
+    for path, why in skipped.items():
+        check.advice.append(Violation("secrets", f"{path} was not scanned for keys ({why})", "keep large files out of "
+                                      "the repository, or check this one by hand", path))
+    check.detail["added_lines"] = len(lines)
+    check.detail["skipped"] = skipped
 
 
 _STEP = re.compile(r"\bMIC[-_ ]?0?(\d{1,2})(?:\s*(?:–|—|-|\.\.\.?|…|to)\s*(?:MIC[-_ ]?)?0?(\d{1,2}))?")
@@ -694,7 +702,7 @@ def run(options: Options) -> dict[str, object]:
         "mypy": lambda check: check_mypy(options, check),
         "ruff": lambda check: check_ruff(options, check),
         "catalog": lambda check: check_catalog(options, base, check),
-        "secrets": lambda check: check_secrets(added(), check),
+        "secrets": lambda check: check_secrets([added(), present()], check),
         "commits": lambda check: check_commits(options, check),
         "revert": lambda check: check_revert(options, check),
         "targeted": lambda check: check_targeted(options, check),
@@ -745,6 +753,7 @@ def run(options: Options) -> dict[str, object]:
     warnings = ([f"the working tree differs from the index in {len(drift)} file(s) ({', '.join(drift[:5])}): "
                  f"{', '.join(sorted(tools))} judged the working tree; stage what was judged before committing"]
                 if drift else []) + pending
+    advisories += [asdict(v) for check in checks for v in check.advice]
     return {
         "repo": str(options.repo),
         "base_ref": options.base_ref,
@@ -752,7 +761,7 @@ def run(options: Options) -> dict[str, object]:
         "head": out(options.repo, "rev-parse", "HEAD"),
         "ok": not violations,
         "checks": [{"name": c.name, "status": c.status, "violations": [asdict(v) for v in c.violations],
-                    "detail": c.detail} for c in checks],
+                    "advice": [asdict(v) for v in c.advice], "detail": c.detail} for c in checks],
         "violations": violations,
         "advisories": advisories,
         "warnings": warnings,
@@ -774,6 +783,9 @@ def _print(report: dict[str, object]) -> None:
                 place += f":{violation['line']}"
             print(f"         {place + ': ' if place else ''}{violation['message']}")
             print(f"           fix: {violation['fix']}")
+        for advice in check["advice"]:
+            print(f"         advise: {advice['path'] + ': ' if advice['path'] else ''}{advice['message']}")
+            print(f"           fix: {advice['fix']}")
     warnings = report["warnings"]
     assert isinstance(warnings, list)
     for warning in warnings:

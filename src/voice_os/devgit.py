@@ -6,6 +6,9 @@ rule is "commit only on exit 0" and what a commit takes is the index, while HEAD
 commits. The added lines are those of every commit of the branch, of the index and of the working tree, and the
 lines of each commit message (scan). A patch is parsed by its hunk counts (``@@ -a,b +c,d @@``): a content line that
 starts with "++ " shows as "+++ ..." and would read as a file header in a parser that looks only at prefixes.
+
+Every patch is read with --text, so a file git would call binary (a NUL byte, a ``-diff`` attribute) is scanned like
+any other. A file over SCAN_LIMIT bytes in any state is left out of every patch and listed in Scan.skipped instead.
 """
 
 from __future__ import annotations
@@ -15,20 +18,21 @@ import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
 
-UNTRACKED_LIMIT = 2_000_000
+SCAN_LIMIT = 2_000_000
 # Settings a user's git configuration could change that the parser relies on.
 _CONFIG = ("-c", "core.quotePath=false", "-c", "color.ui=never", "-c", "diff.noprefix=false",
            "-c", "diff.mnemonicPrefix=false")
-_PATCH = ("-p", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--src-prefix=a/",
+_PATCH = ("-p", "-U0", "--text", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--src-prefix=a/",
           "--dst-prefix=b/")
+_RAW = ("--raw", "-z", "--no-abbrev", "--no-renames", "--no-ext-diff")
 
 
 class GateError(Exception):
     """git could not answer: a usage error in main (a base that is not a commit), a check failure inside a check."""
 
 
-def run_git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[bytes]:
-    done = subprocess.run(["git", "-C", str(repo), *_CONFIG, *args], capture_output=True, check=False)
+def run_git(repo: Path, *args: str, check: bool = True, stdin: bytes | None = None) -> subprocess.CompletedProcess[bytes]:
+    done = subprocess.run(["git", "-C", str(repo), *_CONFIG, *args], capture_output=True, check=False, input=stdin)
     if check and done.returncode != 0:
         raise GateError(f"git {' '.join(args)}: {done.stderr.decode('utf-8', 'replace').strip()}")
     return done
@@ -126,7 +130,7 @@ class Added:
 @dataclass
 class Scan:
     lines: list[Added] = field(default_factory=list)
-    skipped: list[str] = field(default_factory=list)  # binary or unreadable files, with where they were
+    skipped: dict[str, str] = field(default_factory=dict)  # path: why it was not scanned (over SCAN_LIMIT)
 
 
 _HUNK = re.compile(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
@@ -157,8 +161,9 @@ def _unquote(text: str) -> str:
 
 
 def _path(header: str) -> str | None:
-    """The path of a "+++ b/path" header (None for /dev/null), C-quoted or not."""
-    name = header[4:]
+    """The path of a "+++ b/path" header (None for /dev/null), C-quoted or not. git ends the header of a path with a
+    space in a tab (for GNU patch); a path that really ends in a tab is C-quoted, so the tab is never the path's."""
+    name = header[4:].removesuffix("\t")
     if name.startswith('"') and name.endswith('"'):
         name = _unquote(name[1:-1])
     if name == "/dev/null":
@@ -183,8 +188,8 @@ def parse_patch(text: str, source: str, scan: Scan) -> None:
             path = None
         elif line.startswith("+++ "):
             path = _path(line)
-        elif line.startswith("Binary files ") or line.startswith("GIT binary patch"):
-            scan.skipped.append(f"{line} ({where})")
+        elif line.startswith("Binary files ") or line.startswith("GIT binary patch"):  # not with --text
+            scan.skipped.setdefault(line, where)
         elif (hunk := _HUNK.match(line)) is not None:
             old = int(hunk.group(1)) if hunk.group(1) is not None else 1
             new = int(hunk.group(3)) if hunk.group(3) is not None else 1
@@ -208,18 +213,15 @@ def parse_patch(text: str, source: str, scan: Scan) -> None:
 
 
 def _untracked(repo: Path, found: Scan) -> None:
+    """Untracked files, whole: binary ones too (decoded with replacement); one over SCAN_LIMIT is listed instead."""
     for name in _names(run_git(repo, "ls-files", "-z", "--others", "--exclude-standard").stdout):
         file = repo / name
         if file.is_symlink() or not file.is_file():
             continue
-        if file.stat().st_size > UNTRACKED_LIMIT:
-            found.skipped.append(f"{name} (untracked, over {UNTRACKED_LIMIT} bytes)")
+        if file.stat().st_size > SCAN_LIMIT:
+            found.skipped.setdefault(name, f"untracked, over {SCAN_LIMIT} bytes")
             continue
-        data = file.read_bytes()
-        if b"\0" in data:
-            found.skipped.append(f"{name} (untracked, binary)")
-            continue
-        text = data.decode("utf-8", "replace")
+        text = file.read_bytes().decode("utf-8", "replace")
         found.lines.extend(Added(name, number, line, "working tree")
                            for number, line in enumerate(text.splitlines(), start=1))
 
@@ -239,30 +241,83 @@ def _has_head(repo: Path) -> bool:
     return git(repo, "rev-parse", "--verify", "--quiet", "HEAD", check=False).returncode == 0
 
 
-def scan(repo: Path, base: str, message_file: Path | None) -> Scan:
-    """Every line the branch ever added, for what must never enter the history (a key): in each non-merge commit of
-    base..HEAD, in the index, in the working tree (untracked files whole), and in each commit message and the pending
-    one. A merge's own resolution is covered by the content views (net_scan), not here."""
-    found = Scan()
-    log = git(repo, "log", *_PATCH, "--no-merges", "--format=%x00%H", f"{base}..HEAD").stdout
-    parse_patch(log, "commit", found)
-    if _has_head(repo):
-        parse_patch(git(repo, "diff", "--cached", *_PATCH, "HEAD", "--").stdout, "index", found)
-    parse_patch(git(repo, "diff", *_PATCH, "--").stdout, "working tree", found)
-    _untracked(repo, found)
-    _messages(repo, base, message_file, found)
+def _raw_blobs(raw: bytes) -> list[tuple[str, str]]:
+    """(new blob, path) of each entry of ``git diff/log --raw -z`` output (a deletion has no new blob)."""
+    found: list[tuple[str, str]] = []
+    tokens = raw.split(b"\0")
+    for index, token in enumerate(tokens[:-1]):
+        token = token.lstrip(b"\n")
+        if token.startswith(b":"):
+            fields = token[1:].split()
+            if len(fields) >= 4 and fields[3].strip(b"0"):
+                found.append((fields[3].decode(), tokens[index + 1].decode("utf-8", "replace")))
     return found
 
 
-def net_scan(repo: Path, base: str, message_file: Path | None) -> Scan:
-    """The lines HEAD, the index and the working tree each have that the base does not, and the commit messages: for
-    what must not be claimed in the repository as it is (a step marked settled). A line added and later removed
-    again on the branch is not a claim."""
-    found = Scan()
+def large_files(repo: Path, base: str, committed: bool) -> dict[str, str]:
+    """The paths the branch changes whose content is over SCAN_LIMIT bytes in a commit of base..HEAD, in HEAD, in the
+    index or in the working tree, and where: left out of every patch (--text would read them whole)."""
+    blobs: list[tuple[str, str, str]] = []
     if _has_head(repo):
-        parse_patch(git(repo, "diff", *_PATCH, base, "HEAD", "--").stdout, "HEAD", found)
-    parse_patch(git(repo, "diff", "--cached", *_PATCH, base, "--").stdout, "index", found)
-    parse_patch(git(repo, "diff", *_PATCH, base, "--").stdout, "working tree", found)
-    _untracked(repo, found)
-    _messages(repo, base, message_file, found)
+        log = run_git(repo, "log", "--no-merges", "--format=", *_RAW, f"{base}..HEAD").stdout
+        blobs += [(blob, path, "a commit") for blob, path in _raw_blobs(log)]
+        blobs += [(blob, path, "HEAD") for blob, path in _raw_blobs(run_git(repo, "diff", *_RAW, base, "HEAD").stdout)]
+    if not committed:
+        blobs += [(blob, path, "index") for blob, path in
+                  _raw_blobs(run_git(repo, "diff", "--cached", *_RAW, base).stdout)]
+    large: dict[str, str] = {}
+    if blobs:
+        sizes = run_git(repo, "cat-file", "--batch-check=%(objectname) %(objectsize)",
+                        stdin="".join(f"{blob}\n" for blob, _, _ in blobs).encode()).stdout.decode().split("\n")
+        size_of = {parts[0]: int(parts[1]) for line in sizes if len(parts := line.split()) == 2 and parts[1].isdigit()}
+        for blob, path, where in blobs:
+            if size_of.get(blob, 0) > SCAN_LIMIT:
+                large.setdefault(path, f"over {SCAN_LIMIT} bytes in {where}")
+    if not committed:
+        for path in _names(run_git(repo, "diff", "--name-only", "-z", "--no-renames", base, "--").stdout):
+            file = repo / path
+            if not file.is_symlink() and file.is_file() and file.stat().st_size > SCAN_LIMIT:
+                large.setdefault(path, f"over {SCAN_LIMIT} bytes in the working tree")
+    return large
+
+
+def _excluding(paths: dict[str, str]) -> list[str]:
+    return ["--", *(f":(exclude,literal){path}" for path in paths)]
+
+
+def scan(repo: Path, base: str, message_file: Path | None, *, committed: bool = False) -> Scan:
+    """Every line the branch ever added, for what must never enter the history (a key): in each non-merge commit of
+    base..HEAD, in the index, in the working tree (untracked files whole), and in each commit message and the pending
+    one. A merge's own resolution is not in the log (--no-merges): the caller adds net_scan, whose HEAD view has it.
+    ``committed``: the commits and their messages only."""
+    found = Scan()
+    found.skipped.update(large_files(repo, base, committed))
+    rest = _excluding(found.skipped)
+    if _has_head(repo):
+        log = git(repo, "log", *_PATCH, "--no-merges", "--format=%x00%H", f"{base}..HEAD", *rest).stdout
+        parse_patch(log, "commit", found)
+    if not committed:
+        if _has_head(repo):
+            parse_patch(git(repo, "diff", "--cached", *_PATCH, "HEAD", *rest).stdout, "index", found)
+        parse_patch(git(repo, "diff", *_PATCH, *rest).stdout, "working tree", found)
+        _untracked(repo, found)
+    _messages(repo, base, None if committed else message_file, found)
+    return found
+
+
+def net_scan(repo: Path, base: str, message_file: Path | None, *, committed: bool = False) -> Scan:
+    """The lines HEAD, the index and the working tree each have that the base does not, and the commit messages: for
+    what must not be claimed in the repository as it is (a step marked settled), and for a key a merge's own
+    resolution added. A line added and later removed again on the branch is not a claim. ``committed``: HEAD and the
+    commit messages only."""
+    found = Scan()
+    found.skipped.update(large_files(repo, base, committed))
+    rest = _excluding(found.skipped)
+    if _has_head(repo):
+        parse_patch(git(repo, "diff", *_PATCH, base, "HEAD", *rest).stdout, "HEAD", found)
+    if not committed:
+        parse_patch(git(repo, "diff", "--cached", *_PATCH, base, *rest).stdout, "index", found)
+        parse_patch(git(repo, "diff", *_PATCH, base, *rest).stdout, "working tree", found)
+        _untracked(repo, found)
+    _messages(repo, base, None if committed else message_file, found)
     return found

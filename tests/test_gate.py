@@ -509,13 +509,6 @@ class SecretValueTests(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertEqual(_violations(report, "secrets")[0]["path"], "(commit message)")
 
-    def test_skipped_binary_and_large_files_are_listed(self):
-        repo = _repo(self)
-        (repo / "blob.bin").write_bytes(b"\0\1\2" + OPENAI.encode())
-        code, report, out = _gate(repo, "--base", "base", "--checks", "secrets")
-        self.assertEqual(code, 0, out)
-        [check] = [c for c in report["checks"] if c["name"] == "secrets"]  # type: ignore[union-attr]
-        self.assertTrue(any("blob.bin" in item for item in check["detail"]["skipped"]), check["detail"])
 
 
 class DiffParsingTests(unittest.TestCase):
@@ -849,6 +842,90 @@ class EntryFileRevertTests(unittest.TestCase):
                 self.assertEqual(code, 0, out)
                 rows = {row["batch"]: row for row in report["batches"]}  # type: ignore[union-attr]
                 self.assertEqual(rows["batch-a"]["revert_clean"], clean)
+
+
+
+# Review round 2 (state/backups/program/s2-2026-11-11/ps2-dev-gate.review.json, round 2): each test below passed
+# wrongly, or failed, on cb94a21.
+
+
+def _merge_main_with(repo: Path, name: str, text: str) -> None:
+    """A branch commit, a new commit on main, then main merged into the branch with ``name`` added in the merge
+    commit's own resolution (git merge --no-commit --no-ff main)."""
+    _write(repo, "feature.txt", "feature\n")
+    _commit(repo, "feat: feature")
+    _git(repo, "checkout", "-q", "main")
+    _write(repo, "main.txt", "main\n")
+    _commit(repo, "feat: main")
+    _git(repo, "checkout", "-q", "feature")
+    _git(repo, "merge", "-q", "--no-commit", "--no-ff", "main")
+    _write(repo, name, text)
+    _git(repo, "add", name)
+    _git(repo, "commit", "-q", "-m", f"Merge branch 'main' into feature\n\n{TRAILER}\n")
+
+
+class MergeResolutionSecretTests(unittest.TestCase):
+    def test_a_key_added_in_a_merge_commits_own_resolution_is_reported(self):
+        repo = _repo(self)
+        _merge_main_with(repo, "conf.env", f"KEY={OPENAI}\n")
+        for args in ((), ("--base", "base")):
+            with self.subTest(base=args or "default"):
+                code, report, out = _gate(repo, *args, "--checks", "secrets")
+                self.assertEqual(code, 1, out)
+                [found] = _violations(report, "secrets")
+                self.assertEqual((found["path"], found["line"]), ("conf.env", 1))
+                self.assertIn("rewritten", str(found["fix"]))
+                self.assertNotIn(OPENAI, out)
+
+
+def _advice(report: dict[str, object], check: str) -> list[dict[str, object]]:
+    return _all(report, "advisories", check)
+
+
+class BinarySecretTests(unittest.TestCase):
+    def test_a_key_in_a_file_git_treats_as_binary_is_reported(self):
+        cases = {
+            "attribute": [(".gitattributes", b"*.cfg -diff\n"), ("app.cfg", f"OPENAI_API_KEY={OPENAI}\n".encode())],
+            "nul byte": [("notes.txt", b"a\0b\n" + f"OPENAI_API_KEY={OPENAI}\n".encode())],
+        }
+        for name, files in cases.items():
+            for committed in (True, False):
+                with self.subTest(case=name, committed=committed):
+                    repo = _repo(self)
+                    for path, data in files:
+                        (repo / path).write_bytes(data)
+                    if committed:
+                        _commit(repo, "chore: config")
+                    code, report, out = _gate(repo, "--base", "base", "--checks", "secrets")
+                    self.assertEqual(code, 1, out)
+                    self.assertEqual(_violations(report, "secrets")[0]["path"], files[-1][0])
+
+    def test_a_file_too_large_to_scan_is_an_advisory_that_names_it(self):
+        for committed in (True, False):
+            with self.subTest(committed=committed):
+                repo = _repo(self)
+                (repo / "large.txt").write_bytes(b"x" * 2_100_000 + b"\n")
+                if committed:
+                    _commit(repo, "chore: large")
+                code, report, out = _gate(repo, "--base", "base", "--checks", "secrets")
+                self.assertEqual(code, 0, out)
+                self.assertTrue(any(found["path"] == "large.txt" for found in _advice(report, "secrets")), out)
+
+
+class PathTests(unittest.TestCase):
+    def test_a_path_with_a_space_is_reported_without_gits_trailing_tab(self):
+        repo = _repo(self)
+        _write(repo, "new name.txt", f"KEY={OPENAI}\n")
+        _commit(repo, "chore: spaced")
+        code, report, out = _gate(repo, "--base", "base", "--checks", "secrets")
+        self.assertEqual(code, 1, out)
+        self.assertEqual({found["path"] for found in _violations(report, "secrets")}, {"new name.txt"}, out)
+
+    def test_the_header_parser_strips_the_tab(self):
+        from voice_os.devgit import _path
+
+        self.assertEqual(_path("+++ b/new name.txt\t"), "new name.txt")
+        self.assertEqual(_path('+++ "b/tab\\there"'), "tab\there")
 
 
 if __name__ == "__main__":
