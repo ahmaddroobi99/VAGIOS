@@ -3085,3 +3085,10 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9`.
   test_autonomy, test_injection: **222 passed, 867 subtests**. fd::, ext:: and testgit:: remotes are refused in
   under 2 s, naming the transport. mypy --strict src: Success, 124 files. ruff: clean. capability_catalog
   --check: up to date.
+
+## 2026-11-11 — S3 integration gate (`integrate/s3` at `a7765d6`)
+
+- Full suite under the lock: 2497 passed, 0 failed, 0 errors, 0 skipped, 6530 subtests, 300.6 s. By category: unit 636,
+  integration 270, speech 241, browser 298, memory 113, safety 702, agents 237. PASS.
+- `mypy --strict src` (124 files), ruff, `scripts/capability_catalog.py --check`: clean. ptt.py 1945, autopilot.py 1092. PASS.
+- Live checks for these batches: MANUAL-PENDING (quit vs code with real terminals; reply order live).
