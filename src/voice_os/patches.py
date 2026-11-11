@@ -230,14 +230,18 @@ def run_propose_change(arguments: dict[str, str], ctx: Any) -> str:
         return f"{relative} is too long for the local model to rewrite safely (over {MAX_LINES} lines). Change it by hand."
     if _withhold(original)[1]:
         return f"{relative} has lines that look like passwords or keys, so I will not send it to the model."
-    from voice_os.llm import for_purpose, within_step
+    from voice_os.llm import model_words, routed, within_step
 
-    # The chain's "change" route (else its "code" route; config/agent.txt), or the local model alone when project
-    # files stay here; bounded by this step's time limit and Stop.
-    model = within_step(for_purpose(ctx.local_model, "change"), ctx, "propose_change")
+    # The chain's "change" route (else its "code" route; config/agent.txt), or its local models alone when project
+    # files stay here or the step's route is local (a cloud route is approved first: registry.ROUTED); bounded by
+    # this step's time limit and Stop.
+    chosen, moved = routed(ctx.local_model, arguments, "change")
+    if moved:
+        return moved
+    model = within_step(chosen, ctx, "propose_change")
     if model is None or str(model.ready() or ""):
         why = str(model.ready()) if model is not None else "no local model is set up."
-        return f"Proposing a code change needs the local model: {why}"
+        return f"Proposing a code change needs {model_words(arguments)}: {why}"
     ctx.cancel.check()
     prompt = f"Request: {arguments['instruction']}\nFile {relative}:\n```\n{original}```"
     answer = model.ask(prompt, system=SYSTEM)

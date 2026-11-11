@@ -24,7 +24,7 @@ from voice_os.cancel import CancelToken, Cancelled
 from voice_os.files import CONFIG, FileIntent, FileLibrary, interpret, load_library
 from voice_os.parse import heard_slips, parse
 from voice_os.policy import gate
-from voice_os.registry import CAPABILITIES, validate, tier_for
+from voice_os.registry import CAPABILITIES, ROUTED, validate, tier_for
 from voice_os.snapshot import STALE, STALE_LINE, WINDOW_KINDS, ContextSnapshot, drift, take, usable
 from voice_os.sites import (
     ask_search_line,
@@ -149,7 +149,9 @@ class Runtime:
         self.dictation: Any = None
         # The Claude API client for read-only explanations. Set by the actor; None in tests unless faked.
         self.assistant: Any = None
-        # The local model on this computer, the default for explanations.
+        # The window's model chain (llm.files_model): the local model alone with cloud_files no, else the cloud
+        # providers of config/agent.txt first. Screen words and drafts go to its local models only (llm.local_only)
+        # unless cloud_screen_text allows; project files go to a cloud route after "approve" (registry.ROUTED).
         self.local_model: Any = None
         # The model for autopilot plans and summaries: free cloud providers, then the local model (voice_os.llm).
         self.agent_model: Any = None
@@ -257,6 +259,13 @@ class Runtime:
             return "That is more than one command. Say each one as a step of its own."
         step = planned.steps[0]
         capability = self.capabilities.get(step.capability)
+        if capability is not None and capability.bind is not None and step.capability in ROUTED:
+            # Where its files or screen words would go is not tied to a window: bound now, so the spec's tier (and a
+            # schedule's preview) says whether it will ask; _bind binds it again when the step starts.
+            try:
+                capability.bind(step.arguments, self)
+            except Exception:
+                return "I could not check that, so I did nothing."
         tier = tier_for(step.capability, step.arguments, self.capabilities)
         if capability is None or tier is None or validate(capability, step.arguments) is not None:
             return "That is not a command I can run."
@@ -545,6 +554,11 @@ class Runtime:
             if len(task.steps) != 1 or (step.capability, tier) != (scheduled.capability, scheduled.tier):
                 # Its words mean something else now (another screen, file or pack): what was approved is not this.
                 said = "Its words now mean another command than the one you scheduled, so I did not run it."
+                if len(task.steps) == 1 and step.capability == scheduled.capability and "route" in step.arguments:
+                    # The same command, but its files or screen words would go elsewhere (registry.ROUTED).
+                    route = step.arguments["route"]
+                    said = ("Where it would send its files changed since you scheduled it (now: "
+                            f"{'the local model' if route == 'local' else route}), so I did not run it. Schedule it again.")
                 task.status = "blocked"
                 scheduled.refused = said
                 self._log(task, step, approval="rejected", outcome=said, verified=False,

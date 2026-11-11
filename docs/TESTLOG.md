@@ -2718,3 +2718,62 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
 - After, in the worktree under the lock, the same 32 files: **836 passed, 2034 subtests, 1 warning** (test_orb
   PyGIDeprecationWarning, unrelated) in 61.38 s. `mypy --strict src`: Success, 123 files. ruff: All checks passed.
   ptt.py 1964, autopilot.py 1092.
+
+## 2026-11-11 — sec-s2-cloud-route-consent (s2-local-model-is-cloud-chain) (06:5x MST)
+
+- Test-first: new `tests/test_cloud_route.py` (12 tests, category safety in scripts/test_report.py). On an export of
+  24ad410 (state/backups/program/s2-2026-11-11/exports/cloud-route-24ad410), under the lock:
+  **14 failed, 2 passed** (the 2 are regression guards: a local route explains at tier 0, and subtest containers).
+  The fake cloud model received the OCR words, the rewrite draft and the project file with no question; binders
+  absent (`TypeError: 'NoneType' object is not callable`); tiers 0/1 where 2 was expected. Output:
+  `state/backups/program/s2-2026-11-11/sec-s2-cloud-route-consent.fail-before.txt` and `.fail-before-summary.txt`.
+- After, in the worktree: `pytest tests/test_cloud_route.py tests/test_revision.py tests/test_codehelp.py
+  tests/test_autonomy.py tests/test_size_budget.py tests/test_deepseek_routes.py tests/test_secret_withholding.py
+  tests/test_autofix.py`: **156 passed, 342 subtests**. The 57 test files that import a changed module or use these
+  commands plus test_parse_golden, test_m2, test_size_budget, test_fuzzy, test_phase7_flow:
+  **1281 passed, 4187 subtests, 0 failed, in 116.78s**. `mypy --strict src`: Success, 123 files. ruff: clean.
+  `scripts/capability_catalog.py --check`: up to date. ptt.py 1964, autopilot.py 1092. PASS.
+- Changed expectation: test_deepseek_routes `test_propose_change_bounds_the_chain_by_its_step_time_limit` says
+  approve before the change is proposed (the cloud route is tier 2 now); its time-limit assertions are unchanged.
+
+## 2026-11-11 — sec-s2-cloud-route-consent review rework
+
+- Test-first: `tests/test_cloud_route.py` grows to 21 tests (NamedProvidersTests 4, ScheduledRouteTests 2,
+  HonestWordsTests 3, the exact-tier test). On the previous head 2fe0d03 (export cloud-route-2fe0d03): **9 failed,
+  12 passed** — every new test failed (failover named one provider, key removal sent to Groq/refusal missing,
+  schedule preview "runs without asking" and "Its words now mean another command", "The local model could not
+  answer", rewrite sent with no question). On 24ad410: **26 failed, 2 passed**. Output:
+  `state/backups/program/s2-2026-11-11/sec-s2-cloud-route-consent.rework-before.txt` and `.rework-before-base.txt`.
+- After: test_cloud_route, test_revision, test_codehelp, test_autonomy, test_size_budget, test_deepseek_routes,
+  test_secret_withholding, test_autofix, test_schedules, test_patches, test_fixes, test_assistant,
+  test_handsfree: **257 passed, 409 subtests**. Changed expectations: test_codehelp's no-model free question says
+  "a language model"; test_deepseek_routes' time-limit test names both pro and flash in the question.
+- The 71 test files that import a changed module (now runtime and report too) or use these commands or schedules,
+  plus test_parse_golden, test_m2, test_size_budget, test_fuzzy, test_phase7_flow: **1530 passed, 5447 subtests,
+  0 failed, in 145.41s**. `mypy --strict src`: Success, 123 files. ruff: clean. Catalog: up to date. ptt.py 1964,
+  autopilot.py 1092. PASS.
+
+## 2026-11-11 — sec-s2-cloud-route-consent round-2 review (07:4x MST)
+
+- Test-first: `tests/test_cloud_route.py` ShippedChainTests (3 tests, the shipped chain from
+  `tests.test_deepseek_routes._shipped_chain` with a fake transport), and the DeepSeek time-limit test's question
+  and plan expectations. On the previous head 7af8166 (export cloud-route-7af8166): **4 failed, 38 passed**: the
+  question named "OpenRouter deepseek/deepseek-v4.1-flash, or if it fails Groq …, or if that fails Developers
+  Digest", and with flash out of credit after the question the file went to openai/gpt-4o with no refusal ("About
+  calc/ops.py. OK"); the router test bound "OpenRouter free models x/a:free". Output:
+  `state/backups/program/s2-2026-11-11/sec-s2-cloud-route-consent.round2-before.txt`.
+- After: the 14-file targeted set (test_cloud_route, test_revision, test_codehelp, test_autonomy, test_size_budget,
+  test_deepseek_routes, test_secret_withholding, test_autofix, test_schedules, test_patches, test_fixes,
+  test_assistant, test_handsfree, test_routes): **270 passed, 420 subtests**. The 72 test files that import a changed
+  module or use these commands, schedules or model chains, plus test_parse_golden, test_m2, test_size_budget,
+  test_fuzzy, test_phase7_flow: **1554 passed, 5447 subtests, 0 failed, in 153.68s**. `mypy --strict src`: Success,
+  123 files. ruff: clean. Catalog: up to date. ptt.py 1964, autopilot.py 1092. PASS.
+
+## 2026-11-11 — sec-s2-cloud-route-consent round-3 items (07:5x MST)
+
+- Test-first: `HonestWordsTests.test_a_waiting_rewrite_question_has_its_full_model_list_in_the_plan` (a CloudModel
+  for OpenRouter on a fake transport). On ac45d7f: **1 failed** — "show the plan" answered "There is no plan."
+  (`state/backups/program/s2-2026-11-11/sec-s2-cloud-route-consent.round3-before.txt`).
+- After: the targeted set (the 14 files of round 2 plus test_parse_golden, test_voice_regression, test_m2, test_m4):
+  **319 passed, 495 subtests**. `mypy --strict src`: Success, 123 files. ruff: clean. Catalog: up to date. ptt.py
+  1964. PASS. Docs: OpenRouter inference hosts noted as an open choice (USER_GUIDE, DECISIONS).

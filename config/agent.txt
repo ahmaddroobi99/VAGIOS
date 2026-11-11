@@ -29,7 +29,8 @@ route change openrouter-pro openrouter groq gemini devdigest
 cloud_page_text yes
 cloud_command_output yes
 cloud_screen_text no
-# Project files for explanations, code changes and new tests (secret-looking lines are always withheld).
+# Project files for explanations, code changes and new tests (secret-looking lines are always withheld); a cloud
+# model gets them only after "approve", and the question names it.
 cloud_files yes
 # Visible motion: the pointer glides to clicks and scrolls; typing is paced.
 animate yes

@@ -2549,3 +2549,96 @@ Review verdict request_changes (state/backups/program/s2-2026-11-11/sec-s2-perce
   binder rule); nothing is asked or clicked. ptt.py unchanged (1964).
 - Noted, not changed: the risky-word comparison is by surface form, so "Deleting" with OCR "Delete" keeps an extra
   element (conservative).
+
+## 2026-11-11 — Screen words and project files follow the configured route (`fix/sec-s2-cloud-route-consent`)
+
+Item s2-local-model-is-cloud-chain (S2). `ctx.local_model` is `llm.files_model(brain)`: with `cloud_files yes` it is
+the whole chain, cloud providers first. "describe my screen" (tier 1, up to 4000 OCR characters), the draft rewrites,
+"explain this file" and "why did the tests fail" (tier 0), "explain the architecture" (tier 1) and the propose
+change/fix/tests steps (tier 1) reached the first ready cloud provider with no question, against
+`cloud_screen_text no` and the modules' "runs on this computer". Reproduced on 24ad410 with a fake cloud model.
+
+- **Decision.** Each of those capabilities (`registry.ROUTED`) gets a bound argument `route`, written by its binder
+  in `Runtime._bind` before the tier is computed: `llm.route_label` gives `local` when the first ready model of the
+  step's route (`code`, `change`, or the whole chain) runs here, else that cloud model's label. `tier_of`: a cloud
+  route is tier 2, as the same files sent to Claude (`explain_with_claude`) are; the question names the provider
+  ("Say approve to send project files to OpenRouter deepseek/deepseek-v4.1-flash, a cloud model, to …"). The
+  binder always overwrites `route`, so a model's plan that names `route local` cannot lower the tier. The handler
+  asks `llm.routed`: a `local` route keeps the chain's local models only (`llm.local_only`), so a cloud key that
+  appears between the question and the run never receives the files. "describe my screen" binds `local` unless
+  `cloud_screen_text yes`, and its handler drops cloud models while that setting is no. Rewrites have no
+  capability: `rewrite.rewrite_model` keeps the local models unless `cloud_screen_text yes` (a draft is words on
+  the screen).
+- **Alternatives.** (a) Rename `local_model` and build a separate local model in the window: larger change across
+  panel, `__main__`, ptt and every test, and it would drop Ahmad's `cloud_files yes` opt-in. (b) Only name the
+  providers in the reply: the files would already have left. (c) Tier from `cloud_files` alone: wrong when no
+  cloud key is ready (the local model answers) and silent about which provider.
+- **Kept.** Free questions (`ptt._answer`) keep the chain: the question is the person's own words, as an autopilot
+  goal is; its docstring now says so. With `cloud_files no` or `providers local` nothing changes. A direct handler
+  call with no `route` (only tests do this; the runtime always binds) keeps the chain (the S0 withholding test).
+- **Consequences.** "fix the failing tests" leases run, apply and undo only, so on a cloud route the job ends at
+  round 1 with the fix step's own question pending (pinned by a test); leasing `propose_fix` would need the job's
+  question to name the provider and is left for Ahmad. A schedule of one of these commands recorded at tier 0 or 1
+  meets `Runtime._begin_step`'s tier comparison when it fires on a cloud route and is refused there (read from
+  the code; not exercised by a test in this batch).
+  `tests/test_deepseek_routes.py`'s step-time-limit test now says approve first.
+
+## 2026-11-11 — Cloud route consent, review rework (`fix/sec-s2-cloud-route-consent`)
+
+Review verdict request_changes (state/backups/program/s2-2026-11-11/sec-s2-cloud-route-consent.review.json).
+
+- **Every cloud model the run may reach is named, and only those are asked (must).** The bound `route` is now every
+  ready cloud model of the step's route, in the order they are asked, joined by ", " (`llm.route_label`; labels
+  are cleaned by `llm.route_name`, so a label cannot hold the separator). The question reads "Say approve to send
+  project files to OpenRouter deepseek/deepseek-v4.1-flash, or if it fails Groq llama-3.3-70b, cloud models, to …"
+  (`controls.route_phrase`). Before the run, `llm.routed` computes the route again: if it is not the approved one
+  (a key removed, a provider out of credit, a provider newly ready), nothing is sent and the reply is "The cloud
+  models changed since I asked, so I sent nothing. Say it again." Otherwise the chain keeps only the named cloud
+  models and its local models. A provider's own fallback models (`Provider.fallbacks`, e.g. openai/gpt-4o
+  behind DeepSeek flash at OpenRouter) are inside the named provider: same company, same key; they are not listed.
+- **Schedules (should 1).** `Runtime.spec_for` runs the route binder for ROUTED capabilities (not window-tied), so a
+  schedule stores tier 2 on a cloud route and its preview says "It will ask you to say approve each time"; the fire
+  asks, naming the providers. A fire whose route changed is refused with "Where it would send its files changed
+  since you scheduled it (now: …), so I did not run it. Schedule it again." instead of "Its words now mean another
+  command".
+- **Words (should 2).** Readiness replies say "the local model" only on a local route (`llm.model_words`), else "a
+  language model"; free questions say "answering questions needs a language model" and "The model could not
+  answer"; their audit evidence falls back to "the model". Free questions keep the chain (the person's own words).
+- **Rewrites (should 3).** With `cloud_screen_text yes` and a cloud model first, a rewrite asks first (the actor's
+  own tier-2 question): "Say approve to send the draft to …, to make it shorter, or reject."; after approve the
+  route is checked again and the revision preview follows as before (a second approve changes the editor).
+  `rewrite.offer`, `rewrite.unavailable`; ptt.py stays at 1964 lines.
+- **Tests (should 4).** The tier test pins each base tier on a local route (explain_failures, explain_file 0;
+  propose_fix, propose_tests, propose_change, explain_architecture, describe_screen 1).
+
+## 2026-11-11 — Cloud route consent, round-2 review: a provider's fallback models and routers
+
+- **Correction to the rework entry above.** It said a provider's own fallback models are "inside the named
+  provider: same company, same key". That is wrong: each fallback is a request of its own, and OpenRouter forwards
+  `openai/gpt-4o` to OpenAI, another company with its own terms, after a 402/404/429/503 from DeepSeek flash or
+  while flash is skipped for no credit. Groq's and Gemini's fallbacks stay on their host but are other models.
+- **Decision.** The bound `route` names every concrete model the run may ask, in order, as "<model> at
+  <provider>" (`llm.route_entries` from `CloudModel.models_now`: the model, then its fallbacks, less those
+  skipped for no credit). Before the run that list is computed again (`llm.routed`): a model out of credit, a key
+  removed or a provider newly ready changes it, and nothing is sent. The run keeps each CloudModel to exactly its
+  named models (`ModelChain.allowed`, passed as `CloudModel.ask(only=…)`).
+- **Routers never get routed text.** `llm.ROUTER_MODELS`: `openrouter/free`, `openrouter/auto` and a service's own
+  default (`""`, Developers Digest) let the service pick the model, so nobody could say who reads it; they are left
+  out of routed routes and never asked for a routed send. They still answer plans, summaries and questions as before.
+- **The spoken question stays short.** `controls.route_phrase` groups the list by maker and service: "Say approve to
+  send project files to DeepSeek, then OpenAI, then Qwen, then Google models through OpenRouter, Groq and Google
+  Gemini, cloud models each named in the plan, to …". The full list is the bound argument (in the audit record) and
+  the plan text (`task.describe`: "It may send them to, in order: …"), which the window shows and "show the plan"
+  says while the question waits. A dedicated "which models" reply was not added: ptt.py has no room (1964).
+
+## 2026-11-11 — Cloud route consent, round-3 notes
+
+- **A rewrite's question has its model list in the plan.** "Say approve to send the draft to …, cloud models each
+  named in the plan, …" now sets the runtime's plan (`rewrite.offer`, shown in the window through `on_plan`) to
+  "Plan: send the draft to cloud models to <phrase>. awaiting confirmation. It may send them to, in order: …", so
+  "show the plan" gives the full bound list; before, it answered "There is no plan." ptt.py stays at 1964 lines.
+- **Open choice for Ahmad: OpenRouter inference hosts.** OpenRouter can serve one model id from several inference
+  hosts, and Voice OS sends no host preference (no `provider` field in the request), so
+  `deepseek/deepseek-v4.1-flash` may be run by a company other than DeepSeek. The question names makers and the
+  route names model ids; neither names the host. Pinning hosts (OpenRouter's provider order / allow list, and
+  naming the host in the question) is left to Ahmad. Unverified against the live service from this machine.
