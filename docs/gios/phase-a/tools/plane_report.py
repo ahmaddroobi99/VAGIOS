@@ -153,7 +153,7 @@ def main() -> int:
                 edges[(top_of[a], top_of[b])] += 1
     print("| from | to | module edges |")
     print("|---|---|---:|")
-    for (a, b), n in edges.most_common(25):
+    for (a, b), n in sorted(edges.items(), key=lambda item: (-item[1], item[0]))[:25]:
         print(f"| {a} | {b} | {n} |")
     names = sorted(set(top_of.values()))
     mutual = [(a, b) for i, a in enumerate(names) for b in names[i + 1:] if (a, b) in edges and (b, a) in edges]

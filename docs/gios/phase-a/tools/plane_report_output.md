@@ -97,26 +97,26 @@ With secondary planes (a module counts for its primary and every listed other pl
 | adapters | interaction | 27 |
 | adapters | execution | 17 |
 | adapters | security | 16 |
-| adapters | contracts | 14 |
 | adapters | configuration | 14 |
+| adapters | contracts | 14 |
 | adapters | world_state | 13 |
-| interaction | configuration | 10 |
 | dashboard | interaction | 10 |
+| interaction | configuration | 10 |
+| adapters | cognition | 9 |
+| interaction | kernel | 9 |
 | interaction | planning | 9 |
 | kernel | interaction | 9 |
 | world_state | adapters | 9 |
-| adapters | cognition | 9 |
-| interaction | kernel | 9 |
 | dashboard | adapters | 8 |
-| interaction | cognition | 6 |
-| kernel | security | 6 |
-| kernel | execution | 6 |
-| cognition | configuration | 6 |
 | cognition | adapters | 6 |
-| memory | adapters | 6 |
+| cognition | configuration | 6 |
+| interaction | cognition | 6 |
 | kernel | contracts | 6 |
+| kernel | execution | 6 |
+| kernel | security | 6 |
+| memory | adapters | 6 |
 | security | world_state | 6 |
-| planning | interaction | 5 |
+| adapters | verification | 5 |
 
 Boundary pairs that import each other: 29: adapters<->agents, adapters<->cognition, adapters<->contracts, adapters<->execution, adapters<->interaction, adapters<->kernel, adapters<->memory, adapters<->planning, adapters<->security, adapters<->verification, adapters<->world_state, cognition<->execution, cognition<->interaction, cognition<->security, cognition<->world_state, contracts<->interaction, contracts<->security, dashboard<->interaction, execution<->planning, execution<->security, execution<->world_state, interaction<->kernel, interaction<->planning, interaction<->security, interaction<->world_state, kernel<->planning, memory<->security, observability<->security, security<->world_state
 
