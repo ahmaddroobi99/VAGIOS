@@ -5,7 +5,10 @@ open in the VS Code window in use (or a file you name, “propose a change to
 app dot py: …”) inside an approved project. The local model answers with the
 file's new text; Voice OS makes the diff itself, checks it (one file, inside
 the project, not a secret file, at most MAX_CHANGED lines changed, not a
-wholesale deletion) and saves it to state/patches/ (mode 600). The editor
+wholesale deletion) and saves it to state/patches/ (mode 600). A file the
+tests run as their configuration (conftest.py, package.json, ...:
+voice_os.devtools.is_runner_file) is never proposed: it is changed by hand,
+since applying runs the tests in the same step. The editor
 and the project are untouched until “apply the change”, which is tier 2;
 the file must still be exactly as it was when the change was proposed. The
 project's own declared tests run after it. “undo the change” (tier 2) puts
@@ -35,6 +38,7 @@ from typing import Any
 
 from voice_os import patchfiles
 from voice_os.cancel import CancelToken, Cancelled
+from voice_os.devtools import is_runner_file
 from voice_os.dictation import plain_title, window_in_use
 from voice_os.files import SKIP_DIRS, _withhold, is_secret
 from voice_os.paths import STATE, private_dir
@@ -214,6 +218,9 @@ def run_propose_change(arguments: dict[str, str], ctx: Any) -> str:
     relative = str(path.relative_to(root.path))
     if is_secret(path):
         return f"{relative} looks like a secret file, so I will not send it to the model."
+    if is_runner_file(relative):
+        return (f"{relative} is part of how the project is built and tested, so I will not have the model change it. "
+                "Change it by hand.")
     try:
         snapshot = patchfiles.capture(root.path, path)
         original = snapshot.contents.decode("utf-8")
@@ -253,7 +260,7 @@ def save_new_file(project: str, path: Path, relative: str, instruction: str, pro
         patchfiles.absent(snapshot)
     except (OSError, patchfiles.FileChanged):
         return f"{relative} appeared while the proposal was being prepared. Propose it again."
-    if is_secret(path) or not _inside(root.path, path.parent):
+    if is_secret(path) or is_runner_file(relative) or not _inside(root.path, path.parent):
         return f"{relative} may not be created, so I did not keep the proposal."
     prepared = _prepared(relative, "", proposed)
     if isinstance(prepared, str):
@@ -280,6 +287,8 @@ def save_new_file(project: str, path: Path, relative: str, instruction: str, pro
 def _check_and_save(project: str, path: Path, relative: str, instruction: str, original: str, proposed: str,
                     ctx: Any, snapshot: patchfiles.Snapshot | None = None) -> str:
     ctx.cancel.check()
+    if is_runner_file(relative):
+        return f"{relative} may not be changed, so I did not keep the proposal."
     try:
         root = ctx.files.named(project)
         if root is None:
@@ -367,7 +376,7 @@ def save_changeset(project: str, instruction: str, edits: list[Edit], ctx: Any) 
             patchfiles.check(edit.snapshot)
         except (OSError, patchfiles.FileChanged):
             return f"{edit.relative} changed while the proposal was being prepared. Propose it again."
-        if is_secret(edit.path) or not _inside(root.path, edit.path):
+        if is_secret(edit.path) or is_runner_file(edit.relative) or not _inside(root.path, edit.path):
             return f"{edit.relative} may not be changed, so I did not keep the proposal."
         prepared = _prepared(edit.relative, edit.original, edit.proposed)
         if prepared == "The model proposed no change.":
