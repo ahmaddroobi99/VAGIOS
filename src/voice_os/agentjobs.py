@@ -592,7 +592,8 @@ def same_process(proc: Path, job: Job) -> bool:
     if job.pid <= 0:
         return False
     letter, ticks = _ticks(proc, job.pid)
-    if not ticks or letter in {"Z", "X"} or (job.ticks and ticks != job.ticks):
+    # No start time recorded: the pid alone (and a command line of fixed flags) cannot tell it is the job's process.
+    if not ticks or not job.ticks or letter in {"Z", "X"} or ticks != job.ticks:
         return False
     try:
         argv = [part.decode("utf-8", errors="replace")
@@ -860,7 +861,7 @@ class Board:
                     if job.state == RUNNING:
                         job.state = FAILED
                         job.error = f"it ran longer than {_duration(JOB_SECONDS)}, so I stopped it"
-                self._end_group(job.pid)
+                self._end_group(job.pid, None, job)
                 break
             time.sleep(0.5)
         self._finish(job, None, False)
@@ -881,14 +882,17 @@ class Board:
         self.save(job)
 
     # Stop.
-    def _end_group(self, pgid: int, grace: float | None = None) -> None:
+    def _end_group(self, pgid: int, grace: float | None = None, job: Job | None = None) -> None:
         """SIGTERM to the group, SIGKILL to what is left after the grace time; back when the group is gone (or a
-        last wait passed)."""
+        last wait passed). ``job``: an adopted job (not this process's child, so its pid could be reused once it
+        ended): each signal goes only while that pid is still the job's own process (same_process)."""
+        if job is not None and not same_process(self.proc, job):
+            return
         _signal(pgid, signal.SIGTERM)
         end = time.monotonic() + (GRACE_SECONDS if grace is None else grace)
         while time.monotonic() < end and not _gone(pgid):
             time.sleep(0.01)
-        if not _gone(pgid):
+        if not _gone(pgid) and (job is None or same_process(self.proc, job)):
             _signal(pgid, signal.SIGKILL)
             end = time.monotonic() + 2.0
             while time.monotonic() < end and not _gone(pgid):
@@ -896,20 +900,30 @@ class Board:
 
     def cancel(self, job: Job, *, wait: bool = True) -> float | None:
         """Cancel a running job: marked cancelled first, then its process group ended. Seconds until the group was
-        gone (None without ``wait``, or when the job was not running)."""
+        gone (None without ``wait``, or when the job was not running).
+
+        An adopted job whose pid is no longer its own process (it ended, and the pid may be another's now) is not
+        signalled: it is settled as ended, as its watcher would have."""
         with self._lock:
             entry = self._live.get(job.id)
             if entry is None or entry[0].state != RUNNING:
                 return None
-            live = entry[0]
-            live.state, live.ended, live.error = CANCELLED, time.time(), ""
+            live, process = entry
+            adopted = live if process is None else None
+            ended = adopted is not None and not same_process(self.proc, adopted)
+            if not ended:
+                live.state, live.ended, live.error = CANCELLED, time.time(), ""
+        if ended:
+            self._finish(live, None, False)
+            return None
         self.save(live)
         began = time.monotonic()
         if not wait:
-            _signal(live.pid, signal.SIGTERM)
-            threading.Thread(target=self._end_group, args=(live.pid,), daemon=True).start()
+            if adopted is None or same_process(self.proc, adopted):
+                _signal(live.pid, signal.SIGTERM)
+            threading.Thread(target=self._end_group, args=(live.pid, None, adopted), daemon=True).start()
             return None
-        self._end_group(live.pid)
+        self._end_group(live.pid, None, adopted)
         return time.monotonic() - began
 
     def stop_all(self, *, wait: bool = False) -> int:

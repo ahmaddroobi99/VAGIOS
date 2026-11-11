@@ -874,6 +874,57 @@ class CancelTests(Fixture):
         self.assertEqual(self.board.running(), [])
 
 
+class ProcessIdentityTests(Fixture):
+    """Voice OS never signals a process it did not start: an adopted job is ended only while its pid is still that
+    job's process (start time and command line), checked again just before each signal."""
+
+    def _fake_proc(self, pid: int, ticks: int, argv: list[str]) -> Path:
+        proc = self.folder / "proc"
+        (proc / str(pid)).mkdir(parents=True, exist_ok=True)
+        fields = ["S"] + ["0"] * 18 + [str(ticks)] + ["0"] * 10
+        (proc / str(pid) / "stat").write_text(f"{pid} (python3) {' '.join(fields)}\n", encoding="utf-8")
+        (proc / str(pid) / "cmdline").write_bytes(b"\0".join(part.encode() for part in argv) + b"\0")
+        return proc
+
+    def test_a_reused_pid_of_an_adopted_job_is_never_signalled(self):
+        marker = f"marker-{uuid.uuid4().hex}"
+        pid = _orphan(marker)
+        argv = [sys.executable, "-c", SLEEPER, marker]
+        try:
+            proc = self._fake_proc(pid, 111, argv)
+            jobs = self.folder / "reuse"
+            Board(jobs).save(Job("reused", "codex", "1", str(self.sim), "Robotics-Sim", "r", pid=pid, ticks=111,
+                                 started=time.time(), argv=argv))
+            with mock.patch.object(Board, "_watch_adopted", lambda _board, _job: None):
+                restarted = Board(jobs, proc)
+            self.assertEqual([job.id for job in restarted.running()], ["reused"])
+            # The job's process ended and another process, started later, now has its pid.
+            self._fake_proc(pid, 222, argv)
+            self.assertIsNone(restarted.cancel(restarted.running()[0]))
+            self.assertEqual(restarted.stop_all(), 0)
+            time.sleep(agentjobs.GRACE_SECONDS + 0.3)
+            self.assertFalse(_gone(pid), "Voice OS signalled a process it did not start")
+        finally:
+            _kill(pid)
+
+    def test_a_job_file_without_a_start_time_is_not_adopted_or_signalled(self):
+        marker = f"marker-{uuid.uuid4().hex}"
+        pid = _orphan(marker)
+        try:
+            jobs = self.folder / "noticks"
+            Board(jobs).save(Job("noticks", "codex", "1", str(self.sim), "Robotics-Sim", "r", pid=pid, ticks=0,
+                                 started=time.time(), argv=[sys.executable, "-c", SLEEPER, marker]))
+            self.actor.runtime.agent_jobs = restarted = Board(jobs)
+            self.boards.append(restarted)
+            self.assertEqual(restarted.running(), [])
+            self.assertEqual(self.actor.accept("stop"), "Stopped.")
+            time.sleep(agentjobs.GRACE_SECONDS + 0.3)
+            self.assertFalse(_gone(pid), "Voice OS signalled a process it cannot tell is its own")
+            self.assertEqual(Board(jobs).get("noticks").state, "interrupted")
+        finally:
+            _kill(pid)
+
+
 class PrivateStateTests(Fixture):
     """Voice OS's own state folder (paths.STATE: the audit log, memory, dictation and form drafts) is never a folder an
     agent reads: not the checkout that holds it (the approved root voice-os is "."), not a folder inside it."""
