@@ -130,7 +130,8 @@ microphone driving, new external APIs, or deletion of user content.
 
 - [x] Nine Bridge findings fixed test-first (covered/hidden controls, view clipping, results filter, page identity,
   private windows, dead poll, file: history, hidden/div text, gating tests); add-on 0.2.2 (`7cc9259`, `729c98c`,
-  `64810c4`). Not merged or pushed.
+  `64810c4`); review rework `2b989da`, `c264a60` (profile suffix, old checkVisibility names, window bindings).
+  Not merged or pushed.
 - [ ] Live Firefox with add-on 0.2.2: MANUAL-PENDING.
 
 ## 2026-11-10 — Click resolution by page names (`fix/sec-s1-click-resolution-page-names`)

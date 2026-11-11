@@ -2080,3 +2080,21 @@ Branch `fix/sec-s2-bridge-addon-snapshot` (base `24ad410`). Nine re-verified Bri
 - **Tests** (bridge/addon-js-and-gating-untested): the window-geometry branch has a test (fails on the `if False:`
   mutant); content.js and background.js run under node with stand-in DOMs in tests/test_addon_js.py.
 - Not done: live Firefox (MANUAL-PENDING); sticky headers and iframes over controls are not modelled.
+
+## 2026-11-11 — sec-s2-bridge-addon-snapshot review rework (2026-11-11 06:38 MST)
+
+Review (state/backups/program/s2-2026-11-11/sec-s2-bridge-addon-snapshot.review.json): approve, three should-fixes.
+
+- **Profile suffix is not page text** (`c264a60`). The words before "Mozilla Firefox" in the window title count as
+  Firefox's profile only in the form " — <name> profile — Mozilla Firefox", and only when every Firefox window
+  (`desktop.firefox_windows`) ends with the same name (`bridge.firefox_profile`); otherwise they are the page's
+  words and the report is refused. A page titled "Settings — Edit profile" can no longer pass for "Settings".
+  Alternative rejected: reading profiles.ini (a file outside the repository). With two profiles open at once the
+  profile form is refused and the tree/OCR is used.
+- **checkVisibility's old option names** (`2b989da`): content.js passes checkOpacity/checkVisibilityCSS as well as
+  opacityProperty/visibilityProperty, so Firefox 115–121 check opacity and visibility. No version bump: the branch
+  is already 0.2.2, not yet released.
+- **Window bindings end** (`c264a60`): the X window → Firefox window binding records the owning process
+  (`desktop.pid`); it is dropped when the X window is no longer in `desktop.stacking()` or another process owns the
+  id (Firefox restarted), and a window not in the list is never bound. When the desktop cannot be read, nothing new
+  is bound and an existing binding still holds.
