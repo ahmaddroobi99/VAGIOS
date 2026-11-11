@@ -8,13 +8,20 @@ bridge parses it. No desktop, no add-on, no Tesseract.
 
 from __future__ import annotations
 
+import threading
+import time
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from tests.test_bridge import PAGE, FirefoxDesk
 from tests.test_clicks import _setup
 from tests.test_controls import _actor
+from voice_os import perception
+from voice_os import screen as screen_module
 from voice_os.a11y import Control
 from voice_os.bridge import BridgedScreen, parse_snapshot
+from voice_os.cancel import Cancelled, CancelToken
 from voice_os.parse import parse
 from voice_os.screen import Word
 
@@ -39,7 +46,7 @@ class Browser:
     def accessible_controls(self, wid, wait=2.0):
         return list(self.controls)
 
-    def control_words(self, wid):
+    def control_words(self, wid, cancel=None):
         self.word_reads += 1
         return []
 
@@ -221,3 +228,88 @@ class PhraseTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SlowScreen:
+    """No accessibility tree; reading the words takes ``seconds`` unless the step's token is cancelled first, as the
+    real Screen.control_words does when its tracked helpers are signalled (voice_os.screen._run)."""
+
+    def __init__(self, seconds: float = 3.0) -> None:
+        self.seconds = seconds
+        self.tokens: list[object] = []
+
+    def accessible_controls(self, wid, wait=2.0):
+        return []
+
+    def control_words(self, wid, cancel=None):
+        self.tokens.append(cancel)
+        end = time.monotonic() + self.seconds
+        while time.monotonic() < end:
+            if cancel is not None and cancel.cancelled:
+                raise Cancelled()
+            time.sleep(0.02)
+        return [_w("Save", 20, 10)]
+
+
+class StopTests(unittest.TestCase):
+    """Stop reaches the screen reads of "what can i click" and "where is ..." (AGENTS.md section 4: cancellation is
+    out of band, in-flight helpers are killed)."""
+
+    def _ctx(self, screen):
+        desk, _wid, _actor = _setup([])
+        return SimpleNamespace(desktop=desk, screen=screen, notes={}, cancel=CancelToken())
+
+    def _stopped(self, run, arguments, screen):
+        ctx = self._ctx(screen)
+        threading.Timer(0.3, ctx.cancel.cancel).start()
+        started = time.monotonic()
+        with self.assertRaises(Cancelled):
+            run(arguments, ctx)
+        self.assertLess(time.monotonic() - started, 1.5)
+        self.assertEqual(screen.tokens, [ctx.cancel])
+        return ctx
+
+    def test_stop_while_the_words_are_read_ends_what_can_i_click_without_a_list(self):
+        ctx = self._stopped(perception.run_list_controls, {}, SlowScreen())
+        self.assertNotIn("controls", ctx.notes)
+
+    def test_stop_while_the_words_are_read_ends_where_is(self):
+        ctx = self._stopped(perception.run_locate, {"label": "save"}, SlowScreen())
+        self.assertNotIn("located", ctx.notes)
+
+    def test_a_reader_that_was_stopped_is_never_taken_for_an_empty_source(self):
+        class Stopped(SlowScreen):
+            def accessible_controls(self, wid, wait=2.0):
+                raise Cancelled()
+
+            def control_words(self, wid, cancel=None):
+                raise Cancelled()
+
+        with self.assertRaises(Cancelled):
+            perception.perceive(Stopped(), 5, words=False)
+        with self.assertRaises(Cancelled):
+            perception.word_elements(Stopped(), 5)
+
+
+class TrackedHelperTests(unittest.TestCase):
+    """The real Screen's helpers under a token: a stand-in for Tesseract that would run 30 seconds ends on Stop."""
+
+    def test_a_tracked_helper_is_ended_by_stop_and_raises_cancelled(self):
+        token = CancelToken()
+        threading.Timer(0.3, token.cancel).start()
+        started = time.monotonic()
+        with self.assertRaises(Cancelled):
+            screen_module._run(["sleep", "30"], 40, token)
+        self.assertLess(time.monotonic() - started, 2.0)
+
+    def test_control_words_runs_every_helper_under_the_token(self):
+        token, calls = CancelToken(), []
+
+        def run(argv, timeout, cancel=None, **_kwargs):
+            calls.append((argv[0], cancel))
+            return b""
+
+        with patch("voice_os.screen._run", run), patch("voice_os.screen._frame_origin", lambda _wid: (0, 0)), \
+                patch("voice_os.screen.private_dir", lambda _path: None):
+            self.assertEqual(screen_module.Screen(SimpleNamespace()).control_words(7, cancel=token), [])
+        self.assertEqual(calls, [("import", token), ("convert", token), ("tesseract", token)])

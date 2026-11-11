@@ -42,7 +42,7 @@ class Program:
     def accessible_controls(self, wid, wait=2.0):
         return list(self.controls)
 
-    def control_words(self, wid):
+    def control_words(self, wid, cancel=None):
         self.word_reads += 1
         return list(self.words)
 

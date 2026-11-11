@@ -60,7 +60,7 @@ class FakeScreen:
         self.popup_words = popup_words or {}
         self.reads = 0
 
-    def control_words(self, wid):
+    def control_words(self, wid, cancel=None):
         self.reads += 1
         return list(self.popup_words.get(wid, self.words))
 

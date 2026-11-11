@@ -174,7 +174,7 @@ class NoTree:
         self.tree_reads += 1
         return []
 
-    def control_words(self, wid):
+    def control_words(self, wid, cancel=None):
         return []
 
 

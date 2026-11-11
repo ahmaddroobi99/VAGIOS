@@ -30,6 +30,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
+from voice_os.cancel import Cancelled, CancelToken
 from voice_os.clicks import (
     EXACT, PRONOUNS, _plain, _spoken_words, consequential, name_fit, tier_for_label,
 )
@@ -100,12 +101,14 @@ def _named(found: Iterable[Any], source: str, wid: int, clock: Clock, wall: Cloc
 
 def page_elements(screen: Any, wid: int, clock: Clock = time.monotonic, wall: Clock = time.time) -> list[UIElement]:
     """The page's controls the Bridge reports for window ``wid``; [] when the screen has no Bridge or it does not report
-    this window's page now (BridgedScreen.page_controls says why in ``last_problem``)."""
+    this window's page now (BridgedScreen.page_controls says why in ``last_problem``). Cancelled is never swallowed."""
     reader = getattr(screen, "page_controls", None)
     if reader is None:
         return []
     try:
         found = reader(wid)
+    except Cancelled:
+        raise
     except Exception:
         return []
     return [] if found is None else _named(found, BRIDGE, wid, clock, wall)
@@ -113,12 +116,15 @@ def page_elements(screen: Any, wid: int, clock: Clock = time.monotonic, wall: Cl
 
 def tree_elements(screen: Any, wid: int, clock: Clock = time.monotonic, wall: Clock = time.time) -> list[UIElement]:
     """The controls window ``wid``'s accessibility tree names. A screen with the Bridge reads its tree through
-    ``tree_controls``, so the add-on is not asked twice; a plain one through ``accessible_controls``."""
+    ``tree_controls``, so the add-on is not asked twice; a plain one through ``accessible_controls``. Cancelled is
+    never swallowed."""
     reader = getattr(screen, "tree_controls", None) or getattr(screen, "accessible_controls", None)
     if reader is None:
         return []
     try:
         found = list(reader(wid))
+    except Cancelled:
+        raise
     except Exception:
         return []
     return _named(found, ACCESSIBILITY, wid, clock, wall)
@@ -135,13 +141,18 @@ def phrase_element(run: list[Word], wid: int, at: float, when: float) -> UIEleme
     return UIElement(TEXT, " ".join(word.text for word in run), box, OCR, confidence, wid, at, when)
 
 
-def word_elements(screen: Any, wid: int, clock: Clock = time.monotonic, wall: Clock = time.time) -> list[UIElement]:
-    """The phrases read on window ``wid`` (voice_os.hints.readable_runs over Screen.control_words), top to bottom."""
+def word_elements(screen: Any, wid: int, clock: Clock = time.monotonic, wall: Clock = time.time,
+                  cancel: CancelToken | None = None) -> list[UIElement]:
+    """The phrases read on window ``wid`` (voice_os.hints.readable_runs over Screen.control_words), top to bottom.
+    ``cancel`` goes to the reader, which tracks its screenshot and Tesseract helpers with it, so Stop ends them;
+    Cancelled is never swallowed."""
     reader = getattr(screen, "control_words", None)
     if reader is None:
         return []
     try:
-        words = list(reader(wid))
+        words = list(reader(wid) if cancel is None else reader(wid, cancel=cancel))
+    except Cancelled:
+        raise
     except Exception:
         return []
     at, when = clock(), wall()
@@ -214,12 +225,19 @@ def fuse(*sources: Iterable[UIElement]) -> list[UIElement]:
 
 
 def perceive(screen: Any, wid: int, *, words: bool = True, clock: Clock = time.monotonic,
-             wall: Clock = time.time) -> list[UIElement]:
+             wall: Clock = time.time, cancel: CancelToken | None = None) -> list[UIElement]:
     """Every element of window ``wid`` that the screen's sources report, fused (fuse). ``words`` False leaves OCR out,
-    for a caller that needs only named controls."""
-    found = [page_elements(screen, wid, clock, wall), tree_elements(screen, wid, clock, wall)]
+    for a caller that needs only named controls. ``cancel`` is checked before and after every source and passed to the
+    OCR reader (word_elements): after Stop no further source is read and Cancelled is raised."""
+    check = cancel.check if cancel is not None else (lambda: None)
+    check()
+    found = [page_elements(screen, wid, clock, wall)]
+    check()
+    found.append(tree_elements(screen, wid, clock, wall))
+    check()
     if words:
-        found.append(word_elements(screen, wid, clock, wall))
+        found.append(word_elements(screen, wid, clock, wall, cancel))
+        check()
     return fuse(*found)
 
 
@@ -314,9 +332,10 @@ def run_list_controls(_arguments: dict[str, str], ctx: Any) -> str:
         return "I cannot see a window."
     if ctx.screen is None:
         return "I cannot read the screen."
-    elements = perceive(ctx.screen, target.wid, words=False)
+    elements = perceive(ctx.screen, target.wid, words=False, cancel=ctx.cancel)
     if not elements:
-        read = [] if target.kind == "terminal" else word_elements(ctx.screen, target.wid)
+        read = [] if target.kind == "terminal" else word_elements(ctx.screen, target.wid, cancel=ctx.cancel)
+        ctx.cancel.check()
         names: list[str] = []
         for element in read:
             name = _shown(element.name)
@@ -436,9 +455,7 @@ def run_locate(arguments: dict[str, str], ctx: Any) -> str:
         return "I cannot see a window."
     if ctx.screen is None:
         return "I cannot read the screen."
-    ctx.cancel.check()
-    found = locate(perceive(ctx.screen, target.wid, words=target.kind != "terminal"), label)
-    ctx.cancel.check()
+    found = locate(perceive(ctx.screen, target.wid, words=target.kind != "terminal", cancel=ctx.cancel), label)
     if not found:
         ctx.notes["located"] = "not visible"
         return f"I cannot see {label} in {target.label}."

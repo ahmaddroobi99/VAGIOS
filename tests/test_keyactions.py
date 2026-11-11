@@ -178,7 +178,7 @@ class ControlScreen:
         self.words = words
         self.reads = 0
 
-    def control_words(self, wid):
+    def control_words(self, wid, cancel=None):
         self.reads += 1
         return self.words
 
