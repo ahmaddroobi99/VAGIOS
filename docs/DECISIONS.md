@@ -2041,3 +2041,33 @@ Reviewer verdict `changes_requested` (state/backups/program/overnight-2026-11-11
   must stop recovery. The per-task count is not persisted: after a restart a resumed task may use 3 again. Page
   failed and browser not running get one try (2 s), not the network's three. App relaunch/reacquire, replan by
   class and the auth-wall class are not built.
+
+## 2026-11-11 — sec-s2-agent-jobs-lifecycle: what an agent job may read, Stop, last checks (05:58 MST)
+
+Branch `fix/sec-s2-agent-jobs-lifecycle` from `24ad410`. Four items of the security plan, each reproduced on 24ad410
+first.
+
+- **Voice OS's own state is never an agent's folder** (s2-agent-job-reads-voice-os-state, `cdbf704`). The approved
+  root `voice-os` is `.`, the checkout that holds `state/` (audit log, memory, dictation session, form drafts), and
+  nothing kept a job off it. `agentjobs.private_state(path)`: "holds" when paths.STATE is inside the folder (the
+  checkout, or a folder above it such as ~/Desktop), "is part of" when the folder is inside it, else "". Chosen over
+  naming it in the plan (the alternative the batch offered): a person approving "read voice-os" would not expect the
+  dictation and form drafts to go to OpenAI or Anthropic, and there is no read-only way to hide one subfolder from
+  Codex's sandbox or Claude's file tools. Refused, saying why, wherever the folder is chosen (approved root, word
+  match, folder in use, project in view), again in `checked()` and in `Board.start`. A folder that cannot be
+  resolved counts as holding it.
+- **Stop reaches jobs left running and jobs that are starting** (s2-stop-misses-orphan-and-new-jobs, `4a29ae8`). The
+  window builds the jobs board and the pipelines as it starts (`Panel._adopt_agent_jobs`, from `run()`), so a job a
+  killed Voice OS left running is adopted, its time limit watched, and Stop ends it. Stop's own `stop_all` still
+  reads nothing from disk. `Board.start` takes the request's token: cancelled before `Popen`, nothing starts;
+  cancelled once the job is on the board (Stop marks the token before it reads the board), the job is cancelled at
+  once and "Stopped." is said. Pipelines keep their own lock (a step starts under it, Stop marks under it), so they
+  pass no token: the context's token there can be a later utterance's.
+- **Quoted data keeps no angle bracket** (s3-answer-tag-split-across-line, `24ea04c`). Test output and earlier
+  answers are NFKC-folded, invisible format characters (Unicode Cf: zero-width spaces, joiners, bidi marks) dropped,
+  the block's own tags withheld in any spelling (now also across lines), and every remaining `<`, `>` and look-alike
+  (‹ › ⟨ ⟩ 〈 〉 ❮ ❯) written `&lt;`/`&gt;`; the request says so. Readable text such as `a < b` stays readable.
+- **The last check covers the folder** (s3-board-start-no-folder-check, `693462f`). `unsafe()` wants exactly one
+  `--cd` and one `--output-last-message` for Codex; `Board.start` refuses a job folder outside the home folder (the
+  board's `home`, from the context, or Path.home()), one holding Voice OS's state, or a Codex `--cd` other than the
+  job's folder (Claude Code's folder is its working folder, the job's).

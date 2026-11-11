@@ -27,9 +27,10 @@ read (``--version``) and its help checked for every read-only flag above (cached
 agent that cannot be confirmed read-only is refused with the reason); the repository is found from the words ("my
 robotics repository": an approved project by name, else a project folder in the home folder by word match,
 voice_os.options.score; several that fit equally are asked about, never guessed; with no repository named, the
-folder in use, else the project in view); and for a request about tests, the latest test output Voice OS already
-has for that folder (state/test-runs, state/commands) is chosen and fingerprinted. Starting it sends the project to
-the agent's company, so it is tier 3 ("approve submit", as Phase 6 decided for send it), and the approval is bound to
+folder in use, else the project in view; never a folder that is, holds or lies inside Voice OS's own state folder,
+paths.STATE, so the Voice OS checkout itself is refused, saying why: private_state); and for a request about tests,
+the latest test output Voice OS already has for that folder (state/test-runs, state/commands) is chosen and
+fingerprinted. Starting it sends the project to the agent's company, so it is tier 3 ("approve submit", as Phase 6 decided for send it), and the approval is bound to
 those exact arguments (voice_os.approvals digest): the agent's version, the folder, the request and the test output's
 fingerprint. Voice OS never runs the tests; with no test output the agent is asked to read the tests instead. Codex
 itself runs commands it chooses inside its read-only sandbox (a request to run the tests is passed on as said), and
@@ -40,8 +41,9 @@ A job is data on disk (state/agentjobs/<id>/: job.json, request.txt, stdout.txt,
 folders 700). The agent runs in its own process group, watched by a background thread with a time limit, so the reply
 comes at once. Its answer counts only with exit code 0 and a non-empty answer (Claude's JSON ``result`` without its
 error flag; Codex's --output-last-message file); anything else is failed, with a short scrubbed reason. "cancel the
-codex job" and Stop end the process group (SIGTERM, then SIGKILL after GRACE_SECONDS), and so does quitting Voice OS,
-which waits for it: in its own session a job would otherwise outlive Voice OS unwatched. After a restart, a job that was
+codex job" and Stop end the process group (SIGTERM, then SIGKILL after GRACE_SECONDS), a Stop that lands while a job
+starts included (Board.start), and so does quitting Voice OS, which waits for it: in its own session a job would
+otherwise outlive Voice OS unwatched. After a restart (the window adopts the jobs as it starts), a job that was
 running is watched again when that very process (pid, start time and command line) still runs, done when it ended
 while Voice OS was away and left its answer, else interrupted. "is codex done" and
 "what did codex say" read the latest job when no terminal shows that agent (voice_os.termagents). The answer is

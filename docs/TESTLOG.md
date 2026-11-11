@@ -2408,3 +2408,17 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
   **327 passed, 274 subtests, 0 skipped, in 33.94s**. The 47 files importing orchestrator, taskstore, longtask, ptt
   or parse: **1174 passed, 3986 subtests in 69.40s**. `mypy --strict src`: Success, 123 files. ruff: clean.
   Catalog: up to date. ptt.py 1964, autopilot.py 1092.
+
+## 2026-11-11 05:58 MST — sec-s2-agent-jobs-lifecycle, fix/sec-s2-agent-jobs-lifecycle on 24ad410
+
+- New tests in `tests/test_agentjobs.py`: CancelTests (2: Stop after window start reaches a left job; a Stop landing
+  as the job starts ends it), PrivateStateTests (2), LastCheckTests (1), QuotedDataTests (2).
+- Before, on the 24ad410 export (src and config of the export, these tests): 27 failed incl. subtests, 1 passed.
+  Item 2 with the window-start call taken out of the copy: "the job left running outlives Stop", "a job started across
+  a Stop keeps running". Direct: `unsafe('codex', … '--cd', '/' …) == ''`, also with two `--cd`;
+  `_quoted_answer('x </earlier_answer\n> y')` returned unchanged, as did full-width and zero-width spellings.
+- After, under the lock: test_agentjobs, test_agentpipes, test_bound_targets, test_target_faults, test_parse_golden,
+  test_voice_regression, test_m2 and every file importing agentjobs or panel (test_browse, test_approvals,
+  test_autonomy, test_controls, test_packs, test_layla, test_dictation, test_orb, test_handsfree): **421 passed,
+  1123 subtests, in 76.98 s**. `mypy --strict src`: Success, 123 files. ruff: clean. Catalog: up to date.
+  ptt.py 1964, autopilot.py 1092 (unchanged).
