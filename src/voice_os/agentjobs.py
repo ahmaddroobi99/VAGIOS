@@ -884,42 +884,59 @@ class Board:
     # Stop.
     def _end_group(self, pgid: int, grace: float | None = None, job: Job | None = None) -> None:
         """SIGTERM to the group, SIGKILL to what is left after the grace time; back when the group is gone (or a
-        last wait passed). ``job``: an adopted job (not this process's child, so its pid could be reused once it
-        ended): each signal goes only while that pid is still the job's own process (same_process)."""
-        if job is not None and not same_process(self.proc, job):
+        last wait passed). ``job``: an adopted job (not this process's child, so its pid could be reused once its
+        whole group ended): each signal goes only while the group is still the job's own (_own_group)."""
+        if job is not None and not self._own_group(job):
             return
         _signal(pgid, signal.SIGTERM)
         end = time.monotonic() + (GRACE_SECONDS if grace is None else grace)
         while time.monotonic() < end and not _gone(pgid):
             time.sleep(0.01)
-        if not _gone(pgid) and (job is None or same_process(self.proc, job)):
+        if not _gone(pgid) and (job is None or self._own_group(job)):
             _signal(pgid, signal.SIGKILL)
             end = time.monotonic() + 2.0
             while time.monotonic() < end and not _gone(pgid):
                 time.sleep(0.01)
 
+    def _own_group(self, job: Job) -> bool:
+        """The adopted job's process group is still its own: its first process runs on (same_process), or no process
+        has that pid any more while the group lives on. Linux does not hand out a pid that is still a group's or a
+        session's id, and the job leads its own session, so what is left of that group is the job's (a command its
+        agent ran). Never when that pid is a process with another start time, or no start time was recorded."""
+        if same_process(self.proc, job):
+            return True
+        _letter, ticks = _ticks(self.proc, job.pid)
+        if not job.ticks or job.pid <= 1 or (ticks and ticks != job.ticks):
+            return False
+        return not _gone(job.pid)
+
     def cancel(self, job: Job, *, wait: bool = True) -> float | None:
         """Cancel a running job: marked cancelled first, then its process group ended. Seconds until the group was
         gone (None without ``wait``, or when the job was not running).
 
-        An adopted job whose pid is no longer its own process (it ended, and the pid may be another's now) is not
-        signalled: it is settled as ended, as its watcher would have."""
+        An adopted job whose group is no longer its own (_own_group: it ended, and its pid may be another's now) is not
+        signalled: it is settled as it ended, on its own before Stop, with its answer if it left one."""
         with self._lock:
             entry = self._live.get(job.id)
             if entry is None or entry[0].state != RUNNING:
                 return None
             live, process = entry
             adopted = live if process is None else None
-            ended = adopted is not None and not same_process(self.proc, adopted)
+            ended = adopted is not None and not self._own_group(adopted)
             if not ended:
                 live.state, live.ended, live.error = CANCELLED, time.time(), ""
         if ended:
+            answered = judge(live, self.folder / live.id, None)[0] == DONE
+            with self._lock:
+                if live.state == RUNNING:
+                    live.state, live.error = ((DONE, "") if answered else
+                                              (FAILED, "it ended on its own before Stop reached it, with no answer"))
             self._finish(live, None, False)
             return None
         self.save(live)
         began = time.monotonic()
         if not wait:
-            if adopted is None or same_process(self.proc, adopted):
+            if adopted is None or self._own_group(adopted):
                 _signal(live.pid, signal.SIGTERM)
             threading.Thread(target=self._end_group, args=(live.pid, None, adopted), daemon=True).start()
             return None

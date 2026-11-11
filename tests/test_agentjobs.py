@@ -911,8 +911,75 @@ class ProcessIdentityTests(Fixture):
             self.assertEqual(restarted.stop_all(), 0)
             time.sleep(agentjobs.GRACE_SECONDS + 0.3)
             self.assertFalse(_gone(pid), "Voice OS signalled a process it did not start")
+            # What is kept and said is what happened: it ended by itself, before Stop, with no answer.
+            self.actor.runtime.agent_jobs = restarted
+            self.assertEqual(self.actor.accept("what did codex say"),
+                             "Codex could not finish on Robotics-Sim: it ended on its own before Stop reached it, with "
+                             "no answer.")
         finally:
             _kill(pid)
+
+    def _stubborn_job(self, jobs: Path, *, leader_stays: bool = True, started: float | None = None) -> tuple[int, int]:
+        """A job left by a killed Voice OS: a leader in its own session (started by a launcher that exits at once, so
+        init reaps it) whose child ignores SIGTERM. The leader's pid and the child's."""
+        child_file = self.folder / f"child-{uuid.uuid4().hex}"
+        stay = "time.sleep(60)" if leader_stays else "pass"
+        # The child says its pid only once it ignores SIGTERM.
+        leader = ("import subprocess, sys, time\n"
+                  "subprocess.Popen([sys.executable, '-c', 'import os, signal, sys, time; "
+                  "signal.signal(signal.SIGTERM, signal.SIG_IGN); open(sys.argv[1], \"w\").write(str(os.getpid())); "
+                  f"time.sleep(60)', sys.argv[1]])\n{stay}\n")
+        argv = [sys.executable, "-c", leader, str(child_file)]
+        launcher = subprocess.run(
+            [sys.executable, "-c", "import subprocess, sys; print(subprocess.Popen(sys.argv[1:], start_new_session=True, "
+             "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).pid)", *argv],
+            capture_output=True, text=True, check=True, timeout=30)
+        pid = int(launcher.stdout)
+        self.assertTrue(_wait(lambda: child_file.is_file() and child_file.read_text() != "", 10))
+        child = int(child_file.read_text())
+        self.addCleanup(_kill, child)
+        self.addCleanup(_kill, pid)
+        ticks = agentjobs._ticks(Path("/proc"), pid)[1]
+        if not leader_stays:
+            self.assertTrue(_wait(lambda: _gone(pid) or not Path(f"/proc/{pid}").exists(), 10))
+        Board(jobs).save(Job("stubborn", "codex", "1", str(self.sim), "Robotics-Sim", "r", pid=pid, ticks=ticks,
+                             started=time.time() if started is None else started, argv=argv))
+        return pid, child
+
+    def test_stop_ends_an_adopted_jobs_child_that_ignores_sigterm(self):
+        jobs = self.folder / "stubborn"
+        with mock.patch.object(agentjobs, "GRACE_SECONDS", 0.3):
+            pid, child = self._stubborn_job(jobs)
+            self.actor.runtime.agent_jobs = restarted = Board(jobs)
+            self.boards.append(restarted)
+            self.assertEqual([job.id for job in restarted.running()], ["stubborn"])
+            self.assertEqual(self.actor.accept("stop"), "Stopped.")
+            self.assertTrue(_wait(lambda: _gone(child), 5), "the job's child outlives Stop")
+        self.assertEqual(Board(jobs).get("stubborn").state, "cancelled")
+
+    def test_the_time_limit_ends_an_adopted_jobs_child_that_ignores_sigterm(self):
+        jobs = self.folder / "stubborn-late"
+        with mock.patch.object(agentjobs, "GRACE_SECONDS", 0.3):
+            pid, child = self._stubborn_job(jobs, started=time.time() - agentjobs.JOB_SECONDS - 5)
+            restarted = Board(jobs)
+            self.boards.append(restarted)
+            self.assertTrue(_wait(lambda: _gone(child), 10), "the job's child outlives its time limit")
+
+    def test_stop_ends_what_is_left_of_an_adopted_job_whose_first_process_ended(self):
+        """Its pid is free while the group lives on (Linux keeps a pid that is still a group's id), so the group is
+        still the job's own: it is ended, and the job is cancelled."""
+        jobs = self.folder / "stubborn-left"
+        with mock.patch.object(agentjobs, "GRACE_SECONDS", 0.3):
+            pid, child = self._stubborn_job(jobs)
+            with mock.patch.object(Board, "_watch_adopted", lambda _board, _job: None):
+                restarted = Board(jobs)
+            self.assertEqual([job.id for job in restarted.running()], ["stubborn"])
+            os.kill(pid, 9)
+            self.assertTrue(_wait(lambda: not Path(f"/proc/{pid}").exists(), 10))
+            self.assertFalse(agentjobs._gone(pid), "the child keeps the group")
+            restarted.cancel(restarted.running()[0])
+            self.assertTrue(_wait(lambda: _gone(child), 5), "the job's child outlives Stop")
+        self.assertEqual(Board(jobs).get("stubborn").state, "cancelled")
 
     def test_a_job_file_without_a_start_time_is_not_adopted_or_signalled(self):
         marker = f"marker-{uuid.uuid4().hex}"

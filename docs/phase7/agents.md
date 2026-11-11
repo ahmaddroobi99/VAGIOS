@@ -191,10 +191,12 @@ grace of 2.0 s the ignoring case took 2032 ms median, above AGENTS.md's 500 ms t
   steer it there. A project that holds a symlink to `state/` passes the folder check (the folder itself holds no
   state). Claude Code's `--restricted` confines its file tools to the folder; whether it follows a symlink out of it
   is unverified. The plan says Codex can read outside the folder; what either agent reads goes to its provider.
-- Stop on an adopted job (one a previous Voice OS started) signals it only while its pid is still that job's
-  process (start time and command line), checked before SIGTERM and again before SIGKILL; a job file without a start
-  time is never adopted. When the job's first process ended on SIGTERM, what is left of its group is not sent SIGKILL
-  (Voice OS cannot tell those processes are its own any more).
+- Stop on an adopted job (one a previous Voice OS started) signals its group only while the group is still the
+  job's own: its first process runs on (start time and command line), or no process has that pid while the group
+  lives on (Linux does not reuse a pid that is still a group's or session's id, and the job leads its own session).
+  Checked before SIGTERM and again before SIGKILL, the time limit included; never when the pid is a process with
+  another start time, and a job file without a start time is never adopted. One that had ended on its own is kept as
+  "it ended on its own before Stop reached it, with no answer" (or done, when it left its answer).
 - Job folders are never pruned.
 - The agent may read secret files inside the repository (a `.env`) and send them to its provider; the approval says
   the folder, and the spoken answer and failure reasons are scrubbed, but the agent's own reading is not filtered.
