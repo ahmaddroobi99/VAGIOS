@@ -75,7 +75,10 @@ class Hooks:
     # Before each step (the task, the step's index): None for a task with no budget of its own (MAX_SECONDS applies),
     # "" while its budget has room, or why the budget stops it (a clause such as "its budget of 5 steps is used up").
     budget: Callable[[StoredTask, int], str | None] = lambda _task, _index: None
-    # After each step ran (the task, the step's index, the seconds it took by the orchestrator's clock).
+    # A step is about to run (the task, the step's index): written before it can have any effect, so a step a crash
+    # cuts off still counts against a long task's budget.
+    begins: Callable[[StoredTask, int], None] = lambda _task, _index: None
+    # A step's run ended, or its approved run did (the task, the step's index, the seconds by the orchestrator's clock).
     ran: Callable[[StoredTask, int, float], None] = lambda _task, _index, _seconds: None
 
 
@@ -102,6 +105,8 @@ class Orchestrator:
         self.waiting_request: Any = None
         # The task whose steps run now (run), so what a step leaves to remember belongs to it (voice_os.contextstore).
         self.running: StoredTask | None = None
+        # When the waiting step's approved run began (approving), for its seconds (after_approval); None otherwise.
+        self.approved_at: float | None = None
 
     def validate(self, steps: list[str], first: int = 0, given: Sequence[ActionSpec | None] = ()
                  ) -> tuple[list[int], list[ActionSpec | None], str]:
@@ -160,6 +165,8 @@ class Orchestrator:
             return f"Its stored plan cannot be used: {task.unreadable}. I did not start it, so nothing ran."
         spent = self.hooks.budget(task, first)
         if spent:
+            # Ended here, as _run ends it: never offered again, and an older unfinished task can be.
+            self.store.move(task, "cancelled", self.hooks.screen())
             return f"It stopped because {spent}, so nothing more of it runs."
         _tiers, specs, refused = self.validate(task.steps, first, task.specs)
         if not refused:
@@ -217,6 +224,7 @@ class Orchestrator:
             self.hooks.announce(f"Step {index + 1} of {total}: {step}.")
             self.store.move(task, "running")
             self._mark(task, index, "running")
+            self.hooks.begins(task, index)
             # The step runs from its stored spec, as planned; its words are not planned again.
             self.hooks.hand(task.specs[index] if index < len(task.specs) else None)
             started = self.clock()
@@ -224,7 +232,7 @@ class Orchestrator:
                 said, records = self.hooks.run(step)
             finally:
                 self.hooks.hand(None)
-            self.hooks.ran(task, index, self.clock() - started)
+                self.hooks.ran(task, index, self.clock() - started)
             self.store.move(task, "verifying")
             if records and all(record.get("evidence") == "dry run" for record in records):
                 # A dry run previews every step and runs none of them.
@@ -290,6 +298,7 @@ class Orchestrator:
             return
         self._mark(task, index, "running")
         self.store.move(task, "running")
+        self.approved_at = self.clock()
 
     def still_waiting(self) -> None:
         """The words said did not grant the waiting step, so it did not run: it waits for its approve again."""
@@ -305,6 +314,9 @@ class Orchestrator:
         if task is None:
             return ""
         self.waiting_task, self.waiting_request = None, None
+        if self.approved_at is not None:
+            self.hooks.ran(task, index, self.clock() - self.approved_at)
+            self.approved_at = None
         result = result_from_records(records, said)
         if result.outcome is Outcome.SUCCEEDED:
             self._mark(task, index, "verified")

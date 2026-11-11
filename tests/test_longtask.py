@@ -172,13 +172,13 @@ class LongTaskTests(unittest.TestCase):
         self.assertEqual(self._capabilities(first), ["create_folder", "create_file"])
         notes = self.home / "Documents" / "notes.txt"
         notes.write_text("kept\n")
-        # A new Voice OS on the same files.
+        # A new Voice OS on the same files. The step the crash cut off counts against the budget: it began.
         desk, later = self._actor()
         windows = desk.stacking()
         self.assertEqual(later.accept("how far along are you"),
                          f"Task: {GOAL}. 1 of 3 steps are done. The last one was confirmed just now. It stopped while "
                          f"step 2, {FILE}, was running, so that step may have happened, and I check it before going "
-                         "on. Say resume the task to go on. Budget used: 1 of 6 steps and less than a minute of 10 "
+                         "on. Say resume the task to go on. Budget used: 2 of 6 steps and less than a minute of 10 "
                          "minutes.")
         offer = later.accept("resume the task")
         self.assertIn(f"Task: {GOAL}. 1 of 3 steps are done. Step 2, {FILE}, was running when it stopped, and it had "
@@ -253,6 +253,106 @@ class LongTaskTests(unittest.TestCase):
                       "reads, so it is safe to repeat, and I run it again.", offer)
         later.accept("approve")
         self.assertEqual(self._capabilities(later), ["list_windows", "close_window"])
+
+    def test_a_step_a_crash_cut_off_counts_against_the_step_budget(self):
+        _desk, actor = self._actor()
+        real = actor.orchestrator.hooks.run
+        seen = []
+
+        def run(words):
+            # Counted before the step has any effect: on disk while it runs.
+            seen.append(TaskStore(self.path).budget(actor.orchestrator.running.task_id))
+            if words == "maximize this window":
+                raise Crash(words)
+            return real(words)
+
+        actor.orchestrator.hooks.run = run
+        with self.assertRaises(Crash):
+            actor.accept("long task in at most two steps minimize this window then maximize this window then "
+                         "minimize this window")
+        self.assertEqual([budget.used_steps for budget in seen], [1, 2])
+        _desk, later = self._actor()
+        task = later.tasks.recent(1)[0]
+        self.assertEqual(later.tasks.budget(task.task_id).used_steps, 2)
+        offer = later.accept("resume the task")
+        self.assertIn("It stopped because its budget of 2 steps is used up, so nothing more of it runs.", offer)
+        self.assertEqual(later.runtime.audit.records, [])
+
+    def test_a_spent_budget_found_on_resume_ends_the_task_and_an_older_one_is_offered(self):
+        _desk, actor = self._actor()
+        actor.accept("minimize this window and maximize this window")
+        older = actor.tasks.recent(1)[0]
+        actor.tasks.move(older, "interrupted")
+        actor.tasks.mark_step(older, 1, "pending")
+        real = actor.orchestrator.hooks.run
+
+        def run(words):
+            said = real(words)
+            if words == "maximize this window":
+                raise Crash(words)
+            return said
+
+        actor.orchestrator.hooks.run = run
+        with self.assertRaises(Crash):
+            actor.accept("long task in at most two steps minimize this window then maximize this window then "
+                         "minimize this window")
+        _desk, later = self._actor()
+        self.assertIn("It stopped because its budget of 2 steps is used up, so nothing more of it runs.",
+                      later.accept("how far along are you"))
+        self.assertIn("It stopped because its budget of 2 steps is used up, so nothing more of it runs.",
+                      later.accept("resume the task"))
+        stopped = later.tasks.recent(2)
+        self.assertEqual(sorted(task.status for task in stopped), ["cancelled", "interrupted"])
+        self.assertIn("Task: minimize this window maximize this window. 1 of 2 steps are done.",
+                      later.accept("resume the task"))
+
+    def test_progress_counts_a_found_checkpoint_only_for_a_step_that_was_not_run_again(self):
+        from voice_os.taskstore import Checkpoint
+
+        self._crash_at(FILE, after_effect=True)
+        _desk, later = self._actor()
+        task = later.tasks.recent(1)[0]
+        # A row that says found for a step whose state does not agree (written by hand, or left by another version).
+        later.tasks.checkpoint(task.task_id, Checkpoint(1, "create_file", "x", "found", 0.0))
+        self.assertIn("1 of 3 steps are done.", later.accept("how far along are you"))
+        self.assertIn("1 of 3 steps are done.", later.accept("resume the task"))
+
+    def test_rows_whose_task_is_gone_are_deleted_when_the_file_opens(self):
+        _desk, actor = self._actor()
+        actor.accept("long task minimize this window then maximize this window")
+        db = sqlite3.connect(self.path)
+        with db:
+            db.execute("DELETE FROM tasks")  # an older Voice OS's forget, which knows no other table
+        db.close()
+        TaskStore(self.path)
+        db = sqlite3.connect(self.path)
+        try:
+            counts = [db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] for table in ("budgets", "checkpoints")]
+        finally:
+            db.close()
+        self.assertEqual(counts, [0, 0])
+
+    def test_an_approved_run_adds_its_seconds_to_the_time_budget(self):
+        _desk, actor = self._actor()
+        ticks = [0.0]
+
+        def clock():
+            ticks[0] += 100.0
+            return ticks[0]
+
+        actor.accept("long task within one hour what windows are open then close this window")
+        actor.orchestrator.clock = clock
+        actor.accept("approve")
+        task = actor.tasks.recent(1)[0]
+        self.assertEqual(task.status, "completed")
+        self.assertGreaterEqual(actor.tasks.budget(task.task_id).used_seconds, 100.0)
+
+    def test_the_long_task_in_a_sentence_is_not_a_long_task_and_help_names_it(self):
+        self.assertIsNone(understand("the long task is boring"))
+        _desk, actor = self._actor()
+        said = actor.accept("help with everyday")
+        self.assertIn("long task", said)
+        self.assertIn("how far along are you", said)
 
     def test_forgetting_tasks_forgets_their_budgets_and_checkpoints(self):
         _desk, actor = self._actor()

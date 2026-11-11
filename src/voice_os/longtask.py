@@ -47,7 +47,7 @@ MAX_LONG_STEPS = 30
 MAX_LONG_SECONDS = 8 * 3600
 DEFAULT_SECONDS = 30 * 60
 PROGRESS = frozenset(PROGRESS_PHRASES)
-_START = re.compile(r"^(?:please )?(?:start |run |begin |do )?(?:a |the |this as a |as a )?long task\b ?(?P<rest>.*)$")
+_START = re.compile(r"^(?:please )?(?:start |run |begin |do )?(?:a |this as a |as a )?long task\b ?(?P<rest>.*)$")
 _CONNECT = frozenset({"for", "within", "in", "up", "to", "at", "most", "of", "with", "and", "a", "budget", "then",
                       "taking", "no", "more", "than", "over", "under", "that", "do", "max", "maximum"})
 _UNITS = {"minute": 60, "minutes": 60, "hour": 3600, "hours": 3600, "step": 0, "steps": 0}
@@ -167,20 +167,25 @@ def progress_line(task: StoredTask, budget: Budget | None, points: list[Checkpoi
                   running: bool = False) -> str:
     """The spoken progress of ``task``: steps done, the last checkpoint's age, where it is, and its budget."""
     total = len(task.steps)
-    found = {point.index for point in points if point.how == "found"}
+    # A found checkpoint counts only for a step that was not run again (skipped), as the resume offer sees it.
+    found = {point.index for point in points if point.how == "found" and point.index < total
+             and task.step_states[point.index] == "skipped"}
     done = sum(1 for state in task.step_states if state == "verified") + len(found)
     parts = [f"Task: {_short(task.goal)}.", f"{done} of {total} steps are done."]
     if points:
         parts.append(f"The last one was confirmed {ago(now - max(point.at for point in points))}.")
     index = task.next_index()
+    stopped = spent(budget) if budget is not None else ""
     if task.status == "completed":
         parts.append("It is finished.")
     elif waiting >= 0 or task.status == "awaiting_approval":
         at = waiting if waiting >= 0 else min(index, total - 1)
         parts.append(f"Step {at + 1}, {task.steps[at]}, is waiting for your approval.")
+    elif stopped and not running:
+        # Spent, whether or not a resume has ended it yet: it never goes on.
+        parts.append(f"It stopped because {stopped}, so nothing more of it runs.")
     elif task.status == "cancelled":
-        stopped = budget.stopped if budget is not None else ""
-        parts.append(f"It stopped because {stopped}, so nothing more of it runs." if stopped else "It was cancelled.")
+        parts.append("It was cancelled.")
     elif index < total and (running or task.status in {"created", "planned", "running", "verifying"}):
         parts.append(f"Step {index + 1}, {task.steps[index]}, is running now.")
     elif index < total and task.step_states[index] == "running":
@@ -242,13 +247,19 @@ class LongTasks:
             store.set_budget(task.task_id, replace(kept, stopped=why))
         return why
 
-    def ran(self, task: StoredTask, _index: int, seconds: float) -> None:
-        """Hooks.ran: one more step and its seconds go on the task's budget."""
+    def begins(self, task: StoredTask, _index: int) -> None:
+        """Hooks.begins: one more step goes on the task's budget, on disk before the step can have any effect."""
         store = self.actor.tasks
         kept = store.budget(task.task_id)
         if kept is not None:
-            store.set_budget(task.task_id, replace(kept, used_steps=kept.used_steps + 1,
-                                                   used_seconds=kept.used_seconds + max(0.0, seconds)))
+            store.set_budget(task.task_id, replace(kept, used_steps=kept.used_steps + 1))
+
+    def ran(self, task: StoredTask, _index: int, seconds: float) -> None:
+        """Hooks.ran: the seconds a step's run (or its approved run) took go on the task's budget."""
+        store = self.actor.tasks
+        kept = store.budget(task.task_id)
+        if kept is not None:
+            store.set_budget(task.task_id, replace(kept, used_seconds=kept.used_seconds + max(0.0, seconds)))
 
     def marked(self, task: StoredTask, index: int, state: str,
                then: Callable[[str, int, str], None] = lambda _task, _index, _state: None) -> None:

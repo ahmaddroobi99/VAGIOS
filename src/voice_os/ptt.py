@@ -336,7 +336,8 @@ class Actor:
                 # A plan's checklist, the orb and "what are you doing" follow the step in hand (Autopilot.track); a
                 # verified step's checkpoint is written first. A long task's budget stops it (voice_os.longtask).
                 marked=lambda task, index, state: self.long.marked(task, index, state, then=self.autopilot.track),
-                budget=lambda task, index: self.long.budget(task, index), ran=lambda *step: self.long.ran(*step),
+                budget=lambda *at: self.long.budget(*at), begins=lambda *at: self.long.begins(*at),
+                ran=lambda *at: self.long.ran(*at),
             ),
             self.tasks,
         )
