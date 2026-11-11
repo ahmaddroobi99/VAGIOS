@@ -10,8 +10,8 @@ lamps of other colours too (an approval waiting, an answer shown for a few secon
 circle says the microphone is on: the listening indicator is always visible (AGENTS.md).
 
 The orb never takes the keyboard: it is a notification-type window that refuses focus, so the window in use keeps
-it, which dictation and every "window in use" check rely on. Its title is exactly "Voice OS"
-(voice_os.dictation.PANEL_TITLE), which every window search skips. Left click turns listening on or off, right
+it, which dictation and every "window in use" check rely on. Its title is exactly "Layla"
+(voice_os.dictation.PANEL_TITLE; "Voice OS" before 2026-11-10), which every window search skips. Left click turns listening on or off, right
 click shows or hides the details window (the big window, now hidden at start unless state/settings.json says
 "ui": "window"). While Voice OS works, the orb lets clicks through (an empty input shape), so a click that Voice OS
 itself makes on the window under the orb lands on that window; a click from xdotool's virtual pointer never toggles
@@ -63,7 +63,7 @@ COLORS = {
 TITLES = {
     "Idle": "Microphone off · click to listen",
     "Listening": "Listening…",
-    "Hands-free": "Say “AIOS” and a command",
+    "Hands-free": "Say “Layla” and a command",
     "Working": "Working…",
     "Speaking": "Speaking",
     "Paused": "Paused · microphone off",
@@ -76,6 +76,7 @@ TITLES = {
 }
 # A question waits in the same place as an approval (voice_os.ptt.Actor.about_line: "I asked: …").
 QUESTION_TITLE = "Waiting for your answer"
+PAUSED_LISTENING = "Paused · say “Layla, resume”"
 # The circle pulses only in these; at rest the orb is still and costs no drawing.
 ANIMATED = frozenset({"Listening", "Speaking", "Working"})
 
@@ -242,7 +243,8 @@ class OrbModel:
         recent = bool(replied) and now - self.reply_at <= REPLY_SECONDS
         question = replied.endswith("?") and now - self.reply_at <= QUESTION_SECONDS
         said = f"“{heard}”" if heard else ""
-        resting = TITLES.get(self.state, self.state)
+        # Paused in hands-free still listens for "Layla, resume", and the orb says so.
+        resting = PAUSED_LISTENING if self.state == "Paused" and self.microphone else TITLES.get(self.state, self.state)
         if self.approval_text:
             asked = self.approval_text.startswith("I asked:")
             title, body, expanded = QUESTION_TITLE if asked else TITLES["Approval"], self.approval_text, True

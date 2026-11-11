@@ -931,8 +931,8 @@ class SiteTests(unittest.TestCase):
         self.assertIn("open rock", actor.accept("help with sites"))
         self.assertIn("fix the failing tests", actor.accept("help with code"))
         self.assertIn("skip ahead", actor.accept("what can i say about you tube"))
-        self.assertEqual(actor.accept("pause listening"), "Paused.")
-        self.assertEqual(actor.accept("open git hub"), "Voice OS is paused. Say resume listening.")
+        self.assertEqual(actor.accept("pause listening"), "Paused. Say Layla, resume to go on.")
+        self.assertEqual(actor.accept("open git hub"), "Layla is paused. Say resume listening.")
         self.assertEqual(actor.next_step(), "Say resume listening.")
         self.assertEqual(spawned, [])
 

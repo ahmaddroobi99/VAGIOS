@@ -1,25 +1,33 @@
 """Listening without a button. Speech is found by its loudness; it is acted on only when addressed.
 
-You turn this on yourself (the window's switch or settings.json); the window
-then says the microphone is on. A command must start with the name: "AIOS",
-"hey AIOS" or "computer". For FOLLOW_SECONDS after the reply to an addressed
-command the next words need no name, so "AIOS, open YouTube" then "search for
-robotics" works. After that a conversation goes on for CONVERSATION_SECONDS of
-quiet: commands, sentences of commands and autopilot goals need no name, each one
-renewing it, while other speech is ignored; "that's all" ends it at once.
-Without the name, only these act: stop words, the words of a waiting
-approval or VS Code question, "resume listening" while paused, and dictation
-while it is on (dictated words are typed into the proven field, as with the
-button). Listening pauses while Voice OS speaks and while the button is held.
+It is on unless you turned it off (the window's switch, settings.json, or
+"Layla, hands free off"); the window and the orb say the microphone is on. A
+command must start with her name: "Layla", "hey Layla", "hi Layla", "hello
+Layla", "ok Layla"; the older names "AIOS", "hey AIOS" and "computer" still
+work. For FOLLOW_SECONDS after the reply to an addressed command the next
+words need no name, so "Layla, open YouTube" then "search for robotics" works.
+After that a conversation goes on for CONVERSATION_SECONDS of quiet: commands,
+sentences of commands and autopilot goals need no name, each one renewing it,
+while other speech is ignored; "that's all" ends it at once. Without the name,
+only these act: stop words, the words of a waiting approval or VS Code
+question, and dictation while it is on (dictated words are typed into the
+proven field, as with the button). Listening pauses while Voice OS speaks and
+while the button is held.
+
+Paused ("Layla, pause listening") still listens, with the lamp and orb saying
+so, but only for "Layla, resume" (or "resume, Layla") and the stop words; the
+window decodes with a grammar of just those, and every other word is dropped:
+not acted on, not shown, not kept.
 """
 
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Callable
 from typing import Any
 
-from voice_os.parse import AIOS_SOUNDS, WAKES, is_command_phrase, strip_wake
+from voice_os.parse import AIOS_SOUNDS, WAKES, is_command_phrase, strip_layla, strip_wake
 from voice_os.text import normalize
 
 FOLLOW_SECONDS = 8.0
@@ -30,16 +38,25 @@ CONVERSATION_SECONDS = 30.0
 _DONE = frozenset({"that's all", "that is all", "thats all", "we are done", "that will be all", "end the conversation"})
 # Shorter than this is a cough or a click, not words.
 MIN_AUDIO_BYTES = 9600
-_STOP = frozenset({"stop", "cancel", "cancel everything", "stop listening", "stop dictation", "stop writing"})
+_STOP = frozenset({"stop", "cancel", "cancel everything", "stop listening", "stop dictation", "stop writing",
+                   "stop layla", "cancel layla"})
 # Heard for "AIOS" and never the first word of an ordinary sentence, so one of them is enough.
 _DISTINCT = frozenset({"ios", "aios"})
+# A question for the local model: "Layla, what is a kalman filter".
+# Only explicit asks: "layla is my sister" and "layla can come tomorrow" are sentences about someone called Layla.
+_ASKS = re.compile(r"^(?:what|why|how|tell me|explain|define|describe)\b")
+# While paused, only her name with one of these resumes (a television saying "resume" does not).
+_RESUME = frozenset({"resume", "resume listening"})
+_RESUME_AFTER = frozenset({"resume layla", "resume listening layla"})
 _ANSWERS = frozenset({"approve", "approve step", "approve submit", "reject", "reject step", "yes", "no", "yeah", "nope"})
 
 
 def addressed(heard: str) -> tuple[str, bool]:
     """The words after the name, and whether the name was said.
 
-    A wake phrase counts at once. Sounds the model hears for "AIOS" count only
+    A wake phrase counts at once ("Layla", "hey Layla", "computer" …). Another
+    reading of her name (parse.LAYLA_HEARD: "leila", "lila" …) counts only
+    before a command. Sounds the model hears for "AIOS" count only
     as two or more in a row followed by a command, because single ones ("a",
     "i", "and") start ordinary sentences. The one exception is a single
     "ios" or "aios", which no ordinary sentence starts with, followed by a
@@ -49,8 +66,15 @@ def addressed(heard: str) -> tuple[str, bool]:
     """
     text = " ".join(normalize(heard).replace("[unk]", " ").split())
     rest, woke = strip_wake(text)
+    if woke and rest and text.split()[0] in {"layla", "i"} and not _for_her(rest):
+        # Her bare name before words that are no command, question or answer is a sentence: Ryan's "lay it on the
+        # table" was heard as "layla on the toggle" (synthetic, 2026-11-10). "hey Layla" and the others still count.
+        return text, False
     if woke:
         return rest, True
+    named = strip_layla(text)
+    if named and (is_command_phrase(named) or _is_command(named)):
+        return named, True
     words = text.split()
     for count in range(min(6, len(words) - 1), 1, -1):
         if all(word in AIOS_SOUNDS for word in words[:count]):
@@ -63,6 +87,13 @@ def addressed(heard: str) -> tuple[str, bool]:
         if is_command_phrase(tail) or _is_command(tail):
             return tail, True
     return text, False
+
+
+def _for_her(text: str) -> bool:
+    """Words that make sense said to Layla: a command or a sentence of them, a goal, a question, a stop or an
+    answer to a waiting approval."""
+    return (text in _STOP or text in _ANSWERS or text in _DONE or _ASKS.match(text) is not None
+            or is_command_phrase(text) or _is_command(text) or _is_goal(text))
 
 
 def _is_goal(text: str) -> bool:
@@ -138,6 +169,11 @@ class Gate:
     def admit(self, heard: str, actor: Any) -> str | None:
         self.renew = False
         rest, woke = addressed(heard)
+        if actor.paused:
+            # Paused: only a stop, or her name with resume ("Layla, resume"), is taken; nothing else is.
+            if rest in _STOP or (woke and rest in _RESUME):
+                return rest
+            return "resume" if rest in _RESUME_AFTER else None
         if woke:
             self.follow_until = self.clock() + FOLLOW_SECONDS
             self.talk_until = self.clock() + CONVERSATION_SECONDS
@@ -149,8 +185,6 @@ class Gate:
             return None
         if text in _STOP:
             return text
-        if actor.paused:
-            return text if "resume" in text.split() else None
         if actor.field.drafting or actor.writer.drafting or actor.page.drafting:
             return text
         waiting = (
@@ -233,7 +267,8 @@ class HandsFree:
         heard = self.decode(audio)
         text = self.gate.admit(heard, self.actor)
         if text is None:
-            if heard.strip():
+            # While paused nothing that was not "Layla, resume" is shown either: it is dropped here, unkept.
+            if heard.strip() and not self.actor.paused:
                 self.ignored(heard)
             return "ignored"
         self.act(text)

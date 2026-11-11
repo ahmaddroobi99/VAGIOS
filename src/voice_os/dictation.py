@@ -39,7 +39,10 @@ from voice_os.text import apply_punctuation
 from voice_os.writing import WriteResult
 
 MARKER = "[voice-os]"
-PANEL_TITLE = "Voice OS"
+# The orb's and the details window's title: the assistant's name (2026-11-10). Windows with either title are
+# Voice OS's own and every window search skips them; "Voice OS" was the title before the rename.
+PANEL_TITLE = "Layla"
+OWN_TITLES = frozenset({PANEL_TITLE, "Voice OS"})
 CONFIRM_SECONDS = 30.0
 _SENTINEL = "⁣voice-os-copy⁣"
 # WM_CLASS words seen on this machine: "navigator firefox_firefox", "com.microsoft.vscode".
@@ -190,7 +193,7 @@ def window_in_use(desktop: Any) -> Target | None:
         return None
     for wid in reversed(order):
         try:
-            if str(desktop.title(wid) or "") == PANEL_TITLE:
+            if str(desktop.title(wid) or "") in OWN_TITLES:
                 continue
             if desktop.window_kind(wid) not in {"normal", "dialog", ""}:
                 continue

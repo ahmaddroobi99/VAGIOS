@@ -30,7 +30,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from voice_os.apps import resolve_app
-from voice_os.dictation import PANEL_TITLE, describe, plain_title, window_in_use
+from voice_os.dictation import OWN_TITLES, describe, plain_title, window_in_use
 
 ACTIONS = frozenset({"maximize", "minimize", "restore"})
 THIS = "this"
@@ -145,7 +145,7 @@ def target_window(desktop: Any, window: str, minimized: int | None = None) -> tu
         ids: set[int] = set()
         for cls in app.classes:
             ids.update(desktop.windows_by_class(cls))
-        order = [wid for wid in desktop.stacking() if wid in ids and str(desktop.title(wid) or "") != PANEL_TITLE]
+        order = [wid for wid in desktop.stacking() if wid in ids and str(desktop.title(wid) or "") not in OWN_TITLES]
         # Only a window whose title holds the app's token is the app's (apps.App.title_token, as apps._candidates):
         # "the terminal" is the one Voice OS opened, never the person's own.
         order = [wid for wid in order if app.title_token in str(desktop.title(wid) or "")]

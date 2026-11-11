@@ -36,6 +36,54 @@ What was tried live before this work:
 | Conversation mode (30 seconds without the name) | The window started; it was not spoken to: MANUAL-PENDING | docs/TESTLOG.md, 2026-11-01 15:40 |
 | Typed live tests B, C, D and E on the real desktop | PASS, typed phrases, no microphone | docs/TESTLOG.md, 2026-11-01 14:58 and 16:40–19:22 |
 
+## Layla (2026-11-10, branch `feat/layla`)
+
+The assistant is called **Layla** now. The program, its folder and the `./voice-os` command keep their names.
+
+**The one sentence for the morning.** Your saved setting has hands-free off (`"hands_free": false` in
+`state/settings.json`, read on 2026-11-10 23:30). Start Layla, then either left-click the orb once, or hold Space in
+the details window and say:
+
+```text
+Layla, hands free on
+```
+
+The choice is saved at once, so from then on she listens whenever she runs, and you only say her name.
+`Layla, hands free off` turns it off again. Other phrasings work too: `turn on hands free`, `go hands free`,
+`listen all the time`; `turn off hands free`, `stop hands free`.
+
+**Her name.** `Layla`, `hey Layla`, `hi Layla`, `hello Layla`, `okay Layla` and `ok Layla` address her: "Layla,
+open Firefox", "hey Layla, what can I say". The older names still work: `AIOS`, `hey AIOS`, `computer`,
+`hey desktop`. Her bare name counts only before a command, a question, an answer or a stop, so "Layla on the
+toggle" (how the model once heard "lay it on the table") and "Layla is my sister" are ignored (her bare name
+wakes before a question only when it starts with what, why, how, tell me, explain, define or describe); `later`, `lay`, `louder` and `well` never
+count. `stop` and `stop Layla` stop her. `who are you` gets "I'm Layla…".
+
+**Hands-free answers, without the details window.** While she waits for you, `approve`, `approve submit` and
+`reject` need no name. `stop` always works. `Layla, pause listening` pauses her without a click to come back:
+the microphone stays on, the lamp is orange and the orb says "Paused · say “Layla, resume”", and she listens only
+for `Layla, resume` (or `resume, Layla`) and the stop words. Everything else said while paused is dropped: not
+acted on, not shown, not kept, and a plain "resume" (from a video, say) does not unpause her. To close the
+microphone completely, say `Layla, hands free off` or click the orb; then a click (or holding Space) is needed to
+talk to her again.
+
+**Her voice** is the Piper voice Amy (`en_US-amy-medium`, female). `ryan voice` switches to Ryan, and
+`Layla, use your own voice` (or `female voice`, `amy voice`) switches back. Without Piper she speaks with espeak's
+female variant (`en-us+f3`).
+
+**The listening indicator** stays as it was: the orb's lamp is red whenever the microphone is open, hands-free or
+not, and the orb is always on screen while Layla runs.
+
+**Pending gate (AGENTS.md §3): your menu and login entries.** Start-at-login is already on: Voice OS wrote
+`~/.config/autostart/voice-os.desktop` and `~/.local/share/applications/voice-os.desktop` earlier, both named
+"Voice OS" and starting `/home/ahmad/Desktop/OS/voice-os`. Nothing in this branch touches them. After you land
+this branch in `main`, this rewrites both with the name Layla (it changes only those two files, which Voice OS
+marks as its own):
+
+```bash
+cd /home/ahmad/Desktop/OS && ./voice-os install --autostart
+```
+
 ## 1. Start
 
 The orb and the hidden details window are new at `663e4fa`. This section says what the code does; none of it was
@@ -74,10 +122,10 @@ Last, Screen and Next lines, the Stop and Pause buttons, and Settings.
 
 | Setting | What it does |
 |---|---|
-| Listen (say “AIOS” to start a conversation) | Hands-free listening. It is on unless you turned it off. The orb's left click is the same switch. Kept as `hands_free` in `state/settings.json`. |
-| Start Voice OS when I log in | Adds or removes `~/.config/autostart/voice-os.desktop`. |
-| Open this window when Voice OS starts | Shows the details window at every start, not only the orb. Kept as `"ui": "window"` (or `"orb"`) in `state/settings.json`. |
-| Quit Voice OS | Turns the microphone off and closes the orb and the details window. |
+| Hands-free: listen for “Layla” | Hands-free listening. It is on unless you turned it off. The orb's left click is the same switch, and so is saying `Layla, hands free on` or `off`. Kept as `hands_free` in `state/settings.json`. |
+| Start Layla when I log in | Adds or removes `~/.config/autostart/voice-os.desktop`. |
+| Open this window when Layla starts | Shows the details window at every start, not only the orb. Kept as `"ui": "window"` (or `"orb"`) in `state/settings.json`. |
+| Quit Layla | Turns the microphone off and closes the orb and the details window. |
 
 The first start asks "Start Voice OS when you log in?" inside the details window. That window is hidden by
 default, so right-click the orb once to answer, or use `./voice-os install`.
@@ -92,8 +140,9 @@ from the menu, each start and stop is written with its reason to `state/logs/pan
 Say the name and the command in one go:
 
 ```text
+Layla, open Firefox
+hey Layla, what is my ip address
 AIOS, open Firefox
-computer, what is my ip address
 ```
 
 The small speech model hears "AIOS" as a run of short sounds ("a i o s", "ios" and others). Two or more of them in

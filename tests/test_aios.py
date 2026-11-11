@@ -116,10 +116,10 @@ class LifecycleTests(unittest.TestCase):
         from voice_os.lifecycle import autostart_enabled, autostart_path, set_autostart
 
         self.assertFalse(autostart_enabled(self.env))
-        self.assertEqual(set_autostart(True, self.launcher, self.env), "Voice OS will start when you log in.")
+        self.assertEqual(set_autostart(True, self.launcher, self.env), "Layla will start when you log in.")
         self.assertTrue(autostart_enabled(self.env))
         self.assertEqual(autostart_path(self.env).stat().st_mode & 0o777, 0o644)
-        self.assertEqual(set_autostart(False, self.launcher, self.env), "Voice OS will not start when you log in.")
+        self.assertEqual(set_autostart(False, self.launcher, self.env), "Layla will not start when you log in.")
         self.assertFalse(autostart_path(self.env).exists())
         foreign = autostart_path(self.env)
         foreign.parent.mkdir(parents=True, exist_ok=True)
@@ -132,9 +132,9 @@ class LifecycleTests(unittest.TestCase):
     def test_menu_entry_and_the_first_run_question(self):
         from voice_os.lifecycle import is_ours, launcher_path, load_settings, save_settings, set_launcher, should_ask_autostart
 
-        self.assertEqual(set_launcher(True, self.launcher, self.env), "Voice OS is in the applications menu.")
+        self.assertEqual(set_launcher(True, self.launcher, self.env), "Layla is in the applications menu.")
         self.assertTrue(is_ours(launcher_path(self.env)))
-        self.assertEqual(set_launcher(False, self.launcher, self.env), "Voice OS is not in the applications menu.")
+        self.assertEqual(set_launcher(False, self.launcher, self.env), "Layla is not in the applications menu.")
         settings = self.root / "state" / "settings.json"
         self.assertTrue(should_ask_autostart(load_settings(settings), enabled=False))
         save_settings(settings, {"asked_autostart": True})
@@ -167,9 +167,9 @@ class LifecycleTests(unittest.TestCase):
             self.assertEqual(main(["autostart", "status"]), 0)
             self.assertEqual(main(["uninstall"]), 0)
         lines = out.getvalue().splitlines()
-        self.assertEqual(lines[:2], ["Voice OS is in the applications menu.", "Voice OS will start when you log in."])
+        self.assertEqual(lines[:2], ["Layla is in the applications menu.", "Layla will start when you log in."])
         self.assertTrue(lines[2].startswith("Start at login is on."))
-        self.assertEqual(lines[3:], ["Voice OS will not start when you log in.", "Voice OS is not in the applications menu."])
+        self.assertEqual(lines[3:], ["Layla will not start when you log in.", "Layla is not in the applications menu."])
         self.assertFalse((self.root / "config" / "autostart" / "voice-os.desktop").exists())
 
     def test_without_a_terminal_errors_are_logged_and_heard_words_are_not(self):

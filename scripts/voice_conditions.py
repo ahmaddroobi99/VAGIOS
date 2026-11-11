@@ -117,7 +117,7 @@ try:
 finally:
     sys.argv = _ARGV
 
-from voice_os import agentjobs, everyday, forms, handsfree, ptt, schedules, speech  # noqa: E402
+from voice_os import agentjobs, everyday, forms, handsfree, layla, ptt, schedules, speech  # noqa: E402
 from voice_os.agent import split_steps  # noqa: E402
 from voice_os.agents import agent_named  # noqa: E402
 from voice_os.approvals import PHRASES as APPROVAL_PHRASES  # noqa: E402
@@ -665,7 +665,8 @@ _FIRST: tuple[tuple[str, Callable[[str], bool], int | None], ...] = (
 )
 _LATER: tuple[tuple[str, Callable[[str], bool], int | None], ...] = (
     ("write", _writes, None),
-    ("voice", _among(ptt._RYAN_VOICE, ptt._AMY_VOICE), None),
+    # Her name asked, her voice chosen, hands-free switched (voice_os.layla).
+    ("voice", layla.is_setting, None),
     ("session", _among(ptt._BRAINSTORM, ptt._GATHER, ptt._APPLY_NOTES), None),
     ("goal", lambda text: recipe(text) is not None or explicit_goal(text) is not None, None),
     ("schedules", _schedules, None),

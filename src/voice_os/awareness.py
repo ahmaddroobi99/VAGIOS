@@ -14,7 +14,7 @@ from typing import Any
 
 from voice_os.browse import CHROME, page_text
 from voice_os.contracts import Observation, observe
-from voice_os.dictation import PANEL_TITLE, describe
+from voice_os.dictation import OWN_TITLES, describe
 from voice_os.files import _withhold
 from voice_os.pagecontrol import page_name
 
@@ -40,7 +40,7 @@ def open_windows(desktop: Any) -> list[str]:
     for wid in reversed(order):
         try:
             title = str(desktop.title(wid) or "")
-            if title == PANEL_TITLE or desktop.window_kind(wid) not in {"normal", ""}:
+            if title in OWN_TITLES or desktop.window_kind(wid) not in {"normal", ""}:
                 continue
             target = describe(desktop, wid)
         except Exception:
