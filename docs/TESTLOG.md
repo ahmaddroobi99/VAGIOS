@@ -2983,3 +2983,21 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9`.
   (d3ffb41). procctl.py has no "approve submit"; KNOWN_LIMITS says "then \"approve\""; test_procctl,
   test_task_approvals, test_bound_targets, test_capability_contract: **124 passed, 598 subtests**; catalog up to
   date. The temporary worktree and branch were removed.
+
+## 2026-11-11 09:23 MST — sec-s3-process-and-git-hardening review round 4
+
+- Before (worktree at bffc9b8, new FetchConfigTests, under the lock): the project's http.cookieFile +
+  http.saveCookies fetch from a loopback server started by the test ran ("it finished"). With the same keys in a
+  fake HOME's .gitconfig, the victim file was replaced by a libcurl cookie jar holding
+  "x $(touch${IFS}<marker>)". demo.anything and include.path fetched; the other refusals had the old wording.
+- After (code 9a48d43, docs 7c7a1f7): FetchConfigTests and the whole of test_commands: 29 passed, 123 subtests.
+  test_procctl, test_codehelp, test_projectreport, test_bound_targets, test_commands, test_task_approvals,
+  test_capability_contract: **187 passed, 721 subtests**. test_autonomy, test_injection, test_cancel_safety,
+  test_agentjobs, test_clispeak, test_private_state, test_cloud_route, test_routes, test_sourcelinks,
+  test_secret_withholding, test_parse_golden, test_voice_regression, test_m2: **278 passed, 1295 subtests**.
+  mypy --strict src: Success, 124 files. ruff: clean. capability_catalog --check: up to date. ptt.py 1945,
+  autopilot.py 1092.
+- Revert proof on a temporary branch at 7c7a1f7: `git revert --no-edit 325a8e2` exited 0 with no conflict;
+  procctl.py back to tier 2 with no "approve submit"; test_procctl, test_task_approvals, test_bound_targets,
+  test_capability_contract: **124 passed, 598 subtests**; catalog up to date. The temporary worktree and branch
+  were removed.
