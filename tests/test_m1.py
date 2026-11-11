@@ -261,9 +261,9 @@ class ActorTests(unittest.TestCase):
         self.assertEqual(actor.accept("pause listening"), "Paused.")
         self.assertEqual(
             actor.accept("open mousepad"),
-            "Voice OS is paused. Say resume listening.",
+            "Layla is paused. Say resume listening.",
         )
-        self.assertEqual(actor.accept(None), "Voice OS is paused.")
+        self.assertEqual(actor.accept(None), "Layla is paused.")
         self.assertEqual(spawned, [])
         self.assertEqual(actor.accept("what did you hear"), "I heard pause listening.")
         self.assertEqual(actor.accept("undo last action"), "There is no safe undo.")
@@ -350,8 +350,8 @@ class ActorTests(unittest.TestCase):
     def test_repeat_and_status_do_not_launch(self):
         spawned = []
         actor = Actor(Desk(), CancelToken(), spawn=lambda argv: spawned.append(argv))
-        self.assertEqual(actor.accept("what are you doing"), "Voice OS is idle.")
-        self.assertEqual(actor.accept("repeat that"), "Voice OS is idle.")
+        self.assertEqual(actor.accept("what are you doing"), "Layla is idle.")
+        self.assertEqual(actor.accept("repeat that"), "Layla is idle.")
         self.assertEqual(spawned, [])
 
 

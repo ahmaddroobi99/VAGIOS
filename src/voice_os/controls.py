@@ -583,6 +583,8 @@ _LEAD = frozenset(
         "been",
         "pen",
         "computer",
+        # Her name (voice_os.parse.LAYLA_WAKES): "hey Layla scroll down".
+        "layla",
     }
 )
 _TAIL = ("please", "now", "for me", "thanks", "thank you")

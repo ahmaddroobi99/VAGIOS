@@ -10,8 +10,8 @@ lamps of other colours too (an approval waiting, an answer shown for a few secon
 circle says the microphone is on: the listening indicator is always visible (AGENTS.md).
 
 The orb never takes the keyboard: it is a notification-type window that refuses focus, so the window in use keeps
-it, which dictation and every "window in use" check rely on. Its title is exactly "Voice OS"
-(voice_os.dictation.PANEL_TITLE), which every window search skips. Left click turns listening on or off, right
+it, which dictation and every "window in use" check rely on. Its title is exactly "Layla"
+(voice_os.dictation.PANEL_TITLE; "Voice OS" before 2026-11-10), which every window search skips. Left click turns listening on or off, right
 click shows or hides the details window (the big window, now hidden at start unless state/settings.json says
 "ui": "window"). While Voice OS works, the orb lets clicks through (an empty input shape), so a click that Voice OS
 itself makes on the window under the orb lands on that window; a click from xdotool's virtual pointer never toggles
@@ -63,7 +63,7 @@ COLORS = {
 TITLES = {
     "Idle": "Microphone off · click to listen",
     "Listening": "Listening…",
-    "Hands-free": "Say “AIOS” and a command",
+    "Hands-free": "Say “Layla” and a command",
     "Working": "Working…",
     "Speaking": "Speaking",
     "Paused": "Paused · microphone off",

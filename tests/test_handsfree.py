@@ -271,7 +271,7 @@ class DefaultTests(unittest.TestCase):
         # The big button turns listening on and off; holding it is gone (Ahmad, 2026-11-01).
         self.assertTrue(talk_label(True).startswith("Listening"))
         self.assertEqual(talk_label(False), "Start listening")
-        self.assertIn("AIOS", next_hint(True))
+        self.assertIn("Layla", next_hint(True))
         self.assertIn("Start listening", intro_text(False))
 
 

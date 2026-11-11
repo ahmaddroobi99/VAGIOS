@@ -62,9 +62,9 @@ def entry_text(command: Path, *, autostart: bool) -> str:
         "[Desktop Entry]",
         "Type=Application",
         "Version=1.0",
-        "Name=Voice OS",
-        "GenericName=Voice control",
-        "Comment=Voice control. The microphone is on while you hold the button, or all the time when Listen without holding is on.",
+        "Name=Layla",
+        "GenericName=Voice assistant (Voice OS)",
+        "Comment=Layla, your voice assistant. The microphone is on all the time while hands-free is on (the lamp shows it), or while you hold the button.",
         f"Exec={exec_value(command)}",
         "Icon=audio-input-microphone",
         "Terminal=false",
@@ -116,15 +116,15 @@ def autostart_enabled(env: Mapping[str, str] = os.environ) -> bool:
 def set_autostart(on: bool, command: Path, env: Mapping[str, str] = os.environ) -> str:
     """Turn start-at-login on or off and say what happened."""
     if on:
-        return write_entry(autostart_path(env), command, autostart=True) or "Voice OS will start when you log in."
-    return remove_entry(autostart_path(env)) or "Voice OS will not start when you log in."
+        return write_entry(autostart_path(env), command, autostart=True) or "Layla will start when you log in."
+    return remove_entry(autostart_path(env)) or "Layla will not start when you log in."
 
 
 def set_launcher(on: bool, command: Path, env: Mapping[str, str] = os.environ) -> str:
     """Add or remove the applications-menu entry and say what happened."""
     if on:
-        return write_entry(launcher_path(env), command, autostart=False) or "Voice OS is in the applications menu."
-    return remove_entry(launcher_path(env)) or "Voice OS is not in the applications menu."
+        return write_entry(launcher_path(env), command, autostart=False) or "Layla is in the applications menu."
+    return remove_entry(launcher_path(env)) or "Layla is not in the applications menu."
 
 
 def load_settings(path: Path) -> dict[str, object]:
@@ -143,8 +143,8 @@ def hands_free_wanted(settings: Mapping[str, object]) -> bool:
     """Listening without the button is the default; only a saved choice turns it off.
 
     You asked on 2026-10-31 to stop holding a button: Voice OS listens like a
-    voice assistant, and acts only on words that start with “AIOS” or
-    “computer”. The microphone lamp stays red while it listens.
+    voice assistant, and acts only on words that start with her name, “Layla”
+    (or the older “AIOS” and “computer”). The microphone lamp stays red while it listens.
     """
     return bool(settings.get("hands_free", True))
 
@@ -185,7 +185,7 @@ class SingleInstance:
 def ask_running_window(path: Path, wait: float = 1.5, poll: float = 0.1) -> bool:
     """Ask the Voice OS already running to show its details window; True when it took the request within ``wait``.
 
-    The orb and the details window share the title "Voice OS", and a hidden window cannot be brought forward
+    The orb and the details window share the title "Layla" (dictation.PANEL_TITLE), and a hidden window cannot be brought forward
     from outside, so a second launch leaves a request file instead. The running window looks for it every 0.7
     seconds (voice_os.panel, take_request) and removes it as it shows the window. A Voice OS from before the orb
     never removes it: after ``wait`` it is removed here, and the caller raises that window by its title.

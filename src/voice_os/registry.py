@@ -101,7 +101,7 @@ from voice_os.patches import (
 from voice_os.copying import run_copy_selection, verify_copy_selection
 from voice_os.recall import run_recall, verify_recall
 from voice_os.dictation import (
-    PANEL_TITLE,
+    OWN_TITLES,
     run_send_message,
     run_submit_form,
     verify_send_message,
@@ -632,7 +632,7 @@ def verify_search_github(arguments: dict[str, str], ctx: Any, said: str) -> tupl
 def _window_used(ctx: Any) -> Window | None:
     """The window the person was using: Voice OS is in front while they speak."""
     active = ctx.desktop.active_window()
-    if active is not None and (active.title or "") == PANEL_TITLE:
+    if active is not None and (active.title or "") in OWN_TITLES:
         under = window_in_use(ctx.desktop)
         if under is not None:
             return Window(under.wid, under.title, under.label)

@@ -69,7 +69,7 @@ from typing import Any
 from voice_os.clicks import (
     _PIXEL_STEP, _PIXELS_CHANGED, CHANGE_SECONDS, _accessible, _look, changed, control_text, tier_for_label,
 )
-from voice_os.dictation import PANEL_TITLE, Target, window_in_use
+from voice_os.dictation import OWN_TITLES, Target, window_in_use
 from voice_os.packs import Match, Pack, PackCapability
 from voice_os.pagecontrol import robot_check
 from voice_os.screen import Word
@@ -1008,7 +1008,7 @@ def _front_other(desktop: Any, wid: int) -> str:
     if active is None or active == wid:
         return ""
     title = " ".join(_title(desktop, active).split())
-    if title == PANEL_TITLE:
+    if title in OWN_TITLES:
         return ""
     return title[:60] or "a window with no title"
 

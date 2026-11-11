@@ -33,9 +33,9 @@ from voice_os.apps import resolve_app
 from voice_os.appcatalog import NO_SUCH_APP
 from voice_os.agents import agent_named
 from voice_os.controls import control_command
-from voice_os.parse import AIOS_SOUNDS, agent_slip, parse, strip_aios
+from voice_os.parse import NAME_SOUNDS, agent_slip, parse, strip_aios
 from voice_os.sites import SITES, PageDraft, has_text_field, help_speech, help_topic, site_followup
-from voice_os.speech import use_voice
+from voice_os.layla import Switch, saved_switch, spoken_setting
 from voice_os.text import normalize
 from voice_os.webcatalog import BY_KEY as WEB_SITES
 from voice_os.writing import WriteResult, Writer
@@ -135,8 +135,6 @@ def _dead_end(said: str) -> bool:
 _GUESSES = {"open_web_place"}
 _MODE = {"what mode are you in", "which mode are you in", "what mode is this", "what mode"}
 _MODEL_STATUS = {"model status", "local model status", "which model are you using", "what model are you using"}
-_RYAN_VOICE = {"sound cloud voice", "use ryan", "ryan voice"}
-_AMY_VOICE = {"amy voice", "use amy"}
 _BRAINSTORM = {"start a brainstorm", "brainstorm"}
 _GATHER = {"gather requirements"}
 _APPLY_NOTES = {"apply the notes"}
@@ -231,6 +229,7 @@ class Actor:
         self.cancel = cancel
         self.dry_run = dry_run
         self.spawn = spawn
+        self.hands_free_switch: Switch = saved_switch(STATE / "settings.json")  # the window's own (voice_os.panel)
         self.paused = False
         self.site_mode = ""
         self.site_query = ""
@@ -420,12 +419,12 @@ class Actor:
             return self._say("Stopped.")
         if not text or transcript is None:
             if self.paused:
-                return self._say("Voice OS is paused.")
+                return self._say("Layla is paused.")
             if self.runtime.pending:
                 return self._say("Say approve or reject.")
             return self._say("I did not catch that.")
         if self.paused and text not in _DURING_PAUSE:
-            return self._say("Voice OS is paused. Say resume listening.")
+            return self._say("Layla is paused. Say resume listening.")
         if self.field.awaiting_confirmation:
             if text in _YES or text in _NO:
                 self._remember(text)
@@ -673,8 +672,9 @@ class Actor:
             return self._logged(self.page.insert(written.group(1)))
         if written:
             return self._logged(self.writer.insert(written.group(1)))
-        if text in _RYAN_VOICE or text in _AMY_VOICE:
-            return self._say(use_voice("ryan" if text in _RYAN_VOICE else "amy"))
+        setting = spoken_setting(text, self.hands_free_switch)
+        if setting is not None:
+            return self._say(setting)
         if text in _BRAINSTORM or text in _GATHER or text in _APPLY_NOTES:
             self.addon_wait = ""
             return self._session_command(text)
@@ -1325,9 +1325,9 @@ class Actor:
         """What a restart left unfinished, for the window's resting line, with the words to say; "" when nothing was.
         A plan kept on disk comes first, and its round is never named as a task of its own."""
         if self.autopilot.last is None and self.autopilot.kept() is not None:
-            return "A plan was interrupted: say “AIOS, continue the plan”."
+            return "A plan was interrupted: say “Layla, continue the plan”."
         if self.interrupted_at_start and self.tasks.resumable() is not None:
-            return "A task was interrupted: say “AIOS, resume the task”."
+            return "A task was interrupted: say “Layla, resume the task”."
         return ""
 
     def _refuse(self, request: Any) -> None:
@@ -1818,12 +1818,12 @@ class Actor:
         if working:
             return working
         if self.paused or self.phase == "paused":
-            return "Voice OS is paused."
+            return "Layla is paused."
         if self.phase == "listening":
-            return "Voice OS is listening."
+            return "Layla is listening."
         if self.phase == "speaking":
-            return "Voice OS is speaking."
-        return "Voice OS is idle."
+            return "Layla is speaking."
+        return "Layla is idle."
 
     def _task_status(self) -> str:
         """A task of several steps whose step waits for its approve, for "what are you doing"; "" when none does."""
@@ -1978,7 +1978,7 @@ def _words(transcript: str | None) -> str:
     tokens = normalize(transcript).split()
     # Stopping is always safe: "stop [unk]" and "stop ios" (a heard "stop AIOS") still stop.
     if tokens and tokens[0] in {"stop", "cancel"} and all(
-        token == "[unk]" or token in AIOS_SOUNDS for token in tokens[1:]
+        token == "[unk]" or token in NAME_SOUNDS for token in tokens[1:]
     ):
         return tokens[0]
     if "[unk]" in transcript.lower():
