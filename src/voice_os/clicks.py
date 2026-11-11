@@ -147,6 +147,96 @@ def tier_for_label(label: str) -> int:
     return 3 if consequential(label.split()) else 1
 
 
+# Labels that only agree to, or go on with, what the window around them asks (s1-confirm-label-not-escalated-by-
+# window): "Push 3 commits to origin/main?  Cancel  Continue". In a dialog such a label carries the consequential
+# words of the dialog's title and text, and is at least tier 2 there; in an ordinary window a label that only agrees
+# (AGREE) carries the window's words, as a web page's "Delete this repository?  OK" asks. The words are read by
+# code from the window (bind_click_context), never taken from a model, and they only ever raise the tier.
+AGREE = frozenset({"ok", "okay", "yes"})
+CONFIRM_LABELS = AGREE | frozenset({"continue", "proceed", "done", "next", "got it", "save", "confirm"})
+# How many of the window's consequential words a confirming label carries.
+CONTEXT_WORDS = 3
+# What voice_os.hints adds to a number's label in a dialog, so its tier is the dialog's.
+IN_DIALOG = "in a dialog"
+def _tokens(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9]+", text.casefold())
+
+
+def confirm_label(label: str) -> bool:
+    """True for a label that only agrees or goes on ("OK", "Continue", "Next", "Got it"), before any words a number's
+    label carries after "…"."""
+    return " ".join(_tokens(label.split("…")[0])) in CONFIRM_LABELS
+
+
+def in_order(tokens: list[str]) -> list[str]:
+    """The consequential words and phrases of ``tokens`` (consequential), in the order they first come."""
+
+    def first(item: str) -> int:
+        words = item.split()
+        # A pair ("new … token") need not be in a row: it comes where its first word does.
+        return next((start for start in range(len(tokens)) if tokens[start : start + len(words)] == words),
+                    next((start for start, token in enumerate(tokens) if token == words[0]), len(tokens)))
+
+    return sorted(consequential(tokens), key=first)
+
+
+def _window_kind(desktop: Any, wid: int) -> str:
+    try:
+        return str(desktop.window_kind(wid) or "")
+    except Exception:
+        return ""
+
+
+def observe_context(desktop: Any, screen: Any, wid: int, title: str, label: str) -> str:
+    """What the window says around a label, as code reads it: "dialog" or "window", and for a confirming label the
+    consequential words it carries ("dialog with push"). A window's text is read only for a confirming label."""
+    dialog = _window_kind(desktop, wid) == "dialog"
+    kind = "dialog" if dialog else "window"
+    if not confirm_label(label):
+        return kind
+    tokens: list[str] = []
+    if dialog:
+        tokens += _tokens(title)
+    if dialog or " ".join(_tokens(label)) in AGREE:
+        try:
+            tokens += [token for word in screen.control_words(wid) for token in _tokens(str(word.text))]
+        except Exception:
+            # Unread, a dialog's label is still tier 2; an ordinary window's stays as its words make it.
+            pass
+    carried = [item for item in in_order(tokens) if item not in consequential(label.split())][:CONTEXT_WORDS]
+    return f"{kind} with {', '.join(carried)}" if carried else kind
+
+
+def context_tier(label: str, context: str) -> int:
+    """The tier the window around a confirming label gives it: 3 when it carries consequential words, 2 in a dialog,
+    else 1. Any other label, or no observation: 1 (its own words decide, tier_for_label)."""
+    if not context or not confirm_label(label):
+        return 1
+    kind, _, carried = context.partition(" with ")
+    return 3 if carried else 2 if kind == "dialog" else 1
+
+
+def context_phrase(label: str, context: str) -> str:
+    """How an ask names the window that raised a confirming label's tier: " in a dialog that says push", or ""."""
+    if context_tier(label, context) <= 1:
+        return ""
+    kind, _, carried = context.partition(" with ")
+    return f" in a {kind}" + (f" that says {carried}" if carried else "")
+
+
+def bind_click_context(arguments: dict[str, str], ctx: Any) -> str:
+    """Before the tier and any approval: the window the click would land in is observed into ``context``, replacing
+    any given, so the approval covers that dialog; "" when bound, else what to say."""
+    arguments.pop("context", None)
+    target = window_in_use(ctx.desktop)
+    if target is None or target.kind == "terminal" or getattr(ctx, "screen", None) is None:
+        # run_click says why it cannot click.
+        return ""
+    arguments["context"] = observe_context(ctx.desktop, ctx.screen, target.wid, target.title,
+                                           str(arguments.get("label", "")))
+    return ""
+
+
 def _plain(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", text.casefold())
 
@@ -385,6 +475,14 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
         return "I will not click in the terminal."
     if ctx.screen is None:
         return "I cannot read the screen."
+    if confirm_label(label):
+        # The window is read again: a dialog that now asks more than the one this was asked and approved in.
+        bound = context_tier(label, arguments.get("context", ""))
+        now = context_tier(label, observe_context(desktop, ctx.screen, target.wid, target.title, label))
+        if now > bound:
+            asked = "approve submit" if now >= 3 else "approve"
+            return (f"The window around {label} in {target.label} asks more than before, so I did not click. "
+                    f"Say click {label} again; I will ask for {asked}.")
     active = desktop.active_window()
     if active is None or active.id != target.wid:
         # Activating a window that is already in front could close the menu it has open.
