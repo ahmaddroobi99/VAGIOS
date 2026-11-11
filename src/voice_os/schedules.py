@@ -4,10 +4,11 @@ Said by voice: "remind me in 20 minutes to stretch", "every weekday at 9 read my
 firefox", "when my download finishes tell me"; then "what is scheduled", "cancel the 9 o'clock reminder", "cancel
 schedule 2", "cancel all reminders" (voice_os.actorschedules, for voice_os.ptt.Actor).
 
-- **What a schedule is.** ``Schedule``: an id ("1", "2", … so it can be said), what to do, when, when it was made,
-  when it last ran, when it runs next, and whether it is still on. What to do is a reminder that is only said, or a
-  command phrase that is run (``RUN``), or for the download trigger the names of finished downloads. When is once at
-  a time, after a delay, every day or every weekday at a time, or an event (``When``).
+- **What a schedule is.** ``Schedule``: an id ("1", "2", … so it can be said, never given twice: the file keeps
+  the last one given), what to do, when, when it was made, when it last ran, when it runs next, and whether it is
+  still on. What to do is a reminder that is only said, or a command phrase that is run (``RUN``), or for the
+  download trigger the names of finished downloads. When is once at a time, after a delay, every day or every
+  weekday at a time, or an event (``When``).
 - **Where it lives.** state/schedules.json, replaced whole on every change (paths.write_private: mode 600, atomic).
   A file that cannot be read is set aside (paths.set_aside) and Voice OS says so once. Only the window keeps one; an
   actor without it (the command line ends after one phrase) keeps the in-memory reminders of voice_os.everyday.
@@ -65,6 +66,8 @@ FORMAT = 1
 MAX_SCHEDULES = 20
 KEEP = 50
 MAX_WHAT = 200
+# Ids are never given twice (ScheduleBook.add), up to this one; then the lowest free one.
+MAX_ID = 999999
 MAX_AHEAD = timedelta(days=7)
 # A due schedule held back by a command, a question or Pause still runs this long after its time, never later.
 GRACE_SECONDS = 600.0
@@ -588,19 +591,30 @@ FIRED = "run_schedule"
 
 def _read(path: Path) -> tuple[list[Schedule], str]:
     """The schedules in the file, and "" or why it could not be read."""
+    items, _last, why = _load(path)
+    return items, why
+
+
+def _load(path: Path) -> tuple[list[Schedule], int, str]:
+    """The schedules in the file, the highest id it ever gave ("last_id"; a file from before it was kept has its
+    highest id), and "" or why it could not be read."""
     try:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
-        return [], ""
+        return [], 0, ""
     except OSError as error:
-        return [], str(error.strerror or error)
+        return [], 0, str(error.strerror or error)
     try:
         raw = json.loads(text)
         if not isinstance(raw, dict) or raw.get("format") != FORMAT or not isinstance(raw.get("schedules"), list):
             raise ValueError("not a schedule file")
-        return [_schedule(entry) for entry in raw["schedules"]], ""
+        items = [_schedule(entry) for entry in raw["schedules"]]
+        last = raw.get("last_id", 0)
+        if type(last) is not int or not 0 <= last <= MAX_ID:
+            raise ValueError("its last id is not valid")
+        return items, max([last, *(int(item.id) for item in items)]), ""
     except (ValueError, TypeError, KeyError) as error:
-        return [], str(error) or "it is not a schedule file"
+        return [], 0, str(error) or "it is not a schedule file"
 
 
 def _schedule(entry: Any) -> Schedule:
@@ -614,7 +628,7 @@ def _schedule(entry: Any) -> Schedule:
                         entry.get("tier", 0), entry.get("outcome", ""))
     texts = (schedule.action, schedule.what, when.kind, when.at, when.event, schedule.created_at, schedule.last_run,
              schedule.next_run, schedule.capability, schedule.outcome)
-    if (not re.fullmatch(r"\d{1,4}", schedule.id) or not all(isinstance(value, str) for value in texts)
+    if (not re.fullmatch(r"[1-9]\d{0,5}", schedule.id) or not all(isinstance(value, str) for value in texts)
             or not isinstance(when.seconds, int) or not isinstance(schedule.enabled, bool)
             or schedule.action not in (SAY, RUN) or when.kind not in KINDS or len(schedule.what) > MAX_WHAT
             or "\n" in schedule.what or type(schedule.tier) is not int or schedule.tier not in range(4)
@@ -641,7 +655,7 @@ class ScheduleBook:
         self.clock = clock
         self.problem = ""
         self.lock = threading.RLock()
-        self.items, why = _read(path)
+        self.items, self.last_id, why = _load(path)
         if why:
             try:
                 aside = set_aside(path)
@@ -654,7 +668,8 @@ class ScheduleBook:
 
     def save(self) -> None:
         with self.lock:
-            text = json.dumps({"format": FORMAT, "schedules": [asdict(item) for item in self.items]}, indent=1)
+            text = json.dumps({"format": FORMAT, "last_id": self.last_id,
+                               "schedules": [asdict(item) for item in self.items]}, indent=1)
         write_private(self.path, text + "\n")
 
     def enabled(self) -> list[Schedule]:
@@ -670,10 +685,14 @@ class ScheduleBook:
         else:
             following = when.at
         with self.lock:
-            number = max((int(item.id) for item in self.items), default=0) + 1
+            # Never a number given before, though that schedule was cancelled: "cancel schedule 2" and the audit rows
+            # that name one mean that one only.
+            used = {int(item.id) for item in self.items}
+            number = self.last_id + 1 if self.last_id < MAX_ID else min(set(range(1, MAX_ID + 1)) - used)
             schedule = Schedule(str(number), action, request.what, when, _iso(now), "", following, True, capability,
                                 tier)
-            before = list(self.items)
+            before, last = list(self.items), self.last_id
+            self.last_id = max(self.last_id, number)
             self.items.append(schedule)
             done = [item for item in self.items if not item.enabled]
             while len(self.items) > KEEP and done:
@@ -682,7 +701,7 @@ class ScheduleBook:
                 self.save()
             except OSError:
                 # Not on disk, so not kept: what is said and what the file holds stay the same.
-                self.items = before
+                self.items, self.last_id = before, last
                 raise
         return schedule
 

@@ -724,5 +724,22 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(sched.understand("remind me in the minutes to stretch", clock), sched.ASK_WHEN)
 
 
+class BookTests(unittest.TestCase):
+    def test_a_cancelled_schedules_number_is_never_given_again_even_after_a_restart(self):
+        # s3-schedule-ids-reused
+        box = Scheduled()
+        box.say("remind me in twenty minutes to stretch", "approve")
+        box.say("remind me in thirty minutes to drink water", "approve")
+        self.assertEqual(box.say("cancel schedule two"), "Cancelled schedule 2: remind you: drink water, today at "
+                                                         "3:02 PM.")
+        self.assertEqual(box.say("remind me in forty minutes to call home", "approve"),
+                         "Scheduled. Schedule 3: remind you: call home, today at 3:12 PM.")
+        box.say("cancel all reminders")
+        later = Scheduled(box.folder)
+        self.assertEqual(later.say("remind me in ten minutes to stand up", "approve"),
+                         "Scheduled. Schedule 4: remind you: stand up, today at 2:42 PM.")
+        self.assertEqual(box.say("cancel schedule three"), sched.NO_MATCH)
+
+
 if __name__ == "__main__":
     unittest.main()
