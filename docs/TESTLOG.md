@@ -3011,3 +3011,20 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9`.
   --base eefa1f0 --committed` at de05742: exit 0, the same advisories.
 - No gate-test-* folder left by these runs (TMPDIR in the session scratchpad: 0). The 33 left in /tmp by the round-2
   review's own probe remain.
+
+## 2026-11-11 — ps2-dev-gate review round 3
+
+- Fail-before: the 5 new test classes on 2de2685 (`flock … pytest -q -p no:cacheprovider tests/test_gate.py -k
+  "MergeThenRemoved or CommittedUntracked or CollectSeparator or StatusOwner or LargePathWording"`): **15 failed, 3
+  passed in 6.66s** (the 3 passes are the parent items of the three tests that failed only in subtests). Output:
+  `state/backups/program/s2-2026-11-11/ps2-dev-gate.round3-before.txt`.
+- Each commit's staged tree tested alone in a scratch checkout: tests/test_gate.py 84, 85, 86, 87, 88 passed
+  (411194f, 012d168, f206212, 07117f8, 73f3ed0); ruff and mypy --strict on the three modules clean. PASS.
+- `flock /home/ahmad/Desktop/OS/state/pytest.lock /home/ahmad/Desktop/OS/.venv/bin/python -m pytest -q -p
+  no:cacheprovider tests/test_gate.py tests/test_size_budget.py tests/test_secret_withholding.py`: **113 passed, 249
+  subtests passed in 46.07s**. PASS.
+- `flock … mypy --strict src`: Success, 126 source files. `ruff check src tests scripts`: clean. Catalog: up to date.
+- `scripts/gate.py --base eefa1f0 --message-file <msg>` before each commit: exit 0 (advisories base, logs).
+  `scripts/gate.py --base eefa1f0 --committed --checks base,size,append_only,categories,secrets,commits,mic,revert,logs`:
+  exit 0. Full `--committed` in this worktree: exit 1, mypy/ruff/catalog naming `models (untracked)`, the worktree's
+  untracked symlink, as designed.

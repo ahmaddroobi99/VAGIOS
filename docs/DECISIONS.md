@@ -2937,3 +2937,26 @@ Review: state/backups/program/s2-2026-11-11/ps2-dev-gate.review.json (round 2, r
   `docs/log.d/*.testlog.md`; `--collect` exits 2 with a message on non-UTF-8 input; the mic check judges commit
   messages with every state.
 - This branch still appends to DECISIONS/TESTLOG, as before: the gate reports it as the logs advisory.
+
+## 2026-11-11 — ps2-dev-gate review round 3
+
+Review: state/backups/program/s2-2026-11-11/ps2-dev-gate.review.json (round 3, request_changes; 2 must, 5 should).
+
+- **Merge then removed (must 1):** scan() also reads `git log -p --remerge-diff --merges --text -U0 base..HEAD`
+  (git 2.36+; 2.53 here): each merge against git's automatic merge of its parents, an ordinary patch that
+  parse_patch reads, attributed to the merge commit. So a key added in a resolution and removed later fails. On an
+  older git the fallback is `--diff-merges=first-parent`, a superset. `--cc` was not used: its `@@@` hunks need a
+  second parser.
+- **--committed and untracked files (must 2):** untracked files that are not ignored count as not HEAD, so the tool
+  checks fail and name them. The temporary detached worktree was not used: it writes under .git/worktrees and needs
+  its own cleanup, and the review preferred the dirty check. Consequence: in a worktree holding an untracked,
+  unignored entry (here the `models` symlink) full `--committed` fails until it is ignored or removed; the git
+  checks are unaffected.
+- **Collect line definition:** the marker set uses `split("\n")`, the escape's own definition (re.MULTILINE's `^`
+  follows only "\n"), so no other separator can carry an unescaped marker.
+- **Another batch's status file:** changed or removed from the base by a branch of another name is advice in every
+  mode, none with `--integrator`, as for a log.d name.
+- **Large paths:** leaving out only the large blobs was not done (a pathspec cannot exclude one version of a path);
+  the advisory now says no version of the path was scanned.
+- **UTF-16:** named in §4 as not guaranteed, not decoded.
+- **PROMPTS.md:79 and docs/SPEC.md:889** still name docs/TESTLOG.md; left alone (M0.5-era), named in §6.
