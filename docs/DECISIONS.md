@@ -2188,3 +2188,18 @@ Round-2 review `request_changes` (`sec-s2-memory-write-and-forget.review.json`, 
   OSError there is ignored), nothing of it is used, memory is kept, the store is made, and `problem` says once: "I
   could not read context-forgets.json, so I set it aside: something you asked me to forget may still be remembered.
   Say forget the context to be sure."
+
+## 2026-11-11 — sec-s2-memory-write-and-forget round-3 review should-fixes (07:55 MST)
+
+Round-3 review approved, with three should-fixes, done:
+
+- **A stale forgets file goes with the next success.** `_apply_scopes` removes `state/context-forgets.json`
+  after a successful transaction whenever the file is there, not only when `forgets_kept` is set. Before this, if a
+  rewrite of the file failed (`write_private` raising), the old file stayed and the next start deleted an item
+  written after the forget.
+- **Another project's item is named.** The refused reply's start sentence gives each rewritten item's label with
+  its place when it is not the current scope ("the folder and file in use in project b"; "outside any project" for a
+  session scope). The alternative, keeping only the path removal for project b's item, was not taken: it would put
+  file names in the forgets file.
+- **Notices at start add up.** `ContextStore._tell` adds to `problem` instead of replacing it, so the
+  "could not read context-forgets.json" notice is still said when the database also fails at the same start.

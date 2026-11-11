@@ -807,7 +807,42 @@ class WriteFailureTests(Base):
         self.assertNotIn(b"Resume_2026", self.raw())
         self.assertIn("also Resume_2026.pdf as the file in use", said)
         self.assertIn("I will remove it after your next command, or when I start again. If that has to wait for the "
-                      "start, I will forget all of the folder and file in use then.", said)
+                      "start, I will forget all of the folder and file in use and the folder and file in use in "
+                      "project b then.", said)
+
+    def test_a_rewrite_in_another_project_is_named_in_the_reply(self):
+        # Round-3 review should-fix 2: only project b's file in use names the file; project a has no folder in use.
+        resume = "/home/a/Documents/Resume_2026.pdf"
+        self.store().sync({"project": "b", "place": {"folder": "/home/a/Documents", "file": resume}})
+        self.clock.now += 5
+        notes: dict[str, object] = {"project": "a", OPENED_FILE: resume}
+        store = self.store()
+        store.restore(notes)
+        store.sync(notes)
+        with _locked(self.path):
+            said = run_forget_last({}, SimpleNamespace(notes=notes, memory=store))
+        self.assertIn("If that has to wait for the start, I will forget all of the folder and file in use in project "
+                      "b then.", said)
+
+    def test_a_stale_forgets_file_is_removed_by_the_next_transaction_that_succeeds(self):
+        # Round-3 review should-fix 1: the forgets file could not be rewritten once, then a transaction succeeds.
+        notes: dict[str, object] = {OPENED_PAGE: dict(self.PAGE)}
+        store = self.store()
+        store.sync(notes)
+        forgets = self.path.with_name("context-forgets.json")
+        newer = {"title": "Particle filter - Wikipedia", "url": "https://en.wikipedia.org/wiki/Particle_filter"}
+        with _locked(self.path):
+            store.forget(["page"], notes)
+            self.assertTrue(forgets.exists())
+            notes[OPENED_PAGE] = newer
+            with mock.patch("voice_os.contextstore.write_private", side_effect=OSError("disk full")):
+                store.sync(notes)
+        store.sync(notes)
+        self.assertEqual(list(store.stored()), ["page"])
+        self.assertFalse(forgets.exists())
+        again: dict[str, object] = {}
+        self.assertEqual(self.store().restore(again), 1)
+        self.assertEqual(again[OPENED_PAGE], newer)
 
     def test_forget_the_context_is_verified_from_the_file_itself(self):
         notes: dict[str, object] = {OPENED_PAGE: dict(self.PAGE)}
@@ -842,6 +877,15 @@ class ForgetsFileTests(Base):
                 self.assertEqual(store.restore(restored), 1)
                 self.assertFalse(forgets.exists())
                 self.assertIn("context-forgets.json", store.problem)
+
+    def test_the_forgets_notice_is_kept_when_the_database_fails_at_the_same_start(self):
+        # Round-3 review should-fix 3.
+        self.store().sync({OPENED_PAGE: {"title": "Kalman filter - Wikipedia", "url": WIKI}})
+        self.path.with_name("context-forgets.json").write_text("junk")
+        with _locked(self.path):
+            store = self.store()
+        self.assertIn("I could not read context-forgets.json", store.problem)
+        self.assertIn("I could not open context.sqlite3", store.problem)
 
 
 class ExpiredNameTests(Base):

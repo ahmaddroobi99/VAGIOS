@@ -2508,3 +2508,13 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
   the existing lone-forget crash test.
 - After: the same 26 files as the 07:05 entry → **499 passed, 511 subtests passed, 0 failed**. `mypy --strict src`:
   Success, 123 files. ruff: clean. ptt.py 1946.
+
+## 2026-11-11 — sec-s2-memory-write-and-forget round-3 review (07:55 MST)
+
+- Test-first, on HEAD 1e38405: `flock state/pytest.lock python -m pytest -q -p no:cacheprovider
+  tests/test_contextstore.py -k "rewrote_other or another_project_is_named or stale_forgets or same_start"` →
+  **4 failed** (output: `sec-s2-memory-write-and-forget.round3-before.txt`): the reply did not name project b
+  (two tests); the stale forgets file was still there after a successful sync (`True is not false`); problem lost
+  the forgets-file notice when the database was locked.
+- After: the same 26 files as the 07:05 entry → **502 passed, 511 subtests passed, 0 failed**. `mypy --strict src`:
+  Success, 123 files. ruff: clean. ptt.py 1946.

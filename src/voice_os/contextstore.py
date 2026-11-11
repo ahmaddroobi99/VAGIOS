@@ -582,6 +582,10 @@ class ContextStore:
         """state/context-forgets.json beside the file: the forgets the file refused, by scope and item name only."""
         return None if self.path is None else self.path.with_name(f"{self.path.stem}-forgets.json")
 
+    def _tell(self, problem: str) -> None:
+        """One more thing to say once at start (problem): each is kept, none replaces another."""
+        self.problem = f"{self.problem} {problem}" if self.problem else problem
+
     def _load_forgets(self) -> None:
         """The forgets a session could not make before it ended, made to wait as its own did. A file that is too
         long, not JSON, or not exactly {"all": bool, "scopes": [str], "items": [[str, item name]]} is set aside and
@@ -593,8 +597,8 @@ class ContextStore:
         if found is None:
             with contextlib.suppress(OSError):
                 set_aside(where)
-            self.problem = (f"I could not read {where.name}, so I set it aside: something you asked me to forget "
-                            "may still be remembered. Say forget the context to be sure.")
+            self._tell(f"I could not read {where.name}, so I set it aside: something you asked me to forget may "
+                       "still be remembered. Say forget the context to be sure.")
             return
         clear_all, scopes, items = found
         self._clear_all, self._clear_scopes = clear_all, scopes
@@ -638,16 +642,16 @@ class ContextStore:
                 raise
             # Locked, or not openable: that is not a damaged file, so it is left as it is, and this session remembers
             # in memory only.
-            self.problem = (f"I could not open {self.path.name} ({error}), so what I remember now is kept for this "
-                            "session only.")
+            self._tell(f"I could not open {self.path.name} ({error}), so what I remember now is kept for this "
+                       "session only.")
             self.path = None
             rows = self._read()
         except sqlite3.DatabaseError:
             if self.path is None:
                 raise
             aside = set_aside(self.path)
-            self.problem = (f"I could not read what I remembered in {self.path.name}, so I set the file aside as "
-                            f"{aside.name} and started with nothing remembered.")
+            self._tell(f"I could not read what I remembered in {self.path.name}, so I set the file aside as "
+                       f"{aside.name} and started with nothing remembered.")
             os.close(open_private(self.path, os.O_WRONLY))
             rows = self._read()
         for scope, item, task, value, created, updated, expires, capability, action_id, audit_task_id, verified in rows:
@@ -789,7 +793,9 @@ class ContextStore:
         """For each scope, its rows to write and the items to delete, all in one transaction with the changes that
         wait (_merge). ALL as an item deletes every row of the scope, ALL as the scope every row of the file. When the
         file refuses, all of them wait for the next transaction, and the forgets among them are kept (_keep_forgets)."""
-        had_forgets = self.forgets_kept
+        forgets = self.forgets_path
+        # The file may be there although forgets_kept is not (a rewrite of it failed): a success removes it anyway.
+        had_forgets = self.forgets_kept or (forgets is not None and (forgets.exists() or forgets.is_symlink()))
         self._merge(changes, rewritten)
         if not self.waiting():
             return
@@ -1130,13 +1136,20 @@ class ContextStore:
         them, they = ("it", "it") if one else ("them", "they")
         where = self.path.name if self.path is not None else "memory"
         if self.forgets_kept:
-            whole = sorted({BY_NAME[name].label for _scope, name in self._partial if name in BY_NAME})
+            whole = sorted({BY_NAME[name].label + self._in_scope(scope) for scope, name in self._partial
+                            if name in BY_NAME})
             rest = (f" If that has to wait for the start, I will forget all of {' and '.join(whole)} then."
                     if whole else "")
             return (f"here, but I could not remove {them} from {where} ({self.failed}) yet. I will remove {them} after "
                     f"your next command, or when I start again.{rest}")
         return (f"here, but I could not remove {them} from {where} ({self.failed}), so {they} may come back after a "
                 "restart. I will try again after your next command.")
+
+    def _in_scope(self, scope: str) -> str:
+        """Where an item is, said after its label when it is not the current scope's."""
+        if scope == self._active_scope:
+            return ""
+        return " outside any project" if scope.startswith("session:") else f" in project {scope}"
 
     def holds_nothing(self) -> bool:
         """True when the file holds no row of any scope, read from the file itself, and nothing waits to be written
