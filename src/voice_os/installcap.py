@@ -189,9 +189,11 @@ def _install(arguments: dict[str, str], ctx: Any) -> str:
         return str(exc)
 
 
+# Tier 3 ("approve submit"), as choose.install_option is: an add-on is third-party code downloaded from
+# addons.mozilla.org and run in Firefox (docs/DECISIONS.md 2026-11-11, sec-s2-addon-install-hardening).
 INSTALL_EXTENSION = Capability(
     name="install_extension",
-    tier=2,
+    tier=3,
     timeout_s=180.0,
     retry_limit=0,
     idempotent=False,

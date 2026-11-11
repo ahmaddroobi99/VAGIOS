@@ -86,7 +86,7 @@ class ExtensionInstaller:
         # Do not click a Firefox window that is already open. That window may be the daily one.
         if not pending:
             return "There is no extension waiting to finish."
-        return "Say approve to install the extension."
+        return "Say approve submit to install the extension."
 
     def _check(self) -> None:
         if self.cancel is not None:
