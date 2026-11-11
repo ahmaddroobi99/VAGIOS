@@ -57,7 +57,9 @@ Groups (constants in the module, each with a caller):
 - `RESUMABLE` = interrupted, failed, waiting_approval: what `TaskStore.resumable` offers (`taskstore.py:348`, adopted).
 - `NOT_ACHIEVED` = failed, blocked, unconfirmed: what "what failed" reports (`audit.AuditLog.last_failure`,
   `audit.py:89`, adopted).
-- `SETTLED` = the seven settled states: no transition leaves them except a **resume** out of `failed` (§3.2).
+- `SETTLED` = the seven settled states: **at the task and step levels** no transition leaves them except a
+  **resume** out of `failed` (§3.2). At the command level a `verified` `Task.status` is its last step's, and the
+  command's next step goes on from it (§3.0, finding 8), so the rule does not hold there.
 
 ### 2.1 Mapping table (each vocabulary → State)
 
@@ -146,8 +148,8 @@ is `autopilot.Autopilot.drop` (`autopilot.py:272-277`), which cancels a plan in 
 
 | From | Allowed to | The code that makes each move |
 |---|---|---|
-| ready (planned) | waiting_approval, completed, failed, blocked, cancelled, previewed | asks `runtime.py:637` (78); verified `:699` (1030); failed `:612`/`:708` (18); blocked `:383`/`:389`/`:559`/`:566`/`:581`/`:594`/`:601`/`:619` (15); stopped `:476`, dropped `:901` (4); dry run `:589` |
-| waiting_approval | completed, failed, blocked, cancelled | approved and run `:699` via `runtime.approve` `:515-520` (33); failed `:708` (9); expired `:498`, rejected `:506`/`:536` (20); stopped or dropped `:476`/`:901` (1) |
+| ready (planned) | waiting_approval, completed, failed, blocked, cancelled, previewed | asks `runtime.py:637` (78); verified `:699` (1030); failed `:612`/`:708` (18); blocked `:383`/`:389`/`:559`/`:566`/`:581`/`:594`/`:601`/`:619` (15); stopped `:476` (`_stopped`) (4); dry run `:589` |
+| waiting_approval | completed, failed, blocked, cancelled | approved and run `:699` via `runtime.approve` `:515-520` (33); failed `:708` (9); expired `:498`, no longer valid `:506` (blocked), rejected `:536` (20); stopped `:476`, dropped by the broker `:901` (`_dropped` acts only on the waiting step, set at `:637-638`) (1) |
 | completed (verified) | waiting_approval, failed, blocked, cancelled | the command's next step (`runtime.py:548-552`; finding 8): failed and cancelled seen once each (`test_cancel_safety`), asks and blocked by the same `_begin_step` lines as above |
 | failed, blocked, cancelled, previewed | none | the loop stops at the first step that is not verified (`runtime.py:551-552`) |
 
@@ -157,7 +159,7 @@ is `autopilot.Autopilot.drop` (`autopilot.py:272-277`), which cancels a plan in 
 |---|---|---|
 | created | ready, paused, cancelled, interrupted | ready: V2 `orchestrator.py:215` (128), V5 `autopilot.py:618` (91); paused: V5 restore `autopilot.py:357` (20); cancelled: drop `autopilot.py:276-277`; interrupted: `interrupt_open` (`taskstore.py:363-374`) over `OPEN` |
 | ready | running, failed, cancelled, interrupted | running: `orchestrator.py:361` (128), `autopilot.py:650` (90); V5 failed `autopilot.py:620` (1); cancelled: drop; interrupted `orchestrator.py:280`/`:285`, `interrupt_open` |
-| waiting_approval | running, recovering, paused, completed, cancelled, interrupted | running: `orchestrator.py:400` (38), `autopilot.py:678` (11); recovering `autopilot.py:742`→`:765` (8); paused `autopilot.py:740`→`:751` (1); completed: a resume with nothing left `longtask.py:362-364`; cancelled `orchestrator.py:475`, drop (7); interrupted `interrupt_open` (3), `orchestrator.py:280` |
+| waiting_approval | running, recovering, paused, completed, failed, cancelled, interrupted | running: `orchestrator.py:400` (38), `autopilot.py:678` (11); recovering `autopilot.py:742`→`:765` (8); paused `autopilot.py:740`→`:751` (1); completed: a resume with nothing left `longtask.py:362-364`; **failed, direct call only:** `orchestrator.after_approval` `:434` when `approving()` did not come first (the actor always calls it first, `ptt.py:556`/`:1177`; the same call's step move is pending → failed, `:433`); cancelled `orchestrator.py:475`, drop (7); interrupted `interrupt_open` (3), `orchestrator.py:280` |
 | running | verifying, waiting_approval, recovering, paused, completed, failed, cancelled, interrupted | verifying `orchestrator.py:372` (247); waiting `orchestrator.py:409`, `autopilot.py:687` (34); recovering `autopilot.py:765` (14); paused `autopilot.py:657` (8); completed `orchestrator.py:339`/`:425`, `autopilot.py:934` (12 + 40); failed `autopilot.py:934` (12 + 11); cancelled `autopilot.py:653` (2); interrupted `interrupt_open` (1) |
 | verifying | running, waiting_approval, completed, failed, cancelled, interrupted | running `orchestrator.py:361` (101); waiting `:324` (62); completed `:352` (51); failed `:316`/`:331`/`:344` (23); cancelled `:320`/`:350` (5); interrupted `interrupt_open` (5) |
 | recovering | running, paused, failed, cancelled | running `autopilot.py:650` (13); paused: the person paused during the failed round, `_absorb` returns at `:742` after `_recover` set recovering (`:765`), then `:656-657` → `_hold` `:751` (`PauseDuringARecoveryTests`); failed `autopilot.py:934` (9); cancelled: drop |
@@ -171,7 +173,7 @@ Not allowed (tested as refused), each with how it was looked for:
 | Move | Why it is refused |
 |---|---|
 | created → failed, blocked | V2 makes `created` only to move it to planned at once (`orchestrator.py:213-215`); V5 leaves it only by planning, restore or drop; neither V2 nor V5 has a `blocked` status. Driven: autopilot start, restore and drop (scratch drives i–iii, §4) |
-| ready → waiting_approval, completed, blocked, previewed; waiting_approval → failed, blocked | only V1 makes them, now at the command level (§3.0) |
+| ready → waiting_approval, completed, blocked, previewed; waiting_approval → blocked | no V2 or V5 writer; `Task.status` makes them, at the command level (§3.0). (waiting_approval → failed is allowed at the task level too, as a direct-call-only move, see above) |
 | ready → paused | V5's confirm path runs `_run`, which sets running (`autopilot.py:650`) before it can hold. Driven: autonomy "plan", Pause before approve (scratch drive i): ready → running → paused |
 | recovering → waiting_approval, interrupted | a recovery that goes on sets running first (`autopilot.py:678`); V5 never uses interrupted (finding 6). Driven: a failed round, then a round that asks approval (drive ii): recovering → running → waiting |
 | paused → recovering, waiting_approval, interrupted | "continue the plan" goes through `_go_on`, which sets running (`autopilot.py:484`). Driven: held round restored and continued, crash in flight restored (drives iii-a, iii-b) |
@@ -191,6 +193,10 @@ makes them, after `orchestrator.resumable` re-checks every stored spec against t
 `completed` from `interrupted`, `failed` or `waiting_approval` without running anything (`longtask.go_on`,
 `longtask.py:362-364`; finding 7). `lifecycle_states.RESUME_FROM` names the two states; a writer that enforces
 transitions (a later unit) must require the resume context for these edges, including the move to `completed`.
+
+Which table a writer checks against is given by `lifecycle_states.level_of(vocabulary)`: `RUNTIME_TASK` → command,
+`STORED_TASK` and `AUTOPILOT` → task, `STORED_STEP` → step; `OUTCOME` has no level (an outcome is read from a step's
+records and has no moves of its own). The conformance recorder uses it, so a writer cannot pick the wrong table.
 
 ### 3.3 Step level (V3)
 
@@ -251,7 +257,7 @@ Review round 2 re-examined every refused move by driving it (scratch scripts in 
 
 Implements (`lifecycle_states.py`, no `voice_os` import): `State`; `LIVE`, `RESUMABLE`, `NOT_ACHIEVED`, `SETTLED`,
 `RESUME_FROM`; the five mapping tables (`RUNTIME_TASK`, `STORED_TASK`, `STORED_STEP`, `OUTCOME`, `AUTOPILOT`);
-`COMMAND_TRANSITIONS`, `TASK_TRANSITIONS`, `STEP_TRANSITIONS`, `can_move`; `names(vocabulary, states)`; `record_completed(record)`.
+`COMMAND_TRANSITIONS`, `TASK_TRANSITIONS`, `STEP_TRANSITIONS`, `can_move`, `level_of`; `names(vocabulary, states)`; `record_completed(record)`.
 Adopted by `taskstore` (`STATUSES`, `OPEN`, `STEP_STATES`, the resumable statuses), `audit.last_failure`, `recall`.
 
 Leaves for later units, each separately approved: enforcing transitions in `TaskStore.move` (a refused write is a

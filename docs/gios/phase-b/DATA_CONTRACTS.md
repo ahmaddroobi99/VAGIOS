@@ -35,6 +35,7 @@ RUNTIME_TASK, STORED_TASK, STORED_STEP, OUTCOME, AUTOPILOT: Mapping[str, State] 
 
 COMMAND_TRANSITIONS, TASK_TRANSITIONS, STEP_TRANSITIONS: Mapping[State, frozenset[State]]
 can_move(level: "command" | "task" | "step", before: State, after: State) -> bool     same state → True
+level_of(vocabulary: Mapping[str, State]) -> "command" | "task" | "step"     ValueError for OUTCOME or a copy
 names(vocabulary: Mapping[str, State], states: Iterable[State]) -> tuple[str, ...]   in the vocabulary's order
 record_completed(record: Mapping[str, Any]) -> bool    record["verified"] is True and not record.get("dry_run")
 ```
