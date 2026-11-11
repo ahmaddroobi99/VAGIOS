@@ -621,14 +621,18 @@ class ContextStore:
 
     def _apply(self, writes: list[Entry], deletes: list[str], *, scope: str | None = None) -> None:
         """Write and delete rows in one transaction. A failure keeps the session as it is and says why later."""
-        if not writes and not deletes:
+        self._apply_scopes([(scope or self._active_scope, writes, deletes)])
+
+    def _apply_scopes(self, changes: list[tuple[str, list[Entry], list[str]]]) -> None:
+        """For each scope, its rows to write and the items to delete, all in one transaction."""
+        if not any(writes or deletes for _scope, writes, deletes in changes):
             return
         try:
             with self._db() as db:
-                delete_scope = scope or self._active_scope
-                for name in deletes:
-                    db.execute("DELETE FROM items WHERE scope = ? AND item = ?", (delete_scope, name))
-                for entry in writes:
+                for delete_scope, _writes, deletes in changes:
+                    for name in deletes:
+                        db.execute("DELETE FROM items WHERE scope = ? AND item = ?", (delete_scope, name))
+                for entry in (entry for _scope, writes, _deletes in changes for entry in writes):
                     db.execute("INSERT OR REPLACE INTO items VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                                (entry.scope, entry.item, entry.task, json.dumps(entry.values, sort_keys=True),
                                 entry.created, entry.updated, entry.expires, entry.capability, entry.action_id,
@@ -844,8 +848,28 @@ class ContextStore:
         paths = {path for name in known for path in named_paths(name, notes)}
         self._let_go(known, notes)
         taken, writes, deletes = self._unname(paths, notes) if paths else ([], [], [])
-        self._apply(writes, [*known, *deletes], scope=self._active_scope)
+        elsewhere = self._unname_elsewhere(paths) if paths else []
+        self._apply_scopes([(self._active_scope, writes, [*known, *deletes]), *elsewhere])
         return said + [f"also {part}" for part in taken]
+
+    def _unname_elsewhere(self, paths: set[str]) -> list[tuple[str, list[Entry], list[str]]]:
+        """These files and folders taken out of every other scope's items too, as _unname takes them out of the
+        session's (Phase 7: a forgotten file is forgotten wherever it is remembered): each scope's rows to write and
+        delete. Those scopes' items are changed in the session's memory of them, so entering one later finds none."""
+        active = self._active_scope
+        changes: list[tuple[str, list[Entry], list[str]]] = []
+        try:
+            for scope in [name for name in self._scoped if name != active]:
+                self._point(scope)
+                held: dict[str, Any] = {}
+                for entry in self.entries.values():
+                    if entry.values is not None:
+                        held.update(BY_NAME[entry.item].load(entry.values))
+                _taken, writes, deletes = self._unname(paths, held)
+                changes.append((scope, writes, deletes))
+        finally:
+            self._point(active)
+        return changes
 
     def forget_summary(self, notes: dict[str, Any]) -> list[str]:
         """The newest page summary only, in the session and in the file: the summary said last when the report does

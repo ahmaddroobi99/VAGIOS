@@ -572,6 +572,32 @@ class ProjectScopeTests(MemoryTestCase):
         self.assertNotIn(b"Resume_2026", self.raw())
         self.assertNotIn(OPENED_FILE, runtime.notes)
 
+    def test_forget_that_forgets_the_file_in_every_project_that_remembers_it(self):
+        # Found in the second review of the port: "forget that" left the same file remembered under another project,
+        # where Phase 7 (19115bf) forgot a file wherever it was remembered.
+        actor = self.actor()
+        actor.runtime.notes["project"] = "two"
+        actor.accept("find the latest version of my resume")
+        self.assertEqual(actor.accept("open it"), "Resume_2026.pdf is open.")
+        actor.runtime.notes["project"] = "one"
+        actor.accept("find the latest version of my resume")
+        self.assertEqual(actor.accept("open it"), "Resume_2026.pdf is open.")
+        self.assertEqual({scope for scope, _item in self.rows()}, {"one", "two"})
+        said = actor.accept("forget that")
+        self.assertTrue(said.startswith("Forgotten: the file Resume_2026.pdf you opened, in Downloads"), said)
+        self.assertNotIn(b"Resume_2026", self.raw())
+        actor.runtime.notes["project"] = "two"
+        self.assertEqual(actor.accept("open it again"),
+                         "I remember no page or file that I opened, so there is nothing to open again.")
+        recalled = actor.accept("what do you remember")
+        # The search's options stay for this session only, as before; nothing remembered names the file.
+        self.assertNotIn("the file Resume_2026.pdf you opened", recalled)
+        self.assertEqual(place(actor.runtime.notes), (self.home / "Downloads", None))
+        again = self.actor()
+        again.runtime.notes["project"] = "two"
+        self.assertEqual(again.accept("open it again"),
+                         "I remember no page or file that I opened, so there is nothing to open again.")
+
     def test_a_folder_correction_is_remembered_with_the_step_that_made_it(self):
         # Found in review of 887215c: the correction wrote its row itself, before the step's own write-through, so the
         # row kept no capability, task or verification.
