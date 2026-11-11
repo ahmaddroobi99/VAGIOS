@@ -234,9 +234,25 @@ class ProposeTestsTests(unittest.TestCase):
         self.assertTrue(said.startswith("Applied the change to tests/test_ops.py: a new file of 5 lines."), said)
         self.assertIn("1 passed", said)
         self.assertEqual(self.target.read_text(encoding="utf-8"), NEW_TEST.split("\n", 1)[1].rsplit("```", 1)[0])
-        self.actor.accept("undo the change")
-        self.assertEqual(self.actor.accept("approve"), "Put tests/test_ops.py back as it was before the change.")
+        # Undoing a change that made a file deletes it: the ask names the deletion, and a delete is tier 3.
+        self.assertEqual(self.actor.accept("undo the change"),
+                         "Say approve submit to undo the change, which deletes tests/test_ops.py, the new file it made.")
+        self.assertIn("approve submit", self.actor.accept("approve"))
+        self.assertTrue(self.target.exists())
+        self.assertEqual(self.actor.accept("approve submit"), "Put tests/test_ops.py back as it was before the change.")
         self.assertFalse(self.target.exists())
+        record = self.actor.runtime.audit.records[-1]
+        self.assertEqual((record["capability"], record["tier"], record["verified"]), ("undo_change", 3, True))
+
+    def test_an_undo_that_would_delete_a_file_without_its_approval_is_refused(self):
+        from voice_os import patches
+
+        self.actor.accept("propose tests for the add function")
+        self.actor.accept("apply the change")
+        self.actor.accept("approve")
+        said = patches.run_undo_change({}, self.actor.runtime)
+        self.assertIn("so I did not undo it", said)
+        self.assertTrue(self.target.exists())
 
     def test_an_existing_test_file_is_never_replaced(self):
         self.target.write_text("def test_mine():\n    assert True\n", encoding="utf-8")
@@ -256,7 +272,7 @@ class ProposeTestsTests(unittest.TestCase):
         self.actor.accept("approve")
         self.target.write_text("# edited after\n", encoding="utf-8")
         self.actor.accept("undo the change")
-        said = self.actor.accept("approve")
+        said = self.actor.accept("approve submit")
         self.assertIn("changed after the change was applied, so I did not undo it", said)
         self.assertEqual(self.target.read_text(encoding="utf-8"), "# edited after\n")
 
