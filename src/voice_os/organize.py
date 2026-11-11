@@ -5,23 +5,32 @@ the command is planned, "newest" is replaced by that file's name, so the
 grant covers exactly that file and a download that arrives in the meantime
 is not the one moved. Only finished, visible, regular files directly in
 ~/Downloads move, and only into one of your home folders (voice_os.folders).
-A file is never replaced: the move is a hard link at the new place, which
-fails if a file of that name exists, then the removal of the old name; on
-another disk nothing moves. Verified by the same file (device and inode)
-at the new place and nothing left at the old one. "move it back" undoes the
-last move the same way, after checking that the file there is still the
-one moved.
+A file Firefox is still downloading (an empty
+file at the final name beside name.part) is not finished. A file is never
+replaced and no name is ever removed: the move is one renameat2 with
+RENAME_NOREPLACE between folder descriptors reached with O_NOFOLLOW
+(voice_os.filejournal.move_noreplace), after checking just before it that the
+file at the old name is still the one stat'ed (device, inode, size,
+modification time); on another disk nothing moves. When the file found at
+the new name afterwards is not that one (another program saved over the old
+name in the instant before), it gets its old name back and nothing is said
+to be moved. Verified by the same file (device and inode) at the new place
+and nothing left at the old one. "move it back" undoes the last move the
+same way, after checking that the file there is still the one moved.
 """
 
 from __future__ import annotations
 
 import errno
 import os
-from pathlib import Path
+import stat
+from pathlib import Path, PurePosixPath
 from typing import Any
 
+from voice_os import filejournal
+from voice_os.fileplan import identity, opened, relative_to_home
 from voice_os.folders import FOLDERS
-from voice_os.homefiles import PARTIAL, recent_downloads
+from voice_os.homefiles import PARTIAL, arriving_beside, recent_downloads
 
 DESTINATIONS = frozenset(name for name in FOLDERS if name not in {"home", "downloads"})
 
@@ -47,20 +56,34 @@ def plain_name(name: str) -> bool:
             and Path(name).suffix.lower() not in PARTIAL)
 
 
-def _relink(source: Path, target: Path) -> str:
-    """Move by hard link then unlink, never over an existing file; "" when done, else why not."""
+def _move_file(home: Path, source: Path, target: Path, wanted: tuple[int, int, int, int] | None = None) -> str:
+    """Give the file at ``source`` the name ``target`` (both inside home) in one step, never over an existing file and
+    never removing a name; "" when done, else why not. ``wanted``: the identity (voice_os.fileplan.identity) the file
+    must have just before the move; by default the one it has when this is called."""
+    old, new = relative_to_home(home, source), relative_to_home(home, target)
+    if old is None or new is None:
+        return "it is not in your home folders"
     try:
-        os.link(source, target, follow_symlinks=False)
-    except FileExistsError:
-        return "exists"
+        with opened(home, old.parent) as from_dir, opened(home, new.parent) as to_dir:
+            info = os.stat(old.name, dir_fd=from_dir, follow_symlinks=False)
+            if not stat.S_ISREG(info.st_mode) or (wanted is not None and identity(info) != wanted):
+                return "changed"
+            try:
+                filejournal.move_noreplace(from_dir, old.name, to_dir, new.name)
+            except FileExistsError:
+                return "exists"
+            after = os.stat(new.name, dir_fd=to_dir, follow_symlinks=False)
+            if (after.st_dev, after.st_ino) != (info.st_dev, info.st_ino):
+                # Saved over the old name in the instant before the move: that file gets its old name back.
+                try:
+                    filejournal.move_noreplace(to_dir, new.name, from_dir, old.name)
+                except OSError:
+                    return f"changed while it was moved, and a different file stayed at {PurePosixPath(new)}"
+                return "changed"
     except OSError as error:
-        return "other disk" if error.errno == errno.EXDEV else (error.strerror or "error")
-    try:
-        os.unlink(source)
-    except OSError as error:
-        # The file is at both places; take the new name away again so nothing changed.
-        os.unlink(target)
-        return error.strerror or "error"
+        if error.errno == errno.EEXIST:
+            return "exists"
+        return "other disk" if error.errno == errno.EXDEV else filejournal.why(error)
     return ""
 
 
@@ -74,14 +97,22 @@ def run_move_download(arguments: dict[str, str], ctx: Any) -> str:
     target_folder = home / FOLDERS[to]
     if not source.is_file() or source.is_symlink():
         return f"{name} is no longer in your downloads folder, so I moved nothing."
+    try:
+        names = set(os.listdir(source.parent))
+    except OSError:
+        return "I could not read your downloads folder, so I moved nothing."
+    if arriving_beside(names, name):
+        return f"{name} is still downloading, so I moved nothing."
     if not target_folder.is_dir() or target_folder.is_symlink():
         return f"You have no {to} folder."
     target = target_folder / name
-    before = source.stat()
+    before = source.stat(follow_symlinks=False)
     ctx.cancel.check()
-    problem = _relink(source, target)
+    problem = _move_file(home, source, target, identity(before))
     if problem == "exists":
         return f"There is already a file called {name} in your {to} folder, so I moved nothing."
+    if problem == "changed":
+        return f"{name} changed just before the move, so I moved nothing."
     if problem == "other disk":
         return f"Your {to} folder is on another disk, so I moved nothing."
     if problem:
@@ -118,9 +149,11 @@ def run_move_back(_arguments: dict[str, str], ctx: Any) -> str:
     if (there.st_dev, there.st_ino) != (device, inode):
         return f"The {name} there is not the file I moved, so I moved nothing."
     ctx.cancel.check()
-    problem = _relink(Path(new), Path(old))
+    problem = _move_file(_home(ctx), Path(new), Path(old), identity(there))
     if problem == "exists":
         return f"A new {name} is in your downloads folder, so I did not move the old one back."
+    if problem == "changed":
+        return f"The {name} there changed just before the move, so I moved nothing."
     if problem:
         return f"I could not move {name} back: {problem}. Nothing changed."
     ctx.notes.pop("moved", None)

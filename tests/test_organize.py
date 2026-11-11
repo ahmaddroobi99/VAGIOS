@@ -7,9 +7,11 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tests.test_controls import _actor
 from tests.test_dictation import Desk
+from voice_os import filejournal, organize
 from voice_os.controls import control_command
 
 
@@ -97,6 +99,74 @@ class MoveTests(unittest.TestCase):
             path.unlink()
         self.assertEqual(self.actor.accept("move my newest download to my documents folder"),
                          "There is no finished download to move.")
+
+
+class ArrivingAndRaceTests(MoveTests):
+    """A download still arriving is never "the newest", and a file saved over the approved name while it moves keeps a
+    name (sec-s2-file-effects)."""
+
+    def _files(self) -> dict[str, bytes]:
+        return {str(path.relative_to(self.home)): path.read_bytes()
+                for path in self.home.rglob("*") if path.is_file() and not path.is_symlink()}
+
+    def test_firefox_placeholder_beside_its_part_file_is_still_downloading(self):
+        # Firefox keeps an empty file at the final name beside name.part until the download ends.
+        _touch(self.home / "Downloads" / "big.zip", 0, "")
+        _touch(self.home / "Downloads" / "big.zip.part", 0, "half")
+        self.assertEqual(organize.newest_download(self.home), "report.pdf")
+        said = self.actor.accept("move my newest download to my documents folder")
+        self.assertEqual(said, "Say approve to move report.pdf from Downloads to your documents folder.")
+        self.actor.accept("reject")
+        ctx = self.actor.runtime
+        said = organize.run_move_download({"file": "big.zip", "to": "documents"}, ctx)
+        self.assertEqual(said, "big.zip is still downloading, so I moved nothing.")
+        self.assertFalse(organize.verify_move({}, ctx, said)[0])
+        self.assertTrue((self.home / "Downloads" / "big.zip").exists())
+        self.assertFalse((self.home / "Documents" / "big.zip").exists())
+
+    def _swap(self, path: Path, text: str):
+        """Patches that put a different file at ``path`` the instant before the move (either way of moving)."""
+        real_link, real_move = os.link, filejournal.move_noreplace
+        swapped: list[bool] = []
+
+        def put_new() -> None:
+            if swapped:
+                return
+            swapped.append(True)
+            fresh = path.with_name(path.name + ".fresh")
+            fresh.write_text(text, encoding="utf-8")
+            os.replace(fresh, path)
+
+        def link(*arguments, **keywords):
+            real_link(*arguments, **keywords)
+            put_new()
+
+        def move(*arguments):
+            put_new()
+            real_move(*arguments)
+
+        return mock.patch.object(organize.os, "link", link), mock.patch.object(filejournal, "move_noreplace", move)
+
+    def test_a_file_saved_over_the_approved_name_while_it_moves_keeps_its_name(self):
+        self.actor.accept("move my newest download to my documents folder")
+        first, second = self._swap(self.report, "a newer report")
+        with first, second:
+            said = self.actor.accept("approve")
+        self.assertEqual(said, "report.pdf changed just before the move, so I moved nothing.")
+        self.assertEqual((self.home / "Downloads" / "report.pdf").read_bytes(), b"a newer report")
+        self.assertIn(b"a newer report", self._files().values(), "the file saved over the name lost its only name")
+        self.assertFalse(self.actor.runtime.audit.records[-1]["verified"])
+
+    def test_a_file_saved_over_the_moved_name_while_it_moves_back_keeps_its_name(self):
+        self.actor.accept("move my newest download to my documents folder")
+        self.actor.accept("approve")
+        self.actor.accept("move it back")
+        first, second = self._swap(self.home / "Documents" / "report.pdf", "edited in documents")
+        with first, second:
+            said = self.actor.accept("approve")
+        self.assertEqual(said, "The report.pdf there changed just before the move, so I moved nothing.")
+        self.assertIn(b"edited in documents", self._files().values(), "the file saved over the name lost its only name")
+        self.assertFalse(self.actor.runtime.audit.records[-1]["verified"])
 
 
 if __name__ == "__main__":
