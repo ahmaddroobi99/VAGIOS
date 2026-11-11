@@ -3,11 +3,16 @@
 Shared by "what changed in the project" (voice_os.codehelp), the project summary (voice_os.projectreport) and the
 allowlisted tier-0 git reads of voice_os.commands (git status, diff, log, show, blame ...). A tier-0 step runs
 without an approve, so a cloned or planted .git/config must not turn it into a command (S3, 2026-11-11: on
-2983a55 core.fsmonitor, a filter process and a textconv ran on git status, diff and log -p).
+2983a55 core.fsmonitor, a filter process and a textconv ran on git status, diff and log -p; review round 2: a
+signature program through format.pretty %G?, and a filter driver named "a=b").
 
-- ``-c`` settings switch off fsmonitor, hooks, the pager, an external diff, signature checks and the submodule
-  summary; every filter driver the config names is emptied (read first with ``git config --get-regexp``, which
-  runs nothing).
+- Settings switch off fsmonitor, hooks, the pager, an external diff, every signature program (gpg, openpgp, ssh,
+  x509), the repository's default log format and the submodule summary; every filter driver the config names is
+  emptied. They go to git as GIT_CONFIG_COUNT/KEY/VALUE, which keep a key and its value apart: ``-c`` splits at the
+  first "=", so a driver named "a=b" would escape it.
+- The config is read first (``git config --list``, which runs nothing). If it cannot be read in time (an included
+  file that never ends), git is not run: the read fails closed and says why. A core.worktree that is not the
+  project itself is refused too, so git never reads files outside the approved project.
 - diff, log, show and blame get --no-textconv (and --no-ext-diff where git takes it); diff and status skip
   submodules, whose own config is not checked.
 - The environment loses every inherited GIT_ variable (GIT_DIR, GIT_EXTERNAL_DIFF, GIT_CONFIG_PARAMETERS could
@@ -17,12 +22,18 @@ without an approve, so a cloned or planted .git/config must not turn it into a c
 from __future__ import annotations
 
 import subprocess
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 CONFIG_SECONDS = 10.0
-SAFE_CONFIG = ("core.fsmonitor=false", "core.hooksPath=/dev/null", "core.pager=cat", "diff.external=",
-               "log.showSignature=false", "status.submoduleSummary=false")
+SAFE_CONFIG: tuple[tuple[str, str], ...] = (
+    ("core.fsmonitor", "false"), ("core.hooksPath", "/dev/null"), ("core.pager", "cat"), ("diff.external", ""),
+    ("log.showSignature", "false"), ("status.submoduleSummary", "false"),
+    # A format with %G? checks a commit's signature, whatever log.showSignature says: no program may do that.
+    ("gpg.program", "false"), ("gpg.openpgp.program", "false"), ("gpg.ssh.program", "false"),
+    ("gpg.x509.program", "false"), ("format.pretty", "medium"),
+)
 # What each read that compares contents gets after its subcommand.
 _EXTRA: dict[str, tuple[str, ...]] = {
     "diff": ("--no-ext-diff", "--no-textconv", "--ignore-submodules=all"),
@@ -33,6 +44,14 @@ _EXTRA: dict[str, tuple[str, ...]] = {
 }
 
 
+@dataclass(frozen=True)
+class Prepared:
+    """The git command line and environment for one read."""
+
+    argv: list[str]
+    env: dict[str, str]
+
+
 def environment(base: Mapping[str, str]) -> dict[str, str]:
     """``base`` without any GIT_ variable, with no system config, no optional locks and no prompt."""
     kept = {name: value for name, value in base.items() if not name.upper().startswith("GIT_")}
@@ -40,24 +59,52 @@ def environment(base: Mapping[str, str]) -> dict[str, str]:
     return kept
 
 
-def _filters(root: Path, env: Mapping[str, str]) -> list[str]:
-    """``-c`` settings that empty every filter driver the repository's config names."""
+def _config(root: Path, env: Mapping[str, str]) -> list[tuple[str, str]] | None:
+    """Every (name, value) of the repository's config as git reads it, includes too; None when it cannot be read."""
     try:
-        done = subprocess.run(["git", "-C", str(root), "config", "--name-only", "--get-regexp", r"^filter\."],
-                              capture_output=True, timeout=CONFIG_SECONDS, env=dict(env), stdin=subprocess.DEVNULL,
-                              check=False)
+        done = subprocess.run(["git", "-C", str(root), "config", "--list", "-z"], capture_output=True,
+                              timeout=CONFIG_SECONDS, env=dict(env), stdin=subprocess.DEVNULL, check=False)
     except (OSError, subprocess.TimeoutExpired):
-        return []
-    drivers = {line.rpartition(".")[0] for line in done.stdout.decode("utf-8", errors="replace").splitlines()
-               if line.count(".") >= 2}
-    return [part for driver in sorted(drivers)
-            for part in ("-c", f"{driver}.clean=", "-c", f"{driver}.smudge=", "-c", f"{driver}.process=",
-                         "-c", f"{driver}.required=false")]
+        return None
+    if done.returncode != 0:
+        return None
+    entries = []
+    for entry in done.stdout.decode("utf-8", errors="replace").split("\0"):
+        if entry:
+            name, _newline, value = entry.partition("\n")
+            entries.append((name, value))
+    return entries
 
 
-def argv(root: Path, arguments: list[str] | tuple[str, ...], env: Mapping[str, str]) -> list[str]:
-    """The git command line for ``git <arguments>`` in ``root`` with the settings above (``env``: from
-    environment(), used to read the filter drivers)."""
+def _outside(root: Path, value: str) -> bool:
+    """A configured core.worktree that is not the project folder (a relative one counts from the .git folder)."""
+    place = Path(value).expanduser()
+    if not place.is_absolute():
+        place = root / ".git" / place
+    try:
+        return place.resolve() != root.resolve()
+    except OSError:
+        return True
+
+
+def prepare(root: Path, arguments: Sequence[str], base: Mapping[str, str]) -> Prepared | str:
+    """``git <arguments>`` in ``root`` with the settings above, or why it is not run."""
+    env = environment(base)
+    entries = _config(root, env)
+    if entries is None:
+        return (f"I did not run git in {root.name}: its git configuration could not be read in time, so I cannot be "
+                "sure that nothing it names would run.")
+    if any(name == "core.worktree" and _outside(root, value) for name, value in entries):
+        return (f"I did not run git in {root.name}: its git configuration puts the working tree outside the project "
+                "(core.worktree), and I read only inside it.")
+    drivers = sorted({name.rpartition(".")[0] for name, _value in entries
+                      if name.startswith("filter.") and name.count(".") >= 2})
+    overrides = [*SAFE_CONFIG, *((f"{driver}.{key}", value) for driver in drivers
+                                 for key, value in (("clean", ""), ("smudge", ""), ("process", ""),
+                                                    ("required", "false")))]
+    env["GIT_CONFIG_COUNT"] = str(len(overrides))
+    for number, (key, value) in enumerate(overrides):
+        env[f"GIT_CONFIG_KEY_{number}"] = key
+        env[f"GIT_CONFIG_VALUE_{number}"] = value
     command, *rest = arguments
-    settings = [part for setting in SAFE_CONFIG for part in ("-c", setting)] + _filters(root, env)
-    return ["git", "--no-pager", "-C", str(root), *settings, command, *_EXTRA.get(command, ()), *rest]
+    return Prepared(["git", "--no-pager", "-C", str(root), command, *_EXTRA.get(command, ()), *rest], env)

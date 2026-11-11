@@ -61,14 +61,18 @@ _STATES = {"M": "modified", "A": "added", "D": "deleted", "R": "renamed", "C": "
 
 def _git(root: Path, *arguments: str) -> tuple[int, str]:
     """git, read only, in ``root``: nothing its .git/config, .gitattributes or the inherited environment names runs
-    (voice_os.readgit), and secret-looking variables left out."""
+    (voice_os.readgit), and secret-looking variables left out. (-1, why) when readgit refused to run it."""
     environment = readgit.environment({name: value for name, value in os.environ.items()
                                        if not any(word in name.upper()
                                                   for word in ("TOKEN", "SECRET", "PASSWORD", "KEY", "AUTH"))})
     environment["LC_ALL"] = "C"
+    prepared = readgit.prepare(root, arguments, environment)
+    if isinstance(prepared, str):
+        # Fails closed: -1 with why, said instead of a guess (run_project_changes).
+        return -1, prepared
     try:
-        done = subprocess.run(readgit.argv(root, arguments, environment), capture_output=True, timeout=GIT_SECONDS,
-                              env=environment, stdin=subprocess.DEVNULL, check=False)
+        done = subprocess.run(prepared.argv, capture_output=True, timeout=GIT_SECONDS, env=prepared.env,
+                              stdin=subprocess.DEVNULL, check=False)
     except (OSError, subprocess.TimeoutExpired):
         return -1, ""
     return done.returncode, done.stdout.decode("utf-8", errors="replace")
@@ -121,6 +125,8 @@ def run_project_changes(arguments: dict[str, str], ctx: Any) -> str:
         return f"{root.name} is not a git repository, so I cannot say what changed."
     ctx.cancel.check()
     code, status = _git(root.path, "status", "--porcelain=v1", "--branch", "--untracked-files=normal")
+    if code == -1 and status:
+        return status
     if code != 0:
         return f"git could not read {root.name}."
     ctx.cancel.check()

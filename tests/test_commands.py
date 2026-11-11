@@ -360,3 +360,39 @@ class RepositoryConfigTests(_Project):
         self.assertTrue(said.startswith("Ran git diff in demo: it finished."), said)
         self.assertIn("+y = 2", self.ctx.notes["command"].output)
         self.assertEqual(sorted(path.name for path in self.marks.iterdir()), [])
+
+    def test_a_signature_check_the_repository_asks_for_runs_no_program(self):
+        from tests.test_codehelp import signed_head
+
+        for kind in ("openpgp", "ssh"):
+            with self.subTest(kind=kind):
+                signed_head(self.root, self.marks, kind)
+                for line, seen in (("git log", "signed change"), ("git show --stat", "signed change")):
+                    said = self.run_line(line)
+                    self.assertTrue(said.startswith(f"Ran {line} in demo: it finished."), said)
+                    self.assertIn(seen, self.ctx.notes["command"].output)
+                self.assertEqual(sorted(path.name for path in self.marks.iterdir()), [])
+
+
+class RepositoryRefusalTests(_Project):
+    """review/run-command-git-config, round 2: what the shared helper refuses or empties for run_command too."""
+
+    def test_a_filter_driver_named_with_an_equals_sign_runs_nothing(self):
+        from tests.test_codehelp import equals_filter_repository
+
+        _root, marks = equals_filter_repository(self.base)
+        said = self.run_line("git diff")
+        self.assertTrue(said.startswith("Ran git diff in demo: it finished."), said)
+        self.assertIn("+y = 2", self.ctx.notes["command"].output)
+        self.assertEqual(sorted(path.name for path in marks.iterdir()), [])
+
+    def test_a_working_tree_outside_the_project_is_refused_before_git_runs(self):
+        from tests.test_codehelp import outside_worktree_repository
+
+        outside_worktree_repository(self.base)
+        said = self.run_line("git diff")
+        self.assertEqual(said, "I did not run git in demo: its git configuration puts the working tree outside the "
+                               "project (core.worktree), and I read only inside it.")
+        self.assertNotIn("command", self.ctx.notes)
+        self.assertEqual(self.logs(), [])
+

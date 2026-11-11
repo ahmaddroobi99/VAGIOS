@@ -451,17 +451,9 @@ def _git_read(command: CommandLine) -> bool:
     return command.rule.prefix[0] == "git" and command.rule.tier == 0 and command.rule.project
 
 
-def _run_environment(command: CommandLine) -> dict[str, str]:
-    """The command's environment; for a tier-0 git read, also without any inherited GIT_ variable."""
-    return readgit.environment(_command_environment()) if _git_read(command) else _command_environment()
-
-
 def _argv(command: CommandLine, root: Path | None) -> list[str]:
-    """Project Python for python and pytest when the project has a virtual environment; none outside a project.
-    A tier-0 git read runs with nothing the project's git config names (voice_os.readgit)."""
+    """Project Python for python and pytest when the project has a virtual environment; none outside a project."""
     argv = list(command.argv)
-    if root is not None and _git_read(command):
-        return readgit.argv(root, argv[1:], _run_environment(command))
     if argv[0] in {"python", "python3", "pytest"}:
         places = (root / ".venv" / "bin" / "python", root / "venv" / "bin" / "python") if root is not None else ()
         python = next((str(path) for path in places if path.is_file()), "python3")
@@ -476,9 +468,13 @@ def _remote_problem(command: CommandLine, root: ApprovedRoot) -> str:
     named = [word for word in command.argv[len(command.rule.prefix):] if not word.startswith("-")]
     if command.rule.prefix != _FETCH or not named:
         return ""
+    # Read as a tier-0 git read is (voice_os.readgit): nothing the project's config names runs for the list either.
+    prepared = readgit.prepare(root.path, ["remote"], _command_environment())
+    if isinstance(prepared, str):
+        return prepared
     try:
-        listed = subprocess.run(["git", "remote"], cwd=root.path, env=_command_environment(), stdin=subprocess.DEVNULL,
-                                capture_output=True, text=True, timeout=REMOTES_SECONDS, check=False)
+        listed = subprocess.run(prepared.argv, env=prepared.env, stdin=subprocess.DEVNULL, capture_output=True,
+                                text=True, timeout=REMOTES_SECONDS, check=False)
     except (OSError, subprocess.TimeoutExpired):
         return f"I could not list the remotes of {root.name}, so I did not fetch."
     remotes = listed.stdout.split() if listed.returncode == 0 else []
@@ -533,12 +529,19 @@ def run_command(arguments: dict[str, str], ctx: Any) -> str:
     problem = (_remote_problem(checked, root) or _link_problem(checked, root)) if root is not None else ""
     if problem:
         return problem
+    argv, env = _argv(checked, root.path if root is not None else None), _command_environment()
+    if root is not None and _git_read(checked):
+        # A tier-0 git read runs nothing the project's git config names, or does not run (voice_os.readgit).
+        prepared = readgit.prepare(root.path, argv[1:], env)
+        if isinstance(prepared, str):
+            return prepared
+        argv, env = prepared.argv, prepared.env
     private_dir(LOGS)
     started = time.monotonic()
     limit = READ_SECONDS if checked.tier == 0 else WORK_SECONDS
     try:
         process = subprocess.Popen(
-            _argv(checked, root.path if root is not None else None), cwd=folder, env=_run_environment(checked),
+            argv, cwd=folder, env=env,
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True,
         )
     except OSError as error:
