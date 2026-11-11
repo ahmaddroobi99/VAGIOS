@@ -358,15 +358,20 @@ class ScheduledSpecTests(unittest.TestCase):
 
     def test_a_scheduled_command_is_planned_once_its_preview_says_the_specs_tier_and_tier_four_is_never_kept(self):
         box = Scheduled(windows=True)
-        for phrase, ask in (("close vs code", "approve"), ("click send", "approve submit")):
-            with self.subTest(phrase=phrase):
-                with planned() as calls:
-                    said = box.say(f"at nine pm {phrase}")
-                self.assertEqual(said, f"At 9:00 PM today, I would run: {phrase}. It will ask you to say {ask} each "
-                                       "time, before it runs. Schedules run only while Voice OS runs. Say approve to "
-                                       "schedule it, or reject.")
-                self.assertEqual(calls, Counter({phrase: 1}))
-                box.say("reject")
+        with planned() as calls:
+            said = box.say("at nine pm close vs code")
+        self.assertEqual(said, "At 9:00 PM today, I would run: close vs code. It will ask you to say approve each "
+                               "time, before it runs. Schedules run only while Voice OS runs. Say approve to "
+                               "schedule it, or reject.")
+        self.assertEqual(calls, Counter({"close vs code": 1}))
+        box.say("reject")
+        # A click acts on whatever the screen shows when it runs, so it is refused from its spec, whatever its tier
+        # (sec-s1-schedule-fire-binding): nothing is asked or kept.
+        with planned() as calls:
+            said = box.say("at nine pm click send")
+        self.assertTrue(said.startswith("I will not schedule that: it clicks, presses keys or picks"), said)
+        self.assertEqual(calls, Counter({"click send": 1}))
+        self.assertIsNone(box.actor.approvals.current)
         # "sudo" as a search makes the step tier 4 (registry.tier_for), so its spec is refused: nothing asked or kept.
         self.assertEqual(box.say("in ten minutes search the web for sudo"),
                          "I cannot schedule that. That is never allowed.")

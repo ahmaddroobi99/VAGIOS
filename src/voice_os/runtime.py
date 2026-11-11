@@ -7,7 +7,7 @@ import time
 import uuid
 import hashlib
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -93,6 +93,18 @@ class StepNotes(dict[str, Any]):
         super().clear()
 
 
+@dataclass
+class Unattended:
+    """A schedule's run (voice_os.actorschedules._fire): nobody asked for it now, so the one step it begins must be the
+    capability at the tier its preview named when it was approved, and it never spends a lease (_begin_step). ``task``:
+    the task that step belongs to, once begun; ``refused``: what was said when it was not that step."""
+
+    capability: str
+    tier: int
+    task: Task | None = None
+    refused: str = ""
+
+
 class Runtime:
     def __init__(
         self,
@@ -176,6 +188,8 @@ class Runtime:
         self.ticket: Request | None = None
         # The stored spec of the task step about to run (hold): command() runs it, never plans its words again.
         self.held: ActionSpec | None = None
+        # Set by a schedule's run for the next step that begins (Unattended), None otherwise.
+        self.unattended: Unattended | None = None
         self.on_prepared: Callable[[ActionSpec], None] | None = None
 
     def _step_revoked(self) -> bool:
@@ -495,6 +509,18 @@ class Runtime:
             said = "I cannot do that." if tier >= 4 else f"I cannot do that: {problem}."
             self._log(task, step, approval="rejected", outcome=said, verified=False, evidence=problem or "blocked")
             return said
+        scheduled, self.unattended = self.unattended, None
+        if scheduled is not None:
+            scheduled.task = task
+            if len(task.steps) != 1 or (step.capability, tier) != (scheduled.capability, scheduled.tier):
+                # Its words mean something else now (another screen, file or pack): what was approved is not this.
+                said = "Its words now mean another command than the one you scheduled, so I did not run it."
+                task.status = "blocked"
+                scheduled.refused = said
+                self._log(task, step, approval="rejected", outcome=said, verified=False,
+                          evidence=f"scheduled {scheduled.capability} tier {scheduled.tier}, now {step.capability} "
+                                   f"tier {tier}")
+                return said
         decision = gate(tier, read_only=self.read_only, dry_run=self.dry_run)
         if decision == "preview":
             task.status = "preview"
@@ -528,8 +554,9 @@ class Runtime:
         step.prepared = prepared
         if self.on_prepared is not None:
             self.on_prepared(prepared)
-        if decision == "confirm":
-            # A job you approved as a whole (voice_os.autofix) may hold a lease for this tier-2 step in this project.
+        if decision == "confirm" and scheduled is None:
+            # A job you approved as a whole (voice_os.autofix) may hold a lease for this tier-2 step in this project;
+            # a schedule's step never spends it: the schedule's preview said it would ask.
             leased = self.approvals.use_lease(step.capability, self._step_project(step), tier)
             if leased:
                 return self._run(task, step, f"lease {leased}")
