@@ -568,6 +568,12 @@ At most three steps are named in a group, then "and N more". A plan that is all 
 request was carried out and checked: N parts, M steps." Rejecting a plan step's approve ends the plan with the same
 account: "Rejected. Autopilot ended. Done and checked: …".
 
+What the steps themselves reported always comes first, then that closing line. The model that checks the outcome
+may add a remark of its own; it is said last and labelled: "The checking model's own words, not a record of what
+ran: …". Only the closing line is Layla's record. A step that was skipped is never counted done, and when the record
+of a run that waited for your approve is missing, Layla says "I have no record of what that run did", counts none of
+its steps done, repeats none of them, and asks you to check it, then say resume the task.
+
 Known limits:
 
 - The command line (`./voice-os run`) keeps tasks in memory only. After a crash there, every step of the round

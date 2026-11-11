@@ -2834,3 +2834,23 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9` (24ad410 + the reviewe
 - find and du exit 1 is verified only with an output line that is not their own "find:"/"du:" message
   (`commands._PARTIAL`); git grep and diff rows are dropped from `_READ_EXITS` (not allowlisted). The late notice
   stays as it is.
+
+## 2026-11-11 — sec-s3-autopilot-reporting
+
+- **Size budgets are the current sizes** (tests/test_size_budget.py): ptt.py 1945, autopilot.py 1092 (were 1987
+  and 1159, the pre-Phase-8 sizes, so 60 lines appended to autopilot.py still passed). A budget is lowered whenever
+  its file shrinks. The "dead tiers" half is refuted at 2983a55: `task.tiers` is read by `supervise.TaskView.of`
+  ("it asks approve when it runs", tested in tests/test_supervise.py), and a step whose `Hooks.spec` returns None is
+  refused before the task is stored ("no registered capability"), so no tier 0 is written for it.
+- **The check model's 'say' no longer replaces the record.** `_finish_line` says what the steps reported, then the
+  code-made closing line, then the remark labelled "The checking model's own words, not a record of what ran: …".
+  Alternative: drop the remark. Kept, labelled, because it carries the answer to a question asked in the request.
+- **'skipped' is not done; a missing run record is unknown.** `_absorb` counts only 'verified' steps done; a
+  'skipped' one ends the plan as a step that never ran ('pending'). `resume()` no longer reads no record as
+  'completed': the round's steps are 'running' (unknown), so none is counted done or repeated, and the reply says "I
+  have no record of what that run did" and asks the person to check it. The `_run` path keeps its status fallback
+  (its status comes from the run itself).
+- **T8 (test gap):** plan-level tests where the app of step 2 exits or is reopened while step 2 waits for its
+  approve (VS Code save, Firefox close). Two guards refuse by X id: `targets.changed` (bound target) and
+  `windows.moved` (inside the capability). The tests accept either refusal; one more test takes each guard out in
+  turn, so a `windows.moved()` that always passes fails it (Ctrl+S pressed in the reopened editor).
