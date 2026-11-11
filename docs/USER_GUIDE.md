@@ -978,7 +978,12 @@ job; `cancel the codex job` (or Stop) ends it. Its answer is read out and kept i
   the first three results one by one, and saves them after your approve.
 - `what do you remember (about this task)`, `forget that`, `clear this task context`, `open it again`, `summarize it`:
   the folder, file, results, page and summaries of your task are kept for 7 days in `state/context.sqlite3`, also
-  after a restart; never passwords, tokens or private addresses.
+  after a restart; never passwords, tokens or private addresses. `open it again` opens only an https page, by its
+  host and path (no query), and never a file download.
+- `open the second result` never clicks a result whose address is an installer or archive unless the browser bridge
+  bound its exact address for `approve submit`; a click that only saves a file is said as a download. Writing into a
+  chat page (`start writing`) clicks the text field only where the browser bridge reports one; otherwise click it
+  yourself ("Typed where the cursor was").
 
 ### Talking to Claude Code or Codex in a terminal
 

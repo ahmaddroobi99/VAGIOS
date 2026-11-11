@@ -2098,3 +2098,43 @@ Review (state/backups/program/s2-2026-11-11/sec-s2-bridge-addon-snapshot.review.
   (`desktop.pid`); it is dropped when the X window is no longer in `desktop.stacking()` or another process owns the
   id (Firefox restarted), and a window not in the list is never bound. When the desktop cannot be read, nothing new
   is bound and an existing binding still holds.
+
+## 2026-11-11 — sec-s2-browser-navigation-proof (`fix/sec-s2-browser-navigation-proof`, base `047f22a`)
+
+How a browser step proves the page or field it acts on before it presses Return or clicks. Built on the Bridge
+snapshot batch (`047f22a`); every item reproduced there first.
+
+- **Return only after the bar reads back** (s2-navigate-enter-without-address-bar-proof, `92f87a4`). browse._navigate
+  (find/open repository, README, my repositories) pastes after Ctrl+L, then reads the bar back with Ctrl+L,
+  Ctrl+Insert (pagecontrol.bar_text, split out of read_address; clipboard saved and restored) and presses Return only
+  when it holds exactly the address. A page that takes Ctrl+L keeps focus in its own field: nothing is selected, the
+  copy gives nothing, and the reply says Enter was not pressed and to check the page for pasted text. Limit: a hostile
+  page that fakes the copy can only receive its own Return; live behaviour of the second Ctrl+L in Firefox
+  (selects the typed text) is unverified (MANUAL-PENDING).
+- **"open <name>" opens only the site's own address** (s2-open-web-place-lookalike, `40cb127`). A result is clicked
+  only at site_rank 0 (the host's own label is the name). A host that merely contains it (lichess.org.example.net,
+  lichess.fandom.com, wolframalpha.com for "wolfram") or a title naming it is never clicked: the first three results
+  are said with their hosts and the person picks one ("open the second result"). Chosen over a tier-2 ask inside the
+  step: the existing pick path already lets the person choose after hearing the host. The opened page is checked by
+  its address (read_address: Bridge, else the bar; no Enter), never its title, and the reply names the host.
+  names_place (title check) was removed.
+- **PageDraft clicks only a reported field** (s2-pagedraft-blind-fraction-click, `aab46c4`). The field is the
+  textbox/searchbox the Bridge reports nearest the site's usual spot, on a page whose address host is the site's own
+  (sites.site_at); pointer, re-read, press only while a field still covers the spot. Without a report nothing is
+  clicked and the reply says "Typed where the cursor was in X". A page reported at another host is never written
+  into. Google Docs (canvas, no reported field) is now "where the cursor was" even with the add-on. ptt.py passes its
+  screen to PageDraft (no growth).
+- **Bridge pick after the glide** (bridge/relocate-then-glide, `76dccc6`): point, re-read, same destination and place,
+  then press (the click's glide is then from the spot to itself). A page still moving is followed once, then refused.
+- **Title-only picks** (tests/T3, `76dccc6`): a pick the add-on does not report reads the bar also when the title
+  agrees; when no address can be read the reply is "Opened X (I could not check its address)." **For Ahmad:**
+  pageverify.judge still gives SUCCESS 0.7 for title-only (the T3 judge-level repro still fails by design); options:
+  (a) keep, with the new wording (recommended, current); (b) make it UNCERTAIN, so OCR-only picks never verify.
+- **Downloads** (s3-download-navigation-tier-1, `f7afb40`): pick_tier also reads an OCR address line's last part
+  (› » >), so an installer/archive result found by OCR is not clicked by a pick or "open <name>"; a pick or
+  "open <name>" that opens no page but adds a file to Downloads says "opened no page: Firefox saved a file, NAME" and
+  notes pick_download; "open it again" never opens a download address. Limit: a link whose address names no file but
+  serves one is only detected after the fact.
+- **Open again** (s3-open-again-replays-query, `f7afb40`): replays https host and path only (pagecontrol.replay_link);
+  no query/fragment, http refused. "Queries on request at tier 2" was not built: nothing asks for it yet.
+- No add-on change (still 0.2.2).

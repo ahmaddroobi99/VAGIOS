@@ -169,3 +169,11 @@ microphone driving, new external APIs, or deletion of user content.
   Pro is the last cloud provider on the providers line. A model without credit is skipped for 10 minutes.
 - [ ] Live check (MANUAL-PENDING): `./voice-os check` names "OpenRouter deepseek/deepseek-v4.1-flash", and one
   autopilot goal and one "propose a change" answer from DeepSeek (`state/logs/model-usage.jsonl`).
+
+## 2026-11-11 — Browser navigation proof (`fix/sec-s2-browser-navigation-proof`, base `047f22a`)
+
+- [x] Seven findings fixed test-first: Return after a bar read-back, own-site-only "open <name>" checked by address,
+  PageDraft clicks only Bridge-reported fields, pick after the glide, title-only picks read the bar, downloads not
+  opened at tier 1, "open it again" without query (`92f87a4`, `40cb127`, `aab46c4`, `76dccc6`, `f7afb40`).
+  Not merged or pushed.
+- [ ] Ahmad: title-only SUCCESS policy (DECISIONS 2026-11-11). Live Firefox checks: MANUAL-PENDING.
