@@ -158,6 +158,34 @@ class WriterTests(unittest.TestCase):
         self.assertEqual((_mode(self.state / "summaries"), _mode(summary.parent), _mode(summary)),
                          (0o700, 0o700, 0o600))
 
+    def test_two_reports_saved_in_the_same_second_are_two_files(self):
+        from voice_os import report
+
+        with mock.patch.object(report, "REPORTS", self.state / "reports"), \
+                mock.patch.object(report.time, "strftime", return_value="20261111-054100"):
+            first = report.run_save_report({}, SimpleNamespace(notes={"reports": [("A page", "First.")]}))
+            second = report.run_save_report({}, SimpleNamespace(notes={"reports": [("B page", "Second.")]}))
+        self.assertEqual((first, second), ("Saved the report of 1 pages in report-20261111-054100.md.",
+                                           "Saved the report of 1 pages in report-20261111-054100-2.md."))
+        files = sorted((self.state / "reports").iterdir())
+        self.assertEqual([path.name for path in files], ["report-20261111-054100-2.md", "report-20261111-054100.md"])
+        self.assertIn("First.", files[1].read_text())
+        self.assertIn("Second.", files[0].read_text())
+        self.assertEqual({_mode(path) for path in files}, {0o600})
+
+    def test_a_link_at_the_report_name_is_never_followed(self):
+        from voice_os import report
+
+        (self.state / "reports").mkdir(parents=True)
+        outside = self.state.parent / "outside.md"
+        outside.write_text("mine", encoding="utf-8")
+        (self.state / "reports" / "report-20261111-054100.md").symlink_to(outside)
+        with mock.patch.object(report, "REPORTS", self.state / "reports"), \
+                mock.patch.object(report.time, "strftime", return_value="20261111-054100"):
+            said = report.run_save_report({}, SimpleNamespace(notes={"reports": [("A page", "First.")]}))
+        self.assertTrue(said.endswith("report-20261111-054100-2.md."), said)
+        self.assertEqual(outside.read_text(encoding="utf-8"), "mine")
+
     def test_a_command_log_is_600_from_the_moment_it_exists(self):
         from voice_os import commands
         from voice_os.cancel import CancelToken

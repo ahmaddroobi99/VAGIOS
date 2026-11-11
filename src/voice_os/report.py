@@ -164,14 +164,22 @@ def run_save_report(_arguments: dict[str, str], ctx: Any) -> str:
     if not reports:
         return "The report is empty, so nothing was saved."
     private_dir(REPORTS)
-    path = REPORTS / f"report-{time.strftime('%Y%m%d-%H%M%S')}.md"
-    # Made 600 before any text is in it; write_text below keeps that mode.
-    os.close(open_private(path, os.O_WRONLY))
     lines = ["# Voice OS report", ""]
     for name, summary, url in reports:
         lines += [f"## {name}", "", *([url, ""] if url else []), summary, ""]
-    path.write_text("\n".join(lines), encoding="utf-8")
-    path.chmod(0o600)
+    stamp = time.strftime('%Y%m%d-%H%M%S')
+    # A new file only (O_EXCL, never through a link, made 600): a report saved in the same second gets the next number.
+    for number in range(1, 100):
+        path = REPORTS / (f"report-{stamp}.md" if number == 1 else f"report-{stamp}-{number}.md")
+        try:
+            descriptor = open_private(path, os.O_WRONLY | os.O_EXCL | os.O_NOFOLLOW)
+        except FileExistsError:
+            continue
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            handle.write("\n".join(lines))
+        break
+    else:
+        return "Too many reports were saved this second, so nothing was saved. Say it again."
     ctx.notes["saved_report"] = str(path)
     return f"Saved the report of {len(reports)} pages in {path.name}."
 
