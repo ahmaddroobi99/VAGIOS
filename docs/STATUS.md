@@ -6,6 +6,13 @@ independent review; acceptance gate**.
 
 ## Resume here
 
+- **p11-long-horizon (Phase 11), 2026-11-10 23:40 MST:** built on `feat/p11-long-horizon` (worktree
+  `.claude/worktrees/p11-long-horizon`, base `f50a5fd`), pending review; not merged or pushed. Long tasks with a
+  step and time budget (`voice_os/longtask.py`), a checkpoint after each verified step (`tasks.sqlite3` tables
+  `budgets`, `checkpoints`), "how far along are you", resume after a restart without repeating a verified step or
+  one that may have happened. Record: `state/backups/program/overnight-2026-11-11/p11-long-horizon.md`. Live
+  acceptance (microphone, real desktop) is Ahmad's.
+
 - Worktree: `/home/ahmad/Desktop/OS/.claude/worktrees/p8-contract`, branch `feat/p8-contract`.
 - Second-review rework: commits `1643bfc` to `a88b307`, then one documentation commit. Dispositions of all 13
   findings are in `PHASE8_M8_1_PROGRESS.md`. Earlier: source `679b436`, digest fix `ad661c1`, docs `dc5b83a`;

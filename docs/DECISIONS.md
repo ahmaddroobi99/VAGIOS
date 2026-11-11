@@ -1495,3 +1495,38 @@ Written 2026-11-10 21:56 MST, after the independent review in main `state/backup
   the token prefixes, ...) is not searched; output is the same with and without that check over 351 files, and
   `_withhold` over this repository's .py files went from 6.9 s to 1.5 s. Known limit: a plural name with an unquoted
   value after `=` (`tokens = abc`) is not counted, so code such as `tokens = parts` is kept.
+
+## 2026-11-10 — p11-long-horizon: long tasks, budgets, checkpoints, progress, resume (2026-11-10 23:33 MST)
+
+- **New module `voice_os/longtask.py`** (autopilot.py untouched; ptt.py went from 1987 to 1973 lines because
+  `_offer_resume`'s body moved there). A long task is an ordinary orchestrator task (`source="long"`) with a
+  `Budget` row; it runs from its stored ActionSpecs through the normal path, so every tier ≥ 2 step still asks its
+  own approve or approve submit when its turn comes. The budget is only consulted by `Hooks.budget` before a step
+  and by `Orchestrator.resumable`: it can stop a task (status `cancelled`, the reason kept in `budgets.stopped`),
+  never approve or skip an approval.
+- **Budget = steps that ran and seconds they ran**, measured by the orchestrator's clock (monotonic) per step and
+  added up in `tasks.sqlite3` across restarts. Time Voice OS was closed or a step waited for approval does not count,
+  and clock changes cannot spend or refund it. A step a crash cut off is not counted (it never returned). Limits:
+  30 steps a task (instead of `MAX_STEPS` 10), 1 minute to 8 hours; defaults 2 × the steps said and 30 minutes.
+  A long task replaces `MAX_SECONDS` with its own budget; other tasks keep `MAX_SECONDS` and `MAX_STEPS` unchanged.
+- **Storage:** two tables (`budgets`, `checkpoints`) in `tasks.sqlite3`, made with `CREATE TABLE IF NOT EXISTS`,
+  without raising `PRAGMA user_version` from 2: an older reader never reads them, and the schema tests keep their
+  meaning. They are deleted with their task on trim and by "forget my tasks". A downgraded Voice OS would leave
+  them in place on forget (recorded limit).
+- **Checkpoint = capability, the spec's digest, how it was confirmed (`verified`, or `found` by a check after a
+  restart) and the wall time**, written for every task's verified step from `Hooks.marked`, before the orchestrator
+  starts the next step. No spoken reply, page text or evidence text is stored (the audit log keeps those). The data a
+  later step needs (the folder made, the page) already survives restarts in `context.sqlite3`.
+- **Resume of a long task after a restart:** verified steps never run again (`next_index`). A step left `running`
+  (may have happened) is checked before anything: `PROBES` (create_folder, create_file through the new read-only
+  `makefiles.already_made`) look at the effect; there → reported, marked `skipped` with a `found` checkpoint, not
+  run again; not there → run again; a tier 0 idempotent step runs again; anything else is reported and not repeated,
+  and the person's approve goes on from the next step. The registry's idempotent flag alone is not trusted (the
+  autopilot's 2026-11-02 finding: "close this tab" and the like are marked idempotent).
+- **Ordinary tasks keep their earlier resume offer** ("may have happened; check it first", then approve runs it
+  again and the step's own approval is asked). Changing that for every task would change tested, reviewed
+  behaviour outside this slice; for Ahmad to decide whether ordinary tasks should get the long-task rule too.
+- **"How far along are you"** (nine phrases, `parse.PROGRESS_PHRASES`, in both grammars through `TASK_PHRASES`, so
+  `strip_aios` drops the name in front, including whatever name the Layla branch adds to the wake sounds) answers for
+  the running or waiting task, else the newest one on record. Replies name no assistant. "long task …" drops the
+  name through `strip_aios` with its own accept test.

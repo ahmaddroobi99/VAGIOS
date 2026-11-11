@@ -2066,3 +2066,27 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
 - **Static checks:** `mypy --strict src`: Success: no issues found in 118 source files. `ruff check src tests
   scripts`: All checks passed! `scripts/capability_catalog.py --check`: up to date. `ptt.py` 1987,
   `autopilot.py` 1092, unchanged.
+
+## 2026-11-10 — p11-long-horizon (2026-11-10 23:33 MST)
+
+- **New `tests/test_longtask.py`, 12 tests** on a fake desktop (`tests.test_windows.WindowDesk`, a scratch home):
+  the budget and steps from the words; refusals; "how far along are you" with and without the name; a checkpoint on
+  disk before the next step starts, with no spoken words in the file; a step budget and a time budget (fake clock)
+  stopping the task and nothing more of it running; a budget never approving a tier 2 step before or after a restart;
+  the end-to-end path (three steps, a crash after step 2's file was made, a new actor on the same tasks file,
+  progress, resume, the file found and not made again, step 3 asking its own approve, completion, checkpoints
+  `verified, found, verified`); a step cut off before its effect run again; a step that cannot be checked reported
+  and not repeated; a read-only step run again; forget removing budgets and checkpoints.
+- **Fail before:** on an export of `f50a5fd` (`state/backups/program/overnight-2026-11-11/exports/p11-base`) the file
+  does not collect (`ModuleNotFoundError: No module named 'voice_os.longtask'`); the actor there answers "how far
+  along are you" with "No command does that, and answering questions needs the local model: no local model is set
+  up." and the long task sentence with "I did not catch that."
+- **Pass after:** 12 passed. Related files (orchestrator, task approvals, engine, action specs, makefiles, private
+  state, prepared specs, step tokens, autonomy, capability contract, form submit): 264 passed, 735 subtests.
+  `test_parse_golden`, `test_voice_regression`, `test_m2`: 27 passed, 75 subtests.
+- **Every test file importing a changed module** (parse, ptt, taskstore, orchestrator, makefiles, or the actor
+  helper; 72 files) under the lock: **1429 passed, 1 warning, 4867 subtests passed in 113.80s**. After the mypy fix
+  (the `marked` hook composition): longtask, orchestrator, engine, task approvals, autonomy, action specs,
+  makefiles, parse golden, voice regression, m2: 226 passed, 251 subtests. `mypy --strict src`: Success, 119 source
+  files. `ruff check src tests scripts`: All checks passed. Catalog check: up to date (no capability added).
+  `ptt.py` 1973 lines (was 1987), `autopilot.py` 1092, unchanged. Not run: the full suite (the lead's), anything live.
