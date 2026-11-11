@@ -2087,3 +2087,21 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
 - **Static checks:** `mypy --strict src`: Success: no issues found in 118 source files. `ruff check src tests
   scripts`: All checks passed! `scripts/capability_catalog.py --check`: up to date after regenerating
   (send_message and submit_form now list the argument "message"). `ptt.py` 1987 lines, unchanged.
+
+## 2026-11-10 23:46 MST — sec-s1-field-send-proof review rework (commit `5114b83`)
+
+- **Fail before (at `cfd3c61`):** new and extended tests in `tests/test_send_verification.py` under the lock:
+  **14 failed, 22 passed**: terminal boxes "Run the tests\n\n  and push to main", "Drop the database\n  > Run the
+  tests", "Drop the database\n❯ Run the tests" and a Codex box with a blank line each said "Sent." or pressed Enter;
+  fields "Hi. Hello there" / "x Hello there" took the Enter; with nothing dictated, clear / select all / change acted
+  on the field moved to (six subtests); http://claude.ai was a chat site; the audit held sha256("Yes")[:16].
+  Output: main `state/backups/program/overnight-2026-11-11/sec-s1-field-send-proof.rework-before.txt`.
+- **Pass after:** the reviewer's 16 files (test_parse_golden, test_voice_regression, test_m2, test_dictation,
+  test_send_verification, test_task_approvals, test_approvals, test_bound_targets, test_cross_safety,
+  test_morning_setup, test_agentjobs, test_target_faults, test_size_budget, test_makefiles,
+  test_capability_contract, test_taskplan): **280 passed, 1346 subtests passed in 32.90s**. The other 39 files of the
+  earlier targeted set: **964 passed, 3056 subtests passed in 58.71s**.
+- **Probes:** probe_web2.py: "Hi. Hello there" and "x Hello there" refused, no Enter; identical "Hello there" still
+  takes the Enter (documented limit); clear with nothing dictated refused, "Long draft" kept. probe_term_rework.py
+  (probe_term.py with the new signature): blank-line, "> " and "❯ " boxes do not hold the words and are not sent.
+- **Static checks:** mypy --strict: Success, 118 files. ruff: All checks passed! Catalog: up to date. ptt.py 1987.

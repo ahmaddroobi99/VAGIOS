@@ -208,7 +208,7 @@ yes or no." Say `yes` only when it is. Anything else, or 30 seconds without an a
 | `comma`, `period`, `question mark`, `new line`, `new paragraph` | Punctuation and line breaks. Enter is never pressed. |
 | `delete the last sentence`, `replace the last word with there` | Changes only text Voice OS wrote, after checking that it is still just before the cursor. |
 | `undo` (or `scratch that`) | Undoes Voice OS's last change in the field. |
-| `select everything` | Selects the whole field; the next phrase replaces it. Like `clear this field`, it first checks that your words (or, with none yet, text) are before the cursor. |
+| `select everything` | Selects the whole field; the next phrase replaces it. Like `clear this field`, it first checks that the field still holds what it held when dictation began, plus your words; in a field that was empty then, say a phrase first. |
 | `paste it` | Pastes the clipboard as a phrase and reads it back. Up to 2,000 characters. |
 | `next field` | Moves to the next field on a Firefox page and proves it before typing. |
 | `read this field`, `change this field to london`, `clear this field` | A field on a Firefox page: read it, replace it, empty it. |

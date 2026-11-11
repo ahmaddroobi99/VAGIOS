@@ -1525,3 +1525,34 @@ Security batch sec-s1-field-send-proof (base `f50a5fd`), four items, all reprodu
   (`BridgeScreen.page_address`, which already checks the reported title against the window's) and accepts
   chatgpt.com, chat.openai.com, claude.ai and grok.com or a site under them; no address, no Enter. The ask names the
   site ("to chatgpt.com in Firefox"). Address-bar OCR was not added: the add-on is the reliable source.
+
+## 2026-11-10 — sec-s1-field-send-proof review rework: box edges, field prefix, https, keyed digest
+
+Independent review (`state/backups/program/overnight-2026-11-11/sec-s1-field-send-proof.review.json`) asked for
+changes; probes kept in `.../review-probes-sec-s1-field-send-proof/`.
+
+- **The agent box between its edges (blocker).** `termagents.box` started at the last prompt-like line and stopped at
+  the first blank line, so a blank line or a "> "/"❯ " line inside the box hid extra words. Rule lines alone do not
+  frame Codex's box, so the edges are taken from the screen itself: when the box held only the marker,
+  `termagents.frame` keeps the three lines above it and every line below it (`Frame`). The agent sits at its prompt
+  all through dictation, so those do not change; the box is everything between them, from the prompt on. Lines
+  below not as they were, the lines above found other than exactly once, or no prompt at the box's first line: no
+  box, nothing sent. Cost: a hint line under Claude Code's box that changes while it holds words would stop the
+  send (fail closed; live check pending).
+- **The field is bound by what preceded the dictation (major).** The marker read-back at the start now copies up to 24
+  characters before the marker (`FieldDictation.prefix`, `whole` when that reached the field's start). Before Enter
+  and before Ctrl+A, prefix plus the words must read back before the cursor, and nothing before them when `whole`.
+  A field that only ends with the same words ("Hi. Hello there") is refused. Known limit: two fields holding the
+  very same text cannot be told apart by keys; Firefox here gives no accessibility, and the add-on reports no
+  focused element.
+- **Nothing dictated (major).** Clear, select all and change need that prefix. A field that was empty at the start
+  gives nothing to check by: clear and select all are refused ("Say a phrase first"); change writes its words only
+  after a one-character read finds the field still empty, and then reads them back as any phrase. After the app's
+  own undo the prefix is no longer known and those keys are refused.
+- **Minors.** `chat_site` takes only https addresses. `words_digest` is an HMAC-SHA-256 with a key made each run
+  (`secrets.token_bytes`): ask and approval are in one run, and a digest in the audit log cannot be looked up for
+  "yes". Right after a read-back is pressed only when the copy gave text, which only a text selection made by
+  Shift+Left gives, so it only collapses that selection (left in place in another field, the person's next key would
+  replace it); after a button, radio button or slider nothing is copied and Right is not pressed. The Shift+Left of
+  the read-back itself cannot be avoided by a keyboard proof. The pending audit record of save_summary keeps the
+  preview's length only (review: acceptable).
