@@ -129,6 +129,20 @@ class SaveSummaryTests(unittest.TestCase):
         self.assertTrue(actor.runtime.audit.records[-1]["verified"])
 
 
+    def test_summaries_longer_than_a_file_holds_are_said_to_be_cut_before_and_after(self):
+        home = Path(tempfile.mkdtemp())
+        (home / "Documents").mkdir()
+        actor = _actor(Desk())
+        actor.runtime.home = home
+        actor.runtime.notes["reports"] = [("Big", "word " * 60000, "https://example.org/big")]
+        said = actor.accept("save the summary to a text file called big")
+        self.assertIn("about 60000 words; only its first 20000 characters, about 3997 words, are kept", said)
+        said = actor.accept("approve")
+        self.assertEqual(said, "Made the file big.txt in Documents with 1 summary and its web address. "
+                               "Only its first 20000 characters were kept.")
+        self.assertEqual(len((home / "Documents" / "big.txt").read_text()), 20001)
+        self.assertTrue(actor.runtime.audit.records[-1]["verified"])
+
 class GoalScopeTests(unittest.TestCase):
     """A task (an autopilot plan, a task of several steps) saves the summaries it made, never an earlier goal's
     (audit: summaries-accumulate-across-goals)."""
