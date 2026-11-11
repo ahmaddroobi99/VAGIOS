@@ -965,7 +965,9 @@ request as it will be sent, and starts it after `approve submit`. `is codex done
 job; `cancel the codex job` (or Stop) ends it, also a job left running by a Voice OS that crashed (the window takes
 it over as it starts). Its answer is read out and kept in `state/agentjobs/`, never followed. The Voice OS folder
 itself (the approved project `voice-os`) is never sent to an agent: it holds Voice OS's own private state (what you
-said and approved, its memory and form drafts), so `ask codex to … my voice os project` is refused, saying why.
+said and approved, its memory and form drafts), so `ask codex to … my voice os project` is refused, saying why. This
+is not a wall: Codex's read-only sandbox can still read files outside the folder it works in, as the plan says, so
+approve a job only on a repository you trust.
 
 ### Pages by the Bridge add-on, and what Voice OS remembers (Phase 7)
 

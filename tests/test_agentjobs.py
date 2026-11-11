@@ -276,7 +276,8 @@ class PlanAndApprovalTests(Fixture):
         self.assertEqual(said, f"Say approve submit to send this request to Codex 0.166.0, read-only, in Robotics-Sim "
                                f"({self.sim}): inspect my robotics repository and explain the failing tests. No test "
                                "run is available, so Codex is asked to read the tests instead. Codex may read files and "
-                               "run commands in a read-only sandbox; what it reads goes to OpenAI.")
+                               "run commands in a read-only sandbox, "
+                               "which can also read files outside the folder; what it reads goes to OpenAI.")
         ticket = self.actor.runtime.ticket
         assert ticket is not None
         self.assertEqual((ticket.capability, ticket.tier, ticket.phrase), ("start_agent_job", 3, "approve submit"))
@@ -297,7 +298,8 @@ class PlanAndApprovalTests(Fixture):
         said = self.ask_then_reject("ask codex to inspect my robotics repository")
         self.assertEqual(said, f"Say approve submit to send this request to Codex 0.166.0, read-only, in Robotics-Sim "
                                f"({self.sim}): inspect my robotics repository. Codex may read files and run commands "
-                               "in a read-only sandbox; what it reads goes to OpenAI.")
+                               "in a read-only sandbox, "
+                               "which can also read files outside the folder; what it reads goes to OpenAI.")
         said = self.ask_then_reject("ask claude code to inspect my robotics repository")
         self.assertEqual(said, f"Say approve submit to send this request to Claude Code 2.1.317, read-only, in "
                                f"Robotics-Sim ({self.sim}): inspect my robotics repository. Claude Code may read files "
@@ -1100,7 +1102,8 @@ class TerminalStillWinsTests(Fixture):
         said = self.actor.accept("task codex to inspect my robotics repository")
         self.assertEqual(said, f"Say approve submit to send this request to Codex 0.166.0, read-only, in Robotics-Sim "
                                f"({self.sim}): inspect my robotics repository. Codex may read files and run commands in "
-                               "a read-only sandbox; what it reads goes to OpenAI.")
+                               "a read-only sandbox, "
+                               "which can also read files outside the folder; what it reads goes to OpenAI.")
 
     def test_the_terminal_answers_before_the_latest_job(self):
         self.ask_and_approve()

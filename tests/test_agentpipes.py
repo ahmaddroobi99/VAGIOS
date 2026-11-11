@@ -110,7 +110,8 @@ class PlanTests(PipelineFixture):
                                f"Robotics-Sim ({self.sim}): step 1, Codex 0.166.0: find why the tests fail in my "
                                "robotics repository; step 2, Claude Code 2.1.317, given the answer before it as quoted "
                                "data: review that answer. No test run is available, so Codex is asked in step 1 to "
-                               "read the tests instead. Codex may read files and run commands in a read-only sandbox; "
+                               "read the tests instead. Codex may read files and run commands in a read-only sandbox, "
+                               "which can also read files outside the folder; "
                                "what it reads goes to OpenAI. Claude Code may read files there and change none; what "
                                "it reads goes to Anthropic.")
         ticket = self.actor.runtime.ticket
@@ -134,7 +135,8 @@ class PlanTests(PipelineFixture):
                                "before it as quoted data: check that answer against my apps web project; step 3, Codex "
                                f"0.166.0, in Apps-Web ({web}), given the answers before it as quoted data: say which "
                                f"answer is right. The latest test output ({log.name}) goes with step 1 as quoted data. "
-                               "Codex may read files and run commands in a read-only sandbox; what it reads goes to "
+                               "Codex may read files and run commands in a read-only sandbox, "
+                               "which can also read files outside the folder; what it reads goes to "
                                "OpenAI. Claude Code may read files there and change none; what it reads goes to "
                                "Anthropic.")
 

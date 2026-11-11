@@ -1201,7 +1201,9 @@ def _valid_start(arguments: dict[str, str]) -> bool:
 # What a job may do, said in the plan: Claude Code has only its reading tools; Codex runs commands it chooses inside
 # its read-only sandbox. What either reads goes to its company's service.
 MAY = {"claude": "Claude Code may read files there and change none; what it reads goes to Anthropic",
-        "codex": "Codex may read files and run commands in a read-only sandbox; what it reads goes to OpenAI"}
+        # Its sandbox stops writes, not reads: refusing a folder (private_state) does not keep it from reading others.
+        "codex": "Codex may read files and run commands in a read-only sandbox, which can also read files outside the "
+                 "folder; what it reads goes to OpenAI"}
 
 
 def goal_start(arguments: dict[str, str]) -> str:

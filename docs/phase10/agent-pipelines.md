@@ -27,7 +27,7 @@ pipeline find", "compare the answers" and "cancel the pipeline" follow it; Stop 
        Say approve submit to run a pipeline of 2 read-only jobs, one after the other, in Robotics-Sim (/home/…/Robotics-Sim):
        step 1, Codex 0.166.0: find why the tests fail in my robotics repository; step 2, Claude Code 2.1.317, given the
        answer before it as quoted data: review that answer. No test run is available, so Codex is asked in step 1 to read
-       the tests instead. Codex may read files and run commands in a read-only sandbox; what it reads goes to OpenAI.
+       the tests instead. Codex may read files and run commands in a read-only sandbox, which can also read files outside the folder; what it reads goes to OpenAI.
        Claude Code may read files there and change none; what it reads goes to Anthropic.
 
    With steps in different folders each step says its own ("step 2, Claude Code 2.1.317, in Apps-Web (…), given …").

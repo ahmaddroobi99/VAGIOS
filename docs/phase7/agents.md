@@ -20,7 +20,7 @@ result, and reads it back on "is codex done" / "what did codex say". "cancel the
    about tests and fingerprint it. The arguments become exact: `agent, request, repo, name, version, tests, digest`.
 4. Tier 3 → `Say approve submit to send this request to Codex 0.166.0, read-only, in Robotics-Sim (/home/…/Robotics-Sim):
    inspect my robotics repository and explain the failing tests. No test run is available, so Codex is asked to read
-   the tests instead. Codex may read files and run commands in a read-only sandbox; what it reads goes to OpenAI.`
+   the tests instead. Codex may read files and run commands in a read-only sandbox, which can also read files outside the folder; what it reads goes to OpenAI.`
    (Claude Code: `Claude Code may read files there and change none; what it reads goes to Anthropic.`) The Broker
    digest binds those arguments.
 5. `run_start` re-checks the version, the folder and the test output's fingerprint, builds the argument list, checks
@@ -182,9 +182,19 @@ grace of 2.0 s the ignoring case took 2032 ms median, above AGENTS.md's 500 ms t
 - Only a Voice OS killed outright (SIGKILL, a crash) leaves a job running. The window adopts it as it starts
   (`Panel._adopt_agent_jobs`, 2026-11-11), so Stop reaches it and its time limit is watched from then; until a window
   starts, nothing watches it. A Voice OS run without the window (the CLI) adopts it only at the first agent phrase.
-- No folder that is, holds or lies inside Voice OS's own `state/` is read by a job (the approved root `voice-os` is
-  `.`, the checkout): it is refused with the reason when the job is made exact, again before the start, and in
-  `Board.start`, which also wants the job's folder inside home and equal to Codex's one `--cd` (2026-11-11).
+- No job is started on a folder that is, holds or lies inside Voice OS's own `state/` (the approved root `voice-os`
+  is `.`, the checkout): it is refused with the reason when the job is made exact, again before the start, and in
+  `Board.start`, which also wants the job's folder absolute, inside home, equal to Codex's one `--cd`, and Codex's
+  `--output-last-message` to be the job's own `answer.txt` (2026-11-11).
+- **Refusing the folder is not a read boundary.** Codex's `--sandbox read-only` stops writes, not reads: it can read
+  absolute paths anywhere the account can, `~/Desktop/OS/state/` included, and a repository file or test output can
+  steer it there. A project that holds a symlink to `state/` passes the folder check (the folder itself holds no
+  state). Claude Code's `--restricted` confines its file tools to the folder; whether it follows a symlink out of it
+  is unverified. The plan says Codex can read outside the folder; what either agent reads goes to its provider.
+- Stop on an adopted job (one a previous Voice OS started) signals it only while its pid is still that job's
+  process (start time and command line), checked before SIGTERM and again before SIGKILL; a job file without a start
+  time is never adopted. When the job's first process ended on SIGTERM, what is left of its group is not sent SIGKILL
+  (Voice OS cannot tell those processes are its own any more).
 - Job folders are never pruned.
 - The agent may read secret files inside the repository (a `.env`) and send them to its provider; the approval says
   the folder, and the spoken answer and failure reasons are scrubbed, but the agent's own reading is not filtered.
