@@ -1,6 +1,7 @@
 # ADR-0006: One authorisation decision that every acting path calls
 
 - **Status:** Proposed (no code until Ahmad accepts it)
+- **See:** [RFC-01](../../rfcs/RFC-01-unified-authorization-gateway.md) (design approved 2026-11-11; implementation not approved)
 - **Context:** `policy.gate` (`policy.py:6-18`) has one call site, `Runtime._begin_step` (`runtime.py:587`). Forms
   (`forms.py`), the actor's own questions (`ptt.py:1191` ask, `1216` grant), draft revision (`writing.py`) ask the same
   `approvals.Broker` without `gate`; the field-send path binds its words with `dictation.words_digest`
