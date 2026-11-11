@@ -2467,3 +2467,17 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
   subtests, in 45.63 s** (1 unrelated GLib deprecation warning); test_benchmark: **16 passed, 44 subtests**.
   test_agentpipes + test_agentjobs alone before the docstring commit: 91 passed, 709 subtests. `mypy --strict src`:
   Success, 123 files. ruff: clean. ptt.py (1964) and autopilot.py (1092) unchanged.
+
+## 2026-11-11 07:20 MST — sec-s2-agent-pipelines-robustness review should-fixes, on c6e9318
+
+- New tests (test_agentjobs): GroupLeftoverTests::test_a_cancel_while_the_leftovers_end_keeps_the_answer (GRACE 1 s,
+  fake "leave" agent, cancel 0.2 s after its first process ended), SaveFailureTests::test_a_record_that_cannot_be_
+  written_at_all_is_said_in_one_line_and_the_watcher_ends_cleanly (every save raises ENOSPC; threading.excepthook and
+  stderr captured).
+- Before, on c6e9318 under the lock: 2 failed: "Cancelled the Codex job on Robotics-Sim; … seconds." instead of "No
+  Codex job is running. … is done."; an uncaught `OSError(28, 'No space left on device')` in the watcher thread.
+- After, under the lock: test_agentpipes, test_agentjobs, test_approvals, test_dictation, test_target_faults,
+  test_voice_regression, test_parse_golden, test_m2, test_size_budget, test_bound_targets, test_benchmark: **246
+  passed, 848 subtests, in 50.33 s** (1 unrelated GLib deprecation warning). `mypy --strict src`: Success, 123 files.
+  ruff: clean. Reviewer's finish_race.py on the fix: "during _finish: running = []", "cancel took: None final state:
+  done exit: 0", "child alive: False".

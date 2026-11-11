@@ -2143,3 +2143,16 @@ reproduced on an export of 5fcb40c before its fix.
 - **The pid-gone branch of `_own_group` needs a member (review/agentjobs-pid-gone-guard).** Besides "no process with
   another start time at that pid", a live member of the group must have the job's pid as its session id and a start
   time no earlier than the job's (`_member`, a scan of /proc stat). A zombie leader does not count.
+
+## 2026-11-11 — sec-s2-agent-pipelines-robustness review (07:20 MST)
+
+- **Settle first, then clean up (should 1).** `Board._finish` judges the job, sets its state, answer and error and
+  pops it from `_live` before it ends what the job left in its group. A cancel or Stop during that cleanup finds the
+  job done ("No Codex job is running. The last one, on Robotics-Sim, is done.") and the answer is kept; the reviewer's
+  finish_race.py now prints "running = []", "cancel took: None final state: done exit: 0", child gone. Trade-off: a
+  pipeline's next step can start while the previous step's leftovers are still being ended (at most GRACE_SECONDS +
+  2 s), and Stop no longer reaches a job in that cleanup (the cleanup itself is ending it).
+- **A failed save in the watcher (should 2).** `_finish` catches OSError from its save and prints one line,
+  `agentjobs: could not save job <id>: <error>`, to stderr (as schedules.py does); no traceback.
+- **Out of reach (should 3).** agents.md Limitations: a command that moves itself to another process group or session
+  escapes Stop, the time limit and the cleanup.

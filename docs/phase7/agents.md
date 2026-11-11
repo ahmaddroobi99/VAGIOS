@@ -203,6 +203,12 @@ grace of 2.0 s the ignoring case took 2032 ms median, above AGENTS.md's 500 ms t
   in its group (a command its agent ran) is ended before the job is settled, SIGTERM then SIGKILL after the grace
   time, by the same own-group test (2026-11-11): nothing of a finished job keeps running where no Stop reaches it. A
   job whose start time could not be read as it started (its process ended at once) is not checked this way.
+- Stop, the time limit and the cleanup after a job's end all signal the job's own process group. A command the agent
+  ran that moved itself to another process group (setpgid, as some shells and test runners do) or session is reached by
+  none of them, and can outlive the job (2026-11-11).
+- When the job's first process ends, the job is settled (its answer kept) before what it left in its group is ended, so
+  a cancel or Stop in that cleanup finds it done and keeps the answer; a pipeline's next step may start while that
+  cleanup still runs (at most the grace time plus 2 s) (2026-11-11).
 - A job whose record cannot be saved as it starts (a full disk) is ended at once and failed: "I could not keep a
   record of the Codex job, so I stopped it: No space left on device." (2026-11-11).
 - Job folders are never pruned.
