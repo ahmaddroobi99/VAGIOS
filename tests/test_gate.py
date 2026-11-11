@@ -1226,5 +1226,28 @@ class DetachedStatusTests(unittest.TestCase):
         self.assertEqual([found["path"] for found in _advice(report, "logs")], ["docs/status.d/other.md"], out)
 
 
+
+# Bringing the branch up to date (main merged into it after 59 commits): the revert check took the merge against its
+# first parent and arrived at the old fork point, not the new base. Fails on 8884b48.
+
+
+class MainMergedInRevertTests(unittest.TestCase):
+    def test_a_branch_that_merged_main_reverts_to_the_new_and_the_old_base(self):
+        repo = _repo(self)
+        _write(repo, "feature.txt", "feature\n")
+        _commit(repo, "feat: feature")
+        _git(repo, "checkout", "-q", "main")
+        _write(repo, "main.txt", "main\n")
+        _commit(repo, "feat: main")
+        _git(repo, "checkout", "-q", "feature")
+        _git(repo, "merge", "-q", "--no-ff", "-m", f"Merge branch 'main' into feature\n\n{TRAILER}\n", "main")
+        _write(repo, "later.txt", "later\n")
+        _commit(repo, "feat: later")
+        for args in ((), ("--base", "base")):
+            with self.subTest(base=args or "default"):
+                code, report, out = _gate(repo, *args, "--checks", "revert")
+                self.assertEqual(code, 0, out)
+
+
 if __name__ == "__main__":
     unittest.main()

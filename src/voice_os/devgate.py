@@ -505,11 +505,12 @@ def check_commits(options: Options, check: Check) -> None:
     check.detail["merges_not_judged"] = len(merges)
 
 
-def revert_onto(repo: Path, tree: str, commit: str) -> tuple[str | None, list[str]]:
-    """``git revert commit`` (-m 1 for a merge) applied to ``tree``: the new tree, or None and the conflicting paths.
-    A revert is the three-way merge of the tree with the commit's first parent, over the commit itself."""
-    done = git(repo, "merge-tree", "--write-tree", "--name-only", f"--merge-base={commit}", tree, f"{commit}^1",
-               check=False)
+def revert_onto(repo: Path, tree: str, commit: str, mainline: int = 1) -> tuple[str | None, list[str]]:
+    """``git revert -m <mainline> commit`` (-m 1 by default) applied to ``tree``: the new tree, or None and the
+    conflicting paths. A revert is the three-way merge of the tree with the commit's parent, over the commit
+    itself."""
+    done = git(repo, "merge-tree", "--write-tree", "--name-only", f"--merge-base={commit}", tree,
+               f"{commit}^{mainline}", check=False)
     lines = done.stdout.strip().splitlines()
     if done.returncode == 0 and lines:
         return lines[0], []
@@ -521,8 +522,11 @@ def revert_onto(repo: Path, tree: str, commit: str) -> tuple[str | None, list[st
 
 def check_revert(options: Options, check: Check) -> None:
     """The backup policy: the branch's first-parent commits, reverted newest first onto the head, apply cleanly and
-    arrive at the base's tree (the tier-2 proof pattern, on trees). How many commits revert alone onto the head is
-    information: a later entry appended under an earlier one makes the earlier one not revert alone."""
+    arrive at the base's tree (the tier-2 proof pattern, on trees). A first-parent merge whose second parent the
+    base already holds (main merged into the branch) is the last step: reverted against that second parent, it
+    takes away everything the branch had then, and older commits are not reverted again. How many commits revert
+    alone onto the head is information: a later entry appended under an earlier one makes the earlier one not
+    revert alone."""
     repo = options.repo
     if git(repo, "merge-base", "--is-ancestor", options.base, "HEAD", check=False).returncode != 0:
         check.add(Violation("revert", f"the base {options.base_ref} is not an ancestor of HEAD: the branch cannot be "
@@ -533,7 +537,10 @@ def check_revert(options: Options, check: Check) -> None:
     head_tree = out(repo, "rev-parse", "HEAD^{tree}")
     tree = head_tree
     for commit in commits:
-        reverted, conflicts = revert_onto(repo, tree, commit)
+        parents = out(repo, "rev-list", "--parents", "-n", "1", commit).split()[1:]
+        main_merged = len(parents) >= 2 and git(repo, "merge-base", "--is-ancestor", parents[1], options.base,
+                                                check=False).returncode == 0
+        reverted, conflicts = revert_onto(repo, tree, commit, 2 if main_merged else 1)
         if reverted is None:
             subject = out(repo, "log", "-1", "--format=%s", commit)
             check.add(Violation("revert", f"reverting {commit[:7]} {subject!r} after the commits above it conflicts "
@@ -542,6 +549,8 @@ def check_revert(options: Options, check: Check) -> None:
                                 conflicts[0] if conflicts else None))
             break
         tree = reverted
+        if main_merged:
+            break
     arrives = check.status == "pass" and tree == out(repo, "rev-parse", f"{options.base}^{{tree}}")
     if check.status == "pass" and not arrives:
         check.add(Violation("revert", "reverting the branch's commits does not give the base's tree",
