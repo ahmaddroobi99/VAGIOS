@@ -1,4 +1,4 @@
-"""The append-only audit log: what a record keeps of a secret.
+"""The append-only audit log: what a record keeps of a secret, and what "what failed" answers from it.
 
 Every secret below is invented. The log is a temporary file, read back as written, so a test sees what a later
 session (or a report quoting records) would find on disk.
@@ -58,6 +58,29 @@ class RedactionTests(unittest.TestCase):
                                                "api_key": "[redacted]"})
         self.assertEqual((record["outcome"], record["verified"], record["evidence"]),
                          ("Opened the page.", True, "title changed"))
+
+
+class LastFailureTests(unittest.TestCase):
+    def test_a_pending_approval_preview_or_cancel_is_not_a_failure(self):
+        log = AuditLog()
+        # The shapes Runtime writes: a step that waits for approve, a dry run, a stop and a rejected approval's ask.
+        log.append({"capability": "files.save", "approval": "pending",
+                    "outcome": "The new file x. Say approve to Save.", "verified": False, "evidence": "waiting"})
+        self.assertEqual(log.last_failure(), "Nothing has failed.")
+        log.append({"capability": "close_window", "approval": "not_required", "outcome": "Would close the window.",
+                    "verified": False, "evidence": "dry run"})
+        log.append({"capability": "close_window", "approval": "cancelled", "outcome": "Stopped.", "verified": False,
+                    "evidence": "cancelled"})
+        self.assertEqual(log.last_failure(), "Nothing has failed.")
+
+    def test_the_last_real_failure_is_still_said_past_later_waiting_records(self):
+        log = AuditLog()
+        log.append({"capability": "click", "approval": "approved", "outcome": "The click did not change the page.",
+                    "verified": False, "evidence": "nothing changed after click"})
+        log.append({"capability": "files.save", "approval": "pending",
+                    "outcome": "The new file x. Say approve to Save.", "verified": False, "evidence": "waiting"})
+        self.assertEqual(log.last_failure(),
+                         "The click did not change the page. Evidence: nothing changed after click.")
 
 
 if __name__ == "__main__":

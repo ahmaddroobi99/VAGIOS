@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from voice_os.contracts import Outcome, classify
 from voice_os.files import scrub_text
 from voice_os.paths import append_private
 
@@ -79,8 +80,12 @@ class AuditLog:
         return clean
 
     def last_failure(self) -> str:
+        """The newest record of something that failed. A step that waits for approval, a dry run's preview and a stop
+        did not fail, so they are passed over."""
         for item in reversed(self.records):
             if item.get("verified") is not False:
+                continue
+            if classify(item) in {Outcome.WAITING, Outcome.CANCELLED} or item.get("evidence") == "dry run":
                 continue
             outcome = str(item.get("outcome") or "").strip()
             if not outcome:
