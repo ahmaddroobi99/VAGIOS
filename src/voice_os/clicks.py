@@ -58,26 +58,87 @@ CONSEQUENTIAL = frozenset(
         "share", "subscribe", "unsubscribe", "donate", "reset", "empty", "trash", "agree", "accept",
         "allow", "authorize", "grant", "approve", "apply", "upload", "tweet", "reply", "download",
         "commit", "push", "sync", "comment", "fork", "replace", "overwrite",
+        # Money, bookings, credentials, accounts, visibility and the machine itself (s1-click-label-wordlist-gaps):
+        # a payment, a donation, a subscription or a sale; a booking; a revoked or deactivated credential or
+        # account; a release or a change of who can see something; signing up; wiping, formatting, restarting or
+        # shutting down; signing out (it can end unsaved work); an export writes the data out.
+        "payment", "donation", "subscription", "sell", "book", "reserve", "reservation", "revoke", "deactivate",
+        "unpublish", "release", "visibility", "register", "signup", "wipe", "format", "reboot", "restart",
+        "shutdown", "poweroff", "logout", "signout", "export",
     }
 )
 # Labels of several words that do the same although none of their words does alone: Firefox's "Save File" downloads,
 # an add-on page's "Add to Firefox" installs into this profile (a plain "save" or "add" stays an ordinary click), and
 # GitHub's "Create pull request" (draft or not), "Create repository" and "Create issue" publish (a plain "create" and
-# the "Pull requests" tab stay ordinary clicks).
+# the "Pull requests" tab stay ordinary clicks). "Check out", "sign up", "sign out", "log out", "shut down", "power
+# off" and "make public" are phrases because "check", "sign", "log", "shut", "power" and "make" are ordinary.
 CONSEQUENTIAL_PHRASES = frozenset({("save", "file"), ("add", "to", "firefox"), ("pull", "request"),
-                                   ("create", "repository"), ("create", "issue")})
+                                   ("create", "repository"), ("create", "issue"), ("check", "out"), ("sign", "up"),
+                                   ("sign", "out"), ("log", "out"), ("log", "off"), ("shut", "down"),
+                                   ("power", "off"), ("make", "public"), ("make", "private")})
+# A credential or an account is changed only with one of these words anywhere in the label: "Generate new token",
+# "Change password", "Close my account". A bare "My account", "Password" field or "Keyboard" stays ordinary.
+_CREDENTIALS = frozenset({"password", "passphrase", "passkey", "token", "key", "pin", "2fa"})
+_CREDENTIAL_ACTIONS = frozenset({"change", "new", "generate", "regenerate", "rotate", "update", "set", "create",
+                                 "add", "reset", "revoke", "remove", "delete", "disable", "enable"})
+_ACCOUNT_ACTIONS = frozenset({"close", "disable", "cancel", "terminate", "suspend", "deactivate", "delete",
+                              "remove"})
+CONSEQUENTIAL_PAIRS = ((_CREDENTIALS, _CREDENTIAL_ACTIONS), (frozenset({"account"}), _ACCOUNT_ACTIONS))
+# Lists that are opened, not acted on, whose names are plurals of the words above: Firefox's and the file manager's
+# "Downloads", GitHub's "Commits" and "Releases" tabs, a site's "Orders", "Posts" or "Comments". They stay ordinary,
+# as do the adjectives of a page's small print ("All rights reserved", "Registered", "Released").
+_LISTS = frozenset({"downloads", "uploads", "commits", "releases", "orders", "posts", "comments", "replies",
+                    "exports", "bookings", "reservations", "reserved", "registered", "released", "formatted"})
+
 # Keys are pressed, not clicked; Enter is never pressed by voice.
 KEY_LABELS = frozenset({"enter", "return", "escape", "tab", "space", "backspace"})
 PRONOUNS = frozenset({"it", "that", "this", "there", "here"})
 
 
+def _bases(token: str) -> list[str]:
+    """The token and the words it may be an inflection of: "deleting" delete, "sends" send, "applied" apply,
+    "submitted" submit. A list's name (_LISTS) is only itself."""
+    found = [token]
+    if token in _LISTS or len(token) < 4:
+        return found
+    for suffix, endings in (("ies", ("y",)), ("ied", ("y",)), ("ing", ("", "e")), ("ed", ("", "e")),
+                            ("es", ("", "e")), ("s", ("",))):
+        if token.endswith(suffix):
+            stem = token[: -len(suffix)]
+            found += [stem + ending for ending in endings]
+            if suffix in {"ing", "ed"} and len(stem) > 2 and stem[-1] == stem[-2]:
+                found.append(stem[:-1])
+    return found
+
+
+def _base(token: str) -> str:
+    """The consequential word a token is a form of, or the token itself."""
+    return next((base for base in _bases(token) if base in CONSEQUENTIAL), token)
+
+
+def _phrase_base(token: str) -> str:
+    """The word of a phrase or pair a token is a form of ("checking" check, "passwords" password), or the token."""
+    words = {word for phrase in CONSEQUENTIAL_PHRASES for word in phrase}
+    words |= {word for nouns, verbs in CONSEQUENTIAL_PAIRS for word in nouns | verbs}
+    return next((base for base in _bases(token) if base in words), token)
+
+
 def consequential(words: list[str]) -> set[str]:
-    """The words of a label, and its phrases of several words, that make clicking it consequential."""
-    found = set(CONSEQUENTIAL.intersection(words))
+    """The words of a label, and its phrases of several words, that make clicking it consequential, as they are
+    written in the label (a phrase or pair joined by spaces). Inflections count: "deleting", "sends"."""
+    tokens = [token for word in words for token in re.findall(r"[a-z0-9]+", word.casefold())]
+    found = {token for token in tokens if _base(token) in CONSEQUENTIAL}
+    bases = [_phrase_base(token) for token in tokens]
     for phrase in CONSEQUENTIAL_PHRASES:
         size = len(phrase)
-        if any(tuple(words[start : start + size]) == phrase for start in range(len(words) - size + 1)):
-            found.add(" ".join(phrase))
+        for start in range(len(bases) - size + 1):
+            if tuple(bases[start : start + size]) == phrase:
+                found.add(" ".join(tokens[start : start + size]))
+    for nouns, verbs in CONSEQUENTIAL_PAIRS:
+        noun = next((index for index, base in enumerate(bases) if base in nouns), None)
+        verb = next((index for index, base in enumerate(bases) if base in verbs), None)
+        if noun is not None and verb is not None:
+            found.add(" ".join(tokens[index] for index in sorted({verb, noun})))
     return found
 
 

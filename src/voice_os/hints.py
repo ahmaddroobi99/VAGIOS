@@ -48,7 +48,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from voice_os import clicks
-from voice_os.clicks import CONSEQUENTIAL, ClickTarget, _look, changed, consequential, tier_for_label
+from voice_os.clicks import ClickTarget, _look, changed, consequential, tier_for_label
 from voice_os.dictation import plain_title, window_in_use
 from voice_os.packs import Match, Pack, PackCapability
 from voice_os.pagecontrol import robot_check
@@ -140,7 +140,9 @@ def _risky(tokens: list[str]) -> list[str]:
 
     def first(item: str) -> int:
         words = item.split()
-        return next(start for start in range(len(tokens)) if tokens[start : start + len(words)] == words)
+        # A pair ("new … token") need not be in a row: it comes where its first word does.
+        return next((start for start in range(len(tokens)) if tokens[start : start + len(words)] == words),
+                    next((start for start, token in enumerate(tokens) if token == words[0]), len(tokens)))
 
     return sorted(found, key=first)
 
@@ -192,7 +194,7 @@ def label_of(run: list[Word]) -> Label | None:
     if len(text.replace(" ", "")) < 2 and min(word.conf for word, _tokens in head) < SURE:
         return None
     rest = [token for _word, tokens in parts[MAX_WORDS:] for token in tokens]
-    risky = list(dict.fromkeys(token for token in rest if token in CONSEQUENTIAL))
+    risky = list(dict.fromkeys(token for token in rest if consequential([token])))
     # A phrase of several words that the cut after MAX_WORDS parts ("click here to save | file") or that the rest holds.
     kept = text.split()
     risky += [phrase for phrase in _risky(kept + rest) if " " in phrase and phrase not in consequential(kept)]
