@@ -1212,5 +1212,19 @@ class CollectCrlfTests(unittest.TestCase):
         self.assertEqual((code, report["collected"]), (0, []), out)
 
 
+class DetachedStatusTests(unittest.TestCase):
+    def test_changing_another_batchs_status_file_on_a_detached_head_is_advised(self):
+        repo = _repo(self)
+        _write(repo, "docs/status.d/other.md", "# other\n")
+        _commit(repo, "docs(status): other")
+        _git(repo, "tag", "-f", "base")
+        _git(repo, "checkout", "-q", "--detach")
+        _write(repo, "docs/status.d/other.md", "# other, rewritten\n")
+        _commit(repo, "docs(status): rewrite other")
+        code, report, out = _gate(repo, "--base", "base", "--checks", "logs", "--committed")
+        self.assertEqual(code, 0, out)
+        self.assertEqual([found["path"] for found in _advice(report, "logs")], ["docs/status.d/other.md"], out)
+
+
 if __name__ == "__main__":
     unittest.main()

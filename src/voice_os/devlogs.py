@@ -108,18 +108,20 @@ def findings(base: Tree, trees: list[Tree], *, integrator: bool, branch: str | N
                     continue
                 if finding not in found:
                     found.append(finding)
-    if not integrator and branch:
+    if not integrator:
+        # On a detached HEAD (no branch name) the batch is unknown: every changed status file is advised.
         for path in base.list(STATUS_DIR):
             match = _NAMES[STATUS_DIR].match(path[len(STATUS_DIR) + 1:])
-            if match is None or match["batch"] == branch:
+            if match is None or (branch and match["batch"] == branch):
                 continue
             before = base.read(path)
             where = [tree.name for tree in trees if tree.read(path) != before]
             if where:
-                found.append(Finding(f"{path} is batch {match['batch']!r}'s status, and this branch ({branch!r}) "
-                                     f"changes or removes it (in {', '.join(where)})", f"restore it (git checkout "
-                                     f"<base> -- {path}) and write docs/status.d/{branch}.md, unless this branch is "
-                                     "that batch's rework", path, advice=True))
+                who = f"this branch ({branch!r})" if branch else "this detached HEAD (no branch names the batch)"
+                found.append(Finding(f"{path} is batch {match['batch']!r}'s status, and {who} changes or removes it "
+                                     f"(in {', '.join(where)})", f"restore it (git checkout <base> -- {path}) and "
+                                     "write docs/status.d/<this batch>.md, unless this is that batch's rework", path,
+                                     advice=True))
     return found
 
 
