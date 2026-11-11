@@ -512,6 +512,35 @@ class SaveFailureTests(PipelineFixture):
         self.assertIsNone(self.record("claude"))
 
 
+class LateCancelTests(PipelineFixture):
+    def test_cancel_after_the_step_ended_says_it_had_ended_and_claims_no_time(self):
+        """"cancel the pipeline" just after step 1's job ended, before the pipeline took its answer: nothing was
+        cancelled or measured, so no duration is said."""
+        from voice_os import agentpipes
+
+        entered, release = threading.Event(), threading.Event()
+        real = agentpipes.Pipelines._settle
+
+        def held(pipes, pipe, index, job):
+            if index == 0:
+                entered.set()
+                release.wait(10)
+            return real(pipes, pipe, index, job)
+
+        with mock.patch.object(agentpipes.Pipelines, "_settle", held):
+            self.approve()
+            self.assertTrue(entered.wait(10))
+            said = self.actor.accept("cancel the pipeline")
+            release.set()
+            saved = self.settled()
+        self.assertEqual(said, "Cancelled the pipeline on Robotics-Sim; step 1 of 2, Codex, had already ended before "
+                               "the cancel reached it. Step 2, Claude Code, was not run.")
+        self.assertNotIn("seconds", self.actor.runtime.notes.get(agentpipes.CANCEL_NOTE, ""))
+        self.assertEqual((saved["state"], [step["state"] for step in saved["steps"]]), ("cancelled", ["done", "skipped"]))
+        time.sleep(0.3)
+        self.assertIsNone(self.record("claude"))
+
+
 class RestartTests(PipelineFixture):
     def _left(self, jobs: Path, first: str, second: str, job_state: str = "running", job_error: str = "") -> str:
         """A pipeline a Voice OS left running on disk: step 1's job (its process gone) and step 2."""

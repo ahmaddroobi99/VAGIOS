@@ -401,7 +401,8 @@ class Pipelines:
     def cancel(self, pipe_id: str) -> tuple[Pipeline | None, Job | None, float | None]:
         """"cancel the pipeline": marked first, then its running step's process group ended and waited for
         (agentjobs.Board.cancel). The pipeline as cancelled (None when it was not running), the job that was running
-        (None between steps) and the seconds until its group was gone."""
+        (None between steps) and the seconds until its group was gone (None when that job had already ended before
+        the cancel reached it: nothing was ended, so nothing was measured)."""
         live, job = self._mark(pipe_id, CANCELLED, "you cancelled it")
         if live is None or job is None:
             return (copy.deepcopy(live) if live is not None else None), None, None
@@ -610,10 +611,17 @@ def run_cancel(_arguments: dict[str, str], ctx: Any) -> str:
     if job is None:
         ctx.notes[CANCEL_NOTE] = "cancelled between steps; process groups gone: True"
         return f"Cancelled the pipeline on {pipe.where()} {at}.{_not_run(pipe, index)}"
+    if took is None:
+        # Its job had ended before the cancel reached it (Board.cancel found it no longer running): no time is said.
+        index = next((number for number, stage in enumerate(pipe.steps) if stage.job == job.id), index)
+        stage = pipe.steps[index]
+        ctx.notes[CANCEL_NOTE] = (f"job {job.id} had already ended; process groups gone: "
+                                  f"{agentjobs._gone(job.pid)}")
+        return (f"Cancelled the pipeline on {pipe.where()}; step {index + 1} of {len(pipe.steps)}, {stage.label}, had "
+                f"already ended before the cancel reached it.{_not_run(pipe, index)}")
     gone = agentjobs._gone(job.pid)
-    ctx.notes[CANCEL_NOTE] = f"job {job.id} cancelled; process groups gone: {gone}; {took or 0.0:.3f} s"
-    ended = (f"its processes ended within {took or 0.0:.2f} seconds" if gone
-             else "its processes did not all end yet")
+    ctx.notes[CANCEL_NOTE] = f"job {job.id} cancelled; process groups gone: {gone}; {took:.3f} s"
+    ended = f"its processes ended within {took:.2f} seconds" if gone else "its processes did not all end yet"
     return f"Cancelled the pipeline on {pipe.where()} {at}; {ended}.{_not_run(pipe, index)}"
 
 
