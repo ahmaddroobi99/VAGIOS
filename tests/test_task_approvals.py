@@ -402,6 +402,7 @@ class CancelTaskTests(unittest.TestCase):
                                   {"part": 1, "do": "what windows are open"}, {"part": 2, "do": "save the file"}))
         older = actor.tasks.create("older", "open the old notes", ["open mousepad", "what windows are open"], [1, 0],
                                    "sentence")
+        actor.tasks.move(older, "planned")
         actor.tasks.move(older, "failed")
         run = actor.orchestrator.hooks.run
 

@@ -336,16 +336,22 @@ class RecoveryTests(unittest.TestCase):
         flaky, store = Flaky("GitHub did not open.", 1, _spec()), TaskStore(None)
         orchestrator = flaky.orchestrator(store)
         steps = ["open git hub", "open git hub one", "open git hub two", "open git hub three"]
-        said = orchestrator.start("goal", steps[:2], task_id="t1")
-        self.assertTrue(said.startswith("Done"), said)
+        # The first run is held before step 3 ("pause the task"), so the task is interrupted with two steps left.
+        # Until GIOS Phase C unit 2 this test ran two steps to completed, appended two more and ran them, a move
+        # (completed -> running) no production path makes and the task store now refuses; the assertions on the
+        # continuation are unchanged.
+        held = {"now": True}
+        orchestrator.hooks.held = lambda task: held["now"] and task.next_index() >= 2
+        said = orchestrator.start("goal", steps, task_id="t1")
+        self.assertTrue(said.startswith("Did open git hub. Did open git hub one. Paused the task before step 3"), said)
         task = store.get("t1")
         assert task is not None
-        # Two more steps of the same task, run as a continuation (as after an approval or a resume).
-        task.steps += steps[2:]
-        task.step_states += ["pending", "pending"]
-        task.tiers += [1, 1]
-        task.specs += [replace(_spec(), action_id="t1:2"), replace(_spec(), action_id="t1:3")]
-        said = orchestrator.run(task, 2)
+        self.assertEqual((task.status, task.step_states), ("interrupted", ["verified", "verified", "pending",
+                                                                           "pending"]))
+        # The continuation, as a resume runs it (LongTasks.go_on).
+        held["now"] = False
+        with store.resuming("t1"):
+            said = orchestrator.run(task, 2)
         self.assertTrue(said.startswith("Step 4, open git hub three: GitHub did not open."), said)
         self.assertEqual(len(flaky.ran), 2 * recovery.MAX_RECOVERIES + 1)
 
