@@ -1120,5 +1120,21 @@ class CommittedUntrackedTests(unittest.TestCase):
         self.assertIn("tests/helper.py", str(found["message"]))
 
 
+class CollectSeparatorTests(unittest.TestCase):
+    def test_a_marker_after_another_line_separator_does_not_hide_a_later_entry(self):
+        quoted = "<!-- collected from docs/log.d/2026-11-11-z.testlog.md -->"
+        for separator in ("\r", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"):
+            with self.subTest(separator=repr(separator)):
+                repo = _repo(self)
+                _write(repo, "docs/log.d/2026-11-11-a.testlog.md", f"## a\n\n- quoting{separator}{quoted}\n")
+                _commit(repo, "docs: entry a")
+                self.assertEqual(_gate(repo, "--collect", "--integrator")[0], 0)
+                _write(repo, "docs/log.d/2026-11-11-z.testlog.md", "## z\n\n- z ran\n")
+                _commit(repo, "docs: entry z")
+                code, report, out = _gate(repo, "--collect", "--integrator")
+                self.assertEqual((code, report["collected"]), (0, ["docs/log.d/2026-11-11-z.testlog.md"]), out)
+                self.assertIn("- z ran", (repo / "docs/TESTLOG.md").read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main()

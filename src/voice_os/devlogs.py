@@ -111,6 +111,9 @@ def findings(base: Tree, trees: list[Tree], *, integrator: bool, branch: str | N
 
 _MARKER = "<!-- collected from {path} -->"
 # A line of an entry that looks like a marker: escaped when collected, so it can never stand for another entry's.
+# A line is what "\n" ends, here (re.MULTILINE's ^ follows only "\n") and in the marker set (str.split("\n")):
+# str.splitlines would also split at \r, \v, \f, \x1c-\x1e, \x85, U+2028 and U+2029, and a marker after one of
+# those would count without ever having been escaped.
 _MARKER_LIKE = re.compile(r"^(\s*)<!--\s*collected from", re.MULTILINE)
 
 
@@ -143,7 +146,7 @@ def collect(repo: Path, trailer: str) -> dict[str, object]:
         if target not in texts:
             data = head.read(target)
             texts[target] = _decoded(data, target) if data is not None else ""
-            markers[target] = set(texts[target].splitlines())
+            markers[target] = set(texts[target].split("\n"))
         marker = _MARKER.format(path=path)
         if marker in markers[target]:
             continue
