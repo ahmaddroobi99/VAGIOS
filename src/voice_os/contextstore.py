@@ -8,7 +8,8 @@ Three kinds of memory, kept apart:
   and file in use, the last web search and its result titles, the page and the file last opened, the page summaries,
   and the file or folder last made. After every step the runtime runs, each item whose notes changed is cleaned by
   one sanitizer and written through to ``state/context.sqlite3`` with the task it belongs to, when it was remembered
-  and when it expires (RETENTION_SECONDS after its last change). The window restores them at start (a search made
+  and when it expires (RETENTION_SECONDS after its last change; each page summary RETENTION_SECONDS after it was
+  made, by a time kept with it in the file only). The window restores them at start (a search made
   before the restart only as information, which never chooses a pick); the command line keeps them in memory, as it
   keeps tasks.
 - Execution history: ``state/audit.jsonl`` (voice_os.audit, voice_os.recall). It is read, never copied here.
@@ -244,10 +245,18 @@ def _clean_summaries(raw: dict[str, Any]) -> dict[str, Any] | None:
         link = clean_link(raw.get("summary_url"))
         if link:
             kept["summary_url"] = link
+        stamp = _time(raw.get("summary_time"))
+        if stamp is not None:
+            kept["summary_time"] = stamp
     reports = raw.get("reports")
     if isinstance(reports, list):
-        entries = []
-        for entry in reports[-MAX_REPORTS:]:
+        # Each entry's time, as the file keeps it (_stamped): only when there is one for every entry.
+        stamps = raw.get("report_times")
+        times = stamps if isinstance(stamps, list) and len(stamps) == len(reports) else []
+        entries: list[list[str]] = []
+        kept_times: list[float | None] = []
+        first = max(0, len(reports) - MAX_REPORTS)
+        for index, entry in enumerate(reports[first:], first):
             if not isinstance(entry, (tuple, list)) or len(entry) < 2:
                 continue
             name, text = clean_text(entry[0]), clean_text(entry[1], MAX_SUMMARY)
@@ -259,9 +268,58 @@ def _clean_summaries(raw: dict[str, Any]) -> dict[str, Any] | None:
                 if len(entry) > 3 and isinstance(entry[3], str) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", entry[3]):
                     kept_entry.append(entry[3])
                 entries.append(kept_entry)
+                kept_times.append(_time(times[index]) if times else None)
         if entries:
             kept["reports"] = entries
+            if all(stamp is not None for stamp in kept_times):
+                kept["report_times"] = kept_times
     return kept or None
+
+
+# The times _stamped adds to the summaries item: on disk only, never in the session's notes.
+_SUMMARY_TIMES = ("report_times", "summary_time")
+
+
+def _time(value: Any) -> float | None:
+    """A time as the file keeps one: a finite number of seconds; None for anything else."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value or abs(value) == float("inf"):
+        return None
+    return float(value)
+
+
+def _without_times(values: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in values.items() if key not in _SUMMARY_TIMES}
+
+
+def _stamped(values: dict[str, Any], before: dict[str, Any] | None, now: float) -> dict[str, Any]:
+    """The summaries item's values with the time of each page summary (REQ-P8-005.8, S3 2026-11-11
+    memory/report-summaries-outlive-retention): a summary ``before`` held keeps its time, a new one gets ``now``. Each
+    expires RETENTION_SECONDS after its own time (ContextStore._expire_reports), not after the newest one's."""
+    held: dict[str, float] = {}
+    if before is not None:
+        for entry, stamp in zip(before.get("reports") or [], before.get("report_times") or [], strict=False):
+            held.setdefault(json.dumps(entry), float(stamp))
+    stamped = _without_times(values)
+    if "reports" in stamped:
+        stamped["report_times"] = [held.get(json.dumps(entry), now) for entry in stamped["reports"]]
+    if "summary" in stamped:
+        same = before is not None and before.get("summary") == stamped["summary"] and "summary_time" in before
+        stamped["summary_time"] = float(before["summary_time"]) if same and before is not None else now
+    return stamped
+
+
+def _fresh(values: dict[str, Any], since: float) -> dict[str, Any] | None:
+    """The summaries item's values without the page summaries whose time is ``since`` or earlier; None when none is
+    left."""
+    kept = dict(values)
+    reports, times = list(kept.pop("reports", [])), list(kept.pop("report_times", []))
+    pairs = [(entry, stamp) for entry, stamp in zip(reports, times, strict=False) if stamp > since]
+    if pairs:
+        kept["reports"], kept["report_times"] = [entry for entry, _ in pairs], [stamp for _, stamp in pairs]
+    if "summary" in kept and float(kept.get("summary_time", since)) <= since:
+        for key in ("summary", "summary_url", "summary_time"):
+            kept.pop(key, None)
+    return kept if _without_times(kept) else None
 
 
 def _load_summaries(values: dict[str, Any]) -> dict[str, Any]:
@@ -805,6 +863,13 @@ class ContextStore:
         except (ValueError, RecursionError):
             stored = None
         values = _cleaned(item, value) if item is not None else None
+        if item is not None and item.name == "summaries" and values is not None:
+            # A row written before each summary had its time: every summary takes the row's first time (the oldest
+            # it can be), so none is kept longer than it was said. Those whose time is up are let go here.
+            if not all(key in values for key, part in (("report_times", "reports"), ("summary_time", "summary"))
+                       if part in values):
+                values = _stamped(values, None, created)
+            values = _fresh(values, self.clock() - self.retention)
         if item is None or values is None:
             self._apply([], [name], scope=scope)
             return
@@ -999,6 +1064,8 @@ class ContextStore:
                 task = self.current_task(active_only=True)
             values = item.clean(raw)
             old = self.entries.get(item.name)
+            if values is not None and item.name == "summaries":
+                values = _stamped(values, old.values if old is not None else None, now)
             created = old.created if old is not None and old.task == task else now
             self._order += 1
             entry = Entry(item.name, task, created, now, now + self.retention, values, self._order, scope,
@@ -1023,7 +1090,32 @@ class ContextStore:
             self._expired_paths[(self._active_scope, entry.item)] = (
                 named_paths(entry.item, BY_NAME[entry.item].load(values)) if values is not None else set())
         self._drop([entry.item for entry in gone], notes)
+        self._expire_reports(notes, moment)
         return [entry.item for entry in gone]
+
+    def _expire_reports(self, notes: dict[str, Any], moment: float) -> None:
+        """The page summaries whose own time is up leave the session's report and the file; the rest stay, with their
+        times (_stamped). A summary the session holds that the file does not (refused, or not written yet) is left."""
+        entry = self.entries.get("summaries")
+        if entry is None or entry.values is None:
+            return
+        fresh = _fresh(entry.values, moment - self.retention)
+        if fresh == entry.values:
+            return
+        gone = [part for part in entry.values.get("reports") or [] if part not in (fresh or {}).get("reports", [])]
+        reports = notes.get("reports")
+        if gone and isinstance(reports, list):
+            left = [part for part in reports if (_clean_summaries({"reports": [part]}) or {}).get("reports", [None])[0]
+                    not in gone]
+            if left:
+                notes["reports"] = left
+            else:
+                notes.pop("reports", None)
+        if "summary" in entry.values and (fresh is None or "summary" not in fresh):
+            notes.pop("summary", None)
+            notes.pop("summary_url", None)
+        writes, deletes = self._rewritten(["summaries"], notes)
+        self._apply(writes, deletes)
 
     def _let_go(self, names: list[str], notes: dict[str, Any]) -> None:
         """These items leave the session's notes and what is remembered (the file is changed by the caller)."""
@@ -1049,7 +1141,10 @@ class ContextStore:
                 continue
             raw = _raw(item, notes)
             self._seen[(self._active_scope, name)] = _mark(raw)
+            before = entry.values
             entry.values = item.clean(raw) if raw else None
+            if entry.values is not None and name == "summaries":
+                entry.values = _stamped(entry.values, before, self.clock())
             if not raw:
                 self.entries.pop(name, None)
             if entry.values is None:
@@ -1170,7 +1265,8 @@ class ContextStore:
         values = item.clean(raw) if raw else None
         held = self.stored(scope=self._active_scope).get(name)
         expected = None if values is None else json.loads(json.dumps(values, sort_keys=True))
-        return not self.failed and (held[1] if held is not None else None) == expected
+        found = _without_times(held[1]) if held is not None else None
+        return not self.failed and found == expected
 
     def forget_all(self, notes: dict[str, Any]) -> list[str]:
         """Forget every item, in the session and in the file (rows of any item, known or not)."""

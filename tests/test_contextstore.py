@@ -32,7 +32,7 @@ from voice_os.fileagent import run_forget_context, verify_forget_context
 from voice_os.options import place
 from voice_os.ptt import Actor
 from voice_os.remember import bind_open_again, run_correct_wrong, run_forget_last, run_recall_context
-from voice_os.report import AgentSettings
+from voice_os.report import AgentSettings, add_to_report
 
 WIKI = "https://en.wikipedia.org/wiki/Kalman_filter"
 
@@ -442,6 +442,75 @@ class ExpiryTests(Base):
         self.assertEqual(store.expire(notes), ["file"])
         self.assertEqual(notes, {})
         self.assertNotIn(b"notes.txt", self.raw())
+
+
+class ReportRetentionTests(Base):
+    """S3 2026-11-11 memory/report-summaries-outlive-retention: every page summary was kept 7 days after the newest
+    one, because the report is one item whose time renewed with each change."""
+
+    DAY = 24 * 3600.0
+
+    def two_pages(self) -> tuple[ContextStore, dict[str, object]]:
+        notes: dict[str, object] = {}
+        store = self.store()
+        add_to_report(notes, "Old page", "Old summary text.", "https://en.wikipedia.org/wiki/Old")
+        store.sync(notes)
+        self.clock.now += 6 * self.DAY
+        add_to_report(notes, "Newer page", "Newer summary text.", "https://en.wikipedia.org/wiki/New")
+        store.sync(notes)
+        return store, notes
+
+    def test_each_page_summary_expires_seven_days_after_its_own_time(self):
+        store, notes = self.two_pages()
+        self.clock.now += 1 * self.DAY - 1
+        store.expire(notes)
+        self.assertEqual([entry[0] for entry in notes["reports"]], ["Old page", "Newer page"])
+        self.clock.now += 1
+        store.sync(notes)
+        self.assertEqual([entry[0] for entry in notes["reports"]], ["Newer page"])
+        self.assertNotIn(b"Old summary", self.raw())
+        self.assertEqual(store.entries["summaries"].said(), "the summary of Newer page")
+        again = self.store()
+        restored: dict[str, object] = {}
+        again.restore(restored)
+        self.assertEqual([entry[0] for entry in restored["reports"]], ["Newer page"])
+        self.clock.now += 6 * self.DAY
+        self.assertEqual(self.store().restore({}), 0)
+        self.assertNotIn(b"Newer summary", self.raw())
+
+    def test_an_old_summary_is_dropped_at_start_too(self):
+        self.two_pages()
+        self.clock.now += 1 * self.DAY
+        restored: dict[str, object] = {}
+        self.store().restore(restored)
+        self.assertEqual([entry[0] for entry in restored["reports"]], ["Newer page"])
+        self.assertNotIn(b"Old summary", self.raw())
+
+    def test_what_do_you_remember_no_longer_names_an_expired_summary(self):
+        store, notes = self.two_pages()
+        self.clock.now += 1 * self.DAY
+        said = run_recall_context({"scope": "all"}, SimpleNamespace(notes=notes, memory=store))
+        self.assertIn("the summary of Newer page", said)
+        self.assertNotIn("Old page", said)
+
+    def test_a_row_written_before_summaries_had_times_takes_the_rows_first_time(self):
+        store, notes = self.two_pages()
+        with sqlite3.connect(self.path) as db:
+            value = json.loads(db.execute("SELECT value FROM items WHERE item = 'summaries'").fetchone()[0])
+            value.pop("report_times")
+            db.execute("UPDATE items SET value = ?", (json.dumps(value),))
+        self.clock.now += 1 * self.DAY
+        # Both summaries take the row's first time, six days before the newer one was made: both are let go.
+        self.assertEqual(self.store().restore({}), 0)
+        self.assertNotIn(b"summary text", self.raw())
+
+    def test_a_summary_summarized_again_takes_the_new_time(self):
+        store, notes = self.two_pages()
+        add_to_report(notes, "Old page", "Old summary, again.", "https://en.wikipedia.org/wiki/Old")
+        store.sync(notes)
+        self.clock.now += 1 * self.DAY
+        store.expire(notes)
+        self.assertEqual([entry[0] for entry in notes["reports"]], ["Newer page", "Old page"])
 
 
 class DamageTests(Base):
