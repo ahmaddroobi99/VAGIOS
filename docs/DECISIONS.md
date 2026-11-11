@@ -2074,3 +2074,31 @@ change/fix/tests steps (tier 1) reached the first ready cloud provider with no q
   meets `Runtime._begin_step`'s tier comparison when it fires on a cloud route and is refused there (read from
   the code; not exercised by a test in this batch).
   `tests/test_deepseek_routes.py`'s step-time-limit test now says approve first.
+
+## 2026-11-11 — Cloud route consent, review rework (`fix/sec-s2-cloud-route-consent`)
+
+Review verdict request_changes (state/backups/program/s2-2026-11-11/sec-s2-cloud-route-consent.review.json).
+
+- **Every cloud model the run may reach is named, and only those are asked (must).** The bound `route` is now every
+  ready cloud model of the step's route, in the order they are asked, joined by ", " (`llm.route_label`; labels
+  are cleaned by `llm.route_name`, so a label cannot hold the separator). The question reads "Say approve to send
+  project files to OpenRouter deepseek/deepseek-v4.1-flash, or if it fails Groq llama-3.3-70b, cloud models, to …"
+  (`controls.route_phrase`). Before the run, `llm.routed` computes the route again: if it is not the approved one
+  (a key removed, a provider out of credit, a provider newly ready), nothing is sent and the reply is "The cloud
+  models changed since I asked, so I sent nothing. Say it again." Otherwise the chain keeps only the named cloud
+  models and its local models. A provider's own fallback models (`Provider.fallbacks`, e.g. openai/gpt-4o
+  behind DeepSeek flash at OpenRouter) are inside the named provider: same company, same key; they are not listed.
+- **Schedules (should 1).** `Runtime.spec_for` runs the route binder for ROUTED capabilities (not window-tied), so a
+  schedule stores tier 2 on a cloud route and its preview says "It will ask you to say approve each time"; the fire
+  asks, naming the providers. A fire whose route changed is refused with "Where it would send its files changed
+  since you scheduled it (now: …), so I did not run it. Schedule it again." instead of "Its words now mean another
+  command".
+- **Words (should 2).** Readiness replies say "the local model" only on a local route (`llm.model_words`), else "a
+  language model"; free questions say "answering questions needs a language model" and "The model could not
+  answer"; their audit evidence falls back to "the model". Free questions keep the chain (the person's own words).
+- **Rewrites (should 3).** With `cloud_screen_text yes` and a cloud model first, a rewrite asks first (the actor's
+  own tier-2 question): "Say approve to send the draft to …, to make it shorter, or reject."; after approve the
+  route is checked again and the revision preview follows as before (a second approve changes the editor).
+  `rewrite.offer`, `rewrite.unavailable`; ptt.py stays at 1964 lines.
+- **Tests (should 4).** The tier test pins each base tier on a local route (explain_failures, explain_file 0;
+  propose_fix, propose_tests, propose_change, explain_architecture, describe_screen 1).

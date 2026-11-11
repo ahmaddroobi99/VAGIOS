@@ -2425,3 +2425,20 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
   `scripts/capability_catalog.py --check`: up to date. ptt.py 1964, autopilot.py 1092. PASS.
 - Changed expectation: test_deepseek_routes `test_propose_change_bounds_the_chain_by_its_step_time_limit` says
   approve before the change is proposed (the cloud route is tier 2 now); its time-limit assertions are unchanged.
+
+## 2026-11-11 — sec-s2-cloud-route-consent review rework
+
+- Test-first: `tests/test_cloud_route.py` grows to 21 tests (NamedProvidersTests 4, ScheduledRouteTests 2,
+  HonestWordsTests 3, the exact-tier test). On the previous head 2fe0d03 (export cloud-route-2fe0d03): **9 failed,
+  12 passed** — every new test failed (failover named one provider, key removal sent to Groq/refusal missing,
+  schedule preview "runs without asking" and "Its words now mean another command", "The local model could not
+  answer", rewrite sent with no question). On 24ad410: **26 failed, 2 passed**. Output:
+  `state/backups/program/s2-2026-11-11/sec-s2-cloud-route-consent.rework-before.txt` and `.rework-before-base.txt`.
+- After: test_cloud_route, test_revision, test_codehelp, test_autonomy, test_size_budget, test_deepseek_routes,
+  test_secret_withholding, test_autofix, test_schedules, test_patches, test_fixes, test_assistant,
+  test_handsfree: **257 passed, 409 subtests**. Changed expectations: test_codehelp's no-model free question says
+  "a language model"; test_deepseek_routes' time-limit test names both pro and flash in the question.
+- The 71 test files that import a changed module (now runtime and report too) or use these commands or schedules,
+  plus test_parse_golden, test_m2, test_size_budget, test_fuzzy, test_phase7_flow: **1530 passed, 5447 subtests,
+  0 failed, in 145.41s**. `mypy --strict src`: Success, 123 files. ruff: clean. Catalog: up to date. ptt.py 1964,
+  autopilot.py 1092. PASS.

@@ -87,8 +87,8 @@ With a cloud provider, the planning prompt (your goal, window titles, step resul
 
 - Plans and checks: your goal, window titles and step results always. Also page text (`cloud_page_text`), command output (`cloud_command_output`), screen text (`cloud_screen_text`) and the options "choose for me" picks from (`cloud_choice_text`).
 - Summaries: page text, only while `cloud_page_text` is `yes`.
-- Code and change requests: project files, only while `cloud_files` is `yes`, and only after `approve`: each of these commands asks "Say approve to send project files to <provider>, a cloud model, to …" when a cloud model would answer (tier 2). With `no`, or when the local model would answer, they go to the local model and never fall through to the cloud.
-- "describe my screen" and the rewrites of a draft: the local model only, unless `cloud_screen_text` is `yes`; then a cloud description asks first, naming the provider.
+- Code and change requests: project files, only while `cloud_files` is `yes`, and only after `approve`: each of these commands asks "Say approve to send project files to <provider>, or if it fails <next>, cloud models, to …" when a cloud model would answer (tier 2); only those providers may get them, and nothing is sent if they changed before you approve. With `no`, or when the local model would answer, they go to the local model and never fall through to the cloud.
+- "describe my screen" and the rewrites of a draft: the local model only, unless `cloud_screen_text` is `yes`; then a cloud description or rewrite asks first, naming the providers.
 
 To keep one kind of request away from DeepSeek, remove `openrouter` (and `openrouter-pro`) from its `route` line. To keep it off every cloud provider, use `route <purpose> local`. To use no cloud provider at all, set `providers local`. Secret-looking text is withheld before any request is sent.
 
