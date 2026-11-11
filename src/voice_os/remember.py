@@ -168,10 +168,8 @@ def _apply_correction(phrase: str, notes: dict[str, Any], home: Path) -> str:
         option = correction_folder(wanted, home)
         if option is None:
             return ""
-        place = notes.get("place")
-        updated = dict(place) if isinstance(place, dict) else {}
-        updated["folder"] = option.raw
-        notes["place"] = updated
+        # As any new folder does, the correction drops the old folder's file (REQ-P8-005.3).
+        remember_place(notes, folder=Path(option.raw))
         return option.raw
     return ""
 

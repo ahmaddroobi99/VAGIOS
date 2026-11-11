@@ -470,6 +470,15 @@ class ProjectScopeTests(MemoryTestCase):
         self.assertEqual(place(actor.runtime.notes)[0], self.home / "Downloads")
         self.assertFalse(actor.runtime.audit.records[-1]["verified"])
 
+    def test_a_corrected_folder_overwrites_the_place_and_the_old_folders_file_is_not_in_use(self):
+        # REQ-P8-005.3: the correction overwrites the place, as any new folder does (options.remember_place).
+        actor = self.actor()
+        self.assertTrue(actor.accept("find the latest version of my resume").startswith("The newest is Resume_2026"))
+        self.assertEqual(actor.accept("no the folder is documents"), "I will use Documents as the folder in use.")
+        self.assertEqual(place(actor.runtime.notes), (self.home / "Documents", None))
+        self.assertEqual(actor.memory.stored()["place"][1], {"place": {"folder": str(self.home / "Documents")}})
+        self.assertNotIn(b"Resume_2026", self.raw())
+
     def test_a_folder_correction_is_remembered_with_the_step_that_made_it(self):
         # Found in review of 887215c: the correction wrote its row itself, before the step's own write-through, so the
         # row kept no capability, task or verification.
