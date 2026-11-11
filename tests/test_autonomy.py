@@ -502,6 +502,18 @@ class LoopTests(unittest.TestCase):
                                "2 parts, 2 steps.")
         self.assertIsNone(pilot.paused)
 
+    def test_the_check_models_remark_comes_after_the_record_and_is_labelled(self):
+        # sec-s3 s3-model-say-replaces-report: the check model's "say" led the reply in place of the step's own.
+        model = Scripted(_plan(["what windows are open"], {"part": 1, "do": "what windows are open"}),
+                         {"parts": [{"part": 1, "done": True, "why": "listed"}], "say": "I sent the email."})
+        pilot, rounds = self._pilot(model)
+        said = pilot.start("what windows are open")
+        self.assertEqual(rounds, [(["what windows are open"], [0])])
+        self.assertTrue(said.startswith("ran 1 Every part of the request was carried out and checked: 1 part, 1 step."),
+                        said)
+        self.assertTrue(said.endswith("The checking model's own words, not a record of what ran: I sent the email."),
+                        said)
+
     def test_the_step_limit_holds(self):
         steps = [{"part": 1, "do": "scroll down"}] * 15
         model = Scripted(_plan(["scroll a lot"], *steps))

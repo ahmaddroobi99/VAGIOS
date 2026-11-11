@@ -237,9 +237,12 @@ class CheckAndLimitsTests(unittest.TestCase):
         self.assertEqual(runs.calls, [["open my downloads folder"], ["move my newest download to my documents folder"]])
         # Asked once only: the second check is not a reason to replan again.
         self.assertEqual(len(model.prompts), 4)
-        self.assertTrue(said.startswith("I moved the newest file."), said)
+        # Voice OS's own record first; the check model's remark after it, labelled as the model's (sec-s3).
+        self.assertTrue(said.startswith("Move my newest download to my documents folder: done."), said)
         # The part was redone by the new steps, so it counts as done (it stayed "not done" before 2026-11-01).
-        self.assertTrue(said.endswith("Every part of the request was carried out and checked: 1 part, 2 steps."), said)
+        self.assertTrue(said.endswith("Every part of the request was carried out and checked: 1 part, 2 steps. The "
+                                      "checking model's own words, not a record of what ran: I moved the newest file."),
+                        said)
 
     def test_a_part_that_asks_for_three_summaries_is_not_done_with_one(self):
         # Live, 2026-11-01: the second result failed, a replan wrote into Mousepad instead, and the run said all three
@@ -268,7 +271,8 @@ class CheckAndLimitsTests(unittest.TestCase):
         self.assertIn("no registered capability", model.prompts[3])
         self.assertEqual(runs.calls[-1], ["open the second result", "summarize this page", "open the third result",
                                           "summarize this page", "save the summary to a text file called robot notes two"])
-        self.assertTrue(said.endswith("checked: 3 parts, 9 steps."), said)
+        self.assertTrue(said.endswith("checked: 3 parts, 9 steps. The checking model's own words, not a record of "
+                                      "what ran: Three pages summarized and saved."), said)
 
     def test_a_decision_that_cannot_be_made_is_replanned(self):
         # Live, 2026-11-01: "choose a filename for the summary file" failed and the save after it was only skipped.

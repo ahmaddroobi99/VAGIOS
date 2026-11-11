@@ -967,8 +967,6 @@ class Autopilot:
             if not _short_of(session, number):
                 session.undone.add(number)
         missing = [(number, part) for number, part in enumerate(plan.parts, 1) if not _part_done(session, number)]
-        if answer:
-            last = answer
         if not missing:
             # Every part done means every step was verified by code: there is nothing else to tell apart.
             closing = (f"Every part of the request was carried out and checked: {len(plan.parts)} "
@@ -983,7 +981,8 @@ class Autopilot:
                                + (["Say resume the task to try again."] if self._retryable(session) else []))
         # A tail that already begins with the last reply replaces it; otherwise both are said.
         head = tail if tail and last and tail.startswith(last) else " ".join(text for text in (last, tail) if text)
-        return f"{head} {closing}".strip()
+        remark = f"The checking model's own words, not a record of what ran: {answer}" if answer else ""
+        return " ".join(text for text in (head, closing, remark) if text)
 
     def _retryable(self, session: Session) -> bool:
         """True when "resume the task" tries a failed step again and runs nothing the plan already ran: the plan's last
