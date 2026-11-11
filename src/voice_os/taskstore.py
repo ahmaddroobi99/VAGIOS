@@ -18,6 +18,15 @@ checkpoint after it ran (StepCheckpoint: its outcome, whether it was
 verified, its evidence and what it produced, each kept short). Together with
 the step marked running with its spec before it starts, every step is
 checkpointed twice. Older files gain the column with no checkpoints.
+
+Schema 4 (Phase 11, voice_os.longtask) added two tables: ``budgets``, a
+long task's step and time budget and what it used, and ``confirmations``,
+one row a confirmed step (its capability, its spec's digest, how it was
+confirmed and when: by its own check, or found done by a check after a
+restart). They are made with CREATE TABLE IF NOT EXISTS whatever number the
+file has (a file of schema 2 or 3 gains them empty), hold no spoken replies,
+page text or dictated words, and go with their task when it is trimmed or
+forgotten; rows whose task is gone are deleted when the file opens.
 """
 
 from __future__ import annotations
@@ -36,7 +45,7 @@ from voice_os.contracts import ActionSpec, Outcome
 from voice_os.paths import open_private, private_dir, set_aside
 from voice_os.snapshot import KEEP_CHARS, ContextSnapshot
 
-SCHEMA = 3
+SCHEMA = 4
 
 # The task state machine. "interrupted" is set at start for tasks a crash or exit left open.
 STATUSES = (
@@ -48,6 +57,34 @@ OPEN = frozenset({"created", "planned", "awaiting_approval", "running", "verifyi
 KEEP_TASKS = 200
 # A step's own states: not started, started (may have happened), verified, failed, skipped.
 STEP_STATES = ("pending", "running", "verified", "failed", "skipped")
+# How a confirmation's step was confirmed: its own check passed when it ran, or, after a restart cut it off, a check of
+# its effect found it had happened (voice_os.longtask), so it was not run again.
+CONFIRMED = ("verified", "found")
+
+
+@dataclass(frozen=True)
+class Budget:
+    """A long task's limits (voice_os.longtask) and what it has used of them. A budget only stops work: it never
+    approves a step, and every step still asks its own approval when it runs."""
+
+    steps: int
+    seconds: float
+    used_steps: int = 0
+    used_seconds: float = 0.0
+    # Why it stopped the task ("" while some is left).
+    stopped: str = ""
+
+
+@dataclass(frozen=True)
+class Confirmation:
+    """One confirmed step of a task (voice_os.longtask), written before the next step starts; its data checkpoint is
+    the task's StepCheckpoint for that step."""
+
+    index: int
+    capability: str
+    digest: str
+    how: str
+    at: float
 
 
 @dataclass(frozen=True)
@@ -169,6 +206,18 @@ class TaskStore:
                     db.execute("ALTER TABLE tasks ADD COLUMN specs TEXT NOT NULL DEFAULT '[]'")
                 if "results" not in columns:
                     db.execute("ALTER TABLE tasks ADD COLUMN results TEXT NOT NULL DEFAULT '[]'")
+                db.execute(
+                    "CREATE TABLE IF NOT EXISTS budgets (task_id TEXT PRIMARY KEY, steps INTEGER, seconds REAL, "
+                    "used_steps INTEGER NOT NULL DEFAULT 0, used_seconds REAL NOT NULL DEFAULT 0, "
+                    "stopped TEXT NOT NULL DEFAULT '')"
+                )
+                db.execute(
+                    "CREATE TABLE IF NOT EXISTS confirmations (task_id TEXT, idx INTEGER, capability TEXT, digest TEXT, "
+                    "how TEXT, at REAL, PRIMARY KEY (task_id, idx))"
+                )
+                # Rows whose task is gone (an older Voice OS's forget knows only the tasks table) go now.
+                db.execute("DELETE FROM budgets WHERE task_id NOT IN (SELECT id FROM tasks)")
+                db.execute("DELETE FROM confirmations WHERE task_id NOT IN (SELECT id FROM tasks)")
                 # Raised, never lowered: a file a newer Voice OS wrote keeps its own number.
                 if int(db.execute("PRAGMA user_version").fetchone()[0]) < SCHEMA:
                     db.execute(f"PRAGMA user_version = {SCHEMA}")
@@ -223,6 +272,50 @@ class TaskStore:
         task.step_states[index] = state
         self._save(task)
 
+    def set_budget(self, task_id: str, budget: Budget) -> None:
+        self._write("INSERT OR REPLACE INTO budgets (task_id, steps, seconds, used_steps, used_seconds, stopped) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (task_id, budget.steps, budget.seconds, budget.used_steps, budget.used_seconds, budget.stopped))
+
+    def budget(self, task_id: str) -> Budget | None:
+        """A long task's budget; None for a task that has none."""
+        row = self._one("SELECT steps, seconds, used_steps, used_seconds, stopped FROM budgets WHERE task_id = ?",
+                        (task_id,))
+        return None if row is None else Budget(int(row[0]), float(row[1]), int(row[2]), float(row[3]), str(row[4]))
+
+    def confirm(self, task_id: str, point: Confirmation) -> None:
+        if point.how not in CONFIRMED:
+            raise ValueError(point.how)
+        self._write("INSERT OR REPLACE INTO confirmations (task_id, idx, capability, digest, how, at) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (task_id, point.index, point.capability, point.digest, point.how, point.at))
+
+    def confirmations(self, task_id: str) -> list[Confirmation]:
+        db = self._connect()
+        try:
+            rows = db.execute("SELECT idx, capability, digest, how, at FROM confirmations WHERE task_id = ? ORDER BY idx",
+                              (task_id,)).fetchall()
+        finally:
+            if self.path is not None:
+                db.close()
+        return [Confirmation(int(row[0]), str(row[1]), str(row[2]), str(row[3]), float(row[4])) for row in rows]
+
+    def _write(self, sql: str, values: tuple[object, ...]) -> None:
+        db = self._connect()
+        with db:
+            db.execute(sql, values)
+        if self.path is not None:
+            db.close()
+
+    def _one(self, sql: str, values: tuple[object, ...]) -> tuple[Any, ...] | None:
+        db = self._connect()
+        try:
+            row = db.execute(sql, values).fetchone()
+        finally:
+            if self.path is not None:
+                db.close()
+        return None if row is None else tuple(row)
+
     def checkpoint(self, task: StoredTask, index: int, result: StepCheckpoint) -> None:
         """Step ``index``'s checkpoint after it ran, written at once."""
         if len(task.results) < len(task.steps):
@@ -275,6 +368,8 @@ class TaskStore:
         db = self._connect()
         with db:
             count = db.execute("DELETE FROM tasks").rowcount
+            db.execute("DELETE FROM budgets")
+            db.execute("DELETE FROM confirmations")
         if self.path is not None:
             db.close()
         return int(count)
@@ -293,6 +388,9 @@ class TaskStore:
                 "DELETE FROM tasks WHERE id NOT IN (SELECT id FROM tasks ORDER BY updated DESC LIMIT ?)",
                 (KEEP_TASKS,),
             )
+            # A trimmed task's budget and confirmations go with it.
+            db.execute("DELETE FROM budgets WHERE task_id NOT IN (SELECT id FROM tasks)")
+            db.execute("DELETE FROM confirmations WHERE task_id NOT IN (SELECT id FROM tasks)")
         if self.path is not None:
             db.close()
 

@@ -431,6 +431,40 @@ when it stopped and may have happened; check it first." Look at the screen, then
 `task history` gives the last three tasks and how far each got. `cancel the task` drops the unfinished task.
 `forget my task history` waits for `approve`; the audit log is kept.
 
+### Long tasks, their budget and how far along they are (Phase 11)
+
+```text
+long task within thirty minutes and twenty steps make a folder called alpha in my documents folder then create a text file called notes in my documents folder then close this window
+how far along are you
+```
+
+`long task` and then the steps, one after another, makes a task with a budget of its own: at most the steps and the
+time you say (minutes or hours, up to 30 steps and 8 hours). Without them it is twice the number of steps you said
+and 30 minutes. Only the time the steps run counts (a step's approved run included), so time while Voice OS is
+closed, or while a step waits for your approve, does not. A step counts against the step budget as soon as it starts,
+so a step a crash cut off counts too. The reply starts with
+the budget: "Long task, with a budget of 20 steps and 30 minutes." Each step runs with its own check, and every
+step of tier 2 or 3 still asks `approve` or `approve submit` when its turn comes. A budget never approves anything:
+when it runs out, the task stops before the next step ("I stopped before step 4 of 6 because its budget of 3 steps is
+used up. I did not run: …") and nothing more of it runs.
+
+`how far along are you` (with or without the name in front) says how many steps are done, when the last one was
+confirmed, what the task is doing or waiting for, and what the budget has used, for example:
+
+```text
+Task: <goal>. 1 of 3 steps are done. The last one was confirmed 2 minutes ago. Step 2, close this window, is waiting
+for your approval. Budget used: 2 of 6 steps and less than a minute of 30 minutes.
+```
+
+After a restart, `resume the task` goes on with a long task without running a confirmed step again. A step that was
+running when Voice OS stopped is never repeated blind: when Voice OS can look at what it makes (a new folder or
+file), it looks. Found, you hear "…, and it had happened: the file notes.txt is in Documents now. I will not run it
+again."; not found, "…, and it did not happen: … So I run it again." A step that only reads runs again. Any other
+step is reported, not repeated: "… may have happened. I cannot check it, so I will not run it again; check it
+yourself.", and `approve` goes on from the step after it. Each verified step leaves a checkpoint in
+`state/tasks.sqlite3` (what the step was and when it was confirmed, never what was said or read);
+`forget my task history` deletes them with the tasks.
+
 ### Continue the plan
 
 ```text
@@ -926,6 +960,7 @@ before anything is typed. A list or a button with the keyboard is still refused,
 |---|---|---|
 | `autopilot search the web for model predictive control and summarize the first result` (also `agent …`) | A model plans known commands for the goal. Each step runs with its own tier and its own check, up to 30 steps, with at most two replans. The final reply keeps done, failed, unconfirmed, blocked, skipped and not run apart (see [Resume](#6-resume)). | each step as its tier says |
 | `continue the plan`, `resume the task`, `task history` | See [Resume](#6-resume). | `approve` for a step that may have happened |
+| `long task <steps>`, `long task within <minutes> and <n> steps <steps>`, `how far along are you` | A task with its own step and time budget, and its progress. See [Long tasks](#long-tasks-their-budget-and-how-far-along-they-are-phase-11). | each step as its tier says |
 | `summarize this page`, then `save the summary to a text file called source test` | The file, in Documents, holds one block per page: its title, its web address (or "(web address not read)"), and its summary. To read the address Voice OS presses Ctrl+L and Ctrl+Insert in Firefox, only after checking that Firefox is in front, and puts your clipboard back. The keyboard is then left in the address bar. | nothing |
 | `model status` | Which model answers now, the routes, and today's cloud use. | nothing |
 

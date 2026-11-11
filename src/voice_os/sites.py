@@ -466,7 +466,9 @@ HELP_TOPICS: dict[str, tuple[tuple[str, ...], str]] = {
     "everyday": (("everyday", "time", "timers", "reminders", "questions"), (
         "Say what time is it, set a timer for ten minutes, or remind me in an hour to call home. "
         "Ask a question, such as how does a kalman filter work, and the local model answers in words. "
-        "Say model status to hear which local model can answer. ")),
+        "Say model status to hear which local model can answer. "
+        "Say long task, then the steps, for a task with a budget of steps and minutes; "
+        "say how far along are you to hear how far it got. ")),
 }
 _HELP_OPENING = "I'm Layla. Say my name first, as in Layla, open firefox. Say stop to stop me. "
 

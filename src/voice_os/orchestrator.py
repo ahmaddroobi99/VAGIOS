@@ -20,7 +20,10 @@ window's Pause), it holds before the next step: that step does not run and
 is not failed, and the task is left interrupted, so "resume the task" (or a
 plan's "continue the plan") goes on from it. A step that may have happened
 unconfirmed is never repeated. Limits: MAX_STEPS steps, MAX_SECONDS in all,
-and no command more than MAX_REPEATS times in one task.
+and no command more than MAX_REPEATS times in one task. A long task
+(voice_os.longtask) has a budget of its own instead of MAX_STEPS and
+MAX_SECONDS (Hooks.budget), checked before every step and before a resume;
+a budget only stops work, and never stands in for a step's approval.
 
 Plan validation (Phase 8 M8.2, plan_problem) refuses the whole task before
 anything runs when a step needs a step that does not come after it ran (a
@@ -42,7 +45,7 @@ from typing import Any
 
 from voice_os.contracts import APPROVALS, VERIFY_LEVELS, ActionResult, ActionSpec, Outcome, result_from_records
 from voice_os.snapshot import ContextSnapshot
-from voice_os.taskstore import StepCheckpoint, StoredTask, TaskStore
+from voice_os.taskstore import Budget, StepCheckpoint, StoredTask, TaskStore
 
 MAX_STEPS = 10
 MAX_SECONDS = 300.0
@@ -80,12 +83,20 @@ class Hooks:
     hand: Callable[[ActionSpec | None], None] = lambda _spec: None
     # The desktop after a step ran (voice_os.runtime.Runtime.observed), for its checkpoint; None when not read.
     observed: Callable[[], ContextSnapshot | None] = lambda: None
+    # Before each step (the task, the step's index): None for a task with no budget of its own (MAX_SECONDS applies),
+    # "" while its budget has room, or why the budget stops it (a clause such as "its budget of 5 steps is used up").
+    budget: Callable[[StoredTask, int], str | None] = lambda _task, _index: None
+    # A step is about to run (the task, the step's index): written before it can have any effect, so a step a crash
+    # cuts off still counts against a long task's budget.
+    begins: Callable[[StoredTask, int], None] = lambda _task, _index: None
+    # A step's run ended, or its approved run did (the task, the step's index, the seconds by the orchestrator's clock).
+    ran: Callable[[StoredTask, int, float], None] = lambda _task, _index, _seconds: None
 
 
-def check_limits(steps: list[str]) -> str:
+def check_limits(steps: list[str], most: int = MAX_STEPS) -> str:
     """Why a list of steps is refused before anything runs, or ""."""
-    if len(steps) > MAX_STEPS:
-        return f"That is {len(steps)} steps; I run at most {MAX_STEPS} in one task. Say fewer at a time."
+    if len(steps) > most:
+        return f"That is {len(steps)} steps; I run at most {most} in one task. Say fewer at a time."
     repeated = [step for step, count in Counter(steps).items() if count > MAX_REPEATS]
     if repeated:
         return f"The task repeats {repeated[0]} more than {MAX_REPEATS} times, so I did not start it."
@@ -132,6 +143,8 @@ class Orchestrator:
         self.waiting_request: Any = None
         # The task whose steps run now (run), so what a step leaves to remember belongs to it (voice_os.contextstore).
         self.running: StoredTask | None = None
+        # When the waiting step's approved run began (approving), for its seconds (after_approval); None otherwise.
+        self.approved_at: float | None = None
 
     def validate(self, steps: list[str], first: int = 0, given: Sequence[ActionSpec | None] = (),
                  needs: Sequence[Sequence[int]] = ()) -> tuple[list[int], list[ActionSpec | None], str]:
@@ -165,10 +178,13 @@ class Orchestrator:
         return tiers, specs, plan_problem(steps, later, needs)
 
     def start(self, goal: str, steps: list[str], tiers: list[int] | None = None, source: str = "sentence",
-              task_id: str = "", specs: Sequence[ActionSpec | None] = (), needs: Sequence[Sequence[int]] = ()) -> str:
+              task_id: str = "", specs: Sequence[ActionSpec | None] = (), needs: Sequence[Sequence[int]] = (),
+              budget: Budget | None = None, most: int = MAX_STEPS) -> str:
         """Plan, store and run a task. ``specs``: the steps' ActionSpecs when a checked plan made them already;
-        ``needs``: for each step, the numbers of the steps it needs (plan_problem checks they come before it)."""
-        refused = check_limits(steps)
+        ``needs``: for each step, the numbers of the steps it needs (plan_problem checks they come before it);
+        ``budget``: a long task's own budget, stored with it before its first step (``most``: its step limit). A long
+        task is validated as any other (plan_problem included)."""
+        refused = check_limits(steps, most)
         if refused:
             return refused
         checked, made, refused = self.validate(steps, given=specs, needs=needs)
@@ -176,6 +192,8 @@ class Orchestrator:
             return refused
         task_id = task_id or uuid.uuid4().hex[:12]
         task = self.store.create(task_id, goal, steps, tiers or checked, source, _stamped(task_id, made))
+        if budget is not None:
+            self.store.set_budget(task_id, budget)
         self.store.move(task, "planned", self.hooks.screen())
         return self.run(task, 0)
 
@@ -187,6 +205,11 @@ class Orchestrator:
         once, and keeps that spec. A spec that could not be read back refuses the task."""
         if task.unreadable:
             return f"Its stored plan cannot be used: {task.unreadable}. I did not start it, so nothing ran."
+        spent = self.hooks.budget(task, first)
+        if spent:
+            # Ended here, as _run ends it: never offered again, and an older unfinished task can be.
+            self.store.move(task, "cancelled", self.hooks.screen())
+            return f"It stopped because {spent}, so nothing more of it runs."
         _tiers, specs, refused = self.validate(task.steps, first, task.specs)
         if not refused:
             task.specs = _stamped(task.task_id, specs)
@@ -223,7 +246,13 @@ class Orchestrator:
             step = steps[index]
             left = steps[index + 1 :]
             rest = f" I did not run: {', '.join(left)}." if left else ""
-            if self.clock() - began > MAX_SECONDS:
+            budget = self.hooks.budget(task, index)
+            if budget:
+                # A long task's own budget: it stops the task here, and nothing more of it runs.
+                self.store.move(task, "cancelled", self.hooks.screen())
+                return " ".join([*done, f"I stopped before step {index + 1} of {total} because {budget}. I did not "
+                                        f"run: {', '.join(steps[index:])}."])
+            if budget is None and self.clock() - began > MAX_SECONDS:
                 self.store.move(task, "failed", self.hooks.screen())
                 return f"I stopped before step {index + 1}: the task ran longer than {int(MAX_SECONDS // 60)} minutes.{rest}"
             if self.hooks.paused():
@@ -237,12 +266,15 @@ class Orchestrator:
             self.hooks.announce(f"Step {index + 1} of {total}: {step}.")
             self.store.move(task, "running")
             self._mark(task, index, "running")
+            self.hooks.begins(task, index)
             # The step runs from its stored spec, as planned; its words are not planned again.
             self.hooks.hand(task.specs[index] if index < len(task.specs) else None)
+            started = self.clock()
             try:
                 said, records = self.hooks.run(step)
             finally:
                 self.hooks.hand(None)
+                self.hooks.ran(task, index, self.clock() - started)
             self.store.move(task, "verifying")
             result = result_from_records(records, said)
             self._checkpoint(task, index, result)
@@ -317,6 +349,7 @@ class Orchestrator:
             return
         self._mark(task, index, "running")
         self.store.move(task, "running")
+        self.approved_at = self.clock()
 
     def still_waiting(self) -> None:
         """The words said did not grant the waiting step, so it did not run: it waits for its approve again."""
@@ -332,6 +365,9 @@ class Orchestrator:
         if task is None:
             return ""
         self.waiting_task, self.waiting_request = None, None
+        if self.approved_at is not None:
+            self.hooks.ran(task, index, self.clock() - self.approved_at)
+            self.approved_at = None
         result = result_from_records(records, said)
         self._checkpoint(task, index, result)
         if result.outcome is Outcome.SUCCEEDED:

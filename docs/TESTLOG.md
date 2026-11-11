@@ -2285,3 +2285,55 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
 - **Targeted run** under the lock (23:55–23:57 MST), the same 49 files plus test_approvals, models present:
   **1228 passed, 4178 subtests, 1 warning (PyGI)** in 95.47 s. `mypy --strict src`: no issues in 119 files. ruff:
   clean. Catalog check: up to date. `ptt.py` 1987, `autopilot.py` 1092.
+
+## 2026-11-10 — p11-long-horizon (2026-11-10 23:33 MST)
+
+- **New `tests/test_longtask.py`, 12 tests** on a fake desktop (`tests.test_windows.WindowDesk`, a scratch home):
+  the budget and steps from the words; refusals; "how far along are you" with and without the name; a checkpoint on
+  disk before the next step starts, with no spoken words in the file; a step budget and a time budget (fake clock)
+  stopping the task and nothing more of it running; a budget never approving a tier 2 step before or after a restart;
+  the end-to-end path (three steps, a crash after step 2's file was made, a new actor on the same tasks file,
+  progress, resume, the file found and not made again, step 3 asking its own approve, completion, checkpoints
+  `verified, found, verified`); a step cut off before its effect run again; a step that cannot be checked reported
+  and not repeated; a read-only step run again; forget removing budgets and checkpoints.
+- **Fail before:** on an export of `f50a5fd` (`state/backups/program/overnight-2026-11-11/exports/p11-base`) the file
+  does not collect (`ModuleNotFoundError: No module named 'voice_os.longtask'`); the actor there answers "how far
+  along are you" with "No command does that, and answering questions needs the local model: no local model is set
+  up." and the long task sentence with "I did not catch that."
+- **Pass after:** 12 passed. Related files (orchestrator, task approvals, engine, action specs, makefiles, private
+  state, prepared specs, step tokens, autonomy, capability contract, form submit): 264 passed, 735 subtests.
+  `test_parse_golden`, `test_voice_regression`, `test_m2`: 27 passed, 75 subtests.
+- **Every test file importing a changed module** (parse, ptt, taskstore, orchestrator, makefiles, or the actor
+  helper; 72 files) under the lock: **1429 passed, 1 warning, 4867 subtests passed in 113.80s**. After the mypy fix
+  (the `marked` hook composition): longtask, orchestrator, engine, task approvals, autonomy, action specs,
+  makefiles, parse golden, voice regression, m2: 226 passed, 251 subtests. `mypy --strict src`: Success, 119 source
+  files. `ruff check src tests scripts`: All checks passed. Catalog check: up to date (no capability added).
+  `ptt.py` 1973 lines (was 1987), `autopilot.py` 1092, unchanged. Not run: the full suite (the lead's), anything live.
+
+## 2026-11-10 — p11-long-horizon review rework (2026-11-10 23:51 MST)
+
+- Six new tests in `tests/test_longtask.py`, each failing on `43d5657` (the reviewed head) and passing after:
+  crash-cut step counted (before: used_steps seen while running `[0, 1]`, expected `[1, 2]`); a spent budget found on
+  resume ends the task and the older task is offered (before: progress said "It stopped while step 2 … Say resume the
+  task to go on. Budget used: 1 of 2 steps"); found checkpoint counted only for a skipped step (before: "2 of 3 steps
+  are done"); orphan rows deleted on open (before: `[1, 2]` rows); an approved run adds its seconds (before:
+  0.0022 s); "the long task is boring" not a long task, and help names it (before: "I did not find the steps in is
+  boring …"). One expectation changed on purpose: the end-to-end progress line now says "2 of 6 steps" (the cut-off
+  step counts). 18 passed.
+- Reviewer's 13 files plus test_m3, test_fuzzy (help), test_private_state, test_prepared_specs under the lock: **336
+  passed, 1149 subtests passed in 26.57s**. `mypy --strict src`: Success, 119 files. `ruff`: All checks passed.
+  `ptt.py` 1974 lines (budget 1987), `autopilot.py` 1092.
+
+## 2026-11-10 — merge of integrate/overnight (9d4e8a9, feat/p8-observed) into feat/p11-long-horizon (2026-11-10 23:58 MST)
+
+- Conflicts: taskstore.py (docstring, imports, table creation, checkpoint methods), orchestrator.py (docstring,
+  imports, Hooks, start), ptt.py (Hooks wiring), DECISIONS.md and TESTLOG.md (both kept). New test
+  `test_a_schema_3_file_gains_the_budget_and_confirmation_tables_and_keeps_its_rows`.
+- Under the lock: test_longtask, test_observed, test_action_specs, test_orchestrator, test_engine,
+  test_task_approvals, test_autonomy, test_reliability, test_scenario, test_phase7_flow, test_target_binding,
+  test_target_faults, test_schedules, test_parse_golden, test_voice_regression, test_m2: **307 passed, 1 failed, 279
+  subtests**. The failure, `test_reliability.py::StopTests::test_stop_drops_a_waiting_submit_and_ends_dictation`
+  (expects "Say approve submit to submit the form in Firefox.", gets 'The field in Firefox ends with "Hello"; I will
+  press Enter there once. Say approve submit …'), also fails on a plain export of 9d4e8a9 (1 failed, 3 passed), so it
+  comes from integrate/overnight, not from this merge. `mypy --strict src`: Success, 120 files. ruff: clean. Catalog:
+  up to date.

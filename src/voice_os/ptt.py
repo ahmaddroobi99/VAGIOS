@@ -39,6 +39,7 @@ from voice_os.layla import Switch, saved_switch, spoken_setting
 from voice_os.text import normalize
 from voice_os.webcatalog import BY_KEY as WEB_SITES
 from voice_os.writing import WriteResult, Writer
+from voice_os.longtask import LongTasks
 from voice_os.resume import ResumeDraft
 from voice_os.paths import STATE
 from voice_os.actorschedules import ActorSchedules
@@ -331,12 +332,16 @@ class Actor:
                 spec=self.runtime.spec_for, stale=self.runtime.spec_problem, hand=self.runtime.hold,
                 asked=lambda: self.approvals.current,
                 paused=lambda: self.paused, observed=self.runtime.observed,
-                # A plan's checklist, the orb and "what are you doing" follow the step in hand (Autopilot.track).
-                marked=lambda task, index, state: self.autopilot.track(task.task_id, index, state),
+                # A plan's checklist, the orb and "what are you doing" follow the step in hand (Autopilot.track); a
+                # verified step's confirmation is written first. A long task's budget stops it (voice_os.longtask).
+                marked=lambda task, index, state: self.long.marked(task, index, state, then=self.autopilot.track),
+                budget=lambda *at: self.long.budget(*at), begins=lambda *at: self.long.begins(*at),
+                ran=lambda *at: self.long.ran(*at),
             ),
             self.tasks,
         )
         self.runtime.on_prepared = self.orchestrator.prepared
+        self.long = LongTasks(self)
         self.approving_task: Any = None
         # One spoken goal, observed and re-planned round by round (voice_os.autopilot).
         self.autopilot = Autopilot(
@@ -1224,6 +1229,9 @@ class Actor:
         """Task history, resume, cancel and forget; None when the words are none of these."""
         if text in _TASK_HISTORY:
             return self._task_history()
+        long = self.long.handle(text)
+        if long is not None:
+            return long
         resume = text in _TASK_RESUME or _TASK_RESUME_ANY.match(text) is not None
         if text in _CONTINUE_PLAN or (resume and self._plan_to_resume()):
             return self.autopilot.continue_plan()
@@ -1380,29 +1388,8 @@ class Actor:
         return "Most recent first. " + ". ".join(parts) + "."
 
     def _offer_resume(self) -> str:
-        task = self.tasks.resumable()
-        if task is None:
-            return "There is no interrupted task to resume."
-        index = task.next_index()
-        refused = self.orchestrator.resumable(task, index)
-        if refused:
-            return f"I cannot resume {task.goal}. {refused}"
-        step = task.steps[index]
-        maybe = task.step_states[index] == "running"
-        lines = [f"Task: {task.goal}. {index} of {len(task.steps)} steps are done."]
-        if maybe:
-            lines.append(f"Step {index + 1}, {step}, was running when it stopped and may have happened; check it first.")
-        else:
-            lines.append(f"Next is step {index + 1}, {step}.")
-        now = self._screen_note()
-        if task.screen and now and now != task.screen:
-            lines.append(f"The screen changed since then: it was {task.screen}, now {now}.")
-        lines.append(f"Say approve to continue from step {index + 1}, or reject.")
-        return self._ask_confirm(
-            " ".join(lines),
-            lambda: self._orchestrated(lambda: self.orchestrator.run(task, index), task.steps, index),
-            "resume_task", {"task": task.task_id, "from": index, "steps": task.steps},
-        )
+        """"resume the task": the offer and its approve (voice_os.longtask.LongTasks.offer_resume)."""
+        return self.long.offer_resume()
 
     def _run_one(self, step: str) -> tuple[str, list[dict[str, Any]]]:
         """One step of a task through the normal path, and the audit records it wrote."""

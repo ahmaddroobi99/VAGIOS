@@ -253,7 +253,7 @@ class CheckpointTests(unittest.TestCase):
         self.assertEqual(len(long.evidence), 300)
         self.assertEqual(len(long.produced["title"]), 300)
 
-    def test_a_version_2_file_is_migrated_to_version_3_and_keeps_its_rows(self):
+    def test_a_version_2_file_is_migrated_to_the_current_version_and_keeps_its_rows(self):
         path = Path(tempfile.mkdtemp()) / "tasks.sqlite3"
         db = sqlite3.connect(path)
         db.execute("CREATE TABLE tasks (id TEXT PRIMARY KEY, goal TEXT, source TEXT, status TEXT, steps TEXT, "
@@ -271,7 +271,8 @@ class CheckpointTests(unittest.TestCase):
         db = sqlite3.connect(path)
         self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], SCHEMA)
         db.close()
-        self.assertEqual(SCHEMA, 3)
+        # 3 added results (M8.2); 4 the long tasks' budgets and confirmations (Phase 11).
+        self.assertEqual(SCHEMA, 4)
 
     def test_through_the_runtime_the_checkpoint_holds_the_window_the_step_left(self):
         desk, _first, _second = _desk()

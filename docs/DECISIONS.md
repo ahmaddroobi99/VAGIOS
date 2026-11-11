@@ -1830,3 +1830,79 @@ that a bare "Layla" before is/can/will/who/please woke her ("layla is my sister"
   two", "layla is my sister", "open firefox", "later") were heard as nothing and admitted 0 of 108. The command and
   page grammars did not change; the earlier readings re-scored with the narrower guard still wake 131 of 132 and
   false-wake 0 of 120.
+
+## 2026-11-10 — p11-long-horizon: long tasks, budgets, checkpoints, progress, resume (2026-11-10 23:33 MST)
+
+- **New module `voice_os/longtask.py`** (autopilot.py untouched; ptt.py went from 1987 to 1973 lines because
+  `_offer_resume`'s body moved there). A long task is an ordinary orchestrator task (`source="long"`) with a
+  `Budget` row; it runs from its stored ActionSpecs through the normal path, so every tier ≥ 2 step still asks its
+  own approve or approve submit when its turn comes. The budget is only consulted by `Hooks.budget` before a step
+  and by `Orchestrator.resumable`: it can stop a task (status `cancelled`, the reason kept in `budgets.stopped`),
+  never approve or skip an approval.
+- **Budget = steps that ran and seconds they ran**, measured by the orchestrator's clock (monotonic) per step and
+  added up in `tasks.sqlite3` across restarts. Time Voice OS was closed or a step waited for approval does not count,
+  and clock changes cannot spend or refund it. A step a crash cut off is not counted (it never returned). Limits:
+  30 steps a task (instead of `MAX_STEPS` 10), 1 minute to 8 hours; defaults 2 × the steps said and 30 minutes.
+  A long task replaces `MAX_SECONDS` with its own budget; other tasks keep `MAX_SECONDS` and `MAX_STEPS` unchanged.
+- **Storage:** two tables (`budgets`, `checkpoints`) in `tasks.sqlite3`, made with `CREATE TABLE IF NOT EXISTS`,
+  without raising `PRAGMA user_version` from 2: an older reader never reads them, and the schema tests keep their
+  meaning. They are deleted with their task on trim and by "forget my tasks". A downgraded Voice OS would leave
+  them in place on forget (recorded limit).
+- **Checkpoint = capability, the spec's digest, how it was confirmed (`verified`, or `found` by a check after a
+  restart) and the wall time**, written for every task's verified step from `Hooks.marked`, before the orchestrator
+  starts the next step. No spoken reply, page text or evidence text is stored (the audit log keeps those). The data a
+  later step needs (the folder made, the page) already survives restarts in `context.sqlite3`.
+- **Resume of a long task after a restart:** verified steps never run again (`next_index`). A step left `running`
+  (may have happened) is checked before anything: `PROBES` (create_folder, create_file through the new read-only
+  `makefiles.already_made`) look at the effect; there → reported, marked `skipped` with a `found` checkpoint, not
+  run again; not there → run again; a tier 0 idempotent step runs again; anything else is reported and not repeated,
+  and the person's approve goes on from the next step. The registry's idempotent flag alone is not trusted (the
+  autopilot's 2026-11-02 finding: "close this tab" and the like are marked idempotent).
+- **Ordinary tasks keep their earlier resume offer** ("may have happened; check it first", then approve runs it
+  again and the step's own approval is asked). Changing that for every task would change tested, reviewed
+  behaviour outside this slice; for Ahmad to decide whether ordinary tasks should get the long-task rule too.
+- **"How far along are you"** (nine phrases, `parse.PROGRESS_PHRASES`, in both grammars through `TASK_PHRASES`, so
+  `strip_aios` drops the name in front, including whatever name the Layla branch adds to the wake sounds) answers for
+  the running or waiting task, else the newest one on record. Replies name no assistant. "long task …" drops the
+  name through `strip_aios` with its own accept test.
+
+## 2026-11-10 — p11-long-horizon review rework (2026-11-10 23:51 MST)
+
+Review verdict: approve with minor findings (`state/backups/program/overnight-2026-11-11/p11-long-horizon.review.json`).
+
+- **A step counts against the step budget when it begins** (`Hooks.begins`, called right after the step is marked
+  running and before it runs), so the count is on disk before any effect and a step a crash cut off is counted.
+  Its seconds are added in a `finally` (`Hooks.ran`), and an approved run's seconds are added too (from
+  `Orchestrator.approving` to `after_approval`). Waiting for approval still does not count. This supersedes the
+  earlier entry's "a step a crash cut off is not counted".
+- **A spent budget found at resume ends the task:** `Orchestrator.resumable` moves it to cancelled, as `_run` does,
+  so it is not offered again and an older unfinished task can be. Progress says "It stopped because its budget …"
+  for any spent budget (unless a step is waiting for approval or running), whether or not a resume has ended it yet.
+- **Progress counts a `found` checkpoint only for a step whose state is `skipped`**, the view the resume offer has;
+  never on top of `verified`.
+- **Rollback to an older Voice OS (f50a5fd and before):** it opens the file (user_version 2; the two tables are
+  ignored), lists, interrupts and resumes tasks; a long task is resumed there with the ordinary offer ("check it
+  first", then approve runs the step that may have happened again, its own approval still asked) and without its
+  budget. Its "forget my tasks" leaves `budgets` and `checkpoints` rows (capability, digest, times only). This
+  version now deletes rows whose task is gone every time the file opens, independent of the schema number (so a later
+  schema 3 from feat/p8-observed does not change it). `TaskStore.drop_budget` (no caller) was removed.
+- `_START` no longer takes "the long task …"; the "everyday" help topic names "long task" and "how far along are
+  you".
+
+## 2026-11-10 — p11-long-horizon merged with integrate/overnight (feat/p8-observed) (2026-11-10 23:58 MST)
+
+- **Two checkpoint APIs, clearly named.** p8's `TaskStore.checkpoint(task, index, StepCheckpoint)` (the `results`
+  column: outcome, evidence, what the step produced) stays the data checkpoint of every step. Phase 11's ledger is
+  renamed: `Checkpoint` → `Confirmation`, table `checkpoints` → `confirmations`, `checkpoint`/`checkpoints` →
+  `confirm`/`confirmations` (a verified step, or one found done after a restart; capability, digest, how, when). The
+  rename was possible because neither branch had been released. The earlier p11 entries' "checkpoint" means this
+  confirmation.
+- **One schema number: 4.** 3 (p8) added `results`; 4 the `budgets` and `confirmations` tables. Migration is
+  additive from 1, 2 and 3: missing columns are added, the tables are made with CREATE TABLE IF NOT EXISTS whatever
+  the number, and the number is raised, never lowered. test_observed and test_action_specs assert 4 (a newer file's
+  number now 5 in the keeps-its-number test).
+- **Orchestrator:** Hooks keep both p8's `observed` and p11's `budget`/`begins`/`ran`; `start` takes both `needs`
+  and `budget`/`most`, with `check_limits(steps, most)`; long tasks go through the same `validate` and so through
+  p8's `plan_problem`. In the step loop `hooks.begins` is called before the run, `hooks.ran` in its `finally`, then
+  p8's `_checkpoint` before the dry-run branch; after an approval the approved run's seconds go to `ran` and p8's
+  checkpoint follows.
