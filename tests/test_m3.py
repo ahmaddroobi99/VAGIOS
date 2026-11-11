@@ -130,7 +130,7 @@ class ProfileTests(unittest.TestCase):
         root = patch("voice_os.extension.PROFILE_ROOT", Path(folder.name))
         root.start()
         try:
-            installer = ExtensionInstaller(Quiet(), None, lambda _text: None, profile=str(Path(folder.name) / "profile"))
+            installer = ExtensionInstaller(Quiet(), None, lambda _text: None, profile=str(Path(folder.name) / "firefox-profile"))
             with self.assertRaises(RuntimeError):
                 installer._open()
         finally:
@@ -163,7 +163,7 @@ class ProcessIdentityTests(unittest.TestCase):
 
     def test_a_recycled_historical_pid_is_decided_from_its_current_process(self):
         # A throwaway profile is a folder inside the state folder (safe_profile).
-        throwaway = str(STATE / "voice-os-throwaway").encode()
+        throwaway = str(STATE / "firefox-voice-os-throwaway").encode()
         for command in (
             b"/usr/bin/python3\0script.py\0",
             b"/usr/bin/firefox\0--profile\0" + throwaway + b"\0",
@@ -526,7 +526,7 @@ class GateTests(unittest.TestCase):
 
     def test_already_installed_is_reported_and_left_in_place(self):
         with tempfile.TemporaryDirectory() as folder, patch("voice_os.extension.PROFILE_ROOT", Path(folder)):
-            profile = Path(folder) / "profile"
+            profile = Path(folder) / "firefox-profile"
             profile.mkdir()
             path = profile / "extensions.json"
             payload = {

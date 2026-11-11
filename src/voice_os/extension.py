@@ -28,8 +28,9 @@ from voice_os.screen import (
 HOME = "https://addons.mozilla.org/en-US/firefox/extensions/"
 SEARCH = "https://addons.mozilla.org/en-US/firefox/search/?q="
 AMO_HOST = "addons.mozilla.org"
-# A throwaway profile is a folder strictly inside this one (safe_profile): an allowlist, not a list of daily roots.
+# A throwaway profile is a folder firefox-<something> directly in this one (safe_profile): an allowlist.
 PROFILE_ROOT = STATE
+PROFILE_PREFIX = "firefox-"
 THROWAWAY_PROFILE = PROFILE_ROOT / "firefox-m3-profile"
 _DAILY_CMDLINE = "stage-desk/index.html"
 
@@ -66,7 +67,7 @@ class ExtensionInstaller:
             raise ActionError(f"I will not install {addon.name} without an id.")
         safe = safe_profile(self.profile)
         if safe is None:
-            raise ActionError("I will not install into the daily Firefox profile.")
+            raise ActionError(profile_refusal(self.profile))
         if not allowed_page(addon.page_url):
             raise ActionError("I will not open that page.")
         self.profile = safe
@@ -102,7 +103,7 @@ class ExtensionInstaller:
     def _open(self) -> None:
         safe = safe_profile(self.profile)
         if safe is None:
-            raise ActionError("I will not install into the daily Firefox profile.")
+            raise ActionError(profile_refusal(self.profile))
         self.profile = safe
         self._check()
         self.speaker("Opening the browser to extensions.")
@@ -470,10 +471,10 @@ def prompt_screen_point(word: Word, geometry: tuple[int, int, int, int]) -> tupl
 
 
 def safe_profile(requested: str | None) -> str | None:
-    """A throwaway profile: a folder strictly inside PROFILE_ROOT (the project's state folder), resolved.
+    """A throwaway profile: a folder named firefox-<something> directly inside PROFILE_ROOT (the state folder).
 
-    An allowlist. Any other folder is refused, the daily Firefox roots (~/.mozilla/firefox, the snap's,
-    ~/.config/mozilla/firefox, the Flatpak's) among them, and so is a link inside the root to a folder outside it.
+    An allowlist. Any other folder is refused: the daily Firefox roots, the rest of the state folder (backups,
+    debug) and a link named firefox-... that leads out of it (the path is resolved first).
     """
     path = Path(requested).expanduser() if requested else THROWAWAY_PROFILE
     try:
@@ -481,12 +482,25 @@ def safe_profile(requested: str | None) -> str | None:
         root = PROFILE_ROOT.resolve()
     except (OSError, RuntimeError):
         return None
-    if resolved == root or not resolved.is_relative_to(root):
+    if resolved.parent != root or not resolved.name.startswith(PROFILE_PREFIX) or resolved.name == PROFILE_PREFIX:
         return None
     text = str(resolved)
     if any(mark in text for mark in ("\n", ";", "|", "&", "$", "`")):
         return None
     return text
+
+
+def profile_refusal(requested: str | None) -> str:
+    """Why safe_profile refused ``requested``, in words that are true for that folder."""
+    home = Path.home()
+    daily = (home / ".mozilla", home / "snap/firefox", home / ".config/mozilla", home / ".var/app/org.mozilla.firefox")
+    try:
+        resolved = Path(requested).expanduser().resolve() if requested else THROWAWAY_PROFILE
+    except (OSError, RuntimeError):
+        resolved = Path("/")
+    if any(resolved.is_relative_to(root) for root in daily):
+        return "I will not install into the daily Firefox profile."
+    return "I will only install into a throwaway Firefox profile: a folder named firefox- something in the state folder."
 
 
 def is_daily_firefox_pid(pid: int) -> bool:
