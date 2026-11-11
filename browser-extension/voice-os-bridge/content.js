@@ -184,11 +184,13 @@ function clipped(rect) {
   return {x: left, y: top, width: right - left, height: bottom - top};
 }
 
-// Shown by the page itself: Firefox's checkVisibility sees a parent's display, visibility and opacity; without it,
-// the element's own style and its ancestors' display.
+// Shown by the page itself: Firefox's checkVisibility sees a parent's display, visibility and opacity (both option
+// spellings: Firefox 106-121 know only checkOpacity and checkVisibilityCSS); without it, the element's own style
+// and its ancestors' display.
 function rendered(el, opacity) {
   if (typeof el.checkVisibility === "function") {
-    return el.checkVisibility({visibilityProperty: true, opacityProperty: opacity});
+    return el.checkVisibility({visibilityProperty: true, opacityProperty: opacity,
+                               checkVisibilityCSS: true, checkOpacity: opacity});
   }
   const style = window.getComputedStyle(el);
   if (style.visibility === "hidden" || style.display === "none" || (opacity && style.opacity === "0")) return false;

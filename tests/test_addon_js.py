@@ -55,6 +55,11 @@ function node(item, index) {
   };
   // Firefox's checkVisibility, when the element models it ("seen": false for a parent with opacity 0).
   if (item.seen !== undefined) el.checkVisibility = () => item.seen;
+  // Firefox 106-121 (ESR 115): checkVisibility knows only checkOpacity and checkVisibilityCSS.
+  if (item.old !== undefined) {
+    el.checkVisibility = (options) => !((options.checkOpacity && item.old.opacity) ||
+                                        (options.checkVisibilityCSS && item.old.hidden));
+  }
   return el;
 }
 const containers = (spec.containers || []).map((item) => node(item, -100));
@@ -227,6 +232,13 @@ class CoveredAndClippedTests(unittest.TestCase):
         # checkVisibility sees an ancestor's opacity 0 or visibility, which the element's own style does not show.
         sent = _report({"elements": [{"tag": "button", "text": "Pay now", "seen": False},
                                      {"tag": "button", "text": "Save", "seen": True}]})
+        self.assertEqual([item["name"] for item in sent], ["Save"])
+
+    def test_an_older_firefox_checks_opacity_and_visibility_too(self):
+        # Review: Firefox 115-121 ignore opacityProperty/visibilityProperty; the old spellings are passed as well.
+        sent = _report({"elements": [{"tag": "button", "text": "Pay now", "old": {"opacity": True}},
+                                     {"tag": "button", "text": "Delete", "old": {"hidden": True}},
+                                     {"tag": "button", "text": "Save", "old": {}}]})
         self.assertEqual([item["name"] for item in sent], ["Save"])
 
     def test_a_box_cut_by_the_view_edge_is_reported_clipped_with_the_view_size(self):
