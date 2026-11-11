@@ -6,11 +6,12 @@ autonomy auto
 # Cloud providers to try, in order; each needs its own key in ~/.config/voice-os/.env (see docs/AUTONOMY.md).
 # The local model is always last. "providers local" keeps everything on this computer.
 # OpenRouter first (Ahmad's key): DeepSeek v4.1 flash since 2026-11-10, then openai/gpt-4o when it has no credit or
-# is busy (config/cloud-models.txt). openrouter-pro is DeepSeek v4 pro on the same key, a reasoning model asked only
-# for code changes. Then the free ones: Groq, Gemini (both Ahmad's keys). Then Developers Digest (credits: 1-3 a
-# request, 20 requests per 5 minutes; after the free ones so its credits are kept), then Cerebras (needs a key).
-# GitHub Models was retired on 2026-07-30. Last before the local model: OpenRouter's free models (no credit, slow).
-providers openrouter openrouter-pro groq gemini devdigest cerebras openrouter-free
+# is busy (config/cloud-models.txt). Then the free ones: Groq, Gemini (both Ahmad's keys). Then Developers Digest
+# (credits: 1-3 a request, 20 requests per 5 minutes; after the free ones so its credits are kept), then Cerebras
+# (needs a key). GitHub Models was retired on 2026-07-30. Then OpenRouter's free models (no credit, slow). Last of the
+# cloud providers: openrouter-pro, DeepSeek v4 pro on the same key, a slow, dearer reasoning model; it is first only
+# on the change route, and a request with no route reaches it only after every other cloud provider.
+providers openrouter groq gemini devdigest cerebras openrouter-free openrouter-pro
 # Per-task routes: "route <purpose> <providers...>" asks those providers in that order for one kind of request; the
 # local model is still last. Purposes: plan (autopilot plans, replans and decisions), check (which parts of a goal
 # were done), summary (summarize this page), code (explanations of files and test failures), change (code changes,

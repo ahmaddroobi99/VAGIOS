@@ -17,8 +17,9 @@ from tests.test_autonomy import Scripted, _Response
 from tests.test_controls import _actor
 import tests.test_patches as patch_tests
 from tests.test_patches import NEW, ORIGINAL, _fenced
+from voice_os.cancel import Cancelled, CancelToken
 from voice_os.llm import PROVIDERS, CloudModel, ModelChain, default_chain
-from voice_os.report import PURPOSES, load_settings
+from voice_os.report import PURPOSES, AgentSettings, load_settings
 
 ROOT = Path(__file__).resolve().parents[1]
 FLASH = "deepseek/deepseek-v4.1-flash"
@@ -196,6 +197,126 @@ class ReasoningModelTests(unittest.TestCase):
         self.assertIn("has no credit", model.ready())
         now[0] += 601
         self.assertEqual(model.ready(), "")
+
+
+class Slow(Requests):
+    """A transport on a fake clock: each request takes its whole socket timeout, then answers the next reply."""
+
+    def __init__(self, now: list[float], *replies: dict[str, Any] | int, cancel: CancelToken | None = None) -> None:
+        super().__init__(*replies)
+        self.now = now
+        self.cancel = cancel
+
+    def __call__(self, request: Any, timeout: float) -> _Response:
+        self.now[0] += timeout
+        if self.cancel is not None:
+            self.cancel.cancel()
+        return super().__call__(request, timeout)
+
+
+def _thinking() -> dict[str, Any]:
+    return _reply(None, reasoning="still thinking", finish="length", model=PRO)
+
+
+class DeadlineTests(unittest.TestCase):
+    """One ask through the chain has a total deadline (the step's time limit) and stops at Stop (2026-11-10 rework)."""
+
+    def _chain(self, now: list[float], pro: Requests, flash: Requests, local: Scripted) -> ModelChain:
+        clock = lambda: now[0]  # noqa: E731
+        environ = {"OPENROUTER_API_KEY": "k"}
+        models = [CloudModel(_provider("openrouter-pro"), environ=environ, opener=pro, clock=clock),
+                  CloudModel(_provider("openrouter"), environ=environ, opener=flash, clock=clock), local]
+        return ModelChain(models, clock=clock)
+
+    def test_a_slow_pro_and_its_retry_never_run_past_the_deadline(self):
+        for seconds, pro_waits, flash_waits in ((160.0, [120.0], [40.0]), (300.0, [120.0, 120.0], [40.0]),
+                                                (100.0, [100.0], [])):
+            with self.subTest(seconds=seconds):
+                now = [0.0]
+                pro, flash = Slow(now, _thinking(), _thinking()), Slow(now, _reply("flash answer"))
+                local = Scripted("local answer")
+                answer = self._chain(now, pro, flash, local).within(seconds).ask("change this file")
+                self.assertEqual([timeout for _m, _b, timeout in pro.seen], pro_waits)
+                self.assertEqual([timeout for _m, _b, timeout in flash.seen], flash_waits)
+                self.assertLessEqual(now[0], seconds)
+                if flash_waits:
+                    self.assertEqual(answer.text, "flash answer")
+                else:
+                    # No time was left: neither flash nor the local model was asked.
+                    self.assertEqual(local.prompts, [])
+                    self.assertIn("no time was left", answer.problem)
+
+    def test_stop_between_models_ends_the_chain(self):
+        now, token = [0.0], CancelToken()
+        pro = Slow(now, 429, cancel=token)
+        flash, local = Slow(now), Scripted("local answer")
+        with self.assertRaises(Cancelled):
+            self._chain(now, pro, flash, local).within(160.0, token).ask("change this file")
+        self.assertEqual((len(pro.seen), flash.seen, local.prompts), (1, [], []))
+
+    def test_stop_before_the_reasoning_retry_sends_no_retry(self):
+        now, token = [0.0], CancelToken()
+        pro = Slow(now, _thinking(), _thinking(), cancel=token)
+        with self.assertRaises(Cancelled):
+            self._chain(now, pro, Slow(now), Scripted()).within(0.0, token).ask("change this file")
+        self.assertEqual(len(pro.seen), 1)
+
+    def test_propose_change_bounds_the_chain_by_its_step_time_limit(self):
+        patch_tests.PatchTests.setUp(self)  # type: ignore[arg-type]
+        now = [0.0]
+        pro, flash = Slow(now, _thinking(), _thinking()), Slow(now, _reply(_fenced(NEW)))
+        chain = self._chain(now, pro, flash, Scripted("unused"))
+        actor = _actor(self.desk, files=self.actor.runtime.files, local_model=chain)
+        said = actor.accept("propose a change to add a docstring to total")
+        self.assertTrue(said.startswith("Proposed change to app.py"), said)
+        # propose_change has 170 s; 15 s are kept for the rest of the step. After pro's 120 s, the retry would leave no
+        # room for another model, so flash answers with the 35 s left.
+        self.assertEqual([timeout for _m, _b, timeout in pro.seen], [120.0])
+        self.assertEqual([timeout for _m, _b, timeout in flash.seen], [35.0])
+        self.assertLessEqual(now[0], 155.0)
+
+    def test_the_step_token_reaches_the_chain_so_stop_ends_it(self):
+        from types import SimpleNamespace
+
+        from voice_os.llm import within_step
+        from voice_os.registry import CAPABILITIES
+
+        now, token = [0.0], CancelToken()
+        pro, flash, local = Slow(now, 429, cancel=token), Slow(now), Scripted("local answer")
+        ctx = SimpleNamespace(capabilities=CAPABILITIES, cancel=token)
+        bounded = within_step(self._chain(now, pro, flash, local), ctx, "propose_fix")
+        self.assertEqual((bounded.budget.deadline, bounded.budget.cancel), (CAPABILITIES["propose_fix"].timeout_s - 15.0,
+                                                                            token))
+        with self.assertRaises(Cancelled):
+            bounded.ask("fix the tests")
+        self.assertEqual((len(pro.seen), flash.seen, local.prompts), (1, [], []))
+        self.assertIs(within_step(local, ctx, "propose_fix"), local)
+
+
+class CreditTests(unittest.TestCase):
+    def test_a_model_without_credit_is_skipped_while_the_providers_next_model_answers(self):
+        now = [0.0]
+        transport = Requests(402, _reply("gpt answer", model="openai/gpt-4o"), _reply("gpt again", model="openai/gpt-4o"),
+                             _reply("flash back"))
+        model = CloudModel(_provider("openrouter"), environ={"OPENROUTER_API_KEY": "k"}, opener=transport,
+                           clock=lambda: now[0])
+        self.assertEqual(model.ask("one").text, "gpt answer")
+        self.assertEqual(model.ask("two").text, "gpt again")
+        self.assertEqual(model.ready(), "")
+        now[0] += 601
+        self.assertEqual(model.ask("three").text, "flash back")
+        self.assertEqual(transport.models, [FLASH, "openai/gpt-4o", "openai/gpt-4o", FLASH])
+
+    def test_pro_is_the_last_cloud_provider_for_requests_without_a_route(self):
+        shipped = load_settings(ROOT / "config" / "agent.txt").providers
+        for providers in (shipped, AgentSettings().providers):
+            with self.subTest(providers=providers):
+                self.assertEqual(providers[-1], "openrouter-pro")
+        with tempfile.TemporaryDirectory() as folder:
+            transport = Requests(402, 402, _reply("groq answer", model="openai/gpt-oss-120b"))
+            chain = _shipped_chain(transport, Path(folder) / "u.jsonl", Scripted())
+            self.assertEqual(chain.ask("what is a kalman filter").text, "groq answer")
+        self.assertEqual(transport.models, [FLASH, "openai/gpt-4o", "openai/gpt-oss-120b"])
 
 
 if __name__ == "__main__":

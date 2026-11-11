@@ -71,11 +71,11 @@ def run_propose_tests(arguments: dict[str, str], ctx: Any) -> str:
         return f"{relative} is too long for the local model to read whole. Name a smaller file."
     if _withhold(text)[1]:
         return f"{relative} has lines that look like passwords or keys, so I will not send it to the model."
-    from voice_os.llm import for_purpose
+    from voice_os.llm import for_purpose, within_step
 
     # The chain's "change" route (else its "code" route; config/agent.txt), or the local model alone when project
-    # files stay here.
-    model = for_purpose(ctx.local_model, "change")
+    # files stay here; bounded by this step's time limit and Stop.
+    model = within_step(for_purpose(ctx.local_model, "change"), ctx, "propose_tests")
     if model is None or str(model.ready() or ""):
         why = str(model.ready()) if model is not None else "no local model is set up."
         return f"Writing tests needs the local model: {why}"

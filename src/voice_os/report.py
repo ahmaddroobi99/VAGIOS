@@ -55,7 +55,7 @@ class AgentSettings:
     cloud_choice_text: bool = False
     # Project files (explanations, code changes, tests written): may they go to a cloud model?
     cloud_files: bool = True
-    providers: tuple[str, ...] = ("openrouter", "openrouter-pro", "groq", "gemini", "devdigest", "cerebras", "openrouter-free")
+    providers: tuple[str, ...] = ("openrouter", "groq", "gemini", "devdigest", "cerebras", "openrouter-free", "openrouter-pro")
     # (purpose, providers) from "route <purpose> <provider> ..." lines, in the order of PURPOSES.
     routes: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
