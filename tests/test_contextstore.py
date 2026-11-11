@@ -703,6 +703,18 @@ class DamageTests(Base):
         self.assertIn(f"but I could not delete {self.copies()[0]}", said)
         self.assertNotIn("file_done", ctx.notes)
 
+    def test_the_reply_of_forget_the_context_with_an_undeletable_copy(self):
+        """Review round 2: the whole reply, word for word: no "Forgotten" while a copy is left."""
+        self._garbage()
+        ctx = SimpleNamespace(notes={}, memory=self.store())
+        with mock.patch("voice_os.paths.Path.unlink", side_effect=PermissionError("read-only")):
+            said = run_forget_context({}, ctx)
+        self.assertEqual(said, "I forgot the folder, file, options and likes I was keeping for this task, and the "
+                               "pages, summaries and files I remembered in the memory file, but I could not delete "
+                               f"{self.copies()[0]}: delete it yourself to forget what it holds. The log of past "
+                               "actions is kept.")
+        self.assertNotIn("Forgotten", said)
+
     def test_a_file_set_aside_while_a_forget_waited_is_deleted_and_said(self):
         """Review 2026-11-11 (Kalman probe): the copy of a damaged file still held the item the person had asked to
         forget, and the waiting forget was then dropped as done."""
@@ -749,13 +761,47 @@ class DamageTests(Base):
         self.assertEqual((store.run_only(), self.copies()), (True, []))
         self.assertEqual(self.store().restore({}), 1)
 
-    def test_an_error_reading_rows_sets_the_file_aside_instead_of_stopping_the_start(self):
+    def test_a_row_shape_error_at_start_leaves_the_file_and_says_so(self):
+        """Review round 2: only damage SQLite reports sets the file aside; a ValueError, TypeError, KeyError or
+        AttributeError at start leaves the file as it is and remembers for this session only, said once."""
         self.store().sync({OPENED_FILE: "/home/a/Documents/notes.txt"})
-        with mock.patch.object(ContextStore, "_take", side_effect=ValueError("a row of another shape")):
+        good = self.path.read_bytes()
+        for error in (ValueError("x"), TypeError("x"), KeyError("x"), AttributeError("x")):
+            with self.subTest(error=type(error).__name__):
+                with mock.patch.object(ContextStore, "_take", side_effect=error):
+                    store = self.store()
+                self.assertIn("so what I remember now is kept for this session only", store.problem)
+                self.assertTrue(store.run_only())
+                self.assertEqual((self.copies(), self.path.read_bytes()), ([], good))
+        self.assertEqual(self.store().restore({}), 1)
+
+    def test_a_copy_that_cannot_be_deleted_after_a_waiting_forget_is_named_and_the_store_still_starts(self):
+        """Review round 2: an unlink that fails (PermissionError) on the copy that held a waiting forget never stops
+        ContextStore() and the copy left is named."""
+        notes: dict[str, object] = {OPENED_PAGE: {"title": "Kalman filter - Wikipedia", "url": WIKI}}
+        store = self.store()
+        store.sync(notes)
+        with _locked(self.path):
+            store.forget(["page"], notes)
+        with open(self.path, "r+b") as handle:
+            handle.write(b"garbage!" * 16)
+        with mock.patch("voice_os.contextstore.Path.unlink", side_effect=PermissionError(13, "Permission denied")):
+            again = self.store()
+        left = [name for name in self.copies() if not name.endswith(("-journal", "-wal", "-shm"))]
+        self.assertEqual(len(left), 1)
+        self.assertIn(f"it still held something you asked me to forget, and I could not delete it: {left[0]} is left "
+                      "([Errno 13] Permission denied). Delete it yourself to forget what it holds.", again.problem)
+        self.assertEqual(again.entries, {})
+        again.sync({OPENED_FILE: "/home/a/Documents/notes.txt"})
+        self.assertEqual(again.failed, "")
+
+    def test_a_damaged_file_that_cannot_be_moved_leaves_the_store_in_memory_and_says_why(self):
+        self._garbage()
+        with mock.patch("voice_os.contextstore.set_aside", side_effect=PermissionError(13, "Permission denied")):
             store = self.store()
-        self.assertIn("I could not read what I remembered in context.sqlite3, so I set the file aside", store.problem)
-        self.assertEqual(len([path for path in self.state.iterdir() if ".corrupt-" in path.name]), 1)
-        self.assertEqual(store.entries, {})
+        self.assertIn("I could not open context.sqlite3 ([Errno 13] Permission denied), so what I remember now is "
+                      "kept for this session only.", store.problem)
+        self.assertTrue(store.run_only())
 
 
 class SaidTests(unittest.TestCase):

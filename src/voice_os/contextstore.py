@@ -755,20 +755,25 @@ class ContextStore:
                     self._apply_scopes([])
         try:
             self._take_rows(self._read())
-        except (sqlite3.DatabaseError, ValueError, TypeError, KeyError, AttributeError) as error:
+        except sqlite3.DatabaseError as error:
             if self.path is None:
                 raise
             if isinstance(error, sqlite3.OperationalError):
                 # Locked, or not openable: that is not a damaged file.
                 self._session_only(error)
             else:
-                # Damaged, or a row of a shape no check foresaw: the start never stops on what the file holds; the
-                # file is set aside and nothing taken from it is kept.
-                self._set_aside_damaged()
+                # Damage SQLite itself reports (not a database, a failed quick_check, an unknown schema): the file is
+                # set aside and nothing taken from it is kept. Rows of another shape never get here: _read deletes
+                # them (_DAMAGED) and _cleaned ignores a value of another shape.
+                try:
+                    self._set_aside_damaged()
+                except OSError as failed:
+                    # The file could not be moved, or a new one made: it is left, and memory is this session's only.
+                    self._session_only(failed)
             self._take_rows(self._read())
         except Exception as error:
-            # Not damage (an OSError such as EMFILE, EACCES or ENOSPC, or an error in this code): the file is left as it
-            # is, as a locked one is.
+            # Not damage SQLite reports (an OSError such as EMFILE, EACCES or ENOSPC, a ValueError, TypeError, KeyError
+            # or AttributeError, an error in this code): the file is left as it is, as a locked one is.
             if self.path is None:
                 raise
             self._session_only(error)
@@ -796,11 +801,21 @@ class ContextStore:
         forgets = bool(self._clear_all or self._clear_scopes or self._forgets)
         aside = set_aside(self.path, self._moment(), max_age=SET_ASIDE_SECONDS)
         if forgets:
+            failed: OSError | None = None
             for copy in [aside, *(aside.with_name(aside.name + suffix) for suffix in ("-journal", "-wal", "-shm"))]:
-                with contextlib.suppress(FileNotFoundError):
+                try:
                     copy.unlink()
-            self._tell(f"I could not read what I remembered in {self.path.name}, and it still held something you "
-                       "asked me to forget, so I deleted it and started with nothing remembered.")
+                except FileNotFoundError:
+                    continue
+                except OSError as error:
+                    failed = failed or error
+            if failed is None:
+                self._tell(f"I could not read what I remembered in {self.path.name}, and it still held something you "
+                           "asked me to forget, so I deleted it and started with nothing remembered.")
+            else:
+                self._tell(f"I could not read what I remembered in {self.path.name}, so I started with nothing "
+                           f"remembered; it still held something you asked me to forget, and I could not delete it: "
+                           f"{aside.name} is left ({failed}). Delete it yourself to forget what it holds.")
         else:
             self._tell(f"I could not read what I remembered in {self.path.name}, so I set the file aside as "
                        f"{aside.name} and started with nothing remembered.")
