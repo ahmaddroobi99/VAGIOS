@@ -211,7 +211,8 @@ class Pipelines:
         """Pipelines that were running when Voice OS stopped are settled, never resumed. A step that was running takes
         its job's state as agentjobs.Board.recover left it (done when it answered while Voice OS was away); a job still
         running, or gone, leaves it interrupted. Steps not yet started are skipped. The pipeline is done when every
-        step answered, else interrupted. How many were settled."""
+        step answered; failed (or cancelled) when a step's job had ended so while Voice OS was away, with that step's
+        own reason kept to be said; else interrupted. How many were settled."""
         settled = 0
         for pipe in self._on_disk():
             if pipe.state != RUNNING:
@@ -225,10 +226,22 @@ class Pipelines:
                         stage.state, stage.error = INTERRUPTED, "Voice OS stopped while it ran"
                 elif stage.state == WAITING:
                     stage.state = SKIPPED
-            done = all(stage.state == DONE for stage in pipe.steps)
-            pipe.state, pipe.error = (DONE, "") if done else (INTERRUPTED, "Voice OS stopped while it ran")
+            ended = next(((number, stage) for number, stage in enumerate(pipe.steps, start=1)
+                          if stage.state in {FAILED, CANCELLED}), None)
+            if all(stage.state == DONE for stage in pipe.steps):
+                pipe.state, pipe.error = DONE, ""
+            elif ended is not None:
+                number, stage = ended
+                word = "failed" if stage.state == FAILED else "was cancelled"
+                pipe.state, pipe.error = stage.state, f"step {number} of {len(pipe.steps)}, {stage.label}, {word}"
+            else:
+                pipe.state, pipe.error = INTERRUPTED, "Voice OS stopped while it ran"
             pipe.ended = time.time()
-            self.save(pipe)
+            try:
+                self.save(pipe)
+            except OSError:
+                # Settled again at the next first use; what is said now comes from the pipeline as settled here.
+                pass
             settled += 1
         return settled
 

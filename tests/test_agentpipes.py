@@ -513,14 +513,14 @@ class SaveFailureTests(PipelineFixture):
 
 
 class RestartTests(PipelineFixture):
-    def _left(self, jobs: Path, first: str, second: str, job_state: str = "running") -> str:
+    def _left(self, jobs: Path, first: str, second: str, job_state: str = "running", job_error: str = "") -> str:
         """A pipeline a Voice OS left running on disk: step 1's job (its process gone) and step 2."""
         ended = subprocess.Popen([sys.executable, "-c", "pass"])
         ended.wait()
         board = Board(jobs)
         board.save(Job("j-codex", "codex", "0.166.0", str(self.sim), "Robotics-Sim", "find why the tests fail",
                        state=job_state, pid=ended.pid, started=time.time() - 30, ended=time.time() - 20,
-                       argv=["codex", "exec"]))
+                       argv=["codex", "exec"], error=job_error))
         if job_state == "done":
             (jobs / "j-codex" / "answer.txt").write_text(ANSWER, encoding="utf-8")
         pipe = {"id": "20261108-101010-pipeline-abcdef", "state": "running", "started": time.time() - 30, "ended": 0.0,
@@ -552,6 +552,27 @@ class RestartTests(PipelineFixture):
         self.assertEqual(self.actor.accept("approve submit"), "There is nothing to approve.")
         time.sleep(0.3)
         self.assertEqual((self.record("codex"), self.record("claude")), (None, None))
+
+    def test_a_step_that_failed_or_was_cancelled_while_voice_os_was_away_is_reported_with_its_reason(self):
+        """Its job had ended failed (or cancelled) and the pipeline was still marked running: the pipeline takes that
+        end, and what is said is the step's own reason, not that Voice OS stopped."""
+        reason = "it ended with exit code 3: error: the login expired"
+        cases = (("failed", reason, "failed", f"The pipeline on Robotics-Sim stopped at step 1 of 2, Codex: {reason}. "
+                                              "Step 2, Claude Code, was not run."),
+                 ("cancelled", "", "cancelled", "The pipeline on Robotics-Sim was cancelled at step 1 of 2, Codex. "
+                                                "Step 2, Claude Code, was not run."))
+        for job_state, error, state, said in cases:
+            with self.subTest(job_state):
+                path = self._left(self.folder / f"away-{job_state}", "running", "waiting", job_state=job_state,
+                                  job_error=error)
+                self.actor.runtime.agent_pipelines = None
+                self.assertEqual(self.actor.accept("what did the pipeline find"), said)
+                saved = json.loads(Path(path).read_text(encoding="utf-8"))
+                self.assertEqual((saved["state"], [step["state"] for step in saved["steps"]]),
+                                 (state, [job_state, "skipped"]))
+                self.assertEqual(saved["steps"][0]["error"], error)
+                time.sleep(0.3)
+                self.assertEqual((self.record("codex"), self.record("claude")), (None, None))
 
     def test_a_pipeline_cut_between_two_steps_is_reported_before_the_next_step_started(self):
         self._left(self.folder / "between", "running", "waiting", job_state="done")
