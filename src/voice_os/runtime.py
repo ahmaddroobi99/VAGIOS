@@ -48,7 +48,8 @@ _APPROVAL_SECONDS = 15.0
 _RETRYABLE = ("did not take focus.", "did not open.")
 
 
-# A step past its time limit is refused again for at most this many times its own limit while its worker runs.
+# A tier 0-1 step past its time limit is refused again for at most this many times its own limit while its worker
+# runs; a tier 2-3 one until its worker ends.
 OVERDUE_FACTOR = 10.0
 
 
@@ -729,9 +730,11 @@ class Runtime:
             until = self._overdue.get(step.capability, 0.0)
             wait = until - time.monotonic()
             if wait > 0:
+                named = f"The last {step.capability.replace('_', ' ')} step is still running past its time limit, so I"
+                if wait == math.inf:
+                    return f"{named} did not start it again; check it before you ask again.", False, "still running"
                 seconds = max(1, math.ceil(wait))
-                return (f"The last {step.capability.replace('_', ' ')} step is still running past its time limit, so "
-                        f"I did not start it again. If it does not finish, say it again in {seconds} "
+                return (f"{named} did not start it again. If it does not finish, say it again in {seconds} "
                         f"second{'s' if seconds != 1 else ''}."), False, "still running"
         box: dict[str, Any] = {}
         # The step's own token: Stop cancels it with the utterance's; its time limit cancels it alone (voice_os.cancel).
@@ -796,7 +799,11 @@ class Runtime:
                     # Still working in-process: what it does later is recorded then (_late), and it is not started
                     # again meanwhile.
                     box["overdue"] = True
-                    box["until"] = started + max(OVERDUE_FACTOR * capability.timeout_s, capability.timeout_s + 0.4)
+                    # A consequential step (tier 2 or 3) stays refused until its worker ends; a read or an
+                    # undoable step for at most OVERDUE_FACTOR times its limit, so one hung worker cannot block it.
+                    tier = tier_for(step.capability, step.arguments, self.capabilities)
+                    box["until"] = (math.inf if tier is None or tier >= 2 else
+                                    started + max(OVERDUE_FACTOR * capability.timeout_s, capability.timeout_s + 0.4))
                     with self._overdue_lock:
                         self._overdue[step.capability] = box["until"]
                     return "That timed out.", False, "timeout"

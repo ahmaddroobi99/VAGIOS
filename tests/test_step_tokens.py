@@ -304,6 +304,27 @@ class LateCompletionTests(unittest.TestCase):
                              "That timed out.")
             self.assertTrue(self.wait_for(lambda: len(writes) == 2, seconds=4))
 
+    def test_a_tier_2_step_is_refused_until_its_late_worker_ends(self):
+        with tempfile.TemporaryDirectory() as folder:
+            target, writes = Path(folder) / "out.txt", []
+            consequential = dataclasses.replace(late_writer(target, writes, seconds=1.2, limit=0.05), tier=2)
+            runtime = Runtime(Desk(), CancelToken(), capabilities={"inspect_active_window": consequential})
+
+            def ask_and_approve(task_id: str) -> str:
+                asked = runtime.execute(Task(task_id, "Write the file.", 2, [step("inspect_active_window", {})]))
+                self.assertIn("Say approve", asked)
+                return runtime.approve("approve")
+
+            self.assertEqual(ask_and_approve("t"), "That timed out.")
+            # Past ten times its limit (0.5 s): a tier-2 step stays refused while its worker lives.
+            time.sleep(0.6)
+            self.assertEqual(ask_and_approve("t2"), "The last inspect active window step is still running past its "
+                                                    "time limit, so I did not start it again; check it before you ask "
+                                                    "again.")
+            self.assertTrue(self.wait_for(lambda: any(record.get("late") for record in runtime.audit.records)))
+            self.assertEqual(ask_and_approve("t3"), "That timed out.")
+            self.assertTrue(self.wait_for(lambda: len(writes) == 2, seconds=4))
+
 
 class StepTimeoutTests(unittest.TestCase):
     def test_a_step_past_its_time_limit_ends_only_its_own_helper(self):
