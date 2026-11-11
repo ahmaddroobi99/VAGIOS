@@ -246,6 +246,32 @@ class CommandTests(unittest.TestCase):
             self.assertIn("finished", said)
             self.assertIn("a.txt", ctx.notes["command"].observed())
 
+    def test_a_command_that_fails_is_not_verified_and_a_search_that_finds_nothing_is(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "fail.py").write_text("import sys\nprint('build broke')\nsys.exit(3)\n")
+            (root / "a.txt").write_text("one\n")
+            ctx = SimpleNamespace(files=FileLibrary((ApprovedRoot("demo", root),)), notes={}, cancel=CancelToken(),
+                                  desktop=None)
+            arguments = {"project": "demo", "line": "python3 fail.py"}
+            said = commands.run_command(arguments, ctx)
+            self.assertTrue(said.startswith("Ran python3 fail.py in demo: it ended with exit code 3."), said)
+            ok, evidence = commands.verify_run_command(arguments, ctx, said)
+            self.assertFalse(ok, "a tier-2 command that exited 3 was recorded as verified")
+            self.assertIn("exit 3", evidence)
+            # A search with no match exits 1; it still read what it was asked to read.
+            arguments = {"project": "demo", "line": "grep -rn nothing-here a.txt"}
+            said = commands.run_command(arguments, ctx)
+            self.assertIn("exit code 1", said)
+            ok, evidence = commands.verify_run_command(arguments, ctx, said)
+            self.assertTrue(ok, evidence)
+            self.assertIn("exit 1 (no match)", evidence)
+            # A tier-0 read that failed outright is not verified either.
+            arguments = {"project": "demo", "line": "cat missing.txt"}
+            said = commands.run_command(arguments, ctx)
+            ok, evidence = commands.verify_run_command(arguments, ctx, said)
+            self.assertFalse(ok, evidence)
+
     def test_secret_lines_in_output_are_withheld(self):
         run = commands.CommandRun("p", "cat x", 0, 0.1, "fine line\nAPI_KEY=zzz\n", "log")
         self.assertEqual(run.tail(), ["fine line", "[withheld]"])

@@ -548,11 +548,20 @@ def run_command(arguments: dict[str, str], ctx: Any) -> str:
     return run.summary()
 
 
-def verify_run_command(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
+# Searches that exit 1 when they find no match: they still read what they were asked to read.
+_NO_MATCH = frozenset({"grep", "rg"})
+
+
+def verify_run_command(arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
+    """Verified only when the command exited 0, or a search ended 1 for finding no match: a build, switch or script
+    that failed is never recorded as done, so a later plan step does not build on a state never reached."""
     run = ctx.notes.get("command")
-    if not isinstance(run, CommandRun) or run.timed_out or run.exit_code is None:
+    if not isinstance(run, CommandRun) or run.timed_out or run.exit_code is None or not said.startswith("Ran "):
         return False, said
-    return said.startswith("Ran "), f"exit {run.exit_code}; log {run.log}"
+    checked = parse_line(arguments.get("line", ""))
+    if run.exit_code == 1 and not isinstance(checked, str) and checked.argv[0] in _NO_MATCH:
+        return True, f"exit 1 (no match); log {run.log}"
+    return run.exit_code == 0, f"exit {run.exit_code}; log {run.log}"
 
 
 _SPOKEN = re.compile(r"^(?i:please\s+)?(?i:run|execute)\s+(?i:the\s+)?(?i:command)\s+(?P<line>.+)$")
