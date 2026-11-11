@@ -532,6 +532,8 @@ def run_command(arguments: dict[str, str], ctx: Any) -> str:
     ctx.cancel.track(process)
     # Past its time limit it gets SIGTERM, then SIGKILL, and the wait for its output is bounded (voice_os.cancel).
     output_bytes, timed_out = end_group(process, limit)
+    # Ended and waited for: a later Stop must not signal its process id, which may be another program's now.
+    ctx.cancel.untrack(process)
     output = output_bytes.decode("utf-8", errors="replace")
     stamp = time.strftime("%Y%m%d-%H%M%S")
     name = root.name if root is not None else ""

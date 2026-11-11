@@ -193,6 +193,8 @@ def execute_tests(root: ApprovedRoot, command: TestCommand, ctx: Any) -> TestRun
     ctx.cancel.track(process)
     # Past its time limit it gets SIGTERM, then SIGKILL, and the wait for its output is bounded (voice_os.cancel).
     output_bytes, timed_out = end_group(process, TEST_SECONDS)
+    # Ended and waited for: a later Stop must not signal its process id, which may be another program's now.
+    ctx.cancel.untrack(process)
     output = output_bytes.decode("utf-8", errors="replace")
     log = RUNS / f"{root.name}-{time.strftime('%Y%m%d-%H%M%S')}.log"
     with os.fdopen(open_private(log, os.O_WRONLY | os.O_TRUNC), "w", encoding="utf-8") as handle:

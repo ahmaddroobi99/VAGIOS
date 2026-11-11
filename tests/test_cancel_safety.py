@@ -444,6 +444,27 @@ class StubbornHelpers(unittest.TestCase):
         self.assertTrue(box["said"].timed_out)
         self.assertTrue(self.gone())
 
+    def test_a_helper_that_ended_and_was_waited_for_is_not_signalled_by_a_later_stop(self):
+        processes = Processes(self)
+        token = CancelToken()
+        helper = processes.start()
+        token.track(helper)
+        helper.kill()
+        helper.wait(timeout=5)
+        with mock.patch("voice_os.cancel.os.killpg") as killpg:
+            token.cancel()
+        killpg.assert_not_called()
+
+    def test_a_finished_command_is_no_longer_tracked(self):
+        (self.root / "a.txt").write_text("one\n")
+        token = CancelToken()
+        child = token.child()
+        ctx = self.context(child)
+        said = commands.run_command({"project": "demo", "line": "wc -l a.txt"}, ctx)
+        self.assertIn("finished", said)
+        devtools.execute_tests(ApprovedRoot("demo", self.root), devtools.TestCommand(["true"], "pytest"), ctx)
+        self.assertEqual((token._groups, child._groups), ({}, {}), "a finished helper stays on the token")
+
     def test_stop_ends_a_tracked_helper_that_ignores_sigterm_within_half_a_second(self):
         process = subprocess.Popen(["python3", "stubborn.py"], cwd=self.root, start_new_session=True,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

@@ -131,8 +131,10 @@ class CancelToken:
 
 
 def _signal(helper: Helper) -> None:
-    """SIGTERM to the helper's group now; SIGKILL to it after GRACE_SECONDS if its leader still has not ended."""
-    if helper.pgid <= 1 or helper.pgid == os.getpgrp():
+    """SIGTERM to the helper's group now; SIGKILL to it after GRACE_SECONDS if its leader still has not ended. A
+    helper already waited for is not signalled at all: its process id, and so its group id, may be another
+    program's now."""
+    if helper.pgid <= 1 or helper.pgid == os.getpgrp() or helper.process.returncode is not None:
         return
     try:
         os.killpg(helper.pgid, signal.SIGTERM)
