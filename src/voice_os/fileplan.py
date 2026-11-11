@@ -327,15 +327,20 @@ def relative_to_home(home: Path, path: Path) -> PurePosixPath | None:
     return None
 
 
+def _has_word(name: set[str], word: str) -> bool:
+    return word in name or word + "s" in name or (word.endswith("s") and word[:-1] in name)
+
+
 def organize_sources(home: Path, words: list[str], kind: str, inside: PurePosixPath) -> list[PurePosixPath]:
-    """Visible files below home whose names hold every word, of the kind, not already inside ``inside``."""
+    """Visible files below home whose names hold every word as a whole word (a plural "s" either way: "robot" finds
+    "robots"), of the kind, not already inside ``inside``. "ai" is not in "email", nor "ros" in "across"."""
     found: list[PurePosixPath] = []
     for path in fileagent.walk(home, depth=DEPTH):
         relative = relative_to_home(home, path)
         if relative is None or relative.parts[: len(inside.parts)] == inside.parts:
             continue
-        name = _name_words(path.name)
-        if all(word in name for word in words) and of_kind(path.name, kind):
+        name = set(_name_words(path.name).split())
+        if all(_has_word(name, word) for word in words) and of_kind(path.name, kind):
             found.append(relative)
     return found
 
