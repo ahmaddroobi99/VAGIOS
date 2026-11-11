@@ -174,9 +174,10 @@ class ExtensionInstaller:
         if not self._wait_addon_page(addon):
             self._note("download failed")
             raise ActionError(f"The page for {addon.name} did not open.")
-        self._require_amo_address(addon)
-        # The button is white on blue. Give the page a few paints before falling back.
+        # The button is white on blue. Give the page a few paints before falling back. The address is read again
+        # before each try: the page may move off the site while it paints.
         for _ in range(4):
+            self._require_amo_address(addon)
             if self._click_add_button():
                 return
             time.sleep(0.6)

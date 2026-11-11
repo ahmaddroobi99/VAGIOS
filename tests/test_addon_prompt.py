@@ -441,6 +441,27 @@ class FinalAddressTests(unittest.TestCase):
         self.assertEqual(said, "I could not read the address of the page for uBlock Origin "
                                "(the clipboard cannot be read here), so I did not press Add to Firefox.")
 
+    def test_the_address_is_read_again_before_each_try(self):
+        desk = Desk()
+        wid = desk.add("firefox", "uBlock Origin – Get this Extension for 🦊 Firefox", width=1280, height=820)
+        desk.activate = lambda _wid: None
+        tries: list[str] = []
+        reads = iter([(PAGE, ""), ("https://evil.example/en-US/firefox/addon/ublock-origin/", ""), (PAGE, "")])
+        with tempfile.TemporaryDirectory() as folder:
+            installer = ExtensionInstaller(desk, None, lambda _text: None, profile=folder)
+            installer.wid = wid
+            installer._go = lambda url: tries.append(f"go {url}")  # type: ignore[method-assign]
+            installer._wait_addon_page = lambda _addon: True  # type: ignore[method-assign]
+            # The first try finds no button; the page has moved off the site before the second.
+            installer._click_add_button = lambda: tries.append("add") and False  # type: ignore[method-assign]
+            with patch("voice_os.pagecontrol.read_address", side_effect=lambda *_args: next(reads)), \
+                    patch("voice_os.extension.DEBUG", Path(folder) / "debug"), \
+                    patch("voice_os.extension.time", Clock()):
+                with self.assertRaises(ActionError) as caught:
+                    installer._download(listed())
+        self.assertEqual(tries, [f"go {PAGE}", "add"])
+        self.assertIn("is not on addons.mozilla.org any more", str(caught.exception))
+
     def test_the_listing_on_the_site_is_pressed(self):
         presses, said = self._download((PAGE, ""))
         self.assertEqual((presses, said), (["add"], ""))
