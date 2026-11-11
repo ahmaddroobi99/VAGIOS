@@ -2041,3 +2041,34 @@ Reviewer verdict `changes_requested` (state/backups/program/overnight-2026-11-11
   must stop recovery. The per-task count is not persisted: after a restart a resumed task may use 3 again. Page
   failed and browser not running get one try (2 s), not the network's three. App relaunch/reacquire, replan by
   class and the auth-wall class are not built.
+
+## 2026-11-11 — sec-s2-approvals-and-audit: who grants tier 3, forgetting tasks, what the audit log keeps (05:55 MST)
+
+Branch `fix/sec-s2-approvals-and-audit` from `24ad410`. All four items reproduced on an export of 24ad410 first.
+
+- **Forget my tasks is tier 3, bound to ids** (s2-forget-tasks-tier-2-delete). It asked at tier 2 and ran
+  `DELETE FROM tasks`; the digest held the count, so "approve" also deleted a task stored after the question
+  (repro: 2 counted, 3 deleted, broker history `requested 2`, `granted 2`). Deleting stored data is delete-class
+  (AGENTS.md section 6), so the question is now tier 3 ("approve submit"), its arguments are the sorted task ids,
+  and `TaskStore.forget(ids)` deletes only those (with their budgets and confirmations). `_ask_confirm` takes the
+  tier; the confirm branch now also takes "approve submit", and words that do not grant the question's tier answer
+  "Say approve submit. Nothing has run." with the question still waiting. Alternative not taken: a count digest
+  re-checked at approve (refuses instead of keeping a later task; ids say exactly what goes).
+- **"approve submit" needs her name or the button** (s2-handsfree-grants-approvals; speech-03, SPEC Appendix A R7).
+  `Gate.admit` passed the bare words whenever anything waited, before any wake test. Now unnamed "approve submit" is
+  dropped (shown as not for her) everywhere: waiting, follow-up window, conversation and dictation. "Layla, approve
+  submit" and push-to-talk are unchanged. Bare "approve" (tier 2) and "reject" still answer a waiting question,
+  as the spec allows. Cost: hands-free users must say the name for tier 3; the spoken prompt still says "Say
+  approve submit" (not changed: ptt.py budget). Speaker identity is still not checked by anything.
+- **Audit values are scrubbed** (s2-audit-redaction-keys-only). `redact` now also passes every string value at any
+  depth through `audit.redact_text`: the shared predicate `files.scrub_text` (from sec-s0-cloud-secret-withholding:
+  labelled values whatever the quoting, key and token prefixes, PEM blocks, JWTs, URL userinfo, cookies), plus
+  private query values (a parameter named, after an optional prefix, sig, signature, credential, session, sid,
+  auth, otp, nonce, ticket, key, apikey, code, state, jwt, token, secret, password, pass, pwd; `keywords=`, `q=`
+  and `page=` stay), plus the word after a spoken secret's name ("password hunter2", "my api key is …"; after
+  secret, token and pin only with "is"/"was"; common following words such as field, settings, manager are kept).
+  Keys named like a secret are still replaced whole. Old records already on disk are not rewritten. Known gaps: a
+  secret spoken with no name before it, or a name the list lacks, is kept.
+- **What failed skips waiting records** (orchestration/what-failed-reports-pending). `last_failure` passes over
+  records `contracts.classify` calls WAITING or CANCELLED and dry-run previews; rejected and blocked records are
+  still failures to report.

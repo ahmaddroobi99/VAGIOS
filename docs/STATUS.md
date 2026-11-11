@@ -100,6 +100,9 @@ independent review; acceptance gate**.
   folds into "[Pasted text …]" is not sent, and a change to the lines under the box (a hint line) stops a send.
   The field is bound by up to 24 characters before the cursor at the start; two fields holding the very same text
   are still not told apart. In a field that was empty at the start, clear and select all need a phrase first.
+- **Approvals and audit** (2026-11-11, `fix/sec-s2-approvals-and-audit`): `forget my tasks` is tier 3 and deletes
+  only the tasks it counted; hands-free `approve submit` needs "Layla" or the button; audit values are scrubbed
+  with the shared secret predicate; "what failed" skips waiting records. Not merged.
 - Older stored specs (format below 4) need a fresh plan; history is retained. The separate Phase 7 form
   effect-verification issue remains open. Binding protects only the observed form snapshot.
 

@@ -2408,3 +2408,22 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
   **327 passed, 274 subtests, 0 skipped, in 33.94s**. The 47 files importing orchestrator, taskstore, longtask, ptt
   or parse: **1174 passed, 3986 subtests in 69.40s**. `mypy --strict src`: Success, 123 files. ruff: clean.
   Catalog: up to date. ptt.py 1964, autopilot.py 1092.
+
+## 2026-11-11 — sec-s2-approvals-and-audit (05:55 MST)
+
+- Fail-before on an export of 24ad410 (`state/backups/program/s2-2026-11-11/exports/base-24ad410-approvals`,
+  PYTHONPATH=<export>/src:<export>, under the lock), the changed test files test_audit_log, test_handsfree,
+  test_task_approvals, test_layla, test_orchestrator, test_longtask: **14 failed (9 tests, 5 subtests), 109
+  passed**. Output: `state/backups/program/s2-2026-11-11/sec-s2-approvals-and-audit.before.txt`. Script repro on the
+  same export: forget asked tier 2, "approve" deleted 3 tasks (2 counted); `Gate().admit("approve submit")` with
+  runtime.pending returned the words; `AuditLog().append` kept the password, token= and sk- values; last_failure
+  said "Say approve to Save. Evidence: waiting.".
+- After, in the worktree under the lock: test_task_approvals, test_handsfree, test_audit_log (new), test_approvals,
+  test_size_budget, test_parse_golden, test_voice_regression, test_m2, test_layla, test_orchestrator,
+  test_longtask: **166 passed, 172 subtests**. The reverify test
+  `orchestration--what-failed-reports-pending.test.py`: **1 passed** (failed on 24ad410 per its record). Every
+  test file importing audit, handsfree, taskstore or ptt, and every file reading audit records, in four runs:
+  **576 passed, 1 failed** (test_layla's hands-free send test, which sent on unnamed "approve submit"; its
+  expectation was updated and test_layla then gave 25 passed), **332**, **371**, **426 passed**, 0 failed. `mypy --strict src`:
+  Success, 123 files. ruff: clean. `capability_catalog.py --check`: up to date. ptt.py 1963 (was 1964),
+  autopilot.py 1092.

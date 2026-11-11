@@ -59,8 +59,9 @@ toggle" (how the model once heard "lay it on the table") and "Layla is my sister
 wakes before a question only when it starts with what, why, how, tell me, explain, define or describe); `later`, `lay`, `louder` and `well` never
 count. `stop` and `stop Layla` stop her. `who are you` gets "I'm Layla…".
 
-**Hands-free answers, without the details window.** While she waits for you, `approve`, `approve submit` and
-`reject` need no name. `stop` always works. `Layla, pause listening` pauses her without a click to come back:
+**Hands-free answers, without the details window.** While she waits for you, `approve` and `reject` need no
+name. `approve submit` (tier 3: send, submit, push, delete) always needs it: say `Layla, approve submit`, or hold
+the button; said alone it is shown as not for her and nothing is sent. `stop` always works. `Layla, pause listening` pauses her without a click to come back:
 the microphone stays on, the lamp is orange and the orb says "Paused · say “Layla, resume”", and she listens only
 for `Layla, resume` (or `resume, Layla`) and the stop words. Everything else said while paused is dropped: not
 acted on, not shown, not kept, and a plain "resume" (from a video, say) does not unpause her. To close the
@@ -155,7 +156,8 @@ orb shows only words meant for Voice OS.
 Without the name, only these act:
 
 - the stop words (see [Stop](#4-stop));
-- `approve`, `approve submit`, `reject`, `yes` and `no` while something waits for them;
+- `approve`, `reject`, `yes` and `no` while something waits for them (`approve submit` needs the name:
+  `Layla, approve submit`);
 - your words while dictation is on: they are typed.
 
 **After a reply** the name is not needed for a while:
@@ -429,7 +431,8 @@ when it stopped and may have happened; check it first." Look at the screen, then
 `reject`. When the screen changed since then, it says that too: "The screen changed since then: it was …, now …".
 
 `task history` gives the last three tasks and how far each got. `cancel the task` drops the unfinished task.
-`forget my task history` waits for `approve`; the audit log is kept.
+`forget my task history` deletes stored data, so it waits for `approve submit`, and deletes only the tasks it
+counted when it asked; the audit log is kept.
 
 ### Long tasks, their budget and how far along they are (Phase 11)
 
