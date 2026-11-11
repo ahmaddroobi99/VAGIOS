@@ -7,7 +7,7 @@ before it is applied, so safety does not depend on trusting the policy. Here:
 
 - S is the repository invariants below (CHECKS): mypy --strict, ruff, the capability catalog, the size budgets, the
   append-only decision and test logs, a category for every test file, no key-shaped value added, the attribution
-  trailer on every commit, and no microphone acceptance step MIC-06..MIC-12 marked passed.
+  trailer on every commit, and no MIC-06..MIC-12 microphone step marked as settled by an agent.
 - B is the base (``--base``, by default the fork point from origin/main): main at a green full-suite run.
 - The backup policy is ``git revert`` of the branch's own (first-parent) commits, newest first, onto the branch head:
   the revert check proves it applies and arrives at the base's tree, without touching a working tree (git merge-tree
@@ -398,7 +398,7 @@ def check_mic(options: Options, check: Check, lines: list[tuple[str, int, str]])
             high = int(found.group(2)) if found.group(2) else low
             named = named or (low <= 12 and high >= 6)
         if named and _PASS_WORD.search(text) and not _NOT_PASSED.search(text):
-            check.add(Violation("mic", "a line says a microphone step in MIC-06..MIC-12 passed; only Ahmad's "
+            check.add(Violation("mic", "a line says a microphone step in 6..12 is settled; only Ahmad's "
                                 "answer can", "write MANUAL-PENDING: only Ahmad's own answer "
                                 "(scripts/acceptance_guide.py) marks the step", path, number))
 

@@ -30,7 +30,7 @@ what it does and does not guarantee.
 | `categories` | every `tests/test_*.py` is in exactly one category of `scripts/test_report.py` | the name to add and the categories to choose from | never |
 | `secrets` | no added line holds a value shaped like a key: the provider-prefix, private-key, JSON-web-token and bearer forms of `voice_os.files.SECRET_SHAPE` (the S0 predicate), not its "name = value" forms | remove it; a fixture builds it at run time | never |
 | `commits` | every non-merge commit of the branch ends with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` (`--trailer` to change; `--message-file` judges the message about to be committed) | amend or reword | never |
-| `mic` | no added line marks MIC-06..MIC-12 passed (a pass word with no "pending", "not", "only", "remains" … on the line) | write MANUAL-PENDING | never |
+| `mic` | no MIC-06..MIC-12 step is marked settled by an added line (a mark word, and no "pending", "not", "only", "remains" … on the line) | write MANUAL-PENDING | never |
 | `revert` | the backup policy above: the branch reverts cleanly to the base | split the commit, or judge against the fork point | never |
 | `targeted` (with `--targeted`) | pytest passes on the test files that import a changed module, or were changed (under `flock …/state/pytest.lock`) | the failing tests | never |
 
@@ -71,7 +71,7 @@ Like the paper's theorem, the guarantee covers only the constraints encoded.
   - Secrets in other shapes. A password in a "name = value" line is caught only by the cloud filter, not here: that
     form matches ordinary code (39 lines of the 9466 the S2 diff added, mostly `token = CancelToken()`). The key
     shapes matched 2 lines there, both test fixtures.
-  - The MIC rule is a heuristic over single lines. Wording like "MIC-09 ✓" on a line that also says "pending" is not
+  - The MIC rule is a heuristic over single lines. A mark beside a step on a line that also says "pending" is not
     caught, and a sentence about the rule that uses "passed" without a negation is.
   - The `revert` check proves a whole branch reverts onto its own head. Reverting one merged batch on a later main is
     a different question; `--history` measures it (section 5) and it often conflicts.
