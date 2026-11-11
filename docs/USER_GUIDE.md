@@ -331,8 +331,10 @@ SIGKILL 0.3 s later; measured without the microphone, its last write came 280-30
 work still finishes afterwards, the window shows and says "A step that timed out finished after all: ..."; if it
 may have done its work but could not say so, "A step that timed out may have finished after all: ... Check it
 before you ask for it again." (for a private step it names the step, not your words). The log records either as
-unverified. Meanwhile the same command is not started again, for at most ten times its time limit; the reply says
-how many seconds to wait.
+unverified. Meanwhile the same command is not started again: a step that changes something (one you approve)
+until that work has ended, so check it first; a read for at most ten times its time limit, and the reply says how
+many seconds to wait. The late line is said when the work ends, even while another reply is being said, the way a
+due reminder is.
 
 **Pause listening.** `pause listening`, or the **Pause** button, turns the microphone off. The orb turns orange:
 "Paused · microphone off". A plan that is running holds before its next step ("Paused the plan after 2 of 5 steps.

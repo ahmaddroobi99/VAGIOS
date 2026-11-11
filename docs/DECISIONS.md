@@ -2151,3 +2151,18 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9` (24ad410 + the reviewe
   output is in the log)". This replaces the earlier entry's "at every tier".
 - test_injection patches `commands.LOGS`; HARDWARE_ACCEPTANCE_CHECKLIST HW-4.2 and USER_GUIDE "How fast" updated
   for MIC-06 (still MANUAL-PENDING).
+
+## 2026-11-11 — sec-s2-step-timeouts-and-stop review round 2
+
+- **Tier-0 verification is a table, not "any output".** run_command merges stderr into its output, so output
+  proves nothing. A non-zero exit is verified only as exit 1 of the reads in `commands._READ_EXITS` (grep, rg, git
+  grep: no match; find, du: unreadable folders; which, pip show: not found; diff: files differ), with that meaning
+  in the evidence. cat of a missing file (1), ls of a missing name (2) and git status outside a repository (128) are
+  unverified again. git grep and diff are not allowlisted today; their rows say what exit 1 would mean if they are.
+  This replaces the previous entry's tier-0 rule.
+- **A tier 2-3 step stays refused until its late worker ends** ("... so I did not start it again; check it before
+  you ask again."); tier 0-1 keep the 10x-limit expiry.
+- **The late notice is not queued for an idle moment.** The panel has no such hook: a due reminder is said through
+  the same `_confirm` at once, from its timer's thread. The late notice behaves the same; queuing both is left for
+  a later change to the panel.
+- test_contracts picks the timed-out row by its evidence and waits for the late row.

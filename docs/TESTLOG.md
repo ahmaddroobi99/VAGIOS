@@ -2480,3 +2480,15 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9`.
   in `sec-s2-step-timeouts-and-stop.files-rework.txt`): **2102 passed, 6190 subtests, 1 warning, 192.82 s**. PASS.
   The worktree's state/commands stayed empty.
 - `mypy --strict src`: Success, 123 files. ruff: clean. ptt.py 1963 lines.
+
+## 2026-11-11 08:02 MST — sec-s2-step-timeouts-and-stop review round 2
+
+- New tests on b0072d5..f074f35 (under the lock): **2 failed, 1 passed**: a tier-2 step started again after 10x its
+  limit while its worker ran; find's evidence lacked the named meaning (cat missing.txt exit 1, ls nothere exit 2
+  and git status exit 128 verified per the reviewer's probe_tier0.py). The test_contracts rework passed before (test
+  hygiene). Output: `state/backups/program/s2-2026-11-11/sec-s2-step-timeouts-and-stop.round2-before.txt`. After:
+  all pass; probe_tier0.py now gives False for all six lines.
+- Stop -> last side effect, SIGTERM-ignoring helper, 5 runs: 297.8, 297.4, 281.6, 299.5, 282.5 ms. StubbornHelpers
+  3 reruns: 6 passed each.
+- Targeted run, the same 105 files: **2103 passed, 6190 subtests, 1 warning, 195.63 s**. PASS. state/commands empty.
+- `mypy --strict src`: Success, 123 files. ruff: clean. ptt.py 1963 lines.
