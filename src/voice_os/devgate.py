@@ -538,20 +538,31 @@ def check_targeted(options: Options, check: Check) -> None:
 FIXERS: dict[str, Callable[[Options], bool]] = {"ruff": fix_ruff, "catalog": fix_catalog}
 
 
+_GREEN = re.compile(r"\d+ passed.*(?<!\d)0 failed")
+
+
+def _sections(log: str) -> list[str]:
+    """docs/TESTLOG.md split into its "## " entries."""
+    return re.split(r"(?m)^(?=## )", log)
+
+
 def _certified(repo: Path, base: str) -> dict[str, object]:
-    """Information, not a check: whether docs/TESTLOG.md at the base records a whole-suite run with no failures at the
-    base, or at an earlier first-parent commit that differs from it only under docs/."""
+    """Information, not a check: whether docs/TESTLOG.md at the base has an entry that names the base (or an earlier
+    first-parent commit that differs from it only under docs/) and records a run with "0 failed" over no named test
+    file (a whole-suite run, not a targeted one)."""
     log = _show(repo, base, "docs/TESTLOG.md") or ""
-    green = [line for line in log.splitlines() if " passed" in line and "0 failed" in line]
+    green = [(section, line) for section in _sections(log) for line in section.splitlines()
+             if _GREEN.search(line) and "tests/test_" not in line]
     for commit in _out(repo, "rev-list", "--first-parent", "--max-count=20", base).split():
-        evidence = [line for line in green if commit[:7] in line]
+        evidence = [line for section, line in green if commit[:7] in section]
         if not evidence:
             continue
         changed = _out(repo, "diff", "--name-only", commit, base).split("\n") if commit != base else []
         if all(not name or name.startswith("docs/") for name in changed):
             return {"certified": True, "run_at": commit[:7], "evidence": evidence[0].strip()[:200],
                     "docs_only_since": commit != base}
-    return {"certified": False, "note": "no whole-suite run with 0 failed at the base in docs/TESTLOG.md"}
+    return {"certified": False, "note": "no TESTLOG entry with a whole-suite run with 0 failed at the base, or at a "
+            "first-parent commit within 20 that differs from it only under docs/"}
 
 
 def run(options: Options) -> dict[str, object]:

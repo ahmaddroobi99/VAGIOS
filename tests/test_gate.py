@@ -125,6 +125,37 @@ class CleanChangeTests(unittest.TestCase):
         self.assertIn("append", done.stdout)
 
 
+class BaseCertificationTests(unittest.TestCase):
+    def test_a_green_whole_run_recorded_for_the_base_or_before_a_docs_only_commit_certifies_it(self):
+        repo = _repo()
+        _git(repo, "checkout", "-q", "main")
+        run_at = _git(repo, "rev-parse", "--short=7", "HEAD")
+        with (repo / "docs/TESTLOG.md").open("a", encoding="utf-8") as log:
+            log.write(f"\n## gate run at {run_at}\n\n- pytest -q: 12 passed, 0 failed, 0 errors.\n")
+        _commit(repo, "docs(testlog): the run")
+        _git(repo, "tag", "-f", "base")
+        _git(repo, "checkout", "-q", "feature")
+        _git(repo, "reset", "-q", "--hard", "base")
+        code, report, out = _gate(repo, "--base", "base", "--checks", "append_only")
+        self.assertEqual(code, 0, out)
+        certification = report["base_certification"]
+        self.assertTrue(certification["certified"], certification)  # type: ignore[index]
+        self.assertEqual(certification["run_at"], run_at)  # type: ignore[index]
+
+    def test_a_targeted_run_or_a_failing_one_does_not_certify(self):
+        repo = _repo()
+        _git(repo, "checkout", "-q", "main")
+        run_at = _git(repo, "rev-parse", "--short=7", "HEAD")
+        with (repo / "docs/TESTLOG.md").open("a", encoding="utf-8") as log:
+            log.write(f"\n## run at {run_at}\n\n- pytest tests/test_alpha.py: 3 passed, 0 failed.\n"
+                      "- whole suite: 9 passed, 10 failed.\n")
+        _commit(repo, "docs(testlog): the run")
+        _git(repo, "tag", "-f", "base")
+        code, report, out = _gate(repo, "--base", "base", "--checks", "append_only")
+        self.assertEqual(code, 0, out)
+        self.assertFalse(report["base_certification"]["certified"])  # type: ignore[index]
+
+
 class AppendOnlyTests(unittest.TestCase):
     def test_an_edited_line_is_reported_with_its_number_and_the_fix(self):
         repo = _repo()
