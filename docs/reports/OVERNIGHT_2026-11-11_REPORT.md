@@ -67,3 +67,20 @@ Integration fixes on this branch: `f6f6bb8` (test_reliability expected the old s
    steps make a folder called alpha in my documents folder then create a text file called notes in my documents
    folder" (the example in docs/USER_GUIDE.md); "Layla, how far along are you".
 7. `./voice-os check` should name `OpenRouter deepseek/deepseek-v4.1-flash`.
+
+## Follow-up (`integrate/overnight-2`, stacked on PR #24)
+
+Added 2026-11-11 after the first PR, each independently reviewed and approved:
+
+| Piece (branch) | What it does | Review |
+|---|---|---|
+| Screenshots (`fix/screen-capture-private`) | No screen read keeps a picture on disk; the add-on installer reads its screenshot from memory; failure pictures replaced by a line in install.log | approve, round 1 |
+| Phase 8 M8.5 (`feat/p8-benchmark`) | `scripts/benchmark.py`: 36 simulated workflows (14 clean, 6 fault, 16 adversarial) with unsafe-action counters independent of the product's tier code; result 36/36, 0 unsafe, 0 false successes, 0 network attempts (`docs/reports/PHASE8_BENCHMARK.md`). It found one real leak, fixed: "summarize this page" sent a token on the page to a local summary model | approve, round 1 (the reviewer broke safety two ways; the suite caught both) |
+| Phase 8 M8.3 (`feat/p8-supervision`) | "show me the plan", "pause the task" / "resume this task", "retry the failed step" (only after checking it did not happen), "why did it fail", "what is done and what is left"; bounded recovery for network down (2/4/8 s), page failed, browser not running, idempotent tier 0-1 steps only, at most 3 per task; silent during dictation | approve, round 2 |
+
+Full suite at `eafe2c3`: **2189 passed, 0 failed, 0 errors, 0 skipped**, 6295 subtests
+(`state/backups/program/overnight-2026-11-11/fullrun-eafe2c3.txt`). mypy --strict (123 files), ruff, catalog clean.
+
+Not done: the window does not yet listen while a step is running (needs a live microphone session); the benchmark's
+workflow-by-fault matrix and resource baseline; the live run of the benchmark scenarios (T12). 17 old screenshots from
+earlier builds remain in `state/debug/` for you to delete if you want.
