@@ -210,11 +210,13 @@ class TransitionTests(unittest.TestCase):
                                      ("task", State.RECOVERING, State.WAITING_APPROVAL),
                                      ("task", State.PAUSED, State.RECOVERING),
                                      ("task", State.PAUSED, State.WAITING_APPROVAL),
-                                     ("task", State.INTERRUPTED, State.READY), ("task", State.INTERRUPTED, State.FAILED),
+                                     ("task", State.INTERRUPTED, State.READY),
+                                     ("task", State.INTERRUPTED, State.FAILED),
                                      ("task", State.FAILED, State.READY),
                                      # Only a planned command (V1, level "command") makes these:
-                                     ("task", State.READY, State.WAITING_APPROVAL), ("task", State.READY, State.COMPLETED),
-                                     ("task", State.READY, State.BLOCKED), ("task", State.READY, State.PREVIEWED),
+                                     ("task", State.READY, State.WAITING_APPROVAL),
+                                     ("task", State.READY, State.COMPLETED), ("task", State.READY, State.BLOCKED),
+                                     ("task", State.READY, State.PREVIEWED),
                                      ("task", State.WAITING_APPROVAL, State.BLOCKED),
                                      ("task", State.WAITING_APPROVAL, State.FAILED)]:
             self.assertFalse(lc.can_move(level, before, after), (level, before, after))
@@ -469,8 +471,8 @@ class PauseDuringARecoveryTests(unittest.TestCase):
 
 
 class ConformanceTests(unittest.TestCase):
-    """Runs six test modules and two runtime tests again (181 tests, about 25 s) under the recorder: add a module only knowing it
-    runs twice in a full run."""
+    """Runs six test modules and two runtime tests again (181 tests, about 25 s) under the recorder: add a module only
+    knowing it runs twice in a full run."""
 
     MODULES = ("tests.test_orchestrator", "tests.test_longtask", "tests.test_task_approvals", "tests.test_step_tokens",
                "tests.test_autonomy", "tests.test_supervise")
