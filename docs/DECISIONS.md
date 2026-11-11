@@ -1421,3 +1421,9 @@ Details, alternatives and measurements per area: `docs/phase7/browser.md`, `docs
   `DB_PASSWORD = "db"` and `ADMIN_PASSWORD = "admin"` are cut. Upper-case names may now be the bare word
   (`SECRETS`, `PASSWORD`), except a bare `KEY_` name (`KEY_LABELS`). Over src/ of 58b3d70 `_withhold` still refuses 37
   of 118 files.
+- **Second review (names, speed, limits):** a name ending in `.env` is secret, and a source file in a secret folder
+  is read only when its own name matches no strict rule (`secrets/token.py` is refused, `secrets/settings.py` is
+  read). A line with none of the literals every pattern needs (`key`, `token`, `secret`, `passw`, `://`, `-----begin`,
+  the token prefixes, ...) is not searched; output is the same with and without that check over 351 files, and
+  `_withhold` over this repository's .py files went from 6.9 s to 1.5 s. Known limit: a plural name with an unquoted
+  value after `=` (`tokens = abc`) is not counted, so code such as `tokens = parts` is kept.
