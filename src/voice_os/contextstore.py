@@ -491,6 +491,24 @@ _CREATE = ("CREATE TABLE items (scope TEXT NOT NULL, item TEXT NOT NULL, task TE
            "PRIMARY KEY (scope, item))")
 
 
+# The rows _read deletes before it reads any: a column not of the type the table was made with.
+_DAMAGED = ("DELETE FROM items WHERE typeof(created) NOT IN ('integer', 'real') "
+            "OR typeof(updated) NOT IN ('integer', 'real') OR typeof(expires) NOT IN ('integer', 'real') "
+            "OR typeof(verified) != 'integer' OR typeof(scope) != 'text' OR typeof(item) != 'text' "
+            "OR typeof(task) != 'text' OR typeof(value) != 'text' OR typeof(capability) != 'text' "
+            "OR typeof(action_id) != 'text' OR typeof(audit_task_id) != 'text'")
+
+
+def _cleaned(item: Item, value: str) -> dict[str, Any] | None:
+    """What may be kept of a row's value: the item's sanitizer over it when it is a JSON object, else None. A value of
+    any other shape (a list, a string, an object whose parts are not what the item writes) is None, never an error."""
+    try:
+        stored = json.loads(value)
+        return item.clean(stored) if isinstance(stored, dict) else None
+    except Exception:
+        return None
+
+
 def approved_roots() -> tuple[ApprovedRoot, ...]:
     """The approved project folders (config/approved-roots.txt, voice_os.files), read only to migrate a schema 1
     file."""
@@ -636,7 +654,7 @@ class ContextStore:
                 # Before anything is read: what was forgotten is not read back.
                 self._apply_scopes([])
         try:
-            rows = self._read()
+            self._take_rows(self._read())
         except sqlite3.OperationalError as error:
             if self.path is None:
                 raise
@@ -645,25 +663,41 @@ class ContextStore:
             self._tell(f"I could not open {self.path.name} ({error}), so what I remember now is kept for this "
                        "session only.")
             self.path = None
-            rows = self._read()
-        except sqlite3.DatabaseError:
+            self._let_go_held()
+            self._take_rows(self._read())
+        except Exception:
+            # Damaged (sqlite3.DatabaseError), or a row that cannot be read in a way no check foresaw: the start never
+            # stops on what the file holds; the file is set aside and nothing taken from it is kept.
             if self.path is None:
                 raise
+            self._let_go_held()
             aside = set_aside(self.path)
             self._tell(f"I could not read what I remembered in {self.path.name}, so I set the file aside as "
                        f"{aside.name} and started with nothing remembered.")
             os.close(open_private(self.path, os.O_WRONLY))
-            rows = self._read()
-        for scope, item, task, value, created, updated, expires, capability, action_id, audit_task_id, verified in rows:
-            if self._forgotten_row(scope, item):
-                continue
-            self._take(scope, item, task, value, created, updated, expires, capability, action_id, audit_task_id,
-                       verified)
+            self._take_rows(self._read())
         for scope, gone in self._expired.items():
             for item in [item for item in gone if self._forgotten_row(scope, item)]:
                 gone.pop(item)
         if self.waiting():
             self._apply_scopes([])
+
+    def _take_rows(self, rows: list[tuple[str, str, str, str, float, float, float, str, str, str, int]]) -> None:
+        for scope, item, task, value, created, updated, expires, capability, action_id, audit_task_id, verified in rows:
+            if self._forgotten_row(scope, item):
+                continue
+            self._take(scope, item, task, value, created, updated, expires, capability, action_id, audit_task_id,
+                       verified)
+
+    def _let_go_held(self) -> None:
+        """Nothing read from a file that failed half way is kept: what was taken, the names of what expired, and the
+        rewrites of rows that wait (the forgets that wait stay)."""
+        for remembered in self._scoped.values():
+            remembered.clear()
+        for gone in self._expired.values():
+            gone.clear()
+        self._expired_paths.clear()
+        self._pending = {key: entry for key, entry in self._pending.items() if entry is None}
 
     def _read(self) -> list[tuple[str, str, str, str, float, float, float, str, str, str, int]]:
         """The rows that have not expired, after checking the file; expired rows are deleted first."""
@@ -691,6 +725,9 @@ class ContextStore:
                 db.execute(f"PRAGMA user_version = {SCHEMA}")
             elif version != SCHEMA or "items" not in tables:
                 raise sqlite3.DatabaseError(f"unknown schema {version}")
+            # A row of another shape (a time or a flag that is not a number, a column that is not text, as an edit by
+            # hand or another program may leave) is deleted, as a value that does not clean is (_take).
+            db.execute(_DAMAGED)
             now = self.clock()
             for scope, item, value in db.execute("SELECT scope, item, value FROM items WHERE expires <= ?",
                                                  (now,)).fetchall():
@@ -713,18 +750,12 @@ class ContextStore:
         item = BY_NAME.get(name)
         if item is None:
             return ""
-        try:
-            values = item.clean(json.loads(value))
-        except (ValueError, TypeError, KeyError):
-            values = None
+        values = _cleaned(item, value)
         return item.said(values) if values is not None else item.label
 
     def _paths_raw(self, name: str, value: str) -> set[str]:
         item = BY_NAME.get(name)
-        try:
-            values = item.clean(json.loads(value)) if item is not None else None
-        except (ValueError, TypeError, KeyError):
-            values = None
+        values = _cleaned(item, value) if item is not None else None
         return named_paths(name, item.load(values)) if item is not None and values is not None else set()
 
     def _take(self, scope: str, name: str, task: str, value: str, created: float, updated: float,
@@ -734,9 +765,9 @@ class ContextStore:
         item = BY_NAME.get(name)
         try:
             stored = json.loads(value)
-            values = item.clean(stored) if item is not None and isinstance(stored, dict) else None
-        except (ValueError, TypeError, KeyError):
-            values = None
+        except (ValueError, RecursionError):
+            stored = None
+        values = _cleaned(item, value) if item is not None else None
         if item is None or values is None:
             self._apply([], [name], scope=scope)
             return

@@ -478,6 +478,51 @@ class DamageTests(Base):
         with sqlite3.connect(self.path) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM items").fetchone()[0], 0)
 
+    def _damaged_rows(self, *rows: tuple[object, ...]) -> None:
+        """A readable file with these rows (scope, item, value, created, updated, expires, verified) beside one good
+        row, the file opened."""
+        notes: dict[str, object] = {OPENED_FILE: "/home/a/Documents/notes.txt"}
+        self.store().sync(notes)
+        with sqlite3.connect(self.path) as db:
+            for scope, item, value, created, updated, expires, verified in rows:
+                db.execute("INSERT INTO items VALUES (?, ?, '', ?, ?, ?, ?, '', '', '', ?)",
+                           (scope, item, value, created, updated, expires, verified))
+
+    def test_damaged_rows_in_a_readable_file_are_dropped_and_the_rest_is_remembered(self):
+        """S3 2026-11-11 memory/damaged-row-stops-window-start: a row whose value is JSON but not an object, or whose
+        times or flag are text, once stopped the store from starting (AttributeError, ValueError)."""
+        now = self.clock.now
+        self._damaged_rows(("session:legacy", "page", "[1, 2]", 1.0, 1.0, 5.0, 0),
+                           ("session:legacy", "made", "{}", 1.0, 1.0, "soon", 0),
+                           ("session:legacy", "summaries", '{"summary": "x"}', "then", now, now + 60, 0),
+                           ("session:legacy", "search", '{"results": ["A"]}', now, now, now + 60, "yes"),
+                           ("p2", "place", '"just text"', now, now, now + 60, 0),
+                           ("p3", "place", '{"place": [1]}', now, now, now - 1, 0))
+        store = self.store()
+        self.assertEqual(store.problem, "")
+        self.assertEqual(sorted(store.entries), ["file"])
+        notes: dict[str, object] = {}
+        self.assertEqual(store.restore(notes), 1)
+        self.assertEqual(notes, {OPENED_FILE: "/home/a/Documents/notes.txt"})
+        with sqlite3.connect(self.path) as db:
+            self.assertEqual(db.execute("SELECT scope, item FROM items").fetchall(), [("session:legacy", "file")])
+
+    def test_the_window_starts_over_a_damaged_row(self):
+        self._damaged_rows(("session:legacy", "page", "[1, 2]", 1.0, 1.0, 5.0, 0),
+                           ("session:legacy", "made", "{}", 1.0, 1.0, "soon", 0))
+        actor = Actor(Desk(), CancelToken(), spawn=lambda _argv: None, audit=AuditLog(self.state / "audit.jsonl"),
+                      tasks=self.state / "tasks.sqlite3", context=self.path)
+        self.assertEqual(actor.runtime.notes.get(OPENED_FILE), "/home/a/Documents/notes.txt")
+        self.assertIn("the file notes.txt you opened", actor.accept("what do you remember"))
+
+    def test_an_error_reading_rows_sets_the_file_aside_instead_of_stopping_the_start(self):
+        self.store().sync({OPENED_FILE: "/home/a/Documents/notes.txt"})
+        with mock.patch.object(ContextStore, "_take", side_effect=RuntimeError("unexpected")):
+            store = self.store()
+        self.assertIn("I could not read what I remembered in context.sqlite3, so I set the file aside", store.problem)
+        self.assertEqual(len([path for path in self.state.iterdir() if ".corrupt-" in path.name]), 1)
+        self.assertEqual(store.entries, {})
+
 
 class SaidTests(unittest.TestCase):
     def test_items_are_said_by_name_and_place_never_by_their_text(self):
