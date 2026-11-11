@@ -20,8 +20,9 @@ file-system user ids), is part of the desktop session (NEVER), is Voice OS itsel
   has ended; its parent has not collected it yet).
 - "force quit mousepad" (tier 3, "approve submit"): SIGKILL, only to processes that a quit in this session
   asked to end within FORCE_WITHIN seconds and that are still the same processes. Never a first step.
-- Before each approve, the terminals the app holds and what runs in them (a Claude Code or Codex session, a test
-  run) are named (terminal_work), and named again when the approve is given: if they changed, nothing is signalled.
+- Before each approve, the terminals the app holds and the agent sessions below it (Claude Code, Codex ..., in a
+  terminal or not) are counted aloud (terminal_work), and counted again when the approve is given: if a terminal
+  or a session started or ended in between, nothing is signalled. Programs that come and go in them do not count.
 - "restart mousepad" (tier 2): the quit above, then, once its processes are gone, the app opened again as by
   "open mousepad" (voice_os.apps.focus_or_launch, with the same memory check).
 
@@ -661,24 +662,38 @@ def _loss(arguments: dict[str, str], may: str) -> str:
     return (_ENDS.get(_key(arguments["app"]), "") if _app_ok(arguments) else "") or f"unsaved work in it {may} be lost"
 
 
-# Programs named as the sessions they are when they run in one of the app's terminals; every other program there is
-# named by its own name, and a shell is the terminal itself. Lower case, as argv[0] or comm.
-AGENTS = {"claude": "a Claude Code session", "codex": "a Codex session", "aider": "an Aider session",
-          "gemini": "a Gemini session", "opencode": "an OpenCode session"}
-SHELLS = frozenset({"bash", "zsh", "sh", "dash", "fish", "ksh", "tcsh", "csh", "pwsh", "nu"})
-MAX_PROGRAMS_SAID = 4
+# Agent programs, named as the sessions they are wherever they run below the app (in its terminals, or under VS
+# Code's extension host with no terminal: they end with it), with their singular and plural names. Lower case, as
+# comm or argv[0].
+AGENTS = {"claude": ("a Claude Code session", "Claude Code sessions"), "codex": ("a Codex session", "Codex sessions"),
+          "aider": ("an Aider session", "Aider sessions"), "gemini": ("a Gemini session", "Gemini sessions"),
+          "opencode": ("an OpenCode session", "OpenCode sessions")}
 
 
 def _and(parts: list[str]) -> str:
     return parts[0] if len(parts) == 1 else f"{', '.join(parts[:-1])} and {parts[-1]}"
 
 
-def terminal_work(root: Path, mains: tuple[Proc, ...], key: str) -> str:
-    """What ending the app also ends in its terminals, said before the approve; "" when it has none.
+def _agent(proc: Proc) -> str:
+    """The AGENTS key the process runs, "" for any other program."""
+    for name in (proc.comm.casefold(), proc.program.casefold()):
+        if name in AGENTS:
+            return name
+    return ""
 
-    The processes below the app's main processes that have a controlling terminal and do not run the app's program:
-    a terminal the app holds (VS Code's integrated terminals) closes with it, and what runs there gets its hang-up.
-    A program the app started without a terminal (Thunar starting Firefox) is not counted: it keeps running."""
+
+def terminal_work(root: Path, mains: tuple[Proc, ...], key: str) -> str:
+    """What ending the app also ends besides its unsaved work, said before the approve; "" when nothing.
+
+    - Its terminals: the controlling terminals of the processes below the app's main processes that do not run the
+      app's program. A terminal the app holds (VS Code's integrated terminals) closes with it, and what runs there
+      gets its hang-up. A program the app started without a terminal (Thunar starting Firefox) keeps running and
+      is not counted.
+    - Agent sessions (AGENTS) anywhere below it, terminal or not, by kind; an agent started by another agent is that
+      session's work, not one more session.
+
+    Only these counts are said, never each program: the approve is bound to this sentence (it is computed again
+    when the approve is given), and a build or an agent at work starts and ends programs all the time."""
     children: dict[int, list[int]] = {}
     try:
         listed = [int(entry.name) for entry in root.iterdir() if entry.name.isdigit()]
@@ -692,34 +707,38 @@ def terminal_work(root: Path, mains: tuple[Proc, ...], key: str) -> str:
         children.setdefault(int(found[1][1]), []).append(pid)
         tty = found[1][4]
         ttys[pid] = int(tty) if tty.lstrip("-").isdigit() else 0
+    terminals: set[int] = set()
+    sessions: dict[str, int] = {}
     seen = {main.pid for main in mains}
-    queue = list(seen)
-    work: list[Proc] = []
+    # (pid, whether an agent is above it)
+    queue = [(pid, False) for pid in seen]
     while queue:
-        for pid in children.get(queue.pop(), []):
+        parent, under_agent = queue.pop()
+        for pid in children.get(parent, []):
             if pid in seen:
                 continue
             seen.add(pid)
-            queue.append(pid)
             proc = read_proc(root, pid)
-            if proc is not None and proc.state not in ENDED and ttys.get(pid, 0) != 0 and not runs_app(proc, key):
-                work.append(proc)
-    if not work:
+            if proc is None or proc.state in ENDED or runs_app(proc, key):
+                queue.append((pid, under_agent))
+                continue
+            if ttys.get(pid, 0) != 0:
+                terminals.add(ttys[pid])
+            agent = _agent(proc)
+            if agent and not under_agent:
+                sessions[agent] = sessions.get(agent, 0) + 1
+            queue.append((pid, under_agent or bool(agent)))
+    parts = []
+    if terminals:
+        parts.append("its terminal and what runs in it" if len(terminals) == 1
+                     else f"its {len(terminals)} terminals and what runs in them")
+    agents = [AGENTS[name][0] if count == 1 else f"{count} {AGENTS[name][1]}"
+              for name, count in sorted(sessions.items())]
+    if agents:
+        parts.append(_and(agents))
+    if not parts:
         return ""
-    terminals = len({ttys[proc.pid] for proc in work})
-    named: list[str] = []
-    for proc in sorted(work, key=lambda item: item.pid):
-        # comm first: a script names itself there ("pytest") while argv[0] names its interpreter ("python3").
-        program = (proc.comm or proc.program).casefold()
-        word = AGENTS.get(program) or AGENTS.get(proc.program.casefold()) or ("" if program in SHELLS else program)
-        if word and word not in named:
-            named.append(word)
-    label = APPS[key].label
-    said = "its terminal" if terminals == 1 else f"its {terminals} terminals"
-    if len(named) > MAX_PROGRAMS_SAID:
-        named = [*named[:MAX_PROGRAMS_SAID], f"{len(named) - MAX_PROGRAMS_SAID} more"]
-    running = f", and what runs in {'it' if terminals == 1 else 'them'}: {_and(named)}" if named else ""
-    return f"Ending {label} also ends {said}{running}."
+    return f"Ending {APPS[key].label} also ends {', and '.join(parts)}."
 
 
 def _work_preview(force: bool) -> Callable[[dict[str, str], Any], tuple[str, bool]]:

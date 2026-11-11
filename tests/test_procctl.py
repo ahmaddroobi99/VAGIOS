@@ -265,8 +265,7 @@ class QuitTests(unittest.TestCase):
         self.proc.add(7000, "firefox", "/snap/firefox/9137/usr/lib/firefox/firefox", ppid=5246)
         self.desk.open("code", "notes.py - OS - Visual Studio Code", 5246)
 
-    WORK = ("Ending Visual Studio Code also ends its 2 terminals, and what runs in them: a Claude Code session and "
-            "pytest.")
+    WORK = "Ending Visual Studio Code also ends its 2 terminals and what runs in them, and a Claude Code session."
 
     def test_quitting_vs_code_names_its_terminals_and_the_sessions_in_them_before_the_approve(self):
         self._vs_code_with_terminals()
@@ -312,6 +311,33 @@ class QuitTests(unittest.TestCase):
         self.proc.add(6400, "codex", "codex", ppid=6102, tty=34819)
         self.assertEqual(self.actor.accept("approve"), "That approval is no longer valid, so I did not run it.")
         self.assertEqual(sender.sent, [])
+
+    def test_short_lived_programs_in_its_terminals_do_not_void_the_approve(self):
+        # A build or an agent at work starts and ends programs all the time: the approve is bound to the terminals
+        # and the agent sessions, not to each of them.
+        self._vs_code_with_terminals()
+        sender = self._sender()
+        self.assertTrue(self.actor.accept("quit vs code").startswith(self.WORK))
+        self.proc.end(6300)
+        self.proc.add(6301, "rg", "/usr/bin/rg", ppid=6200, tty=34817)
+        self.proc.add(6302, "git", "/usr/bin/git", ppid=6101, tty=34818)
+        self.assertEqual(self.actor.accept("approve"), "Visual Studio Code has quit: process 5246 ended.")
+        self.assertEqual(sender.sent, [(5246, signal.SIGTERM, 5000)])
+
+    def test_an_agent_session_without_a_terminal_is_named_too(self):
+        # The Claude Code and Codex extensions run their programs under VS Code's extension host, with no terminal:
+        # they end with VS Code. A Codex started by Claude Code is part of that session's work, not a second one.
+        self.proc.add(5246, "code", "/usr/share/code/code")
+        self.proc.add(5400, "code", ppid=5246, title="/usr/share/code/code --type=extensionHost")
+        self.proc.add(5500, "claude", "/home/u/.vscode/extensions/anthropic.claude-code/claude", ppid=5400)
+        self.proc.add(5501, "node", "/usr/bin/node", ppid=5500)
+        self.proc.add(5600, "codex", "codex", ppid=5400)
+        self.proc.add(5601, "codex", "codex", ppid=5400)
+        self.desk.open("code", "notes.py - OS - Visual Studio Code", 5246)
+        self._sender()
+        self.assertEqual(self.actor.accept("quit vs code"),
+                         "Ending Visual Studio Code also ends a Claude Code session and 2 Codex sessions. Say approve "
+                         "to quit Visual Studio Code; unsaved work in it may be lost.")
 
     def test_an_app_that_is_not_open_is_said_and_nothing_is_signalled(self):
         sender = self._sender()
