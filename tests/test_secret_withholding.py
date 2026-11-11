@@ -318,6 +318,7 @@ NOT_SECRETS = (
     'UI_KEY = "ui"',
     '    "password": "Password",',
     "CODE_KEYBINDINGS = Path(tempfile.mkdtemp())",
+    'KEY_LABELS = frozenset({"enter", "return", "escape"})',
 )
 
 
@@ -364,6 +365,105 @@ class SourceNameTests(unittest.TestCase):
         for name in (*CREDENTIAL_NAMES, *SECRET_NAMES, *SECRET_PATHS):
             with self.subTest(name=name):
                 self.assertIn(fileplan.protection(checks, PurePosixPath("Documents", name)), (fileplan.SECRET, fileplan.HIDDEN))
+
+
+# Plural names: (text, the value that must not get through).
+PLURALS = {
+    "quoted api_keys": ('"api_keys": "pluLEAK1",', "pluLEAK1"),
+    "YAML passwords": ("passwords: pluLEAK2", "pluLEAK2"),
+    "secrets map on one line": ('"secrets": {"db": "pluLEAK3"}', "pluLEAK3"),
+    "tokens list on one line": ('tokens = ["pluLEAK4"]', "pluLEAK4"),
+    "JSON array under passwords": ('{"passwords": [\n  "arrLEAK1",\n  "arrLEAK2"\n]}', "arrLEAK"),
+    "JSON array under api_keys": ('{"api_keys": [\n  "arrLEAK4"\n]}', "arrLEAK4"),
+    "YAML list under tokens": ("tokens:\n  - listLEAK1\n  - listLEAK2", "listLEAK"),
+    "YAML list at the name's indent": ("tokens:\n- listLEAK5", "listLEAK5"),
+    "YAML map under secrets": ("secrets:\n  db: mapLEAK2", "mapLEAK2"),
+    "upper-case map": ('SECRETS = {\n  "db": "mapLEAK1",\n}', "mapLEAK1"),
+}
+# Plural names in ordinary code.
+PLURAL_CODE = (
+    "max_tokens: 2000",
+    "    tokens = line.split()",
+    "    input_tokens: int",
+    "secrets: dict[str, str] = {}",
+    "tokens = [\n    word for word in text.split()\n]",
+)
+# The rest of the value-continuation gaps (text, leak).
+MORE_NEXT_LINE = {
+    "JSON value after a blank line": ('{\n  "password":\n\n    "blankLEAK1"\n}', "blankLEAK1"),
+    "YAML value after a blank line": ("db:\n  password:\n\n    blankLEAK2\n", "blankLEAK2"),
+    "triple quote opening on the name's line": ('PASSWORD = """tripLEAK1\ntripLEAK2\n"""', "tripLEAK2"),
+    "comment inside a continuation": ('password = \\\n    # note\n    "cmtLEAK2"', "cmtLEAK2"),
+}
+# What scrub_text alone (command output, page text, a raw prompt) must also catch.
+SCRUB_ONLY = {
+    "CRLF parenthesised": ('SECRET_KEY = (\r\n    "crlfLEAK1"\r\n)\r\n', "crlfLEAK1"),
+    "CRLF JSON next line": ('{\r\n  "password":\r\n    "crlfLEAK2"\r\n}\r\n', "crlfLEAK2"),
+    "CRLF YAML block": ("password: |\r\n  crlfLEAK3\r\n", "crlfLEAK3"),
+    "PEM body in a variable": ('PRIVATE_KEY="-----BEGIN RSA PRIVATE KEY-----\nMIIEenvLEAK\n-----END RSA PRIVATE KEY-----"',
+                               "MIIEenvLEAK"),
+    "password equal to a word of its name": ('DB_PASSWORD = "db"', '"db"'),
+    "admin password": ('ADMIN_PASSWORD = "admin"', '"admin"'),
+    "long number under a tokens name": ("GH_TOKENS = 61449876543210", "61449876543210"),
+}
+
+
+def _claude_sent(text: str) -> str:
+    seen: dict = {}
+
+    def handler(request):
+        seen["body"] = json.loads(request.content)
+        return httpx2.Response(200, json=_message())
+
+    Assistant({"ANTHROPIC_API_KEY": "test-key"}, _transport_client(handler)).ask("Explain:\n" + text)
+    return seen["body"]["messages"][0]["content"]
+
+
+def _explain_sent(text: str) -> str:
+    root = Path(tempfile.mkdtemp())
+    (root / "settings.txt").write_bytes(text.encode("utf-8"))
+    seen: list = []
+    reply = {"model": "llama", "choices": [{"message": {"content": "Settings."}, "finish_reason": "stop"}]}
+    model = CloudModel(GROQ, environ={"GROQ_API_KEY": "gsk_test"}, opener=_opener(reply, seen=seen))
+    ctx = SimpleNamespace(files=FileLibrary((ApprovedRoot("demo", root),)), notes={}, cancel=CancelToken(),
+                          desktop=None, local_model=model)
+    run_explain_file({"project": "demo", "file": "settings.txt"}, ctx)
+    return json.loads(seen[0].data.decode("utf-8"))["messages"][-1]["content"]
+
+
+class PluralAndGapTests(unittest.TestCase):
+    """Second review: plural names, and the last value-continuation gaps, on every route to a cloud model."""
+
+    def test_plural_names_never_reach_a_cloud_model(self):
+        for name, (text, leak) in PLURALS.items():
+            with self.subTest(shape=name):
+                self.assertNotIn(leak, _withhold(text)[0])
+                self.assertNotIn(leak, scrub(text))
+                self.assertNotIn(leak, _explain_sent(text))
+                self.assertNotIn(leak, _claude_sent(text))
+
+    def test_plural_names_in_code_are_kept(self):
+        for text in PLURAL_CODE:
+            with self.subTest(text=text.splitlines()[0]):
+                self.assertEqual(_withhold(text), (text, 0))
+                self.assertEqual(scrub(text), text)
+
+    def test_values_after_blank_lines_comments_and_open_triple_quotes_are_withheld(self):
+        for name, (text, leak) in MORE_NEXT_LINE.items():
+            with self.subTest(shape=name):
+                self.assertNotIn(leak, _withhold(text)[0])
+                self.assertNotIn(leak, scrub(text))
+                self.assertNotIn(leak, _explain_sent(text))
+                self.assertNotIn(leak, _claude_sent(text))
+        shown, withheld = _withhold('{\n  "password":\n\n    "blankLEAK1"\n}')
+        self.assertEqual((withheld, shown.splitlines()[-1]), (3, "}"))
+
+    def test_scrub_alone_agrees_with_withhold(self):
+        for name, (text, leak) in SCRUB_ONLY.items():
+            with self.subTest(shape=name):
+                self.assertNotIn(leak, scrub(text))
+                self.assertNotIn(leak, _withhold(text)[0])
+                self.assertNotIn(leak, _claude_sent(text))
 
 
 if __name__ == "__main__":

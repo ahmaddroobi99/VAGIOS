@@ -1408,3 +1408,16 @@ Details, alternatives and measurements per area: `docs/phase7/browser.md`, `docs
   Known limits: a numeric value under any other name (`PASSWORD=123456`) is still withheld, as is a call or
   identifier value (`NOTE_KEYS = frozenset(...)`, `TOKEN = os.environ.get("X", "default")`), because a call can
   carry a literal default; a password equal to its own label (`"password": "password"`) is let through.
+- **Second review (plural names, last gaps):** plural names (`api_keys`, `passwords`, `secrets`, `tokens`) count
+  when their value is quoted, a list or map with a quoted item, a plain word after ":" that is not a type name
+  (`passwords: x`, not `input_tokens: int`), or a list, map or YAML block opened under them (`"passwords": [`,
+  `tokens:` then `- x`, `secrets:` then `db: x`, `SECRETS = {`); `tokens = line.split()` and a list comprehension
+  under `tokens = [` are kept. The value lines of an empty value go on past blank lines and include YAML list items
+  at the name's indent; a triple quote opening on the name's line, and comment lines inside a backslash
+  continuation, are followed to the value's end. `scrub_text` matches CRLF text, cuts a private key block that a
+  variable opens (`PRIVATE_KEY="-----BEGIN ...`), and now agrees with `_withhold`: a number under a `tokens` name is a
+  count only up to seven digits, and a value equal to a word of its name is harmless only when that word is the
+  label itself (`"password": "Password"`) or no word of the name says secret (`UI_KEY = "ui"`), so
+  `DB_PASSWORD = "db"` and `ADMIN_PASSWORD = "admin"` are cut. Upper-case names may now be the bare word
+  (`SECRETS`, `PASSWORD`), except a bare `KEY_` name (`KEY_LABELS`). Over src/ of 58b3d70 `_withhold` still refuses 37
+  of 118 files.
