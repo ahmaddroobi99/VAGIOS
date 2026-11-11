@@ -438,11 +438,17 @@ class Runtime:
     def execute(self, task: Task) -> str:
         try:
             return self._execute(task)
-        except Cancelled:
-            task.status = "cancelled"
-            self.plan_text = describe(task)
-            self._log(task, None, approval="cancelled", outcome="Stopped.", verified=False, evidence="cancelled")
-            return "Stopped."
+        except Cancelled as stop:
+            return self._stopped(task, stop)
+
+    def _stopped(self, task: Task, stop: Cancelled) -> str:
+        """What is said and logged when you said stop: "Stopped.", or what a step that was part way through said it
+        left done (a file batch: voice_os.fileops)."""
+        said = str(stop) or "Stopped."
+        task.status = "cancelled"
+        self.plan_text = describe(task)
+        self._log(task, None, approval="cancelled", outcome=said, verified=False, evidence="cancelled")
+        return said
 
     def approve(self, text: str) -> str:
         if self.pending is None:
@@ -489,11 +495,8 @@ class Runtime:
             if len(parts) == 1:
                 return parts[0]
             return " ".join(part.strip() for part in parts if part.strip())
-        except Cancelled:
-            task.status = "cancelled"
-            self.plan_text = describe(task)
-            self._log(task, None, approval="cancelled", outcome="Stopped.", verified=False, evidence="cancelled")
-            return "Stopped."
+        except Cancelled as stop:
+            return self._stopped(task, stop)
 
     def reject(self) -> str:
         if self.pending is None:
@@ -699,8 +702,8 @@ class Runtime:
                     return
                 token.check()
                 box["said"] = capability.run(step.arguments, self)
-            except Cancelled:
-                box["cancelled"] = True
+            except Cancelled as stop:
+                box["cancelled"] = str(stop) or True
             except Exception:
                 box["error"] = True
 
@@ -715,7 +718,8 @@ class Runtime:
             worker.join(0.4)
             return "That timed out.", False, "timeout"
         if box.get("cancelled") or self.cancel.cancelled:
-            raise Cancelled()
+            stopped = box.get("cancelled")
+            raise Cancelled(*([stopped] if isinstance(stopped, str) else []))
         if box.get("error"):
             return "That did not finish.", False, "error"
         if box.get("target_changed"):

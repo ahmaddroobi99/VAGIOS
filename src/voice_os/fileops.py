@@ -37,6 +37,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from voice_os import filejournal, fileplan
+from voice_os.cancel import Cancelled
 from voice_os.fileagent import KINDS
 from voice_os.fileplan import Operation, Plan, Wanted
 from voice_os.options import KIND_HOMEFILE, OptionSet, place
@@ -420,9 +421,27 @@ def run_plan(arguments: dict[str, str], ctx: Any) -> str:
             return "Another file change is running, so I changed nothing. Try again when it ends."
         outcome = filejournal.execute(plan, folder, ctx.cancel)
     files = [index for index in outcome.done if plan.operations[index].kind in {"move", "rename"}]
+    if outcome.stopped:
+        # Stop still ends the task, saying what stays done and how to put it back (the runtime says this, not
+        # "Stopped."). A stopped step's notes cannot be written (runtime.StepNotes); the journal keeps the batch, so
+        # "put everything back" finds it.
+        raise Cancelled(_said_stopped(plan, outcome))
     ctx.notes[RAN] = {"kind": "do", "batch": str(outcome.path), "done": list(outcome.done),
                       "planned": len(plan.operations), "files": len(files)}
     return _said_done(plan, outcome)
+
+
+def _said_stopped(plan: Plan, outcome: filejournal.Outcome) -> str:
+    done = [plan.operations[index] for index in outcome.done]
+    files = len([operation for operation in done if operation.kind in {"move", "rename"}])
+    made = [operation.destination for operation in done if operation.kind == "folder"]
+    if files:
+        one = files == 1
+        return (f"Stopped after {files} of {len(plan.moves())} files. The {files} done {'stays' if one else 'stay'} "
+                f"done; say put everything back to undo {'it' if one else 'them'}.")
+    if made:
+        return f"Stopped before any file moved. Say put everything back to remove the folder {made[0]}."
+    return "Stopped. Nothing was changed."
 
 
 def _counted(count: int, noun: str = "file") -> str:
@@ -488,6 +507,9 @@ def run_undo(arguments: dict[str, str], ctx: Any) -> str:
             return "That change moved on after you were asked, so I put nothing back. Say put everything back again."
         outcome = filejournal.execute_undo(plan, batch, ctx.cancel)
     restored = [operation for operation in outcome.restored if operation.kind in {"move", "rename"}]
+    if outcome.stopped:
+        raise Cancelled(f"Stopped after putting {_counted(len(restored))} of {len(plan.moves())} back. "
+                        "Say put everything back to put back the rest.")
     ctx.notes[RAN] = {"kind": "undo", "batch": str(batch.path), "planned": len(plan.moves()),
                       "restored": [_record(operation) for operation in restored]}
     return _said_undone(plan, outcome)

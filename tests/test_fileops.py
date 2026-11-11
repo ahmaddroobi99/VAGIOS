@@ -583,12 +583,42 @@ class FailureTests(FileOpsCase):
             self.actor.cancel.cancel()
 
         with mock.patch.object(filejournal, "move_noreplace", then_stop):
-            self.assertEqual(self.say("approve"), "Stopped.")
+            said = self.say("approve")
+        # The files already moved are said, and how to put them back (sec-s2-file-effects).
+        self.assertEqual(said, "Stopped after 1 of 3 files. The 1 done stays done; say put everything back to undo it.")
         events = [record["event"] for record in self.journal()]
         self.assertEqual(events[-1], "stopped")
         self.assertEqual(self.journal()[-1]["why"], "you said stop")
         self.assertEqual(sum(path.exists() for path in files.values()), 2)
+        record = self.actor.runtime.audit.records[-1]
+        self.assertEqual((record["approval"], record["outcome"], record["verified"]), ("cancelled", said, False))
+        self.actor.use_cancel(CancelToken())  # the next utterance has its own token, as in the window
+        asked = self.say("put everything back")
+        self.assertIn("Say approve", asked)
+        self.say("approve")
+        self.assertTrue(all(path.exists() for path in files.values()))
 
+
+    def test_stop_while_putting_back_says_how_many_went_back(self):
+        files = self.robotics()
+        self.remember()
+        self.say("organize my robotics notes")
+        self.say("approve")
+        self.say("put everything back")
+        real = filejournal.move_noreplace
+
+        def then_stop(*arguments):
+            real(*arguments)
+            self.actor.cancel.cancel()
+
+        with mock.patch.object(filejournal, "move_noreplace", then_stop):
+            said = self.say("approve")
+        self.assertEqual(said, "Stopped after putting 1 file of 3 back. Say put everything back to put back the rest.")
+        self.assertEqual(sum(path.exists() for path in files.values()), 1)
+        self.actor.use_cancel(CancelToken())
+        self.say("put everything back")
+        self.say("approve")
+        self.assertTrue(all(path.exists() for path in files.values()))
 
 class _Crash(BaseException):
     """The process dies here."""
