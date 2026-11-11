@@ -342,6 +342,34 @@ ALL = "*"
 NOTE_KEYS = frozenset(key for item in ITEMS for key in item.keys)
 
 
+# The longest forgets file read (context-forgets.json holds scope and item names only).
+MAX_FORGETS_BYTES = 64 * 1024
+
+
+def _read_forgets(where: Path) -> tuple[bool, set[str], set[tuple[str, str]]] | None:
+    """What a forgets file asks: (clear every row, the scopes to clear, the (scope, item) rows to delete); None when
+    it is too long, not JSON, or not exactly of that shape."""
+    try:
+        with open(where, "rb") as handle:
+            data = handle.read(MAX_FORGETS_BYTES + 1)
+        if len(data) > MAX_FORGETS_BYTES:
+            return None
+        kept = json.loads(data.decode("utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return None
+    if not isinstance(kept, dict) or set(kept) != {"all", "scopes", "items"}:
+        return None
+    clear_all, scopes, items = kept["all"], kept["scopes"], kept["items"]
+    if not isinstance(clear_all, bool) or not isinstance(scopes, list) or not isinstance(items, list):
+        return None
+    if not all(isinstance(scope, str) and scope for scope in scopes):
+        return None
+    if not all(isinstance(pair, list) and len(pair) == 2 and isinstance(pair[0], str) and pair[0]
+               and isinstance(pair[1], str) and pair[1] in BY_NAME for pair in items):
+        return None
+    return clear_all, set(scopes), {(pair[0], pair[1]) for pair in items}
+
+
 def refused(item: Item, raw: dict[str, Any]) -> str:
     """Why what the session holds of ``item`` is not kept on disk, as said: a page whose address was not read cannot be
     opened again after a restart; for anything else the sanitizer refused (a secret, or text too long), "it may hold a
@@ -497,6 +525,12 @@ class ContextStore:
         self._pending: dict[tuple[str, str], Entry | None] = {}
         self._clear_scopes: set[str] = set()
         self._clear_all = False
+        # Every (scope, item) a forget that waits must delete or rewrite: kept in forgets_path until a transaction
+        # that makes it succeeds, even when a later write to the same item waits behind it (at a start the row is
+        # deleted whole, before anything is read). ``_partial``: those a forget rewrote (a file name taken out of
+        # another item), whose rest goes with them at a start, as the reply says (not_removed).
+        self._forgets: set[tuple[str, str]] = set()
+        self._partial: set[tuple[str, str]] = set()
         # The forgets that wait are in forgets_path.
         self.forgets_kept = False
         # What is remembered, and what expired, by scope (scope_of): ``entries`` and ``expired`` are the current
@@ -549,26 +583,31 @@ class ContextStore:
         return None if self.path is None else self.path.with_name(f"{self.path.stem}-forgets.json")
 
     def _load_forgets(self) -> None:
-        """The forgets a session could not make before it ended, made to wait as its own did."""
+        """The forgets a session could not make before it ended, made to wait as its own did. A file that is too
+        long, not JSON, or not exactly {"all": bool, "scopes": [str], "items": [[str, item name]]} is set aside and
+        nothing of it is used (memory is never cleared on a guess), and the person is told once (problem)."""
         where = self.forgets_path
-        if where is None or not where.exists():
+        if where is None or not (where.exists() or where.is_symlink()):
             return
-        try:
-            kept = json.loads(where.read_text(encoding="utf-8"))
-            self._clear_all = bool(kept["all"])
-            self._clear_scopes = {str(scope) for scope in kept["scopes"]}
-            self._pending = {(str(scope), str(item)): None for scope, item in kept["items"]}
-            self.forgets_kept = True
-        except (OSError, ValueError, TypeError, KeyError):
-            # Not readable: kept aside, never guessed at.
-            set_aside(where)
+        found = _read_forgets(where)
+        if found is None:
+            with contextlib.suppress(OSError):
+                set_aside(where)
+            self.problem = (f"I could not read {where.name}, so I set it aside: something you asked me to forget "
+                            "may still be remembered. Say forget the context to be sure.")
+            return
+        clear_all, scopes, items = found
+        self._clear_all, self._clear_scopes = clear_all, scopes
+        self._forgets = items
+        self._pending = {key: None for key in items}
+        self.forgets_kept = True
 
     def _keep_forgets(self) -> None:
         """The forgets that wait, in forgets_path (mode 600, written whole); the file removed when none wait."""
         where = self.forgets_path
         if where is None:
             return
-        items = sorted(key for key, entry in self._pending.items() if entry is None)
+        items = sorted(self._forgets)
         try:
             if self._clear_all or self._clear_scopes or items:
                 write_private(where, json.dumps({"all": self._clear_all, "scopes": sorted(self._clear_scopes),
@@ -582,7 +621,7 @@ class ContextStore:
 
     def _forgotten_row(self, scope: str, item: str) -> bool:
         """A row a forget that waits still has to delete."""
-        return self._clear_all or scope in self._clear_scopes or self._pending.get((scope, item), 0) is None
+        return self._clear_all or scope in self._clear_scopes or (scope, item) in self._forgets
 
     def _open(self) -> None:
         if self.path is not None:
@@ -714,20 +753,30 @@ class ContextStore:
         """Write and delete rows in one transaction. A failure keeps the session as it is and says why later."""
         self._apply_scopes([(scope or self._active_scope, writes, deletes)])
 
-    def _merge(self, changes: list[tuple[str, list[Entry], list[str]]]) -> None:
+    def _merge(self, changes: list[tuple[str, list[Entry], list[str]]],
+               rewritten: Iterable[tuple[str, str]] = ()) -> None:
         """These changes join the ones that wait, merged: a scope's (or the file's) clearing drops what waited for it
-        and is made before the rest; of each item only its last write or its delete is left."""
+        and is made before the rest; of each item only its last write or its delete is left. Each delete, and each
+        item a forget ``rewritten``, is also a forget that waits (_forgets)."""
+        for key in rewritten:
+            self._forgets.add(key)
+            self._partial.add(key)
         for scope, writes, deletes in changes:
             for name in deletes:
                 if scope == ALL:
                     self._clear_all = True
                     self._clear_scopes.clear()
                     self._pending.clear()
+                    self._forgets.clear()
+                    self._partial.clear()
                 elif name == ALL:
                     self._clear_scopes.add(scope)
                     self._pending = {key: entry for key, entry in self._pending.items() if key[0] != scope}
+                    self._forgets = {key for key in self._forgets if key[0] != scope}
+                    self._partial = {key for key in self._partial if key[0] != scope}
                 else:
                     self._pending[(scope, name)] = None
+                    self._forgets.add((scope, name))
             for entry in writes:
                 self._pending[(entry.scope, entry.item)] = entry
 
@@ -735,12 +784,13 @@ class ContextStore:
         """How many changes wait for the file: one per item, scope cleared, or the whole file."""
         return len(self._pending) + len(self._clear_scopes) + int(self._clear_all)
 
-    def _apply_scopes(self, changes: list[tuple[str, list[Entry], list[str]]]) -> None:
+    def _apply_scopes(self, changes: list[tuple[str, list[Entry], list[str]]],
+                      rewritten: Iterable[tuple[str, str]] = ()) -> None:
         """For each scope, its rows to write and the items to delete, all in one transaction with the changes that
         wait (_merge). ALL as an item deletes every row of the scope, ALL as the scope every row of the file. When the
         file refuses, all of them wait for the next transaction, and the forgets among them are kept (_keep_forgets)."""
         had_forgets = self.forgets_kept
-        self._merge(changes)
+        self._merge(changes, rewritten)
         if not self.waiting():
             return
         try:
@@ -759,6 +809,7 @@ class ContextStore:
                                     entry.audit_task_id, int(entry.verified)))
             self.failed = ""
             self._pending, self._clear_scopes, self._clear_all = {}, set(), False
+            self._forgets, self._partial = set(), set()
             if had_forgets:
                 self._keep_forgets()
         except (sqlite3.Error, OSError) as error:
@@ -985,7 +1036,8 @@ class ContextStore:
                 self._expired_paths.pop((scope, name))
         taken, writes, deletes = self._unname(paths, notes) if paths else ([], [], [])
         elsewhere = self._unname_elsewhere(paths) if paths else []
-        self._apply_scopes([(self._active_scope, writes, [*known, *deletes]), *elsewhere])
+        changes = [(self._active_scope, writes, [*known, *deletes]), *elsewhere]
+        self._apply_scopes(changes, [(entry.scope, entry.item) for _scope, rows, _deletes in changes for entry in rows])
         return said + [f"also {part}" for part in taken]
 
     def _unname_elsewhere(self, paths: set[str]) -> list[tuple[str, list[Entry], list[str]]]:
@@ -1033,7 +1085,7 @@ class ContextStore:
         notes.pop("summary_url", None)
         kept = _clean_summaries(part)
         writes, deletes = self._rewritten(["summaries"], notes)
-        self._apply(writes, deletes)
+        self._apply_scopes([(self._active_scope, writes, deletes)], [(entry.scope, entry.item) for entry in writes])
         return [_said_summaries(kept) if kept else "the last page summary"]
 
     def written(self, name: str, notes: dict[str, Any]) -> bool:
@@ -1078,8 +1130,11 @@ class ContextStore:
         them, they = ("it", "it") if one else ("them", "they")
         where = self.path.name if self.path is not None else "memory"
         if self.forgets_kept:
+            whole = sorted({BY_NAME[name].label for _scope, name in self._partial if name in BY_NAME})
+            rest = (f" If that has to wait for the start, I will forget all of {' and '.join(whole)} then."
+                    if whole else "")
             return (f"here, but I could not remove {them} from {where} ({self.failed}) yet. I will remove {them} after "
-                    "your next command, or when I start again.")
+                    f"your next command, or when I start again.{rest}")
         return (f"here, but I could not remove {them} from {where} ({self.failed}), so {they} may come back after a "
                 "restart. I will try again after your next command.")
 

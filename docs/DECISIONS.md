@@ -2167,3 +2167,24 @@ the old head is kept as branch `backup/sec-s2-memory-write-and-forget-cfa5abc`.
   forgotten rows' scope and item in a table of the same SQLite file (a locked file refuses that write too).
 - **"forget this project" under a lock** is tested (refused wording, unverified, the scope's delete made by the next
   command).
+
+## 2026-11-11 — sec-s2-memory-write-and-forget round-2 review: every waiting forget survives a crash (07:43 MST)
+
+Round-2 review `request_changes` (`sec-s2-memory-write-and-forget.review.json`, head 3e80798).
+
+- **A forget stays in the forgets file until it is made** (must-fix 1). `ContextStore._forgets` holds every (scope,
+  item) a waiting forget must delete or rewrite, apart from `_pending`. A later write to the same item replaces the
+  pending delete in memory (it supersedes it in the next transaction), but the key stays in
+  `state/context-forgets.json` until a transaction that makes it succeeds. After a crash the start deletes the row
+  whole before reading: the unsaved newer write is lost, as the session never kept it.
+- **Rewrites are forgets too** (must-fix 2). `forget` (with `_unname` and `_unname_elsewhere`) and `forget_summary`
+  pass the keys of the items they rewrote; they join `_forgets` and `_partial`. At a start each is deleted whole. The
+  refused reply says so: "… I will remove it after your next command, or when I start again. If that has to wait for
+  the start, I will forget all of the folder and file in use then." (the labels of the rewritten items). Alternative
+  not taken: keep the forgotten paths in the file (file names in a second file).
+- **The forgets file is read strictly** (should-fix). `_read_forgets` reads at most 64 KiB (`MAX_FORGETS_BYTES`),
+  catches RecursionError, and accepts only exactly `{"all": bool, "scopes": [non-empty str], "items": [[non-empty
+  str, item name in BY_NAME]]}`; nothing is assigned until it all checks. Otherwise the file is set aside (an
+  OSError there is ignored), nothing of it is used, memory is kept, the store is made, and `problem` says once: "I
+  could not read context-forgets.json, so I set it aside: something you asked me to forget may still be remembered.
+  Say forget the context to be sure."

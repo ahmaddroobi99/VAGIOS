@@ -2495,3 +2495,16 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
   test_recall, test_private_state, test_phase7_flow → 108 passed, 55 subtests; commit 2 (planner notes):
   test_contextstore, test_autonomy, test_injection, test_size_budget → 110 passed, 174 subtests; ruff clean at each.
 - Final head: the same 26 files as the 07:05 entry → **496 passed, 506 subtests passed, 0 failed**. ptt.py 1946.
+
+## 2026-11-11 — sec-s2-memory-write-and-forget round-2 review (07:50 MST)
+
+- Test-first, on HEAD 3e80798: `flock state/pytest.lock python -m pytest -q -p no:cacheprovider
+  tests/test_contextstore.py -k "newer_write_behind or rewrote_other or ForgetsFile"` → **7 failed, 1 passed**
+  (output: `sec-s2-memory-write-and-forget.round2-before.txt`): the forget with a newer write behind it left no
+  forgets file (FileNotFoundError on context-forgets.json); after a crash the rewritten file in use came back
+  (`{'place': {'folder': '/home/a/Documents', 'file': '/home/a/Documents/Resume_2026.pdf'}} != {}`); damaged forgets
+  files wiped memory (`{"all": true, "scopes": 5, …}` and `"all": "no"`: restore 0 != 1), an unknown item was not
+  set aside (no problem said), and deep nesting raised RecursionError out of ContextStore(). The one that passed is
+  the existing lone-forget crash test.
+- After: the same 26 files as the 07:05 entry → **499 passed, 511 subtests passed, 0 failed**. `mypy --strict src`:
+  Success, 123 files. ruff: clean. ptt.py 1946.

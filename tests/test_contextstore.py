@@ -31,7 +31,7 @@ from voice_os import ptt
 from voice_os.fileagent import run_forget_context, verify_forget_context
 from voice_os.options import place
 from voice_os.ptt import Actor
-from voice_os.remember import bind_open_again, run_correct_wrong, run_recall_context
+from voice_os.remember import bind_open_again, run_correct_wrong, run_forget_last, run_recall_context
 from voice_os.report import AgentSettings
 
 WIKI = "https://en.wikipedia.org/wiki/Kalman_filter"
@@ -769,6 +769,46 @@ class WriteFailureTests(Base):
         self.assertEqual((again, forgets.exists()), ({}, False))
         self.assertNotIn(b"Kalman filter - Wikipedia", self.raw())
 
+    def test_a_forget_with_a_newer_write_behind_it_is_still_done_after_a_crash(self):
+        # Round-2 review must-fix 1: the new page's write waits behind the forget; the forget stays in the file.
+        notes: dict[str, object] = {OPENED_PAGE: dict(self.PAGE)}
+        store = self.store()
+        store.sync(notes)
+        with _locked(self.path):
+            store.forget(["page"], notes)
+            notes[OPENED_PAGE] = {"title": "Particle filter - Wikipedia",
+                                  "url": "https://en.wikipedia.org/wiki/Particle_filter"}
+            store.sync(notes)
+            self.assertIn('"page"', self.path.with_name("context-forgets.json").read_text())
+        del store
+        again: dict[str, object] = {}
+        self.store().restore(again)
+        self.assertNotIn(OPENED_PAGE, again)
+        self.assertNotIn(b"Kalman filter - Wikipedia", self.raw())
+
+    def test_a_forget_that_rewrote_other_items_is_done_after_a_crash_and_says_what_goes_with_it(self):
+        # Round-2 review must-fix 2: the file in use (here and in project b) named the forgotten file.
+        resume = "/home/a/Documents/Resume_2026.pdf"
+        other: dict[str, object] = {"project": "b", "place": {"folder": "/home/a/Documents", "file": resume}}
+        self.store().sync(other)
+        self.clock.now += 5
+        notes: dict[str, object] = {OPENED_FILE: resume, "place": {"folder": "/home/a/Documents", "file": resume}}
+        store = self.store()
+        store.restore(notes)
+        store.sync(notes)
+        store.enter({"project": "b"})
+        store.enter(notes)
+        with _locked(self.path):
+            said = run_forget_last({}, SimpleNamespace(notes=notes, memory=store))
+        del store
+        restored: dict[str, object] = {}
+        self.store().restore(restored)
+        self.assertEqual(restored, {})
+        self.assertNotIn(b"Resume_2026", self.raw())
+        self.assertIn("also Resume_2026.pdf as the file in use", said)
+        self.assertIn("I will remove it after your next command, or when I start again. If that has to wait for the "
+                      "start, I will forget all of the folder and file in use then.", said)
+
     def test_forget_the_context_is_verified_from_the_file_itself(self):
         notes: dict[str, object] = {OPENED_PAGE: dict(self.PAGE)}
         store = self.store()
@@ -780,6 +820,28 @@ class WriteFailureTests(Base):
         with sqlite3.connect(self.path) as db:
             db.execute("INSERT INTO items VALUES ('two', 'page', '', '{}', 0, 0, 9e12, '', '', '', 0)")
         self.assertFalse(verify_forget_context({}, ctx, said)[0])
+
+
+class ForgetsFileTests(Base):
+    """Round-2 review should-fix: a damaged context-forgets.json is set aside, never guessed at; memory stays and the
+    store is made."""
+
+    def test_a_damaged_forgets_file_is_set_aside_and_memory_stays(self):
+        forgets = self.path.with_name("context-forgets.json")
+        for name, text in (("scopes not a list", '{"all": true, "scopes": 5, "items": []}'),
+                           ("all not a bool", '{"all": "no", "scopes": [], "items": []}'),
+                           ("unknown item", '{"all": false, "scopes": [], "items": [["session:legacy", "x"]]}'),
+                           ("deep nesting", "[" * 200000 + "]" * 200000),
+                           ("too long", '{"all": false, "scopes": [], "items": []' + " " * 70000 + "}")):
+            with self.subTest(name=name):
+                self.path.unlink(missing_ok=True)
+                self.store().sync({OPENED_PAGE: {"title": "Kalman filter - Wikipedia", "url": WIKI}})
+                forgets.write_text(text)
+                store = self.store()
+                restored: dict[str, object] = {}
+                self.assertEqual(store.restore(restored), 1)
+                self.assertFalse(forgets.exists())
+                self.assertIn("context-forgets.json", store.problem)
 
 
 class ExpiredNameTests(Base):
