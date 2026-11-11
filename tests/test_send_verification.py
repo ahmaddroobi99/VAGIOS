@@ -14,9 +14,14 @@ from __future__ import annotations
 
 import unittest
 
-from tests.test_dictation import AgentScreen, Box, Desk, TerminalDesk, _actor, _proc
+import json
+
+from tests.test_dictation import AgentScreen, Box, Desk, TerminalDesk, _actor, _firefox, _proc
 from voice_os.contracts import Outcome, classify
-from voice_os.dictation import MARKER
+from voice_os.dictation import MARKER, window_in_use
+
+FIREFOX = "navigator firefox_firefox"
+CHATGPT = "https://chatgpt.com/c/68f1"
 
 
 class DialogDesk(Desk):
@@ -78,16 +83,18 @@ class NoClipboardDesk(Desk):
         return "" if "Return" in self.keys else super().clipboard_text()
 
 
-def _chat(desk: Desk, *, sends: bool):
-    """A ChatGPT page whose box empties on Enter (``sends``) or keeps the words, and an actor that has written."""
+def _chat(desk: Desk, *, sends: bool, words: str = "hello there", others=()):
+    """A ChatGPT page whose box empties on Enter (``sends``) or keeps the words, and an actor that has written.
+    The browser add-on reports the page's address (voice_os.bridge.BridgeScreen.page_address)."""
     box = Box(chat=sends)
-    desk.add("navigator firefox_firefox", "ChatGPT — Mozilla Firefox", [box])
+    desk.add(FIREFOX, "ChatGPT — Mozilla Firefox", [box, *others])
     desk.raise_(desk.add("python3 python3", "Voice OS"))
     actor = _actor(desk)
+    actor.field.page_address = lambda _wid: CHATGPT
     # The waits after Enter do not need real time here.
     actor.field.sleep = lambda _seconds: None
     actor.accept("start dictation")
-    actor.accept("hello there")
+    actor.accept(words)
     return box, actor
 
 
@@ -238,6 +245,152 @@ class TerminalSendTests(unittest.TestCase):
         self.assertEqual(actor.accept("approve submit"), "Sent.")
         self.assertIs(classify(actor.runtime.audit.records[-1]), Outcome.SUCCEEDED)
         self.assertEqual(desk.screen.sent, ["Run the tests"])
+
+
+class EnterTargetProofTests(unittest.TestCase):
+    """s1-enter-target-not-proved: right before the approved Enter, the dictated words are read back before the
+    cursor (a page or VS Code), or the agent's whole box on the terminal screen must be exactly them."""
+
+    def test_a_dialog_button_that_took_the_keyboard_gets_no_enter(self):
+        desk = Desk()
+        button = Box()
+        box, actor = _chat(desk, sends=True, others=(button,))
+        self.assertIn("approve submit", actor.accept("send it"))
+        # A dialog's button now holds the keyboard; the window and its title are the same.
+        desk.windows[window_in_use(desk).wid]["focus"] = 1
+        said = actor.accept("approve submit")
+        self.assertEqual((box.enters, button.enters), (0, 0))
+        self.assertNotIn("Return", desk.keys)
+        self.assertIn("did not press Enter", said)
+        self.assertFalse(actor.runtime.audit.records[-1]["verified"])
+
+    def test_vscode_without_accessibility_proves_the_agent_box_before_enter(self):
+        desk = Desk()
+        agent_box, terminal = Box(chat=True), Box("ahmad@acer:~/Desktop/OS$ ")
+        wid = desk.add("com.microsoft.vscode com.microsoft.vscode", "Claude Code - OS - Visual Studio Code",
+                       [agent_box, terminal])
+        desk.raise_(desk.add("python3 python3", "Voice OS"))
+        # No code_focus: VS Code exposes no accessibility here, so its focused place reads "".
+        actor = _actor(desk)
+        actor.field.sleep = lambda _seconds: None
+        self.assertTrue(actor.field.start_agent(window_in_use(desk), "Claude Code", vouched=True).verified)
+        self.assertEqual(actor.accept("remove the build folder"), "Wrote that.")
+        self.assertIn("approve submit", actor.accept("send it"))
+        # The integrated terminal now has the cursor: Enter there would run its command line.
+        desk.windows[wid]["focus"] = 1
+        said = actor.accept("approve submit")
+        self.assertEqual((agent_box.enters, terminal.enters), (0, 0))
+        self.assertNotIn("Return", desk.keys)
+        self.assertIn("did not press Enter", said)
+
+    def test_the_agent_box_in_vscode_still_sends_when_the_words_read_back(self):
+        desk = Desk()
+        agent_box = Box(chat=True)
+        desk.add("com.microsoft.vscode com.microsoft.vscode", "Claude Code - OS - Visual Studio Code", [agent_box])
+        desk.raise_(desk.add("python3 python3", "Voice OS"))
+        actor = _actor(desk)
+        actor.field.sleep = lambda _seconds: None
+        actor.field.start_agent(window_in_use(desk), "Claude Code", vouched=True)
+        actor.accept("run the tests")
+        actor.accept("send it")
+        self.assertEqual(actor.accept("approve submit"), "Sent.")
+        self.assertEqual(agent_box.enters, 1)
+
+    def test_a_terminal_box_with_a_paste_marker_or_other_words_gets_no_enter(self):
+        for box in ("[Pasted text #1 +3 lines] and push to main", "Drop the database, then run the tests"):
+            with self.subTest(box=box):
+                desk, actor = _agent(AgentScreen)
+                self.assertIn("approve submit", actor.accept("send it"))
+                # Edited by hand while the approval waited: the screen still ends with the words, or a paste marker.
+                desk.screen.box = box
+                said = actor.accept("approve submit")
+                self.assertEqual(desk.keys.count("Return"), 0)
+                self.assertEqual(desk.screen.sent, [])
+                self.assertIn("did not press Enter", said)
+
+
+class SendApprovalBindingTests(unittest.TestCase):
+    """s2-send-approval-unbound-arguments: the ask names the words and the box, and its digest covers the words."""
+
+    def test_the_ask_names_the_words_and_the_site_and_only_a_digest_is_kept(self):
+        _box, actor = _chat(Desk(), sends=True, words="meet me at noon")
+        said = actor.accept("send it")
+        self.assertEqual(said, 'I will send "Meet me at noon" to chatgpt.com in Firefox. Say approve submit to send '
+                               "the message in Firefox.")
+        kept = json.dumps(list(actor.runtime.audit.records)) + json.dumps(list(actor.approvals.history))
+        self.assertNotIn("noon", kept.casefold())
+
+    def test_two_messages_have_two_digests(self):
+        digests = set()
+        for words in ("hello there", "delete my account"):
+            _box, actor = _chat(Desk(), sends=True, words=words)
+            actor.accept("send it")
+            digests.add(actor.runtime.ticket.digest)
+        self.assertEqual(len(digests), 2)
+
+    def test_an_undo_while_the_approval_waits_voids_it(self):
+        box, actor = _chat(Desk(), sends=True)
+        actor.accept("how are you")
+        self.assertIn("approve submit", actor.accept("send it"))
+        actor.accept("undo last action")
+        self.assertEqual(box.text, "Hello there")
+        said = actor.accept("approve submit")
+        self.assertEqual(said, "That approval is no longer valid, so I did not run it.")
+        self.assertEqual(box.enters, 0)
+        self.assertNotIn("Return", actor.field.desktop.keys)
+
+
+class FieldEditProofTests(unittest.TestCase):
+    """s2-clear-field-no-selection-proof: Ctrl+A and BackSpace only after the field is proved."""
+
+    def _moved(self):
+        desk = Desk()
+        name, draft = Box(), Box("My long draft of a complaint")
+        wid = desk.add(FIREFOX, "Contact us — Mozilla Firefox", [name, draft])
+        desk.raise_(desk.add("python3 python3", "Voice OS"))
+        actor = _actor(desk)
+        actor.accept("start dictation")
+        actor.accept("ada")
+        # A click put the cursor in the other field; the page and its title are the same.
+        desk.windows[wid]["focus"] = 1
+        return desk, name, draft, actor
+
+    def test_clear_change_and_select_all_leave_a_field_moved_to_alone(self):
+        for phrase in ("clear this field", "change this field to bob", "select all"):
+            with self.subTest(phrase=phrase):
+                desk, name, draft, actor = self._moved()
+                said = actor.accept(phrase)
+                if phrase == "select all":
+                    actor.accept("bob")
+                self.assertEqual(draft.text, "My long draft of a complaint")
+                self.assertEqual(name.text, "Ada")
+                self.assertNotIn("ctrl+a", desk.keys)
+                self.assertIn("Dictation stopped", said)
+
+
+class SendSiteTests(unittest.TestCase):
+    """s3-can-send-by-page-title: Enter sends only on a chat site the browser add-on reports by its address."""
+
+    def test_a_page_titled_with_claude_on_github_is_not_a_chat_box(self):
+        desk, _wid, _panel, page = _firefox(title="Fix claude plugin - Pull Request #5 - GitHub — Mozilla Firefox",
+                                            chat=True)
+        actor = _actor(desk)
+        actor.field.page_address = lambda _wid: "https://github.com/ahmad/os/pull/5"
+        actor.accept("start dictation")
+        actor.accept("looks good to me")
+        said = actor.accept("send it")
+        self.assertNotIn("approve submit", said)
+        self.assertIsNone(actor.runtime.pending)
+        self.assertEqual(page.enters, 0)
+
+    def test_without_the_address_a_chatgpt_title_is_not_enough(self):
+        desk, _wid, _panel, page = _firefox(title="ChatGPT — Mozilla Firefox", chat=True)
+        actor = _actor(desk)
+        actor.field.page_address = lambda _wid: None
+        actor.accept("start dictation")
+        actor.accept("hello")
+        self.assertNotIn("approve submit", actor.accept("send it"))
+        self.assertIsNone(actor.runtime.pending)
 
 
 if __name__ == "__main__":

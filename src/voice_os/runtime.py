@@ -18,6 +18,7 @@ from voice_os.audit import AuditLog
 from voice_os.commands import RUN_COMMAND, parse_line, spoken_line
 from voice_os.contextstore import ContextStore
 from voice_os.contracts import APPROVALS, STALE_SPEC, ActionSpec, expected, target_for
+from voice_os.dictation import words_digest
 from voice_os.report import PHRASES as REPORT_PHRASES
 from voice_os.cancel import CancelToken, Cancelled
 from voice_os.files import CONFIG, FileIntent, FileLibrary, interpret, load_library
@@ -547,11 +548,13 @@ class Runtime:
             self.pending_echo = "approve submit"
             goal = task.goal.rstrip(".")
             said = f"Say {self.pending_echo} to {goal}." if decision == "confirm_echo" else f"Say approve to {goal}."
+            # The log keeps the request, not the preview: it says words that may be private (a message, a file).
+            asked = f"{said} A preview of {len(shown)} characters was said first." if shown else said
             if shown:
                 # The preview before the request: what will be written, then the words that approve it.
                 said = f"{shown} {said}"
             self.plan_text = describe(task)
-            self._log(task, step, approval="pending", outcome=said, verified=False, evidence="waiting")
+            self._log(task, step, approval="pending", outcome=asked, verified=False, evidence="waiting")
             return said
         return self._run(task, step, "not_required")
 
@@ -867,24 +870,25 @@ def command_task(line: str, project: str = "this") -> Task | str:
     )
 
 
-def send_task(label: str) -> Task:
-    """Pressing Enter in a dictated message box. Tier 3, so it waits for "approve submit"."""
+def send_task(label: str, written: str) -> Task:
+    """Pressing Enter in a dictated message box. Tier 3, so it waits for "approve submit", bound to a digest of the
+    words ``written`` (never the words: they stay out of the audit log and the approval history)."""
     return _task(
         f"send the message in {label}",
         CAPABILITIES["send_message"].tier,
         "send_message",
-        {},
+        {"message": words_digest(written)},
         "The message box no longer ends with the dictated text.",
     )
 
 
-def submit_task(label: str) -> Task:
-    """Pressing Enter in a proven page field. Tier 3, so it waits for "approve submit"."""
+def submit_task(label: str, written: str) -> Task:
+    """Pressing Enter in a proven page field. Tier 3, so it waits for "approve submit", bound as send_task is."""
     return _task(
         f"submit the form in {label}",
         CAPABILITIES["submit_form"].tier,
         "submit_form",
-        {},
+        {"message": words_digest(written)},
         "The page title changes after Enter.",
     )
 

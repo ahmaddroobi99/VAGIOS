@@ -174,7 +174,8 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(desk.chat.text, "Fix the failing test in the parser")
         self.assertEqual(desk.file.text, "print(1)\n")
         self.assertNotIn("Return", desk.keys)
-        self.assertEqual(actor.accept("send it"), "Say approve submit to send the message in Claude Code.")
+        self.assertEqual(actor.accept("send it"), 'I will send "Fix the failing test in the parser" to Claude Code in '
+                                                  "VS Code. Say approve submit to send the message in Claude Code.")
         self.assertEqual(desk.chat.enters, 0)
         self.assertEqual(actor.accept("approve submit"), "Sent.")
         self.assertEqual(desk.chat.enters, 1)

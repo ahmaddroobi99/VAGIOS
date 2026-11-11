@@ -160,7 +160,7 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `undo_files` | 2 | no | 120 s | folder | file | effect | digest, plan | file changes | put everything back (2); undo the file changes (2) |
 | `use_option` | 2 | yes | 25 s | window | atspi | self_reported | kind, name, option, window | choose in apps | set it as my theme (2); use it (2); use that theme (2) |
 | `install_option` | 3 | no | 90 s | window | atspi | self_reported | kind, name, option, window | choose in apps | install it (3) |
-| `send_message` | 3 | no | 8 s | window | keys | effect | none |  | no recorded phrase |
+| `send_message` | 3 | no | 8 s | window | keys | effect | message |  | no recorded phrase |
 | `start_agent_job` | 3 | no | 20 s | project | subprocess | delivered | agent, digest, name, repo, request, tests, version | coding agents as read-only jobs | ask claude code to explain the failing tests (3); ask codex to inspect my robotics repository and explain the failing tests (3) |
 | `start_agent_pipeline` | 3 | no | 20 s | project | subprocess | delivered | agent1, agent2, agent3, digest1, digest2, digest3, name1, name2, name3, repo1, repo2, repo3, request1, request2, request3, steps, tests1, tests2, tests3, version1, version2, version3 | coding-agent pipelines and the board of agent jobs | ask codex to explain the failing tests and then tell claude code to check it (3); ask codex to find why the tests fail then ask claude code to review that answer (3) |
-| `submit_form` | 3 | no | 12 s | tab | keys | effect | none |  | no recorded phrase |
+| `submit_form` | 3 | no | 12 s | tab | keys | effect | message |  | no recorded phrase |

@@ -14,7 +14,8 @@ shows its message box. Three checks come first, and again before every phrase an
   memory or a file picker.
 
 Words are pasted with Ctrl+Shift+V, Xfce Terminal's paste, so the agent gets them as one bracketed paste (no key in
-them acts), and each paste is read back on the screen. The screen text is read here and never logged, saved or sent.
+them acts), and each paste is read back on the screen: the whole box must be the words (holds), when each phrase is
+kept and again right before Enter. The screen text is read here and never logged, saved or sent.
 """
 
 from __future__ import annotations
@@ -141,11 +142,35 @@ def squeezed(text: str) -> str:
     return re.sub(r"\s+", "", _BOX.sub("", text)).casefold()
 
 
-def shows(screen: str, written: str) -> bool:
-    """The last lines of the screen show what was written (its last 60 characters, or the agent's paste marker)."""
-    bottom = squeezed(tail(screen))
-    wanted = squeezed(written)[-60:]
-    return bool(wanted) and (wanted in bottom or "[pastedtext" in bottom)
+def box(screen: str, agent: str) -> str | None:
+    """The whole of the agent's message box on the screen, squeezed; None when no box shows in the last lines.
+
+    The box is the last prompt line there ("❯ …", "› …") and the lines under it, up to a rule or an empty line (Claude
+    Code draws a rule under its box, Codex leaves a line before its hints)."""
+    pattern = _PROMPTS.get(agent)
+    if pattern is None:
+        return None
+    lines = screen.splitlines()
+    shown = [index for index, line in enumerate(lines) if line.strip()][-TAIL_LINES:]
+    starts = [index for index in shown if pattern.match(lines[index])]
+    if not starts:
+        return None
+    first = starts[-1]
+    found = pattern.match(lines[first])
+    parts = [lines[first][found.end():] if found else ""]
+    for line in lines[first + 1:]:
+        if not squeezed(line):
+            break
+        parts.append(line)
+    return squeezed("".join(parts))
+
+
+def holds(screen: str, agent: str, written: str) -> bool:
+    """The agent's box holds exactly what was written, all of it and nothing else. A paste marker ("[Pasted text #1
+    +3 lines]") hides what it stands for, so a box showing one does not hold the words; neither does one whose last
+    characters match but that holds more."""
+    shown = box(screen, agent)
+    return shown is not None and bool(squeezed(written)) and shown == squeezed(written)
 
 
 def refused_words(text: str) -> str:
