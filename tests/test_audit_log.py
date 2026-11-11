@@ -47,6 +47,15 @@ class RedactionTests(unittest.TestCase):
         # Before the fix (24ad410) only keys named like a secret were redacted: every value above was kept verbatim.
         self.assertNotIn(PASSWORD, self.log.latest())
 
+    def test_bytes_values_keys_and_spoken_passwd_are_scrubbed(self):
+        token = "ghp_" + "Invented0123456789abcdefXYZ"
+        self.log.append({"capability": "insert_text", "goal": f"type passwd {PASSWORD} then pwd {PASSWORD}x",
+                         "arguments": {token: 1, "raw": f"password={PASSWORD}".encode()}})
+        written = self._written()
+        for secret in (PASSWORD, token):
+            with self.subTest(secret=secret):
+                self.assertNotIn(secret, written)
+
     def test_ordinary_values_and_key_named_redaction_are_kept(self):
         record = self.log.append({
             "capability": "open_url", "tier": 1, "goal": "open the password settings page",

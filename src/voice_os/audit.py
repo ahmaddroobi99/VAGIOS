@@ -1,7 +1,7 @@
 """Append-only action log. Secrets are not stored: neither fields named like one nor values shaped like one.
 
 Every record passes redact before it is kept or written: a field whose key names a secret (password, token, …) is
-replaced whole, and every string value anywhere in the record (the spoken goal, arguments, outcomes, evidence, in
+replaced whole, and every string or bytes value and every key anywhere in the record (the spoken goal, arguments, outcomes, evidence, in
 lists and nested maps) has what voice_os.files.scrub_text finds (the shared predicate of every cloud prompt: labelled
 values, key and token prefixes, private key blocks, a password inside an address) replaced, as well as the value of a
 private query parameter of an address (sig=, code=, X-Amz-Signature= …) and the word after a spoken secret's name
@@ -35,7 +35,7 @@ _PRIVATE_QUERY = re.compile(
 # names that also start ordinary phrases (secret, token, pin) only "is" or "was" counts, and the words that usually
 # follow a name without being a value ("password field", "password manager") are kept.
 _SPOKEN = re.compile(
-    r"(?i)\b((?:(?:password|passphrase|passcode|pass code|pin code|api key|access key)s?(?:\s+(?:is|was|=|:))?"
+    r"(?i)\b((?:(?:password|passwd|pwd|passphrase|passcode|pass code|pin code|api key|access key)s?(?:\s+(?:is|was|=|:))?"
     r"|(?:secret|token|pin)s?\s+(?:is|was))\s+)"
     r"(?!(?:field|box|form|page|settings|setting|manager|prompt|dialog|input|reset|change|again|here|there|for|in|into"
     r"|on|from|the|a|an|and|or|please|now|it|that|this|window|screen|file|files|menu|tab|button|is|was|wrong|incorrect"
@@ -125,15 +125,20 @@ def redact(value: Any) -> Any:
     if isinstance(value, dict):
         clean: dict[Any, Any] = {}
         for key, item in value.items():
+            # A key may itself be a secret ({"ghp_…": 1}); it is scrubbed as a value is.
+            name = redact_text(key) if isinstance(key, str) else key
             if _SECRET.search(str(key)):
-                clean[key] = REDACTED
+                clean[name] = REDACTED
             else:
-                clean[key] = redact(item)
+                clean[name] = redact(item)
         return clean
     if isinstance(value, (list, tuple)):
         return [redact(item) for item in value]
     if isinstance(value, str):
         return redact_text(value)
+    if isinstance(value, (bytes, bytearray)):
+        # Kept as text (JSON has no bytes), scrubbed like any other.
+        return redact_text(bytes(value).decode("utf-8", errors="replace"))
     return value
 
 
