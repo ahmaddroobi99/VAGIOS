@@ -26,7 +26,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="voice-os", description="Voice in. Actions out.")
     parser.add_argument("--dry-run", action="store_true", help="Plan the action and do not touch the desktop.")
     parser.add_argument("--read-only", action="store_true", help="Allow reads of the window and approved files.")
-    parser.add_argument("--profile", help="Throwaway Firefox profile. The daily profile is refused.")
+    parser.add_argument("--profile", help="Throwaway Firefox profile: a folder named state/firefox-<name> in this project. Any other folder is refused.")
     sub = parser.add_subparsers(dest="command")
 
     sub.add_parser("panel", help="Show the push-to-talk window. This is the default.")
@@ -49,7 +49,7 @@ def main(argv: list[str] | None = None) -> int:
                      help="Plan the action and do not touch the desktop.")
     run.add_argument("--read-only", action="store_true", default=argparse.SUPPRESS,
                      help="Allow reads of the window and approved files.")
-    run.add_argument("--profile", default=argparse.SUPPRESS, help="Throwaway Firefox profile. The daily profile is refused.")
+    run.add_argument("--profile", default=argparse.SUPPRESS, help="Throwaway Firefox profile: a folder named state/firefox-<name> in this project. Any other folder is refused.")
     run.add_argument("phrase", nargs="+")
 
     args = parser.parse_args(argv)

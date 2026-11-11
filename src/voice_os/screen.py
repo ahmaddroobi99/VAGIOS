@@ -575,18 +575,6 @@ def choose_page_add_button(buttons: list[Word], image_height: int) -> Word | Non
     return max(candidates, key=lambda button: button.width * button.height)
 
 
-def choose_confirm_button(buttons: list[Word]) -> Word | None:
-    """The small blue Add on the install prompt. Cancel is gray, so the blue one is Add."""
-    candidates = [
-        button
-        for button in buttons
-        if 36 <= button.width <= 260 and 20 <= button.height <= 70 and button.top < 560
-    ]
-    if not candidates:
-        return None
-    return max(candidates, key=lambda button: button.left)
-
-
 def _union(chunk: list[Word], phrase: str) -> Word:
     left = min(item.left for item in chunk)
     top = min(item.top for item in chunk)

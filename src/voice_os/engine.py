@@ -113,7 +113,8 @@ class Engine:
         return self._dispatch(command)
 
     def _dispatch(self, command: Command) -> Outcome:
-        if command.kind == "dictation" and command.text in {"approve", "approve step"}:
+        # "approve submit" is the word for any tier-3 step; a reminder names the word the waiting step needs.
+        if command.kind == "dictation" and command.text in {"approve", "approve step", "approve submit"}:
             return Outcome(say=self._actions().approve(command.text))
         if command.kind == "dictation" and command.text in {"reject", "reject step"}:
             return Outcome(say=self._actions().reject())
@@ -123,7 +124,8 @@ class Engine:
                 self._action_runtime.approvals.cancel("stopped")
                 self._action_runtime.cancel.cancel()
                 return Outcome(say="Stopped.")
-            return Outcome(say="Say approve or reject.")
+            echo = self._action_runtime.pending_mode == "echo"
+            return Outcome(say="Say approve submit or reject." if echo else "Say approve or reject.")
         if command.kind == "empty":
             return Outcome(say="Yes?", follow=True)
         if command.kind == "start_writing":
@@ -194,7 +196,7 @@ class Engine:
         runtime = self._actions()
         if command.name == "finish_install":
             if runtime.pending is not None:
-                return "Say approve or reject."
+                return "Say approve submit or reject." if runtime.pending_mode == "echo" else "Say approve or reject."
             return "There is no extension waiting to finish."
         if command.name in {
             "explain_project",

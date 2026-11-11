@@ -2777,3 +2777,36 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
 - After: the targeted set (the 14 files of round 2 plus test_parse_golden, test_voice_regression, test_m2, test_m4):
   **319 passed, 495 subtests**. `mypy --strict src`: Success, 123 files. ruff: clean. Catalog: up to date. ptt.py
   1964. PASS. Docs: OpenRouter inference hosts noted as an open choice (USER_GUIDE, DECISIONS).
+
+## 2026-11-11 — sec-s2-addon-install-hardening, after the review (07:37 MST)
+
+- First version (kept as `backup/sec-s2-addon-install-hardening-r1`, 3e4eb6e): `tests/test_addon_prompt.py` on an
+  export of 24ad410: 28 failed, 4 passed, 8 subtests (`sec-s2-addon-install-hardening.fail-before.txt`).
+- Review tests written first, run on 3e4eb6e under the lock: **19 failed, 26 passed, 27 subtests**: permission line
+  and bare name line accepted by names_addon, wrapped heading refused, Add to Firefox pressed with the page on
+  evil.example or its address unread, state/backups and state/debug accepted as profiles, the "daily profile" reason
+  for /tmp, no state/firefox- in `--help` (`sec-s2-addon-install-hardening.review-before.txt`). PASS (reproduced).
+- The final file on the 24ad410 export (names_addon stubbed there, it does not exist): **48 failed, 8 passed**
+  (`sec-s2-addon-install-hardening.rework-fail-before.txt`). PASS (reproduced).
+- HEAD 9360431, under the lock: test_addon_prompt test_m3 test_voice_os test_choose test_capability_contract
+  test_parse_golden test_voice_regression test_m2 test_engine test_browse test_autonomy test_context test_clicks
+  test_controls test_fileagent test_m4 test_hints test_m6 test_keyactions test_m5 test_handsfree test_projects
+  test_m1 test_perception_paths test_private_state test_perception test_approvals test_task_approvals test_layla
+  test_fuzzy test_cli_flags test_sourcelinks: **887 passed, 2886 subtests passed in 68.20s**. PASS.
+- Tier change droppable: branch `tmp/sec-s2-addon-tier2-proof` = 9360431 plus `git revert --no-edit 7924f7b 8636a23`
+  (no conflicts), exported to `state/backups/program/s2-2026-11-11/exports/addon-tier2-proof`; the same set there:
+  **884 passed, 2886 subtests passed in 68.86s** (the 3 TierTests go with the revert); installcap tier=2, README
+  "Say `approve` on the next hold. `yes` does not install it.", ARCHITECTURE "install_extension (tier 2". PASS.
+- `mypy --strict src`: Success, 123 files. ruff: All checks passed. `capability_catalog.py --check`: up to date.
+  ptt.py 1964, autopilot.py 1092. PASS.
+- Live: the real install prompt's Add read by OCR, and the address bar read in the throwaway Firefox: MANUAL-PENDING.
+
+## 2026-11-11 — sec-s2-addon-install-hardening, round-2 should-fixes (07:54 MST)
+
+- New tests first, on c437f40 under the lock: **5 failed** (the join accepted a line far below, at another left edge,
+  of another text size; `_download` pressed after the address moved, trying four times then the file link), 28
+  passed (`state/backups/program/s2-2026-11-11/sec-s2-addon-install-hardening.round2-before.txt`). PASS (reproduced).
+- HEAD 6cd47c5, the same 32-file targeted set as before, under the lock: **889 passed, 2890 subtests in 67.85s**. PASS.
+- Tier-2 proof: `tmp/sec-s2-addon-tier2-proof` = 6cd47c5 + `git revert --no-edit 7924f7b 8636a23`, exported to
+  `exports/addon-tier2-proof`: **886 passed, 2890 subtests in 68.98s**; installcap tier=2, README says `approve`. PASS.
+- `mypy --strict src`: Success, 123 files. ruff clean. Catalog up to date. ptt.py 1964. PASS.

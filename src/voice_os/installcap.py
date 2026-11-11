@@ -15,6 +15,7 @@ from voice_os.extension import (
     ExtensionInstaller,
     _extension_active,
     allowed_page,
+    profile_refusal,
     safe_profile,
 )
 from voice_os.parse import parse
@@ -50,7 +51,7 @@ def browser_planner(profile: str | None = None, chooser: Any = None, here: Calla
             return "Say which add-on to download. I cannot install a desktop program."
         safe = safe_profile(profile)
         if safe is None:
-            return "I will not install into the daily Firefox profile."
+            return profile_refusal(profile)
         try:
             addon = pick(command.query)
         except AddonLookupError as exc:
@@ -162,7 +163,7 @@ def verify_install(arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool
 def _install(arguments: dict[str, str], ctx: Any) -> str:
     profile = safe_profile(str(arguments.get("profile") or ""))
     if profile is None:
-        return "I will not install into the daily Firefox profile."
+        return profile_refusal(str(arguments.get("profile") or ""))
     stash = getattr(ctx, "addon_stash", None) or {}
     addon = stash.get("addon")
     if not isinstance(addon, Addon):
@@ -188,9 +189,11 @@ def _install(arguments: dict[str, str], ctx: Any) -> str:
         return str(exc)
 
 
+# Tier 3 ("approve submit"), as choose.install_option is: an add-on is third-party code downloaded from
+# addons.mozilla.org and run in Firefox (docs/DECISIONS.md 2026-11-11, sec-s2-addon-install-hardening).
 INSTALL_EXTENSION = Capability(
     name="install_extension",
-    tier=2,
+    tier=3,
     timeout_s=180.0,
     retry_limit=0,
     idempotent=False,

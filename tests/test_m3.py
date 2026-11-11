@@ -20,6 +20,7 @@ from voice_os.extension import (
     safe_profile,
 )
 from voice_os.installcap import browser_capabilities, browser_planner, verify_install
+from voice_os.paths import STATE
 from voice_os.ptt import Actor
 from voice_os.registry import CAPABILITIES, tier_for
 from voice_os.runtime import Runtime
@@ -126,11 +127,14 @@ class ProfileTests(unittest.TestCase):
             def firefox_windows(self):
                 return []
 
+        root = patch("voice_os.extension.PROFILE_ROOT", Path(folder.name))
+        root.start()
         try:
-            installer = ExtensionInstaller(Quiet(), None, lambda _text: None, profile=str(Path(folder.name) / "profile"))
+            installer = ExtensionInstaller(Quiet(), None, lambda _text: None, profile=str(Path(folder.name) / "firefox-profile"))
             with self.assertRaises(RuntimeError):
                 installer._open()
         finally:
+            root.stop()
             extension.subprocess.Popen = original
             extension.DEBUG = original_debug
             folder.cleanup()
@@ -158,10 +162,12 @@ class ProcessIdentityTests(unittest.TestCase):
                 self.assertTrue(is_daily_firefox_pid(424242))
 
     def test_a_recycled_historical_pid_is_decided_from_its_current_process(self):
+        # A throwaway profile is a folder inside the state folder (safe_profile).
+        throwaway = str(STATE / "firefox-voice-os-throwaway").encode()
         for command in (
             b"/usr/bin/python3\0script.py\0",
-            b"/usr/bin/firefox\0--profile\0/tmp/voice-os-throwaway\0",
-            b"/usr/bin/firefox\0--profile=/tmp/voice-os-throwaway\0",
+            b"/usr/bin/firefox\0--profile\0" + throwaway + b"\0",
+            b"/usr/bin/firefox\0--profile=" + throwaway + b"\0",
         ):
             with self.subTest(command=command), patch("voice_os.extension.Path.read_bytes", return_value=command):
                 self.assertFalse(is_daily_firefox_pid(301690))
@@ -213,6 +219,9 @@ class ClickTests(unittest.TestCase):
         class Words:
             def words(self, _wid):
                 return [
+                    Word("Add", 40, 40, 32, 22, 90, (1, 1, 0), origin_x=718, origin_y=131),
+                    Word("uBlock", 80, 40, 60, 22, 90, (1, 1, 0), origin_x=718, origin_y=131),
+                    Word("Origin?", 150, 40, 60, 22, 90, (1, 1, 0), origin_x=718, origin_y=131),
                     Word("Cancel", 300, 390, 50, 26, 90, (1, 1, 1), origin_x=718, origin_y=131),
                     Word("Add", 380, 390, 32, 26, 90, (1, 1, 1), origin_x=718, origin_y=131),
                 ]
@@ -229,7 +238,7 @@ class ClickTests(unittest.TestCase):
         extension.DEBUG = Path(folder.name)
         try:
             installer = ExtensionInstaller(desk, Words(), lambda _text: None, profile=safe_profile(None))
-            self.assertTrue(installer._click_prompt(5))
+            self.assertTrue(installer._click_prompt(5, listed()))
         finally:
             extension.DEBUG = original_debug
             folder.cleanup()
@@ -356,18 +365,20 @@ class GateTests(unittest.TestCase):
     def test_download_waits_for_approve_and_yes_does_not_install(self):
         actor, calls = self._pair()
         said = actor.accept("download the ublock origin extension")
-        self.assertEqual(said, "Say approve to install uBlock Origin by Raymond Hill.")
+        self.assertEqual(said, "Say approve submit to install uBlock Origin by Raymond Hill.")
         self.assertEqual(calls, [])
         arguments = actor.runtime.pending.steps[0].arguments
         self.assertNotIn("301690", str(arguments))
         self.assertNotIn("fygc09xh.default", str(arguments))
         self.assertTrue(str(arguments["profile"]).endswith("firefox-m3-profile"))
-        self.assertEqual(actor.accept("yes"), "Say approve or reject.")
+        self.assertEqual(actor.accept("yes"), "Say approve submit.")
         self.assertEqual(calls, [])
-        self.assertEqual(actor.accept("approve"), "uBlock Origin is installed.")
+        actor.accept("approve")
+        self.assertEqual(calls, [])
+        self.assertEqual(actor.accept("approve submit"), "uBlock Origin is installed.")
         self.assertEqual(calls, ["uBlock Origin"])
         self.assertEqual(actor.runtime.audit.records[-1]["approval"], "spoken")
-        self.assertEqual(tier_for("install_extension", arguments, browser_capabilities()), 2)
+        self.assertEqual(tier_for("install_extension", arguments, browser_capabilities()), 3)
 
     def test_approval_expires_without_a_click(self):
         actor, calls = self._pair()
@@ -375,7 +386,7 @@ class GateTests(unittest.TestCase):
         actor.runtime.clock = lambda: now["t"]
         actor.accept("download extension ublock origin")
         now["t"] = 16
-        self.assertEqual(actor.accept("approve"), "That approval expired.")
+        self.assertEqual(actor.accept("approve submit"), "That approval expired.")
         self.assertEqual(calls, [])
 
     def test_download_the_app_then_opens_git_hub_after_approve(self):
@@ -433,7 +444,7 @@ class GateTests(unittest.TestCase):
         said = actor.accept("download the you block origin extension and open git")
         self.assertEqual(
             said,
-            "Say approve to install uBlock Origin by Raymond Hill. "
+            "Say approve submit to install uBlock Origin by Raymond Hill. "
             "This can take a minute or two, then open GitHub.",
         )
         self.assertEqual(calls, [])
@@ -458,12 +469,12 @@ class GateTests(unittest.TestCase):
         said = actor.accept("you block origin")
         self.assertEqual(
             said,
-            "Say approve to install uBlock Origin by Raymond Hill. "
+            "Say approve submit to install uBlock Origin by Raymond Hill. "
             "This can take a minute or two, then open GitHub.",
         )
         self.assertEqual(actor.addon_wait, "")
-        self.assertEqual(actor.accept("yes"), "Say approve or reject.")
-        self.assertEqual(actor.accept("approve"), "uBlock Origin is installed. GitHub is open.")
+        self.assertEqual(actor.accept("yes"), "Say approve submit.")
+        self.assertEqual(actor.accept("approve submit"), "uBlock Origin is installed. GitHub is open.")
         self.assertEqual(calls, ["uBlock Origin"])
         self.assertEqual(spawned, [("firefox", "--new-tab", "https://github.com/")])
         self.assertEqual(actor.site_mode, "github")
@@ -516,8 +527,9 @@ class GateTests(unittest.TestCase):
         self.assertIsNone(actor.runtime.pending)
 
     def test_already_installed_is_reported_and_left_in_place(self):
-        with tempfile.TemporaryDirectory() as folder:
-            profile = Path(folder)
+        with tempfile.TemporaryDirectory() as folder, patch("voice_os.extension.PROFILE_ROOT", Path(folder)):
+            profile = Path(folder) / "firefox-profile"
+            profile.mkdir()
             path = profile / "extensions.json"
             payload = {
                 "addons": [
