@@ -40,7 +40,8 @@ schedule 2", "cancel all reminders" (voice_os.actorschedules, for voice_os.ptt.A
   finished download when it was not there finished when watching began, is not hidden, is not a browser's partial
   file (.part, .crdownload, .download, .partial) and has no partial file beside it (Firefox keeps an empty
   placeholder under the final name while the .part file grows), and its size and modification time did not change
-  between two polls. Its name is said once; the trigger is then done.
+  between two polls. Its name is said once; the trigger is then done. A download that finished while Voice OS was off
+  (modified after the trigger was made) is named once at the next start, and the trigger is then done too.
 """
 
 from __future__ import annotations
@@ -783,7 +784,7 @@ class Scheduler:
         self.clock = book.clock
         self.watch = DownloadWatch(downloads)
         self.finished: list[str] = []
-        self.report = self._missed_at_start()
+        self.report = " ".join(line for line in (self._missed_at_start(), self._arrived_at_start()) if line)
         if self._triggers():
             self.watch.begin()
 
@@ -804,6 +805,25 @@ class Scheduler:
             return ""
         self.book.save()
         return f"While Voice OS was off, these did not run and will not run late: {'; '.join(parts)}."
+
+    def _arrived_at_start(self) -> str:
+        """Downloads that finished while Voice OS was off with a trigger set (modified after the trigger was made, and
+        finished by the same rules as a poll's): named once at start, and the trigger is then done, as when one finishes
+        while it runs. A download still under way waits for the watch."""
+        triggers = self._triggers()
+        moments = [moment for item in triggers if (moment := _moment(item.created_at)) is not None]
+        if not moments:
+            return ""
+        since = min(moments).timestamp()
+        names = sorted(name for name, (_size, modified) in self.watch._entries().items() if modified > since)
+        if not names:
+            return ""
+        now = _iso(self.clock.now())
+        with self.book.lock:
+            for trigger in triggers:
+                trigger.enabled, trigger.last_run = False, now
+        self.book.save()
+        return f"While Voice OS was off, your download finished: {', '.join(names)}."
 
     def _skip(self, schedule: Schedule, first: datetime, now: datetime) -> str:
         """Move a schedule past runs that did not happen; what to say about them."""

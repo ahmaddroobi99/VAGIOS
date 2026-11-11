@@ -8,6 +8,7 @@ cron, systemd, the real home folder or a real window.
 from __future__ import annotations
 
 import json
+import os
 import stat
 import tempfile
 import threading
@@ -739,6 +740,40 @@ class BookTests(unittest.TestCase):
         self.assertEqual(later.say("remind me in ten minutes to stand up", "approve"),
                          "Scheduled. Schedule 4: remind you: stand up, today at 2:42 PM.")
         self.assertEqual(box.say("cancel schedule three"), sched.NO_MATCH)
+
+
+class DownloadRestartTests(unittest.TestCase):
+    def test_a_download_that_finished_while_voice_os_was_off_is_named_once_at_start(self):
+        # s3-download-trigger-after-restart
+        folder = Path(tempfile.mkdtemp())
+        first = Scheduled(folder)
+        old = first.downloads / "old.pdf"
+        old.write_bytes(b"old")
+        os.utime(old, (SUNDAY.timestamp() - 3600,) * 2)
+        first.say("when my download finishes tell me", "approve")
+        # Voice OS is off; a download finishes, another is still under way.
+        report = first.downloads / "report.pdf"
+        report.write_bytes(b"x" * 30)
+        os.utime(report, (SUNDAY.timestamp() + 3600,) * 2)
+        (first.downloads / "movie.mkv.crdownload").write_bytes(b"x")
+        later = Scheduled(folder, moment=SUNDAY + timedelta(hours=2))
+        self.assertEqual(later.tick(), ["While Voice OS was off, your download finished: report.pdf."])
+        self.assertFalse(_book(folder)[0]["enabled"])
+        (later.downloads / "next.zip").write_bytes(b"x")
+        self.assertEqual(later.tick() + later.tick(), [])
+
+    def test_a_trigger_still_waiting_after_a_restart_names_the_next_download(self):
+        # s3-p12-test-gaps: a restart with a live trigger.
+        folder = Path(tempfile.mkdtemp())
+        first = Scheduled(folder)
+        first.say("when my download finishes tell me", "approve")
+        later = Scheduled(folder, moment=SUNDAY + timedelta(hours=1))
+        self.assertEqual(later.tick(), [])
+        self.assertTrue(_book(folder)[0]["enabled"])
+        (later.downloads / "next.zip").write_bytes(b"x")
+        self.assertEqual(later.tick(), [])
+        self.assertEqual(later.tick(), ["Your download finished: next.zip."])
+        self.assertFalse(_book(folder)[0]["enabled"])
 
 
 if __name__ == "__main__":
