@@ -158,7 +158,19 @@ class CloudModelTests(unittest.TestCase):
         self.assertEqual(scrub("plain words"), "plain words")
 
 
+def _private_logs(test: unittest.TestCase) -> None:
+    """The command logs of ``test`` go to a temporary folder, never the repository's state/commands."""
+    folder = tempfile.TemporaryDirectory()
+    test.addCleanup(folder.cleanup)
+    patcher = mock.patch.object(commands, "LOGS", Path(folder.name) / "commands")
+    patcher.start()
+    test.addCleanup(patcher.stop)
+
+
 class CommandTests(unittest.TestCase):
+    def setUp(self) -> None:
+        _private_logs(self)
+
     def test_the_allowlist_and_its_tiers(self):
         allowed = {
             "git status": 0,
@@ -724,6 +736,9 @@ if __name__ == "__main__":
 
 class DeveloperFlowTests(unittest.TestCase):
     """The autopilot runs real allowlisted commands in an approved folder and reads their output."""
+
+    def setUp(self) -> None:
+        _private_logs(self)
 
     def test_read_only_commands_run_alone_and_a_build_waits_for_approve(self):
         with tempfile.TemporaryDirectory() as folder:
