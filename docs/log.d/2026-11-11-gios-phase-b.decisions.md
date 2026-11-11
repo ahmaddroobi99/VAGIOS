@@ -66,3 +66,22 @@ schema reading today's files (proposed). Proposed ones get no code until Ahmad a
   modules, every `.move(…, "<status>")` in voice_os, `_mark`/`mark_step`/`Resumption` marks) instead of regexes.
 - Step `ready → completed` kept, cited to `orchestrator.after_approval` (`:423`), with the note that production marks
   the step running first (`ptt.py:556`, `:1177`).
+
+## 2026-11-11 13:53 — Review round 2 (request_changes): two removals restored, a command level added
+
+- **Must:** step `failed → skipped` restored ("retry the failed step" that cannot tell: `supervise.py:383-384`, default
+  mark `longtask.py:82`, applied `longtask.py:357`); task `recovering → paused` restored (pause during a failed
+  round: `autopilot.py:742`, `:765`, `:656-657`, `:751`). Both driven by new tests.
+- **Found while re-examining every removed move by driving it:** V1 `Task.status` "verified" is a command's *last
+  step*; a two-step command (`installcap.py:98-131`) goes on to `failed`, `cancelled`, `blocked` or
+  `awaiting_confirmation` after it (`runtime.py:548-552`; seen in `test_cancel_safety`). Mapped at the task level
+  this read as a finished task starting again. Decision: V1 is checked at its own level `command`
+  (`COMMAND_TRANSITIONS`); the task level keeps only V2 and V5 moves, so the V1-only task edges (ready →
+  waiting_approval/completed/blocked/previewed, waiting_approval → failed/blocked) moved to the command level.
+  Finding 8 in EXECUTION_STATE_MACHINE §2.2. The mapping tables are unchanged.
+- **Should:** step `pending → failed` restored beside `pending → completed`, both labelled "direct call only"
+  (`orchestrator.after_approval` `:423`/`:433`; the actor marks running first, `ptt.py:556`/`:1177`); finding 7
+  names the retry path (`supervise.py:383-384` then `longtask.py:362-364`); module docstring re-wrapped to 120.
+- Refused moves still refused, each driven (EXECUTION_STATE_MACHINE §3.1 table and §4): created → failed/blocked;
+  ready → paused; recovering → waiting_approval/interrupted; paused → recovering/waiting_approval/interrupted;
+  interrupted → ready/failed; failed → ready.

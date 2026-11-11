@@ -31,3 +31,17 @@ Not run: the whole suite (memory; by instruction), live checks (MANUAL-PENDING a
 | same | `pytest -q -p no:cacheprovider --durations=3 tests/test_lifecycle_states.py` | ConformanceTests 22.62 s | PASS (measurement) |
 | same | `pytest -q -p no:cacheprovider tests/test_lifecycle_states.py tests/test_recall.py tests/test_audit_log.py tests/test_longtask.py tests/test_orchestrator.py tests/test_supervise.py tests/test_resume.py tests/test_size_budget.py tests/test_private_state.py tests/test_task_approvals.py` | 155 passed, 53 subtests passed in 28.56s | PASS |
 | `7d7aae0` | `mypy --strict src`; `ruff check src tests scripts`; `scripts/capability_catalog.py --check`; `wc -l ptt.py autopilot.py` | no issues in 125 files; all checks passed; up to date; 1945 / 1092 | PASS |
+
+## Review round 2 (tree anchored to git commit times)
+
+| Tree (git) | Command | Result | Verdict |
+|---|---|---|---|
+| `5611a5a` + scratch scripts | recorder (scratchpad `rec2.py`) over 28 modules, round-1 tables (list in EXECUTION_STATE_MACHINE §4) | ran 592, 0 failed; refused: task `completed → cancelled` 1, `completed → failed` 1 (V1, test_cancel_safety two-step commands), `completed → running` 1 (the excluded supervise test) | FINDING (finding 8) |
+| same | scratch autopilot drives (scratchpad `drive.py`: i confirm+pause+continue, ii fail+pause+continue+approval+drop, iii-a held+restored+continued, iii-b crash in flight+restored) | only refused move: `recovering → paused` (drive ii) | FINDING (must-fix b confirmed) |
+| `5611a5a` + new tests (committed `3356f60`, 13:47:45) | `pytest -q -p no:cacheprovider tests/test_lifecycle_states.py` | 8 failed, 23 passed: retry tests ×2 (`failed → skipped` refused), pause-during-recovery (`recovering → paused` refused), conformance (no `command` level), 4 TransitionTests | FAIL (expected, test-first) |
+| `3356f60` + fix (committed `8a1661c`, 13:53:35) | `pytest -q -p no:cacheprovider --durations=2 tests/test_lifecycle_states.py` | 31 passed, 24 subtests passed in 26.73s; ConformanceTests 23.91 s | PASS |
+| same | `ConformanceTests(...)._suite().countTestCases()` | 181 | PASS (measurement) |
+| same | recorder `rec2.py` over the same 28 modules, final tables | ran 592, 0 failed, unmapped none; refused only `completed → running` 1 (the excluded supervise test); 58 distinct moves | PASS |
+| same | `drive.py`, final tables | 0 refused | PASS |
+| same | `pytest -q -p no:cacheprovider tests/test_lifecycle_states.py tests/test_recall.py tests/test_audit_log.py tests/test_longtask.py tests/test_orchestrator.py tests/test_supervise.py tests/test_resume.py tests/test_size_budget.py tests/test_private_state.py tests/test_task_approvals.py tests/test_cancel_safety.py tests/test_autonomy.py` | 239 passed, 199 subtests passed in 48.66s | PASS |
+| same | `mypy --strict src`; `ruff check src tests scripts`; `scripts/capability_catalog.py --check`; lines > 120 in the two files; `wc -l` ptt/autopilot | no issues (125 files); all checks passed; up to date; none; 1945 / 1092 | PASS |
