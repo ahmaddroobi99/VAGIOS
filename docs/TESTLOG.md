@@ -2028,3 +2028,41 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
   commit 679b436". The earlier line is left as written, because this file is append-only (AGENTS.md §2).
 - **MANUAL-PENDING:** every step of `docs/PHASE8_M8_1_ACCEPTANCE.md` (now 1–7) and the live resource checks.
   Nothing here confirms GUI, microphone, real browser or Bridge behaviour.
+
+## 2026-11-10 — Phase 8 context and project memory port (`feat/p8-context-memory`, base `b90df9b`)
+
+- **Earlier commits** `3b336ed`–`e601283` (2026-11-08): per-file results in their commit bodies (fail-before lines
+  quoted there); main `state/backups/program/p8-context-memory.md`.
+- **`fd8d9d4`** (a folder correction drops the old folder's file): `tests/test_remember.py` 28 passed, 14 subtests.
+  Fail before (`e601283`): "Tuples differ: (…/Documents, PosixPath('…/Downloads/Resume_2026.pdf')) != (…/Documents,
+  None)"; on an export of `b90df9b`: "'I did not catch that.' != 'I will use Documents as the folder in use.'"
+- **`84d9ef5`** (merge plan test f, two tests): `tests/test_remember.py` 30 passed, 14 subtests. Pass on `fd8d9d4`
+  with no code change. On the `b90df9b` export both fail: "'I did not catch that.' != 'I will use Documents as the
+  folder in use.'" and "'Documents' not found in 'I remember, newest first: the folder Downloads in use. …'"
+- **Static checks** (21:30). `mypy --strict src` under the lock: **Success: no issues found in 118 source files**.
+  `ruff check src tests scripts`: **All checks passed!** `scripts/capability_catalog.py --check`:
+  `docs/CAPABILITIES.md is up to date`. `wc -l`: `ptt.py` 1987, `autopilot.py` 1092, unchanged.
+- **Full suite at `6ff8869`**, models/ present: `flock …/pytest.lock …/python -m pytest -q -p no:cacheprovider`, started
+  21:31:55, ended 21:35:02: **1902 passed, 1 warning, 5585 subtests passed in 177.23s**, exit 0. **PASS.**
+- **Probe** (no pytest): a file opened in project one and in project two, then "forget that" in two: rows left
+  `[('one', 'file'), ('one', 'place'), ('two', 'place')]`, so the path stays under one (recorded as a limit).
+- **MANUAL-PENDING:** nothing here was run against the live desktop, microphone, Bridge or the real
+  `state/context.sqlite3`.
+
+## 2026-11-10 — p8-context-memory second review rework (2026-11-10 21:56 MST)
+
+- **`957edfb`** (StepNotes): `ProjectScopeTests.test_a_timed_out_steps_late_write_never_lands_in_the_next_project`.
+  Failed before (`1561f2c`): "Lists differ: [('two', 'file')] != []". Passes after. The reviewer's
+  `test_probe_enter.py` against the worktree: "step1: That timed out." / "step2: Opened two." / "rows: []", 1 passed.
+- **`0a25e97`** (forget in every scope): `ProjectScopeTests.test_forget_that_forgets_the_file_in_every_project_that_remembers_it`.
+  Failed before (`957edfb`): "b'Resume_2026' unexpectedly found in b'SQLite format 3…'". Passes after. The
+  reviewer's `probe_forget.py`: "path still in raw file: False", "two's notes after forget in one: {'project': 'two'}".
+- **`93cc2ed`**: `tests/test_contextstore.py` 33 passed, 26 subtests (test-only change, no fail-before).
+- **Targeted run** (21:55:38–21:56:13) under the lock: test_contextstore, test_remember, test_contracts, test_recall,
+  test_m2, test_parse_golden, test_voice_regression (models/ present), test_capability_contract, test_engine,
+  test_cancel_safety, test_faults, test_target_faults, test_bound_targets, test_task_approvals, test_autonomy,
+  test_prepared_specs: **313 passed, 851 subtests passed in 34.57s**. No new full run here (the coordinator runs it
+  on the combined branch).
+- **Static checks:** `mypy --strict src`: Success: no issues found in 118 source files. `ruff check src tests
+  scripts`: All checks passed! `scripts/capability_catalog.py --check`: up to date. `ptt.py` 1987,
+  `autopilot.py` 1092, unchanged.

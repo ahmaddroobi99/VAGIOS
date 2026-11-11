@@ -11,6 +11,8 @@ from __future__ import annotations
 import tempfile
 import time
 import unittest
+from dataclasses import replace
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -21,11 +23,13 @@ from tests.test_fileagent import _home
 from voice_os import pagecontrol, remember
 from voice_os.audit import AuditLog
 from voice_os.cancel import CancelToken
-from voice_os.contextstore import OPENED_PAGE, RETENTION_SECONDS, ContextStore
+from voice_os.files import load_library
+from voice_os.contextstore import OPENED_FILE, OPENED_PAGE, RETENTION_SECONDS, ContextStore
 from voice_os.options import place
 from voice_os.pagecontrol import web_results_from
 from voice_os.ptt import Actor
 from voice_os.registry import CAPABILITIES, tier_for
+from voice_os.runtime import Runtime
 
 WIKI_TITLE = "Kalman filter - Wikipedia — Mozilla Firefox"
 SUMMARY = "It explains how the filter estimates a state from noisy measurements."
@@ -201,7 +205,9 @@ class ReferenceTests(MemoryTestCase):
     def test_opening_again_is_tier_1_and_the_rest_tier_0(self):
         self.assertEqual(tier_for("open_again", {"what": "page"}, CAPABILITIES), 1)
         for name, arguments in (("recall_context", {"scope": "all"}), ("forget_last", {}),
-                                ("clear_task_context", {}), ("summarize_it", {})):
+                                ("clear_task_context", {}), ("summarize_it", {}), ("correct_wrong_memory", {}),
+                                ("forget_project_context", {}),
+                                ("correct_remembered_place", {"phrase": "use the documents folder"})):
             self.assertEqual(tier_for(name, arguments, CAPABILITIES), 0, name)
 
 
@@ -308,6 +314,326 @@ class ForgetTests(MemoryTestCase):
         self.assertNotIn(b"Resume_2026", self.raw())
         self.assertEqual(self.actor().accept("what do you remember about this task"),
                          "I remember nothing about this task.")
+
+
+class ProjectScopeTests(MemoryTestCase):
+    def rows(self) -> list[tuple[str, str]]:
+        import sqlite3
+
+        with sqlite3.connect(self.state / "context.sqlite3") as db:
+            return sorted(db.execute("SELECT scope, item FROM items").fetchall())
+
+    def test_another_project_in_use_offers_and_keeps_nothing_of_the_first(self):
+        # Found in review of 887215c: after a switch, one step wrote the first project's page into the second's scope.
+        actor = self.actor()
+        actor.runtime.notes["project"] = "voice-os"
+        self.assertEqual(actor.accept("open the second result"), f"Opened Kalman filter - Wikipedia, at {WIKI}.")
+        self.assertTrue(actor.accept("find the latest version of my resume").startswith("The newest is Resume_2026"))
+        # Another project comes into use, as a step that names it ("what changed in the other project") sets it.
+        actor.runtime.notes["project"] = "other"
+        self.assertEqual(actor.accept("open it again"),
+                         "I remember no page or file that I opened, so there is nothing to open again.")
+        self.assertNotIn("Kalman", actor.accept("what do you remember about this task"))
+        self.assertEqual({scope for scope, _item in self.rows()}, {"voice-os"})
+        self.assertEqual(self.spawned, [])
+        # Back in the first project, its page is there to open again.
+        actor.runtime.notes["project"] = "voice-os"
+        self.assertEqual(actor.accept("open the page again"), "Opened Kalman filter - Wikipedia again.")
+        self.assertEqual(self.spawned, [("firefox", "--new-tab", WIKI)])
+
+    def test_forget_this_project_leaves_none_of_its_pages_or_files_in_the_file(self):
+        # Found in review of 887215c: a step in another project had copied the page into that project's scope, so
+        # "forget this project" said the page was forgotten while its address stayed in the file.
+        actor = self.actor()
+        actor.runtime.notes["project"] = "voice-os"
+        actor.accept("open the second result")
+        actor.accept("find the latest version of my resume")
+        self.assertEqual(actor.accept("open it"), "Resume_2026.pdf is open.")
+        actor.runtime.notes["project"] = "other"
+        actor.accept("what do you remember")
+        actor.runtime.notes["project"] = "voice-os"
+        said = actor.accept("forget this project")
+        for gone in (WIKI.encode(), b"Kalman filter - Wikipedia", b"Resume_2026", b"voice-os"):
+            with self.subTest(gone=gone):
+                self.assertNotIn(gone, self.raw())
+        self.assertEqual(self.rows(), [])
+        self.assertTrue(said.startswith("Forgotten for this project: the file Resume_2026.pdf you opened, in Downloads"),
+                        said)
+        self.assertIn("the page Kalman filter - Wikipedia, at en.wikipedia.org", said)
+        self.assertTrue(actor.runtime.audit.records[-1]["verified"])
+        again = self.actor()
+        again.runtime.notes["project"] = "voice-os"
+        self.assertEqual(again.accept("open it again"),
+                         "I remember no page or file that I opened, so there is nothing to open again.")
+
+    def test_after_a_restart_a_projects_items_come_back_once_it_is_in_use(self):
+        # Found in review of 887215c: the window restores at start, before any project is in use, and entering the
+        # project later never put its items back, so "open it again" and recall disagreed.
+        actor = self.actor()
+        actor.runtime.notes["project"] = "voice-os"
+        actor.accept("find the latest version of my resume")
+        self.assertEqual(actor.accept("open it"), "Resume_2026.pdf is open.")
+        again = self.actor()
+        # No project is in use yet: nothing of voice-os is offered.
+        self.assertEqual(again.accept("open it again"),
+                         "I remember no page or file that I opened, so there is nothing to open again.")
+        again.runtime.notes["project"] = "voice-os"
+        said = again.accept("what do you remember")
+        self.assertTrue(said.startswith("I remember, newest first: the file Resume_2026.pdf you opened, in Downloads"),
+                        said)
+        self.assertEqual(again.accept("open it again"), "Resume_2026.pdf is open again.")
+        self.assertEqual(self.spawned[-1], ("xdg-open", str(self.home / "Downloads" / "Resume_2026.pdf")))
+
+    # Codex's tests of 887215c, ported: the scope is the project in use, "forget this project", "that is wrong",
+    # the folder corrections and the weekday in recall.
+    def test_scope_is_current_project_and_forget_this_project_removes_only_that_scope(self):
+        store = ContextStore(self.state / "context.sqlite3")
+        notes = {"project": "voice-os", "place": {"folder": str(self.home)}}
+        store.sync(notes)
+        notes["project"] = "other"
+        notes["place"] = {"folder": str(self.home / "Documents")}
+        store.sync(notes)
+
+        self.assertEqual([entry.item for entry in store.ordered(scope="voice-os")], ["place"])
+        self.assertEqual([entry.item for entry in store.ordered(scope="other")], ["place"])
+
+        store.forget_scope("voice-os", {"project": "voice-os"})
+        self.assertEqual(store.ordered(scope="voice-os"), [])
+        self.assertEqual([entry.item for entry in store.ordered(scope="other")], ["place"])
+
+    def test_voice_forget_this_project_deletes_only_the_current_scope(self):
+        actor = self.actor()
+        actor.runtime.notes.update({"project": "voice-os", "place": {"folder": str(self.home / "Downloads")}})
+        actor.memory.sync(actor.runtime.notes)
+        actor.memory.sync({"project": "other", "place": {"folder": str(self.home / "Documents")}})
+        actor.memory.restore(actor.runtime.notes)
+
+        self.assertIn("Forgotten for this project:", actor.accept("forget this project"))
+        self.assertEqual(actor.memory.ordered(scope="voice-os"), [])
+        self.assertEqual([entry.item for entry in actor.memory.ordered(scope="other")], ["place"])
+        self.assertEqual(actor.memory.stored(scope="voice-os"), {})
+        self.assertEqual(set(actor.memory.stored(scope="other")), {"place"})
+
+    def test_that_is_wrong_forgets_the_newest_item_and_asks_for_a_correction(self):
+        actor = self.actor()
+        actor.runtime.notes["project"] = "voice-os"
+        actor.runtime.notes["place"] = {"folder": str(self.home / "Downloads")}
+        actor.memory.sync(actor.runtime.notes)
+
+        reply = actor.accept("that is wrong")
+        self.assertIn("What should I remember instead?", reply)
+        self.assertEqual(actor.memory.ordered(scope="voice-os"), [])
+
+    def test_forget_this_project_does_not_clear_legacy_memory_without_a_project(self):
+        actor = self.actor()
+        actor.runtime.notes[OPENED_FILE] = str(self.home / "Downloads" / "Resume_2026.pdf")
+        actor.memory.sync(actor.runtime.notes)
+
+        self.assertIn("I do not know which project is current", actor.accept("forget this project"))
+        self.assertIn("file", actor.memory.stored(scope="session:legacy"))
+
+    def test_correction_phrases_overwrite_the_place_for_this_project(self):
+        store = ContextStore(self.state / "context.sqlite3")
+        notes = {"project": "voice-os", "place": {"folder": str(self.home / "Downloads")},
+                 OPENED_FILE: str(self.home / "Downloads" / "Resume_2026.pdf")}
+        store.sync(notes)
+        updated = remember._apply_correction("no, the folder is Documents", notes, self.home)
+        self.assertEqual(updated, str(self.home / "Documents"))
+        self.assertEqual(notes["place"]["folder"], str(self.home / "Documents"))
+        store.sync(notes)
+        # The file opened stays remembered for the project, and after a restart in that project it opens again.
+        self.assertIn(b"Resume_2026.pdf", self.raw())
+        again = self.actor()
+        again.runtime.notes["project"] = "voice-os"
+        self.assertEqual(again.accept("open it again"), "Resume_2026.pdf is open again.")
+
+    def test_voice_correction_resolves_and_persists_a_visible_folder(self):
+        actor = self.actor()
+        actor.runtime.notes["project"] = "voice-os"
+        actor.runtime.notes["place"] = {"folder": str(self.home / "Downloads")}
+
+        self.assertEqual(actor.accept("no, the folder is Documents"), "I will use Documents as the folder in use.")
+        self.assertEqual(actor.runtime.notes["place"]["folder"], str(self.home / "Documents"))
+        self.assertIn("place", actor.memory.stored(scope="voice-os"))
+
+    def test_the_spoken_correction_has_no_comma_and_use_the_folder_works_too(self):
+        # Found in review of 887215c: speech has no comma, so "no the folder is documents" matched nothing.
+        actor = self.actor()
+        actor.runtime.notes["project"] = "voice-os"
+        actor.runtime.notes["place"] = {"folder": str(self.home / "Downloads")}
+        self.assertEqual(actor.accept("no the folder is documents"), "I will use Documents as the folder in use.")
+        self.assertEqual(place(actor.runtime.notes)[0], self.home / "Documents")
+        self.assertTrue(actor.runtime.audit.records[-1]["verified"])
+        self.assertEqual(actor.accept("use the downloads folder"), "I will use Downloads as the folder in use.")
+        self.assertEqual(place(actor.runtime.notes)[0], self.home / "Downloads")
+        self.assertTrue(actor.runtime.audit.records[-1]["verified"])
+        # A name that no visible folder has changes nothing.
+        self.assertEqual(actor.accept("no the folder is lidar"), "I could not find exactly one visible folder with "
+                                                                  "that name, so I left the remembered folder unchanged.")
+        self.assertEqual(place(actor.runtime.notes)[0], self.home / "Downloads")
+        self.assertFalse(actor.runtime.audit.records[-1]["verified"])
+
+    def test_a_corrected_folder_overwrites_the_place_and_the_old_folders_file_is_not_in_use(self):
+        # REQ-P8-005.3: the correction overwrites the place, as any new folder does (options.remember_place).
+        actor = self.actor()
+        self.assertTrue(actor.accept("find the latest version of my resume").startswith("The newest is Resume_2026"))
+        self.assertEqual(actor.accept("no the folder is documents"), "I will use Documents as the folder in use.")
+        self.assertEqual(place(actor.runtime.notes), (self.home / "Documents", None))
+        self.assertEqual(actor.memory.stored()["place"][1], {"place": {"folder": str(self.home / "Documents")}})
+        self.assertNotIn(b"Resume_2026", self.raw())
+
+    def test_a_folder_correction_while_an_approval_waits_cannot_change_what_the_approved_step_acts_on(self):
+        # Merge plan test (f). The actor answers "Say approve or reject." to anything else while an approval waits;
+        # the runtime itself does not, so the correction is sent to it directly, as another path could.
+        cv = self.home / "Documents" / "cv.pdf"
+        cv.write_bytes(b"%PDF cv")
+        actor = self.actor()
+        runtime = actor.runtime
+        runtime.notes["project"] = "voice-os"
+        self.assertTrue(actor.accept("find the latest version of my resume").startswith("The newest is Resume_2026"))
+        self.assertTrue(runtime.command("move these pdf files into a folder called invoices")
+                        .startswith("Say approve to move 1 file into Downloads/invoices, a new folder."))
+        self.assertEqual(actor.accept("no the folder is documents"), "Say approve or reject.")
+        self.assertEqual(place(runtime.notes)[0], self.home / "Downloads")
+        self.assertEqual(runtime.command("no the folder is documents"), "I will use Documents as the folder in use.")
+        self.assertEqual(place(runtime.notes)[0], self.home / "Documents")
+        self.assertEqual(runtime.approve("approve"), "Moved 1 file into Downloads/invoices. Say put everything back "
+                                                     "to undo it.")
+        # The approved files moved, and nothing of the corrected folder.
+        self.assertTrue((self.home / "Downloads" / "invoices" / "Resume_2026.pdf").is_file())
+        self.assertTrue(cv.is_file())
+        self.assertFalse((self.home / "Documents" / "invoices").exists())
+
+    def test_a_project_switch_while_an_approval_waits_refuses_the_approved_step(self):
+        # Merge plan test (f): the other project's memory comes into the notes (ContextStore.enter), and the step
+        # approved for the first project is refused by the target check, not run in the second.
+        for name in ("one", "two"):
+            (self.home / name).mkdir()
+        roots = self.home / "roots.txt"
+        roots.write_text(f"one\t{self.home / 'one'}\ntwo\t{self.home / 'two'}\n")
+        memory = ContextStore(self.state / "context.sqlite3")
+        memory.sync({"project": "two", "place": {"folder": str(self.home / "Documents")}})
+        ran: list[Any] = []
+        tests = replace(CAPABILITIES["run_tests"], run=lambda arguments, ctx: ran.append(ctx.notes.get("project")) or
+                        "Ran.")
+        runtime = Runtime(ClickDesk(), CancelToken(), files=load_library(roots), memory=memory,
+                          capabilities={**CAPABILITIES, "run_tests": tests})
+        runtime.home = self.home
+        runtime.notes["project"] = "one"
+        runtime.notes["place"] = {"folder": str(self.home / "Downloads")}
+        memory.sync(runtime.notes)  # as the step that found the folder writes it through
+        self.assertEqual(runtime.command("run the tests"),
+                         "Say approve to run the declared tests of this project, which runs its code here.")
+        runtime.notes["project"] = "two"
+        said = runtime.command("what do you remember")
+        self.assertIn("Documents", said)
+        self.assertNotIn("Downloads", said)
+        self.assertEqual(runtime.approve("approve"), "That target changed since you asked, so I did nothing. Say the "
+                                                     "command again for the target you want.")
+        self.assertEqual(ran, [])
+        self.assertFalse(runtime.audit.records[-1]["verified"])
+        # Neither project's memory took the other's folder.
+        self.assertEqual(memory.stored(scope="two")["place"][1], {"place": {"folder": str(self.home / "Documents")}})
+        self.assertEqual(memory.stored(scope="one")["place"][1], {"place": {"folder": str(self.home / "Downloads")}})
+
+    def test_a_timed_out_steps_late_write_never_lands_in_the_next_project(self):
+        # Found in the second review of the port: a step that timed out kept running on its worker and wrote the file
+        # it opened into the notes after its write-through; the next step that brought another project into use
+        # carried that write into the other project's scope.
+        import threading
+
+        late = self.home / "Downloads" / "Resume_2026.pdf"
+        written = threading.Event()
+
+        def slow(arguments: Any, ctx: Any) -> str:
+            time.sleep(1.0)  # past the time limit and the runtime's 0.4 s wait for the worker
+            try:
+                ctx.notes[OPENED_FILE] = str(late)
+            finally:
+                written.set()
+            return "Done."
+
+        def switch(arguments: Any, ctx: Any) -> str:
+            ctx.notes["project"] = "two"
+            return "Opened two."
+
+        memory = ContextStore(self.state / "context.sqlite3", roots=lambda: ())
+        capabilities = {**CAPABILITIES,
+                        "recall_context": replace(CAPABILITIES["recall_context"], run=slow, timeout_s=0.2),
+                        "clear_task_context": replace(CAPABILITIES["clear_task_context"], run=switch,
+                                                      verify=lambda arguments, ctx, said: (True, "switched"))}
+        runtime = Runtime(ClickDesk(), CancelToken(), memory=memory, capabilities=capabilities)
+        runtime.home = self.home
+        runtime.notes["project"] = "one"
+        self.assertEqual(runtime.command("what do you remember"), "That timed out.")
+        self.assertTrue(written.wait(5))
+        self.assertEqual(runtime.command("clear this task context"), "Opened two.")
+        self.assertEqual(self.rows(), [])
+        self.assertNotIn(b"Resume_2026", self.raw())
+        self.assertNotIn(OPENED_FILE, runtime.notes)
+
+    def test_forget_that_forgets_the_file_in_every_project_that_remembers_it(self):
+        # Found in the second review of the port: "forget that" left the same file remembered under another project,
+        # where Phase 7 (19115bf) forgot a file wherever it was remembered.
+        actor = self.actor()
+        actor.runtime.notes["project"] = "two"
+        actor.accept("find the latest version of my resume")
+        self.assertEqual(actor.accept("open it"), "Resume_2026.pdf is open.")
+        actor.runtime.notes["project"] = "one"
+        actor.accept("find the latest version of my resume")
+        self.assertEqual(actor.accept("open it"), "Resume_2026.pdf is open.")
+        self.assertEqual({scope for scope, _item in self.rows()}, {"one", "two"})
+        said = actor.accept("forget that")
+        self.assertTrue(said.startswith("Forgotten: the file Resume_2026.pdf you opened, in Downloads"), said)
+        self.assertNotIn(b"Resume_2026", self.raw())
+        actor.runtime.notes["project"] = "two"
+        self.assertEqual(actor.accept("open it again"),
+                         "I remember no page or file that I opened, so there is nothing to open again.")
+        recalled = actor.accept("what do you remember")
+        # The search's options stay for this session only, as before; nothing remembered names the file.
+        self.assertNotIn("the file Resume_2026.pdf you opened", recalled)
+        self.assertEqual(place(actor.runtime.notes), (self.home / "Downloads", None))
+        again = self.actor()
+        again.runtime.notes["project"] = "two"
+        self.assertEqual(again.accept("open it again"),
+                         "I remember no page or file that I opened, so there is nothing to open again.")
+
+    def test_a_folder_correction_is_remembered_with_the_step_that_made_it(self):
+        # Found in review of 887215c: the correction wrote its row itself, before the step's own write-through, so the
+        # row kept no capability, task or verification.
+        import json
+        import sqlite3
+
+        actor = self.actor()
+        actor.runtime.notes["project"] = "voice-os"
+        actor.runtime.notes["place"] = {"folder": str(self.home / "Downloads")}
+        self.assertEqual(actor.accept("no the folder is documents"), "I will use Documents as the folder in use.")
+        record = actor.runtime.audit.records[-1]
+        self.assertEqual((record["capability"], record["verified"]), ("correct_remembered_place", True))
+        with sqlite3.connect(self.state / "context.sqlite3") as db:
+            row = db.execute("SELECT scope, value, capability, action_id, audit_task_id, verified FROM items "
+                             "WHERE item = 'place'").fetchone()
+        self.assertEqual(row, ("voice-os", json.dumps({"place": {"folder": str(self.home / "Documents")}}),
+                               "correct_remembered_place", record.get("action_id", ""), record["task_id"], 1))
+        # After a restart, in that project, the corrected folder is the one in use, with where it came from.
+        again = self.actor()
+        again.runtime.notes["project"] = "voice-os"
+        again.memory.enter(again.runtime.notes)
+        self.assertEqual(place(again.runtime.notes)[0], self.home / "Documents")
+        entry = again.memory.entries["place"]
+        self.assertEqual((entry.capability, entry.audit_task_id, entry.verified),
+                         ("correct_remembered_place", record["task_id"], True))
+
+    def test_recall_names_the_weekday_for_memory_older_than_a_day(self):
+        actor = self.actor()
+        remembered_at = 1_800_000_000.0
+        actor.memory.clock = lambda: remembered_at
+        actor.memory.sync({OPENED_FILE: str(self.home / "Downloads" / "Resume_2026.pdf")})
+        actor.memory.clock = lambda: remembered_at + 2 * 24 * 60 * 60
+
+        said = remember.run_recall_context({"scope": "all"}, actor.runtime)
+        weekday = datetime.fromtimestamp(remembered_at).astimezone().strftime("%A")
+        self.assertIn(f"(from {weekday})", said)
 
 
 class SecretTests(MemoryTestCase):

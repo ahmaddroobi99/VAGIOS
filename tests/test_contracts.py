@@ -12,8 +12,11 @@ from dataclasses import replace
 
 from tests.test_browse import _browser
 from tests.test_controls import _actor
-from tests.test_dictation import _firefox
-from voice_os.contracts import Outcome, classify, observe, request_for, result_from_records
+from tests.test_dictation import Desk, _firefox
+from voice_os.contracts import (
+    DesktopContext, Observation, ObservedTarget, Outcome, classify, observe, observe_context, request_for,
+    result_from_records,
+)
 from voice_os.registry import CAPABILITIES
 
 
@@ -99,6 +102,122 @@ class ObservationTests(unittest.TestCase):
         self.assertEqual((seen.window_id, seen.app_kind, seen.app_label, seen.source), (wid, "browser", "Firefox", "window_manager"))
         self.assertTrue(seen.fresh(101.0, 2.0))
         self.assertFalse(seen.fresh(103.0, 2.0))
+
+    def test_phase8_desktop_context_has_sources_and_freshness(self):
+        # Ported from Codex's 887215c, with its rich target as the data-only ObservedTarget.
+        window = ObservedTarget(kind="window", name="Notes", window_id=42, pid=99, title="Notes",
+                                geometry=(0, 0, 800, 600), app_kind="editor")
+        tab = ObservedTarget(kind="tab", name="Project Plan", window_id=42, pid=99, title="Project Plan",
+                             url="https://example.com/project-plan", tab_id=7)
+        ctx = DesktopContext(
+            captured_at=100.0, window=window, tab=tab, focused="textbox:search", selection="planned task",
+            project="/repo", task_id="task-3",
+            sources={"window": "window_manager", "tab": "bridge", "focused": "atspi", "selection": "atspi",
+                     "project": "store", "task_id": "store"},
+        )
+        self.assertEqual(ctx.window.window_id, 42)
+        assert ctx.tab is not None
+        self.assertEqual(ctx.tab.url, "https://example.com/project-plan")
+        self.assertTrue(ctx.fresh(101.0, 2.0))
+        self.assertFalse(ctx.fresh(103.0, 2.0))
+        with self.assertRaises(TypeError):
+            ctx.sources["tab"] = "title"  # type: ignore[index]
+        # Data only: an observation carries no identity to approve with, and nothing to compare a target against.
+        self.assertFalse(hasattr(window, "fingerprint") or hasattr(window, "matches"))
+
+    def test_observe_keeps_its_observation_and_observe_context_gives_a_desktop_context(self):
+        desk, wid, _panel, _page = _firefox()
+        self.assertIs(type(observe(desk, clock=lambda: 5.0)), Observation)
+        seen = observe_context(desk, clock=lambda: 5.0)
+        self.assertIsInstance(seen, DesktopContext)
+        self.assertEqual((seen.captured_at, seen.window.window_id, seen.window.pid, seen.window.geometry),
+                         (5.0, wid, 4242, (0, 0, 800, 600)))
+
+
+class _Page:
+    """What the Bridge add-on reports for one Firefox window (voice_os.bridge.Snapshot): its address, title and tab."""
+
+    def __init__(self, url: str, title: str, tab_id: object) -> None:
+        self.url, self.title = url, title
+        self.tab = type("Tab", (), {"id": tab_id, "window_id": 3})()
+
+
+class _Bridge:
+    """A stand-in page reader, as the runtime's screen is with the add-on (BridgedScreen.page_snapshot)."""
+
+    def __init__(self, page: _Page | None) -> None:
+        self.page = page
+        self.asked: list[int] = []
+
+    def page_snapshot(self, wid: int) -> _Page | None:
+        self.asked.append(wid)
+        return self.page
+
+
+class DesktopContextTests(unittest.TestCase):
+    """contracts.observe_context (REQ-P8-001.1, 001.3): every field with where it came from, "none" for a field that
+    was not read, the tab only for a browser, its address kept only as source_link keeps one."""
+
+    def test_each_field_names_its_source_and_the_address_keeps_nothing_private(self):
+        desk, wid, _panel, _page = _firefox("● Account settings — Mozilla Firefox")
+        bridge = _Bridge(_Page("https://ahmad:pw@example.org/account?token=SECRET123&q=lidar#top", "Account settings", 7))
+        seen = observe_context(desk, bridge=bridge, project="voice-os", task_id="task-9", clock=lambda: 7.0)
+        self.assertEqual(bridge.asked, [wid])
+        self.assertEqual((seen.window.kind, seen.window.window_id, seen.window.app_kind, seen.window.name),
+                         ("window", wid, "browser", "Firefox"))
+        # The plain title: the unsaved mark that comes and goes is not part of what the window shows.
+        self.assertEqual(seen.window.title, "Account settings — Mozilla Firefox")
+        assert seen.tab is not None
+        self.assertEqual((seen.tab.kind, seen.tab.window_id, seen.tab.tab_id, seen.tab.title),
+                         ("tab", wid, 7, "Account settings"))
+        self.assertEqual(seen.tab.url, "https://example.org/account?q=lidar#top")
+        for secret in ("ahmad", "pw@", "SECRET123", "token"):
+            self.assertNotIn(secret, repr(seen))
+        self.assertEqual((seen.focused, seen.selection, seen.project, seen.task_id),
+                         (None, None, "voice-os", "task-9"))
+        self.assertEqual(dict(seen.sources), {"window": "window_manager", "tab": "bridge", "focused": "none",
+                                              "selection": "none", "project": "store", "task_id": "store"})
+
+    def test_a_tab_only_for_a_browser_and_from_its_title_without_the_bridge(self):
+        desk = Desk()
+        code = desk.add("code code", "main.py - OS - Visual Studio Code")
+        desk.raise_(desk.add("python3 python3", "Voice OS"))
+        bridge = _Bridge(_Page("https://example.org/", "Example", 7))
+        seen = observe_context(desk, bridge=bridge, clock=lambda: 1.0)
+        self.assertEqual((seen.window.window_id, seen.window.app_kind, seen.tab), (code, "code", None))
+        self.assertEqual(bridge.asked, [])
+        self.assertEqual((seen.sources["tab"], seen.sources["project"], seen.sources["task_id"]),
+                         ("none", "none", "none"))
+        desk, wid, _panel, _page = _firefox("Issue #4 — Mozilla Firefox")
+        for given in (None, _Bridge(None)):
+            with self.subTest(bridge=given):
+                seen = observe_context(desk, bridge=given, clock=lambda: 1.0)
+                assert seen.tab is not None
+                self.assertEqual((seen.tab.name, seen.tab.url, seen.tab.tab_id, seen.sources["tab"]),
+                                 ("Issue #4 — Mozilla Firefox", "", None, "title"))
+
+    def test_a_bad_tab_id_or_a_failing_reader_is_no_value_never_an_error(self):
+        desk, _wid, _panel, _page = _firefox()
+        for tab_id in ("7", True, None, 3.5):
+            with self.subTest(tab_id=tab_id):
+                seen = observe_context(desk, bridge=_Bridge(_Page("https://example.org/a", "A", tab_id)))
+                assert seen.tab is not None
+                self.assertEqual((seen.tab.tab_id, seen.tab.url, seen.sources["tab"]),
+                                 (None, "https://example.org/a", "bridge"))
+
+        class Broken:
+            def page_snapshot(self, wid: int) -> None:
+                raise RuntimeError("the add-on went away")
+
+        seen = observe_context(desk, bridge=Broken())
+        assert seen.tab is not None
+        self.assertEqual((seen.tab.url, seen.sources["tab"]), ("", "title"))
+
+    def test_no_window_is_said_as_no_source(self):
+        desk = Desk()
+        seen = observe_context(desk, clock=lambda: 2.0)
+        self.assertEqual((seen.window.window_id, seen.window.title, seen.tab), (None, "", None))
+        self.assertEqual(set(seen.sources.values()), {"none"})
 
 
 class StepOutcomeTests(unittest.TestCase):
