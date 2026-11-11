@@ -12,6 +12,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 from tests.test_assistant import FakeAssistant
 from tests.test_autonomy import GROQ, Scripted, _opener, _plan
@@ -142,7 +143,8 @@ class SecretShapeTests(unittest.TestCase):
                            cwd=root, check=True)
             ctx = SimpleNamespace(files=FileLibrary((ApprovedRoot("demo", root),)), notes={}, cancel=CancelToken(),
                                   desktop=None)
-            said = commands.run_command({"project": "demo", "line": "git remote -v"}, ctx)
+            with mock.patch.object(commands, "LOGS", root / "logs"):
+                said = commands.run_command({"project": "demo", "line": "git remote -v"}, ctx)
             self.assertTrue(said.startswith("Ran git remote -v in demo: it finished."), said)
             observed = ctx.notes["command"].observed()
             for leak in (token, "hunter2-not-real"):
