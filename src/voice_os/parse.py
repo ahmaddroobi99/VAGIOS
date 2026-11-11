@@ -13,6 +13,7 @@ from typing import Any
 from voice_os.apps import _ALIASES, resolve_app
 from voice_os.controls import control_command, control_phrases
 from voice_os.files import file_command
+from voice_os.layla import phrases as setting_phrases
 from voice_os.sites import (
     SPOKEN,
     calendar_match,
@@ -33,7 +34,18 @@ from voice_os.text import normalize, number_word
 from voice_os.webcatalog import BY_KEY as WEB_SITES
 from voice_os.webplace import place_command
 
+# The assistant is Layla (Ahmad, 2026-11-10): her name, alone or after a greeting, addresses her. The older names
+# below still work, so nothing said before the rename stops working.
+LAYLA_WAKES = ("hey layla", "hi layla", "hello layla", "okay layla", "ok layla", "layla")
+# The grammar pass heard Ryan's "hi Layla" as "i layla" in 2 of 4 runs (2026-11-10); no sentence starts that way.
+_LAYLA_READINGS = (*LAYLA_WAKES, "i layla")
+GREETINGS = frozenset({"hey", "hi", "hello", "okay", "ok"})
+# Other readings of "Layla" (spellings of the name; the free pass heard Lessac's "Layla" as "leila" and "lila",
+# 2026-11-10). Only names: "later", "lay", "well" and "louder" were heard too and start everyday sentences, so they
+# never count. Hands-free takes one of these as her name only before a command (voice_os.handsfree.addressed).
+LAYLA_HEARD = frozenset({"leila", "laila", "leyla", "lela", "lila"})
 WAKES = (
+    *_LAYLA_READINGS,
     "hey desktop",
     "okay desktop",
     "ok desktop",
@@ -83,6 +95,8 @@ AIOS_SOUNDS = frozenset(
         "ok",
     }
 )
+# Any of the names: "stop layla", "stop ios" and "cancel a i o s" still only stop.
+NAME_SOUNDS = AIOS_SOUNDS | LAYLA_HEARD | {"layla"}
 
 _EXTENSION = r"(?:browser\s+)?(?:extension|add on|addon)"
 _ACTION = re.compile(
@@ -158,15 +172,34 @@ class Command:
     target: str = ""
 
 
+def _after_wake(norm: str, wakes: tuple[str, ...]) -> str | None:
+    """The words after the longest of ``wakes`` that starts ``norm`` (a typed comma after it counts), else None."""
+    for wake in sorted(wakes, key=len, reverse=True):
+        found = re.match(rf"{re.escape(wake)}[,.!?;:]*(?:\s+|$)", norm)
+        if found:
+            return norm[found.end() :]
+    return None
+
+
 def strip_wake(text: str) -> tuple[str, bool]:
+    """The words after a wake phrase, and whether one was said: "Layla, open firefox" → ("open firefox", True)."""
     norm = normalize(text)
-    for wake in sorted(WAKES, key=len, reverse=True):
-        if norm == wake:
-            return "", True
-        prefix = wake + " "
-        if norm.startswith(prefix):
-            return norm[len(prefix) :], True
-    return norm, False
+    rest = _after_wake(norm, WAKES)
+    return (norm, False) if rest is None else (rest, True)
+
+
+def strip_layla(norm: str) -> str:
+    """The words after a spoken "Layla" ("hey Layla", "ok Layla" …, or a reading of her name in LAYLA_HEARD, alone
+    or after a greeting) when words follow it; "" otherwise."""
+    rest = _after_wake(normalize(norm), _LAYLA_READINGS)
+    if rest is not None:
+        return rest
+    words = norm.split()
+    for count in (1, 2):
+        if len(words) > count and words[count - 1].strip(",.!?;:") in LAYLA_HEARD and (
+                count == 1 or words[0] in GREETINGS):
+            return " ".join(words[count:])
+    return ""
 
 
 def strip_aios(norm: str, accept: Callable[[str], bool] | None = None) -> str:
@@ -177,6 +210,12 @@ def strip_aios(norm: str, accept: Callable[[str], bool] | None = None) -> str:
     "i" keeps every word. Typing commands are not unlocked this way.
     ``accept`` replaces the command test, as dictation does for its own controls.
     """
+    named = strip_layla(norm)
+    if named:
+        # Her name never belongs to a command: it goes whatever follows, except while dictating, where the words
+        # after it must be a dictation control ("Layla, stop dictation"), or "Layla is my name" is typed whole.
+        if accept is None or accept(named):
+            return named
     words = norm.split()
     # Six covers "hey a i o s" plus one more sound. A typed "AIOS," keeps its comma.
     for count in range(min(6, len(words) - 1), 0, -1):
@@ -454,6 +493,24 @@ def spoken_names(path: Path | None = None) -> list[str]:
     return names[:40]
 
 
+# "How far along are you": the progress of the task in hand (voice_os.longtask).
+PROGRESS_PHRASES = (
+    "how far along are you", "how far along", "how far are you", "how far along is the task", "how is the task going",
+    "how far is the task", "progress report", "what is the progress", "task progress",
+)
+# Supervising the task in hand (voice_os.supervise, Phase 8 M8.3): the whole plan with each step's state, pause this
+# task (never the microphone), retry the failed step after a check that it did not happen, why it failed, and what is
+# done and what is left. "Resume this task" is "resume the task" (voice_os.ptt). None of them can approve anything.
+PLAN_PHRASES = ("show me the plan", "show me the whole plan", "show the whole plan", "read me the plan",
+                "what is the whole plan")
+PAUSE_TASK_PHRASES = ("pause the task", "pause this task", "pause my task", "hold the task")
+RETRY_PHRASES = ("retry the failed step", "retry the step", "retry that step", "try the failed step again",
+                 "try that step again")
+WHY_FAILED_PHRASES = ("why did it fail", "why did the step fail", "why did the task fail", "why did that fail")
+LEFT_PHRASES = ("what is done and what is left", "what is left", "what is left to do", "what is done so far",
+                "what is still left")
+SUPERVISION_PHRASES = (*PLAN_PHRASES, *PAUSE_TASK_PHRASES, *RETRY_PHRASES, *WHY_FAILED_PHRASES, *LEFT_PHRASES,
+                       "resume this task")
 # What Voice OS tells the person to say about a task or a plan, and the other words the actor takes for it
 # (voice_os.ptt: _STATUS, _PLAN, _FAILED, _CONTINUE_PLAN, _TASK_RESUME, _TASK_CANCEL, _TASK_HISTORY, _TASK_FORGET;
 # the replies of voice_os.autopilot and voice_os.orchestrator). Both grammars hold them: without its phrase the
@@ -487,6 +544,8 @@ TASK_PHRASES = (
     "forget my task history",
     "delete my task history",
     "clear my task history",
+    *PROGRESS_PHRASES,
+    *SUPERVISION_PHRASES,
 )
 
 
@@ -502,6 +561,12 @@ def command_phrases() -> list[str]:
         "a i o s",
         "hey a i o s",
         "stop a i o s",
+        # Without her name in the grammar the pass heard "Layla" as "later", "louder", "lab" or "playlist" in 30 of
+        # 30 synthetic runs (2026-11-10); the free pass heard it right.
+        *LAYLA_WAKES,
+        "stop layla",
+        # Her name asked, her voice chosen, hands-free switched (voice_os.layla).
+        *setting_phrases(),
         "yes",
         "no",
         "yes in the editor",
@@ -561,7 +626,7 @@ def command_phrases() -> list[str]:
         # Said after the name, the name's sounds pull these off course in the grammar pass: "AIOS, start
         # dictation" was heard as "a i o s start extension" in 4 of 4 synthetic runs (2026-11-01) and as
         # "start dictation" in 6 of 6 once the whole phrase was in the grammar.
-        *(f"{wake} {phrase}" for wake in ("a i o s", "hey a i o s")
+        *(f"{wake} {phrase}" for wake in ("a i o s", "hey a i o s", "layla", "hey layla")
           for phrase in ("start dictation", "stop dictation", "what can i say")),
         "hey i can you open mozilla firefox",
         "oh been mozilla firefox",
@@ -620,6 +685,11 @@ def _page_phrases() -> tuple[str, ...]:
         "a i o s",
         "hey a i o s",
         "stop a i o s",
+        *LAYLA_WAKES,
+        "stop layla",
+        # Hands-free is switched on any page too: without these the page pass heard Amy's "hands free off" as
+        # "and free off" (synthetic, 2026-11-10).
+        *setting_phrases(),
         "cancel everything",
         "pause",
         "resume",
@@ -645,6 +715,16 @@ def _page_phrases() -> tuple[str, ...]:
 def page_grammar() -> str:
     """Commands that are whole phrases, for a page whose other words are free speech."""
     return json.dumps([*_in_model(_page_phrases()), "[unk]"])
+
+
+# Paused in hands-free, the microphone listens only for these (voice_os.handsfree, voice_os.panel).
+PAUSED_PHRASES = ("layla resume", "layla resume listening", "hey layla resume", "hey layla resume listening",
+                  "resume layla", "stop", "stop layla", "layla stop", "cancel")
+
+
+def paused_grammar() -> str:
+    """The whole grammar while paused: her name with resume, and the stop words; any other sound is unknown."""
+    return json.dumps([*PAUSED_PHRASES, "[unk]"])
 
 
 @lru_cache(maxsize=1)

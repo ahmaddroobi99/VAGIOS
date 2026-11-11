@@ -280,6 +280,7 @@ From each slice's finish report and review, one or two sentences each. Every phr
 - About 1.5–2 GB of memory is free. No local language model fits next to Firefox and VS Code, so the local model is a last resort.
 - `summarize_page` and `list_results` read only what is visible. There is no page DOM access unless the bridge add-on is installed (handoff F6, your decision).
 - A password field is not detected by its type during dictation (docs/architecture/security.md).
+- No window picture is kept on disk (2026-11-11): every OCR read deletes its screenshot as soon as it is read. OCR-read words can still reach `state/audit.jsonl`, scrubbed of secrets: a capability not marked private logs what it said, and `play the second result` says the result's title ("Opened …", "… did not open."), and picking a repository on GitHub its name. Page reads, summaries and screen descriptions are private and log only lengths. Pictures from before this change (`state/debug/*.png`) stay until you delete them.
 - By default, page text, scrubbed command output and project files may be sent to the cloud model (`cloud_page_text`, `cloud_command_output` and `cloud_files` are `yes` in `config/agent.txt`); screen text is not.
 
 ### 2.10 The integration

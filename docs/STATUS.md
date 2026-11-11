@@ -4,7 +4,45 @@ Updated: 2026-11-09 03:38 UTC (2026-11-08 20:38 MST).
 Current milestone: **M8.1, bound steps and safe stop — part 2 automated implementation verified after the second
 independent review; acceptance gate**.
 
+## Layla (branch `feat/layla`, 2026-11-10 23:41 MST, base `f50a5fd`)
+
+- [x] The assistant is Layla: wake words ("Layla", "hey/hi/hello/ok Layla"; old names kept), her name in both
+  grammars, Amy's female Piper voice named "layla" (espeak `en-us+f3` fallback), "I'm Layla", window/orb title,
+  menu entry `Name=Layla`, "Layla, hands free on/off" saved at once. Tests: `tests/test_layla.py`; targeted run
+  1200 passed. Decisions and measurements: DECISIONS and TESTLOG, 2026-11-10 Layla entries.
+- [ ] Live: her voice and name at the microphone, the spoken hands-free switch (MANUAL-PENDING). Gate: Ahmad runs
+  `./voice-os install --autostart` after landing to rename his existing menu and login entries (USER_GUIDE).
+
 ## Resume here
+
+- **screen-capture-private (F14), 2026-11-11 00:20 MST:** on `fix/screen-capture-private` (base `8eff52d`), pending review; not merged or pushed. No OCR read keeps a window picture on disk any more: `Screen.words` deletes its screenshot as soon as it is read, the add-on installer finds its buttons in the same picture held in memory (`Screen.shot`), and its failure pictures are gone. Record: `state/backups/program/overnight-2026-11-11/screen-capture-private.md`. Old `state/debug/*.png` files stay until Ahmad deletes them.
+
+- **p8-benchmark (Phase 8 M8.5), 2026-11-11 00:30 MST:** built on `feat/p8-benchmark` (worktree
+  `.claude/worktrees/p8-benchmark`, base `8eff52d`), pending review; not merged or pushed. 36 simulated end-to-end
+  workflows (14 clean, 6 fault, 16 adversarial) on the fakes, `tests/benchmark_suite.py`,
+  `tests/benchmark_workflows.py`, `tests/test_benchmark.py`, `scripts/benchmark.py`; report
+  `docs/reports/PHASE8_BENCHMARK.md`: 36 of 36 passed, 0 unsafe actions, 0 false successes, 0 network attempts.
+  On 8eff52d it measured 35 of 36 and 1 unsafe action (a token on a page reached the summary model), fixed in
+  `2217078`. Simulated, not live: Ahmad's live run of the same suite (research T12) is MANUAL-PENDING. Record:
+  `state/backups/program/overnight-2026-11-11/p8-benchmark.md`.
+
+- **p8-supervision (Phase 8 M8.3), 2026-11-11 00:26 MST:** built on `feat/p8-supervision` (worktree
+  `.claude/worktrees/p8-supervision`, base `8eff52d` = integrate/overnight), pending review; not merged or pushed.
+  Voice supervision of the task in hand (`voice_os/supervise.py`: "show me the plan", "pause the task" / "resume
+  this task" without pausing the microphone, "retry the failed step" only after a check that it did not happen,
+  "why did it fail", "what is done and what is left"), and bounded recovery by failure class
+  (`voice_os/recovery.py`: network down, page failed, browser not running; the class kept in each step's
+  checkpoint). Tests: `tests/test_supervise.py`. Not done: speech heard while a step runs reaches supervision
+  only through `Actor.supervisor.handle` (the window does not listen during a step yet; task 14 steps 1-4, live
+  microphone). Review rework 2026-11-11 00:38 MST (dictation keeps the words, single-command "why", withdraw the
+  step's own request, one lock, 2/4/8 s, found step verified, per-task retry cap): tests 28. Record:
+  `state/backups/program/overnight-2026-11-11/p8-supervision.md`.
+- **p11-long-horizon (Phase 11), 2026-11-10 23:40 MST:** built on `feat/p11-long-horizon` (worktree
+  `.claude/worktrees/p11-long-horizon`, base `f50a5fd`), pending review; not merged or pushed. Long tasks with a
+  step and time budget (`voice_os/longtask.py`), a checkpoint after each verified step (`tasks.sqlite3` tables
+  `budgets`, `checkpoints`), "how far along are you", resume after a restart without repeating a verified step or
+  one that may have happened. Record: `state/backups/program/overnight-2026-11-11/p11-long-horizon.md`. Live
+  acceptance (microphone, real desktop) is Ahmad's.
 
 - Worktree: `/home/ahmad/Desktop/OS/.claude/worktrees/p8-contract`, branch `feat/p8-contract`.
 - Second-review rework: commits `1643bfc` to `a88b307`, then one documentation commit. Dispositions of all 13
@@ -56,6 +94,12 @@ independent review; acceptance gate**.
 - **Same-title tabs.** Without the Bridge, two Firefox tabs with the same title are not told apart (acceptance
   step 2).
 - **Windows without a pid.** A window without `_NET_WM_PID` is refused for tier-1-or-higher steps (step 7).
+- **Sending without the add-on** (2026-11-10, `fix/sec-s1-field-send-proof`): `send it` on ChatGPT, Claude or Grok
+  needs the browser add-on's page address; the title no longer counts. A terminal agent's box must show exactly
+  the dictated words, read between the lines above and below it as they were at the start, so a paste the agent
+  folds into "[Pasted text …]" is not sent, and a change to the lines under the box (a hint line) stops a send.
+  The field is bound by up to 24 characters before the cursor at the start; two fields holding the very same text
+  are still not told apart. In a field that was empty at the start, clear and select all need a phrase first.
 - Older stored specs (format below 4) need a fresh plan; history is retained. The separate Phase 7 form
   effect-verification issue remains open. Binding protects only the observed form snapshot.
 
@@ -73,3 +117,47 @@ microphone driving, new external APIs, or deletion of user content.
   `b90df9b`: Codex's 887215c ported file by file, its reviewed defects fixed test-first (DECISIONS 2026-11-10).
   Not merged or pushed; it needs an independent review, then Ahmad's word. Schema 2 is one-way: back up
   `state/context.sqlite3` before running it. Results: TESTLOG 2026-11-10.
+
+## 2026-11-10 — Schedule runs bound to what was approved (`fix/sec-s1-schedule-fire-binding`)
+
+- Worktree `/home/ahmad/Desktop/OS/.claude/worktrees/sec-s1-schedule-fire-binding`, branch
+  `fix/sec-s1-schedule-fire-binding` from `f50a5fd`. Security batch items s1, s2 and s3 were reproduced on
+  `f50a5fd` and fixed test-first (DECISIONS and TESTLOG 2026-11-10). Not merged or pushed. A schedule file written
+  before this change has no capability recorded for its commands, so those commands are refused when they fall due
+  and must be scheduled again. Reminders are unaffected.
+
+## 2026-11-10 — Click resolution by page names (`fix/sec-s1-click-resolution-page-names`)
+
+- [x] s1-click-target-from-page-controlled-name: a control found by accessible name is judged by what it shows, where
+  its link leads and its dialog or form; those words raise the click to tier 3 and are named in the ask (`3eccd15`).
+- [x] bridge/editor-text-sent-as-control-name: editors and selects are named only by their label (`e83f112`), add-on
+  0.2.1.
+- [x] Review rework: form owners and formaction, run-together path words, editor-safe labelledby, alt/title and
+  words past the cut (`76c81e5`, `51c736b`).
+- [ ] Live Firefox with add-on 0.2.1: MANUAL-PENDING. Not merged or pushed.
+
+## 2026-11-10 — Phase 8 M8.2 observed effects and checkpoints (`feat/p8-observed`)
+
+- Worktree `/home/ahmad/Desktop/OS/.claude/worktrees/p8-observed`, branch `feat/p8-observed` from `f50a5fd`.
+  Built, pending review; not merged or pushed. Commits `3e67bc4` (snapshot, freshness refusal, read-only plan
+  check) and `b02a3e9` (checkpoints, plan validation), then docs.
+- `voice_os.snapshot.ContextSnapshot`; tier 2 and 3 steps not acting on a window or tab are refused when the window
+  in use changed between the question and the run ("What I saw is out of date; say it again."). `tasks.sqlite3` is
+  now schema 3 (a `results` column; one-way: back up `state/tasks.sqlite3` first). Plans are refused whole for a
+  bad dependency, a mismatched permission, an acting step in read-only mode, or no declared verification.
+- Evidence: TESTLOG 2026-11-10 (1771 related tests passed; mypy and ruff clean). Pending: panel poll sharing the
+  cache, `expects` compared with the after-snapshot, restart re-establishing the produced URL (REQ-P8-004.4),
+  live checks.
+
+## 2026-11-10 — DeepSeek through OpenRouter (`feat/deepseek-routes`)
+
+- Worktree `/home/ahmad/Desktop/OS/.claude/worktrees/deepseek-routes`, branch `feat/deepseek-routes`, base `f50a5fd`.
+  Not merged or pushed.
+- DeepSeek v4.1 flash (OpenRouter) answers plans, checks, summaries and code first. GPT-4o is behind it, then the
+  old providers, with the local model last. DeepSeek v4 pro (`openrouter-pro`) answers code changes, fixes and new
+  tests first (new purpose `change`). Reasoning-only replies are retried once with more room and never used as
+  answers. Labels name the model. DECISIONS and TESTLOG 2026-11-10; who sees what: docs/AUTONOMY.md.
+- Review rework: one code-change ask is bounded by its step's time limit less 15 s and by Stop (`within_step`).
+  Pro is the last cloud provider on the providers line. A model without credit is skipped for 10 minutes.
+- [ ] Live check (MANUAL-PENDING): `./voice-os check` names "OpenRouter deepseek/deepseek-v4.1-flash", and one
+  autopilot goal and one "propose a change" answer from DeepSeek (`state/logs/model-usage.jsonl`).

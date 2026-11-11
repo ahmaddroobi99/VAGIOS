@@ -277,10 +277,10 @@ class MediaTests(unittest.TestCase):
         self.assertEqual(actor.accept("resume"), f"Playing {TRAILER}.")
         quiet, _bus = _player(present=False)
         listening = _actor(media=quiet)
-        self.assertEqual(listening.accept("pause"), "Paused.")
+        self.assertEqual(listening.accept("pause"), "Paused. Say Layla, resume to go on.")
         self.assertTrue(listening.paused)
         self.assertEqual(listening.accept("resume"), "Listening resumed.")
-        self.assertEqual(_actor().accept("pause"), "Paused.")
+        self.assertEqual(_actor().accept("pause"), "Paused. Say Layla, resume to go on.")
 
     def test_nothing_playing_is_said_and_logged_as_not_verified(self):
         media, _bus = _player(present=False)

@@ -101,7 +101,9 @@ from voice_os.patches import (
 from voice_os.copying import run_copy_selection, verify_copy_selection
 from voice_os.recall import run_recall, verify_recall
 from voice_os.dictation import (
-    PANEL_TITLE,
+    OWN_TITLES,
+    preview_send_message,
+    preview_submit_form,
     run_send_message,
     run_submit_form,
     verify_send_message,
@@ -219,9 +221,12 @@ def _control_arguments_ok(name: str, arguments: dict[str, object]) -> bool:
     if name == controls.CLICK:
         label = str(arguments.get("label", ""))
         return (
-            set(arguments) in ({"label", "index"}, {"label", "index", "context"})
+            {"label", "index"} <= set(arguments) <= {"label", "index", "context", "control"}
             and re.fullmatch(r"(?:dialog|window)(?: with [a-z0-9]+(?: [a-z0-9]+)*(?:, [a-z0-9]+(?: [a-z0-9]+)*){0,5})?",
                              str(arguments.get("context", "window"))) is not None
+            # What the page says about the control found (voice_os.clicks.bind_click_context): its words only.
+            and re.fullmatch(r"[a-z0-9]+(?: [a-z0-9]+)*(?:, [a-z0-9]+(?: [a-z0-9]+)*){0,11}",
+                             str(arguments.get("control", "x"))) is not None
             and arguments.get("index") in {"only", "1", "2", "3", "4", "5", "last"}
             and re.fullmatch(r"[a-z0-9][a-z0-9 .'-]{0,39}", label) is not None
         )
@@ -310,7 +315,9 @@ def tier_for(name: str, arguments: dict[str, Any], capabilities: dict[str, Capab
     if name == controls.CLICK:
         label = str(arguments.get("label", ""))
         # The window observed around the label (bind_click_context) only raises the tier its words give.
-        return max(capability.tier, tier_for_label(label), context_tier(label, str(arguments.get("context", ""))))
+        # So does what the page says about the control found (bind_click_context's "control").
+        return max(capability.tier, tier_for_label(label), context_tier(label, str(arguments.get("context", ""))),
+                   tier_for_label(str(arguments.get("control", ""))))
     if name == RUN_COMMAND:
         return command_tier(str(arguments.get("line", "")))
     if capability.tier_of is not None:
@@ -632,7 +639,7 @@ def verify_search_github(arguments: dict[str, str], ctx: Any, said: str) -> tupl
 def _window_used(ctx: Any) -> Window | None:
     """The window the person was using: Voice OS is in front while they speak."""
     active = ctx.desktop.active_window()
-    if active is not None and (active.title or "") == PANEL_TITLE:
+    if active is not None and (active.title or "") in OWN_TITLES:
         under = window_in_use(ctx.desktop)
         if under is not None:
             return Window(under.wid, under.title, under.label)
@@ -1078,12 +1085,16 @@ CAPABILITIES: dict[str, Capability] = {
     SAVE_REPORT: _spec(SAVE_REPORT, 1, frozenset(), run_save_report, verify_save_report, 5.0, 0, idempotent=False,
                        verify_level="effect", method="file", target_kind="none",
                        expects="The report is saved in Voice OS's own folder."),
-    "send_message": _spec("send_message", 3, frozenset(), run_send_message, verify_send_message, 8.0, 0,
-                          idempotent=False, verify_level="effect", method="keys", target_kind="window",
-                          expects="The message box was read back empty after one Enter."),
-    "submit_form": _spec("submit_form", 3, frozenset(), run_submit_form, verify_submit_form, 12.0, 0,
-                         idempotent=False, verify_level="effect", method="keys", target_kind="tab",
-                         expects="The page changed after one Enter in the proven field."),
+    # The argument is the digest of the words (dictation.words_digest), never the words: the ask says them (preview),
+    # and words changed while it waits change the preview, so the approval no longer matches.
+    "send_message": replace(_spec("send_message", 3, frozenset({"message"}), run_send_message, verify_send_message,
+                                  8.0, 0, idempotent=False, verify_level="effect", method="keys", target_kind="window",
+                                  expects="The message box was read back empty after one Enter."),
+                            preview=preview_send_message),
+    "submit_form": replace(_spec("submit_form", 3, frozenset({"message"}), run_submit_form, verify_submit_form, 12.0,
+                                 0, idempotent=False, verify_level="effect", method="keys", target_kind="tab",
+                                 expects="The page changed after one Enter in the proven field."),
+                           preview=preview_submit_form),
 }
 # Capability packs (voice_os.packs): tier, argument check, run, verify and the contract are each pack module's own.
 CAPABILITIES.update(packs.capabilities())
@@ -1095,4 +1106,4 @@ CAPABILITIES[controls.PICK] = replace(CAPABILITIES[controls.PICK], bind=bind_pic
                                     tier_of=pick_tier, bound_arguments=frozenset({"destination"}))
 # A click's window is observed before its tier is computed: a confirming label carries the dialog's words.
 CAPABILITIES[controls.CLICK] = replace(CAPABILITIES[controls.CLICK], bind=bind_click_context,
-                                       bound_arguments=frozenset({"context"}))
+                                       bound_arguments=frozenset({"context", "control"}))

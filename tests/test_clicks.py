@@ -226,7 +226,8 @@ class ClickTests(unittest.TestCase):
         self.assertEqual(actor.accept("click save"), "Clicked save in Mousepad.")
         # Screen pixels, not window pixels: no window is given.
         self.assertEqual((desk.clicks, desk.clicked_in), ([(412, 312)], [None]))
-        self.assertEqual(actor.runtime.screen.reads, 0)
+        # The screen is read once, for the words shown on the control (none here: an icon).
+        self.assertEqual(actor.runtime.screen.reads, 1)
         self.assertEqual(actor.runtime.audit.records[-1]["evidence"], "title changed; found by push button by accessibility")
 
     def test_two_accessible_controls_ask_which_with_their_roles(self):
@@ -246,6 +247,21 @@ class ClickTests(unittest.TestCase):
         said = actor.accept("click save")
         self.assertTrue(said.startswith("That control says save and send."), said)
         self.assertEqual(desk.clicks, [])
+
+    def test_an_accessible_name_is_checked_against_the_words_shown_on_the_control(self):
+        # s1-click-target-from-page-controlled-name: the tree names it "Learn more", the screen shows "Place order".
+        shown = [_word("Place", 405, 302, 1), _word("order", 460, 302, 1), _word("Delete", 700, 302, 1)]
+        desk, wid, actor = self._with_controls([("push button", "Learn more", 400, 300, 120, 24)], shown)
+        desk.on_click = lambda x, y: desk.windows[wid].update(title="Ordered - Mousepad")
+        self.assertEqual(actor.accept("click learn more"),
+                         "That control shows place order. Say click place order to press it; I will ask for "
+                         "approve submit.")
+        self.assertEqual(desk.clicks, [])
+        # The words outside its box ("Delete" beside it) do not count; plain words on it do not block it.
+        plain = [_word("Learn", 405, 302, 1), _word("more", 460, 302, 1), _word("Delete", 700, 302, 1)]
+        actor.runtime.screen.words = plain
+        self.assertEqual(actor.accept("click learn more"), "Clicked learn more in Mousepad.")
+        self.assertEqual(desk.clicks, [(460, 312)])
 
     def test_without_accessible_controls_the_words_on_screen_are_used(self):
         desk, wid, actor = self._with_controls([], SAVE_BAR)
@@ -318,7 +334,8 @@ class ClickTests(unittest.TestCase):
                 with patch("voice_os.clicks.CHANGE_SECONDS", 0):
                     actor.accept("click save")
                 self.assertEqual(desk.clicks, [])
-                self.assertEqual(actor.runtime.screen.reads, 0)
+                # One read, of the words shown on the control before pointing; no OCR target is tried instead.
+                self.assertEqual(actor.runtime.screen.reads, 1)
 
     def test_stop_during_accessible_recheck_means_no_click(self):
         from voice_os.a11y import Control

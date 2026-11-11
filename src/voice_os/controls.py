@@ -583,6 +583,8 @@ _LEAD = frozenset(
         "been",
         "pen",
         "computer",
+        # Her name (voice_os.parse.LAYLA_WAKES): "hey Layla scroll down".
+        "layla",
     }
 )
 _TAIL = ("please", "now", "for me", "thanks", "thank you")
@@ -1062,10 +1064,11 @@ def goal_line(capability: str, arguments: dict[str, str]) -> str:
         if not place and arguments.get("index", "").isdigit():
             place = {"1": "first ", "2": "second ", "3": "third ", "4": "fourth ", "5": "fifth "}[arguments["index"]]
         # Read inside "Say approve submit to ..." when the label sends or deletes, so it stays lower case.
-        from voice_os.clicks import context_phrase
+        from voice_os.clicks import context_phrase, control_phrase
 
         label = arguments.get("label", "")
-        return f"click the {place}{label} control{context_phrase(label, arguments.get('context', ''))}"
+        return (f"click the {place}{label} control{context_phrase(label, arguments.get('context', ''))}"
+                f"{control_phrase(arguments)}")
     if capability == OPEN_PROJECT:
         project = arguments.get("project", "this")
         return f"Open {'this project' if project == 'this' else project} in VS Code."

@@ -195,5 +195,107 @@ class ScreenTests(unittest.TestCase):
         self.assertEqual([record["capability"] for record in actor.runtime.audit.records], ["read_page"])
 
 
+# s1-click-target-from-page-controlled-name: the page names a "Place order" button "Learn more", and a "Continue" link
+# leads to /account/delete inside a dialog that asks to delete the account.
+DECOY = {**PAGE, "elements": [
+    {"role": "button", "name": "Learn more", "text": "Place order", "x": 300, "y": 200, "width": 120, "height": 30,
+     "disabled": False},
+]}
+DELETE_LINK = {**PAGE, "elements": [
+    {"role": "link", "name": "Continue", "href": "https://x.test/account/delete", "context": "Delete this account?",
+     "x": 300, "y": 200, "width": 120, "height": 30, "disabled": False},
+]}
+
+
+class PageNamedControlTests(unittest.TestCase):
+    """A page-chosen name never lowers a click's tier: the control found is judged by what it shows and where it
+    leads, and the approval names those words."""
+
+    setUp = ScreenTests.setUp
+    _connect = ScreenTests._connect
+
+    def test_the_report_keeps_a_controls_visible_text_and_its_dialog_or_form(self):
+        report = parse_snapshot(DELETE_LINK)
+        assert not isinstance(report, str), report
+        self.assertEqual((report.elements[0].href, report.elements[0].context),
+                         ("https://x.test/account/delete", "Delete this account?"))
+        decoy = parse_snapshot(DECOY)
+        assert not isinstance(decoy, str), decoy
+        self.assertEqual(decoy.elements[0].text, "Place order")
+        for broken in ({"text": 5}, {"text": "x" * 421}, {"context": ["dialog"]}, {"context": "x" * 401}):
+            with self.subTest(broken=str(broken)[:30]):
+                self.assertIsInstance(parse_snapshot({**PAGE, "elements": [{**DECOY["elements"][0], **broken}]}),
+                                      str)
+
+    def test_learn_more_on_a_place_order_button_waits_for_approve_submit(self):
+        self._connect({"snapshot": DECOY})
+        actor = _actor(self.desk, screen=self.screen)
+        self.desk.on_click = lambda x, y: setattr(self.desk, "picture", bytes([255]) * 1024)
+        self.assertEqual(actor.accept("click learn more"),
+                         "Say approve submit to click the learn more control, which the page also labels order.")
+        self.assertEqual(actor.accept("approve"), "Say approve submit.")
+        self.assertEqual(actor.accept("reject"), "Rejected.")
+        self.assertEqual(self.desk.clicks, [])
+        self.assertEqual(actor.accept("click learn more"),
+                         "Say approve submit to click the learn more control, which the page also labels order.")
+        self.assertEqual(actor.accept("approve submit"), "Clicked learn more in Firefox.")
+        self.assertEqual(self.desk.clicks, [(370, 315)])
+        record = [item for item in actor.runtime.audit.records if item["capability"] == "click_control"][-1]
+        self.assertEqual(record["tier"], 3)
+
+    def test_continue_on_a_link_to_account_delete_waits_for_approve_submit(self):
+        self._connect({"snapshot": DELETE_LINK})
+        actor = _actor(self.desk, screen=self.screen)
+        self.assertEqual(actor.accept("click continue"),
+                         "Say approve submit to click the continue control, which the page also labels account "
+                         "delete.")
+        self.assertEqual(actor.accept("reject"), "Rejected.")
+        self.assertEqual(self.desk.clicks, [])
+
+    def test_a_forged_control_argument_is_replaced_by_what_the_page_shows(self):
+        self._connect({"snapshot": DECOY})
+        actor = _actor(self.desk, screen=self.screen)
+        spec = actor.runtime.spec_for("click learn more")
+        forged = type(spec)(**{**spec.__dict__, "arguments": {**spec.arguments, "control": "save"}})
+        self.assertEqual(actor.runtime.run_spec(forged),
+                         "Say approve submit to click the learn more control, which the page also labels order.")
+        self.assertEqual(self.desk.clicks, [])
+
+    def test_a_control_the_page_marks_risky_after_the_approval_is_not_clicked(self):
+        # Bound when the page said "Read more" (tier 1); the page says "Place order" when the click runs.
+        from voice_os.clicks import run_click
+
+        self._connect({"snapshot": DECOY})
+        actor = _actor(self.desk, screen=self.screen)
+        said = run_click({"label": "learn more", "index": "only", "context": "window"}, actor.runtime)
+        self.assertEqual(said, "The page also labels learn more order now, so I did not click. Say click learn more "
+                               "again; I will ask for approve submit.")
+        self.assertEqual(self.desk.clicks, [])
+
+    def test_a_run_together_path_names_its_effect(self):
+        # Review: /deleteAccount and /DeleteAccount are "delete account".
+        addon = self._connect({"snapshot": None})
+        for path in ("deleteAccount", "DeleteAccount", "account.delete2"):
+            with self.subTest(path=path):
+                addon.pages["snapshot"] = {**PAGE, "elements": [{**DELETE_LINK["elements"][0], "name": "Close",
+                                                                 "context": "", "href": f"https://x.test/{path}"}]}
+                actor = _actor(self.desk, screen=self.screen)
+                said = actor.accept("click close")
+                self.assertTrue(said.startswith("Say approve submit to click the close control, which the page also "
+                                                "labels "), said)
+                self.assertIn("delete", said)
+                self.assertEqual(actor.accept("reject"), "Rejected.")
+                self.assertEqual(self.desk.clicks, [])
+
+    def test_an_ordinary_control_with_plain_text_and_link_stays_tier_one(self):
+        page = {**PAGE, "elements": [
+            {"role": "link", "name": "Learn more", "text": "Learn more about plans", "href": "https://x.test/plans",
+             "context": "Pricing", "x": 300, "y": 200, "width": 120, "height": 30, "disabled": False}]}
+        self._connect({"snapshot": page})
+        actor = _actor(self.desk, screen=self.screen)
+        self.desk.on_click = lambda x, y: setattr(self.desk, "picture", bytes([255]) * 1024)
+        self.assertEqual(actor.accept("click learn more"), "Clicked learn more in Firefox.")
+
+
 if __name__ == "__main__":
     unittest.main()

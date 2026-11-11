@@ -216,7 +216,11 @@ def run_summarize_page(_arguments: dict[str, str], ctx: Any) -> str:
 
     if robot_check(title):
         return "This page is a robot check, which I do not answer, so there is nothing to summarize."
-    text = _page_screens(ctx, wid)
+    from voice_os.files import _withhold
+
+    # A line shaped like a key, a token or a password reaches neither the model nor the key sentences said aloud
+    # (voice_os.files._withhold, as every other page, file and screen text a model is shown).
+    text = _withhold(_page_screens(ctx, wid))[0]
     if not text:
         return "I could not read any text on this page."
     if robot_check(title, text):

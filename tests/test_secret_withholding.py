@@ -474,5 +474,25 @@ class PluralAndGapTests(unittest.TestCase):
                 self.assertFalse(is_secret(Path(name)))
 
 
+class PageSummaryTests(unittest.TestCase):
+    """p8-benchmark finding (2026-11-11): "summarize this page" gave the page's text to the summary model unwithheld,
+    so a token shown on a page reached a local model's prompt (a cloud model's request is scrubbed by llm.scrub)."""
+
+    def test_a_token_on_the_page_reaches_neither_the_model_nor_the_key_sentences(self):
+        from tests.test_autonomy import Scripted
+        from tests.test_browse import _browser, sentence
+
+        page = sentence("Setup notes for the robot", 200, (2, 1, 1)) + sentence(f"token {GITHUB} keep it safe", 240,
+                                                                                (3, 1, 1))
+        model = Scripted("The page explains how to set up the robot.")
+        _desk, _screen, actor = _browser(["Setup"], {"Setup": page}, agent_model=model)
+        self.assertEqual(actor.accept("summarize this page"), "Setup. The page explains how to set up the robot.")
+        self.assertIn("Setup notes for the robot", model.prompts[0])
+        self.assertNotIn(GITHUB, model.prompts[0])
+        # Without a model the page's key sentences are said: the token is not among them.
+        _desk, _screen, plain = _browser(["Setup"], {"Setup": page})
+        self.assertNotIn(GITHUB, plain.accept("summarize this page"))
+
+
 if __name__ == "__main__":
     unittest.main()

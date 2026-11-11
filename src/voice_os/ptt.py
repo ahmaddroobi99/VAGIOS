@@ -33,12 +33,14 @@ from voice_os.apps import resolve_app
 from voice_os.appcatalog import NO_SUCH_APP
 from voice_os.agents import agent_named
 from voice_os.controls import control_command
-from voice_os.parse import AIOS_SOUNDS, agent_slip, parse, strip_aios
+from voice_os.parse import NAME_SOUNDS, agent_slip, parse, strip_aios
 from voice_os.sites import SITES, PageDraft, has_text_field, help_speech, help_topic, site_followup
-from voice_os.speech import use_voice
+from voice_os.layla import Switch, saved_switch, spoken_setting
 from voice_os.text import normalize
 from voice_os.webcatalog import BY_KEY as WEB_SITES
 from voice_os.writing import WriteResult, Writer
+from voice_os.longtask import LongTasks
+from voice_os.supervise import Supervisor
 from voice_os.resume import ResumeDraft
 from voice_os.paths import STATE
 from voice_os.actorschedules import ActorSchedules
@@ -99,7 +101,7 @@ _TASK_HISTORY = {"task history", "show my tasks", "what tasks were interrupted",
 _CONTINUE_PLAN = {"continue the plan", "resume the plan", "continue autopilot", "resume autopilot", "go on with the plan"}
 _TASK_RESUME = {"resume the task", "resume my task", "continue the task", "continue my task", "resume the last task"}
 # "continue the task you were doing yesterday", "pick up my last task where you left off".
-_TASK_RESUME_ANY = re.compile(r"^(?:continue|resume|finish|carry on with|pick up) (?:the |my )?"
+_TASK_RESUME_ANY = re.compile(r"^(?:continue|resume|finish|carry on with|pick up) (?:the |my |this )?"
                               r"(?:last |previous |unfinished |interrupted )?task\b")
 _TASK_CANCEL = {"cancel the task", "cancel my task", "drop the task"}
 # The actor's own questions that run or resume a task or a plan: "cancel the task" refuses them with it.
@@ -135,8 +137,6 @@ def _dead_end(said: str) -> bool:
 _GUESSES = {"open_web_place"}
 _MODE = {"what mode are you in", "which mode are you in", "what mode is this", "what mode"}
 _MODEL_STATUS = {"model status", "local model status", "which model are you using", "what model are you using"}
-_RYAN_VOICE = {"sound cloud voice", "use ryan", "ryan voice"}
-_AMY_VOICE = {"amy voice", "use amy"}
 _BRAINSTORM = {"start a brainstorm", "brainstorm"}
 _GATHER = {"gather requirements"}
 _APPLY_NOTES = {"apply the notes"}
@@ -231,6 +231,7 @@ class Actor:
         self.cancel = cancel
         self.dry_run = dry_run
         self.spawn = spawn
+        self.hands_free_switch: Switch = saved_switch(STATE / "settings.json")  # the window's own (voice_os.panel)
         self.paused = False
         self.site_mode = ""
         self.site_query = ""
@@ -265,8 +266,8 @@ class Actor:
             clock=clock or time.monotonic,
             cancel=cancel,
             code_focus=code_focus,
-            # A coding agent's box in a terminal is proved on the terminal's screen (voice_os.termagents).
-            terminal_text=getattr(screen, "terminal_text", None),
+            # A terminal agent's box is proved on its screen (termagents); a chat page by the add-on's address.
+            terminal_text=getattr(screen, "terminal_text", None), page_address=getattr(screen, "page_address", None),
         )
         # What still means something after a restart ("it", the page opened, the summary): on disk for the window
         # (state/context.sqlite3), in memory otherwise; tagged with the task of several steps in progress.
@@ -330,14 +331,18 @@ class Actor:
                 announce=lambda line: self.runtime.on_plan(line) if self.runtime.on_plan is not None else None,
                 # Each step planned once into an ActionSpec, stored, rechecked on resume and run from it.
                 spec=self.runtime.spec_for, stale=self.runtime.spec_problem, hand=self.runtime.hold,
-                asked=lambda: self.approvals.current,
-                paused=lambda: self.paused,
-                # A plan's checklist, the orb and "what are you doing" follow the step in hand (Autopilot.track).
-                marked=lambda task, index, state: self.autopilot.track(task.task_id, index, state),
+                asked=lambda: self.approvals.current, held=lambda task: self.supervisor.holds(task),
+                paused=lambda: self.paused, observed=self.runtime.observed,
+                # A plan's checklist, the orb and "what are you doing" follow the step in hand (Autopilot.track); a
+                # verified step's confirmation is written first. A long task's budget stops it (voice_os.longtask).
+                marked=lambda task, index, state: self.long.marked(task, index, state, then=self.autopilot.track),
+                budget=lambda *at: self.long.budget(*at), begins=lambda *at: self.long.begins(*at),
+                ran=lambda *at: self.long.ran(*at),
             ),
             self.tasks,
         )
         self.runtime.on_prepared = self.orchestrator.prepared
+        self.long, self.supervisor = LongTasks(self), Supervisor(self)
         self.approving_task: Any = None
         # One spoken goal, observed and re-planned round by round (voice_os.autopilot).
         self.autopilot = Autopilot(
@@ -420,12 +425,12 @@ class Actor:
             return self._say("Stopped.")
         if not text or transcript is None:
             if self.paused:
-                return self._say("Voice OS is paused.")
+                return self._say("Layla is paused.")
             if self.runtime.pending:
                 return self._say("Say approve or reject.")
             return self._say("I did not catch that.")
         if self.paused and text not in _DURING_PAUSE:
-            return self._say("Voice OS is paused. Say resume listening.")
+            return self._say("Layla is paused. Say resume listening.")
         if self.field.awaiting_confirmation:
             if text in _YES or text in _NO:
                 self._remember(text)
@@ -446,7 +451,7 @@ class Actor:
         if text in _PAUSE:
             self.paused = True
             self.phase = "paused"
-            return self._say("Paused.")
+            return self._say("Paused. Say Layla, resume to go on.")
         if (text in _FIELD_RESUME or (text == "resume" and self.field.paused)) and not (
             self.writer.drafting or self.page.drafting
         ) and (self.field.drafting or self.field.last_target is not None):
@@ -483,7 +488,7 @@ class Actor:
         if text in _REPEAT:
             return self._say(self.last or "I have not said anything.")
         if text in _PLAN:
-            return self._say(self.runtime.plan_text or "There is no plan.")
+            return self._say(self.supervisor.plan_in_hand() or self.runtime.plan_text or "There is no plan.")
         if text in _LOG:
             return self._say(self.runtime.audit.latest())
         if text in _UNDO and self.field.drafting:
@@ -673,8 +678,9 @@ class Actor:
             return self._logged(self.page.insert(written.group(1)))
         if written:
             return self._logged(self.writer.insert(written.group(1)))
-        if text in _RYAN_VOICE or text in _AMY_VOICE:
-            return self._say(use_voice("ryan" if text in _RYAN_VOICE else "amy"))
+        setting = spoken_setting(text, self.hands_free_switch)
+        if setting is not None:
+            return self._say(setting)
         if text in _BRAINSTORM or text in _GATHER or text in _APPLY_NOTES:
             self.addon_wait = ""
             return self._session_command(text)
@@ -1221,9 +1227,12 @@ class Actor:
             self.last_granted = None
 
     def _task_command(self, text: str) -> str | None:
-        """Task history, resume, cancel and forget; None when the words are none of these."""
+        """Supervision (voice_os.supervise), task history, resume, cancel and forget; None for other words."""
         if text in _TASK_HISTORY:
-            return self._task_history()
+            return self.supervisor.history()
+        long = self.supervisor.handle(text) or self.long.handle(text)
+        if long is not None:
+            return long
         resume = text in _TASK_RESUME or _TASK_RESUME_ANY.match(text) is not None
         if text in _CONTINUE_PLAN or (resume and self._plan_to_resume()):
             return self.autopilot.continue_plan()
@@ -1325,9 +1334,9 @@ class Actor:
         """What a restart left unfinished, for the window's resting line, with the words to say; "" when nothing was.
         A plan kept on disk comes first, and its round is never named as a task of its own."""
         if self.autopilot.last is None and self.autopilot.kept() is not None:
-            return "A plan was interrupted: say “AIOS, continue the plan”."
+            return "A plan was interrupted: say “Layla, continue the plan”."
         if self.interrupted_at_start and self.tasks.resumable() is not None:
-            return "A task was interrupted: say “AIOS, resume the task”."
+            return "A task was interrupted: say “Layla, resume the task”."
         return ""
 
     def _refuse(self, request: Any) -> None:
@@ -1368,41 +1377,9 @@ class Actor:
 
         return self._ask_confirm(autofix.question(name), job, "lease", {"job": "fix the failing tests", "project": name})
 
-    def _task_history(self) -> str:
-        tasks = self.tasks.recent(3)
-        if not tasks:
-            return "There are no tasks of several steps on record."
-        parts = []
-        for task in tasks:
-            done = sum(1 for state in task.step_states if state == "verified")
-            status = task.status.replace("_", " ")
-            parts.append(f"{task.goal}: {status}, {done} of {len(task.steps)} steps done")
-        return "Most recent first. " + ". ".join(parts) + "."
-
     def _offer_resume(self) -> str:
-        task = self.tasks.resumable()
-        if task is None:
-            return "There is no interrupted task to resume."
-        index = task.next_index()
-        refused = self.orchestrator.resumable(task, index)
-        if refused:
-            return f"I cannot resume {task.goal}. {refused}"
-        step = task.steps[index]
-        maybe = task.step_states[index] == "running"
-        lines = [f"Task: {task.goal}. {index} of {len(task.steps)} steps are done."]
-        if maybe:
-            lines.append(f"Step {index + 1}, {step}, was running when it stopped and may have happened; check it first.")
-        else:
-            lines.append(f"Next is step {index + 1}, {step}.")
-        now = self._screen_note()
-        if task.screen and now and now != task.screen:
-            lines.append(f"The screen changed since then: it was {task.screen}, now {now}.")
-        lines.append(f"Say approve to continue from step {index + 1}, or reject.")
-        return self._ask_confirm(
-            " ".join(lines),
-            lambda: self._orchestrated(lambda: self.orchestrator.run(task, index), task.steps, index),
-            "resume_task", {"task": task.task_id, "from": index, "steps": task.steps},
-        )
+        """"resume the task": the offer and its approve (voice_os.longtask.LongTasks.offer_resume)."""
+        return self.long.offer_resume()
 
     def _run_one(self, step: str) -> tuple[str, list[dict[str, Any]]]:
         """One step of a task through the normal path, and the audit records it wrote."""
@@ -1468,11 +1445,11 @@ class Actor:
             # A chat page sends with Enter; any other page field submits its form. Both wait for approve submit.
             refusal = self.field.can_send()
             if not refusal:
-                return self._say(self.runtime.execute(send_task(label)))
+                return self._say(self.runtime.execute(send_task(label, self.field.written)))
             if text in _SUBMIT_FORM or text in {"submit", "submit it"}:
                 refusal = self.field.can_submit()
                 if not refusal:
-                    return self._say(self.runtime.execute(submit_task(label)))
+                    return self._say(self.runtime.execute(submit_task(label, self.field.written)))
             return self._say(refusal)
         if text in _READ_FIELD:
             return self._logged(self.field.read_field())
@@ -1818,12 +1795,12 @@ class Actor:
         if working:
             return working
         if self.paused or self.phase == "paused":
-            return "Voice OS is paused."
+            return "Layla is paused."
         if self.phase == "listening":
-            return "Voice OS is listening."
+            return "Layla is listening."
         if self.phase == "speaking":
-            return "Voice OS is speaking."
-        return "Voice OS is idle."
+            return "Layla is speaking."
+        return "Layla is idle."
 
     def _task_status(self) -> str:
         """A task of several steps whose step waits for its approve, for "what are you doing"; "" when none does."""
@@ -1978,7 +1955,7 @@ def _words(transcript: str | None) -> str:
     tokens = normalize(transcript).split()
     # Stopping is always safe: "stop [unk]" and "stop ios" (a heard "stop AIOS") still stop.
     if tokens and tokens[0] in {"stop", "cancel"} and all(
-        token == "[unk]" or token in AIOS_SOUNDS for token in tokens[1:]
+        token == "[unk]" or token in NAME_SOUNDS for token in tokens[1:]
     ):
         return tokens[0]
     if "[unk]" in transcript.lower():

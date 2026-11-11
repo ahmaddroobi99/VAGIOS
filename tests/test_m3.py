@@ -217,6 +217,11 @@ class ClickTests(unittest.TestCase):
                     Word("Add", 380, 390, 32, 26, 90, (1, 1, 1), origin_x=718, origin_y=131),
                 ]
 
+            def shot(self, wid):
+                from voice_os.screen import Shot
+
+                return Shot(self.words(wid), b"")
+
         import voice_os.extension as extension
 
         folder = tempfile.TemporaryDirectory()
@@ -232,6 +237,91 @@ class ClickTests(unittest.TestCase):
         x, y, window = desk.clicks[0]
         self.assertIsNone(window)
         self.assertEqual((x, y), (1114, 534))
+
+
+class NoScreenshotKeptTests(unittest.TestCase):
+    """A window read for its words leaves no picture on disk (AGENTS.md: no covert recording), and the add-on
+    installer still finds its blue button in the same picture."""
+
+    TSV = "level\tpage\tblock\tpar\tline\tword\tleft\ttop\twidth\theight\tconf\ttext\n"
+
+    def setUp(self):
+        from PIL import Image
+
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.debug = Path(folder.name) / "debug"
+        self.shots: list[Path] = []
+        # The page's "Add to Firefox" button: white words on Photon blue, which OCR does not read.
+        picture = Image.new("RGB", (1280, 820), (255, 255, 255))
+        for y in range(300, 340):
+            for x in range(420, 760):
+                picture.putpixel((x, y), (0, 96, 223))
+        shots = self.shots
+
+        def capture(_screen, _wid, path):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            picture.save(path, format="PNG")
+            shots.append(path)
+
+        for patcher in (patch("voice_os.screen.DEBUG", self.debug, create=True),
+                        patch("voice_os.extension.DEBUG", self.debug),
+                        patch("voice_os.screen.Screen.capture", capture),
+                        patch("voice_os.screen._frame_origin", return_value=(0, 0)),
+                        patch("voice_os.extension.time.sleep", lambda _seconds: None)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def _left(self) -> list[str]:
+        kept = [path for path in self.shots if path.exists()]
+        if self.debug.is_dir():
+            kept += [path for path in self.debug.iterdir() if path.suffix == ".png"]
+        return sorted({str(path) for path in kept})
+
+    def test_reading_a_window_keeps_no_picture(self):
+        from voice_os.screen import Screen
+
+        tsv = self.TSV + "5\t1\t1\t1\t1\t1\t100\t160\t50\t16\t95\tInbox\n"
+        with patch("voice_os.screen.ocr", return_value=tsv):
+            words = Screen(Desk()).words(7)
+        self.assertEqual([word.text for word in words], ["Inbox"])
+        self.assertTrue(self.shots)
+        self.assertEqual(self._left(), [])
+
+    def test_the_installer_clicks_the_blue_button_and_keeps_no_picture(self):
+        from voice_os.screen import Screen
+
+        desk = Desk()
+        wid = desk.add("firefox", "uBlock Origin - Add-ons for Firefox", width=1280, height=820)
+        clicked: list[Word] = []
+        desk.click_word = lambda _wid, word: clicked.append(word)
+        desk.geometry = lambda _wid: (40, 30, 1280, 820)
+        installer = ExtensionInstaller(desk, Screen(desk), lambda _text: None, profile=safe_profile(None))
+        installer.wid = wid
+        with patch("voice_os.screen.ocr", return_value=self.TSV):
+            self.assertTrue(installer._click_add_button())
+        self.assertEqual(len(clicked), 1)
+        self.assertEqual((clicked[0].left, clicked[0].top), (420, 300))
+        self.assertEqual(self._left(), [])
+
+    def test_a_failed_search_keeps_no_picture_of_the_window(self):
+        from voice_os.extension import ActionError
+        from voice_os.screen import Screen
+
+        desk = Desk()
+        wid = desk.add("firefox", "Add-ons for Firefox", width=1280, height=820)
+        desk.activate = lambda _wid: None
+        desk.active_window = lambda: SimpleNamespace(id=wid)
+        installer = ExtensionInstaller(desk, Screen(desk), lambda _text: None, profile=safe_profile(None))
+        installer.wid = wid
+        with patch("voice_os.screen.ocr", return_value=self.TSV), \
+                patch.object(ExtensionInstaller, "_wait_title", lambda *_args, **_kwargs: False), \
+                patch.object(ExtensionInstaller, "_go", lambda *_args: None):
+            with self.assertRaises(ActionError):
+                installer._search(listed())
+        self.assertTrue(self.shots)
+        self.assertEqual(self._left(), [])
+        self.assertIn("search failed", (self.debug / "install.log").read_text(encoding="utf-8"))
 
 
 class GateTests(unittest.TestCase):
@@ -931,8 +1021,8 @@ class SiteTests(unittest.TestCase):
         self.assertIn("open rock", actor.accept("help with sites"))
         self.assertIn("fix the failing tests", actor.accept("help with code"))
         self.assertIn("skip ahead", actor.accept("what can i say about you tube"))
-        self.assertEqual(actor.accept("pause listening"), "Paused.")
-        self.assertEqual(actor.accept("open git hub"), "Voice OS is paused. Say resume listening.")
+        self.assertEqual(actor.accept("pause listening"), "Paused. Say Layla, resume to go on.")
+        self.assertEqual(actor.accept("open git hub"), "Layla is paused. Say resume listening.")
         self.assertEqual(actor.next_step(), "Say resume listening.")
         self.assertEqual(spawned, [])
 

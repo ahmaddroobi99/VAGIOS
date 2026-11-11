@@ -36,6 +36,54 @@ What was tried live before this work:
 | Conversation mode (30 seconds without the name) | The window started; it was not spoken to: MANUAL-PENDING | docs/TESTLOG.md, 2026-11-01 15:40 |
 | Typed live tests B, C, D and E on the real desktop | PASS, typed phrases, no microphone | docs/TESTLOG.md, 2026-11-01 14:58 and 16:40–19:22 |
 
+## Layla (2026-11-10, branch `feat/layla`)
+
+The assistant is called **Layla** now. The program, its folder and the `./voice-os` command keep their names.
+
+**The one sentence for the morning.** Your saved setting has hands-free off (`"hands_free": false` in
+`state/settings.json`, read on 2026-11-10 23:30). Start Layla, then either left-click the orb once, or hold Space in
+the details window and say:
+
+```text
+Layla, hands free on
+```
+
+The choice is saved at once, so from then on she listens whenever she runs, and you only say her name.
+`Layla, hands free off` turns it off again. Other phrasings work too: `turn on hands free`, `go hands free`,
+`listen all the time`; `turn off hands free`, `stop hands free`.
+
+**Her name.** `Layla`, `hey Layla`, `hi Layla`, `hello Layla`, `okay Layla` and `ok Layla` address her: "Layla,
+open Firefox", "hey Layla, what can I say". The older names still work: `AIOS`, `hey AIOS`, `computer`,
+`hey desktop`. Her bare name counts only before a command, a question, an answer or a stop, so "Layla on the
+toggle" (how the model once heard "lay it on the table") and "Layla is my sister" are ignored (her bare name
+wakes before a question only when it starts with what, why, how, tell me, explain, define or describe); `later`, `lay`, `louder` and `well` never
+count. `stop` and `stop Layla` stop her. `who are you` gets "I'm Layla…".
+
+**Hands-free answers, without the details window.** While she waits for you, `approve`, `approve submit` and
+`reject` need no name. `stop` always works. `Layla, pause listening` pauses her without a click to come back:
+the microphone stays on, the lamp is orange and the orb says "Paused · say “Layla, resume”", and she listens only
+for `Layla, resume` (or `resume, Layla`) and the stop words. Everything else said while paused is dropped: not
+acted on, not shown, not kept, and a plain "resume" (from a video, say) does not unpause her. To close the
+microphone completely, say `Layla, hands free off` or click the orb; then a click (or holding Space) is needed to
+talk to her again.
+
+**Her voice** is the Piper voice Amy (`en_US-amy-medium`, female). `ryan voice` switches to Ryan, and
+`Layla, use your own voice` (or `female voice`, `amy voice`) switches back. Without Piper she speaks with espeak's
+female variant (`en-us+f3`).
+
+**The listening indicator** stays as it was: the orb's lamp is red whenever the microphone is open, hands-free or
+not, and the orb is always on screen while Layla runs.
+
+**Pending gate (AGENTS.md §3): your menu and login entries.** Start-at-login is already on: Voice OS wrote
+`~/.config/autostart/voice-os.desktop` and `~/.local/share/applications/voice-os.desktop` earlier, both named
+"Voice OS" and starting `/home/ahmad/Desktop/OS/voice-os`. Nothing in this branch touches them. After you land
+this branch in `main`, this rewrites both with the name Layla (it changes only those two files, which Voice OS
+marks as its own):
+
+```bash
+cd /home/ahmad/Desktop/OS && ./voice-os install --autostart
+```
+
 ## 1. Start
 
 The orb and the hidden details window are new at `663e4fa`. This section says what the code does; none of it was
@@ -74,10 +122,10 @@ Last, Screen and Next lines, the Stop and Pause buttons, and Settings.
 
 | Setting | What it does |
 |---|---|
-| Listen (say “AIOS” to start a conversation) | Hands-free listening. It is on unless you turned it off. The orb's left click is the same switch. Kept as `hands_free` in `state/settings.json`. |
-| Start Voice OS when I log in | Adds or removes `~/.config/autostart/voice-os.desktop`. |
-| Open this window when Voice OS starts | Shows the details window at every start, not only the orb. Kept as `"ui": "window"` (or `"orb"`) in `state/settings.json`. |
-| Quit Voice OS | Turns the microphone off and closes the orb and the details window. |
+| Hands-free: listen for “Layla” | Hands-free listening. It is on unless you turned it off. The orb's left click is the same switch, and so is saying `Layla, hands free on` or `off`. Kept as `hands_free` in `state/settings.json`. |
+| Start Layla when I log in | Adds or removes `~/.config/autostart/voice-os.desktop`. |
+| Open this window when Layla starts | Shows the details window at every start, not only the orb. Kept as `"ui": "window"` (or `"orb"`) in `state/settings.json`. |
+| Quit Layla | Turns the microphone off and closes the orb and the details window. |
 
 The first start asks "Start Voice OS when you log in?" inside the details window. That window is hidden by
 default, so right-click the orb once to answer, or use `./voice-os install`.
@@ -92,8 +140,9 @@ from the menu, each start and stop is written with its reason to `state/logs/pan
 Say the name and the command in one go:
 
 ```text
+Layla, open Firefox
+hey Layla, what is my ip address
 AIOS, open Firefox
-computer, what is my ip address
 ```
 
 The small speech model hears "AIOS" as a run of short sounds ("a i o s", "ios" and others). Two or more of them in
@@ -208,13 +257,13 @@ yes or no." Say `yes` only when it is. Anything else, or 30 seconds without an a
 | `comma`, `period`, `question mark`, `new line`, `new paragraph` | Punctuation and line breaks. Enter is never pressed. |
 | `delete the last sentence`, `replace the last word with there` | Changes only text Voice OS wrote, after checking that it is still just before the cursor. |
 | `undo` (or `scratch that`) | Undoes Voice OS's last change in the field. |
-| `select everything` | Selects the whole field; the next phrase replaces it. |
+| `select everything` | Selects the whole field; the next phrase replaces it. Like `clear this field`, it first checks that the field still holds what it held when dictation began, plus your words; in a field that was empty then, say a phrase first. |
 | `paste it` | Pastes the clipboard as a phrase and reads it back. Up to 2,000 characters. |
 | `next field` | Moves to the next field on a Firefox page and proves it before typing. |
 | `read this field`, `change this field to london`, `clear this field` | A field on a Firefox page: read it, replace it, empty it. |
 | `pause dictation`, `resume dictation` | Pause, and go on. |
-| `send it` | Only in ChatGPT, Claude or Grok, or a coding agent's box in VS Code. Waits for `approve submit`, then presses Enter once. |
-| `submit the form` | A field on a Firefox page. Waits for `approve submit`, then presses Enter once. |
+| `send it` | Only in ChatGPT, Claude or Grok (known by the page's address from the browser add-on, never by its title), or a coding agent's box. First says the words and where they go, then waits for `approve submit`. If the words change meanwhile (`undo last action`, say), the approval no longer counts. Right before Enter your words must read back before the cursor; if a dialog or another field took the keyboard, nothing is pressed and dictation stops. |
+| `submit the form` | A field on a Firefox page. Waits for `approve submit`, checks the field again, then presses Enter once. |
 | `stop dictation` | Ends dictation. |
 
 **Writing in Mousepad.** With Mousepad in front, `start writing`, then speak. `write hello period` inserts
@@ -321,7 +370,10 @@ submitting, buying, deleting, installing, downloading. A click is judged by its 
 buy, pay, order, delete, remove, publish, post, install, confirm, share, upload, reply and download, and the
 labels "save file" and "add to firefox", make it tier 3; `click save` stays tier 1. A click never presses more than
 you said: when your words are part of a longer label holding such a word, Voice OS says the whole label and clicks
-nothing.
+nothing. A control found by the name a page or program gave it is also judged by what it is: when the words shown
+on it, where its link leads, or the dialog or form it is in (from the Bridge add-on) name such an effect, the click
+waits for `approve submit` and the request says so ("click the learn more control, which the page also labels
+order"); when only the screen shows them ("That control shows place order"), say those words instead.
 
 **One at a time, used once, and they expire.** One request waits at a time. A new one replaces it, and the old one
 can then never be granted. A grant is spent at once, on exactly what was asked: the same command, the same
@@ -378,6 +430,82 @@ when it stopped and may have happened; check it first." Look at the screen, then
 
 `task history` gives the last three tasks and how far each got. `cancel the task` drops the unfinished task.
 `forget my task history` waits for `approve`; the audit log is kept.
+
+### Long tasks, their budget and how far along they are (Phase 11)
+
+```text
+long task within thirty minutes and twenty steps make a folder called alpha in my documents folder then create a text file called notes in my documents folder then close this window
+how far along are you
+```
+
+`long task` and then the steps, one after another, makes a task with a budget of its own: at most the steps and the
+time you say (minutes or hours, up to 30 steps and 8 hours). Without them it is twice the number of steps you said
+and 30 minutes. Only the time the steps run counts (a step's approved run included), so time while Voice OS is
+closed, or while a step waits for your approve, does not. A step counts against the step budget as soon as it starts,
+so a step a crash cut off counts too. The reply starts with
+the budget: "Long task, with a budget of 20 steps and 30 minutes." Each step runs with its own check, and every
+step of tier 2 or 3 still asks `approve` or `approve submit` when its turn comes. A budget never approves anything:
+when it runs out, the task stops before the next step ("I stopped before step 4 of 6 because its budget of 3 steps is
+used up. I did not run: …") and nothing more of it runs.
+
+`how far along are you` (with or without the name in front) says how many steps are done, when the last one was
+confirmed, what the task is doing or waiting for, and what the budget has used, for example:
+
+```text
+Task: <goal>. 1 of 3 steps are done. The last one was confirmed 2 minutes ago. Step 2, close this window, is waiting
+for your approval. Budget used: 2 of 6 steps and less than a minute of 30 minutes.
+```
+
+After a restart, `resume the task` goes on with a long task without running a confirmed step again. A step that was
+running when Voice OS stopped is never repeated blind: when Voice OS can look at what it makes (a new folder or
+file), it looks. Found, you hear "…, and it had happened: the file notes.txt is in Documents now. I will not run it
+again."; not found, "…, and it did not happen: … So I run it again." A step that only reads runs again. Any other
+step is reported, not repeated: "… may have happened. I cannot check it, so I will not run it again; check it
+yourself.", and `approve` goes on from the step after it. Each verified step leaves a checkpoint in
+`state/tasks.sqlite3` (what the step was and when it was confirmed, never what was said or read);
+`forget my task history` deletes them with the tasks.
+
+### Watch over a task: the plan, pause, retry, why it failed (Phase 8)
+
+```text
+Layla, show me the plan
+Layla, pause the task
+Layla, resume this task
+Layla, retry the failed step
+Layla, why did it fail
+Layla, what is done and what is left
+```
+
+These work for the task of several steps in hand, or else the newest one on record. None of them ever approves
+anything: `approve` and `approve submit` still go only to the step that asked.
+
+- `show me the plan` says every step by its number with its state: done, failed, may have happened, not run again,
+  running now, waiting for your approval, or to do (and, for a step that asks, "it asks approve when it runs").
+  `show the plan` says the same while such a task runs, waits, or is paused.
+- `pause the task` holds this task, not the microphone: the step that runs now finishes and is checked, and the next
+  one does not start. If a step was waiting for your approval, that request is withdrawn, so `approve` runs nothing
+  of it until you resume. `resume the task` or `resume this task` says what is done and waits for `approve`; a step
+  that needs `approve` or `approve submit` asks again when its turn comes.
+- `retry the failed step` first checks whether the step happened. When Voice OS can look at what it makes (a folder
+  or a file) it looks: there already, it is not run again and the task goes on after it; not there, it runs again.
+  A step whose own check said it did not take effect runs again. A step that may have happened unseen is never
+  repeated, unless it only reads: "… may have happened, and I cannot check it, so I will not run it again; check it
+  yourself." Each way waits for one `approve`.
+- `why did it fail` names the task and the kind of failure (the network was down, the page failed to load, the browser was not
+  running, it ran past its time limit, it was refused before it acted, its check found the effect missing) and
+  quotes the evidence the step recorded.
+- `what is done and what is left` lists the steps done and the steps left, by number.
+
+When a step fails because the network was down, the page did not load, or Firefox was not running and the step opens
+a page itself, Voice OS waits a moment and tries that one step again: up to three more times for the network (after
+2, 4 and 8 seconds), once for a page or the browser, and at most three times in one task. You hear "Step 2 failed: the
+network was down. I try it once more in 2 seconds." Only a step that is safe to repeat (it changes nothing that
+needs approval, and repeating it does no harm) is tried again; `stop` ends the wait. A plan (`autopilot …`) keeps
+its own retry.
+
+While you dictate, these words are written like any others; stop dictating first. Not yet: while a step is running,
+the window does not listen, so say these words between steps or when a step waits
+for you. The window's Pause button still pauses listening as before.
 
 ### Continue the plan
 
@@ -855,7 +983,9 @@ In Xfce Terminal running `claude` or `codex`, `start dictation` types into the a
 while the program in front of the terminal's shell is that agent and its screen shows the message box: nothing is
 typed while the agent asks a question ("Do you want to proceed? 1. Yes …") or works ("esc to interrupt"), and words
 starting with ! / # @ or ? are refused (they would run a command or open a picker there). Each phrase is read back
-on the screen. `send it` waits for `approve submit`, then presses Enter once. Editing commands are refused in the
+on the screen, and the whole box must be your words: words already in the box at the start, a box edited by hand or
+one that shows a paste marker (`[Pasted text #1 +3 lines]`) instead of the words stops dictation or sending.
+`send it` waits for `approve submit`, then presses Enter once. Editing commands are refused in the
 terminal: say `stop dictation` and fix the words yourself. Live on 2026-11-03 with Claude Code 2.1.317 (nothing
 sent).
 
@@ -872,6 +1002,7 @@ before anything is typed. A list or a button with the keyboard is still refused,
 |---|---|---|
 | `autopilot search the web for model predictive control and summarize the first result` (also `agent …`) | A model plans known commands for the goal. Each step runs with its own tier and its own check, up to 30 steps, with at most two replans. The final reply keeps done, failed, unconfirmed, blocked, skipped and not run apart (see [Resume](#6-resume)). | each step as its tier says |
 | `continue the plan`, `resume the task`, `task history` | See [Resume](#6-resume). | `approve` for a step that may have happened |
+| `long task <steps>`, `long task within <minutes> and <n> steps <steps>`, `how far along are you` | A task with its own step and time budget, and its progress. See [Long tasks](#long-tasks-their-budget-and-how-far-along-they-are-phase-11). | each step as its tier says |
 | `summarize this page`, then `save the summary to a text file called source test` | The file, in Documents, holds one block per page: its title, its web address (or "(web address not read)"), and its summary. To read the address Voice OS presses Ctrl+L and Ctrl+Insert in Firefox, only after checking that Firefox is in front, and puts your clipboard back. The keyboard is then left in the address bar. | nothing |
 | `model status` | Which model answers now, the routes, and today's cloud use. | nothing |
 

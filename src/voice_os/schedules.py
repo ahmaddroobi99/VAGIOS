@@ -19,9 +19,12 @@ schedule 2", "cancel all reminders" (voice_os.actorschedules, for voice_os.ptt.A
   preview of exactly what will run and when. A reminder is only said. A command is checked when it is scheduled as a
   task's step is planned (Runtime.spec_for: the fixed planner, side-effect free, gives its ActionSpec, and the preview
   says the spec's tier) and run at its time through the runtime exactly as if it had been said then (Runtime.command):
-  a step of tier 2 or more asks for its own approve then, and nothing of it runs without it. A phrase the planner
-  refuses, a tier-4 step, an answer word ("approve", "reject", "yes", "stop") and a schedule inside a schedule are
-  never kept. Words the planner does not know are kept as a reminder, and the preview says they will only be said.
+  a step of tier 2 or more asks for its own approve then, and nothing of it runs without it, nor spends a lease. The
+  schedule keeps the capability and tier the preview named, and a run whose words mean another step by then is
+  refused (voice_os.runtime.Unattended); each run's outcome is kept and logged (``OUTCOMES``, ``FIRED``). A phrase the
+  planner refuses, a tier-4 step, a click, key press or on-screen pick (``SCREEN_METHODS``: nobody may be there to see
+  what it acts on), an answer word ("approve", "reject", "yes", "stop") and a schedule inside a schedule are never
+  kept. Words the planner does not know are kept as a reminder, and the preview says they will only be said.
 - **Missed runs are reported, never replayed.** What fell due while Voice OS was off is reported at the next start
   and not run (a repeating schedule moves on to its next time); what a command, a question or Pause held back for
   more than ``GRACE_SECONDS`` is reported missed too.
@@ -74,6 +77,16 @@ WINDOW_ONLY = "Schedules are kept by the Voice OS window, which runs them. Say t
 ASK_WHEN = "Say when, such as remind me in 20 minutes to stretch, or every weekday at 9 read my notes."
 NESTED = "A schedule cannot set up another schedule."
 TOO_FAR = "I keep schedules for at most 7 days ahead."
+# How a capability that acts on whatever the screen shows then works: a click, keys or an on-screen option. Nobody may
+# be there when a schedule runs, so a schedule never does one (ActorSchedules._offer and _fire).
+SCREEN_METHODS = frozenset({"click", "keys", "atspi"})
+ON_SCREEN = ("I will not schedule that: it clicks, presses keys or picks on whatever the screen shows at that time, and "
+             "nobody may be there to see it. Say it when you are here.")
+# What a schedule's last run did (Schedule.outcome): it ran and was verified, it failed, it was refused before anything
+# ran, it asked and waits for your approve, and what became of that question.
+RAN, FAILED, REFUSED, ASKED = "ran", "failed", "refused", "asked"
+APPROVED, EXPIRED, REJECTED, DROPPED = "approved", "expired", "rejected", "dropped"
+OUTCOMES = frozenset({"", RAN, FAILED, REFUSED, ASKED, APPROVED, EXPIRED, REJECTED, DROPPED})
 NO_MATCH = "No schedule matches that. Say what is scheduled to hear them."
 # Grammar phrases (voice_os.parse.command_phrases): every word is in the small speech model.
 PHRASES = (
@@ -111,6 +124,10 @@ class When:
 
 @dataclass
 class Schedule:
+    """``capability`` and ``tier``: what a command's words planned to when the schedule was approved (the preview said
+    that tier), which its run must still be (ActorSchedules._fire); "" and 0 for a reminder. ``outcome``: what its last
+    run did (``OUTCOMES``), "" before it ran."""
+
     id: str
     action: str
     what: str
@@ -119,6 +136,9 @@ class Schedule:
     last_run: str = ""
     next_run: str = ""
     enabled: bool = True
+    capability: str = ""
+    tier: int = 0
+    outcome: str = ""
 
 
 @dataclass(frozen=True)
@@ -557,6 +577,8 @@ def _verify_cancelled(path: Path, ids: list[str]) -> tuple[bool, str]:
 
 CREATE = Action("create_schedule", 1, False, _verify_created)
 CANCEL = Action("cancel_schedule", 1, True, _verify_cancelled)
+# The audit row of a schedule's run, and of what became of its question (ActorSchedules._record).
+FIRED = "run_schedule"
 
 
 def _read(path: Path) -> tuple[list[Schedule], str]:
@@ -581,14 +603,17 @@ def _schedule(entry: Any) -> Schedule:
     if not isinstance(entry, dict) or not isinstance(entry.get("when"), dict):
         raise ValueError("a schedule is not an object")
     when = When(**{key: entry["when"][key] for key in ("kind", "at", "seconds", "event")})
+    # A file written before schedules kept their capability has none: such a command is refused when it falls due.
     schedule = Schedule(str(entry["id"]), entry["action"], entry["what"], when, entry["created_at"],
-                        entry["last_run"], entry["next_run"], entry["enabled"])
+                        entry["last_run"], entry["next_run"], entry["enabled"], entry.get("capability", ""),
+                        entry.get("tier", 0), entry.get("outcome", ""))
     texts = (schedule.action, schedule.what, when.kind, when.at, when.event, schedule.created_at, schedule.last_run,
-             schedule.next_run)
+             schedule.next_run, schedule.capability, schedule.outcome)
     if (not re.fullmatch(r"\d{1,4}", schedule.id) or not all(isinstance(value, str) for value in texts)
             or not isinstance(when.seconds, int) or not isinstance(schedule.enabled, bool)
             or schedule.action not in (SAY, RUN) or when.kind not in KINDS or len(schedule.what) > MAX_WHAT
-            or "\n" in schedule.what):
+            or "\n" in schedule.what or type(schedule.tier) is not int or schedule.tier not in range(4)
+            or schedule.outcome not in OUTCOMES or (schedule.action == SAY and (schedule.capability or schedule.tier))):
         raise ValueError(f"schedule {schedule.id} is not valid")
     if when.kind == EVENT:
         ok = when.event == DOWNLOAD and schedule.action == SAY and not when.at
@@ -631,7 +656,7 @@ class ScheduleBook:
         with self.lock:
             return [item for item in self.items if item.enabled]
 
-    def add(self, request: Request, action: str) -> Schedule:
+    def add(self, request: Request, action: str, capability: str = "", tier: int = 0) -> Schedule:
         now = self.clock.now()
         when = request.when
         if when.kind in (DAILY, WEEKDAYS):
@@ -641,7 +666,8 @@ class ScheduleBook:
             following = when.at
         with self.lock:
             number = max((int(item.id) for item in self.items), default=0) + 1
-            schedule = Schedule(str(number), action, request.what, when, _iso(now), "", following, True)
+            schedule = Schedule(str(number), action, request.what, when, _iso(now), "", following, True, capability,
+                                tier)
             before = list(self.items)
             self.items.append(schedule)
             done = [item for item in self.items if not item.enabled]
@@ -797,15 +823,23 @@ class Scheduler:
         return found
 
     def ran(self, schedule: Schedule) -> None:
-        """Mark a schedule as run now, before it runs: a crash while it runs never runs it twice."""
+        """Mark a schedule as started now, before it runs: a crash while it runs never runs it twice, and a run is never
+        late. What the run did is written after it (``record``); until then its outcome is ""."""
         now = self.clock.now()
         with self.book.lock:
             schedule.last_run = _iso(now)
+            schedule.outcome = ""
             following = next_after(schedule.when, now, self.clock)
             if schedule.when.kind in (ONCE, AFTER) or following is None:
                 schedule.enabled, schedule.next_run = False, ""
             else:
                 schedule.next_run = _iso(following)
+        self.book.save()
+
+    def record(self, schedule: Schedule, outcome: str) -> None:
+        """What the schedule's run did (or its question became), in the file."""
+        with self.book.lock:
+            schedule.outcome = outcome
         self.book.save()
 
     def downloads_done(self) -> str:
@@ -822,9 +856,9 @@ class Scheduler:
         self.book.save()
         return f"Your download finished: {', '.join(names)}."
 
-    def add(self, request: Request, action: str) -> Schedule:
+    def add(self, request: Request, action: str, capability: str = "", tier: int = 0) -> Schedule:
         with self.book.lock:
-            schedule = self.book.add(request, action)
+            schedule = self.book.add(request, action, capability, tier)
             if schedule.when.kind == EVENT and not self.watch.watching:
                 self.watch.begin()
         return schedule

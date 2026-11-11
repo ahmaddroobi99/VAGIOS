@@ -17,13 +17,12 @@ from voice_os.paths import DEBUG, STATE, append_private, open_private, private_d
 from voice_os.desktop import Desktop
 from voice_os.screen import (
     Screen,
+    Shot,
     Word,
     choose_confirm_button,
     choose_page_add_button,
-    find_photon_buttons,
     find_phrase,
     find_phrases,
-    save_debug,
 )
 
 HOME = "https://addons.mozilla.org/en-US/firefox/extensions/"
@@ -129,7 +128,7 @@ class ExtensionInstaller:
         if not self._wait_title("add-ons for firefox", timeout=40):
             self._go(HOME)
             if not self._wait_title("add-ons for firefox", timeout=20):
-                save_debug(self.wid, self.screen, "open-failed")
+                self._note("open failed")
                 raise ActionError(f"The extensions page did not open. The window said: {self.desktop.title(self.wid)}")
 
     def _search(self, addon: Addon) -> None:
@@ -153,7 +152,7 @@ class ExtensionInstaller:
         else:
             self._go(SEARCH + _query(addon.name))
         if not self._wait_title(addon.name, timeout=20):
-            save_debug(self.wid, self.screen, "search-failed")
+            self._note("search failed")
             raise ActionError(f"The search for {addon.name} did not show up.")
 
     def _download(self, addon: Addon) -> None:
@@ -169,7 +168,7 @@ class ExtensionInstaller:
             raise ActionError("I will not open that page.")
         self._go(addon.page_url)
         if not self._wait_addon_page(addon):
-            save_debug(self.wid, self.screen, "download-failed")
+            self._note("download failed")
             raise ActionError(f"The page for {addon.name} did not open.")
         # The button is white on blue. Give the page a few paints before falling back.
         for _ in range(4):
@@ -179,7 +178,7 @@ class ExtensionInstaller:
         if addon.download_url and allowed_page(addon.download_url):
             self._go(addon.download_url)
             return
-        save_debug(self.wid, self.screen, "download-failed")
+        self._note("download failed")
         raise ActionError(f"Could not find the download for {addon.name}.")
 
     def _settle(self, addon: Addon) -> None:
@@ -201,8 +200,8 @@ class ExtensionInstaller:
                 clicked_confirm += 1
                 time.sleep(1.2)
                 continue
-            words = self._read()
-            confirm = _confirm_add(words) or choose_confirm_button(find_photon_buttons(DEBUG / "latest.png"))
+            shot = self._look()
+            confirm = _confirm_add(shot.words) or choose_confirm_button(shot.buttons())
             if confirm is not None and clicked_confirm < 3:
                 self._note(f"confirm click {confirm.left},{confirm.top} {confirm.width}x{confirm.height}")
                 self.desktop.click_word(self.wid, confirm)
@@ -219,7 +218,7 @@ class ExtensionInstaller:
         if self._installed(addon):
             self._dismiss_done()
             return
-        save_debug(self.wid, self.screen, "settle-failed")
+        self._note("settle failed")
         raise ActionError(f"{addon.name} was not installed.")
 
     def _dismiss_done(self) -> None:
@@ -250,10 +249,10 @@ class ExtensionInstaller:
     def _click_prompt(self, wid: int) -> bool:
         # The install prompt is an override-redirect window. A window-relative click misses it.
         self._check()
-        words = self.screen.words(wid)
-        confirm = _confirm_add(words)
+        shot = self.screen.shot(wid)
+        confirm = _confirm_add(shot.words)
         if confirm is None:
-            confirm = choose_confirm_button(find_photon_buttons(DEBUG / "latest.png"))
+            confirm = choose_confirm_button(shot.buttons())
         if confirm is None or confirm.text.lower() == "cancel":
             self._note(f"prompt {wid} had no Add button")
             return False
@@ -282,16 +281,15 @@ class ExtensionInstaller:
     def _click_add_button(self) -> bool:
         assert self.wid is not None
         self._check()
-        words = self._read()
-        hits = [hit for hit in find_phrases(words, "add to firefox") if hit.conf >= 20]
+        shot = self._look()
+        hits = [hit for hit in find_phrases(shot.words, "add to firefox") if hit.conf >= 20]
         button = None
         if hits:
             _, _, _, height = self.desktop.geometry(self.wid)
             upper = [hit for hit in hits if hit.top < height * 0.6] or hits
             button = sorted(upper, key=lambda item: item.top)[0]
         if button is None:
-            image = DEBUG / "latest.png"
-            button = choose_page_add_button(find_photon_buttons(image), _image_height(image))
+            button = choose_page_add_button(shot.buttons(), shot.height())
         if button is None:
             self._note("add button not found")
             return False
@@ -386,6 +384,11 @@ class ExtensionInstaller:
     def _read(self) -> list[Word]:
         assert self.wid is not None
         return self.screen.words(self.wid)
+
+    def _look(self) -> Shot:
+        """The window's words and its picture, held in memory: the screenshot is deleted as soon as it is read."""
+        assert self.wid is not None
+        return self.screen.shot(self.wid)
 
     def _installed(self, addon: Addon) -> bool:
         # Only the requested profile. Never the daily profile's extensions.json.
@@ -509,17 +512,6 @@ def _is_page_title(title: str) -> bool:
     if folded in {"", "firefox", "mozilla firefox", "firefox_firefox"}:
         return False
     return True
-
-
-def _image_height(path: Path) -> int:
-    if not path.exists():
-        return 820
-    try:
-        from PIL import Image
-    except ImportError:
-        return 820
-    with Image.open(path) as image:
-        return image.size[1]
 
 
 def _fold(text: str) -> str:

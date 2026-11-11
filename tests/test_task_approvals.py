@@ -589,8 +589,8 @@ class RestartPlanTests(unittest.TestCase):
         later = self._crashed()
         # Before this fix the window said "A task was interrupted: say “AIOS, resume the task”." for the plan's round.
         hint = later.resume_hint()
-        self.assertEqual(hint, "A plan was interrupted: say “AIOS, continue the plan”.")
-        words = hint.split("“AIOS, ", 1)[1].removesuffix("”.")
+        self.assertEqual(hint, "A plan was interrupted: say “Layla, continue the plan”.")
+        words = hint.split("“Layla, ", 1)[1].removesuffix("”.")
         self.assertIn("Say approve to press the keys for save", later.accept(words))
         said = later.accept("approve")
         self.assertTrue(said.endswith("Every part of the request was carried out and checked: 2 parts, 2 steps."), said)

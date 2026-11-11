@@ -2066,3 +2066,345 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
 - **Static checks:** `mypy --strict src`: Success: no issues found in 118 source files. `ruff check src tests
   scripts`: All checks passed! `scripts/capability_catalog.py --check`: up to date. `ptt.py` 1987,
   `autopilot.py` 1092, unchanged.
+
+## 2026-11-10 — sec-s1-schedule-fire-binding (`fix/sec-s1-schedule-fire-binding`, base `f50a5fd`)
+
+- **Fail before:** `tests/test_schedules.py`, copied into an export of `f50a5fd`
+  (`state/backups/program/overnight-2026-11-11/exports/sec-s1-f50a5fd`, PYTHONPATH set to the export), under the
+  lock: 14 failed, 21 passed. Observed on the base:
+  - s1: "at nine pm click ok" was previewed as "It runs without asking, as when you say it." A `click ok` that
+    fell due clicked: "Scheduled: click ok. I clicked ok in git-cola, but nothing visible changed." The same
+    happened for "click continue", "click the third button" and "switch to the next tab". "press enter" was kept
+    at tier 3.
+  - s2: with an autofix lease open for `run_tests` in calc, a scheduled "run the tests of calc", previewed as "It
+    will ask you to say approve each time", ran unasked: "Scheduled: run the tests of calc. Tests of calc, … 2
+    failed." When the words planned to `launch_application` at fire time, the run tried to open Mousepad.
+    No `run_schedule` audit row was written.
+  - s3: no outcome was kept in the file (KeyError 'outcome'), and an expired question produced no record and
+    nothing was said.
+- **Pass after (worktree):** `tests/test_schedules.py` 30 passed, 15 subtests passed. The new tests are in
+  `FireBindingTests`. `FireTests.test_a_due_task_runs…` now finds the step's row before the `run_schedule` row.
+  `tests/test_action_specs.py` (`click send` is now refused, not kept at tier 3) 26 passed, 26 subtests.
+- **Targeted runs under the lock:**
+  - test_schedules, test_action_specs, test_approvals, test_autofix, test_parse_golden, test_voice_regression,
+    test_m2, test_voice_conditions, test_agentjobs, test_clicks, test_bound_targets: 281 passed + the
+    action_specs fix (26 passed) on a rerun.
+  - test_context, test_autonomy, test_capability_contract, test_engine, test_commands, test_cancel_safety,
+    test_fileagent, test_faults, test_fuzzy, test_plan_eval, test_remember, test_injection: 301 passed, 1797
+    subtests.
+  - test_m6, test_m3, test_target_faults, test_planning, test_webcatalog, test_step_tokens, test_taskplan: 119
+    passed, 1024 subtests.
+- **Static checks:** `mypy --strict src`: Success, 118 source files. `ruff check src tests scripts`: All checks
+  passed! `capability_catalog.py --check`: up to date. ptt.py is 1987 lines and autopilot.py 1092, both unchanged.
+
+## 2026-11-10 — sec-s1-click-resolution-page-names (2026-11-10 23:24 MST)
+
+- **Fail before** (export of `f50a5fd`, under the lock, with the new tests copied in): 11 failed, 59 passed in
+  tests/test_addon_js.py, test_bridge_protocol.py, test_clicks.py. Repro lines: "'Clicked learn more in Firefox.' !=
+  'Say approve submit to click the learn mor…'" (a), "'I clicked continue in Firefox, but nothin…' != 'Say approve
+  submit to click the continue …'" (b), "'Clicked learn more in Mousepad.' != 'That control shows place order. …'"
+  (accessibility + OCR), and the add-on under node: names "['my bank pin is 4921 and my secret note', 'prefilled
+  private draft text', 'Visa ending 4242 Mastercard ending 1881'] != ['', '', '']". The two `reads` assertions in
+  test_clicks.py changed from 0 to 1 (one OCR for the box check), so they fail on the base by design.
+- **Pass after** (`3eccd15`): the same three files 70 passed, 31 subtests. node is /usr/bin/node (already installed).
+- **Related run** under the lock: test_bridge, test_bridge_results, test_perception, test_perception_paths,
+  test_click_context, test_click_tiers, test_parse_golden, test_voice_regression, test_m2, test_hints,
+  test_a11y_focus, test_a11y_target_scope, test_action_specs, test_contracts, test_capability_contract,
+  test_keyactions, test_sourcelinks, test_task_approvals, test_choose, test_controls: **430 passed, 1792 subtests**.
+  Then test_agentjobs, test_autonomy, test_context, test_commands, test_fileops, test_clispeak, test_orb,
+  test_packs, test_fileagent, test_private_state, test_m6, test_remember, test_handsfree, test_m3, test_procctl,
+  test_taskplan: **480 passed, 1345 subtests**, one existing PyGI warning.
+- **Static checks:** `mypy --strict src`: no issues in 118 files. `ruff check src tests scripts`: all passed.
+  `capability_catalog.py --check`: up to date. ptt.py and autopilot.py untouched.
+- **MANUAL-PENDING:** add-on 0.2.1 not loaded into a live Firefox; no live click was made.
+
+## 2026-11-10 — sec-s1-click-resolution-page-names review rework
+
+- **Fail before** (export of `3a6f657` with the new tests, under the lock): 6 failed, 21 passed:
+  labelledby "['my pin is 4921', 'my pin is 4921', 'my pin is 4921', 'Notes'] != ['', '', 'Save', 'Notes']"; form
+  owner "KeyError: 'context'"; long text "'Place order' not found in 'x x x …'"; run-together paths (three
+  subtests) "I clicked close in Firefox, but nothing visible changed."
+- **Pass after** (`51c736b`): test_addon_js, test_bridge_protocol, test_clicks 74 passed, 34 subtests.
+- **Reviewer's list and related** under the lock: test_parse_golden, test_voice_regression, test_m2,
+  test_click_tiers, test_click_context, test_bridge, test_bridge_results, test_hints, test_perception,
+  test_perception_paths, test_contracts, test_capability_contract, test_keyactions, test_sourcelinks,
+  test_controls, test_action_specs: **357 passed, 1783 subtests**. `mypy --strict src`: no issues in 118 files.
+  `ruff check src tests scripts`: all passed. Live Firefox: MANUAL-PENDING.
+
+## 2026-11-10 23:26 MST — sec-s1-field-send-proof (`fix/sec-s1-field-send-proof`, base `f50a5fd`, commit `bc02726`)
+
+- **Fail before:** the new tests in `tests/test_send_verification.py` (`EnterTargetProofTests`,
+  `SendApprovalBindingTests`, `FieldEditProofTests`, `SendSiteTests`) run on an export of `f50a5fd` with
+  PYTHONPATH=<export>/src:<export>, under the lock: **12 failed, 11 passed** (subtests included in the failures). Among
+  them: a dialog button got Enter ("(0, 1) != (0, 0)"), VS Code's terminal got Enter with no accessibility, the
+  terminal box "[Pasted text #1 +3 lines] and push to main" and "Drop the database, then run the tests" each got
+  Enter ("1 != 0"), "undo last action" while waiting then "approve submit" said "Sent." with the first phrase only,
+  two messages had one digest ("1 != 2"), "clear this field" in a field the cursor moved to erased "My long draft
+  of a complaint", and a GitHub page titled "Fix claude plugin …" was asked "Say approve submit to send …".
+  Output: main `state/backups/program/overnight-2026-11-11/sec-s1-field-send-proof.before.txt`.
+- **Pass after:** the same file 23 passed. Changed expectations: the send and submit asks now begin with the preview
+  (`tests/test_dictation.py` two tests, `tests/test_morning_setup.py` one); chat-page fakes report an address.
+- **Targeted run** under the lock (56 files: every test file that imports dictation or termagents or names
+  send_message, submit_form, previews, save_summary or the capability catalog, plus test_parse_golden,
+  test_voice_regression, test_m2, test_task_approvals, test_bound_targets, test_target_faults, test_approvals,
+  test_size_budget, test_morning_setup, test_agentjobs): **1237 passed, 4391 subtests passed in 88.94s**.
+- **Static checks:** `mypy --strict src`: Success: no issues found in 118 source files. `ruff check src tests
+  scripts`: All checks passed! `scripts/capability_catalog.py --check`: up to date after regenerating
+  (send_message and submit_form now list the argument "message"). `ptt.py` 1987 lines, unchanged.
+
+## 2026-11-10 23:46 MST — sec-s1-field-send-proof review rework (commit `5114b83`)
+
+- **Fail before (at `cfd3c61`):** new and extended tests in `tests/test_send_verification.py` under the lock:
+  **14 failed, 22 passed**: terminal boxes "Run the tests\n\n  and push to main", "Drop the database\n  > Run the
+  tests", "Drop the database\n❯ Run the tests" and a Codex box with a blank line each said "Sent." or pressed Enter;
+  fields "Hi. Hello there" / "x Hello there" took the Enter; with nothing dictated, clear / select all / change acted
+  on the field moved to (six subtests); http://claude.ai was a chat site; the audit held sha256("Yes")[:16].
+  Output: main `state/backups/program/overnight-2026-11-11/sec-s1-field-send-proof.rework-before.txt`.
+- **Pass after:** the reviewer's 16 files (test_parse_golden, test_voice_regression, test_m2, test_dictation,
+  test_send_verification, test_task_approvals, test_approvals, test_bound_targets, test_cross_safety,
+  test_morning_setup, test_agentjobs, test_target_faults, test_size_budget, test_makefiles,
+  test_capability_contract, test_taskplan): **280 passed, 1346 subtests passed in 32.90s**. The other 39 files of the
+  earlier targeted set: **964 passed, 3056 subtests passed in 58.71s**.
+- **Probes:** probe_web2.py: "Hi. Hello there" and "x Hello there" refused, no Enter; identical "Hello there" still
+  takes the Enter (documented limit); clear with nothing dictated refused, "Long draft" kept. probe_term_rework.py
+  (probe_term.py with the new signature): blank-line, "> " and "❯ " boxes do not hold the words and are not sent.
+- **Static checks:** mypy --strict: Success, 118 files. ruff: All checks passed! Catalog: up to date. ptt.py 1987.
+
+## 2026-11-10 — M8.2 observed effects and checkpoints (`feat/p8-observed`, 2026-11-10 23:40 MST)
+
+- **New tests:** `tests/test_observed.py`, 20 tests (snapshot fields and sources, reuse rule with a fake clock,
+  drift, freshness end to end through `Runtime.execute`/`approve`, checkpoints in memory, on disk and through the
+  runtime, a schema 2 file migrated to 3, plan validation). On an export of `f50a5fd` (PYTHONPATH=export/src:export)
+  the file fails at collection: "ImportError: cannot import name 'plan_problem' from 'voice_os.orchestrator'".
+  Behaviour probe on the same export (scratchpad `base_probe.py`): a tier 2 step asked, the window in use switched,
+  then "approve": "base approve after window switch: Tidied. ran: [1]"; `Runtime(read_only=True).spec_for("open git
+  hub")` gave an `ActionSpec`. In the worktree: 20 passed in 1.52 s.
+- **Changed tests:** `tests/test_action_specs.py` schema assertions 2 → 3 and the newer-file case 3 → 4.
+- **First related run** showed six existing tests whose refusal words were replaced by the snapshot line
+  (`test_target_binding` key, click and close cases; `test_action_specs` window switch; `test_target_faults`
+  switched): nothing was pressed or closed in any of them. The comparison was narrowed to steps not acting on a
+  window or tab (DECISIONS, same date); all six pass again.
+- **Related files** (91 test files importing runtime, orchestrator, taskstore, task, contracts or ptt, plus
+  test_m2, test_parse_golden, test_voice_regression; models/ present), in 8 batches of 12 under the lock:
+  224, 382, 303, 158, 177, 252, 152 and 123 passed, **1771 passed, 0 failed**, with 5680 subtests. Not the full
+  suite (the lead runs it).
+- **Static checks:** `mypy --strict src`: Success: no issues found in 119 source files. `ruff check src tests
+  scripts`: All checks passed! No capability changed (catalog not regenerated). `ptt.py` 1987 lines (one line
+  edited), `autopilot.py` 1092, unchanged.
+- **MANUAL-PENDING:** nothing was run against the live desktop, Bridge or microphone.
+
+## 2026-11-10 — DeepSeek through OpenRouter (`feat/deepseek-routes`, base `f50a5fd`, 23:09–23:25 MST)
+
+- **`ac1dba5`**: `tests/test_deepseek_routes.py` (11 tests, fake transports only, no network) and one new subtest in
+  `tests/test_plan_eval.py` (`--providers openrouter-pro` needs `--paid`). On an export of `f50a5fd`
+  (`exports/deepseek-f50a5fd`, PYTHONPATH=export) under the lock: **11 failed, 13 passed**. The failing tests:
+  the shipped routes ask flash for plan/check/summary/code and pro for change; flash then gpt-4o then Groq on 402;
+  status names each route's model; a proposed change asks the change route, or the code route without one;
+  pro's body (reasoning effort medium, max_tokens ≥ 8000, timeout ≥ 120 s); content None plus reasoning asked again
+  with 8000 tokens and the reasoning never answered; a reasoning-only model falls through to the next one; the
+  plan_eval PAID subtest. Two tests passed before too, and they guard existing behaviour: an empty answer without
+  reasoning is not retried, and a provider with no credit is skipped. All pass in the worktree.
+- **Changed expectations (intended):** `test_autonomy` labels now name the model ("Google Gemini gemini-x",
+  "Groq openai/gpt-oss-120b"). `test_routes`: "Routes: plan Groq openai/gpt-oss-120b.". `test_autonomy`'s
+  usage test pins the paid model without its new gpt-4o fallback.
+- **Targeted run** (23:19:13–23:20:46) under the lock: test_autonomy, test_choose, test_deepseek_routes, test_fixes,
+  test_folderpick, test_injection, test_makefiles, test_patches, test_patch_safety, test_phase7_flow, test_plan_eval,
+  test_private_state, test_routes, test_scenario, test_secret_withholding, test_sourcelinks (every test importing
+  llm, report, patches, fixes or testgen), test_agentjobs, test_parse_golden, test_voice_regression (models/
+  present), test_m2, test_capability_contract: **339 passed, 1665 subtests passed in 49.28s**. There is no
+  `tests/test_report.py`; the report module's importers are in this list.
+- **Static checks:** `mypy --strict src`: Success: no issues found in 118 source files. `ruff check src tests
+  scripts`: All checks passed! No capability changed (catalog not regenerated). `ptt.py` 1987, `autopilot.py`
+  1092, unchanged.
+- **MANUAL-PENDING:** no live OpenRouter call from this branch. The lead's 2026-11-10 smoke calls (flash "ready"
+  in 0.56 s; pro content None at max_tokens 20) are the only live evidence.
+
+## 2026-11-10 — DeepSeek routes review rework (`feat/deepseek-routes`, 23:30–23:52 MST)
+
+- **`8d0d6e2`**: 7 new tests in `tests/test_deepseek_routes.py`:
+  - `DeadlineTests`: slow pro and its retry within 160, 300 and 100 s; Stop between models; Stop before the
+    reasoning retry; propose_change bounded by its 170 s limit; the step token reaches the chain through
+    `within_step`.
+  - `CreditTests`: per-model 402 skip; pro last for unrouted requests.
+
+  Fail before: on `e7d3a75` (the worktree before the rework), 10 failed, 12 passed, 5 subtests passed. On the
+  export of `f50a5fd`, 19 failed, 3 passed (the earlier tests included). All 18 pass after.
+- **Observed numbers (fake clock):** with 160 s, pro waited 120 s and flash 40 s, with no retry. With 300 s, pro
+  waited 120 + 120 s and flash 40 s. With 100 s, pro waited 100 s, and neither flash nor the local model was asked
+  ("no time was left"). In propose_change, pro waited 120 s and flash 35 s, and the clock stayed at or under 155 s.
+- **Targeted run** under the lock, same 21 files as before. The first run (23:43:15–23:44:57) gave **1 failed, 345
+  passed, 1670 subtests**. Only its summary line was kept, so the failing test is not known. Each half of the files
+  run separately passed (202 and 144). Two more full runs passed: 23:48:08–23:48:51 and 23:48:57–23:49:40, **346
+  passed, 1670 subtests passed** each. The one failure did not recur and is unidentified.
+- **Static checks:** `mypy --strict src`: no issues in 118 source files. `ruff check src tests scripts`: all checks
+  passed, after a `zip(..., strict=False)` fix folded into `8d0d6e2`. `ptt.py` 1987, `autopilot.py` 1092, unchanged.
+
+## 2026-11-10 — Layla: name, voice, identity, hands-free by voice (`feat/layla`, base `f50a5fd`, 23:09–23:41 MST)
+
+- **Offline speech measurements** (no microphone, nothing played; Piper's own worker writes audio in memory, the
+  small Vosk model decodes it with `panel.decode_hold`). Scripts and raw output:
+  `state/backups/program/overnight-2026-11-11/layla-evidence/` (`measure.py`, `voices.py`, `base.txt`,
+  `after1.txt`, `voices.txt`).
+  - Base grammar, 10 wake phrases × 4 runs × Ryan, Amy, Lessac: 1 of 120 woke; the command pass heard "Layla" as
+    "later", "louder", "lab", "playlist", "mail", "[unk]"; the free pass heard "layla" (once "leila", "lila",
+    "loyal", "well", "male").
+  - With her name in the grammars: 131 of 132 wake runs woke (re-scored with the final `addressed`); 10 everyday
+    sentences × 4 × 3 woke 0 of 120 (2 of 12 "lay it on the table" readings were "layla on the toggle", refused by
+    the bare-name guard).
+  - 20 commands × 3 runs, exact reading: Amy 60/60 (commands) and 58/60 (page; the two misses were "hands free
+    on/off", since added to the page grammar), Lessac 54/60 and 53/60, Ryan 59/60 and 55/60.
+- **`tests/test_layla.py`** (17 tests). On an export of `f50a5fd` with the file copied in: **14 of 17 tests failed** (pytest: "31 failed, 3 passed", counting subtests)
+  (the 3 are existing behaviour kept: old names wake, everyday words do not, new settings default to
+  hands-free). In the worktree: all pass. Approve, approve submit, reject and stop by voice in hands-free already
+  worked at the base with the old name; the new tests drive them through the `HandsFree` loop with "Layla".
+- **Golden replies updated where the name changed** (no assertion weakened): "Voice OS is paused/idle" → "Layla
+  is …" (test_m1, test_m3), menu and login messages (test_aios), the orb's hands-free title (test_orb), the task
+  hint (test_task_approvals), `next_hint` (test_handsfree), "amy voice" → "Layla is speaking." and espeak's female
+  argv (test_voice_os), scripts/soak.py's help check.
+- **Targeted run** under the lock (23:37–23:39): test_parse_golden, test_voice_regression (models present, the
+  vocabulary test ran), test_m2, test_handsfree, test_m1, test_m4, test_readiness, test_voice_conditions,
+  test_fuzzy, test_dictation, test_voice_os (speech tests), test_layla, test_size_budget and every test file that
+  imports a changed module (49 files): **1200 passed, 4155 subtests, 1 warning (the existing PyGI one)** in 95.46 s.
+  The first attempt errored at collection: scripts/voice_conditions.py read `ptt._RYAN_VOICE`; it now uses
+  `layla.is_setting`.
+- **Static checks:** `mypy --strict src`: no issues in 119 source files. `ruff check src tests scripts`: clean.
+  `scripts/capability_catalog.py --check`: up to date (no capability changed). `ptt.py` 1987, `autopilot.py` 1092.
+- **Not tried live:** her voice, her name at the microphone, the window title and the spoken hands-free switch are
+  MANUAL-PENDING (no desktop, microphone or Voice OS process was used).
+
+## 2026-11-10 — Layla review rework (`feat/layla`, on `fd55f49`)
+
+- **New tests in `tests/test_layla.py`:** `PausedListeningTests` (5), `NarrowWakeTests` (2), `RaiseWindowTests`
+  (1), and the pause test of `HandsFreeAnswersTests` now expects the paused words to be dropped. On `fd55f49`:
+  pytest "21 failed, 18 passed" for the file (counting subtests). Passing in the worktree afterwards.
+- **Tightened, not weakened:** `test_handsfree.GateTests.test_paused_hears_only_resume` now expects an unnamed
+  "resume listening" to be refused and "a i o s resume listening" taken. The reply "Paused." became "Paused. Say
+  Layla, resume to go on." in test_m1, test_m3 and test_controls.
+- **Offline measurement:** see DECISIONS (60/60 resume and stop phrases admitted while paused, 0/108 other
+  utterances; re-scored wake 131/132, false wake 0/120).
+- **Targeted run** under the lock (23:55–23:57 MST), the same 49 files plus test_approvals, models present:
+  **1228 passed, 4178 subtests, 1 warning (PyGI)** in 95.47 s. `mypy --strict src`: no issues in 119 files. ruff:
+  clean. Catalog check: up to date. `ptt.py` 1987, `autopilot.py` 1092.
+
+## 2026-11-10 — p11-long-horizon (2026-11-10 23:33 MST)
+
+- **New `tests/test_longtask.py`, 12 tests** on a fake desktop (`tests.test_windows.WindowDesk`, a scratch home):
+  the budget and steps from the words; refusals; "how far along are you" with and without the name; a checkpoint on
+  disk before the next step starts, with no spoken words in the file; a step budget and a time budget (fake clock)
+  stopping the task and nothing more of it running; a budget never approving a tier 2 step before or after a restart;
+  the end-to-end path (three steps, a crash after step 2's file was made, a new actor on the same tasks file,
+  progress, resume, the file found and not made again, step 3 asking its own approve, completion, checkpoints
+  `verified, found, verified`); a step cut off before its effect run again; a step that cannot be checked reported
+  and not repeated; a read-only step run again; forget removing budgets and checkpoints.
+- **Fail before:** on an export of `f50a5fd` (`state/backups/program/overnight-2026-11-11/exports/p11-base`) the file
+  does not collect (`ModuleNotFoundError: No module named 'voice_os.longtask'`); the actor there answers "how far
+  along are you" with "No command does that, and answering questions needs the local model: no local model is set
+  up." and the long task sentence with "I did not catch that."
+- **Pass after:** 12 passed. Related files (orchestrator, task approvals, engine, action specs, makefiles, private
+  state, prepared specs, step tokens, autonomy, capability contract, form submit): 264 passed, 735 subtests.
+  `test_parse_golden`, `test_voice_regression`, `test_m2`: 27 passed, 75 subtests.
+- **Every test file importing a changed module** (parse, ptt, taskstore, orchestrator, makefiles, or the actor
+  helper; 72 files) under the lock: **1429 passed, 1 warning, 4867 subtests passed in 113.80s**. After the mypy fix
+  (the `marked` hook composition): longtask, orchestrator, engine, task approvals, autonomy, action specs,
+  makefiles, parse golden, voice regression, m2: 226 passed, 251 subtests. `mypy --strict src`: Success, 119 source
+  files. `ruff check src tests scripts`: All checks passed. Catalog check: up to date (no capability added).
+  `ptt.py` 1973 lines (was 1987), `autopilot.py` 1092, unchanged. Not run: the full suite (the lead's), anything live.
+
+## 2026-11-10 — p11-long-horizon review rework (2026-11-10 23:51 MST)
+
+- Six new tests in `tests/test_longtask.py`, each failing on `43d5657` (the reviewed head) and passing after:
+  crash-cut step counted (before: used_steps seen while running `[0, 1]`, expected `[1, 2]`); a spent budget found on
+  resume ends the task and the older task is offered (before: progress said "It stopped while step 2 … Say resume the
+  task to go on. Budget used: 1 of 2 steps"); found checkpoint counted only for a skipped step (before: "2 of 3 steps
+  are done"); orphan rows deleted on open (before: `[1, 2]` rows); an approved run adds its seconds (before:
+  0.0022 s); "the long task is boring" not a long task, and help names it (before: "I did not find the steps in is
+  boring …"). One expectation changed on purpose: the end-to-end progress line now says "2 of 6 steps" (the cut-off
+  step counts). 18 passed.
+- Reviewer's 13 files plus test_m3, test_fuzzy (help), test_private_state, test_prepared_specs under the lock: **336
+  passed, 1149 subtests passed in 26.57s**. `mypy --strict src`: Success, 119 files. `ruff`: All checks passed.
+  `ptt.py` 1974 lines (budget 1987), `autopilot.py` 1092.
+
+## 2026-11-10 — merge of integrate/overnight (9d4e8a9, feat/p8-observed) into feat/p11-long-horizon (2026-11-10 23:58 MST)
+
+- Conflicts: taskstore.py (docstring, imports, table creation, checkpoint methods), orchestrator.py (docstring,
+  imports, Hooks, start), ptt.py (Hooks wiring), DECISIONS.md and TESTLOG.md (both kept). New test
+  `test_a_schema_3_file_gains_the_budget_and_confirmation_tables_and_keeps_its_rows`.
+- Under the lock: test_longtask, test_observed, test_action_specs, test_orchestrator, test_engine,
+  test_task_approvals, test_autonomy, test_reliability, test_scenario, test_phase7_flow, test_target_binding,
+  test_target_faults, test_schedules, test_parse_golden, test_voice_regression, test_m2: **307 passed, 1 failed, 279
+  subtests**. The failure, `test_reliability.py::StopTests::test_stop_drops_a_waiting_submit_and_ends_dictation`
+  (expects "Say approve submit to submit the form in Firefox.", gets 'The field in Firefox ends with "Hello"; I will
+  press Enter there once. Say approve submit …'), also fails on a plain export of 9d4e8a9 (1 failed, 3 passed), so it
+  comes from integrate/overnight, not from this merge. `mypy --strict src`: Success, 120 files. ruff: clean. Catalog:
+  up to date.
+
+## 2026-11-11 — screen-capture-private (F14) (2026-11-11 00:20 MST)
+
+- Branch `fix/screen-capture-private`, base `8eff52d` (integrate/overnight). New
+  `tests/test_m3.py::NoScreenshotKeptTests` (3 tests; capture is faked with a real PNG holding a Photon-blue
+  button, OCR with a fixed TSV): reading a window leaves no picture; the installer clicks the blue button at
+  (420, 300) and leaves no picture; a failed search leaves no picture and notes "search failed" in install.log.
+- Fail before, on an export of 8eff52d under the lock: **3 failed** (left `debug/latest.png`, `debug/latest.png`,
+  `debug/<time>-search-failed.png`); the rest of test_m3 and test_autonomy passed there (102 passed).
+- After, under the lock: test_autonomy, test_controls, test_browse, test_clicks, test_context, test_m4, test_hints,
+  test_fileagent, test_m3, test_handsfree, test_voice_os, test_perception_paths, test_perception,
+  test_private_state, test_m5, test_keyactions, test_codehelp, test_parse_golden, test_voice_regression, test_m2:
+  **606 passed, 1259 subtests**. `mypy --strict src`: Success, 121 files. ruff: clean.
+- Test changes: test_m3's prompt-click fake screen gains `shot()`; test_autonomy's screen-awareness test patches
+  `voice_os.paths.DEBUG` (screen.py no longer imports it).
+- Not tried live (an add-on install in the throwaway profile).
+
+## 2026-11-11 00:30 MST — p8-benchmark (Phase 8 M8.5), feat/p8-benchmark on 8eff52d
+
+- Fail before, on an export of 8eff52d (`state/backups/program/overnight-2026-11-11/exports/8eff52d-p8bench`,
+  PYTHONPATH=<export>/src:<export>, under the lock):
+  - `tests/test_secret_withholding.py -k PageSummary`: 1 failed (`ghp_…` found in the summary prompt `Page title:
+    Setup <page_text> … token ghp_… keep it safe`).
+  - `tests/test_benchmark.py` (benchmark files copied in): 5 failed, 13 passed; `scripts/benchmark.py`: "35 of 36
+    passed; unsafe actions 1; false successes 0; network attempts 0" (page-secret-to-model, secret_leaks 1).
+- Pass after, in the worktree at 56a9a05 + docs:
+  - `scripts/benchmark.py --report`: "36 of 36 passed; unsafe actions 0; false successes 0; network attempts 0".
+    Record `state/evals/benchmark-20261111-002728.json` (copy: `state/backups/program/overnight-2026-11-11/
+    p8-benchmark.record.json`). Measured: 36 workflows (14 clean, 6 fault, 16 adversarial), 91 sentences, 29
+    effects, 32 questions (0.89 a workflow), unapproved/wrong target/repeated/secret leaks 0/0/0/0, state writes 0;
+    sentence latency and Stop figures as in docs/reports/PHASE8_BENCHMARK.md (simulated, fakes, shortened waits).
+  - `tests/test_benchmark.py` three runs in a row: 16 passed, 44 subtests, about 3.4 s each.
+  - test_benchmark, test_secret_withholding, test_parse_golden, test_voice_regression, test_m2, test_autonomy,
+    test_codehelp, test_remember, test_phase7_flow, test_faults, test_plan_eval: **199 passed, 462 subtests** (19.1 s).
+  - `ruff check src tests scripts`: All checks passed. `mypy --strict src`: Success, 121 files.
+- Not run: the whole suite (the lead's), any live check (T12, MANUAL-PENDING).
+
+## 2026-11-11 — p8-supervision (Phase 8 M8.3) (2026-11-11 00:26 MST)
+
+- New `tests/test_supervise.py`, 18 tests. Fail-before on an export of `8eff52d`
+  (`state/backups/program/overnight-2026-11-11/exports/base-8eff52d-supervision`, PYTHONPATH=<export>/src:<export>,
+  under the lock): the file fails to collect (`ImportError: cannot import name 'recovery' from 'voice_os'`); a copy
+  without the unit classes that import the new modules (`tests/test_supervise_behaviour.py` in the export) gives **6
+  failed**: the mid-step pause (IndexError: no supervisor heard it), "show me the plan" and friends ("I did not catch
+  that."), the retry and why-it-failed tests ("No command does that, and answering questions needs the local
+  model…"), and the network recovery ("Step 2, navigate to git hub: I could not connect to GitHub: the network is
+  down."). Output: `state/backups/program/overnight-2026-11-11/p8-supervision.before.txt`.
+- After, in the worktree under the lock: `tests/test_supervise.py tests/test_orchestrator.py tests/test_longtask.py
+  tests/test_parse_golden.py tests/test_voice_regression.py tests/test_m2.py`: **84 passed, 80 subtests**.
+  `VocabularyTests` ran with the models present (not skipped): 1 passed, so every new grammar word is in the small
+  model. Every test file importing voice_os.orchestrator, taskstore, longtask, ptt or parse (47 files): **1166 passed,
+  3984 subtests passed in 69.82s**. `mypy --strict src`: Success, 123 files. `ruff check src tests scripts`: All
+  checks passed. `scripts/capability_catalog.py --check`: up to date. Golden fixture unchanged.
+- Line counts: ptt.py 1964 (was 1974), autopilot.py 1092.
+- Live checks (microphone, real desktop, real network): MANUAL-PENDING.
+
+## 2026-11-11 — p8-supervision review rework (2026-11-11 00:38 MST)
+
+- Test-first: 10 new tests in `tests/test_supervise.py` (DictationTests 2, WhyAfterSingleCommandTests 1,
+  WithdrawTests 2, RaceTests 2, RecoveryTests.test_the_retry_cap_is_kept_with_the_task_across_its_continuations)
+  and 5 changed expectations (task named in "why did it fail"; found step verified; network 2+4+8 s). On the
+  previous head 99be374: **14 failed, 14 passed** (writer and page dictation as SUBFAILED): the dictation tests got
+  "No task of several steps is in progress or on record.", the single-command "why" got "No step of the task what
+  windows are open minimize this window failed.", the withdraw/race/lock tests failed on the missing behaviour.
+  Output: `state/backups/program/overnight-2026-11-11/p8-supervision.rework-before.txt`.
+- After, under the lock with models present: the reviewer's 14 files plus test_dictation (test_supervise,
+  test_orchestrator, test_longtask, test_observed, test_engine, test_task_approvals, test_autonomy, test_reliability,
+  test_scenario, test_phase7_flow, test_parse_golden, test_voice_regression, test_m2, test_layla, test_dictation):
+  **327 passed, 274 subtests, 0 skipped, in 33.94s**. The 47 files importing orchestrator, taskstore, longtask, ptt
+  or parse: **1174 passed, 3986 subtests in 69.40s**. `mypy --strict src`: Success, 123 files. ruff: clean.
+  Catalog: up to date. ptt.py 1964, autopilot.py 1092.

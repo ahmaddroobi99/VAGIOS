@@ -10,7 +10,11 @@ install, publish, download, commit or push make the click tier 3, so it waits fo
 (the tier is computed here from the label, never from page text). A label
 that is only part of a longer one with such a word ("save" in "Save and
 Send", "Save File", "add" in "Add to Firefox") is not clicked: the whole label has to be said, so the approval
-applies. A click
+applies. A control found by its accessible name is also judged by what it is, since a page (or a program) picks
+that name: the words the screen shows on it, and from the browser bridge the words it shows, where its link leads
+and the dialog or form it is in. When those name an effect the label does not, the click is tier 3, with those words
+in the approval ("which the page also labels order"), or is refused when they appear only after the approval or only
+on the screen (s1-click-target-from-page-controlled-name). Page words only ever raise the tier. A click
 counts only when something visible changed afterwards: the title, the window
 in front, or a 32x32 thumbnail taken with the pointer already on the control,
 so a hover colour alone does not count (voice_os.visualcheck, which any
@@ -245,18 +249,66 @@ def context_phrase(label: str, context: str) -> str:
     return f" in a {kind}" + (f" that says {carried}" if carried else "")
 
 
+# Where run-together page words part: "deleteAccount", "DeleteAccount", "HTMLForm", "delete2".
+_WORD_BREAK = re.compile(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|(?<=[A-Za-z])(?=[0-9])|(?<=[0-9])(?=[A-Za-z])")
+
+
+def page_items(text: str) -> list[str]:
+    """The consequential words and phrases of page text about a control (its words, a link's or form's path), in
+    order, without one that a longer one holds ("delete" beside "account delete"). Run-together words are parted
+    first, so "/deleteAccount" says "delete account"."""
+    items = in_order(_tokens(_WORD_BREAK.sub(" ", text)))
+    return [item for item in items
+            if not any(other != item and set(item.split()) <= set(other.split()) for other in items)]
+
+
+def _uncovered(items: list[str], said: str) -> list[str]:
+    """The items whose words are not all among the words ``said`` (the label, and what an approval named), as their
+    inflections count ("deleting" covers "delete")."""
+    allowed = {base for token in _tokens(said) for base in _bases(token)}
+    return [item for item in items
+            if not all(any(base in allowed for base in _bases(token)) for token in item.split())]
+
+
+def control_phrase(arguments: dict[str, str]) -> str:
+    """How an ask names what the page says about the control beyond its label: ", which the page also labels
+    order", or ""."""
+    control = str(arguments.get("control", ""))
+    return f", which the page also labels {control}" if tier_for_label(control) >= 3 else ""
+
+
+def _marked(screen: Any, wid: int, label: str, index: str) -> str:
+    """What the controls the label would press carry beyond it, from the page (Control.context): the one an ordinal
+    picks, else every match. Text fields are never judged by it: clicking one only puts the cursor there."""
+    controls = _accessible(screen, wid)
+    places = field_places(controls, label) or accessible_places(controls, label)
+    picked = (places[0] if len(places) == 1 else None) if index == "only" else _pick(places, index) if places else None
+    found: list[str] = []
+    for place in [picked] if picked is not None else places:
+        if place.role in _TEXT_ROLES:
+            continue
+        found += [item for item in _uncovered(page_items(place.context), label) if item not in found]
+    # As many as an approval can name (registry's check); more are refused at the click (run_click).
+    return ", ".join(found[:12])
+
+
 def bind_click_context(arguments: dict[str, str], ctx: Any) -> str:
-    """Before the tier and any approval: the window the click would land in is observed into ``context``, replacing
-    any given, so the approval covers that dialog; "" when bound, else what to say (a browser's file chooser)."""
+    """Before the tier and any approval: the window the click would land in is observed into ``context``, and what
+    the page says about the control found beyond the label into ``control``, replacing any given, so the approval
+    covers that dialog and that control; "" when bound, else what to say (a browser's file chooser)."""
     arguments.pop("context", None)
+    arguments.pop("control", None)
     target = window_in_use(ctx.desktop)
     if target is None or target.kind == "terminal" or getattr(ctx, "screen", None) is None:
         # run_click says why it cannot click.
         return ""
     if browser_file_chooser(ctx.desktop, target.wid, target.title):
         return CHOOSER_REFUSAL
-    arguments["context"] = observe_context(ctx.desktop, ctx.screen, target.wid, target.title,
-                                           str(arguments.get("label", "")))
+    label = str(arguments.get("label", ""))
+    arguments["context"] = observe_context(ctx.desktop, ctx.screen, target.wid, target.title, label)
+    marked = _marked(ctx.screen, target.wid, label, str(arguments.get("index", "only")))
+    if marked:
+        arguments["control"] = marked
     return ""
 
 
@@ -355,6 +407,8 @@ class Place:
     whole: str
     # The accessible role ("push button", "menu item") when the accessibility tree named it.
     role: str = ""
+    # What the page says about the control besides its name (Control.context): page text, only ever raising the tier.
+    context: str = ""
 
 
 def _found(where: int, words: list[Word], label: str) -> list[Place]:
@@ -385,6 +439,7 @@ def accessible_places(controls: list[Control], label: str) -> list[Place]:
                  conf=100.0, line=(0, 0, 0)),
             " ".join(words),
             control.role,
+            str(getattr(control, "context", "") or ""),
         )
         (exact if fit == EXACT else partial).append(place)
         boxes.add((control.x, control.y, control.width, control.height))
@@ -407,6 +462,17 @@ def _accessible(screen: Any, wid: int) -> list[Control]:
         return list(reader(wid))
     except Exception:
         return []
+
+
+def _shown(screen: Any, wid: int, box: Word) -> str:
+    """The words the screen shows inside a control's box (screen pixels), in reading order; "" when unread."""
+    try:
+        words = list(screen.control_words(wid))
+    except Exception:
+        return ""
+    inside = [word for word in words if word.conf >= _MIN_CONFIDENCE and _plain(word.text)
+              and box.left <= word.cx < box.left + box.width and box.top <= word.cy < box.top + box.height]
+    return " ".join(_spoken_words(word.text) for word in sorted(inside, key=lambda item: (item.line, item.left)))
 
 
 def _risky_accessible_label(controls: list[Control], label: str) -> str:
@@ -551,6 +617,18 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
     if beyond:
         # A click never presses more than was said: "click save" on "Save and Send" would send at tier 1.
         return f"That control says {chosen.whole}. Say click {chosen.whole} to press it; I will ask for approve submit."
+    if chosen.role and chosen.role not in _TEXT_ROLES:
+        # Its name came from the page or program: what the screen shows on it, and what the page says about it now,
+        # must not name more than was said and approved (bind_click_context).
+        approved = f"{label} {arguments.get('control', '')}"
+        shown = _shown(ctx.screen, target.wid, chosen.word)
+        ctx.cancel.check()
+        if _uncovered(page_items(shown), approved):
+            return f"That control shows {shown}. Say click {shown} to press it; I will ask for approve submit."
+        marked = _uncovered(page_items(chosen.context), approved)
+        if marked:
+            return (f"The page also labels {label} {', '.join(marked)} now, so I did not click. "
+                    f"Say click {label} again; I will ask for approve submit.")
     word, where = chosen.word, chosen.where
     popup = where is not None and where != target.wid
     popup_controls = [control for control in accessible if accessible_places([control], label)] if popup else []

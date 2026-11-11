@@ -204,10 +204,12 @@ class GateTests(unittest.TestCase):
         self.assertIsNone(self.gate.admit("delete everything", self.actor))
 
     def test_paused_hears_only_resume(self):
-        # The window also closes the microphone while paused; this is the gate's own rule.
+        # Paused still listens (2026-11-10 review), so resume needs the name: a television saying "resume listening"
+        # no longer unpauses.
         self.actor.paused = True
         self.assertIsNone(self.gate.admit("open firefox", self.actor))
-        self.assertEqual(self.gate.admit("resume listening", self.actor), "resume listening")
+        self.assertIsNone(self.gate.admit("resume listening", self.actor))
+        self.assertEqual(self.gate.admit("a i o s resume listening", self.actor), "resume listening")
 
 
 class LoopTests(unittest.TestCase):
@@ -271,7 +273,7 @@ class DefaultTests(unittest.TestCase):
         # The big button turns listening on and off; holding it is gone (Ahmad, 2026-11-01).
         self.assertTrue(talk_label(True).startswith("Listening"))
         self.assertEqual(talk_label(False), "Start listening")
-        self.assertIn("AIOS", next_hint(True))
+        self.assertIn("Layla", next_hint(True))
         self.assertIn("Start listening", intro_text(False))
 
 

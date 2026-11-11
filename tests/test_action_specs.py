@@ -191,19 +191,20 @@ class StoreTests(unittest.TestCase):
         self.assertEqual((old.goal, old.steps, old.step_states, old.tiers, old.screen, old.specs),
                          ("goal 2", STEPS[:2], ["verified", "failed"], [1, 0], "browser: GitHub", [None, None]))
         db = sqlite3.connect(path)
-        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
+        # Schema 3 (M8.2) added the checkpoints column, schema 4 (Phase 11) two tables; a version 1 file gains all.
+        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 4)
         db.close()
 
     def test_a_file_a_newer_voice_os_marked_keeps_its_schema_number(self):
         path = Path(tempfile.mkdtemp()) / "tasks.sqlite3"
         TaskStore(path).create("t1", "demo", ["open git hub"], [1], "sentence", [_spec(action_id="t1:0")])
         db = sqlite3.connect(path)
-        db.execute("PRAGMA user_version = 3")
+        db.execute("PRAGMA user_version = 5")
         db.commit()
         db.close()
         TaskStore(path)
         db = sqlite3.connect(path)
-        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 3)
+        self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 5)
         db.close()
 
     def test_a_stored_spec_changed_on_disk_makes_its_task_unusable(self):
@@ -358,15 +359,20 @@ class ScheduledSpecTests(unittest.TestCase):
 
     def test_a_scheduled_command_is_planned_once_its_preview_says_the_specs_tier_and_tier_four_is_never_kept(self):
         box = Scheduled(windows=True)
-        for phrase, ask in (("close vs code", "approve"), ("click send", "approve submit")):
-            with self.subTest(phrase=phrase):
-                with planned() as calls:
-                    said = box.say(f"at nine pm {phrase}")
-                self.assertEqual(said, f"At 9:00 PM today, I would run: {phrase}. It will ask you to say {ask} each "
-                                       "time, before it runs. Schedules run only while Voice OS runs. Say approve to "
-                                       "schedule it, or reject.")
-                self.assertEqual(calls, Counter({phrase: 1}))
-                box.say("reject")
+        with planned() as calls:
+            said = box.say("at nine pm close vs code")
+        self.assertEqual(said, "At 9:00 PM today, I would run: close vs code. It will ask you to say approve each "
+                               "time, before it runs. Schedules run only while Voice OS runs. Say approve to "
+                               "schedule it, or reject.")
+        self.assertEqual(calls, Counter({"close vs code": 1}))
+        box.say("reject")
+        # A click acts on whatever the screen shows when it runs, so it is refused from its spec, whatever its tier
+        # (sec-s1-schedule-fire-binding): nothing is asked or kept.
+        with planned() as calls:
+            said = box.say("at nine pm click send")
+        self.assertTrue(said.startswith("I will not schedule that: it clicks, presses keys or picks"), said)
+        self.assertEqual(calls, Counter({"click send": 1}))
+        self.assertIsNone(box.actor.approvals.current)
         # "sudo" as a search makes the step tier 4 (registry.tier_for), so its spec is refused: nothing asked or kept.
         self.assertEqual(box.say("in ten minutes search the web for sudo"),
                          "I cannot schedule that. That is never allowed.")

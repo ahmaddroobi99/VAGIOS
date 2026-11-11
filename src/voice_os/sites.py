@@ -327,8 +327,8 @@ SPOKEN = (
 
 # Shown in the window. The spoken help uses the same list.
 GUIDE = (
-    ("AIOS, open firefox", "Saying the name first is optional. Starts Firefox if it is closed"),
-    ("stop AIOS", "Stops whatever is running"),
+    ("Layla, open firefox", "Her name first is optional with the button. Starts Firefox if it is closed"),
+    ("stop Layla", "Stops whatever is running"),
     ("open rock", "Grok"),
     ("open claude", "Claude"),
     ("open chat gee pee tee", "ChatGPT"),
@@ -466,9 +466,11 @@ HELP_TOPICS: dict[str, tuple[tuple[str, ...], str]] = {
     "everyday": (("everyday", "time", "timers", "reminders", "questions"), (
         "Say what time is it, set a timer for ten minutes, or remind me in an hour to call home. "
         "Ask a question, such as how does a kalman filter work, and the local model answers in words. "
-        "Say model status to hear which local model can answer. ")),
+        "Say model status to hear which local model can answer. "
+        "Say long task, then the steps, for a task with a budget of steps and minutes; "
+        "say how far along are you to hear how far it got. ")),
 }
-_HELP_OPENING = "You can say AIOS first, as in AIOS, open firefox. Say stop AIOS to stop. "
+_HELP_OPENING = "I'm Layla. Say my name first, as in Layla, open firefox. Say stop to stop me. "
 
 
 def help_topic(words: str) -> str | None:

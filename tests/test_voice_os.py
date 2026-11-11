@@ -466,7 +466,8 @@ class SpeechTests(unittest.TestCase):
             piper=Path("/tmp/voice-os-no-piper"),
             model=Path("/tmp/voice-os-no-amy.onnx"),
         )
-        self.assertEqual(argv[:3], ["espeak", "-s", "155"])
+        # Layla is the voice, so espeak speaks with its female variant (espeak 1.48's "+f3"); Ryan keeps the default.
+        self.assertEqual(argv[:5], ["espeak", "-v", "en-us+f3", "-s", "155"])
         self.assertEqual(argv[-1], "Hello there")
 
     def test_ryan_is_the_soundcloud_voice_and_amy_can_return(self) -> None:
@@ -485,7 +486,8 @@ class SpeechTests(unittest.TestCase):
             self.assertNotIn("Hello there", argv)
             self.assertEqual(speech.voice_label(), "Ryan (en_US-ryan-medium)")
             actor = Actor(Desk(), CancelToken())
-            self.assertEqual(actor.accept("amy voice"), "Amy is speaking.")
+            # Amy's file is Layla's voice (2026-11-10): "amy voice" still brings it back, under her name.
+            self.assertEqual(actor.accept("amy voice"), "Layla is speaking.")
             self.assertTrue(any(item.endswith("en_US-amy-medium.onnx") for item in speech.speak_argv("ready")))
             self.assertEqual(actor.accept("sound cloud voice"), "Ryan is speaking.")
             self.assertEqual(speech.voice_label(), "Ryan (en_US-ryan-medium)")

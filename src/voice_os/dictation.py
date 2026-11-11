@@ -6,21 +6,32 @@ and VS Code expose no text to accessibility here, so a field is proved by
 keyboard: a visible marker is pasted, the characters before the cursor are
 selected backwards and copied, and the copy must equal the marker before it is
 deleted. Every dictated phrase is checked the same way, and every edit first
-proves that the exact text it will change sits before the cursor.
+proves that the exact text it will change sits before the cursor. Select all,
+clear and change the field, submit and send first read the dictated words back
+before the cursor (or, with none, one character of text there): a dialog's
+button or another field that took the keyboard reads back differently, and
+dictation stops with nothing pressed.
 
 Copying uses Ctrl+Insert. It copies in Firefox, GTK editors and VS Code, and,
 unlike Ctrl+C, it never interrupts a program in a terminal. Enter is never
-pressed: sending is a separate step that waits for "approve submit".
+pressed: sending is a separate step that waits for "approve submit". That ask says
+the words and where they go, and its approval is bound to a digest of the words
+(runtime.send_task), so words changed while it waits void it. Enter sends only on
+a chat site known by the page's address from the browser add-on, never by its title.
 """
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import re
+import secrets
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from voice_os import termagents
 from voice_os.pagecontrol import page_name
@@ -28,7 +39,10 @@ from voice_os.text import apply_punctuation
 from voice_os.writing import WriteResult
 
 MARKER = "[voice-os]"
-PANEL_TITLE = "Voice OS"
+# The orb's and the details window's title: the assistant's name (2026-11-10). Windows with either title are
+# Voice OS's own and every window search skips them; "Voice OS" was the title before the rename.
+PANEL_TITLE = "Layla"
+OWN_TITLES = frozenset({PANEL_TITLE, "Voice OS"})
 CONFIRM_SECONDS = 30.0
 _SENTINEL = "⁣voice-os-copy⁣"
 # WM_CLASS words seen on this machine: "navigator firefox_firefox", "com.microsoft.vscode".
@@ -65,8 +79,16 @@ _EDITORS = {
     "l3afpad": "L3afpad",
     "leafpad": "Leafpad",
 }
-# Pages where Enter sends the message box. Anywhere else, sending is refused.
-_SEND_PAGES = ("chatgpt", "claude", "grok")
+# Sites where Enter sends the message box, by the page's address (a site or a site under it). The title is the
+# page's own text, so it never decides this. Anywhere else, sending is refused.
+_SEND_HOSTS = ("chatgpt.com", "chat.openai.com", "claude.ai", "grok.com")
+# How much of what was before the cursor the marker reads at the start of dictation: it binds the field (prefix).
+_BEFORE = 24
+# The key of words_digest, new each run: an approval is asked and given in one run, and a digest kept in the audit
+# log cannot be looked up for short words ("yes") without it.
+_DIGEST_KEY = secrets.token_bytes(32)
+# How much of the words to send the ask says: longer ones by their start and end (the digest covers them all).
+_SAID_WORDS = 300
 # Why a read-back before the cursor gave no text (FieldDictation._read_before_cursor). With the first, the window kept
 # the keyboard and the copy left the clipboard alone: an empty box, or a page too busy to take the keys yet. With the
 # others the box was not read at all.
@@ -171,7 +193,7 @@ def window_in_use(desktop: Any) -> Target | None:
         return None
     for wid in reversed(order):
         try:
-            if str(desktop.title(wid) or "") == PANEL_TITLE:
+            if str(desktop.title(wid) or "") in OWN_TITLES:
                 continue
             if desktop.window_kind(wid) not in {"normal", "dialog", ""}:
                 continue
@@ -200,6 +222,11 @@ def lands(copied: str, text: str) -> bool:
     return _flat(copied).endswith(_flat(text))
 
 
+def words_digest(text: str) -> str:
+    """What a send or submit approval is bound to: a keyed digest of the exact words, never the words themselves."""
+    return hmac.new(_DIGEST_KEY, text.encode("utf-8"), hashlib.sha256).hexdigest()[:16]
+
+
 def last_sentence(written: str) -> str:
     """The final sentence, with the space in front of it, so deleting it leaves no gap."""
     found = list(re.finditer(r"[.!?]+(?=\s)", written.rstrip()))
@@ -222,6 +249,7 @@ class FieldDictation:
         cancel: Any = None,
         code_focus: Callable[[int], tuple[str, str] | None] | None = None,
         terminal_text: Callable[[int], str | None] | None = None,
+        page_address: Callable[[int], str | None] | None = None,
         proc: Path = Path("/proc"),
     ) -> None:
         self.desktop = desktop
@@ -229,6 +257,8 @@ class FieldDictation:
         self.code_focus = code_focus
         # A terminal window's screen text (voice_os.screen.Screen.terminal_text), and where processes are read.
         self.terminal_text = terminal_text
+        # The address of a Firefox window's page as the browser add-on reports it (bridge.BridgeScreen.page_address).
+        self.page_address = page_address
         self.proc = proc
         # The coding agent ("claude", "codex") whose box in a terminal takes this dictation (voice_os.termagents).
         self.terminal = ""
@@ -251,6 +281,13 @@ class FieldDictation:
         # A coding agent's message box in VS Code (voice_os.agents) rather than a file: its name, or "".
         self.agent = ""
         self.waiting_agent = ""
+        # The edges of a terminal agent's box on its screen, read with the marker (termagents.Frame).
+        self.edges: termagents.Frame | None = None
+        # What was before the cursor when dictation began here, read with the marker (up to _BEFORE characters;
+        # ``whole`` when that reached the field's start), or None when no longer known (after the app's undo). The
+        # field is bound by it: it must read back, with the dictated words after it, before a whole-field key or Enter.
+        self.prefix: str | None = None
+        self.whole = False
 
     @property
     def written(self) -> str:
@@ -271,6 +308,9 @@ class FieldDictation:
         self.agent = ""
         self.waiting_agent = ""
         self.terminal = ""
+        self.edges = None
+        self.prefix = None
+        self.whole = False
 
     def start_agent(self, target: Target | None, agent: str, *, vouched: bool) -> WriteResult:
         """Dictation into a coding agent's message box in VS Code, just opened by the agent's own entry point.
@@ -472,15 +512,20 @@ class FieldDictation:
             self.target = None
             return self._result(f"I could not paste into {label}.", False, "paste failed", "start_dictation")
         shown = self._terminal_screen()
-        if shown is None or not termagents.shows(shown, MARKER):
+        # The box must hold the marker and nothing else: words already in it would go with the message. Its edges,
+        # the lines above and below it, are kept: the whole box is read between them from now on.
+        edges = termagents.frame(shown, agent, MARKER) if shown is not None else None
+        if edges is None:
             self.target = None
-            return self._result(f"The marker {MARKER} did not show in {label}'s box, so dictation is off. If it "
-                                "appeared somewhere, delete it.", False, "marker not on the screen", "start_dictation")
+            return self._result(f"The marker {MARKER} did not show alone in {label}'s box, so dictation is off. "
+                                "Delete it, and anything else in the box, then say start dictation.", False,
+                                "marker not alone in the box", "start_dictation")
         for _ in MARKER:
             self._key("BackSpace")
         self.sleep(0.2)
         after = self._terminal_screen()
-        if after is None or termagents.shows(after, MARKER):
+        left = termagents.box(after, agent, edges) if after is not None else None
+        if left is None or termagents.squeezed(MARKER) in left:
             self.target = None
             return self._result(f"I could not take the marker back out of {label}'s box. Check it.", False,
                                 "marker still on the screen", "start_dictation")
@@ -488,6 +533,7 @@ class FieldDictation:
         self.last_target = target
         self.drafting = True
         self.terminal = agent
+        self.edges = edges
         self.agent = label
         return WriteResult(
             f"Dictating to {label} in the terminal. Say your request. I will not press Enter; say send it when it "
@@ -503,7 +549,8 @@ class FieldDictation:
         if not self._terminal_paste(text):
             return self._result(f"That did not land in {label}.", False, "paste failed", "insert_text")
         shown = self._terminal_screen()
-        if shown is None or not termagents.shows(shown, self.written + text):
+        if shown is None or self.edges is None or not termagents.holds(shown, self.terminal, self.edges,
+                                                                        self.written + text):
             return self._result(f"What {label}'s box shows is not what I wrote. Check it before going on.", False,
                                 "not shown on the terminal screen", "insert_text")
         self.pieces.append(text)
@@ -516,9 +563,11 @@ class FieldDictation:
         if problem is not None:
             return problem
         before = self._terminal_screen()
-        if before is None or not termagents.shows(before, self.written):
-            return self._result(f"{label}'s box no longer shows my words, so I did not press Enter.", False,
-                                "words not on the screen", "send_message")
+        # The whole box must be my words: a hand edit, or a paste marker that hides what it holds, is not.
+        if before is None or self.edges is None or not termagents.holds(before, self.terminal, self.edges,
+                                                                          self.written):
+            return self._result(f"{label}'s box does not show exactly my words, so I did not press Enter.", False,
+                                "box differs from the words", "send_message")
         if not self._key("Return"):
             return self._result("The terminal did not take the key.", False, "focus refused", "send_message")
         read = False
@@ -569,8 +618,8 @@ class FieldDictation:
             return self._result(f"{target.label} did not take focus.", False, "focus refused", "start_dictation")
         if not self._paste(MARKER):
             return self._result(f"I could not paste into {target.label}.", False, "paste failed", "start_dictation")
-        # One character more than the marker: what was already there decides the first space and capital.
-        copied = self._before_cursor(len(MARKER) + 1)
+        # More than the marker: what was already there decides the first space and capital, and binds the field.
+        copied = self._before_cursor(len(MARKER) + _BEFORE)
         if copied is None:
             # Nothing was selected, so there is no text cursor. No further key is pressed.
             return self._result(
@@ -580,7 +629,7 @@ class FieldDictation:
                 "start_dictation",
             )
         lead = copied[: -len(MARKER)] if copied.endswith(MARKER) else None
-        if lead is None or len(lead) > 1:
+        if lead is None or len(lead) > _BEFORE:
             self._key("Right")
             hint = " If a terminal got the marker [voice-os], clear that line." if target.kind == "code" else ""
             return self._result(
@@ -596,7 +645,10 @@ class FieldDictation:
                 self._key("BackSpace")
         else:
             self._key("BackSpace")
-        self.lead = lead
+        self.lead = lead[-1:]
+        self.prefix = lead
+        # Fewer characters than asked for: the selection reached the field's start.
+        self.whole = len(lead) < _BEFORE
         self.target = target
         self.last_target = target
         self.drafting = True
@@ -702,7 +754,7 @@ class FieldDictation:
         refused = self._terminal_only("select_all")
         if refused is not None:
             return refused
-        problem = self._check_target()
+        problem = self._check_target() or self._unproved("select everything in it", "select_text")
         if problem is not None:
             return problem
         if not self._key("ctrl+a"):
@@ -710,6 +762,8 @@ class FieldDictation:
         self.pieces = []
         self.replaced_selection = True
         self.lead = ""
+        # The next phrase replaces the whole field, so nothing will be before it.
+        self.prefix, self.whole = "", True
         return WriteResult(
             "Selected everything in the field. What you say next replaces it; say undo to bring it back.",
             True,
@@ -747,13 +801,14 @@ class FieldDictation:
         refused = self._terminal_only("clear_field")
         if refused is not None:
             return refused
-        problem = self._form_problem("clear_field")
+        problem = self._form_problem("clear_field") or self._unproved("clear it", "clear_field")
         if problem is not None:
             return problem
         if not self._key("ctrl+a") or not self._key("BackSpace"):
             return self._result("The field did not take the keys.", False, "focus refused", "clear_field")
         self.pieces = []
         self.lead = ""
+        self.prefix, self.whole = "", True
         # Only the page's own undo brings the old text back.
         self.replaced_selection = True
         if self._field_value() != "":
@@ -767,9 +822,22 @@ class FieldDictation:
         problem = self._form_problem("replace_field")
         if problem is not None:
             return problem
-        selected = self.select_all()
-        if not selected.verified:
-            return selected
+        if self.prefix == "" and self.whole and not self.written:
+            # The field was empty when dictation began here and nothing is written yet: there is nothing to select.
+            # It must still read empty (text before the cursor is another field's); the words are then written and
+            # read back as any phrase.
+            if self._before_cursor(1) is not None:
+                self._key("Right")
+                target = self.target
+                self.abandon()
+                self.last_target = target
+                return self._result("The field I began in was empty, and the cursor is now after text, so I changed "
+                                    "nothing. Dictation stopped. Click in the field, then say start dictation.", False,
+                                    "field not proved before the key", "replace_field")
+        else:
+            selected = self.select_all()
+            if not selected.verified:
+                return selected
         written = self.insert(spoken)
         if not written.verified:
             return written
@@ -790,15 +858,16 @@ class FieldDictation:
             return "I only submit forms on Firefox pages."
         return ""
 
-    def submit(self) -> WriteResult:
-        """Press Enter once in the proven field. Only the approved task calls this."""
+    def submit(self, asked: str) -> WriteResult:
+        """Press Enter once in the proven field. Only the approved task calls this, with the digest of the words the
+        field held when approval was asked (``asked``)."""
         refused = self._terminal_only("submit_form")
         if refused is not None:
             return refused
-        refusal = self.can_submit()
+        refusal = self.can_submit() or self.changed(asked)
         if refusal or self.target is None:
             return self._result(refusal or "Dictation is not on.", False, "submit refused", "submit_form")
-        problem = self._check_target()
+        problem = self._check_target() or self._unproved("press Enter", "submit_form")
         if problem is not None:
             return problem
         wid = self.target.wid
@@ -859,28 +928,73 @@ class FieldDictation:
             return "Dictation is not on."
         if self.terminal:
             return "" if self.written.strip() else "There is nothing of mine to send."
-        folded = target.title.casefold()
         agent_box = target.kind == "code" and bool(self.agent)
-        if not agent_box and (target.kind != "browser" or not any(page in folded for page in _SEND_PAGES)):
+        if not agent_box and target.kind != "browser":
             return ("I only send in ChatGPT, Claude or Grok, or to a coding agent in VS Code, where Enter sends. "
                     "Use the page's own button.")
+        if not agent_box and not self.chat_site():
+            return ("I only send in ChatGPT, Claude or Grok, or to a coding agent in VS Code, where Enter sends, and "
+                    "I know a page by the address the browser add-on reports, not by its title. This page is not "
+                    "one of them, or the add-on did not report it. Use the page's own button.")
         if not self.written.strip():
             return "There is nothing of mine to send."
         return ""
 
-    def send(self) -> WriteResult:
-        """Press Enter once, then read the box back. Only the approved task calls this.
+    def chat_site(self) -> str:
+        """The chat site of the page being dictated into, by the address the browser add-on reports for its window;
+        "" when it is not one of _SEND_HOSTS or no address is known. The title never counts: it is the page's text."""
+        target = self.target
+        if target is None or target.kind != "browser" or self.page_address is None:
+            return ""
+        try:
+            address = self.page_address(target.wid)
+        except Exception:
+            return ""
+        try:
+            parts = urlsplit(address) if address else None
+            host = (parts.hostname or "") if parts is not None and parts.scheme == "https" else ""
+        except ValueError:
+            return ""
+        host = host.removeprefix("www.")
+        return host if any(host == site or host.endswith("." + site) for site in _SEND_HOSTS) else ""
+
+    def changed(self, asked: str) -> str:
+        """"" when the words now are the ones approval was asked for (``asked``: their words_digest); else why not."""
+        if asked == words_digest(self.written):
+            return ""
+        return "The words changed after I asked, so I did not press Enter. Say send it again to check them."
+
+    def send_preview(self) -> str:
+        """What the ask for "approve submit" says first: the words, and the box they go to."""
+        target = self.target
+        if self.terminal:
+            where = f"{self.agent} in the terminal"
+        elif target is not None and target.kind == "code":
+            where = f"{self.agent} in VS Code"
+        else:
+            where = f"{self.chat_site() or 'the page'} in Firefox"
+        return f"I will send {_quoted(self.written)} to {where}."
+
+    def submit_preview(self) -> str:
+        label = self.target.label if self.target else "the page"
+        if not self.written.strip():
+            return f"I will press Enter once in the field the cursor is in, in {label}."
+        return f"The field in {label} ends with {_quoted(self.written)}; I will press Enter there once."
+
+    def send(self, asked: str) -> WriteResult:
+        """Press Enter once, then read the box back. Only the approved task calls this, with the digest of the words
+        approval was asked for (``asked``): other words now are refused before any key.
 
         "Sent." needs the box read back without the words (REQ-P7-002). The words still there are a failure, and
         dictation stays on. A box that could not be read is unconfirmed: the message may have gone, so that is said and
         recorded unverified, and dictation ends, so these words never get a second Enter.
         """
-        refusal = self.can_send()
+        refusal = self.can_send() or self.changed(asked)
         if refusal:
             return self._result(refusal, False, "send refused", "send_message")
         if self.terminal:
             return self._send_terminal()
-        problem = self._check_target()
+        problem = self._check_target() or self._unproved("press Enter", "send_message")
         if problem is not None:
             return problem
         written = self.written
@@ -974,6 +1088,8 @@ class FieldDictation:
             return problem
         if not self._key("ctrl+z"):
             return self._result("The field did not take the keys.", False, "focus refused", "undo_text")
+        # What the field holds now is the app's doing, so it no longer binds the field.
+        self.prefix = None
         self.pieces = []
         self.replaced_selection = False
         label = self.target.label if self.target else "the app"
@@ -1037,6 +1153,36 @@ class FieldDictation:
                     False, f"accessibility: {place} focused", "insert_text",
                 )
         return None
+
+    def _unproved(self, doing: str, capability: str) -> WriteResult | None:
+        """None when the cursor is proved to be in the dictated field now; otherwise why not is said.
+
+        Read right before a key that acts on the whole field or sends it. What was before the cursor when dictation
+        began here (prefix) and the dictated words after it must read back before the cursor, all of it; when the
+        prefix reached the field's start, nothing may be before it. _check_target sees only the window and its title,
+        so a dialog's button, another field or VS Code's terminal that took the keyboard is found only here. Two
+        fields holding the very same text cannot be told apart by keys; one that only ends with the words can.
+
+        Right is pressed after a copy that gave text, proved or not: that copy means Shift+Left made a text selection,
+        which Right only collapses (left in another field, the person's next key would replace it). With no text
+        copied (a button, a radio button, a slider) Right is not pressed.
+        """
+        target = self.target
+        label = target.label if target else "the field"
+        expected = None if self.prefix is None else self.prefix + self.written
+        if expected is None or not _flat(expected):
+            return self._result(f"There is nothing in this field I can check it by, so I did not {doing}. Say a "
+                                "phrase first, or do it yourself.", False, "field not bound", capability)
+        copied = self._before_cursor(len(expected) + 2)
+        if copied is not None:
+            self._key("Right")
+            if _flat(copied) == _flat(expected) or (not self.whole and lands(copied, expected)):
+                return None
+        self.abandon()
+        self.last_target = target
+        return self._result(f"I could not find my words, as I left them, before the cursor in {label}, so I did "
+                            f"not {doing}. Dictation stopped. Click in the field, then say start dictation.", False,
+                            "field not proved before the key", capability)
 
     def _code_place(self, target: Target) -> tuple[str, str]:
         """VS Code's focused place and its accessible name; ("", "") when accessibility shows nothing."""
@@ -1187,11 +1333,38 @@ class FieldDictation:
         return WriteResult(said, verified, evidence, capability, log=log, goal=f"Dictate into {label}.")
 
 
-def run_submit_form(_arguments: dict[str, str], ctx: Any) -> str:
+def _quoted(written: str) -> str:
+    """The words as the ask says them, in quotes; long ones by their start and end and their length."""
+    words = " ".join(written.split())
+    if len(words) <= _SAID_WORDS:
+        return f'"{words}"'
+    half = _SAID_WORDS // 2
+    return f'{len(words)} characters, from "{words[:half]}" to "{words[-half:]}"'
+
+
+def _previewed(arguments: dict[str, str], ctx: Any, refusal: Callable[[FieldDictation], str],
+               shown: Callable[[FieldDictation], str]) -> tuple[str, bool]:
+    field = getattr(ctx, "dictation", None)
+    if not isinstance(field, FieldDictation):
+        return "Dictation is not on.", False
+    problem = refusal(field) or field.changed(arguments.get("message", ""))
+    return (problem, False) if problem else (shown(field), True)
+
+
+def preview_send_message(arguments: dict[str, str], ctx: Any) -> tuple[str, bool]:
+    """Said before "approve submit" is asked, and made again when it is given: words changed meanwhile void it."""
+    return _previewed(arguments, ctx, FieldDictation.can_send, FieldDictation.send_preview)
+
+
+def preview_submit_form(arguments: dict[str, str], ctx: Any) -> tuple[str, bool]:
+    return _previewed(arguments, ctx, FieldDictation.can_submit, FieldDictation.submit_preview)
+
+
+def run_submit_form(arguments: dict[str, str], ctx: Any) -> str:
     field = getattr(ctx, "dictation", None)
     if not isinstance(field, FieldDictation):
         return "Dictation is not on."
-    result = field.submit()
+    result = field.submit(arguments.get("message", ""))
     ctx.notes["submit"] = result.evidence
     return result.said
 
@@ -1200,11 +1373,11 @@ def verify_submit_form(_arguments: dict[str, str], ctx: Any, said: str) -> tuple
     return said.startswith("Submitted."), str(ctx.notes.get("submit", said))
 
 
-def run_send_message(_arguments: dict[str, str], ctx: Any) -> str:
+def run_send_message(arguments: dict[str, str], ctx: Any) -> str:
     field = getattr(ctx, "dictation", None)
     if not isinstance(field, FieldDictation):
         return "Dictation is not on."
-    result = field.send()
+    result = field.send(arguments.get("message", ""))
     ctx.notes["send"] = result.evidence
     return result.said
 

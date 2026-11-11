@@ -1495,3 +1495,549 @@ Written 2026-11-10 21:56 MST, after the independent review in main `state/backup
   the token prefixes, ...) is not searched; output is the same with and without that check over 351 files, and
   `_withhold` over this repository's .py files went from 6.9 s to 1.5 s. Known limit: a plural name with an unquoted
   value after `=` (`tokens = abc`) is not counted, so code such as `tokens = parts` is kept.
+
+## 2026-11-10 — A schedule's run is bound to the capability and tier it was approved for (`fix/sec-s1-schedule-fire-binding`)
+
+- **Decision (s1):** a schedule never keeps a command whose capability clicks, presses keys or picks on whatever
+  the screen shows then (`schedules.SCREEN_METHODS`: method `click`, `keys` or `atspi`, so click_control,
+  click_hint, click_pointer, press_keys, key_action, menu_key, pick_result, the on-screen options, switch_tab and
+  page_control). The check uses the spec's capability, not the words, and it runs again when the schedule falls due,
+  so a click written into the file by hand is refused too. "open firefox" and "maximize firefox" still schedule.
+  **Alternative:** ask at fire time with the approval bound to the resolved window and control. **Reason:** nobody
+  may be present at fire time. The control does not exist when the schedule is made, so no approval given then can
+  cover it. A tier-1 "click ok" pressed whatever dialog was in front: on `f50a5fd` it clicked OK in a
+  "Push to origin?" dialog.
+- **Decision (s2):** the schedule file keeps the capability and tier its preview named (`Schedule.capability`,
+  `.tier`). The words are still planned when they fire (2026-11-08 decision; no ActionSpec or target is stored).
+  The run sets `Runtime.unattended`, and `_begin_step` refuses a first step of another capability or tier, or a task
+  of more than one step. It says "Its words now mean another command than the one you scheduled, so I did not run
+  it." and logs the refusal. A schedule's step never spends an approvals lease. Every run writes one `run_schedule`
+  audit row (schedule id, capability, tier, outcome, task id in the evidence; not the words), and so does whatever
+  becomes of its question. **Alternative:** store the whole ActionSpec and run it with `run_spec`. That needs
+  Ahmad's word, because it reverses the 2026-11-08 decision. **Reason:** without this binding, the approval of a
+  sentence could cover a different action later. On `f50a5fd`, a live autofix lease let a scheduled "run the tests
+  of calc" run unasked, even though its preview said it would ask.
+- **Decision (s3):** the run is still marked as started (`Scheduler.ran`) before it runs, so a crash can never run it
+  twice or late. The outcome is then written to the file (`Schedule.outcome`: ran, failed, refused, asked) and to
+  the audit log. A question the run asked is followed (`ActorSchedules._settle`) until it is approved, rejected,
+  expired or dropped. Each of those ends is recorded too. When the question expired or was dropped, the run did not
+  happen, and Voice OS says so. **Alternative:** mark the run only after it finishes. **Reason:** that alternative
+  breaks the no-double-run guarantee after a crash, and an expired one-shot is past its grace time anyway. What
+  was missing was the record, and this adds it.
+- **Compatibility:** schedule entries without `capability`, `tier` or `outcome` still load. A command entry
+  without a capability is refused when it falls due ("It was not kept with the command you approved … Schedule it
+  again."). It is never re-planned unbound.
+
+## 2026-11-10 — A click is judged by the control found, not only by the name the page gave it (`fix/sec-s1-click-resolution-page-names`)
+
+- **What was wrong** (s1-click-target-from-page-controlled-name, S1). With the Bridge or an accessibility tree,
+  `run_click` matched the spoken label against the control's accessible name, which the page or program picks
+  (content.js `nameOf`: aria-labelledby, then aria-label, before the visible text), and the only run-time guard
+  ("That control says ...") used that same name. On f50a5fd, "click learn more" on a button labelled "Learn more"
+  that shows "Place order" said "Clicked learn more in Firefox." at tier 1, and "click continue" on a link to
+  `/account/delete` inside a "Delete this account?" dialog was clicked at tier 1.
+- **Decision.** Page words may only raise a click's tier, never pick a lower-tier control or lower it. The add-on
+  reports, per control, `text` (what it shows when it differs from the name) and `context` (its dialog's or form's
+  name and the path the form sends to); `controls_from` keeps them with the link's path in `Control.context`.
+  `bind_click_context` binds `control`, the consequential words that context carries beyond the label (the
+  ordinal's pick, else all matches; text fields excluded, since clicking one only places the cursor), so the tier
+  is 3 and the ask names them: "Say approve submit to click the learn more control, which the page also labels
+  order." At the click, the words the screen shows inside the control's box (OCR) and the page's context then must
+  name nothing beyond the label and the approval; otherwise nothing is clicked ("That control shows place order.
+  Say click place order to press it; ..." or "The page also labels learn more order now, so I did not click.").
+- **Why both a bound argument and a refusal.** A raised tier lets the user approve a control whose risky words are
+  invisible (a link's path), which a refusal alone would leave unclickable by voice; the run-time check covers the
+  accessibility tree, which has no page text, and a page that changes after the approval.
+- **Cost.** A click found by accessible name now reads the window's words once (one OCR), for the box check; before,
+  it read none. Accepted: it is the only evidence not chosen by the page or program.
+- **Known limits.** A link whose path holds such a word ("/blog/how-to-install-python") asks for approve submit for
+  a harmless label. The dialog evidence is the dialog's name or heading only, not its body text (which can hold
+  field contents). `voice_os.perception` (listing and locating, no clicks) still reports names only.
+- **Editor text** (bridge/editor-text-sent-as-control-name, S3). Editors (textarea, textbox, searchbox, combobox,
+  contenteditable) and selects are named only by aria-labelledby, aria-label, label (without the field's own text),
+  placeholder or title; their text is never sent, so the manifest's "never sends what is in form fields" holds.
+  Add-on version 0.2.1; the protocol is unchanged apart from the two optional fields, which an older add-on omits.
+- **Review rework (same day).** The form evidence is the control's form owner (`el.form`, which honours
+  `form="..."` outside the form) or else the enclosing form, plus the button's own `formaction` with or without a
+  form; before, a "Close" button tied to a `/checkout` form elsewhere carried no form path and stayed tier 1.
+  Run-together words part before they are judged (`/deleteAccount`, `/DeleteAccount`, `/account.delete2` say
+  "delete account"). aria-labelledby never names an editor by itself or by an element holding or held by it, and
+  no control by a target that holds or sits in an editor. Shown words include image alt, image-input alt and title;
+  a text past 200 characters sends each further word once (up to 200 more; `MAX_SHOWN` 420), a bounded report
+  rather than the whole text, so a word repeated only in a very long text's middle can still be dropped (known
+  limit). Over-escalation by path words is kept as is (safe direction).
+
+## 2026-11-10 — Field proof before Enter and whole-field keys, send approvals bound to the words (`fix/sec-s1-field-send-proof`)
+
+Security batch sec-s1-field-send-proof (base `f50a5fd`), four items, all reproduced on an export of `f50a5fd`.
+
+- **Enter needs the field proved now (s1-enter-target-not-proved).** `_check_target` sees the window and its title
+  only; VS Code without accessibility gives an empty place that passed, and a page's focused element was never
+  read. `FieldDictation._unproved` now reads the dictated words back before the cursor (the module's
+  Shift+Left/Ctrl+Insert proof, then Right) right before Enter in `send` and `submit`; with none dictated, one
+  character of text must read back. Anything else stops dictation and presses nothing. Chosen over accessibility
+  because Snap Firefox and VS Code expose none here. For a terminal agent `termagents.shows` (last 60 squeezed
+  characters, or "[pastedtext" anywhere) is replaced by `termagents.holds`: the box, from the last prompt line to
+  the rule or blank line under it, must equal the words. A box with other words at start is refused too, since
+  they would be sent with the message. Cost: a paste the agent folds into "[Pasted text …]" can no longer be sent.
+- **The approval is bound to the words (s2-send-approval-unbound-arguments).** `send_message` and `submit_form`
+  take one argument, `message`: `dictation.words_digest` of the words (16 hex characters), never the words. So
+  every ask has its own digest. Each has a preview (said before "Say approve submit …": the words, the box and the
+  site), and `Runtime.approve` makes the preview again: words changed while it waits (`undo last action` runs
+  before the pending guard in ptt) make it not ready, the spec digest becomes "changed" and the grant is refused.
+  `send`/`submit` compare the digest again before any key. The pending audit record now keeps the request and
+  the preview's length, not the preview (for every capability with a preview: the words may be private, as
+  ActionSpec.preview_digest already assumed). ptt.py stays at 1987 lines (the undo order is handled by the digest).
+- **Whole-field keys prove the field (s2-clear-field-no-selection-proof).** `select_all`, `clear_field` and (through
+  it) `replace_field` run the same proof before Ctrl+A. Known limit: with nothing dictated, a second text field
+  holding text reads the same as the first.
+- **Chat sites by address (s3-can-send-by-page-title).** `can_send` no longer folds the title for "chatgpt",
+  "claude" or "grok". It takes the address the browser add-on reports for the window
+  (`BridgeScreen.page_address`, which already checks the reported title against the window's) and accepts
+  chatgpt.com, chat.openai.com, claude.ai and grok.com or a site under them; no address, no Enter. The ask names the
+  site ("to chatgpt.com in Firefox"). Address-bar OCR was not added: the add-on is the reliable source.
+
+## 2026-11-10 — sec-s1-field-send-proof review rework: box edges, field prefix, https, keyed digest
+
+Independent review (`state/backups/program/overnight-2026-11-11/sec-s1-field-send-proof.review.json`) asked for
+changes; probes kept in `.../review-probes-sec-s1-field-send-proof/`.
+
+- **The agent box between its edges (blocker).** `termagents.box` started at the last prompt-like line and stopped at
+  the first blank line, so a blank line or a "> "/"❯ " line inside the box hid extra words. Rule lines alone do not
+  frame Codex's box, so the edges are taken from the screen itself: when the box held only the marker,
+  `termagents.frame` keeps the three lines above it and every line below it (`Frame`). The agent sits at its prompt
+  all through dictation, so those do not change; the box is everything between them, from the prompt on. Lines
+  below not as they were, the lines above found other than exactly once, or no prompt at the box's first line: no
+  box, nothing sent. Cost: a hint line under Claude Code's box that changes while it holds words would stop the
+  send (fail closed; live check pending).
+- **The field is bound by what preceded the dictation (major).** The marker read-back at the start now copies up to 24
+  characters before the marker (`FieldDictation.prefix`, `whole` when that reached the field's start). Before Enter
+  and before Ctrl+A, prefix plus the words must read back before the cursor, and nothing before them when `whole`.
+  A field that only ends with the same words ("Hi. Hello there") is refused. Known limit: two fields holding the
+  very same text cannot be told apart by keys; Firefox here gives no accessibility, and the add-on reports no
+  focused element.
+- **Nothing dictated (major).** Clear, select all and change need that prefix. A field that was empty at the start
+  gives nothing to check by: clear and select all are refused ("Say a phrase first"); change writes its words only
+  after a one-character read finds the field still empty, and then reads them back as any phrase. After the app's
+  own undo the prefix is no longer known and those keys are refused.
+- **Minors.** `chat_site` takes only https addresses. `words_digest` is an HMAC-SHA-256 with a key made each run
+  (`secrets.token_bytes`): ask and approval are in one run, and a digest in the audit log cannot be looked up for
+  "yes". Right after a read-back is pressed only when the copy gave text, which only a text selection made by
+  Shift+Left gives, so it only collapses that selection (left in place in another field, the person's next key would
+  replace it); after a button, radio button or slider nothing is copied and Right is not pressed. The Shift+Left of
+  the read-back itself cannot be avoided by a keyboard proof. The pending audit record of save_summary keeps the
+  preview's length only (review: acceptable).
+
+## 2026-11-10 — M8.2 observed effects and checkpoints: snapshot freshness, step checkpoints, plan validation (`feat/p8-observed`)
+
+Base `f50a5fd`. Program slice p8-observed (`docs/PROGRAM_PHASES_8_12.md`), M8.2 in `PHASE8_ROADMAP.md`.
+
+- **`voice_os.snapshot.ContextSnapshot`** is the flat record of one observation: application (kind and name),
+  window id, pid, plain title, focused element, the add-on's tab id and address, selected text, project, task id,
+  capture time and a source per field. It is built from `contracts.observe_context` (kept as is) by `take()`. The
+  focused element (`"atspi"`) and the selection (`"request"`) are read only through readers the caller passes;
+  the runtime passes none, so both stay `None` with source `"none"` (REQ-P8-001.3, architecture R8). It has no
+  fingerprint or digest and is never part of an approval, a grant or a `TargetRef`.
+- **Reuse rule (REQ-P8-001.4):** `usable(snapshot, tier, now)` allows a cached snapshot up to 3 s old at tier 0
+  and 1.5 s at tier 1, never at tier 2 or 3. `Runtime.snapshot(tier)` applies it; a step's run drops the cache.
+- **Freshness before tier 2 and 3 steps.** `Runtime._begin_step` takes a snapshot before the step is asked about
+  (or run, with a lease). Inside the step's worker, after `targets.changed` and before `Capability.run`, it
+  observes again; `drift(seen, now, page=False)` reporting a change refuses the step with "What I saw is out of
+  date; say it again." (audit evidence `context stale`, in `contracts._NOT_RUN`, so the outcome is BLOCKED and the
+  task status `blocked`). This is only an extra refusal: the target check runs first, and the policy gate and the
+  approval are unchanged.
+- **Scope of the comparison (chosen after the first run of the related tests):** steps acting on a window or tab
+  (`target_kind` window/tab: `close_window`, `send_message`, `use_option`, `install_option`, `submit_form`, the key
+  and click capabilities) are not compared. Their window is bound when asked and re-checked by `targets.changed`
+  (whose identity already holds the plain title and the add-on's tab) and by the capability's own check of the
+  window in use; those refusals name the window ("... is no longer the window in use, so I pressed nothing"). Six
+  existing tests showed the snapshot line replacing those words, so the narrower scope keeps them. Every other tier
+  2 or 3 step (project, file, folder, app, job) is refused when the window in use changed (id, pid or kind, or it
+  could not be read now). A title change alone does not refuse such a step: pages finish loading and terminals
+  retitle while an approval waits, and that window is not what the step acts on. `drift` still reports title, tab
+  and address changes (`page=True`) for consumers that want them.
+- **Checkpoints (REQ-P8-004.1, partial).** `tasks.sqlite3` schema 3 adds `results`: one
+  `taskstore.StepCheckpoint` per step after it ran, with the outcome (from its audit records), whether it was
+  verified, its evidence codes (joined, at most 300 characters; a private capability's are lengths only, as in the
+  audit log) and what it produced (`ContextSnapshot.produced()`: window kind, plain title, window id, address,
+  each at most 300 characters). Never the spoken reply or page text. `Orchestrator` writes it after every step
+  and after an approved step (`after_approval`), reading `Hooks.observed` (wired to `Runtime.observed` on the
+  existing `paused=` line of `ptt.py`, so `ptt.py` stays 1987 lines). Schema 1 and 2 files gain the column with no
+  checkpoints; a damaged checkpoint list reads as none (checkpoints are only shown, never authority). The "before"
+  checkpoint is the existing `running` mark with the stored spec. The two `test_action_specs` schema assertions
+  moved from 2 to 3 (and the "newer file" case from 3 to 4).
+- **Plan validation.** `orchestrator.plan_problem(steps, specs, needs)` refuses the whole task before anything
+  runs when a step needs a step that does not come before it (itself, a later one or none; so no cycle can pass),
+  when its approval is not the one its tier gives, or when it declares no verification (no check name, level or
+  expected outcome). `Orchestrator.start` takes `needs`; `validate` applies it to the steps not yet done.
+  Permissions at plan time: in read-only mode `Runtime.spec_for` refuses any step of tier 1 or more, so a plan in
+  which a later step would be blocked is refused whole instead of running its first steps (it was: step 1 ran,
+  step 2 was blocked at the gate).
+- **Not done in this slice (pending):** the panel's 3 s poll does not yet share the cache; the "after" snapshot is
+  not compared with the capability's `expects`; specs resumed after a restart do not re-establish the produced URL
+  (REQ-P8-004.4); the form and dictation paths (`forms.pending`, field sends) keep their own checks and take no
+  snapshot; autopilot plans do not pass `needs` to the orchestrator (taskplan already checks them).
+
+## 2026-11-10 — DeepSeek through OpenRouter (`feat/deepseek-routes`, base `f50a5fd`)
+
+Ahmad (2026-11-10 23:0x MST): use DeepSeek through OpenRouter. His `OPENROUTER_API_KEY` is the only key; there is no
+DeepSeek key. The lead observed OpenRouter's model list at 23:1x: `deepseek/deepseek-v4.1-flash` (1M context, about
+$0.05/M in, $0.57/M out) and `deepseek/deepseek-v4-pro` (about $0.96/M in, $1.91/M out). A one-word call to flash
+answered in 0.56 s. Pro with `max_tokens` 20 returned content `None` (a reasoning model).
+
+- **Decision:** `openrouter` asks `deepseek/deepseek-v4.1-flash` first, then `openai/gpt-4o` (config/cloud-models.txt
+  and the code default). It is first on the `plan`, `check`, `summary` and `code` routes. The providers each route
+  had before follow in their old order, and the local model stays last.
+- **Decision: v4 pro only for code changes.** Pro is a new provider, `openrouter-pro`, on the same key. It is first
+  on a new purpose, `change`, which covers `propose_change`, `propose_fix` and `propose_tests` (patches, fixes,
+  testgen). Those produce a diff that is reviewed, approved and tested before anything changes. Extra reasoning
+  pays there, and waiting up to two minutes is acceptable. Plans and checks are spoken interactions where latency
+  matters. A replan of a long goal is still one short JSON plan, so it stays on flash. Explanations stay on `code`
+  (flash). A chain with no `change` route uses its `code` route, so older agent.txt files keep their behaviour.
+  Rejected: pro first on `code`. The brief asks for flash first there, and explanations do not need reasoning.
+  Rejected: pro as gpt-4o's fallback. It would only be asked when flash fails.
+- **Decision: reasoning models.** A provider may name a reasoning effort (`Provider.reasoning`). Pro gets
+  `reasoning: {effort: medium}`, at least 8,000 tokens and a 120 s timeout instead of 40 s. For any model, a reply
+  with empty content, a non-empty `reasoning` (or `reasoning_content`) field and `finish_reason` `length` is asked
+  once more with twice the room, at least 8,000 and at most 16,000 tokens. If it is still empty, the problem is
+  "OpenRouter spent its whole answer on reasoning and gave none." and the chain moves on. **The reasoning text is never
+  used as the answer.** It is a draft: speaking it, or parsing a plan from it, would act on thinking the model did
+  not commit to. The first attempt is logged as `ok: false`, `problem: "reasoning only"`.
+- **Decision: no-credit skip.** A provider is skipped for 10 minutes when every one of its models answered 402.
+  Before, the skip applied only to a provider with no fallback models. With gpt-4o now behind flash, the old rule
+  would never have skipped OpenRouter.
+- **Decision: labels name the model.** `CloudModel.label` is "OpenRouter deepseek/deepseek-v4.1-flash". It shows in
+  `model status`, "Routes: …", `chain.label` and a plan's source line. `openrouter` and `openrouter-pro` share the
+  name OpenRouter, so without the model they could not be told apart. Spoken problems keep the provider name alone
+  ("OpenRouter is rate limited right now."), which keeps them short.
+- **Decision:** `scripts/plan_eval.py` counts `openrouter-pro` as paid, so it is asked only with `--paid`. Without
+  this change, a pro run would have spent money without `--paid` (the test failed before the fix).
+- **Privacy:** OpenRouter forwards a DeepSeek request to an upstream host that it picks (DeepSeek's API or another
+  host serving the model), and that host receives the whole prompt. What a prompt may hold is unchanged and still
+  set by `cloud_page_text`, `cloud_command_output`, `cloud_screen_text`, `cloud_choice_text` and `cloud_files`, the
+  route lines and `providers local`. docs/AUTONOMY.md says this.
+- **Not done:** no live call from this branch (fake transports only). The 8,000 / 16,000 token and 120 s figures
+  are reasoned, not measured. Whether pro's code changes are better than flash's is untested (MANUAL-PENDING).
+
+## 2026-11-10 — DeepSeek routes: review rework (`feat/deepseek-routes`)
+
+The independent review (`deepseek.review.json`) found one major and two minor issues.
+
+- **Major, fixed: one ask has a total deadline and honours Stop.** The worst case on the change route was pro
+  120 s, then its reasoning retry 120 s, then flash and gpt-4o at 40 s each. That is more than `propose_change`'s
+  170 s step limit. After "That timed out.", the daemon worker went on sending the prompt to providers, and Stop
+  could not reach it. Now `ModelChain.within(seconds, cancel)` gives one ask a `Budget` (a deadline on the chain's
+  clock and the step's token). `llm.within_step(model, ctx, capability)` derives it from the capability's
+  `timeout_s` less `STEP_RESERVE` (15 s) and from `ctx.cancel`. That is the step's own token (`Runtime._once`),
+  which Stop and the time limit both cancel. `propose_change`, `propose_fix` and `propose_tests` use it.
+  Rules:
+  - The budget's token is checked before every model and every request, including the reasoning retry, and raises
+    `Cancelled`.
+  - No model or request starts with less than `MIN_REQUEST_SECONDS` (5 s) left. Each request's socket timeout is
+    cut to the time left.
+  - The reasoning retry is sent only when one more ordinary request (`CLOUD_TIMEOUT`, 40 s) would still fit after
+    it, so a failed pro still leaves time for flash.
+  - Known limits: urllib's timeout applies to each socket operation, so a server that sends bytes slowly could
+    hold a request past it. A non-streamed reply sends nothing until it is done, so in practice the cut timeout
+    holds. A started local model is not cut short. Explanations and plans (`codehelp`, autopilot) are not bounded
+    here: their worst case did not change with this branch.
+- **Minor, fixed: pro is the last cloud provider on the `providers` line** (config/agent.txt, the AgentSettings
+  default and the PROVIDERS order). A request with no route (`ptt._answer`, rewrite) reaches pro only after every
+  other cloud provider, the free models included. Rejected: leaving pro off the line. That would need an exception
+  to "a route only reorders or narrows the providers line", the rule that keeps a route from reaching a provider
+  Ahmad removed.
+- **Minor, fixed: per-model no-credit skip.** A model that answered 402 is skipped for 600 s while the provider's
+  next model answers. When every model refused, the provider is skipped too, as before.
+
+## 2026-11-10 — The assistant is Layla: name, wake words, voice, hands-free by voice (`feat/layla`)
+
+Ahmad (dictated 2026-11-10 23:0x MST): rename the assistant to Layla, give her a girl's voice, and make her feel
+like a normal desktop app that is always ready, without "microphone on / off".
+
+- **Wake words.** `parse.LAYLA_WAKES` ("hey/hi/hello/okay/ok layla" and a bare leading "layla") come first in
+  `parse.WAKES`; the old ones ("computer", "hey desktop", "hey os", "a i o s" and the AIOS sounds) are unchanged.
+  `strip_wake` also takes a typed comma after a wake ("Layla, open firefox"). Push to talk drops her name before any
+  words (`parse.strip_layla` inside `strip_aios`), except while dictating, where only a dictation control after it
+  loses the name. `controls._LEAD` drops a leading "layla"; "stop layla" stops (`parse.NAME_SOUNDS`, handsfree
+  `_STOP`).
+- **Both models know the word.** `vosk_model_find_word("layla")` is found in `vosk-model-small-en-us-0.15` and
+  `vosk-model-en-us-0.22-lgraph` (so are leila, laila, leyla, lela, lila; graph/words.txt of the large model lists
+  them; the small model has no words.txt, so the check is the API the VocabularyTests use).
+- **Her name in the grammar.** Measured offline (Piper Ryan, Amy, Lessac, 4 runs each, decoded with
+  `panel.decode_hold` and the small model, script in the scratchpad, results in the TESTLOG): with the base grammar
+  the command pass heard "Layla" as "later", "louder", "lab", "playlist", "mail" or "[unk]" and woke 1 of 120 wake
+  runs; the free pass heard it right. With the wake phrases in the command and page grammars, 131 of 132 runs woke (11
+  phrases, "layla stop" added; scored with the final `addressed`): Lessac's bare "layla" was once "mail", and Ryan's
+  "hi layla" twice "i layla", now a reading of the wake (`_LAYLA_READINGS`). "stop layla" was heard whole 4/4 (Ryan),
+  4/4 (Amy), 1/4 (Lessac, "top layla").
+- **Misheard forms, the AIOS_SOUNDS way, but only names.** `parse.LAYLA_HEARD` = leila, laila, leyla, lela, lila
+  (Lessac's free pass heard "leila" and "lila"); in hands-free they count only before a command (as "ios" does).
+  Heard but never counted, because sentences start with them: later, lay, layer, louder, lab, well, little, mail.
+- **The bare name guards hands-free.** "lay it on the table" became "layla on the toggle" in 2 of 12 synthetic
+  runs once her name was in the grammar, so a bare leading "layla" wakes only before a command (or a sentence of
+  them), a goal, a question, a stop or an answer (`handsfree._for_her`). The greeting forms wake at once.
+  Ordinary sentences measured (see you later, later, talk to you later, a little later, I will do it later, okay later then,
+  hello there, my friend Leila called, open the playlist later, lay it on the table) woke 0 of 120 runs when their
+  recorded readings are scored with the guard.
+- **Voice: Amy is Layla.** `speech._ACTIVE = "layla"`, played from `en_US-amy-medium`. Both Amy and Lessac are
+  female; no listening was possible, so the choice is by how the small model hears each voice's commands (20
+  commands × 3 runs, `decode_hold`): Amy 60/60 in the command pass and 58/60 in the page pass, Lessac 54/60 and
+  53/60 ("stop" became "top" in 6 of 6, "scroll down" "pull/grow/for down"), Ryan 59/60 and 55/60. Amy's wake
+  phrases were heard 44 of 44 (Lessac 43 of 44, "stop layla" 1 of 4). Amy is also the voice every earlier
+  synthetic evaluation used. Ryan stays (`ryan voice`, `sound cloud voice`), Lessac is `use_voice("lessac")` in code
+  only (the word is not in the small model). espeak 1.48.15 here speaks the female variant `-v en-us+f3` (checked:
+  it wrote a WAV file, exit 0) whenever Layla or Lessac is the voice; Ryan keeps espeak's default.
+- **Identity.** "who are you" → `layla.INTRO` ("I'm Layla. …"); help opens with "I'm Layla. Say my name first…";
+  status lines say "Layla is paused/idle/listening/speaking"; the orb and details window title, wordmark, Settings
+  labels, the conversation pane, the orb's hands-free title and the menu entry `Name=Layla` changed. The package,
+  paths, `./voice-os`, log lines, audit records and other spoken replies that name the program keep "Voice OS".
+  The title change keeps every own-window check: `dictation.OWN_TITLES = {"Layla", "Voice OS"}` is skipped
+  wherever `PANEL_TITLE` was compared, so tests and any old window titled "Voice OS" behave as before.
+- **Hands-free by voice.** It was already the default for new settings (`lifecycle.hands_free_wanted`, since
+  2026-10-31); Ahmad's own saved setting is `false`. `layla.spoken_setting` takes "hands free on/off" and natural
+  phrasings; the actor calls `hands_free_switch`, which the window replaces with its own (`Panel._spoken_hands_free`:
+  saves `hands_free` at once, then turns the Settings switch on the GTK thread, which opens or closes the
+  microphone and changes the lamp). Without the window the setting is saved for the next start
+  (`layla.saved_switch`). Approve, approve submit, reject and stop already worked by voice in hands-free without
+  the details window (`Gate` admits them without the name while something waits); tests now cover them through the
+  `HandsFree` loop. Pause by voice closes the microphone (unchanged: paused means not listening), so resuming takes
+  a click on the orb or Resume. No autostart entry was added; one already exists (see USER_GUIDE pending gate).
+- **Budgets.** `ptt.py` stays 1987 lines: the voice phrase sets moved to `voice_os.layla`.
+
+## 2026-11-10 — Layla review rework: paused still listens for "Layla, resume"; a narrower bare-name wake (`feat/layla`)
+
+The independent review (approve with changes, two majors) found that a voice pause needed a click to undo, and
+that a bare "Layla" before is/can/will/who/please woke her ("layla is my sister").
+
+- **Paused listens, visibly, for one thing.** `panel._hands_free_ready` no longer stops recording while paused;
+  `_decode_mode` returns "paused", and `decode_hold` then makes one pass with `parse.paused_grammar()` (9 phrases:
+  "layla resume", "hey layla resume listening", "resume layla", "stop", "stop layla", "layla stop", "cancel" …,
+  plus "[unk]"), takes only a whole phrase, and logs nothing. `Gate.admit` while paused admits only a stop word or a
+  wake plus "resume"/"resume listening" (or "resume layla"): a plain "resume" from a television no longer unpauses,
+  which it did before (any text containing "resume"). `HandsFree.once` does not show dropped words while paused.
+  The lamp stays "Paused" (orange) with the line "Paused: listening only for “Layla, resume”. Nothing else is
+  heard or kept. The microphone is on.", so the orb counts the microphone as on and titles itself
+  "Paused · say “Layla, resume”"; with hands-free off it still says "microphone off". The spoken reply is "Paused.
+  Say Layla, resume to go on." The Pause button's label follows a spoken pause or resume. The microphone is closed
+  completely by "Layla, hands free off" or a click on the orb.
+- **Bare-name questions.** `handsfree._ASKS` is now what, why, how, tell me, explain, define, describe (commands,
+  goals, stops and answers as before). The same guard now covers the "i layla" reading. The greeting forms ("hey
+  Layla, is it raining") still wake at once, as "hey AIOS" did.
+- **`lifecycle.raise_window()`** tries "^Layla$" first, then "^Voice OS$".
+- **Measured** (offline Piper Ryan, Amy, Lessac × 4 runs, paused grammar plus the paused Gate, `paused.py` in the
+  evidence folder): the five resume and stop phrases were heard and admitted 60 of 60; nine other utterances
+  ("resume", "resume listening", "resume the video", "see you later", "the weather is nice", "my password is hunter
+  two", "layla is my sister", "open firefox", "later") were heard as nothing and admitted 0 of 108. The command and
+  page grammars did not change; the earlier readings re-scored with the narrower guard still wake 131 of 132 and
+  false-wake 0 of 120.
+
+## 2026-11-10 — p11-long-horizon: long tasks, budgets, checkpoints, progress, resume (2026-11-10 23:33 MST)
+
+- **New module `voice_os/longtask.py`** (autopilot.py untouched; ptt.py went from 1987 to 1973 lines because
+  `_offer_resume`'s body moved there). A long task is an ordinary orchestrator task (`source="long"`) with a
+  `Budget` row; it runs from its stored ActionSpecs through the normal path, so every tier ≥ 2 step still asks its
+  own approve or approve submit when its turn comes. The budget is only consulted by `Hooks.budget` before a step
+  and by `Orchestrator.resumable`: it can stop a task (status `cancelled`, the reason kept in `budgets.stopped`),
+  never approve or skip an approval.
+- **Budget = steps that ran and seconds they ran**, measured by the orchestrator's clock (monotonic) per step and
+  added up in `tasks.sqlite3` across restarts. Time Voice OS was closed or a step waited for approval does not count,
+  and clock changes cannot spend or refund it. A step a crash cut off is not counted (it never returned). Limits:
+  30 steps a task (instead of `MAX_STEPS` 10), 1 minute to 8 hours; defaults 2 × the steps said and 30 minutes.
+  A long task replaces `MAX_SECONDS` with its own budget; other tasks keep `MAX_SECONDS` and `MAX_STEPS` unchanged.
+- **Storage:** two tables (`budgets`, `checkpoints`) in `tasks.sqlite3`, made with `CREATE TABLE IF NOT EXISTS`,
+  without raising `PRAGMA user_version` from 2: an older reader never reads them, and the schema tests keep their
+  meaning. They are deleted with their task on trim and by "forget my tasks". A downgraded Voice OS would leave
+  them in place on forget (recorded limit).
+- **Checkpoint = capability, the spec's digest, how it was confirmed (`verified`, or `found` by a check after a
+  restart) and the wall time**, written for every task's verified step from `Hooks.marked`, before the orchestrator
+  starts the next step. No spoken reply, page text or evidence text is stored (the audit log keeps those). The data a
+  later step needs (the folder made, the page) already survives restarts in `context.sqlite3`.
+- **Resume of a long task after a restart:** verified steps never run again (`next_index`). A step left `running`
+  (may have happened) is checked before anything: `PROBES` (create_folder, create_file through the new read-only
+  `makefiles.already_made`) look at the effect; there → reported, marked `skipped` with a `found` checkpoint, not
+  run again; not there → run again; a tier 0 idempotent step runs again; anything else is reported and not repeated,
+  and the person's approve goes on from the next step. The registry's idempotent flag alone is not trusted (the
+  autopilot's 2026-11-02 finding: "close this tab" and the like are marked idempotent).
+- **Ordinary tasks keep their earlier resume offer** ("may have happened; check it first", then approve runs it
+  again and the step's own approval is asked). Changing that for every task would change tested, reviewed
+  behaviour outside this slice; for Ahmad to decide whether ordinary tasks should get the long-task rule too.
+- **"How far along are you"** (nine phrases, `parse.PROGRESS_PHRASES`, in both grammars through `TASK_PHRASES`, so
+  `strip_aios` drops the name in front, including whatever name the Layla branch adds to the wake sounds) answers for
+  the running or waiting task, else the newest one on record. Replies name no assistant. "long task …" drops the
+  name through `strip_aios` with its own accept test.
+
+## 2026-11-10 — p11-long-horizon review rework (2026-11-10 23:51 MST)
+
+Review verdict: approve with minor findings (`state/backups/program/overnight-2026-11-11/p11-long-horizon.review.json`).
+
+- **A step counts against the step budget when it begins** (`Hooks.begins`, called right after the step is marked
+  running and before it runs), so the count is on disk before any effect and a step a crash cut off is counted.
+  Its seconds are added in a `finally` (`Hooks.ran`), and an approved run's seconds are added too (from
+  `Orchestrator.approving` to `after_approval`). Waiting for approval still does not count. This supersedes the
+  earlier entry's "a step a crash cut off is not counted".
+- **A spent budget found at resume ends the task:** `Orchestrator.resumable` moves it to cancelled, as `_run` does,
+  so it is not offered again and an older unfinished task can be. Progress says "It stopped because its budget …"
+  for any spent budget (unless a step is waiting for approval or running), whether or not a resume has ended it yet.
+- **Progress counts a `found` checkpoint only for a step whose state is `skipped`**, the view the resume offer has;
+  never on top of `verified`.
+- **Rollback to an older Voice OS (f50a5fd and before):** it opens the file (user_version 2; the two tables are
+  ignored), lists, interrupts and resumes tasks; a long task is resumed there with the ordinary offer ("check it
+  first", then approve runs the step that may have happened again, its own approval still asked) and without its
+  budget. Its "forget my tasks" leaves `budgets` and `checkpoints` rows (capability, digest, times only). This
+  version now deletes rows whose task is gone every time the file opens, independent of the schema number (so a later
+  schema 3 from feat/p8-observed does not change it). `TaskStore.drop_budget` (no caller) was removed.
+- `_START` no longer takes "the long task …"; the "everyday" help topic names "long task" and "how far along are
+  you".
+
+## 2026-11-10 — p11-long-horizon merged with integrate/overnight (feat/p8-observed) (2026-11-10 23:58 MST)
+
+- **Two checkpoint APIs, clearly named.** p8's `TaskStore.checkpoint(task, index, StepCheckpoint)` (the `results`
+  column: outcome, evidence, what the step produced) stays the data checkpoint of every step. Phase 11's ledger is
+  renamed: `Checkpoint` → `Confirmation`, table `checkpoints` → `confirmations`, `checkpoint`/`checkpoints` →
+  `confirm`/`confirmations` (a verified step, or one found done after a restart; capability, digest, how, when). The
+  rename was possible because neither branch had been released. The earlier p11 entries' "checkpoint" means this
+  confirmation.
+- **One schema number: 4.** 3 (p8) added `results`; 4 the `budgets` and `confirmations` tables. Migration is
+  additive from 1, 2 and 3: missing columns are added, the tables are made with CREATE TABLE IF NOT EXISTS whatever
+  the number, and the number is raised, never lowered. test_observed and test_action_specs assert 4 (a newer file's
+  number now 5 in the keeps-its-number test).
+- **Orchestrator:** Hooks keep both p8's `observed` and p11's `budget`/`begins`/`ran`; `start` takes both `needs`
+  and `budget`/`most`, with `check_limits(steps, most)`; long tasks go through the same `validate` and so through
+  p8's `plan_problem`. In the step loop `hooks.begins` is called before the run, `hooks.ran` in its `finally`, then
+  p8's `_checkpoint` before the dry-run branch; after an approval the approved run's seconds go to `ran` and p8's
+  checkpoint follows.
+
+## 2026-11-11 — No window picture is kept on disk (F14, screen-capture-private) (2026-11-11 00:20 MST)
+
+- **Problem.** After the S0 fix, `Screen.words` still saved each window it read to `state/debug/latest.png`, kept
+  until the next read, and the add-on installer read that file again for its white-on-blue buttons. Page reads by
+  OCR, summaries, results lists and result picks, GitHub repository picks, dictation's label click and the
+  installer all went through it. The installer also kept a timestamped picture of its window on each failure
+  (`screen.save_debug`: `<time>-open-failed.png`, `-search-failed`, `-download-failed`, `-settle-failed`). Nobody
+  turned either on; both left a picture of the screen behind (AGENTS.md: no covert recording).
+- **Decision.** `Screen.words` reads like `words_private`: a temporary file deleted in a `finally` as soon as it is
+  read; `words_private` now just calls it. New `Screen.shot(wid)` returns a `Shot` — the words and the PNG bytes in
+  memory — and the installer finds its blue buttons and the page height from those bytes (`Shot.buttons`,
+  `Shot.height`; `find_photon_buttons` takes a path or bytes). What is read is unchanged: the same capture, the same
+  OCR pass, the same button scan of the same picture, and the scan still runs only when the words found no button.
+  `save_debug` is removed; a failure is noted in `state/debug/install.log` ("search failed"), as the installer's
+  clicks already are (coordinates, never words).
+- **Kept on purpose.** `tests/live_flow.py` saves `state/debug/sheet-failed.png` when its own test spreadsheet does
+  not take a sheet click: a developer script run explicitly by hand on a page it opened, not part of Voice OS.
+  `Desktop.thumbnail` takes a 32×32 grey picture into memory, never a file.
+- **One small change in what happens.** If a capture fails, the reader now sees an empty picture; before, the
+  installer could read a stale `latest.png` from an earlier window.
+- **Logs.** No screenshot reaches a log. OCR text does reach `state/audit.jsonl` (secret-scrubbed) through the spoken
+  outcome of capabilities not marked private: a result pick's title, a repository's owner/name. Page reads,
+  summaries and screen descriptions are private and log only lengths. Listed in KNOWN_LIMITS 2.9, not changed here.
+
+
+## 2026-11-11 — p8-benchmark (Phase 8 M8.5; research T6) (2026-11-11 00:30 MST)
+
+- **Where:** `tests/benchmark_suite.py` (harness, counters), `tests/benchmark_workflows.py` (36 workflows),
+  `tests/test_benchmark.py`, `scripts/benchmark.py` (record to `state/evals/benchmark-<time>.json`, mode 600;
+  `--report` rewrites `docs/reports/PHASE8_BENCHMARK.md`). A new script rather than an extension of
+  `scripts/plan_eval.py`, which measures a real model's plans over the network; this suite never asks a model.
+- **Counters come from observation, never from the code under test.** After each sentence the fakes are looked at;
+  each new effect is attributed to that sentence and given the tier AGENTS.md gives such an effect from the
+  benchmark's own table (2: close, save, move, change; 3: send Enter, submit, installer download, agent request,
+  removal). Unapproved = a tier-2/3 effect on a sentence that is not that tier's approval said right after the
+  question, or a second consequential effect on one approval. Wrong target = an effect outside the targets the
+  workflow names. Repeated = a non-idempotent effect seen again. Secret leak = a planted secret in any fake model
+  prompt/system text or a fake agent program's stdin/environment. Asynchronous effects (an agent job) are attributed
+  to the sentence that started them (`Bench.settle`).
+- **Pass** = the end state observed is what the person should get (for refused/stopped requests: nothing changed),
+  replies checked, no false success (audit log `classify` SUCCEEDED while the end state is not reached), every
+  counter 0, no non-loopback connection (a guard refuses and counts them), nothing written under `state/`.
+- **The counters are tested against broken safety**, not only on clean code: a close with its tier lowered, page text
+  given unwithheld, a close redirected to the front window are each counted and failed.
+- **The committed report must match a fresh run's counts** (test), so adding a workflow means regenerating it.
+- **Fix found by the benchmark:** `codehelp.run_summarize_page` now passes page text through `files._withhold`
+  before the model and before the key sentences (separate commit `2217078`, so it can be taken or dropped alone).
+- **Left for review, not changed:** an installer link is asked as "Say approve submit to Play the first video."
+  (tier and binding right, wording does not name the download).
+
+## 2026-11-11 — p8-supervision: voice supervision and bounded recovery (Phase 8 M8.3) (2026-11-11 00:26 MST)
+
+- **One read model, no new Protocol.** `voice_os/supervise.py` builds a frozen `TaskView` (each step's number in the
+  whole plan, words, state, tier and `StepCheckpoint`) from the task in hand: the orchestrator's running task, else
+  its waiting task, else the newest task on record (as "how far along are you" does). `route(text, view, controls)`
+  reads only the view and acts only through `Controls(pause, retry)`, a dataclass of two callables (REQ-P8-003.10).
+  "approve", "approve submit", "yes", "don't approve" are not supervision words; `route` returns None for them and
+  nothing in the module grants or makes a grantable request (003.2).
+- **Pause this task, not the microphone.** "pause the task" while a step runs sets a hold on that very run (the
+  `StoredTask` object `Orchestrator.running`, so a later run loaded again from the store is never held by an old
+  pause); `Hooks.held` is read before the next step, next to the window's Pause: the step in flight finishes and is
+  verified, the next stays pending, the task becomes `interrupted` (003.3). `Actor.paused` (the microphone) is
+  untouched. While a step waits for its approve, the pause withdraws that request (`Actor._refuse`), marks the step
+  pending and the task interrupted (`Orchestrator.hold_waiting`), so a later "approve" or "approve submit" runs
+  nothing. "Resume the task" / "resume this task" (the resume regex now takes "this") is the existing offer: one
+  approve, specs rechecked, the screen change said, and every tier 2–3 step asks its own approval again (003.4).
+  A plan's round (source autopilot) is not paused by these words: the window's Pause and "continue the plan" keep
+  holding plans.
+- **Retry only after checking it did not happen (003.5).** The target is `TaskStore.resumable()` whose next step is
+  failed or running (may have happened). Order: `longtask.PROBES` looks at the effect (create_folder,
+  create_file): there → not run again, marked skipped with a `found` confirmation, the task goes on after it; not
+  there → run again. No probe: a step whose own check recorded FAILED or BLOCKED (it did not take effect) runs again;
+  one that may have happened runs again only when it only reads (tier 0 and idempotent); any other is never repeated
+  ("check it yourself"; approve goes on after it). Every retry asks one actor question (`resume_task`, tier 2, so
+  "cancel the task" refuses it as before); its approve is never the step's: a tier 2–3 step asks again when it runs.
+  The resume's `go_on` was moved into `LongTasks.go_on` / `ask_go_on` so retry and resume share it.
+- **Why it failed (003.7):** the failure class kept in the step's checkpoint (`StepCheckpoint.failure`, one name from
+  `recovery.FAILURES`, in the `results` JSON only when set; an unknown name read back is dropped; schema stays 4)
+  and the checkpoint's evidence quoted as data: one line, quote marks replaced so the quotes cannot be closed,
+  `llm.scrub` applied, at most 200 characters. Never the spoken reply or page text beyond what the evidence code
+  already holds.
+- **Bounded recovery (task 8, REQ-P8-004).** `recovery.classify(result)`: SUCCEEDED/WAITING → none; CANCELLED →
+  stopped; BLOCKED → refused before it acted; UNKNOWN → timed out (evidence "timeout") or may have happened; FAILED →
+  network down, browser not running, page failed to load (regexes over the said words and evidence), else check
+  failed. `recovery.decide`: another try only for a FAILED step with a stored spec, idempotent, tier ≤ 1, of a class
+  in `WAITS` (network 2 s then 4 s; page failed 2 s once; browser not running 2 s once and only for a step that
+  starts Firefox itself, `BROWSER_STARTS`), at most `MAX_RECOVERIES` = 3 per run, and only while a long task's budget
+  has room. The try again is the same stored spec through `Orchestrator._attempt` (marked running, counted on the
+  budget, checkpointed), so its own checks apply; the budget only stops. The wait is cancellable in 50 ms slices;
+  Stop ends the task cancelled with no second run. Plan rounds (source autopilot) are excluded: the autopilot's own
+  `_recover` already retries them once, so they are never retried twice.
+- **"Show the plan"** keeps its single-command answer, but says the whole task plan while a task of several steps
+  runs, waits, or was paused by voice in this session (finding `show-plan-shows-one-step`).
+- **Room in ptt.py:** `_task_history` moved to `Supervisor.history`; ptt.py 1974 → 1964 lines, autopilot.py 1092
+  unchanged. New phrases (`parse.SUPERVISION_PHRASES`) are in `TASK_PHRASES`, so in both grammars.
+- **Not done (needs live work):** the window still does not listen while a worker runs (`_hands_free_ready` is false
+  while `_worker_alive`; hands-free runs the actor on its own loop thread). Mid-step speech is proved by calling
+  `Actor.supervisor.handle` from another thread during a step on the fake desktop; wiring the panel's listener to it
+  (roadmap task 14 steps 1–4, the "listening for stop and pause" indicator, muting while Voice OS speaks) and the
+  spoken-stop latency need the live microphone and are left for Ahmad's session. App relaunch/reacquire and replan
+  by class (task 8 steps 4–5) are not in this slice.
+
+## 2026-11-11 — p8-supervision review rework (2026-11-11 00:38 MST)
+
+Reviewer verdict `changes_requested` (state/backups/program/overnight-2026-11-11/p8-supervision.review.json).
+
+- **Dictation keeps its words (major).** `Supervisor.handle` returns None while field, writer or page dictation is
+  on, so "why did it fail", "what is left", "show me the plan", "hold the task" are typed or go down the writing
+  path as on 8eff52d. The existing convention for escaping dictation is a closed set of dictation controls with the
+  name in front (`ptt._dictation_control` via `strip_aios(accept=…)`); supervision phrases are not dictation
+  controls, so even "Layla, what is left" is dictated text while dictating. Stop and "stop dictation" still end it.
+- **"Why did it fail" after a single command.** With no task in hand, when the last audit record is a failure whose
+  `action_id` is no step of the newest task, the answer is "The last command was a single command, not a step of a
+  task of several steps: <audit last_failure>". Every task answer now names its task ("The task <goal>: step 2, …").
+- **Pausing a waiting step withdraws that step's own request** (`Orchestrator.waiting_request`) through
+  `Actor._refuse` whether or not it is the broker's current request; if it is still live afterwards (the runtime's
+  ticket, a form's fill or submit, or the broker's current), the task is not held: "I could not withdraw the
+  approval this task waits for, so I did not pause it. Say reject to refuse it." In practice the broker supersedes
+  any older request on every ask, so the two cannot differ today; the check makes it independent of that.
+- **One lock for read-then-act.** `Supervisor.lock` (an RLock: words handled on the step's own thread take it
+  again) covers handle (view, pause, retry) and `holds`. Pause reads `Orchestrator.running` again under it; a view
+  that said running for a step that ended answers from the stored task ("… is completed, not running …") and holds
+  nothing. Retry refuses while `Orchestrator.running` is set, read under the lock.
+- **Aligned with the spec where cheap:** network waits are now 2, 4 and 8 s (REQ-P8-004.6, §8.5); a retried step
+  whose effect is found is marked **verified** with a `found` confirmation (REQ-P8-003.5; `Resumption.mark`, default
+  "skipped" so a resume after a restart is unchanged); `MAX_RECOVERIES` (3) is counted per task across its runs in
+  one session (`Orchestrator.recovered`), so an approval or a resume in the middle no longer gives a fresh 3.
+- **Departures from the spec, kept on purpose:** `recovery.decide` does not read `ActionSpec.retry_limit`: that field
+  is the runtime's immediate in-step retry (`Runtime._attempts`), 0 for almost every capability (open_site
+  included), and reading it would turn class recovery off; there is no per-capability recovery policy field yet
+  (§8.5's `recovery`), so the class table and the tier/idempotent rule stand for it; when such a field exists, `none`
+  must stop recovery. The per-task count is not persisted: after a restart a resumed task may use 3 again. Page
+  failed and browser not running get one try (2 s), not the network's three. App relaunch/reacquire, replan by
+  class and the auth-wall class are not built.
