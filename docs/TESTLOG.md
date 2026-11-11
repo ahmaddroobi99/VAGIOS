@@ -2337,3 +2337,22 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
   press Enter there once. Say approve submit …'), also fails on a plain export of 9d4e8a9 (1 failed, 3 passed), so it
   comes from integrate/overnight, not from this merge. `mypy --strict src`: Success, 120 files. ruff: clean. Catalog:
   up to date.
+
+## 2026-11-11 — p8-supervision (Phase 8 M8.3) (2026-11-11 00:26 MST)
+
+- New `tests/test_supervise.py`, 18 tests. Fail-before on an export of `8eff52d`
+  (`state/backups/program/overnight-2026-11-11/exports/base-8eff52d-supervision`, PYTHONPATH=<export>/src:<export>,
+  under the lock): the file fails to collect (`ImportError: cannot import name 'recovery' from 'voice_os'`); a copy
+  without the unit classes that import the new modules (`tests/test_supervise_behaviour.py` in the export) gives **6
+  failed**: the mid-step pause (IndexError: no supervisor heard it), "show me the plan" and friends ("I did not catch
+  that."), the retry and why-it-failed tests ("No command does that, and answering questions needs the local
+  model…"), and the network recovery ("Step 2, navigate to git hub: I could not connect to GitHub: the network is
+  down."). Output: `state/backups/program/overnight-2026-11-11/p8-supervision.before.txt`.
+- After, in the worktree under the lock: `tests/test_supervise.py tests/test_orchestrator.py tests/test_longtask.py
+  tests/test_parse_golden.py tests/test_voice_regression.py tests/test_m2.py`: **84 passed, 80 subtests**.
+  `VocabularyTests` ran with the models present (not skipped): 1 passed, so every new grammar word is in the small
+  model. Every test file importing voice_os.orchestrator, taskstore, longtask, ptt or parse (47 files): **1166 passed,
+  3984 subtests passed in 69.82s**. `mypy --strict src`: Success, 123 files. `ruff check src tests scripts`: All
+  checks passed. `scripts/capability_catalog.py --check`: up to date. Golden fixture unchanged.
+- Line counts: ptt.py 1964 (was 1974), autopilot.py 1092.
+- Live checks (microphone, real desktop, real network): MANUAL-PENDING.

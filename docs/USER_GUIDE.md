@@ -465,6 +465,47 @@ yourself.", and `approve` goes on from the step after it. Each verified step lea
 `state/tasks.sqlite3` (what the step was and when it was confirmed, never what was said or read);
 `forget my task history` deletes them with the tasks.
 
+### Watch over a task: the plan, pause, retry, why it failed (Phase 8)
+
+```text
+Layla, show me the plan
+Layla, pause the task
+Layla, resume this task
+Layla, retry the failed step
+Layla, why did it fail
+Layla, what is done and what is left
+```
+
+These work for the task of several steps in hand, or else the newest one on record. None of them ever approves
+anything: `approve` and `approve submit` still go only to the step that asked.
+
+- `show me the plan` says every step by its number with its state: done, failed, may have happened, not run again,
+  running now, waiting for your approval, or to do (and, for a step that asks, "it asks approve when it runs").
+  `show the plan` says the same while such a task runs, waits, or is paused.
+- `pause the task` holds this task, not the microphone: the step that runs now finishes and is checked, and the next
+  one does not start. If a step was waiting for your approval, that request is withdrawn, so `approve` runs nothing
+  of it until you resume. `resume the task` or `resume this task` says what is done and waits for `approve`; a step
+  that needs `approve` or `approve submit` asks again when its turn comes.
+- `retry the failed step` first checks whether the step happened. When Voice OS can look at what it makes (a folder
+  or a file) it looks: there already, it is not run again and the task goes on after it; not there, it runs again.
+  A step whose own check said it did not take effect runs again. A step that may have happened unseen is never
+  repeated, unless it only reads: "… may have happened, and I cannot check it, so I will not run it again; check it
+  yourself." Each way waits for one `approve`.
+- `why did it fail` names the kind of failure (the network was down, the page failed to load, the browser was not
+  running, it ran past its time limit, it was refused before it acted, its check found the effect missing) and
+  quotes the evidence the step recorded.
+- `what is done and what is left` lists the steps done and the steps left, by number.
+
+When a step fails because the network was down, the page did not load, or Firefox was not running and the step opens
+a page itself, Voice OS waits a moment and tries that one step again: up to two more times for the network (after 2
+and 4 seconds), once for a page or the browser, and at most three times in one task. You hear "Step 2 failed: the
+network was down. I try it once more in 2 seconds." Only a step that is safe to repeat (it changes nothing that
+needs approval, and repeating it does no harm) is tried again; `stop` ends the wait. A plan (`autopilot …`) keeps
+its own retry.
+
+Not yet: while a step is running, the window does not listen, so say these words between steps or when a step waits
+for you. The window's Pause button still pauses listening as before.
+
 ### Continue the plan
 
 ```text

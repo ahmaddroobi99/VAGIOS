@@ -1906,3 +1906,55 @@ Review verdict: approve with minor findings (`state/backups/program/overnight-20
   p8's `plan_problem`. In the step loop `hooks.begins` is called before the run, `hooks.ran` in its `finally`, then
   p8's `_checkpoint` before the dry-run branch; after an approval the approved run's seconds go to `ran` and p8's
   checkpoint follows.
+
+## 2026-11-11 — p8-supervision: voice supervision and bounded recovery (Phase 8 M8.3) (2026-11-11 00:26 MST)
+
+- **One read model, no new Protocol.** `voice_os/supervise.py` builds a frozen `TaskView` (each step's number in the
+  whole plan, words, state, tier and `StepCheckpoint`) from the task in hand: the orchestrator's running task, else
+  its waiting task, else the newest task on record (as "how far along are you" does). `route(text, view, controls)`
+  reads only the view and acts only through `Controls(pause, retry)`, a dataclass of two callables (REQ-P8-003.10).
+  "approve", "approve submit", "yes", "don't approve" are not supervision words; `route` returns None for them and
+  nothing in the module grants or makes a grantable request (003.2).
+- **Pause this task, not the microphone.** "pause the task" while a step runs sets a hold on that very run (the
+  `StoredTask` object `Orchestrator.running`, so a later run loaded again from the store is never held by an old
+  pause); `Hooks.held` is read before the next step, next to the window's Pause: the step in flight finishes and is
+  verified, the next stays pending, the task becomes `interrupted` (003.3). `Actor.paused` (the microphone) is
+  untouched. While a step waits for its approve, the pause withdraws that request (`Actor._refuse`), marks the step
+  pending and the task interrupted (`Orchestrator.hold_waiting`), so a later "approve" or "approve submit" runs
+  nothing. "Resume the task" / "resume this task" (the resume regex now takes "this") is the existing offer: one
+  approve, specs rechecked, the screen change said, and every tier 2–3 step asks its own approval again (003.4).
+  A plan's round (source autopilot) is not paused by these words: the window's Pause and "continue the plan" keep
+  holding plans.
+- **Retry only after checking it did not happen (003.5).** The target is `TaskStore.resumable()` whose next step is
+  failed or running (may have happened). Order: `longtask.PROBES` looks at the effect (create_folder,
+  create_file): there → not run again, marked skipped with a `found` confirmation, the task goes on after it; not
+  there → run again. No probe: a step whose own check recorded FAILED or BLOCKED (it did not take effect) runs again;
+  one that may have happened runs again only when it only reads (tier 0 and idempotent); any other is never repeated
+  ("check it yourself"; approve goes on after it). Every retry asks one actor question (`resume_task`, tier 2, so
+  "cancel the task" refuses it as before); its approve is never the step's: a tier 2–3 step asks again when it runs.
+  The resume's `go_on` was moved into `LongTasks.go_on` / `ask_go_on` so retry and resume share it.
+- **Why it failed (003.7):** the failure class kept in the step's checkpoint (`StepCheckpoint.failure`, one name from
+  `recovery.FAILURES`, in the `results` JSON only when set; an unknown name read back is dropped; schema stays 4)
+  and the checkpoint's evidence quoted as data: one line, quote marks replaced so the quotes cannot be closed,
+  `llm.scrub` applied, at most 200 characters. Never the spoken reply or page text beyond what the evidence code
+  already holds.
+- **Bounded recovery (task 8, REQ-P8-004).** `recovery.classify(result)`: SUCCEEDED/WAITING → none; CANCELLED →
+  stopped; BLOCKED → refused before it acted; UNKNOWN → timed out (evidence "timeout") or may have happened; FAILED →
+  network down, browser not running, page failed to load (regexes over the said words and evidence), else check
+  failed. `recovery.decide`: another try only for a FAILED step with a stored spec, idempotent, tier ≤ 1, of a class
+  in `WAITS` (network 2 s then 4 s; page failed 2 s once; browser not running 2 s once and only for a step that
+  starts Firefox itself, `BROWSER_STARTS`), at most `MAX_RECOVERIES` = 3 per run, and only while a long task's budget
+  has room. The try again is the same stored spec through `Orchestrator._attempt` (marked running, counted on the
+  budget, checkpointed), so its own checks apply; the budget only stops. The wait is cancellable in 50 ms slices;
+  Stop ends the task cancelled with no second run. Plan rounds (source autopilot) are excluded: the autopilot's own
+  `_recover` already retries them once, so they are never retried twice.
+- **"Show the plan"** keeps its single-command answer, but says the whole task plan while a task of several steps
+  runs, waits, or was paused by voice in this session (finding `show-plan-shows-one-step`).
+- **Room in ptt.py:** `_task_history` moved to `Supervisor.history`; ptt.py 1974 → 1964 lines, autopilot.py 1092
+  unchanged. New phrases (`parse.SUPERVISION_PHRASES`) are in `TASK_PHRASES`, so in both grammars.
+- **Not done (needs live work):** the window still does not listen while a worker runs (`_hands_free_ready` is false
+  while `_worker_alive`; hands-free runs the actor on its own loop thread). Mid-step speech is proved by calling
+  `Actor.supervisor.handle` from another thread during a step on the fake desktop; wiring the panel's listener to it
+  (roadmap task 14 steps 1–4, the "listening for stop and pause" indicator, muting while Voice OS speaks) and the
+  spoken-stop latency need the live microphone and are left for Ahmad's session. App relaunch/reacquire and replan
+  by class (task 8 steps 4–5) are not in this slice.
