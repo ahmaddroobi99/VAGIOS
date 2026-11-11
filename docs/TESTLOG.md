@@ -2458,3 +2458,12 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
   module or use these commands, schedules or model chains, plus test_parse_golden, test_m2, test_size_budget,
   test_fuzzy, test_phase7_flow: **1554 passed, 5447 subtests, 0 failed, in 153.68s**. `mypy --strict src`: Success,
   123 files. ruff: clean. Catalog: up to date. ptt.py 1964, autopilot.py 1092. PASS.
+
+## 2026-11-11 — sec-s2-cloud-route-consent round-3 items (07:5x MST)
+
+- Test-first: `HonestWordsTests.test_a_waiting_rewrite_question_has_its_full_model_list_in_the_plan` (a CloudModel
+  for OpenRouter on a fake transport). On ac45d7f: **1 failed** — "show the plan" answered "There is no plan."
+  (`state/backups/program/s2-2026-11-11/sec-s2-cloud-route-consent.round3-before.txt`).
+- After: the targeted set (the 14 files of round 2 plus test_parse_golden, test_voice_regression, test_m2, test_m4):
+  **319 passed, 495 subtests**. `mypy --strict src`: Success, 123 files. ruff: clean. Catalog: up to date. ptt.py
+  1964. PASS. Docs: OpenRouter inference hosts noted as an open choice (USER_GUIDE, DECISIONS).

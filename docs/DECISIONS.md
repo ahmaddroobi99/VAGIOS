@@ -2122,3 +2122,15 @@ Review verdict request_changes (state/backups/program/s2-2026-11-11/sec-s2-cloud
   Gemini, cloud models each named in the plan, to …". The full list is the bound argument (in the audit record) and
   the plan text (`task.describe`: "It may send them to, in order: …"), which the window shows and "show the plan"
   says while the question waits. A dedicated "which models" reply was not added: ptt.py has no room (1964).
+
+## 2026-11-11 — Cloud route consent, round-3 notes
+
+- **A rewrite's question has its model list in the plan.** "Say approve to send the draft to …, cloud models each
+  named in the plan, …" now sets the runtime's plan (`rewrite.offer`, shown in the window through `on_plan`) to
+  "Plan: send the draft to cloud models to <phrase>. awaiting confirmation. It may send them to, in order: …", so
+  "show the plan" gives the full bound list; before, it answered "There is no plan." ptt.py stays at 1964 lines.
+- **Open choice for Ahmad: OpenRouter inference hosts.** OpenRouter can serve one model id from several inference
+  hosts, and Voice OS sends no host preference (no `provider` field in the request), so
+  `deepseek/deepseek-v4.1-flash` may be run by a company other than DeepSeek. The question names makers and the
+  route names model ids; neither names the host. Pinning hosts (OpenRouter's provider order / allow list, and
+  naming the host in the question) is left to Ahmad. Unverified against the live service from this machine.
