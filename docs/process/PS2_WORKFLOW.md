@@ -40,7 +40,7 @@ This page covers:
 | `commits` | every non-merge commit of the branch ends with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` (`--trailer` changes it; `--message-file` judges the message about to be committed) | amend or reword | never |
 | `mic` | a microphone step from 6 to 12 is never marked settled by a line that HEAD, the index or the working tree adds, or by a commit message (a negation excuses a mark only in its own clause) | write MANUAL-PENDING | never |
 | `revert` | the backup policy above: the branch reverts cleanly to the base | split the commit, or judge against the fork point | never |
-| `logs` | a branch that is not the integrator's edits none of docs/DECISIONS.md, docs/TESTLOG.md, docs/STATUS.md and writes entry files by the name pattern with a real date (section 6). **Advisory by default**; `--strict-logs` makes it fail; `--integrator` allows the edits. An entry file named for another batch than the branch's last name part is advice in every mode (not with `--integrator`). | the entry file to write instead | never |
+| `logs` | a branch that is not the integrator's edits none of docs/DECISIONS.md, docs/TESTLOG.md, docs/STATUS.md and writes entry files by the name pattern with a real date (section 6). **Fails by default** (AGENTS.md §2, approved 2026-11-11); `--advisory-logs` makes it advise (a branch from before the rule); `--integrator` allows the edits. An entry file named for another batch than the branch's last name part is advice in every mode (not with `--integrator`). | the entry file to write instead | never |
 | `targeted` (with `--targeted`) | pytest passes on the test files that import a changed module or were changed (under `flock …/state/pytest.lock`) | the failing tests | never |
 
 A patch is read by its hunk counts, so an added line that begins with "++ " is content, not a header, and with
@@ -59,7 +59,7 @@ report warns that mypy, ruff, the catalog and pytest judged the working tree.
 /home/ahmad/Desktop/OS/.venv/bin/python scripts/gate.py --integrator --collect   # integrator only (section 6)
 ```
 
-- **Exit codes.** Exit 0: no check that ran found a violation. Advisories (`base`, `logs`, a file too large to scan
+- **Exit codes.** Exit 0: no check that ran found a violation. Advisories (`base`, `logs` with `--advisory-logs`, a file too large to scan
   for keys, an entry file named for another batch) are printed as ADVISE or "advise:" and listed in `advisories[]`,
   and they do not fail. Exit 1: violations, each printed with its fix (`--json`:
   `violations[]` with `check`, `path`, `line`, `message`, `fix`). Exit 2: a usage error (unknown check, a base that
@@ -175,7 +175,7 @@ The rules:
 - An entry file's date is a real date, and its `<batch>` is the branch name's last part (`feat/ps2-dev-gate` writes
   `…-ps2-dev-gate.testlog.md`). Another batch name is advice, since a rework branch may be named differently.
 - A branch that is not the integrator's does not edit docs/DECISIONS.md, docs/TESTLOG.md or docs/STATUS.md. This is
-  the `logs` check: advisory now, enforcing with `--strict-logs`, allowed with `--integrator`.
+  the `logs` check: it fails by default, advises with `--advisory-logs`, and allows the edits with `--integrator`.
 - The integrator runs `scripts/gate.py --integrator --collect` on the integration branch after the merges:
   - it appends each committed `docs/log.d` entry not yet collected to DECISIONS.md or TESTLOG.md, under a marker line
     `<!-- collected from docs/log.d/<file> -->`. An entry counts as collected only when a whole line of the target is
@@ -196,11 +196,13 @@ Proof, in `tests/test_gate.py` (`EntryFileRevertTests`):
   conflicts in docs/TESTLOG.md.
 - `--history` reports the first as clean and the second as a conflict.
 
-### Proposed AGENTS.md wording (for Ahmad's approval; AGENTS.md is not changed)
+### The AGENTS.md wording (approved by Ahmad 2026-11-11, applied in e470c09)
 
-Ahmad has approved the idea of per-batch entry files. The wording below is the whole change to AGENTS.md: every
-place that tells a batch to read, update or append docs/STATUS.md, docs/DECISIONS.md or docs/TESTLOG.md, or that
-names docs/TESTLOG.md as where the evidence is. The main session applies it after this round is approved.
+Ahmad approved this wording on 2026-11-11, on the condition that it adds no permission and moves no safety boundary
+(it does neither: it only says where a batch writes its status and log entries). It is applied byte for byte in
+e470c09, from the "After" blocks of state/backups/program/s2-2026-11-11/agents-md-proposal.md. It is the whole change
+to AGENTS.md: every place that told a batch to read, update or append docs/STATUS.md, docs/DECISIONS.md or
+docs/TESTLOG.md, or that named docs/TESTLOG.md as where the evidence is.
 
 1. **§1 step 1.** Replace "Read `docs/STATUS.md` and `docs/DECISIONS.md`." with:
 
@@ -238,8 +240,12 @@ names docs/TESTLOG.md as where the evidence is. The main session applies it afte
 
 No other line of AGENTS.md names these files. The proposal covers AGENTS.md only: PROMPTS.md:79 ("Log every run in
 docs/TESTLOG.md") and docs/SPEC.md:889 (spikes record into `docs/TESTLOG.md`) still name TESTLOG. Both are M0.5-era
-prompts and are left as they are. When Ahmad approves, `--strict-logs` becomes the agents' default, the
-integrator passes `--integrator`, and reviewers and integrators run `--committed`. CLAUDE.md's "Resume from
+prompts and are left as they are. With the approval, the `logs` check fails by default (`--advisory-logs` is the
+explicit opt-out), the integrator passes `--integrator`, and reviewers and integrators run `--committed`.
+
+This branch (feat/ps2-dev-gate) is the one that introduces the rule, and it is grandfathered: its own edits to
+docs/DECISIONS.md and docs/TESTLOG.md were made before the approval, so it is judged with `--advisory-logs`. Every
+batch after it writes entry files. CLAUDE.md's "Resume from
 `docs/STATUS.md`" stays true for the main session, which works as the integrator.
 
 ## 7. Later: the same idea in Layla's runtime (a proposal, not implemented)

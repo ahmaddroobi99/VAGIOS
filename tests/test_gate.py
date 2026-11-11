@@ -726,7 +726,7 @@ class EntryFileTests(unittest.TestCase):
         repo = _repo(self)
         with (repo / "docs/TESTLOG.md").open("a", encoding="utf-8") as log:
             log.write("\n## two\n\n- second run\n")
-        code, report, out = _gate(repo, "--base", "base", "--checks", "logs")
+        code, report, out = _gate(repo, "--base", "base", "--checks", "logs", "--advisory-logs")
         self.assertEqual(code, 0, out)
         [advice] = _all(report, "advisories", "logs")
         self.assertIn("docs/log.d", str(advice["fix"]))
@@ -738,7 +738,7 @@ class EntryFileTests(unittest.TestCase):
     def test_a_badly_named_entry_file_is_advised(self):
         repo = _repo(self)
         _write(repo, "docs/log.d/notes.md", "## x\n")
-        code, report, out = _gate(repo, "--base", "base", "--checks", "logs")
+        code, report, out = _gate(repo, "--base", "base", "--checks", "logs", "--advisory-logs")
         self.assertEqual(code, 0, out)
         self.assertEqual(len(_all(report, "advisories", "logs")), 1)
 
@@ -998,7 +998,7 @@ class EntryNameRoundTwoTests(unittest.TestCase):
             with self.subTest(name=name):
                 repo = _repo(self)
                 _write(repo, f"docs/log.d/{name}", "## x\n")
-                code, report, out = _gate(repo, "--base", "base", "--checks", "logs")
+                code, report, out = _gate(repo, "--base", "base", "--checks", "logs", "--advisory-logs")
                 self.assertEqual(code, 0, out)
                 [advice] = _advice(report, "logs")
                 self.assertIn("date", str(advice["message"]))
@@ -1247,6 +1247,40 @@ class MainMergedInRevertTests(unittest.TestCase):
             with self.subTest(base=args or "default"):
                 code, report, out = _gate(repo, *args, "--checks", "revert")
                 self.assertEqual(code, 0, out)
+
+
+
+# Ahmad approved the per-batch entry files (2026-11-11): the logs check enforces by default, and --advisory-logs is
+# the explicit opt-out. Fails on e470c09.
+
+
+class StrictLogsDefaultTests(unittest.TestCase):
+    def test_a_batch_that_edits_a_shared_log_fails_by_default(self):
+        repo = _repo(self)
+        with (repo / "docs/TESTLOG.md").open("a", encoding="utf-8") as log:
+            log.write("\n## two\n\n- second run\n")
+        code, report, out = _gate(repo, "--base", "base", "--checks", "logs")
+        self.assertEqual(code, 1, out)
+        self.assertIn("docs/log.d", str(_violations(report, "logs")[0]["fix"]))
+        self.assertEqual(_statuses(report)["logs"], "fail")
+
+    def test_advisory_logs_opts_out_and_the_integrator_may_edit(self):
+        repo = _repo(self)
+        _write(repo, "docs/STATUS.md", "# Status\n\n- rewritten\n")
+        code, report, out = _gate(repo, "--base", "base", "--checks", "logs", "--advisory-logs")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(_all(report, "advisories", "logs")), 1, out)
+        code, report, out = _gate(repo, "--base", "base", "--checks", "logs", "--integrator")
+        self.assertEqual((code, report["advisories"]), (0, []), out)
+
+    def test_strict_and_advisory_logs_together_are_a_usage_error(self):
+        repo = _repo(self)
+        self.assertEqual(_gate(repo, "--base", "base", "--checks", "logs", "--strict-logs", "--advisory-logs")[0], 2)
+
+    def test_a_badly_named_entry_file_fails_by_default(self):
+        repo = _repo(self)
+        _write(repo, "docs/log.d/2026-99-99-feature.testlog.md", "## x\n")
+        self.assertEqual(_gate(repo, "--base", "base", "--checks", "logs")[0], 1)
 
 
 if __name__ == "__main__":

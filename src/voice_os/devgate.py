@@ -85,7 +85,7 @@ class Options:
     trailer: str
     message_file: Path | None
     integrator: bool = False
-    strict_logs: bool = False
+    strict_logs: bool = True  # the logs check fails (AGENTS.md §2, approved 2026-11-11); --advisory-logs: advise
     require_certified: bool = False
     committed: bool = False  # judge HEAD alone (review, integration): what is not committed is not judged
 
@@ -563,8 +563,9 @@ def check_revert(options: Options, check: Check) -> None:
 
 def check_logs(options: Options, base: Tree, trees: list[Tree], check: Check) -> None:
     """Per-batch entry files (voice_os.devlogs): a branch that is not the integrator's does not edit
-    docs/DECISIONS.md, docs/TESTLOG.md or docs/STATUS.md, and names its entry files by the pattern. Advisory unless
-    --strict-logs, until AGENTS.md §2 says so (docs/process/PS2_WORKFLOW.md §6). An entry file named for another batch
+    docs/DECISIONS.md, docs/TESTLOG.md or docs/STATUS.md, and names its entry files by the pattern. It fails by
+    default, as AGENTS.md §2 asks since 2026-11-11 (docs/process/PS2_WORKFLOW.md §6); --advisory-logs makes it advise
+    (a branch from before the rule). An entry file named for another batch
     than the branch's last name part is advice in every mode."""
     branch = git(options.repo, "symbolic-ref", "--short", "-q", "HEAD", check=False).stdout.strip()
     for finding in devlogs.findings(base, trees, integrator=options.integrator, branch=branch.rsplit("/", 1)[-1]):
@@ -966,7 +967,10 @@ def _arguments(argv: list[str] | None) -> argparse.Namespace:
                         "the tool checks fail unless the working tree, untracked files included, is HEAD")
     parser.add_argument("--integrator", action="store_true", help="this branch integrates batches: it may edit "
                         "docs/DECISIONS.md, docs/TESTLOG.md and docs/STATUS.md, and may --collect")
-    parser.add_argument("--strict-logs", action="store_true", help="the logs check fails instead of advising")
+    parser.add_argument("--strict-logs", action="store_true", help="the logs check fails (the default since AGENTS.md "
+                        "§2 asks for entry files)")
+    parser.add_argument("--advisory-logs", action="store_true", help="the logs check advises instead of failing: an "
+                        "explicit opt-out, for a branch from before the rule")
     parser.add_argument("--require-certified", action="store_true", help="the base check fails instead of "
                         "advising when the base has no recorded green whole-suite run")
     parser.add_argument("--collect", action="store_true", help="integrator: append the entries in docs/log.d to "
@@ -1012,6 +1016,8 @@ def main(argv: list[str] | None = None) -> int:
             _emit(devlogs.collect(repo, args.trailer), args.json, devlogs.print_collected)
             return 0
         checks = _selected(args.checks, args.targeted)
+        if args.strict_logs and args.advisory_logs:
+            raise GateError("--strict-logs and --advisory-logs contradict each other: pass one")
         if args.committed and (args.message_file is not None or args.fix):
             raise GateError("--committed judges HEAD alone: --message-file and --fix are for a commit still to be made")
         if args.base:
@@ -1020,7 +1026,7 @@ def main(argv: list[str] | None = None) -> int:
             base, base_ref = default_base(repo)
         lock = args.lock or _main_checkout(repo) / "state" / "pytest.lock"
         options = Options(repo, base, base_ref, checks, args.fix, args.python, lock, args.trailer, args.message_file,
-                          args.integrator, args.strict_logs, args.require_certified, args.committed)
+                          args.integrator, not args.advisory_logs, args.require_certified, args.committed)
     except GateError as error:
         print(f"gate: {error}", file=sys.stderr)
         return 2
