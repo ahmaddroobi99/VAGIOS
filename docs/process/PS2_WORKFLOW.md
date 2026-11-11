@@ -36,7 +36,7 @@ This page covers:
 | `size` | every file named in the base's or the current `BUDGET` of `tests/test_size_budget.py` is at most the least of the base's BUDGET, the current BUDGET and its size at the base: 1945 for ptt.py and 1092 for autopilot.py today (main's test still allows 1987 and 1159). Deleting the test, dropping a name, a value that is not a number, or deleting a budgeted file is a violation. | "ptt.py is N lines; budget M": move code out | never |
 | `append_only` | docs/DECISIONS.md and docs/TESTLOG.md start with the base's text, byte for byte and line endings included, in HEAD, the index and the working tree; a docs/log.d entry file the base has is unchanged (a docs/status.d file is not: its batch overwrites it, section 6) | the first line edited, removed, inserted above or re-ended, and in which state | never |
 | `categories` | every `tests/**/test_*.py` is in exactly one category of `scripts/test_report.py`. A test file below a subfolder can never be categorized (test_report names it by the folder). A category name with no test file is stale. | the name to add, the categories to choose from, or the stale name | never |
-| `secrets` | no line the branch added holds a value shaped like a key, anywhere on the line: `voice_os.files.KEY_SHAPE`, the provider prefixes, private key blocks, JSON web tokens and bearer values of the S0 predicate `SECRET_SHAPE`. This covers values inside `NAME=value`, `"api_key": "…"`, `Authorization: Bearer …` and `user:key@host`. Every commit of `base..HEAD` (a merge by its own resolution: `git log --remerge-diff`), HEAD's content against the base, the index, the working tree, untracked files and every commit message are scanned, files git calls binary included (`--text`). A key added and later removed still counts. A path with any version over 2 MB is not scanned in any version: it is an advisory that names it. | remove it, rotate it; if it is in a commit or a message, rewrite that history | never |
+| `secrets` | no line the branch added holds a value shaped like a key, anywhere on the line: `voice_os.files.KEY_SHAPE`, the provider prefixes, private key blocks, JSON web tokens and bearer values of the S0 predicate `SECRET_SHAPE`. This covers values inside `NAME=value`, `"api_key": "…"`, `Authorization: Bearer …` and `user:key@host`. Every commit of `base..HEAD` (a merge by its own resolution: `git log --remerge-diff`; an octopus merge, which that skips, against its first parent), HEAD's content against the base, the index, the working tree, untracked files and every commit message are scanned, files git calls binary included (`--text`). A key added and later removed still counts. A path with any version over 2 MB is not scanned in any version: it is an advisory that names it. | remove it, rotate it; if it is in a commit or a message, rewrite that history | never |
 | `commits` | every non-merge commit of the branch ends with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` (`--trailer` changes it; `--message-file` judges the message about to be committed) | amend or reword | never |
 | `mic` | a microphone step from 6 to 12 is never marked settled by a line that HEAD, the index or the working tree adds, or by a commit message (a negation excuses a mark only in its own clause) | write MANUAL-PENDING | never |
 | `revert` | the backup policy above: the branch reverts cleanly to the base | split the commit, or judge against the fork point | never |
@@ -104,6 +104,10 @@ Like the paper's theorem, the guarantee covers only the constraints encoded, and
   - **A violation only HEAD has.** Without `--committed`, a violation in HEAD that the staged index fixes is a warning,
     not a failure. Run on a worktree with a staged but uncommitted fix, the gate exits 0 while the branch head is in
     violation. Reviewers and integrators use `--committed`.
+  - **Ignored files under `--committed`.** The tool checks still read files git ignores: a helper excluded by
+    `.git/info/exclude`, or put in a nested ignored folder (`tests/build/` under `build/`), and imported by a committed
+    test lets `--committed --targeted` pass although HEAD alone fails. To judge HEAD exactly, run the gate in a fresh
+    `git worktree add --detach <dir> HEAD`.
   - **Files over 2 MB.** A path with any version over 2 MB is left out of every view, so no version of it is scanned
     for keys, a later small one included; the advisory names the path and says so.
   - **Keys in UTF-16 (or another encoding than UTF-8).** Patches are decoded as UTF-8 with replacement, so a key in a
@@ -166,7 +170,8 @@ The rules:
 - A `docs/status.d` file is its batch's own and is not immutable: the batch overwrites it while it is open (a rework
   branch cut from main after a merge too), and the integrator removes it when it folds it into docs/STATUS.md.
   A branch that changes or removes another batch's status file from the base gets advice (every mode, not with
-  `--integrator`), as for an entry file named for another batch.
+  `--integrator`), as for an entry file named for another batch. On a detached HEAD no branch names the batch, so
+  every changed status file from the base is advised.
 - An entry file's date is a real date, and its `<batch>` is the branch name's last part (`feat/ps2-dev-gate` writes
   `…-ps2-dev-gate.testlog.md`). Another batch name is advice, since a rework branch may be named differently.
 - A branch that is not the integrator's does not edit docs/DECISIONS.md, docs/TESTLOG.md or docs/STATUS.md. This is
@@ -174,7 +179,8 @@ The rules:
 - The integrator runs `scripts/gate.py --integrator --collect` on the integration branch after the merges:
   - it appends each committed `docs/log.d` entry not yet collected to DECISIONS.md or TESTLOG.md, under a marker line
     `<!-- collected from docs/log.d/<file> -->`. An entry counts as collected only when a whole line of the target is
-    its marker (a line is what "\n" ends, in the marker set and in the escape alike), and a marker-shaped line inside an entry is escaped (`&lt;!--`) as it is appended, so an entry that
+    its marker (a line is what "\n" ends, in the marker set and in the escape alike; a "\r" before it is dropped,
+    so a CRLF log keeps its markers), and a marker-shaped line inside an entry is escaped (`&lt;!--`) as it is appended, so an entry that
     quotes a marker cannot hide another entry;
   - it commits those two files in a commit of their own;
   - a second run collects nothing.
