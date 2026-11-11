@@ -2834,3 +2834,14 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9` (24ad410 + the reviewe
 - find and du exit 1 is verified only with an output line that is not their own "find:"/"du:" message
   (`commands._PARTIAL`); git grep and diff rows are dropped from `_READ_EXITS` (not allowlisted). The late notice
   stays as it is.
+
+## 2026-11-11 — GIOS / AIOS-X 2031 becomes the long-range direction
+
+- **Decision:** Ahmad's three documents in `docs-GIOS/` (master directive, architecture, 50 diagrams) are the target
+  direction. They are applied through their own gated phases (A reconnaissance, B specification, C foundation,
+  D validation); nothing is marked implemented because it is described there.
+- **Alternatives:** rewrite toward the target at once (the directive itself forbids it); keep them outside the repo
+  (loses traceability).
+- **Reason:** the directive asks for evidence-based, incremental work that preserves existing behaviour; AGENTS.md
+  rules stay in force and win on conflict.
+- **Evidence:** `docs-GIOS/README.md`; files added unchanged from Ahmad's copies.
