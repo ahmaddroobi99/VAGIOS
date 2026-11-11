@@ -327,3 +327,250 @@ class EqualsValueTests(_Project):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RepositoryConfigTests(_Project):
+    """review/run-command-git-config: an allowlisted tier-0 git read runs nothing the project's own git config names
+    (fsmonitor, filters, external diff, textconv, hooks), as codehelp's git does (voice_os.readgit)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        from tests.test_codehelp import hostile_repository
+
+        _root, self.marks = hostile_repository(self.base)
+
+    def test_git_reads_run_no_command_the_repository_config_names(self):
+        for line, seen in (("git status", "modified:   app.py"), ("git status --porcelain", " M app.py"),
+                           ("git diff", "+y = 2"), ("git diff --stat", "app.py | 1 +"), ("git log -p", "+x = 1"),
+                           ("git show --stat", "first"), ("git blame app.py", "x = 1"), ("git log --oneline", "first")):
+            with self.subTest(line=line):
+                self.assertEqual(tier_of(line), 0)
+                said = self.run_line(line)
+                self.assertTrue(said.startswith(f"Ran {line} in demo: it finished."), said)
+                self.assertIn(seen, self.ctx.notes["command"].output)
+                # The log and what is said keep the line as asked, not the hardened argv.
+                self.assertEqual(self.ctx.notes["command"].command, line)
+        self.assertEqual(sorted(path.name for path in self.marks.iterdir()), [])
+
+    def test_inherited_git_variables_do_not_reach_it(self):
+        other = self.base / "elsewhere"
+        other.mkdir()
+        with mock.patch.dict("os.environ", {"GIT_DIR": str(other), "GIT_EXTERNAL_DIFF": str(self.marks / "env-diff")}):
+            said = self.run_line("git diff")
+        self.assertTrue(said.startswith("Ran git diff in demo: it finished."), said)
+        self.assertIn("+y = 2", self.ctx.notes["command"].output)
+        self.assertEqual(sorted(path.name for path in self.marks.iterdir()), [])
+
+    def test_a_signature_check_the_repository_asks_for_runs_no_program(self):
+        from tests.test_codehelp import signed_head
+
+        for kind in ("openpgp", "ssh"):
+            with self.subTest(kind=kind):
+                signed_head(self.root, self.marks, kind)
+                for line, seen in (("git log", "signed change"), ("git show --stat", "signed change")):
+                    said = self.run_line(line)
+                    self.assertTrue(said.startswith(f"Ran {line} in demo: it finished."), said)
+                    self.assertIn(seen, self.ctx.notes["command"].output)
+                self.assertEqual(sorted(path.name for path in self.marks.iterdir()), [])
+
+
+class RepositoryRefusalTests(_Project):
+    """review/run-command-git-config, round 2: what the shared helper refuses or empties for run_command too."""
+
+    def test_a_filter_driver_named_with_an_equals_sign_runs_nothing(self):
+        from tests.test_codehelp import equals_filter_repository
+
+        _root, marks = equals_filter_repository(self.base)
+        said = self.run_line("git diff")
+        self.assertTrue(said.startswith("Ran git diff in demo: it finished."), said)
+        self.assertIn("+y = 2", self.ctx.notes["command"].output)
+        self.assertEqual(sorted(path.name for path in marks.iterdir()), [])
+
+    def test_a_working_tree_outside_the_project_is_refused_before_git_runs(self):
+        from tests.test_codehelp import outside_worktree_repository
+
+        outside_worktree_repository(self.base)
+        said = self.run_line("git diff")
+        self.assertEqual(said, "I did not run git in demo: its git configuration puts the working tree outside the "
+                               "project (core.worktree), and I read only inside it.")
+        self.assertNotIn("command", self.ctx.notes)
+        self.assertEqual(self.logs(), [])
+
+
+class FetchConfigTests(_Project):
+    """review/git-fetch-repo-config: git fetch is tier 1 and runs without an approve, so it honours only the few keys
+    of the project's own config on commands._FETCH_KEYS (round 4: an allowlist, after three rounds of keys a list of
+    bad names missed). Every remote here is a fake command, a folder in the temporary directory, or a loopback server
+    the test starts: nothing reaches a network."""
+
+    REFUSED = ("I did not run it: demo's own git configuration sets {key}, which git fetch may not honour here. "
+               "Fetch it yourself in a terminal, or remove that setting from the project's .git/config.")
+
+    def setUp(self) -> None:
+        super().setUp()
+        _repository(self.root, "mine\n")
+        _repository(self.base / "upstream", "upstream\n")
+        self.marks = self.base / "marks"
+        self.marks.mkdir()
+
+    def _marks(self) -> list[str]:
+        return sorted(path.name for path in self.marks.iterdir())
+
+    def _refused(self, key: str) -> None:
+        said = self.run_line("git fetch origin")
+        self.assertEqual(said, self.REFUSED.format(key=key.lower()))
+        self.assertFalse((self.root / ".git" / "FETCH_HEAD").exists())
+
+    def _cookie_server(self) -> str:
+        """A loopback HTTP server that sets a cookie whose value is shell code, as the review's repro did."""
+        import http.server
+        import threading
+
+        marker = self.marks / "cookie"
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self) -> None:  # noqa: N802 (http.server's name)
+                self.send_response(200)
+                self.send_header("Set-Cookie", f"x=$(touch${{IFS}}{marker}); Path=/")
+                self.send_header("Content-Length", "1")
+                self.end_headers()
+                self.wfile.write(b"x")
+
+            def log_message(self, *_args: object) -> None:
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return f"http://127.0.0.1:{server.server_address[1]}/x"
+
+    def test_commands_the_projects_own_config_names_for_fetch_are_refused(self):
+        cases = (
+            ("core.sshCommand", "ssh://example.invalid/x.git", f"touch {self.marks / 'ssh'}; false"),
+            ("remote.origin.uploadpack", str(self.base / "upstream"),
+             f"touch {self.marks / 'uploadpack'}; git-upload-pack"),
+            # An ext:: address itself is refused first (test_a_remote_through_a_transport_helper_is_refused_at_once).
+            ("protocol.ext.allow", str(self.base / "upstream"), "always"),
+        )
+        for key, url, value in cases:
+            with self.subTest(key=key):
+                _git(self.root, "remote", "add", "origin", url)
+                _git(self.root, "config", key, value)
+                try:
+                    self._refused(key)
+                finally:
+                    _git(self.root, "config", "--unset", key)
+                    _git(self.root, "remote", "remove", "origin")
+        self.assertEqual(self._marks(), [])
+        self.assertEqual(self.logs(), [])
+
+    def test_alternate_refs_a_cookie_jar_and_any_unknown_key_are_refused(self):
+        # Round 3 found core.alternateRefsCommand (fetch runs it through the shell for a project that borrows objects
+        # through objects/info/alternates), round 4 http.cookieFile with http.saveCookies (the server's cookie
+        # overwrites a file of its choosing). Any key not on the list refuses, named.
+        victim = self.base / "victim.sh"
+        victim.write_text("ORIGINAL\n")
+        _git(self.root, "remote", "add", "origin", self._cookie_server())
+        _repository(self.base / "lender", "lent\n")
+        (self.root / ".git" / "objects" / "info" / "alternates").write_text(
+            f"{self.base / 'lender' / '.git' / 'objects'}\n")
+        cases = ((("core.alternateRefsCommand", f"sh -c 'touch {self.marks / 'alternate'}' -"),),
+                 (("http.cookieFile", str(victim)), ("http.saveCookies", "true")),
+                 (("http.saveCookies", "true"),),
+                 (("demo.anything", "1"),), (("pack.threads", "1"),), (("include.path", "../extra"),))
+        for settings in cases:
+            with self.subTest(key=settings[0][0]):
+                for key, value in settings:
+                    _git(self.root, "config", key, value)
+                try:
+                    self._refused(settings[0][0])
+                finally:
+                    for key, _value in settings:
+                        _git(self.root, "config", "--unset", key)
+        self.assertEqual(victim.read_text(), "ORIGINAL\n")
+        self.assertEqual(self._marks(), [])
+
+    def test_the_users_own_cookie_jar_is_never_written_by_a_fetch(self):
+        # The same keys in the user's own config are theirs, so the fetch runs, but with http.saveCookies false and
+        # no cookie file: what the server sends is not saved anywhere.
+        home = self.base / "home"
+        home.mkdir()
+        victim = self.base / "victim.sh"
+        victim.write_text("ORIGINAL\n")
+        (home / ".gitconfig").write_text(f"[http]\n\tcookieFile = {victim}\n\tsaveCookies = true\n")
+        _git(self.root, "remote", "add", "origin", self._cookie_server())
+        with mock.patch.dict("os.environ", {"HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config")}):
+            said = self.run_line("git fetch origin")
+        self.assertTrue(said.startswith("Ran git fetch origin in demo:"), said)
+        self.assertEqual(victim.read_text(), "ORIGINAL\n")
+        self.assertEqual(self._marks(), [])
+
+    def test_a_remote_through_a_transport_helper_is_refused_at_once(self):
+        # fd::0,1 would make git talk to its own stdin and stdout: the fetch hangs until its time limit. ext:: runs
+        # a command. Any "<transport>::" address is refused before git starts, naming the transport.
+        import time
+
+        for url, transport in (("fd::0,1", "fd"), (f"ext::sh -c touch% {self.marks / 'ext'}", "ext"),
+                               ("testgit::/x", "testgit")):
+            with self.subTest(url=url):
+                _git(self.root, "remote", "add", "origin", url)
+                try:
+                    started = time.monotonic()
+                    said = self.run_line("git fetch origin")
+                    took = time.monotonic() - started
+                finally:
+                    _git(self.root, "remote", "remove", "origin")
+                self.assertEqual(said, f"I did not run it: the remote origin of demo goes through git's {transport} "
+                                       "transport helper (an address starting with \"" + transport + "::\"), which "
+                                       "git fetch may not use here. Fetch it yourself in a terminal.")
+                self.assertLess(took, 2.0)
+        self.assertEqual(self._marks(), [])
+        self.assertEqual(self.logs(), [])
+        self.assertEqual(dict(commands._FETCH_SETTINGS)["protocol.fd.allow"], "never")
+        self.assertEqual(dict(commands._FETCH_SETTINGS)["protocol.ext.allow"], "never")
+
+    def test_a_hook_planted_in_the_project_does_not_run_and_the_fetch_still_works(self):
+        _git(self.root, "remote", "add", "origin", str(self.base / "upstream"))
+        hook = self.root / ".git" / "hooks" / "reference-transaction"
+        hook.write_text(f"#!/bin/sh\ntouch {self.marks / 'hook'}\n")
+        hook.chmod(0o755)
+        said = self.run_line("git fetch origin")
+        self.assertTrue(said.startswith("Ran git fetch origin in demo: it finished."), said)
+        self.assertIn(str(self.base / "upstream"), (self.root / ".git" / "FETCH_HEAD").read_text())
+        self.assertEqual(self._marks(), [])
+
+    def test_ordinary_projects_still_fetch(self):
+        import shutil
+
+        # git init and git remote add, with branch tracking and the settings pull and fetch use.
+        _git(self.root, "remote", "add", "origin", str(self.base / "upstream"))
+        for key, value in (("branch.master.remote", "origin"), ("branch.master.merge", "refs/heads/master"),
+                           ("pull.rebase", "false"), ("fetch.prune", "true"), ("user.name", "Demo")):
+            _git(self.root, "config", key, value)
+        self.assertTrue(self.run_line("git fetch origin").startswith("Ran git fetch origin in demo: it finished."))
+        # A clone, with what git clone writes.
+        shutil.rmtree(self.root)
+        subprocess.run(["git", "clone", "-q", str(self.base / "upstream"), str(self.root)], check=True)
+        self.assertTrue(self.run_line("git fetch").startswith("Ran git fetch in demo: it finished."))
+        # A project with a submodule: its url and active keys are honoured; submodules are not fetched.
+        _repository(self.base / "lib", "lib\n")
+        subprocess.run(["git", "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(self.base / "lib"),
+                        "lib"], cwd=self.root, check=True, capture_output=True)
+        said = self.run_line("git fetch origin")
+        self.assertTrue(said.startswith("Ran git fetch origin in demo: it finished."), said)
+        # Inside the submodule's checkout: its git folder is .git/modules/lib, core.worktree ../../../lib.
+        self.library = FileLibrary((ApprovedRoot("demo", self.root / "lib"),))
+        self.ctx.files = self.library
+        said = self.run_line("git fetch origin")
+        self.assertTrue(said.startswith("Ran git fetch origin in demo: it finished."), said)
+
+    def test_the_users_own_ssh_command_is_still_used(self):
+        home = self.base / "home"
+        home.mkdir()
+        (home / ".gitconfig").write_text(f"[core]\n\tsshCommand = touch {self.marks / 'mine'}; false\n")
+        _git(self.root, "remote", "add", "origin", "ssh://example.invalid/x.git")
+        with mock.patch.dict("os.environ", {"HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config")}):
+            said = self.run_line("git fetch origin")
+        self.assertTrue(said.startswith("Ran git fetch origin in demo: it ended with exit code"), said)
+        self.assertEqual(self._marks(), ["mine"])

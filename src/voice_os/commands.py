@@ -57,6 +57,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from voice_os import readgit
 from voice_os.cancel import end_group
 from voice_os.devtools import _environment
 from voice_os.files import ApprovedRoot
@@ -445,6 +446,11 @@ def _command_environment() -> dict[str, str]:
     return {name: value for name, value in _environment().items() if not name.startswith("GIT_CONFIG_")}
 
 
+def _git_read(command: CommandLine) -> bool:
+    """A tier-0 git read in a project (git status, diff, log ...): run through voice_os.readgit."""
+    return command.rule.prefix[0] == "git" and command.rule.tier == 0 and command.rule.project
+
+
 def _argv(command: CommandLine, root: Path | None) -> list[str]:
     """Project Python for python and pytest when the project has a virtual environment; none outside a project."""
     argv = list(command.argv)
@@ -462,9 +468,13 @@ def _remote_problem(command: CommandLine, root: ApprovedRoot) -> str:
     named = [word for word in command.argv[len(command.rule.prefix):] if not word.startswith("-")]
     if command.rule.prefix != _FETCH or not named:
         return ""
+    # Read as a tier-0 git read is (voice_os.readgit): nothing the project's config names runs for the list either.
+    prepared = readgit.prepare(root.path, ["remote"], _command_environment())
+    if isinstance(prepared, str):
+        return prepared
     try:
-        listed = subprocess.run(["git", "remote"], cwd=root.path, env=_command_environment(), stdin=subprocess.DEVNULL,
-                                capture_output=True, text=True, timeout=REMOTES_SECONDS, check=False)
+        listed = subprocess.run(prepared.argv, env=prepared.env, stdin=subprocess.DEVNULL, capture_output=True,
+                                text=True, timeout=REMOTES_SECONDS, check=False)
     except (OSError, subprocess.TimeoutExpired):
         return f"I could not list the remotes of {root.name}, so I did not fetch."
     remotes = listed.stdout.split() if listed.returncode == 0 else []
@@ -473,6 +483,65 @@ def _remote_problem(command: CommandLine, root: ApprovedRoot) -> str:
     have = ", ".join(remotes) or "none"
     return (f"I did not run it: {named[0]} is not a remote of {root.name} (its remotes: {have}), and git fetch "
             "takes only a remote the project already has.")
+
+
+# The only keys of the project's own config (scope local or worktree: .git/config, config.worktree and anything they
+# include; include.path itself is not here) that git fetch may honour. Round 4: three rounds of bad names each
+# missed one (core.sshCommand ..., core.alternateRefsCommand, http.cookieFile with http.saveCookies), so any other
+# key refuses the fetch, named. What git init, git clone, git remote add, git submodule add and branch tracking
+# write, and a few settings of pull and fetch itself. Lower case, as git config --list gives names; core.worktree is
+# checked as a tier-0 read checks it (voice_os.readgit). The user's own config is not limited.
+_FETCH_KEYS = re.compile(
+    r"^(?:core\.(?:repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks|"
+    r"worktree)|extensions\.(?:objectformat|worktreeconfig|refstorage)|"
+    r"remote\.[^\n]+\.(?:url|fetch|tagopt|prune|prunetags|mirror)|branch\.[^\n]+\.(?:remote|merge|rebase)|"
+    r"submodule\.[^\n]+\.(?:url|active)|user\.(?:name|email)|pull\.(?:rebase|ff)|fetch\.(?:prune|prunetags)|"
+    r"init\.defaultbranch)$")
+# A remote address through a transport helper: "<transport>::<address>" (git-remote-<transport>).
+_TRANSPORT = re.compile(r"^([A-Za-z0-9][A-Za-z0-9+.-]*)::")
+# What every fetch gets on top: no hook (a planted .git/hooks/reference-transaction), no fsmonitor, no alternate refs
+# command, no fd:: or ext:: transport (also through a user's own url.insteadOf), no cookie saved (a user's own
+# http.cookieFile with http.saveCookies would let the server write it), no submodule fetch (each runs with its own
+# config) and no automatic maintenance afterwards.
+_FETCH_SETTINGS = (("core.hooksPath", "/dev/null"), ("core.fsmonitor", "false"), ("core.alternateRefsCommand", ""),
+                   ("http.saveCookies", "false"), ("http.cookieFile", ""), ("protocol.fd.allow", "never"),
+                   ("protocol.ext.allow", "never"), ("fetch.recurseSubmodules", "false"),
+                   ("maintenance.auto", "false"), ("gc.auto", "0"))
+
+
+def _fetch_environment(root: ApprovedRoot, env: dict[str, str]) -> dict[str, str] | str:
+    """git fetch's environment with _FETCH_SETTINGS, or why it is refused: the project's own config sets a key that is
+    not on _FETCH_KEYS (or a core.worktree outside the project), or the config cannot be read in time (fails
+    closed)."""
+    try:
+        listed = subprocess.run(["git", "-C", str(root.path), "config", "--list", "--show-scope", "-z"], env=env,
+                                stdin=subprocess.DEVNULL, capture_output=True, timeout=REMOTES_SECONDS, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        listed = None
+    if listed is None or listed.returncode != 0:
+        return f"I did not run it: the git configuration of {root.name} could not be read, so I did not fetch."
+    parts = listed.stdout.decode("utf-8", errors="replace").split("\0")
+    for scope, entry in zip(parts[0::2], parts[1::2], strict=False):
+        name, _newline, value = entry.partition("\n")
+        if scope not in {"local", "worktree"}:
+            continue
+        helper = _TRANSPORT.match(value) if name.startswith("remote.") and name.endswith(".url") else None
+        if helper:
+            # fd::0,1 would talk to git's own stdin and stdout and hang until the time limit; ext:: runs a command.
+            remote = name[len("remote."):-len(".url")]
+            return (f"I did not run it: the remote {remote} of {root.name} goes through git's {helper.group(1)} "
+                    f"transport helper (an address starting with \"{helper.group(1)}::\"), which git fetch may not "
+                    "use here. Fetch it yourself in a terminal.")
+        if not _FETCH_KEYS.match(name) or (name == "core.worktree" and readgit.outside(root.path, value, env)):
+            return (f"I did not run it: {root.name}'s own git configuration sets {name}, which git fetch may not "
+                    "honour here. Fetch it yourself in a terminal, or remove that setting from the project's "
+                    ".git/config.")
+    fetched = {name: value for name, value in env.items() if not name.startswith("GIT_CONFIG_")}
+    fetched["GIT_CONFIG_COUNT"] = str(len(_FETCH_SETTINGS))
+    for number, (key, value) in enumerate(_FETCH_SETTINGS):
+        fetched[f"GIT_CONFIG_KEY_{number}"] = key
+        fetched[f"GIT_CONFIG_VALUE_{number}"] = value
+    return fetched
 
 
 def _link_problem(command: CommandLine, root: ApprovedRoot) -> str:
@@ -519,12 +588,24 @@ def run_command(arguments: dict[str, str], ctx: Any) -> str:
     problem = (_remote_problem(checked, root) or _link_problem(checked, root)) if root is not None else ""
     if problem:
         return problem
+    argv, env = _argv(checked, root.path if root is not None else None), _command_environment()
+    if root is not None and _git_read(checked):
+        # A tier-0 git read runs nothing the project's git config names, or does not run (voice_os.readgit).
+        prepared = readgit.prepare(root.path, argv[1:], env)
+        if isinstance(prepared, str):
+            return prepared
+        argv, env = prepared.argv, prepared.env
+    elif root is not None and checked.rule.prefix == _FETCH:
+        fetching = _fetch_environment(root, env)
+        if isinstance(fetching, str):
+            return fetching
+        env = fetching
     private_dir(LOGS)
     started = time.monotonic()
     limit = READ_SECONDS if checked.tier == 0 else WORK_SECONDS
     try:
         process = subprocess.Popen(
-            _argv(checked, root.path if root is not None else None), cwd=folder, env=_command_environment(),
+            argv, cwd=folder, env=env,
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True,
         )
     except OSError as error:

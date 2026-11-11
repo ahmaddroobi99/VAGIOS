@@ -2997,3 +2997,91 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9`.
 - After: the same 48 targeted files: **1039 passed, 2675 subtests, 170.14 s**. PASS.
 - `mypy --strict src`: Success, 123 files. ruff (src tests scripts): clean. scripts/gate.py: not on this base.
   ptt.py 1945, autopilot.py 1092 (unchanged).
+
+## 2026-11-11 08:29 MST — sec-s3-process-and-git-hardening
+
+- Before, on the 2983a55 export with the new tests (under the lock, PYTHONPATH=export/src): test_codehelp
+  RepositoryConfigTests and test_projectreport git_facts **3 failed** (marker files `fsmonitor`, `process` written;
+  an inherited GIT_DIR made status exit 128). test_procctl **8 failed** (no terminal named before the approve;
+  force tier 2 and "then approve"; a Codex session started while the approve waited was still signalled).
+- After, worktree: test_procctl, test_task_approvals, test_bound_targets, test_capability_contract, test_codehelp,
+  test_projectreport: **152 passed, 598 subtests**. test_autonomy, test_cancel_safety, test_cloud_route,
+  test_private_state, test_routes, test_sourcelinks, test_secret_withholding, test_parse_golden,
+  test_voice_regression, test_m2: **186 passed, 447 subtests**.
+- `mypy --strict src`: Success, 123 files. ruff: clean. `capability_catalog.py --check` after regenerating
+  CAPABILITIES.md (force_stop_app 3): up to date. Live quit of VS Code with terminals: MANUAL-PENDING.
+
+## 2026-11-11 08:34 MST — sec-s3-process-and-git-hardening extension (review/run-command-git-config)
+
+- Before, on the 2983a55 export with the new tests (under the lock): test_commands RepositoryConfigTests
+  **8 failed**. Markers fsmonitor, process and textconv were written; git status, diff, log -p and blame exited 128
+  ("the remote end hung up", the planted filter process); an inherited GIT_EXTERNAL_DIFF/GIT_DIR made git diff exit 129.
+- After: test_commands, test_codehelp, test_projectreport, test_autonomy, test_injection: **118 passed, 255
+  subtests**. test_cancel_safety, test_agentjobs, test_clispeak, test_private_state, test_parse_golden,
+  test_voice_regression, test_m2, test_procctl, test_bound_targets: **220 passed, 970 subtests**.
+- `mypy --strict src`: Success, 124 files. ruff: clean.
+
+## 2026-11-11 09:00 MST — sec-s3-process-and-git-hardening review round 2
+
+- Before (worktree at 1ec5b25, new tests, under the lock): test_codehelp RepositoryConfigTests: filter "a=b"
+  clean ran (marker `clean`); FIFO include: no refusal said (''); core.worktree outside: exit 0, outside file read.
+  test_commands: `git log`/`git show --stat` ran the signature program (markers `sig-openpgp`, `sig-ssh`);
+  `git diff` with filter "a=b" ran it (marker `clean`). git fetch (scratchpad repro through run_command):
+  markers `ssh` (core.sshCommand), `uploadpack`, `ext` (protocol.ext.allow) all created; FetchConfigTests 3 failed
+  (a planted reference-transaction hook ran too). test_procctl: churn and extension-host agent tests failed.
+- After (HEAD f022c8c): test_procctl, test_codehelp, test_projectreport, test_bound_targets, test_commands,
+  test_task_approvals, test_capability_contract: **183 passed, 715 subtests**. test_autonomy, test_injection,
+  test_cancel_safety, test_agentjobs, test_clispeak, test_private_state, test_cloud_route, test_routes,
+  test_sourcelinks, test_secret_withholding, test_parse_golden, test_voice_regression, test_m2: **278 passed,
+  1295 subtests**. mypy --strict src: Success, 124 files. ruff: clean. capability_catalog --check: up to date.
+  ptt.py 1945, autopilot.py 1092 lines.
+- Revert proof: temporary worktree on branch tmp/revert-proof-force-tier at f022c8c; `git revert --no-edit
+  325a8e2` applied without conflict (a7851e3). The tree then equals b3c5644 apart from DECISIONS.md;
+  force_stop_app tier 2; test_procctl, test_task_approvals, test_bound_targets, test_capability_contract
+  **124 passed, 598 subtests**; capability_catalog --check up to date. The temporary worktree and branch were removed.
+
+## 2026-11-11 09:11 MST — sec-s3-process-and-git-hardening review round 3
+
+- Before (worktree at 837d862, new tests, under the lock): FetchConfigTests
+  test_alternate_refs_and_other_command_like_keys_are_refused_by_their_names failed. core.alternateRefsCommand
+  fetched ("it finished") and created marker `alternate`; url.<ext::...>.insteadOf, http.proxy and
+  uploadpack.packObjectsHook were not refused. test_codehelp test_a_submodule_checkout_is_read_and_not_refused
+  failed: (-1, "I did not run git in sub: ... (core.worktree) ...").
+- After (code at da738fa, docs d88ada3): test_procctl, test_codehelp, test_projectreport, test_bound_targets,
+  test_commands, test_task_approvals, test_capability_contract: **185 passed, 719 subtests**. test_autonomy,
+  test_injection, test_cancel_safety, test_agentjobs, test_clispeak, test_private_state, test_cloud_route,
+  test_routes, test_sourcelinks, test_secret_withholding, test_parse_golden, test_voice_regression, test_m2:
+  **278 passed, 1295 subtests**. mypy --strict src: Success, 124 files. ruff: clean. capability_catalog --check:
+  up to date. ptt.py 1945, autopilot.py 1092.
+- Revert proof again, on a temporary branch at d88ada3: `git revert --no-edit 325a8e2` exited 0 with no conflict
+  (d3ffb41). procctl.py has no "approve submit"; KNOWN_LIMITS says "then \"approve\""; test_procctl,
+  test_task_approvals, test_bound_targets, test_capability_contract: **124 passed, 598 subtests**; catalog up to
+  date. The temporary worktree and branch were removed.
+
+## 2026-11-11 09:23 MST — sec-s3-process-and-git-hardening review round 4
+
+- Before (worktree at bffc9b8, new FetchConfigTests, under the lock): the project's http.cookieFile +
+  http.saveCookies fetch from a loopback server started by the test ran ("it finished"). With the same keys in a
+  fake HOME's .gitconfig, the victim file was replaced by a libcurl cookie jar holding
+  "x $(touch${IFS}<marker>)". demo.anything and include.path fetched; the other refusals had the old wording.
+- After (code 9a48d43, docs 7c7a1f7): FetchConfigTests and the whole of test_commands: 29 passed, 123 subtests.
+  test_procctl, test_codehelp, test_projectreport, test_bound_targets, test_commands, test_task_approvals,
+  test_capability_contract: **187 passed, 721 subtests**. test_autonomy, test_injection, test_cancel_safety,
+  test_agentjobs, test_clispeak, test_private_state, test_cloud_route, test_routes, test_sourcelinks,
+  test_secret_withholding, test_parse_golden, test_voice_regression, test_m2: **278 passed, 1295 subtests**.
+  mypy --strict src: Success, 124 files. ruff: clean. capability_catalog --check: up to date. ptt.py 1945,
+  autopilot.py 1092.
+- Revert proof on a temporary branch at 7c7a1f7: `git revert --no-edit 325a8e2` exited 0 with no conflict;
+  procctl.py back to tier 2 with no "approve submit"; test_procctl, test_task_approvals, test_bound_targets,
+  test_capability_contract: **124 passed, 598 subtests**; catalog up to date. The temporary worktree and branch
+  were removed.
+
+## 2026-11-11 09:31 MST — sec-s3-process-and-git-hardening, fd:: transport
+
+- Before (at 8fba748, new test test_a_remote_through_a_transport_helper_is_refused_at_once, under the lock): the
+  fetch of remote fd::0,1 hung. ps showed "git fetch origin" still running after 146 s (limit 900 s); I stopped
+  my own test run, and no test process was left.
+- After: test_commands, test_procctl, test_task_approvals, test_bound_targets, test_capability_contract,
+  test_autonomy, test_injection: **222 passed, 867 subtests**. fd::, ext:: and testgit:: remotes are refused in
+  under 2 s, naming the transport. mypy --strict src: Success, 124 files. ruff: clean. capability_catalog
+  --check: up to date.

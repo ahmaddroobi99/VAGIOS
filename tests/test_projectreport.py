@@ -16,7 +16,7 @@ from pathlib import Path
 from tests.test_controls import _actor
 from tests.test_dictation import Desk
 from voice_os.files import load_library
-from voice_os.projectreport import compose, headings, lead, save_new
+from voice_os.projectreport import compose, git_facts, headings, lead, save_new
 
 README = """# Lesson Builder
 
@@ -70,6 +70,16 @@ class ComposeTests(unittest.TestCase):
         self.assertIn("1 file changed or new since the last commit.", text)
         for secret in ("hunter2", "sk-live", "badge.svg"):
             self.assertNotIn(secret, text)
+
+    def test_git_facts_run_no_command_the_repository_config_names(self):
+        from tests.test_codehelp import hostile_repository
+
+        root, marks = hostile_repository(Path(tempfile.mkdtemp()))
+        facts = git_facts(root)
+        self.assertEqual(sorted(path.name for path in marks.iterdir()), [])
+        self.assertEqual(facts[0], "Branch main, 1 commits.")
+        self.assertTrue(facts[1].startswith("Last commit ") and facts[1].endswith(": first"), facts)
+        self.assertEqual(facts[2], "1 file changed or new since the last commit.")
 
     def test_readme_helpers(self):
         self.assertEqual(headings("# T\n## A\n```\n## not\n```\n### B ##\n"), ["A", "B"])

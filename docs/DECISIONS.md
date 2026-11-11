@@ -2934,3 +2934,103 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9` (24ad410 + the reviewe
   the store in memory with the reason.
 - **Known limit (KNOWN_LIMITS MEM-006):** a transient "database disk image is malformed" (a network filesystem, say)
   sets the file aside like real damage; the copy is kept 7 days and can be put back by hand while Voice OS is stopped.
+
+## 2026-11-11 — sec-s3-process-and-git-hardening
+
+- **Force quit is tier 3.** `force_stop_app` (SIGKILL) waits for "approve submit": it gives the app no chance to save
+  and ends the work in its terminals at once. Quit and restart stay tier 2. The quit's "still running" reply says
+  "then approve submit".
+- **The approve names the terminal work that ends.** `stop_app`, `restart_app` and `force_stop_app` have a preview,
+  `procctl.terminal_work`: the processes below the app's main processes (for a force quit, the ones the quit asked
+  to end) that have a controlling terminal and do not run the app's program, grouped by terminal; Claude Code,
+  Codex, Aider, Gemini and OpenCode are named as sessions, shells as the terminal itself, other programs by comm.
+  A program started without a terminal is not counted (it survives: Thunar's Firefox). The preview is read only
+  from the real /proc with the real desktop or a test's table, and is recomputed at the approve, so a terminal or
+  session that changed in between voids the approval (Runtime.approve's preview digest). Unsaved editor state
+  stays "unsaved work": it cannot be seen from /proc.
+- **Read-only git runs nothing the repository names.** `codehelp._git` (project_changes, projectreport.git_facts)
+  runs `git --no-pager` with `-c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.pager=cat
+  -c diff.external= -c log.showSignature=false -c status.submoduleSummary=false`, empties every filter driver the
+  config names (`filter.<d>.clean/smudge/process=`, `required=false`; read with `git config --get-regexp`, which
+  runs nothing), adds `--no-ext-diff --no-textconv` to diff and log and `--ignore-submodules=all` to diff and status
+  (a submodule's own config is not checked), sets GIT_CONFIG_NOSYSTEM=1 and drops inherited GIT_ variables. Seen
+  on 2983a55: core.fsmonitor and a filter process ran on `git status`; an earlier spike also ran a clean filter.
+  Submodule changes are no longer counted by "what changed in the project".
+- Not in this batch: run_command's allowlisted `git status`, `git diff`, `git log` (commands.py, tier 0) still run
+  git with the repository's config; left for the lead to place in a batch.
+
+## 2026-11-11 — sec-s3-process-and-git-hardening, extension (review/run-command-git-config)
+
+- **run_command's tier-0 git reads use the same hardening.** The settings moved from codehelp into
+  `voice_os.readgit` (`argv`, `environment`); codehelp._git and `commands.run_command` both use it for every
+  allowlisted tier-0 git rule in a project (status, log, diff, show, blame, branch, remote, tag, stash list).
+  diff, log and show get --no-ext-diff --no-textconv, blame --no-textconv, diff and status
+  --ignore-submodules=all. The command line logged and said stays the one asked. Tier-1 and tier-2 git (fetch,
+  add, switch, stash) are unchanged: their approval or their own rules govern them. Seen on 2983a55: fsmonitor, a
+  filter process and a textconv ran. This replaces the "Not in this batch" line of the entry above.
+- **Force quit tier and SPEC §9.** SPEC §9 does not name force-quitting an app. Its tier 2 is "meaningful change"
+  (install an extension, edit a file); tier 3 is "external/irreversible ... delete important data", always with
+  explicit confirmation. SIGKILL throws away unsaved work and ends terminal sessions irreversibly, so tier 3 does
+  not contradict SPEC. It does change the earlier design table (SYSTEM_DESIGN_HANDOFF: force quit tier 2), which is
+  updated. The tier change was kept in 151b3f8 with the preview, not split out.
+
+## 2026-11-11 — sec-s3-process-and-git-hardening, review round 2
+
+- **Every readgit override goes by environment.** `readgit.prepare` passes all its settings as
+  GIT_CONFIG_COUNT/KEY_n/VALUE_n: `-c` splits at the first "=", so a filter driver named "a=b" escaped
+  `-c filter.a=b.clean=` (reproduced: its clean command ran on diff and diff --numstat HEAD).
+- **No signature program on tier-0 reads.** `gpg.program`, `gpg.openpgp.program`, `gpg.ssh.program` and
+  `gpg.x509.program` are `false` and `format.pretty` is `medium` (git's default): a repository format with %G?
+  ran its gpg program (or gpg.ssh.program with gpg.format=ssh) on `git log` and `git show`, whatever
+  log.showSignature said.
+- **readgit fails closed.** The config is read once (`git config --list -z`, includes followed). If that fails or
+  takes over 10 s (an include of a FIFO), git is not run and the reason is said. `core.worktree` that is not the
+  project folder is refused (it made `git diff` print a file outside the project).
+- **git fetch (tier 1, no approve) refuses commands named by the project's own config.** Local- or worktree-scope
+  `core.sshCommand`, `core.gitProxy`, `core.askPass`, `credential[.<url>].helper`,
+  `remote.<name>.uploadpack/receivepack/vcs` and `protocol[.<name>].allow` refuse the fetch and are named. The
+  user's global settings still apply. Refusing was chosen over overriding: an override cannot unset a key, and
+  protocol.allow replaces ext's "never" default. Every fetch also gets core.hooksPath=/dev/null,
+  core.fsmonitor=false, fetch.recurseSubmodules=false, maintenance.auto=false and gc.auto=0, and an unreadable
+  config refuses it. `_remote_problem`'s `git remote` goes through readgit. Reproduced locally with no network:
+  core.sshCommand on an ssh:// remote, uploadpack on a folder remote, ext:: with protocol.ext.allow.
+  credential.helper was not reproduced (it needs an http remote) and is refused on its name alone.
+- **The quit approve binds counts, not programs.** `terminal_work` says the number of terminals and the agent
+  sessions by kind (with or without a terminal; an agent below an agent is that session's work). Programs coming
+  and going in a terminal no longer void the approval; a new terminal or session still does. This replaces the
+  "named by comm" part of the first entry.
+- **The force quit tier is its own commit.** b3c5644 puts force_stop_app back to tier 2 everywhere. 325a8e2 is
+  exactly its inverse (tier 3: code, tests, CAPABILITIES.md, user docs), so `git revert 325a8e2` restores tier 2.
+
+## 2026-11-11 — sec-s3-process-and-git-hardening, review round 3
+
+- **The fetch refusal goes by the shape of a key's name.** A key-by-key list missed `core.alternateRefsCommand`
+  (fetch ran it through the shell for a project with objects/info/alternates). Any local- or worktree-scope key
+  (includes count in the including file's scope) whose name holds command, program, helper, pack, proxy or askpass,
+  or starts with core.alternate, protocol. or url., or remote.<name>.vcs, refuses the fetch and is named. Some
+  harmless keys match (pack.threads, core.packedGitLimit): refusing them is the cost of not listing keys. Every
+  fetch also gets core.alternateRefsCommand="". This replaces the list in the round 2 entry.
+- **A relative core.worktree counts from `git rev-parse --absolute-git-dir`**, so a submodule checkout (git folder
+  .git/modules/<name>, core.worktree ../../../<name>) is read, not refused. An unknown git folder still refuses.
+- **The narrow quit-approval voiding case is recorded in KNOWN_LIMITS, not fixed.** It needs code already running
+  below the app (a program briefly under an agent's name, or one opening its own pty), and it fails closed.
+
+## 2026-11-11 — sec-s3-process-and-git-hardening, review round 4
+
+- **git fetch honours an allowlist of the project's own config keys, not a denylist.** Three rounds each found a
+  key a list of bad names missed (core.sshCommand and others, core.alternateRefsCommand, and now http.cookieFile
+  with http.saveCookies: the server of a tier-1 fetch overwrote a file of its choosing with a cookie jar holding
+  shell code, reproduced with a loopback server the test starts). A fetch now runs only if every local- or
+  worktree-scope key matches `commands._FETCH_KEYS`: what git init, clone, remote add, submodule add and branch
+  tracking write, and pull.rebase/ff, fetch.prune/pruneTags, user.name/email, init.defaultBranch. core.worktree
+  must be the project (readgit.outside). Anything else, include.path too, refuses the fetch, named, with how to
+  fetch by hand. Harmless keys (core.autocrlf, lfs.*) are refused as well: the list is kept short on purpose. The
+  user's own config is not limited. Every fetch also gets http.saveCookies=false and http.cookieFile="", so the
+  user's own cookie jar is never written. This replaces the round 3 name-shape rule.
+
+## 2026-11-11 — sec-s3-process-and-git-hardening, after review round 4
+
+- **No transport helper on a fetch.** A project remote `fd::0,1` hung a tier-1 fetch until its 900 s limit. A
+  project `remote.<name>.url` of the form `<transport>::` is refused before git starts, naming the transport, and
+  every fetch gets protocol.fd.allow=never and protocol.ext.allow=never (so a user's own url.insteadOf cannot
+  reach them either).
