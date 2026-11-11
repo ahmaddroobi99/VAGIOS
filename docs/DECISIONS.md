@@ -2070,3 +2070,19 @@ Reviewer verdict `changes_requested` (state/backups/program/overnight-2026-11-11
 - **Tests (s3-p12-test-gaps).** America/Denver across 2026-11-01 and 2027-03-14, repeated daily and weekday runs, a
   restart with a live trigger, and the thread test. The DST, repeat and live-trigger tests pass on 24ad410 too: they
   cover claims that held, not defects.
+
+## 2026-11-11 — Schedules review rework: five should-fixes (`fix/sec-s2-schedule-concurrency-parsing`)
+
+Review: `state/backups/program/s2-2026-11-11/sec-s2-schedule-concurrency-parsing.review.json` (approve, 5 should-fix).
+- **Parser.** Only an "in … <unit>" whose amount starts with a word of no quantity (`_NO_QUANTITY`: the, this, that,
+  next, last, my, your, its, first, second, third) is a command; "a few", "a couple of", "two and a half", "some",
+  "zero" get ASK_WHEN again, as on 24ad410, and never reach the planner or autopilot.
+- **Which question.** While a schedule's question waits, other words get `ActorSchedules.waiting_line()`: "Schedule
+  N is waiting for your answer: <words>. <about_line>". Other waiting questions keep "Say approve or reject." (their
+  own reply came just before). ptt.py: one line changed, 1964 lines.
+- **Quit vs Stop.** `tick(closing=…)`, the window passes `_schedule_stop.is_set`: on Quit the rest of the check stay
+  due and the next start's missed report names them; Stop still says and moves them on (`stopped`).
+- **Download at start.** A file changed in the last `SETTLED_SECONDS` (10 s, two ticks; file mtime against wall time)
+  is not named at start: the watch begins with it unknown and names it once its size holds over two polls. Names
+  said are capped at `MAX_NAMES` (3), then "and N more".
+- **last_id.** An invalid value is ignored (the highest id kept is used), not a reason to set the file aside.

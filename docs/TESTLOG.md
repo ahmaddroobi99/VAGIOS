@@ -2421,3 +2421,13 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
   test_agentjobs.py test_autonomy.py test_browse.py test_controls.py test_layla.py test_orb.py test_packs.py:
   **377 passed, 1129 subtests passed in 43.14s**. ConcurrencyTests 8 runs in a row: 3 passed each. `mypy --strict
   src`: Success, 123 files. ruff: All checks passed. ptt.py 1964, autopilot.py 1092. PASS.
+
+## 2026-11-11 — sec-s2-schedule-concurrency-parsing review rework (06:46 MST)
+
+- Test-first on the branch head 788e246, under the lock: `pytest -q tests/test_schedules.py` with 4 new tests and 2
+  extended ones: all 5 should-fixes failed (generic "Say approve or reject."; schedule 2 `(False, 'stopped')` after
+  Quit; 5 SUBFAILED `None != ASK_WHEN`; 4 SUBFAILED file set aside on a bad last_id; a file still being written named
+  at start). Output: `state/backups/program/s2-2026-11-11/sec-s2-schedule-concurrency-parsing.rework-before.txt`.
+- After (0e7304b), same 16 files as the first run: **380 passed, 1138 subtests passed in 43.22s**; Concurrency and
+  DownloadRestart tests 5 runs in a row, 6 passed each. `mypy --strict src`: Success, 123 files. ruff: clean. ptt.py
+  1964, autopilot.py 1092. PASS.
