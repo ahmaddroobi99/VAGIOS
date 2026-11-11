@@ -534,21 +534,24 @@ def _query(name: str) -> str:
 
 
 def names_addon(words: list[Word], name: str) -> bool:
-    """True when a line of the prompt names this add-on and no longer one: "Add uBlock Origin?" for uBlock Origin,
-    not "Add uBlock Origin Lite?". The name's words must end the line or end with a question mark."""
-    wanted = [_bare(part) for part in name.split() if _bare(part)]
-    if not wanted:
+    """True when the prompt's heading is "Add <name>?": a line that starts with Add, then exactly the name's words,
+    the last one ending with a question mark ("Add uBlock Origin?", not "Add uBlock Origin Lite?", not a permission
+    line that ends with the name). A heading Firefox wrapped onto the next OCR line counts as one line."""
+    wanted = ["add"] + [_bare(part) for part in name.split() if _bare(part)]
+    if len(wanted) < 2:
         return False
     lines: dict[tuple[int, int, int], list[Word]] = {}
     for word in words:
         if word.conf >= 30 and _bare(word.text):
             lines.setdefault(word.line, []).append(word)
-    for line_words in lines.values():
-        ordered = sorted(line_words, key=lambda item: item.left)
-        bare = [_bare(item.text) for item in ordered]
-        for start in range(len(bare) - len(wanted) + 1):
-            end = start + len(wanted)
-            if bare[start:end] == wanted and (end == len(bare) or ordered[end - 1].text.rstrip().endswith("?")):
+    ordered = sorted((sorted(group, key=lambda item: item.left) for group in lines.values()),
+                     key=lambda group: min(item.top for item in group))
+    for index, first in enumerate(ordered):
+        candidates = [first]
+        if index + 1 < len(ordered) and not first[-1].text.rstrip().endswith("?"):
+            candidates.append(first + ordered[index + 1])
+        for heading in candidates:
+            if [_bare(item.text) for item in heading] == wanted and heading[-1].text.rstrip().endswith("?"):
                 return True
     return False
 
