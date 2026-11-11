@@ -2965,3 +2965,21 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9`.
   325a8e2` applied without conflict (a7851e3). The tree then equals b3c5644 apart from DECISIONS.md;
   force_stop_app tier 2; test_procctl, test_task_approvals, test_bound_targets, test_capability_contract
   **124 passed, 598 subtests**; capability_catalog --check up to date. The temporary worktree and branch were removed.
+
+## 2026-11-11 09:11 MST — sec-s3-process-and-git-hardening review round 3
+
+- Before (worktree at 837d862, new tests, under the lock): FetchConfigTests
+  test_alternate_refs_and_other_command_like_keys_are_refused_by_their_names failed. core.alternateRefsCommand
+  fetched ("it finished") and created marker `alternate`; url.<ext::...>.insteadOf, http.proxy and
+  uploadpack.packObjectsHook were not refused. test_codehelp test_a_submodule_checkout_is_read_and_not_refused
+  failed: (-1, "I did not run git in sub: ... (core.worktree) ...").
+- After (code at da738fa, docs d88ada3): test_procctl, test_codehelp, test_projectreport, test_bound_targets,
+  test_commands, test_task_approvals, test_capability_contract: **185 passed, 719 subtests**. test_autonomy,
+  test_injection, test_cancel_safety, test_agentjobs, test_clispeak, test_private_state, test_cloud_route,
+  test_routes, test_sourcelinks, test_secret_withholding, test_parse_golden, test_voice_regression, test_m2:
+  **278 passed, 1295 subtests**. mypy --strict src: Success, 124 files. ruff: clean. capability_catalog --check:
+  up to date. ptt.py 1945, autopilot.py 1092.
+- Revert proof again, on a temporary branch at d88ada3: `git revert --no-edit 325a8e2` exited 0 with no conflict
+  (d3ffb41). procctl.py has no "approve submit"; KNOWN_LIMITS says "then \"approve\""; test_procctl,
+  test_task_approvals, test_bound_targets, test_capability_contract: **124 passed, 598 subtests**; catalog up to
+  date. The temporary worktree and branch were removed.
