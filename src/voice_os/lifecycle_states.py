@@ -53,11 +53,13 @@ class State(str, Enum):
 
 LIVE = frozenset({State.CREATED, State.READY, State.WAITING_APPROVAL, State.RUNNING, State.VERIFYING,
                   State.RECOVERING, State.PAUSED})
+# Settled at the task and step levels: no move leaves them there but a resume out of failed. At the command level a
+# "verified" Task.status is its last step's, and the command's next step goes on from it (COMMAND_TRANSITIONS).
 SETTLED = frozenset({State.COMPLETED, State.FAILED, State.BLOCKED, State.CANCELLED, State.UNCONFIRMED,
                      State.PREVIEWED, State.SKIPPED})
 # What "resume the task" may offer (voice_os.taskstore.TaskStore.resumable).
 RESUMABLE = frozenset({State.INTERRUPTED, State.FAILED, State.WAITING_APPROVAL})
-# The states a resume leaves; no other move leaves a settled or held state.
+# The states a resume leaves; at the task and step levels no other move leaves a settled or held state.
 RESUME_FROM = frozenset({State.INTERRUPTED, State.FAILED})
 # What "what failed" reports (voice_os.audit.AuditLog.last_failure): not a wait, a stop or a preview.
 NOT_ACHIEVED = frozenset({State.FAILED, State.BLOCKED, State.UNCONFIRMED})
@@ -101,9 +103,10 @@ _S = State
 # all). Level "command": voice_os.task.Task.status as voice_os.runtime sets it, one step after another.
 COMMAND_TRANSITIONS: Mapping[State, frozenset[State]] = MappingProxyType({
     # runtime.py:637 asks; :699 verified; :612/:708 failed; :383/:389/:559/:566/:581/:594/:601/:619 blocked;
-    # :476/:901 stopped or dropped; :589 a dry run.
+    # :476 stopped (_stopped); :589 a dry run.
     _S.READY: frozenset({_S.WAITING_APPROVAL, _S.COMPLETED, _S.FAILED, _S.BLOCKED, _S.CANCELLED, _S.PREVIEWED}),
-    # Approved and run :699 (runtime.approve :515-520); :708 failed; :498 expired, :506/:536 rejected; :476/:901.
+    # Approved and run :699 (runtime.approve :515-520); :708 failed; :498 expired, :506 no longer valid, :536 rejected
+    # (all "blocked" or its kin); :476 stopped, :901 dropped by the broker (_dropped: only the waiting step).
     _S.WAITING_APPROVAL: frozenset({_S.COMPLETED, _S.FAILED, _S.BLOCKED, _S.CANCELLED}),
     # The command's next step (runtime.py:548-552; a command of two steps: installcap.py:98-131): any of what one
     # step can end in, as above; a dry run previews its first step and stops there.
@@ -119,8 +122,9 @@ TASK_TRANSITIONS: Mapping[State, frozenset[State]] = MappingProxyType({
     _S.READY: frozenset({_S.RUNNING, _S.FAILED, _S.CANCELLED, _S.INTERRUPTED}),
     # running orchestrator.py:400, autopilot.py:678; recovering autopilot.py:742/765; paused autopilot.py:740/751;
     # completed by a resume with nothing left (longtask.py:362-364); cancelled orchestrator.py:475, drop; interrupted
-    # interrupt_open, orchestrator.py:280.
-    _S.WAITING_APPROVAL: frozenset({_S.RUNNING, _S.RECOVERING, _S.PAUSED, _S.COMPLETED, _S.CANCELLED,
+    # interrupt_open, orchestrator.py:280. Direct call only: after_approval fails it (:434) when approving() did not
+    # come first; the actor always calls approving() first (ptt.py:556/1177), as for the step's pending → failed.
+    _S.WAITING_APPROVAL: frozenset({_S.RUNNING, _S.RECOVERING, _S.PAUSED, _S.COMPLETED, _S.FAILED, _S.CANCELLED,
                                     _S.INTERRUPTED}),
     # verifying orchestrator.py:372; waiting orchestrator.py:409, autopilot.py:687; recovering autopilot.py:765;
     # paused autopilot.py:657; completed orchestrator.py:339/425, autopilot.py:934; failed autopilot.py:934;
@@ -146,7 +150,8 @@ TASK_TRANSITIONS: Mapping[State, frozenset[State]] = MappingProxyType({
 # Level "step": voice_os.taskstore.STEP_STATES.
 STEP_TRANSITIONS: Mapping[State, frozenset[State]] = MappingProxyType({
     # running orchestrator.py:362; skipped after a rejection orchestrator.py:482. Direct calls only: after_approval
-    # marks verified (:423) or failed (:433), and the actor always marks the step running first (ptt.py:556/1177).
+    # marks verified (:423) or failed (:433; the task's waiting_approval → failed at :434), and the actor always marks
+    # the step running first (ptt.py:556/1177).
     _S.READY: frozenset({_S.RUNNING, _S.COMPLETED, _S.FAILED, _S.SKIPPED}),
     # Back to ready only when it asked for approval and was not granted, so it did not run (orchestrator.py:323/:408);
     # verified orchestrator.py:347/:423; failed orchestrator.py:319/:330/:343; skipped by a dry run orchestrator.py:310
@@ -156,10 +161,23 @@ STEP_TRANSITIONS: Mapping[State, frozenset[State]] = MappingProxyType({
     # (supervise.py:372-373), or could not tell: skipped (supervise.py:383-384); both applied at longtask.py:357.
     _S.FAILED: frozenset({_S.RUNNING, _S.COMPLETED, _S.SKIPPED}),
 })
-_LEVELS = {"command": COMMAND_TRANSITIONS, "task": TASK_TRANSITIONS, "step": STEP_TRANSITIONS}
+Level = Literal["command", "task", "step"]
+_LEVELS: Mapping[str, Mapping[State, frozenset[State]]] = MappingProxyType(
+    {"command": COMMAND_TRANSITIONS, "task": TASK_TRANSITIONS, "step": STEP_TRANSITIONS})
+# The level each vocabulary's moves are checked at. OUTCOME has none: an outcome is read from a step's records.
+_VOCABULARY_LEVELS: tuple[tuple[Mapping[str, State], Level], ...] = (
+    (RUNTIME_TASK, "command"), (STORED_TASK, "task"), (AUTOPILOT, "task"), (STORED_STEP, "step"))
 
 
-def can_move(level: Literal["command", "task", "step"], before: State, after: State) -> bool:
+def level_of(vocabulary: Mapping[str, State]) -> Level:
+    """The level a vocabulary's moves are checked at (can_move): this module's table itself, not a copy of it."""
+    for table, level in _VOCABULARY_LEVELS:
+        if table is vocabulary:
+            return level
+    raise ValueError("not a vocabulary with moves of its own")
+
+
+def can_move(level: Level, before: State, after: State) -> bool:
     """Whether ``before`` may become ``after`` at that level. Writing the same state again is always allowed."""
     table = _LEVELS.get(level)
     if table is None:
