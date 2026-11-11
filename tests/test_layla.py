@@ -237,6 +237,8 @@ class HandsFreeAnswersTests(unittest.TestCase):
         desk.raise_(desk.add("navigator firefox_firefox", "ChatGPT — Mozilla Firefox", [page]))
         desk.raise_(desk.add("python3 python3", "Layla"))
         actor = _actor(desk)
+        # The browser add-on reports the page's address (fix/sec-s1-field-send-proof: never the title alone).
+        actor.field.page_address = lambda _wid: "https://chatgpt.com/"
         clock = Clock()
         queue = ["layla start dictation", "hello there", "layla send it", "approve", "approve submit"]
         replies: list[str] = []
@@ -246,7 +248,8 @@ class HandsFreeAnswersTests(unittest.TestCase):
         for _ in range(5):
             loop.once()
             clock.now += 120
-        self.assertEqual(replies[2], "Say approve submit to send the message in Firefox.")
+        self.assertEqual(replies[2], 'I will send "Hello there" to chatgpt.com in Firefox. Say approve '
+                                     "submit to send the message in Firefox.")
         self.assertEqual(replies[3], "Say approve submit.")
         self.assertEqual(replies[4], "Sent.")
         self.assertEqual(page.enters, 1)
