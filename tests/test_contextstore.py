@@ -515,6 +515,27 @@ class DamageTests(Base):
         self.assertEqual(actor.runtime.notes.get(OPENED_FILE), "/home/a/Documents/notes.txt")
         self.assertIn("the file notes.txt you opened", actor.accept("what do you remember"))
 
+    def test_a_file_deleted_while_running_is_made_again_private_and_written(self):
+        """S3 2026-11-11 memory/deleted-file-recreated-644: SQLite made the file again with the umask's mode (644) and
+        no table, so every later write failed."""
+        old = os.umask(0o022)
+        try:
+            store = self.store()
+            store.sync({OPENED_FILE: "/home/a/Documents/old.txt"})
+            self.path.unlink()
+            notes: dict[str, object] = {OPENED_FILE: "/home/a/Documents/notes.txt"}
+            store.sync(notes)
+        finally:
+            os.umask(old)
+        self.assertEqual((store.failed, _mode(self.path)), ("", 0o600))
+        again = self.store()
+        self.assertEqual(again.problem, "")
+        restored: dict[str, object] = {}
+        again.restore(restored)
+        self.assertEqual(restored, {OPENED_FILE: "/home/a/Documents/notes.txt"})
+        # What the file held before it was deleted is not written back.
+        self.assertNotIn(b"old.txt", self.raw())
+
     def test_an_error_reading_rows_sets_the_file_aside_instead_of_stopping_the_start(self):
         self.store().sync({OPENED_FILE: "/home/a/Documents/notes.txt"})
         with mock.patch.object(ContextStore, "_take", side_effect=RuntimeError("unexpected")):

@@ -42,7 +42,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from voice_os.paths import open_private, private_dir, set_aside, write_private
+from voice_os.paths import open_private, set_aside, write_private
 
 if TYPE_CHECKING:
     from voice_os.files import ApprovedRoot
@@ -491,6 +491,12 @@ _CREATE = ("CREATE TABLE items (scope TEXT NOT NULL, item TEXT NOT NULL, task TE
            "PRIMARY KEY (scope, item))")
 
 
+def _create(db: sqlite3.Connection) -> None:
+    """The table, in an empty file, and its schema version."""
+    db.execute(_CREATE.replace("CREATE TABLE items", "CREATE TABLE IF NOT EXISTS items", 1))
+    db.execute(f"PRAGMA user_version = {SCHEMA}")
+
+
 # The rows _read deletes before it reads any: a column not of the type the table was made with.
 _DAMAGED = ("DELETE FROM items WHERE typeof(created) NOT IN ('integer', 'real') "
             "OR typeof(updated) NOT IN ('integer', 'real') OR typeof(expires) NOT IN ('integer', 'real') "
@@ -578,10 +584,24 @@ class ContextStore:
                 self._memory = sqlite3.connect(":memory:", check_same_thread=False)
                 self._memory.execute("PRAGMA secure_delete=ON")
             return self._memory
-        private_dir(self.path.parent)
+        # Made 600 (in a 700 folder) before SQLite opens it, at every connection: a file deleted while Voice OS runs
+        # is made again private, not with the umask's mode as SQLite would make it. An empty file (new, or made again
+        # here) gets the table, so the next write goes in; what the deleted file held is not written back.
+        descriptor = open_private(self.path, os.O_WRONLY)
+        try:
+            empty = os.fstat(descriptor).st_size == 0
+        finally:
+            os.close(descriptor)
         db = sqlite3.connect(self.path, timeout=5)
         # Per connection: a deleted or replaced row's bytes are overwritten with zeros in the file.
         db.execute("PRAGMA secure_delete=ON")
+        if empty:
+            try:
+                with db:
+                    _create(db)
+            except BaseException:
+                db.close()
+                raise
         return db
 
     @contextlib.contextmanager
@@ -708,8 +728,7 @@ class ContextStore:
             version = int(db.execute("PRAGMA user_version").fetchone()[0])
             tables = {str(row[0]) for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
             if version == 0 and not tables:
-                db.execute(_CREATE)
-                db.execute(f"PRAGMA user_version = {SCHEMA}")
+                _create(db)
             elif version == 1 and "items" in tables:
                 # One transaction: a migration cut short leaves the file at version 1, as it was.
                 db.execute("BEGIN IMMEDIATE")
