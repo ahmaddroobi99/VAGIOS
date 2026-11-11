@@ -1958,3 +1958,36 @@ Review verdict: approve with minor findings (`state/backups/program/overnight-20
   (roadmap task 14 steps 1–4, the "listening for stop and pause" indicator, muting while Voice OS speaks) and the
   spoken-stop latency need the live microphone and are left for Ahmad's session. App relaunch/reacquire and replan
   by class (task 8 steps 4–5) are not in this slice.
+
+## 2026-11-11 — p8-supervision review rework (2026-11-11 00:38 MST)
+
+Reviewer verdict `changes_requested` (state/backups/program/overnight-2026-11-11/p8-supervision.review.json).
+
+- **Dictation keeps its words (major).** `Supervisor.handle` returns None while field, writer or page dictation is
+  on, so "why did it fail", "what is left", "show me the plan", "hold the task" are typed or go down the writing
+  path as on 8eff52d. The existing convention for escaping dictation is a closed set of dictation controls with the
+  name in front (`ptt._dictation_control` via `strip_aios(accept=…)`); supervision phrases are not dictation
+  controls, so even "Layla, what is left" is dictated text while dictating. Stop and "stop dictation" still end it.
+- **"Why did it fail" after a single command.** With no task in hand, when the last audit record is a failure whose
+  `action_id` is no step of the newest task, the answer is "The last command was a single command, not a step of a
+  task of several steps: <audit last_failure>". Every task answer now names its task ("The task <goal>: step 2, …").
+- **Pausing a waiting step withdraws that step's own request** (`Orchestrator.waiting_request`) through
+  `Actor._refuse` whether or not it is the broker's current request; if it is still live afterwards (the runtime's
+  ticket, a form's fill or submit, or the broker's current), the task is not held: "I could not withdraw the
+  approval this task waits for, so I did not pause it. Say reject to refuse it." In practice the broker supersedes
+  any older request on every ask, so the two cannot differ today; the check makes it independent of that.
+- **One lock for read-then-act.** `Supervisor.lock` (an RLock: words handled on the step's own thread take it
+  again) covers handle (view, pause, retry) and `holds`. Pause reads `Orchestrator.running` again under it; a view
+  that said running for a step that ended answers from the stored task ("… is completed, not running …") and holds
+  nothing. Retry refuses while `Orchestrator.running` is set, read under the lock.
+- **Aligned with the spec where cheap:** network waits are now 2, 4 and 8 s (REQ-P8-004.6, §8.5); a retried step
+  whose effect is found is marked **verified** with a `found` confirmation (REQ-P8-003.5; `Resumption.mark`, default
+  "skipped" so a resume after a restart is unchanged); `MAX_RECOVERIES` (3) is counted per task across its runs in
+  one session (`Orchestrator.recovered`), so an approval or a resume in the middle no longer gives a fresh 3.
+- **Departures from the spec, kept on purpose:** `recovery.decide` does not read `ActionSpec.retry_limit`: that field
+  is the runtime's immediate in-step retry (`Runtime._attempts`), 0 for almost every capability (open_site
+  included), and reading it would turn class recovery off; there is no per-capability recovery policy field yet
+  (§8.5's `recovery`), so the class table and the tier/idempotent rule stand for it; when such a field exists, `none`
+  must stop recovery. The per-task count is not persisted: after a restart a resumed task may use 3 again. Page
+  failed and browser not running get one try (2 s), not the network's three. App relaunch/reacquire, replan by
+  class and the auth-wall class are not built.

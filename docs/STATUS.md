@@ -21,9 +21,11 @@ independent review; acceptance gate**.
   this task" without pausing the microphone, "retry the failed step" only after a check that it did not happen,
   "why did it fail", "what is done and what is left"), and bounded recovery by failure class
   (`voice_os/recovery.py`: network down, page failed, browser not running; the class kept in each step's
-  checkpoint). Tests: `tests/test_supervise.py` (18). Not done: speech heard while a step runs reaches supervision
+  checkpoint). Tests: `tests/test_supervise.py`. Not done: speech heard while a step runs reaches supervision
   only through `Actor.supervisor.handle` (the window does not listen during a step yet; task 14 steps 1-4, live
-  microphone). Record: `state/backups/program/overnight-2026-11-11/p8-supervision.md`.
+  microphone). Review rework 2026-11-11 00:38 MST (dictation keeps the words, single-command "why", withdraw the
+  step's own request, one lock, 2/4/8 s, found step verified, per-task retry cap): tests 28. Record:
+  `state/backups/program/overnight-2026-11-11/p8-supervision.md`.
 - **p11-long-horizon (Phase 11), 2026-11-10 23:40 MST:** built on `feat/p11-long-horizon` (worktree
   `.claude/worktrees/p11-long-horizon`, base `f50a5fd`), pending review; not merged or pushed. Long tasks with a
   step and time budget (`voice_os/longtask.py`), a checkpoint after each verified step (`tasks.sqlite3` tables

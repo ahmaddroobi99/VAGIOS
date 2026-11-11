@@ -491,19 +491,20 @@ anything: `approve` and `approve submit` still go only to the step that asked.
   A step whose own check said it did not take effect runs again. A step that may have happened unseen is never
   repeated, unless it only reads: "… may have happened, and I cannot check it, so I will not run it again; check it
   yourself." Each way waits for one `approve`.
-- `why did it fail` names the kind of failure (the network was down, the page failed to load, the browser was not
+- `why did it fail` names the task and the kind of failure (the network was down, the page failed to load, the browser was not
   running, it ran past its time limit, it was refused before it acted, its check found the effect missing) and
   quotes the evidence the step recorded.
 - `what is done and what is left` lists the steps done and the steps left, by number.
 
 When a step fails because the network was down, the page did not load, or Firefox was not running and the step opens
-a page itself, Voice OS waits a moment and tries that one step again: up to two more times for the network (after 2
-and 4 seconds), once for a page or the browser, and at most three times in one task. You hear "Step 2 failed: the
+a page itself, Voice OS waits a moment and tries that one step again: up to three more times for the network (after
+2, 4 and 8 seconds), once for a page or the browser, and at most three times in one task. You hear "Step 2 failed: the
 network was down. I try it once more in 2 seconds." Only a step that is safe to repeat (it changes nothing that
 needs approval, and repeating it does no harm) is tried again; `stop` ends the wait. A plan (`autopilot …`) keeps
 its own retry.
 
-Not yet: while a step is running, the window does not listen, so say these words between steps or when a step waits
+While you dictate, these words are written like any others; stop dictating first. Not yet: while a step is running,
+the window does not listen, so say these words between steps or when a step waits
 for you. The window's Pause button still pauses listening as before.
 
 ### Continue the plan

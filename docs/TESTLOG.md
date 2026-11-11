@@ -2356,3 +2356,19 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
   checks passed. `scripts/capability_catalog.py --check`: up to date. Golden fixture unchanged.
 - Line counts: ptt.py 1964 (was 1974), autopilot.py 1092.
 - Live checks (microphone, real desktop, real network): MANUAL-PENDING.
+
+## 2026-11-11 — p8-supervision review rework (2026-11-11 00:38 MST)
+
+- Test-first: 10 new tests in `tests/test_supervise.py` (DictationTests 2, WhyAfterSingleCommandTests 1,
+  WithdrawTests 2, RaceTests 2, RecoveryTests.test_the_retry_cap_is_kept_with_the_task_across_its_continuations)
+  and 5 changed expectations (task named in "why did it fail"; found step verified; network 2+4+8 s). On the
+  previous head 99be374: **14 failed, 14 passed** (writer and page dictation as SUBFAILED): the dictation tests got
+  "No task of several steps is in progress or on record.", the single-command "why" got "No step of the task what
+  windows are open minimize this window failed.", the withdraw/race/lock tests failed on the missing behaviour.
+  Output: `state/backups/program/overnight-2026-11-11/p8-supervision.rework-before.txt`.
+- After, under the lock with models present: the reviewer's 14 files plus test_dictation (test_supervise,
+  test_orchestrator, test_longtask, test_observed, test_engine, test_task_approvals, test_autonomy, test_reliability,
+  test_scenario, test_phase7_flow, test_parse_golden, test_voice_regression, test_m2, test_layla, test_dictation):
+  **327 passed, 274 subtests, 0 skipped, in 33.94s**. The 47 files importing orchestrator, taskstore, longtask, ptt
+  or parse: **1174 passed, 3986 subtests in 69.40s**. `mypy --strict src`: Success, 123 files. ruff: clean.
+  Catalog: up to date. ptt.py 1964, autopilot.py 1092.
