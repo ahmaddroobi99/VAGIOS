@@ -2865,3 +2865,37 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9` (24ad410 + the reviewe
   scores 0. A merge's revert onto the ref is measured with the same merge-tree revert. Numbers are in TESTLOG.
 - **Runtime proposal (approval projection, undo journal as backup) is documented only, not built:** it needs
   Ahmad's decision.
+
+## 2026-11-11 — ps2-dev-gate review round 1 (request_changes)
+
+- **Secrets:** `files.KEY_SHAPE` (the private key block, provider prefixes, JSON web token and bearer parts, named
+  and reused by `SECRET_SHAPE` in the same order; compiled pattern unchanged) is searched anywhere on a line. A key
+  inside `NAME=value`, `"api_key": "…"`, `Authorization: Bearer …` or `user:key@host` is found. Every non-merge
+  commit of base..HEAD, the index, the working tree, untracked files and every commit message are scanned. A key
+  added and then removed still fails, and its fix says to rewrite that history.
+- **Parsing:** patches are read by hunk counts (`voice_os.devgit.parse_patch`), with fixed diff prefixes and
+  quote-path settings and no textconv.
+- **States:** append_only, size, categories, mic and logs judge the index and the working tree, because a commit
+  takes the index. A violation only HEAD has, which the index already fixes, is a warning; otherwise the gate would
+  refuse the commit that fixes it. Logs are compared byte for byte, so a line-ending rewrite fails.
+- **Removed inputs fail:** a deleted size test, a name dropped from BUDGET, a value that is not a number, a deleted
+  budgeted file, a deleted catalog script that the base had. Budget = min(base BUDGET, current BUDGET, size at base).
+- **Default base:** the newer of the fork points from origin/main and main. Exit 2 when neither descends from the
+  other.
+- **Step heuristic:** more marks, `MIC 7` and `MIC_7` forms. A negation counts only in the three words before the mark
+  or before every step. It is judged on the content HEAD, the index and the working tree add, and on commit
+  messages, not on lines later removed. The gate then found its own earlier wording in HEAD; 84bbc54 rewords it,
+  staged as its own commit so that each commit passes.
+- **Base check:** Thm 4.3's precondition (certified base) is the `base` check, advisory unless `--require-certified`.
+- **Entry files (new workflow):** docs/log.d/<date>-<batch>.{decisions,testlog}.md and docs/status.d/<batch>.md.
+  An entry file from the base never changes (enforced). The `logs` check (non-integrator edits of
+  DECISIONS/TESTLOG/STATUS, entry names) is advisory until Ahmad approves the AGENTS.md §2 wording proposed in
+  docs/process/PS2_WORKFLOW.md §6; `--strict-logs` enforces it and `--integrator` allows it.
+  `--integrator --collect` appends uncollected entries under a marker line in a commit of its own. AGENTS.md §2 is
+  unchanged.
+- **Should-fixes:** recursive tests/ scan, stale category names, crash-to-violation, round ≥ 1 or "assumed", exact
+  batch-branch match, the "merge-commit revert" naming, skipped files listed, tests clean up and run git without
+  the user's configuration (rerere was on and recorded a preimage in a test), AGENTS line with the absolute
+  interpreter.
+- This branch still appends to DECISIONS/TESTLOG as instructed: the gate reports that as 2 advisories.
+- **Not done:** the gate does not guard pyproject.toml tool settings (documented in §4).

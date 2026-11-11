@@ -2964,3 +2964,29 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9`.
 - Fail-before on a1742fa..36f7af4's devgate: the new BaseCertificationTests, **1 failed, 1 passed**. After:
   `flock … pytest -q -p no:cacheprovider tests/test_gate.py`: **32 passed in 12.78s**. `scripts/gate.py --targeted`
   before the commit: exit 0. PASS.
+
+## 2026-11-11 — ps2-dev-gate review round 1
+
+- Fail-before: the new tests copied into a temporary worktree of a8abe30, under the lock: **46 failed (with
+  subtests), 35 passed**. The new tests that passed there are controls (negated marks, the shared-log revert
+  conflict). The key-in-value, dropped-budget and history-difference tests fail as subtests. Output:
+  `state/backups/program/s2-2026-11-11/ps2-dev-gate.round1-before.txt`.
+- `SECRET_SHAPE` before/after: compiled pattern and flags identical to eefa1f0's. PASS.
+- `flock /home/ahmad/Desktop/OS/state/pytest.lock /home/ahmad/Desktop/OS/.venv/bin/python -m pytest -q -p
+  no:cacheprovider tests/test_gate.py tests/test_size_budget.py tests/test_secret_withholding.py`: **90 passed, 216
+  subtests in 32.82s**. tests/test_gate.py alone: 65 passed, 21 subtests. No /tmp/gate-* folder is left; the 404
+  left by earlier runs were removed. PASS.
+- `mypy --strict` on devgate, devgit, devlogs and scripts/gate.py: Success. The gate's own `mypy --strict src`:
+  126 files. ruff clean. PASS.
+- Before each commit, `scripts/gate.py --message-file …`; with `--targeted` before a0c42e4 (34 test files: **930
+  passed, 3329 subtests in 156 s**) and 8e21b82. Each exited 0, with advisories: base (eefa1f0 has no recorded
+  green whole-suite run) and logs (this branch appends to DECISIONS/TESTLOG).
+- fix/sec-s3-autopilot-reporting (541f9bf), temporary worktree, `--base 2983a55 --targeted --json`: exit 0. base
+  certified (fa61ecc, docs only since), mypy 123 files, secrets over 344 added lines, targeted **485 passed, 1208
+  subtests in 55.42s**. logs advises: it edits DECISIONS, TESTLOG and STATUS. JSON:
+  `…/ps2-dev-gate.round1.s3-autopilot-reporting.json`. Worktree removed.
+- fix/sec-s2-cloud-route-consent against 24ad410 (git checks): exit 1. secrets, in commit 2fe0d03,
+  tests/test_cloud_route.py:183 (the `sk-n...` fixture); logs advise on 3 files.
+- `--history --ref 2983a55`: 16 review files (this batch's round-1 review is one), 15 approved, 6 assumed, mean
+  rounds 2.0, mean β^N 0.763, 10 merges: 0 merge commits revert cleanly, 7 only in shared docs. Table:
+  `…/ps2-dev-gate.round1.history.md`.
