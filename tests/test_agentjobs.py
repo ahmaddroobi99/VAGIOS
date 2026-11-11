@@ -999,6 +999,38 @@ class ProcessIdentityTests(Fixture):
             _kill(pid)
 
 
+class SaveFailureTests(Fixture):
+    def test_a_failed_save_as_a_job_starts_ends_the_started_process_and_says_so(self):
+        """The record cannot be written once the process runs: the process is ended at once (it would run with no
+        watcher, no time limit and no record), the job fails saying why, and that is what is said."""
+        self.configure("codex", mode="sleep")
+        asked = self.actor.accept("ask codex to inspect my robotics repository and explain the failing tests")
+        self.assertTrue(asked.startswith("Say approve submit"), asked)
+        real = Board.save
+        calls: list[str] = []
+
+        def save(board, job):
+            calls.append(job.state)
+            if len(calls) == 1:
+                raise OSError(28, "No space left on device")
+            return real(board, job)
+
+        with mock.patch.object(Board, "save", save):
+            said = self.actor.accept("approve submit")
+            job = self.finished()
+        self.assertEqual(said, "I could not keep a record of the Codex job, so I stopped it: No space left on device.")
+        self.assertTrue(_wait(lambda: _gone(job.pid), 5), "the job runs on with no record and no watcher")
+        child = self.fakes / "codex-child"
+        if child.is_file():
+            self.assertTrue(_wait(lambda: _gone(int(child.read_text())), 5))
+        self.assertEqual(self.board.running(), [])
+        self.assertEqual((job.state, job.error), ("failed", "Voice OS could not keep its record (No space left on "
+                                                            "device), so I stopped it"))
+        self.assertEqual(self.actor.accept("what did codex say"),
+                         "Codex could not finish on Robotics-Sim: Voice OS could not keep its record (No space left on "
+                         "device), so I stopped it.")
+
+
 class PrivateStateTests(Fixture):
     """Voice OS's own state folder (paths.STATE: the audit log, memory, dictation and form drafts) is never a folder an
     agent reads: not the checkout that holds it (the approved root voice-os is "."), not a folder inside it."""

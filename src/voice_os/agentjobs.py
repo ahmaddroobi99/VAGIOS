@@ -809,7 +809,18 @@ class Board:
         job.ticks = _ticks(self.proc, process.pid)[1]
         with self._lock:
             self._live[job.id] = (job, process)
-        self.save(job)
+        try:
+            self.save(job)
+        except OSError as error:
+            # A process with no record would be found by nothing after a restart: it is failed and ended at once, and
+            # still watched, so its end is judged no further and its group is waited for.
+            with self._lock:
+                job.state, job.ended = FAILED, time.time()
+                job.error = f"Voice OS could not keep its record ({error.strerror or error}), so I stopped it"
+            threading.Thread(target=self._watch, args=(job, process), daemon=True, name=f"agent-job-{job.id}").start()
+            self._end_group(job.pid)
+            return (f"I could not keep a record of the {AGENTS[job.agent].label} job, so I stopped it: "
+                    f"{error.strerror or error}.")
         threading.Thread(target=self._watch, args=(job, process), daemon=True, name=f"agent-job-{job.id}").start()
         # Stop marks the token before it ends the jobs on the board, so a Stop that read the board before this job
         # was on it is seen here.

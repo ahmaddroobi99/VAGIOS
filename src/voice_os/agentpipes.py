@@ -249,13 +249,25 @@ class Pipelines:
             started = self._start(pipe, 0, ctx)
         except Exception as error:
             # Never left running with no thread to run it (that would refuse every later pipeline): step 1 fails here.
+            # A job it launched before the error (the save after the launch failed) is ended before the failure is
+            # reported: no thread would watch it, and neither cancel nor the board would find it.
             with self._lock:
-                first = pipe.steps[0]
-                if pipe.state == RUNNING:
+                first, count = pipe.steps[0], len(pipe.steps)
+                job = self._jobs.pop(pipe.id, None)
+                if pipe.state == RUNNING and job is not None:
+                    first.state = FAILED
+                    first.error = f"Voice OS could not save the pipeline, so I stopped this step ({error})"
+                    self._end(pipe, FAILED, f"step 1 of {count}, {first.label}, failed")
+                elif pipe.state == RUNNING:
                     first.state, first.error = FAILED, f"it could not start: {error}"
-                    self._end(pipe, FAILED, f"step 1 of {len(pipe.steps)}, {first.label}, did not start")
+                    self._end(pipe, FAILED, f"step 1 of {count}, {first.label}, did not start")
                 self._live.pop(pipe.id, None)
-            self.save(pipe)
+            if job is not None:
+                self.jobs.cancel(job)
+            try:
+                self.save(pipe)
+            except OSError:
+                pass
             raise
         if started != "":
             with self._lock:
@@ -311,9 +323,12 @@ class Pipelines:
         except Exception as error:
             # The thread never ends silently with steps left: the pipeline fails, saying why, and its job ends.
             try:
-                _live, left = self._mark(pipe.id, FAILED, f"Voice OS could not go on with it ({error})")
+                # Saved only once its job was told to end: a save that fails again never leaves that job running.
+                live, left = self._mark(pipe.id, FAILED, f"Voice OS could not go on with it ({error})", save=False)
                 if left is not None:
                     self.jobs.cancel(left, wait=False)
+                if live is not None:
+                    self.save(live)
             except Exception:
                 pass
         finally:

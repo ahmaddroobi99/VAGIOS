@@ -473,6 +473,45 @@ class DamagedFileTests(PipelineFixture):
                 self.assertTrue(_gone(job.pid) and _gone(child), "the job outlives Voice OS")
 
 
+class SaveFailureTests(PipelineFixture):
+    def test_a_failed_save_as_step_one_starts_ends_its_job_and_says_why(self):
+        """The pipeline cannot be saved once step 1's job runs: that job is ended before the failure is reported, so
+        nothing runs that the board, cancel and the time limit no longer reach."""
+        from voice_os import agentpipes
+
+        self.configure("codex", mode="sleep")
+        real = agentpipes.Pipelines.save
+        calls: list[str] = []
+
+        def save(pipes, pipe):
+            calls.append(pipe.steps[0].state)
+            if len(calls) == 2:
+                raise OSError(28, "No space left on device")
+            return real(pipes, pipe)
+
+        with mock.patch.object(agentpipes.Pipelines, "save", save):
+            self.assertEqual(self.approve(), "That did not finish.")
+        self.assertEqual(calls[1], "running")
+        jobs = self.board.jobs()
+        self.assertEqual(len(jobs), 1)
+        self.assertTrue(_wait(lambda: _gone(jobs[0].pid), 5), "step 1's job runs on with no pipeline")
+        child = self.fakes / "codex-child"
+        if child.is_file():
+            self.assertTrue(_wait(lambda: _gone(int(child.read_text())), 5))
+        self.assertTrue(_wait(lambda: self.board.running() == [], 5))
+        self.assertEqual(self.board.get(jobs[0].id).state, "cancelled")
+        saved = self.saved()[0]
+        self.assertEqual((saved["state"], [step["state"] for step in saved["steps"]]), ("failed", ["failed", "skipped"]))
+        self.assertEqual(self.actor.accept("what did the pipeline find"),
+                         "The pipeline on Robotics-Sim stopped at step 1 of 2, Codex: Voice OS could not save the "
+                         "pipeline, so I stopped this step ([Errno 28] No space left on device). Step 2, Claude Code, "
+                         "was not run.")
+        self.assertEqual(self.actor.accept("cancel the pipeline"),
+                         "No pipeline is running. The last one, on Robotics-Sim, is failed.")
+        time.sleep(0.3)
+        self.assertIsNone(self.record("claude"))
+
+
 class RestartTests(PipelineFixture):
     def _left(self, jobs: Path, first: str, second: str, job_state: str = "running") -> str:
         """A pipeline a Voice OS left running on disk: step 1's job (its process gone) and step 2."""
