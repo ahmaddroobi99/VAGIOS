@@ -2923,3 +2923,38 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9`.
 - `mypy --strict src`: no issues in 123 files. `ruff check src tests scripts`: clean.
   `scripts/capability_catalog.py --check`: up to date. PASS.
 - Live checks for these batches: MANUAL-PENDING (listed in docs/reports/S2_SECURITY_2026-11-11_REPORT.md).
+
+## 2026-11-11 — sec-s3-autopilot-reporting (branch `fix/sec-s3-autopilot-reporting`, base `2983a55`)
+
+- Budget repro: a copy of autopilot.py with 60 lines appended passed tests/test_size_budget.py at 2983a55 (1 passed);
+  with the new budgets it fails ("autopilot.py has 1152 lines"). Worktree: 1 passed.
+- Fail before (export of 2983a55 with the new tests): test_autonomy -k "remark_comes_after or missing_run_record or
+  skipped_step_is_not": 3 failed ("I sent the email. Every part …" leads; "Closed. Every part of the request was
+  carried out and checked: 2 parts, 2 steps."; "Nothing ran. Every part … checked"). After: pass.
+- T8: tests/test_task_approvals.py -k AppExitsMidPlan: 4 passed, 2 subtests on the base export (test gap, behaviour
+  already correct) and in the worktree. Mutations (pytest plugin in the scratchpad): windows.moved always "" → 1
+  failed (`[(103, 'ctrl+s')] != []`, subtest without targets.changed); targets.changed always "" → 1 failed
+  (the other subtest); both → 3 failed (keys pressed, Firefox closed).
+- `pytest tests/test_size_budget.py tests/test_autonomy.py tests/test_engine.py tests/test_task_approvals.py
+  tests/test_orchestrator.py tests/test_parse_golden.py tests/test_voice_regression.py tests/test_m2.py
+  tests/test_supervise.py tests/test_plan_eval.py tests/test_scenario.py tests/test_target_binding.py`: 250 passed,
+  245 subtests. Files importing autopilot (test_action_specs, test_fileagent, test_capability_contract,
+  test_click_tiers, test_contextstore, test_form_submit, test_injection, test_packs, test_handsfree, test_scenario,
+  test_routes, test_supervise, test_task_approvals, test_taskplan, test_orchestrator, test_private_state,
+  test_makefiles, test_plan_eval): 317 passed, 922 subtests. PASS.
+- `mypy --strict src`: no issues in 123 files. `ruff check src tests scripts`: clean. PASS.
+
+## 2026-11-11 — sec-s3-autopilot-reporting review round 1
+
+- Fail before (worktree at f7b2869, new and changed tests): test_autonomy -k "remark_loses or
+  labelled_and_no_remark or missing_run_record": 3 failed ("…check it, then say resume the task…"; the remark kept
+  "Every part of the request was carried out and checked: 9 parts, 9 steps."; "Not done: part 1, send the note (it
+  was sent. Every part … checked …). … The checking model's own words …: Sorry. Every part …"). After: pass.
+- test_engine "(the folder was only opened)" assertion now expects "(the checking model says: the folder was only
+  opened)".
+- `pytest tests/test_size_budget.py tests/test_autonomy.py tests/test_engine.py tests/test_task_approvals.py
+  tests/test_orchestrator.py tests/test_parse_golden.py tests/test_voice_regression.py tests/test_m2.py
+  tests/test_supervise.py tests/test_plan_eval.py tests/test_scenario.py tests/test_target_binding.py
+  tests/test_taskplan.py`: 263 passed, 245 subtests. The 20 test files that use autopilot or taskplan: 423 passed,
+  1058 subtests. PASS.
+- `mypy --strict src`: no issues in 123 files. ruff: clean. autopilot.py 1092, ptt.py 1945. PASS.

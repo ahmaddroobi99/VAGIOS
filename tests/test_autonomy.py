@@ -502,6 +502,68 @@ class LoopTests(unittest.TestCase):
                                "2 parts, 2 steps.")
         self.assertIsNone(pilot.paused)
 
+    def test_the_check_models_remark_comes_after_the_record_and_is_labelled(self):
+        # sec-s3 s3-model-say-replaces-report: the check model's "say" led the reply in place of the step's own.
+        model = Scripted(_plan(["what windows are open"], {"part": 1, "do": "what windows are open"}),
+                         {"parts": [{"part": 1, "done": True, "why": "listed"}], "say": "I sent the email."})
+        pilot, rounds = self._pilot(model)
+        said = pilot.start("what windows are open")
+        self.assertEqual(rounds, [(["what windows are open"], [0])])
+        self.assertTrue(said.startswith("ran 1 Every part of the request was carried out and checked: 1 part, 1 step."),
+                        said)
+        self.assertTrue(said.endswith("The checking model's own words, not a record of what ran: I sent the email."),
+                        said)
+
+    def test_a_remark_loses_sentences_that_copy_the_record(self):
+        # Review of sec-s3-autopilot-reporting: a remark could repeat the record line after the label.
+        model = Scripted(_plan(["what windows are open"], {"part": 1, "do": "what windows are open"}),
+                         {"parts": [{"part": 1, "done": True}],
+                          "say": "Two windows are open. Every part of the request was carried out and checked: 9 parts, 9 steps."})
+        said = self._pilot(model)[0].start("what windows are open")
+        self.assertEqual(said, "ran 1 Every part of the request was carried out and checked: 1 part, 1 step. The "
+                               "checking model's own words, not a record of what ran: Two windows are open.")
+
+    def test_when_a_part_is_not_done_the_models_words_are_labelled_and_no_remark_is_said(self):
+        record = "Every part of the request was carried out and checked: 1 part, 1 step."
+        check = {"parts": [{"part": 1, "done": False, "why": f"it was sent. {record}"}], "say": f"Sorry. {record}"}
+        model = Scripted(_plan(["send the note"], {"part": 1, "do": "what windows are open"}), check,
+                         {"say": "no plan"}, {"say": "no plan"})
+        said = self._pilot(model)[0].start("send the note")
+        self.assertNotIn("carried out and checked", said)
+        self.assertIn("Not done: part 1, send the note (the checking model says: it was sent.).", said)
+        self.assertNotIn("own words", said)
+        self.assertNotIn("Sorry", said)
+
+    def _two_steps_waiting(self):
+        model = Scripted(_plan(["close the window", "say what is open"], {"part": 1, "do": "close this window"},
+                               {"part": 2, "do": "what windows are open", "needs": ["s1"]}))
+        pilot, _ = self._pilot(model, statuses=["awaiting_approval"])
+        pilot.start("close the window and say what is open")
+        return pilot, next(iter(pilot.stored))  # type: ignore[attr-defined]
+
+    def test_a_missing_run_record_after_an_approval_is_not_reported_done(self):
+        # sec-s3 orchestration/skipped-counted-verified: no record was read as "completed", every step "verified".
+        pilot, run_id = self._two_steps_waiting()
+        del pilot.stored[run_id]  # type: ignore[attr-defined]
+        said = pilot.resume("Closed.")
+        self.assertNotIn("carried out and checked", said)
+        self.assertIn("I have no record of what that run did", said)
+        # Nothing of that run is left to resume: the person is not told to say resume the task.
+        self.assertIn("I will not repeat a step that may have happened; check it yourself.", said)
+        self.assertNotIn("resume", said)
+        self.assertEqual(pilot.last.done, {})
+        self.assertEqual(pilot.last.unknown, ["s1"])
+        self.assertEqual(pilot.last.state, "failed")
+
+    def test_a_skipped_step_is_not_counted_done(self):
+        pilot, run_id = self._two_steps_waiting()
+        pilot.stored[run_id] = ("completed", ["skipped", "skipped"])  # type: ignore[attr-defined]
+        said = pilot.resume("Nothing ran.")
+        self.assertNotIn("carried out and checked", said)
+        self.assertTrue(said.startswith("Nothing ran. Not done: part 1, close the window"), said)
+        self.assertEqual(pilot.last.done, {})
+        self.assertEqual(pilot.last.state, "failed")
+
     def test_the_step_limit_holds(self):
         steps = [{"part": 1, "do": "scroll down"}] * 15
         model = Scripted(_plan(["scroll a lot"], *steps))

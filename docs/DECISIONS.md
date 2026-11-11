@@ -2845,3 +2845,36 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9` (24ad410 + the reviewe
 - **Reason:** the directive asks for evidence-based, incremental work that preserves existing behaviour; AGENTS.md
   rules stay in force and win on conflict.
 - **Evidence:** `docs-GIOS/README.md`; files added unchanged from Ahmad's copies.
+
+## 2026-11-11 — sec-s3-autopilot-reporting
+
+- **Size budgets are the current sizes** (tests/test_size_budget.py): ptt.py 1945, autopilot.py 1092 (were 1987
+  and 1159, the pre-Phase-8 sizes, so 60 lines appended to autopilot.py still passed). A budget is lowered whenever
+  its file shrinks. The "dead tiers" half is refuted at 2983a55: `task.tiers` is read by `supervise.TaskView.of`
+  ("it asks approve when it runs", tested in tests/test_supervise.py), and a step whose `Hooks.spec` returns None is
+  refused before the task is stored ("no registered capability"), so no tier 0 is written for it.
+- **The check model's 'say' no longer replaces the record.** `_finish_line` says what the steps reported, then the
+  code-made closing line, then the remark labelled "The checking model's own words, not a record of what ran: …".
+  Alternative: drop the remark. Kept, labelled, because it carries the answer to a question asked in the request.
+- **'skipped' is not done; a missing run record is unknown.** `_absorb` counts only 'verified' steps done; a
+  'skipped' one ends the plan as a step that never ran ('pending'). `resume()` no longer reads no record as
+  'completed': the round's steps are 'running' (unknown), so none is counted done or repeated, and the reply says "I
+  have no record of what that run did" and asks the person to check it. The `_run` path keeps its status fallback
+  (its status comes from the run itself).
+- **T8 (test gap):** plan-level tests where the app of step 2 exits or is reopened while step 2 waits for its
+  approve (VS Code save, Firefox close). Two guards refuse by X id: `targets.changed` (bound target) and
+  `windows.moved` (inside the capability). The tests accept either refusal; one more test takes each guard out in
+  turn, so a `windows.moved()` that always passes fails it (Ctrl+S pressed in the reopened editor).
+
+## 2026-11-11 — sec-s3-autopilot-reporting review round 1 (three should-fixes)
+
+- **The check model's per-part "why" is labelled** inside the code-made line: "Not done: part N, X (the checking
+  model says: …)". Code-made reasons (fewer summaries than asked, a file saved too early) stay unlabelled.
+- **Its words never copy the record.** `taskplan.checker_words` drops any sentence of the why or the remark shaped
+  like Layla's own account (carried out and checked, Done and checked, Not done:, Failed:, Not confirmed, Blocked,
+  Skipped because, Not run:, resume the task, Autopilot ended, no record of what, checking model). The closing remark
+  is dropped whenever a part is not done. Alternative: quote the remark with a closing delimiter; in speech a
+  delimiter is not heard, so dropping is used.
+- **A missing run record ends "check it yourself"**, not "say resume the task": `_absorb` marks such steps
+  "unknown" (not "running"), and `_recover` words that state without the resume offer, since nothing of that run is
+  left for `TaskStore.resumable` to offer. A step left "running" keeps its wording.

@@ -1,8 +1,9 @@
 """NFR-005.2 (docs/PHASE8_REQUIREMENTS.md §9): ptt.py and autopilot.py do not grow during Phase 8.
 
-The budgets are their sizes on main before Phase 8 (a4bf428 and e1b9358: 1,987 and 1,159 lines). Code either file
-gains must first move out of it (Phase 8 moved the plan-step check to voice_os.stepcheck and replaced the actor's
-step check with voice_os.runtime.Runtime.spec_for).
+The budgets are their sizes on integrate/s2 at 2983a55 (1,945 and 1,092 lines). Phase 8 began with 1,987 and 1,159
+(a4bf428 and e1b9358); a budget is lowered to the file's size whenever it shrinks, so the slack cannot be spent later.
+Code either file gains must first move out of it (Phase 8 moved the plan-step check to voice_os.stepcheck and replaced
+the actor's step check with voice_os.runtime.Runtime.spec_for).
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ import unittest
 from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parents[1] / "src" / "voice_os"
-BUDGET = {"ptt.py": 1987, "autopilot.py": 1159}
+BUDGET = {"ptt.py": 1945, "autopilot.py": 1092}
 
 
 class SizeBudgetTests(unittest.TestCase):
