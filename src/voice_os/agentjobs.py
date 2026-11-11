@@ -288,6 +288,10 @@ def unsafe(agent: str, argv: list[str]) -> str:
         for flag in ("--ephemeral", "--ignore-user-config", "--ignore-rules"):
             if flag not in argv:
                 return f"no {flag}"
+        # One folder and one answer file: Board.start checks that folder is the job's.
+        for flag in ("--cd", "--output-last-message"):
+            if argv.count(flag) != 1:
+                return flag
     for flag, value in wanted.items():
         if argv.count(flag) != 1 or following.get(flag) != value:
             return f"{flag} {following.get(flag, '')}".strip()
@@ -677,9 +681,11 @@ def _ended(code: int | None, said: str) -> str:
 class Board:
     """The jobs in one folder: those this Voice OS started (watched by a thread each) and those on disk."""
 
-    def __init__(self, folder: Path, proc: Path = Path("/proc")) -> None:
+    def __init__(self, folder: Path, proc: Path = Path("/proc"), home: Path | None = None) -> None:
         self.folder = folder
         self.proc = proc
+        # The home folder every job's folder must be inside (Path.home() when None, read at each start).
+        self.home = home
         self._lock = threading.Lock()
         self._live: dict[str, tuple[Job, subprocess.Popen[bytes] | None]] = {}
         self.recovered = self.recover()
@@ -756,10 +762,17 @@ class Board:
 
     # Start.
     def start(self, job: Job, argv: list[str], environment: dict[str, str], request: str) -> str:
-        """Start the job's process in its own process group and watch it; "" when it started, else what to say."""
+        """Start the job's process in its own process group and watch it; "" when it started, else what to say.
+
+        The last check before any agent runs, whoever calls this: the argument list (unsafe()) and the folder, which
+        must be inside the home folder, hold none of Voice OS's own state (private_state) and be Codex's one --cd
+        (Claude Code's folder is its working folder)."""
         problem = unsafe(job.agent, argv)
         if problem:
             return f"I will not start {AGENTS[job.agent].label} that way ({problem}): it might change something."
+        problem = self._wrong_folder(job, argv)
+        if problem:
+            return f"I will not start {AGENTS[job.agent].label} in {job.repo}: {problem}."
         folder = private_dir(self.folder / job.id)
         write_private(folder / "request.txt", request)
         job.started, job.argv = time.time(), list(argv)
@@ -784,6 +797,17 @@ class Board:
             self._live[job.id] = (job, process)
         self.save(job)
         threading.Thread(target=self._watch, args=(job, process), daemon=True, name=f"agent-job-{job.id}").start()
+        return ""
+
+    def _wrong_folder(self, job: Job, argv: list[str]) -> str:
+        repo = Path(job.repo)
+        if not job.repo or not _inside(repo, self.home or Path.home()):
+            return "it is not a folder inside your home folder"
+        verb = private_state(repo)
+        if verb:
+            return f"it {verb} Voice OS's own private state"
+        if job.agent == "codex" and argv[argv.index("--cd") + 1] != job.repo:
+            return f"its --cd is {argv[argv.index('--cd') + 1]}, not that folder"
         return ""
 
     def _watch(self, job: Job, process: subprocess.Popen[bytes]) -> None:
@@ -884,7 +908,7 @@ def board(ctx: Any) -> Board:
         found = getattr(ctx, "agent_jobs", None)
         if isinstance(found, Board):
             return found
-        made = Board(JOBS, Path(getattr(ctx, "proc", None) or "/proc"))
+        made = Board(JOBS, Path(getattr(ctx, "proc", None) or "/proc"), _home(ctx))
         ctx.agent_jobs = made
         return made
 

@@ -871,6 +871,37 @@ class PrivateStateTests(Fixture):
         self.assertIsNone(self.record("codex"))
 
 
+class LastCheckTests(Fixture):
+    """Board.start is the last check before an agent runs, whoever calls it: the folder is inside the home folder, holds
+    none of Voice OS's own state, and is the one --cd Codex is given."""
+
+    def test_a_folder_outside_home_or_another_cd_starts_nothing(self):
+        answer = self.folder / "jobs" / "answer.txt"
+        codex = command_line("codex", str(self.fakes / "bin" / "codex"), self.sim, answer)
+        claude = command_line("claude", str(self.fakes / "bin" / "claude"), self.sim, answer)
+        elsewhere = [*codex]
+        elsewhere[elsewhere.index("--cd") + 1] = "/"
+        self.assertNotEqual(unsafe("codex", [*codex[:-1], "--cd", "/", "-"]), "", "two --cd values")
+        (self.home / ".config").mkdir()
+        cases = [("codex", str(self.sim), elsewhere, f"I will not start Codex in {self.sim}: its --cd is /, not that "
+                                                     "folder."),
+                 ("codex", "/", elsewhere, "I will not start Codex in /: it is not a folder inside your home folder."),
+                 ("claude", "/", claude, "I will not start Claude Code in /: it is not a folder inside your home "
+                                         "folder."),
+                 ("claude", str(self.home / ".config"), claude, f"I will not start Claude Code in {self.home / '.config'}"
+                                                                ": it is not a folder inside your home folder."),
+                 ("claude", str(self.home / "Desktop"), claude, f"I will not start Claude Code in {self.home / 'Desktop'}"
+                                                                ": it holds Voice OS's own private state.")]
+        with mock.patch.object(agentjobs, "STATE", self.home / "Desktop" / "OS" / "state"):
+            for number, (agent, repo, argv, said) in enumerate(cases):
+                with self.subTest(agent=agent, repo=repo):
+                    self.assertEqual(self.board.start(Job(f"bad-{number}", agent, "1", repo, "x", "r"), argv,
+                                                      agentjobs.agent_environment(), "r"), said)
+        self.assertEqual([job.id for job in self.board.jobs()], [])
+        self.assertIsNone(self.record("codex"))
+        self.assertIsNone(self.record("claude"))
+
+
 class QuotedDataTests(Fixture):
     """Test output and an earlier agent's answer are quoted data that no spelling can close: no angle bracket of any
     form is left in them (Unicode compatibility forms folded, invisible format characters dropped)."""
