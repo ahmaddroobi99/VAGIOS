@@ -2127,3 +2127,27 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9` (24ad410 + the reviewe
   only between commands. MIC-06 stays MANUAL-PENDING.
 - Regression test added: `spec_problem` refuses a stored spec whose `timeout_s` differs (already enforced on the
   base since p8-contract; the test passes there).
+
+## 2026-11-11 — sec-s2-step-timeouts-and-stop review rework
+
+- **The late notice reaches the desktop app.** `Runtime.notify` is new; the Actor points it at its own `notify`,
+  which the window sets to show and speak (as a due reminder). `Runtime.speaker` (the `listen` CLI; a stdout print
+  in the panel) is only the fallback, so the panel does not say it twice. A private capability's notice names the
+  step ("the <capability> step."), never the request's words.
+- **A late worker refused its notes write is "outcome unknown", not "not finished".** StepNotes raises
+  `NotesRevoked` (a `Cancelled`), which most capabilities hit right after their effect (makefiles, run_command,
+  editor). That ending, and a late exception, is recorded as "outcome unknown after its time limit" and said: "A
+  step that timed out may have finished after all: <goal> Check it before you ask for it again." A plain token
+  check refusal (before acting) is recorded as "ended after its time limit" and not said. In the 0.4 s grace a
+  refused notes write replies "That timed out, and it may have finished just after; check it ...".
+- **Late rows are not a later request's.** They carry `late: true` and their own task id; `AuditLog.since` and
+  `contracts.result_from_records` leave them out; `AuditLog.append` and `since` take a lock.
+- **The refusal to start the same capability again expires** after 10 times its limit (`OVERDUE_FACTOR`), and the
+  reply names the step and how many seconds to wait, so one hung worker does not block it until restart.
+- **No SIGTERM to a reaped helper** (`_signal` checks `returncode` too); run_command and execute_tests untrack their
+  process after `end_group`.
+- **Tier-0 verification keeps reads:** tier 1-2 only on exit 0; tier 0 on exit 0, grep/rg exit 1 (no match), or
+  another exit with output (find/du over an unreadable folder, which, pip show), evidence "exit N (a read: its
+  output is in the log)". This replaces the earlier entry's "at every tier".
+- test_injection patches `commands.LOGS`; HARDWARE_ACCEPTANCE_CHECKLIST HW-4.2 and USER_GUIDE "How fast" updated
+  for MIC-06 (still MANUAL-PENDING).

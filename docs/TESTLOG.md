@@ -2462,3 +2462,21 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9`.
   1 warning, 129.27 s**. PASS.
 - `mypy --strict src`: Success, 123 files. ruff (src tests scripts): clean. ptt.py 1964 lines (unchanged).
 - MIC-06 remains MANUAL-PENDING; only its wording changed.
+
+## 2026-11-11 07:33 MST — sec-s2-step-timeouts-and-stop review rework
+
+- New tests on the pre-rework head 8a96688 (under the lock): **9 failed, 5 passed** (Actor never says the late
+  finish; notes-refused late effect recorded "ended after its time limit"; late row in a later since() window;
+  private notice speaks the goal; refusal wording and no expiry; finished command still tracked; SIGTERM to a reaped
+  helper; find over an unreadable folder unverified). Output:
+  `state/backups/program/s2-2026-11-11/sec-s2-step-timeouts-and-stop.rework-before.txt`. After: all pass.
+- Reviewer probe probe_late_notes.py in the worktree: folder made, audit "outcome unknown after its time limit",
+  heard "A step that timed out may have finished after all: make a folder. Check it before you ask for it again.".
+- Stop -> last side effect, SIGTERM-ignoring helper, 5 runs: 280.9, 286.5, 281.8, 280.3, 299.3 ms; reviewer's
+  probe_latency.py through run_command: 282.3, 300.2, 280.6 ms, thread returned in 303 ms. StubbornHelpers 3 reruns:
+  6 passed each.
+- test_contracts' timed-out step (it slept 0.3 s, inside the grace) failed after 918cf2d; it now sleeps 0.8 s.
+- Targeted run: the earlier 70 files plus every test importing audit, contracts or ptt / the Actor (105 files, list
+  in `sec-s2-step-timeouts-and-stop.files-rework.txt`): **2102 passed, 6190 subtests, 1 warning, 192.82 s**. PASS.
+  The worktree's state/commands stayed empty.
+- `mypy --strict src`: Success, 123 files. ruff: clean. ptt.py 1963 lines.
