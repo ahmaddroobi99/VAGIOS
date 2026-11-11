@@ -2924,6 +2924,26 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9`.
   `scripts/capability_catalog.py --check`: up to date. PASS.
 - Live checks for these batches: MANUAL-PENDING (listed in docs/reports/S2_SECURITY_2026-11-11_REPORT.md).
 
+## 2026-11-11 — GIOS Phase A reconnaissance (`docs/gios-phase-a`, base `daee39c` = `99666f5` + GIOS docs)
+
+- `PYTHONPATH=src flock /home/ahmad/Desktop/OS/state/pytest.lock /home/ahmad/Desktop/OS/.venv/bin/python -m pytest
+  --collect-only -q -p no:cacheprovider` (from the worktree): **2434 tests collected in 3.80s**; 121 files, all in
+  `scripts/test_report.py` categories (unit 635, integration 270, speech 241, browser 296, memory 94, safety 676,
+  agents 222). Collection only; no test was run. Raw output: `docs/gios/phase-a/tools/collect_only.txt`.
+- `python -I docs/gios/phase-a/tools/import_graph.py --json …`: 123 files, 58,886 lines; 438 module, 174 deferred,
+  3 typing, 20 dynamic edges; module-level graph acyclic; runtime SCCs of 62, 3 and 2 modules. Output reproduced
+  byte for byte on a second run.
+- `python -I docs/gios/phase-a/tools/plane_report.py docs/gios/phase-a/tools/collect_only.txt`: 123 of 123 modules
+  classified; 29 mutually dependent boundary pairs; reachable from `__main__` 121 of 123. Output identical over three
+  runs (after making tie order deterministic).
+- `python -I docs/gios/phase-a/tools/ownership.py`: read-only git; 13 existing modules + new `readgit` changed by
+  open branches. Output reproduced.
+- `mypy --strict docs/gios/phase-a/tools/*.py`: no issues in 3 files. `ruff check docs/gios/phase-a/tools`: clean.
+- Not run in Phase A: the full suite, `mypy --strict src`, `ruff check src tests scripts`, the catalog check (their
+  last results at `fa61ecc` are cited). Live checks: none attempted (MANUAL-PENDING list in
+  `docs/gios/phase-a/UNRESOLVED_AND_DEBT.md` §1.1). `ps -p 3192` (read only): Voice OS running from the main
+  checkout's venv; not signalled.
+
 ## 2026-11-11 — sec-s3-autopilot-reporting (branch `fix/sec-s3-autopilot-reporting`, base `2983a55`)
 
 - Budget repro: a copy of autopilot.py with 60 lines appended passed tests/test_size_budget.py at 2983a55 (1 passed);

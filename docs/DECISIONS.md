@@ -2846,6 +2846,22 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9` (24ad410 + the reviewe
   rules stay in force and win on conflict.
 - **Evidence:** `docs-GIOS/README.md`; files added unchanged from Ahmad's copies.
 
+## 2026-11-11 — GIOS Phase A: reconnaissance only, on its own branch (`docs/gios-phase-a`)
+
+- **Decision:** Phase A of the AIOS-X directive (`docs-GIOS/1.md` §10) is documents plus read-only analysis scripts
+  under `docs/gios/phase-a/`; no file under `src/`, `tests/`, `scripts/` or `config/` changes. The modules the S3
+  batches and `fix/p7-save` change (14, listed in `docs/gios/phase-a/OWNERSHIP_AND_TESTS.md` §1.2) are left alone.
+- **Decision:** the plane, boundary and status of each module is recorded as data (`tools/planes.tsv`) and every
+  count derived from it is computed by `tools/plane_report.py`, so Phase B can re-run it after S3 lands.
+- **Decision (proposal for Ahmad, not acted on):** keep the modular monolith in `src/voice_os/`; do not move code
+  into the directive's §8 directories. Evidence: 62 of 123 modules form one strongly connected component at run
+  time and the §8 grouping of today's modules gives 29 mutually dependent package pairs (`DEPENDENCY_GRAPH.md` §2,
+  §4). New contracts should be a true leaf module, each landing with a real user (AGENTS.md §4, PROGRAM_PHASES rule 2).
+- **Alternatives:** a hand-written inventory without scripts (not reproducible); importing the package to inspect it
+  (runs module code; `ast` reads it instead); a coverage run for per-module test evidence (no coverage tool is
+  installed; installing is a gate).
+- **Evidence:** `docs/gios/phase-a/README.md` and the five documents beside it; TESTLOG 2026-11-11 GIOS Phase A.
+
 ## 2026-11-11 — sec-s3-autopilot-reporting
 
 - **Size budgets are the current sizes** (tests/test_size_budget.py): ptt.py 1945, autopilot.py 1092 (were 1987
