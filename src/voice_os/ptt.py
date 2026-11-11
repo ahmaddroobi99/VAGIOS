@@ -11,7 +11,7 @@ from typing import Any
 
 from voice_os import fuzzy
 from voice_os.agent import split_steps
-from voice_os.approvals import EXPIRED, Broker, Request
+from voice_os.approvals import EXPIRED, PHRASES, Broker, Request
 from voice_os.audit import AuditLog
 from voice_os.autopilot import Autopilot, Hooks as AutopilotHooks, explicit_goal
 from voice_os.awareness import open_windows
@@ -27,7 +27,7 @@ from voice_os.forms import FormSession
 from voice_os.orchestrator import Hooks, Orchestrator
 from voice_os.planning import looks_like_task, plan_request
 from voice_os.rewrite import GRAMMAR_ONLY, INSTRUCTIONS as REWRITES, rewriter
-from voice_os.taskstore import TaskStore
+from voice_os.taskstore import TaskStore, forget_question
 from voice_os.runtime import Runtime, send_task, submit_task
 from voice_os.apps import resolve_app
 from voice_os.appcatalog import NO_SUCH_APP
@@ -539,24 +539,26 @@ class Actor:
             # A form's submit or fill may be a step of a task: marked running first, and the task goes on after it.
             before = self._approving(self.forms.submit_ticket)
             return self._continue_task(self._say(self.forms.confirm_submit()), before)
-        if self.confirm_wait is not None and not self.runtime.pending and (text in _APPROVE or text in _REJECT):
+        if self.confirm_wait is not None and not self.runtime.pending and (text in _APPROVE | _REJECT or text == "approve submit"):
             # Only a question a waiting task's own step asked goes on with that task: not a newer question that
             # superseded the step's request (Orchestrator.waiting_request). The action an answer runs (a resumed task
             # or plan, a plan run after approve) may leave a new step waiting for its own approve, which this answer
             # never gives.
             held = self.confirm_ticket
+            if held is not None and text not in _REJECT and text not in PHRASES[held[0].tier]:
+                return self._say(f"Say {held[0].phrase}. Nothing has run.")  # Still waits; a tier-3 question needs approve submit.
             own = held is not None and held[0] is self.orchestrator.waiting_request
             asked_by = self.orchestrator.waiting_task if own else None
-            if asked_by is not None and text in _APPROVE:
+            if asked_by is not None and text not in _REJECT:
                 # The job the question asks for (the fix job) may run now: its step is marked running first, as a
                 # step's own approve marks it (_approving), so a crash while it runs leaves it as may have happened.
                 self.orchestrator.approving()
-            answer = self._answer_confirm(text in _APPROVE)
+            answer = self._answer_confirm(text)
             if asked_by is None or self.orchestrator.waiting_task is not asked_by:
                 return self._say(answer)
             # The question was a step of a task: the task goes on (or ends) with the answer.
             task = self.orchestrator.waiting_task
-            granted = text in _APPROVE and not answer.startswith(("That question expired", "That approval is no longer"))
+            granted = text not in _REJECT and not answer.startswith(("That question expired", "That approval is no longer"))
             rest = self._orchestrated(lambda: self.orchestrator.after_question(granted), task.steps,
                                       self.orchestrator.waiting_index + 1)
             said = f"{answer} {rest}".strip()
@@ -1188,10 +1190,10 @@ class Actor:
         # A plan that ended with this step begins its account with what was just said: it is said once.
         return self._say(more if more.startswith(said) else f"{said} {more}".strip())
 
-    def _ask_confirm(self, question: str, action: Any, capability: str, arguments: dict[str, Any]) -> str:
-        """A question of the actor's own, tier 2: "approve" runs ``action`` once, for exactly these arguments."""
+    def _ask_confirm(self, question: str, action: Any, capability: str, arguments: dict[str, Any], tier: int = 2) -> str:
+        """A question of the actor's own (tier 2, or ``tier``): its tier's words run ``action`` once, for these arguments."""
         ticket = self.approvals.ask(
-            "actor", capability=capability, arguments=arguments, tier=2, summary=question, seconds=CONFIRM_SECONDS,
+            "actor", capability=capability, arguments=arguments, tier=tier, summary=question, seconds=CONFIRM_SECONDS,
             clock=time.monotonic, on_drop=self._confirm_dropped,
         )
         self.confirm_wait = (question, ticket.deadline, action)
@@ -1202,7 +1204,7 @@ class Actor:
         self.confirm_wait = None
         self.confirm_ticket = None
 
-    def _answer_confirm(self, yes: bool) -> str:
+    def _answer_confirm(self, said: str) -> str:
         _question, _until, action = self.confirm_wait or ("", 0.0, lambda: "There is nothing to approve.")
         held = self.confirm_ticket
         self._confirm_dropped()
@@ -1212,10 +1214,10 @@ class Actor:
         if ticket.expired():
             self.approvals.reject(ticket)
             return "That question expired. Ask again."
-        if not yes:
+        if said in _REJECT:
             self.approvals.reject(ticket)
             return "Rejected. Nothing ran."
-        problem = self.approvals.grant(ticket, "approve", capability, arguments, 2)
+        problem = self.approvals.grant(ticket, said, capability, arguments, ticket.tier)
         if problem == EXPIRED:
             return "That question expired. Ask again."
         if problem:
@@ -1243,15 +1245,12 @@ class Actor:
         if text in _FIX_LOOP:
             return self._offer_fix_loop()
         if text in _TASK_FORGET:
-            count = self.tasks.count()
-            if not count:
+            # Deleting stored data is tier 3, bound to the tasks counted now (a task stored later is kept).
+            ids = self.tasks.ids()
+            if not ids:
                 return "There is no stored task to forget."
-            return self._ask_confirm(
-                f"Say approve to delete {count} stored task{'s' if count != 1 else ''} from state/tasks.sqlite3. "
-                "The audit log is kept.",
-                lambda: f"Deleted {self.tasks.forget()} stored tasks. The audit log is kept.",
-                "forget_tasks", {"count": count},
-            )
+            return self._ask_confirm(forget_question(len(ids)), lambda: f"Deleted {self.tasks.forget(ids)} stored tasks. "
+                                     "The audit log is kept.", "forget_tasks", {"tasks": ids}, tier=3)
         return None
 
     def _cancel_task(self) -> str:
@@ -1684,7 +1683,7 @@ class Actor:
         if self.forms.pending is not None:
             return "Filling the form is tier 2. It waits for approval. I have not submitted it."
         if self.confirm_wait is not None:
-            return "Running a plan, resuming a task or forgetting tasks is tier 2. It waits for approval. Nothing has run."
+            return f"Tier {self.confirm_ticket[0].tier if self.confirm_ticket else 2}. {self.confirm_wait[0]} Nothing has run."
         return "Nothing is waiting for approval."
 
     def board_lines(self) -> tuple[str, str, str]:

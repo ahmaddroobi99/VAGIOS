@@ -371,16 +371,28 @@ class TaskStore:
             db.close()
         return int(count)
 
-    def forget(self) -> int:
-        """Delete every stored task. The audit log is separate and kept."""
+    def ids(self) -> list[str]:
+        """Every stored task's id, sorted: what "forget my tasks" asks to delete, and its approval is bound to."""
         db = self._connect()
-        with db:
-            count = db.execute("DELETE FROM tasks").rowcount
-            db.execute("DELETE FROM budgets")
-            db.execute("DELETE FROM confirmations")
+        found = sorted(str(row[0]) for row in db.execute("SELECT id FROM tasks"))
         if self.path is not None:
             db.close()
-        return int(count)
+        return found
+
+    def forget(self, ids: Iterable[str]) -> int:
+        """Delete the stored tasks with these ids, with their budgets and confirmations; a task stored since they were
+        counted is kept. Returns how many were deleted. The audit log is separate and kept."""
+        chosen = [(task_id,) for task_id in dict.fromkeys(ids)]
+        db = self._connect()
+        with db:
+            before = int(db.execute("SELECT COUNT(*) FROM tasks").fetchone()[0])
+            db.executemany("DELETE FROM tasks WHERE id = ?", chosen)
+            count = before - int(db.execute("SELECT COUNT(*) FROM tasks").fetchone()[0])
+            db.execute("DELETE FROM budgets WHERE task_id NOT IN (SELECT id FROM tasks)")
+            db.execute("DELETE FROM confirmations WHERE task_id NOT IN (SELECT id FROM tasks)")
+        if self.path is not None:
+            db.close()
+        return count
 
     def count(self) -> int:
         db = self._connect()
@@ -422,6 +434,12 @@ class TaskStore:
             task.results = _results(row[11], len(task.steps))
             tasks.append(task)
         return tasks
+
+
+def forget_question(count: int) -> str:
+    """What "forget my tasks" asks: deleting stored data is tier 3 (AGENTS.md section 6), so "approve submit"."""
+    return (f"Say approve submit to delete {count} stored task{'s' if count != 1 else ''} from state/tasks.sqlite3. "
+            "The audit log is kept.")
 
 
 def _specs(raw: str | None, count: int) -> tuple[list[ActionSpec | None], str]:

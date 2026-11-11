@@ -384,7 +384,8 @@ class LongTaskTests(unittest.TestCase):
         _desk, actor = self._actor()
         actor.accept("long task minimize this window then maximize this window")
         actor.accept("forget my tasks")
-        actor.accept("approve")
+        # Deleting stored tasks is tier 3 (sec-s2-approvals-and-audit, 2026-11-11).
+        actor.accept("approve submit")
         db = sqlite3.connect(self.path)
         try:
             counts = [db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] for table in ("budgets", "confirmations")]

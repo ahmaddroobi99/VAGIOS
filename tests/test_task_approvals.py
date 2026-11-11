@@ -17,6 +17,7 @@ from unittest import mock
 
 from tests import test_fixes, test_keyactions, test_procctl
 from tests.test_autonomy import Scripted, _plan
+from tests.test_browse import BrowserDesk, BrowserScreen
 from tests.test_clicks import _setup as click_setup
 from tests.test_clicks import _word as click_word
 from tests.test_controls import _actor
@@ -604,6 +605,42 @@ class RestartPlanTests(unittest.TestCase):
         self.assertEqual(later.accept("continue the plan"), "There is no paused plan.")
         self.assertEqual(later.accept("resume the task"), "There is no interrupted task to resume.")
         self.assertEqual((later.resume_hint(), self.desk.keys), ("", []))
+
+
+class ForgetTasksTests(unittest.TestCase):
+    """"forget my tasks" deletes stored data, so it is tier 3 (AGENTS.md section 6): only "approve submit" grants it,
+    and the grant deletes exactly the tasks the question counted, never one stored after it was asked."""
+
+    def setUp(self):
+        self.path = Path(tempfile.mkdtemp()) / "tasks.sqlite3"
+        desk = BrowserDesk(["GitHub"])
+        self.actor = _actor(desk, screen=BrowserScreen(desk, {}), tasks=self.path)
+        self.actor._run_steps(["what windows are open", "what windows are open"], goal="look twice")
+        self.actor._run_steps(["what windows are open", "what windows are open"], goal="look again")
+
+    def test_plain_approve_deletes_nothing_and_approve_submit_deletes_them(self):
+        asked = self.actor.accept("forget my tasks")
+        self.assertEqual(asked, "Say approve submit to delete 2 stored tasks from state/tasks.sqlite3. "
+                                "The audit log is kept.")
+        asks = [event for event in self.actor.approvals.history if event["capability"] == "forget_tasks"]
+        self.assertEqual([(event["event"], event["tier"]) for event in asks], [("requested", 3)])
+        # Before the fix (24ad410) this "approve" emptied state/tasks.sqlite3 at tier 2.
+        self.assertEqual(self.actor.accept("approve"), "Say approve submit. Nothing has run.")
+        self.assertEqual(TaskStore(self.path).count(), 2)
+        self.assertEqual(self.actor.accept("approve submit"), "Deleted 2 stored tasks. The audit log is kept.")
+        self.assertEqual(TaskStore(self.path).count(), 0)
+
+    def test_a_task_stored_after_the_question_is_kept(self):
+        self.actor.accept("forget my tasks")
+        # Stored meanwhile (a schedule's task, another window): the question did not count it.
+        self.actor.tasks.create("later-1", "look later", ["what windows are open"], [0], "voice")
+        self.assertEqual(self.actor.accept("approve submit"), "Deleted 2 stored tasks. The audit log is kept.")
+        self.assertEqual([task.goal for task in TaskStore(self.path).recent(5)], ["look later"])
+
+    def test_reject_deletes_nothing(self):
+        self.actor.accept("forget my tasks")
+        self.assertEqual(self.actor.accept("reject"), "Rejected. Nothing ran.")
+        self.assertEqual(TaskStore(self.path).count(), 2)
 
 
 if __name__ == "__main__":
