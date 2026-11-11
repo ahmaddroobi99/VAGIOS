@@ -2914,3 +2914,16 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9` (24ad410 + the reviewe
   .git/modules/<name>, core.worktree ../../../<name>) is read, not refused. An unknown git folder still refuses.
 - **The narrow quit-approval voiding case is recorded in KNOWN_LIMITS, not fixed.** It needs code already running
   below the app (a program briefly under an agent's name, or one opening its own pty), and it fails closed.
+
+## 2026-11-11 — sec-s3-process-and-git-hardening, review round 4
+
+- **git fetch honours an allowlist of the project's own config keys, not a denylist.** Three rounds each found a
+  key a list of bad names missed (core.sshCommand and others, core.alternateRefsCommand, and now http.cookieFile
+  with http.saveCookies: the server of a tier-1 fetch overwrote a file of its choosing with a cookie jar holding
+  shell code, reproduced with a loopback server the test starts). A fetch now runs only if every local- or
+  worktree-scope key matches `commands._FETCH_KEYS`: what git init, clone, remote add, submodule add and branch
+  tracking write, and pull.rebase/ff, fetch.prune/pruneTags, user.name/email, init.defaultBranch. core.worktree
+  must be the project (readgit.outside). Anything else, include.path too, refuses the fetch, named, with how to
+  fetch by hand. Harmless keys (core.autocrlf, lfs.*) are refused as well: the list is kept short on purpose. The
+  user's own config is not limited. Every fetch also gets http.saveCookies=false and http.cookieFile="", so the
+  user's own cookie jar is never written. This replaces the round 3 name-shape rule.
