@@ -464,6 +464,40 @@ class ActorAutopilotTests(unittest.TestCase):
         self.assertIsNone(actor.autopilot.paused)
 
 
+class ObserveTests(unittest.TestCase):
+    """s1-autopilot-screen-text-unwithheld: the front window's words the autopilot shows a cloud planner."""
+
+    def test_screen_text_has_secret_lines_withheld_and_no_screenshot_is_left(self):
+        from unittest import mock
+
+        from voice_os.screen import Screen
+
+        token = "ghp_" + "a1B2c3D4e5F6" * 3
+        rows = [("Account", 1), ("settings", 1), ("Password:", 2), ("hunter2", 2), ("Your", 3), ("token", 3), (token, 3)]
+        tsv = "level\tpage\tblock\tpar\tline\tword\tleft\ttop\twidth\theight\tconf\ttext\n" + "".join(
+            f"5\t1\t{block}\t1\t1\t{number}\t{100 + 60 * number}\t{160 + 40 * block}\t50\t16\t95\t{text}\n"
+            for number, (text, block) in enumerate(rows))
+        shots: list[Path] = []
+
+        def capture(_screen, _wid, path):
+            path.write_bytes(b"a picture of the front window")
+            shots.append(path)
+
+        desk = BrowserDesk(["Account settings"])
+        actor = _actor(desk, screen=Screen(desk), agent_model=Scripted(cloud=True))
+        with tempfile.TemporaryDirectory() as debug, mock.patch("voice_os.screen.DEBUG", Path(debug)), \
+                mock.patch.object(Screen, "capture", capture), mock.patch("voice_os.screen.ocr", return_value=tsv), \
+                mock.patch("voice_os.screen._frame_origin", return_value=(0, 0)), \
+                mock.patch("voice_os.ptt.agent_settings", return_value=AgentSettings(cloud_screen_text=True)):
+            seen = actor._observe()
+            left = [path for path in shots if path.exists()]
+        self.assertIn("Text read on the front window: Account settings", seen)
+        self.assertNotIn("hunter2", seen)
+        self.assertNotIn(token, seen)
+        self.assertTrue(shots)
+        self.assertEqual(left, [])
+
+
 class YouTubeTests(unittest.TestCase):
     def test_the_first_ten_results_can_be_picked(self):
         for spoken, index in {"play the seventh video": "7", "open the tenth one": "10", "play video number nine": "9",

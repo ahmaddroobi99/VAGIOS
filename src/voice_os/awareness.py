@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from voice_os.browse import page_text
+from voice_os.browse import CHROME, page_text
 from voice_os.contracts import Observation, observe
 from voice_os.dictation import PANEL_TITLE, describe
 from voice_os.files import _withhold
@@ -60,12 +60,18 @@ def screen_line(desktop: Any) -> str:
     return f"Screen: {seen.app_label}" + (f", {page}" if page and page != seen.app_label else "")
 
 
+def window_text(screen: Any, wid: int, chrome: int = CHROME) -> str:
+    """The words OCR reads on window ``wid``, from a screenshot deleted as soon as it is read, with every line that
+    may hold a secret withheld (voice_os.files._withhold). Screen awareness and the autopilot's look at the front
+    window (which a cloud planner may be shown) both read the screen through this."""
+    text, _withheld = _withhold(page_text(screen.words_private(wid), chrome=chrome))
+    return text
+
+
 def _front_text(ctx: Any, seen: Observation) -> str:
     if ctx.screen is None or seen.window_id is None:
         return ""
-    words = ctx.screen.words_private(seen.window_id)
-    text, _withheld = _withhold(page_text(words, chrome=_CHROME.get(seen.app_kind, 30)))
-    return " ".join(text.split())
+    return " ".join(window_text(ctx.screen, seen.window_id, _CHROME.get(seen.app_kind, 30)).split())
 
 
 def _cut(text: str, limit: int) -> str:

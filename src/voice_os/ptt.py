@@ -1004,13 +1004,13 @@ class Actor:
         return "\n".join(line for line in lines if line)
 
     def _screen_text(self) -> str:
-        from voice_os.browse import page_text
+        from voice_os.awareness import window_text
 
         try:
             target = window_in_use(self.desktop)
             if target is None:
                 return ""
-            text = page_text(self.runtime.screen.words(target.wid))
+            text = window_text(self.runtime.screen, target.wid)
         except Exception:
             return ""
         return f"Text read on the front window: {text[:2500]}" if text else ""
