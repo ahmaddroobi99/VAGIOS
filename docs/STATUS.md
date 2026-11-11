@@ -15,32 +15,7 @@ independent review; acceptance gate**.
 
 ## Resume here
 
-- **sec-s2-step-timeouts-and-stop, 2026-11-11 (review rework 07:33):** on `fix/sec-s2-step-timeouts-and-stop` (base `12acaa9`), pending review; not merged or pushed. A timed-out step that finishes later is logged (as late, outside later requests' records) and said through the window (or said as maybe done when its notes write was refused), and not started again (tier 2-3 until it ends, tier 0-1 up to 10x its limit); Stop and time limits SIGKILL a helper that ignores SIGTERM after 0.3 s (Stop -> last effect 297 ms); a late helper on a cancelled token is not remembered; run_command verifies only exit 0, or exit 1 of a named partial read (grep, find, du, which ...); command tests keep logs out of state/; MIC-06 uses the Stop button or Escape (still MANUAL-PENDING). Record: `state/backups/program/s2-2026-11-11/sec-s2-step-timeouts-and-stop.md`.
-- **sec-s2-file-effects, 2026-11-11 06:05 MST:** on `fix/sec-s2-file-effects` (base `24ad410`), pending review; not merged or pushed. A download beside its `.part` is never "newest"; move_download/move_back use renameat2 NOREPLACE after an identity check; topic words are whole words; dry runs write no file-plan state; Stop part way says how many files stay done; undoing a change that made a file is tier 3 and names the deletion; a cut summary file says so; save_report is O_EXCL. Record: `state/backups/program/s2-2026-11-11/sec-s2-file-effects.md`.
-
-- **sec-s2-agent-pipelines-robustness, 2026-11-11 07:10 MST:** on `fix/sec-s2-agent-pipelines-robustness` (worktree
-  `.claude/worktrees/s2-agent-pipelines-robustness`, base `fix/sec-s2-agent-jobs-lifecycle` 5fcb40c), pending review; not
-  merged or pushed. A damaged pipeline file is skipped and quitting always ends the jobs; a failed save never leaves a
-  launched job running (pipelines and `Board.start`); a step that failed while Voice OS was away is said with its
-  reason; a late cancel claims no duration; a later step with an empty or missing earlier answer does not start;
-  what a finished job leaves in its group is ended while the group is the job's own, and that test now needs a
-  member of the job's session started after it. DECISIONS and TESTLOG 2026-11-11.
-
-- **sec-s2-agent-jobs-lifecycle, 2026-11-11 05:58 MST:** on `fix/sec-s2-agent-jobs-lifecycle` (worktree
-  `.claude/worktrees/s2-agent-jobs-lifecycle`, base `24ad410`), pending review; not merged or pushed. No agent job
-  reads a folder holding Voice OS's own `state/` (the `voice-os` root is refused, saying why); Stop reaches jobs a
-  killed Voice OS left running (adopted at window start) and a job starting across a Stop; quoted test output and
-  answers keep no angle bracket; `Board.start` checks the job's folder. Review rework 06:20 MST: a Stop as a
-  pipeline begins starts no step, Codex's answer file is checked, adopted jobs are signalled only while their pid is
-  theirs, and the plan says Codex's sandbox can read outside the folder (no read boundary). DECISIONS and TESTLOG
-  2026-11-11.
-
-- **sec-s2-schedule-concurrency-parsing, 2026-11-11 06:30 MST:** on `fix/sec-s2-schedule-concurrency-parsing` (base `24ad410`), pending review; not merged or pushed. A scheduled run and spoken words never share the runtime (one lock for the free check and the claim, and for the window's `_worker_alive`); Stop or Quit during a run ends the whole check (the rest said, moved on, outcome `stopped`); "in the second tab …" is a command again; schedule numbers are never reused (`last_id` in schedules.json); a download that finished while Voice OS was off is named at start. DST and repeat tests added. Record: `state/backups/program/s2-2026-11-11/sec-s2-schedule-concurrency-parsing.md`.
-
-- **sec-s2-perception-verification, 2026-11-11:** on `fix/sec-s2-perception-verification` (base `24ad410`), pending review; not merged or pushed. OCR words inside a large element are kept unless they are its label; click number, click here and menu keys use the shared verdict (window gone = unconfirmed); Stop reaches list_controls and locate_control (tracked OCR helpers); "where is" speaks only a fresh reading with quoted names; text fields and options are listed; the p9-perception row says partial (no region signatures). Record: `state/backups/program/s2-2026-11-11/sec-s2-perception-verification.md`.
-
-- **sec-s2-addon-install-hardening, 2026-11-11:** on `fix/sec-s2-addon-install-hardening` (base `24ad410`), reworked after review, pending re-review; not merged or pushed. Add-on install is tier 3 (approve submit; SPEC §9 says 2: Ahmad's call, revert commits `8636a23` and the tier docs commit to keep 2). The install prompt is clicked only when its heading is "Add <the approved add-on>?", on its OCR-read Add; the page's address is read before Add to Firefox; allowed_page refuses backslash/whitespace/userinfo/port URLs; a profile must be `state/firefox-<name>`. Live prompt click MANUAL-PENDING. Record: `state/backups/program/s2-2026-11-11/sec-s2-addon-install-hardening.md`.
-
+- **S2 security sweep, 2026-11-11:** all 12 S2 batches reproduced, fixed test-first, independently reviewed until approved, and merged on `integrate/s2` (base `24ad410`). Full suite 2434 passed, 0 failed, 6473 subtests. Report: `docs/reports/S2_SECURITY_2026-11-11_REPORT.md`; records under `state/backups/program/s2-2026-11-11/`. Open: Ahmad's decisions listed there, the 3 S3 batches, live checks (MANUAL-PENDING).
 - **screen-capture-private (F14), 2026-11-11 00:20 MST:** on `fix/screen-capture-private` (base `8eff52d`), pending review; not merged or pushed. No OCR read keeps a window picture on disk any more: `Screen.words` deletes its screenshot as soon as it is read, the add-on installer finds its buttons in the same picture held in memory (`Screen.shot`), and its failure pictures are gone. Record: `state/backups/program/overnight-2026-11-11/screen-capture-private.md`. Old `state/debug/*.png` files stay until Ahmad deletes them.
 
 - **p8-benchmark (Phase 8 M8.5), 2026-11-11 00:30 MST:** built on `feat/p8-benchmark` (worktree

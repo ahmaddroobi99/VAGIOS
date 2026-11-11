@@ -2914,3 +2914,12 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9`.
   find/du of a missing name, cat, ls and git status failures are unverified. git grep and diff rows removed from
   `_READ_EXITS` (not allowlisted).
 - `mypy --strict src`: Success, 123 files. ruff: clean.
+
+## 2026-11-11 — S2 integration gate (`integrate/s2` at `fa61ecc`)
+
+- `flock state/pytest.lock .venv/bin/python -m pytest -q -p no:cacheprovider --junitxml=…/junit-fa61ecc.xml`:
+  2434 passed, 0 failed, 0 errors, 0 skipped, 6473 subtests, 277.75 s. `scripts/test_report.py`: unit 635,
+  integration 270, speech 241, browser 296, memory 94, safety 676, agents 222. PASS.
+- `mypy --strict src`: no issues in 123 files. `ruff check src tests scripts`: clean.
+  `scripts/capability_catalog.py --check`: up to date. PASS.
+- Live checks for these batches: MANUAL-PENDING (listed in docs/reports/S2_SECURITY_2026-11-11_REPORT.md).
