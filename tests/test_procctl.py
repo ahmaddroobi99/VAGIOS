@@ -41,15 +41,15 @@ class FakeProc:
         self.made: dict[int, dict] = {}
 
     def add(self, pid: int, comm: str, argv0: str = "", *, ppid: int = 1, state: str = "S", start: int = 5000,
-            cpu: int = 0, uid: int | None = None, flags: int = 0x400000, title: str = "") -> None:
+            cpu: int = 0, uid: int | None = None, flags: int = 0x400000, title: str = "", tty: int = 0) -> None:
         """``title``: a command line the process rewrote into one string of words, as Firefox's content
-        processes and VS Code's helpers do."""
+        processes and VS Code's helpers do. ``tty``: the controlling terminal's device number (0: none)."""
         uid = os.getuid() if uid is None else uid
         self.made[pid] = {"comm": comm, "argv0": argv0, "ppid": ppid, "state": state, "start": start, "cpu": cpu,
-                          "uid": uid, "flags": flags, "title": title}
+                          "uid": uid, "flags": flags, "title": title, "tty": tty}
         folder = self.root / str(pid)
         folder.mkdir(parents=True, exist_ok=True)
-        fields = [state, ppid, pid, pid, 0, -1, flags, 0, 0, 0, 0, cpu, 0, 0, 0, 20, 0, 4, 0, start, 1000, 100]
+        fields = [state, ppid, pid, pid, tty, -1, flags, 0, 0, 0, 0, cpu, 0, 0, 0, 20, 0, 4, 0, start, 1000, 100]
         (folder / "stat").write_text(f"{pid} ({comm}) " + " ".join(map(str, fields)) + "\n", encoding="utf-8")
         (folder / "status").write_text(f"Name:\t{comm}\nState:\t{state}\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n",
                                        encoding="utf-8")
@@ -157,22 +157,25 @@ class QuitTests(unittest.TestCase):
         self.actor.accept("quit mousepad")
         said = self.actor.accept("approve")
         self.assertEqual(said, "Mousepad is still running 0.3 seconds after I asked it to quit (process 4242). To end it "
-                               "at once, say force quit mousepad, then approve; unsaved work in it will be lost.")
+                               "at once, say force quit mousepad, then approve submit; unsaved work in it will be lost.")
         record = self.actor.runtime.audit.records[-1]
         self.assertEqual((record["verified"], record["evidence"]), (False, "process 4242 still in /proc"))
         self.assertEqual(self.actor.accept("force quit mousepad"),
-                         "Say approve to force Mousepad to quit at once; unsaved work in it will be lost.")
+                         "Say approve submit to force Mousepad to quit at once; unsaved work in it will be lost.")
         self.assertEqual(len(sender.sent), 1)
-        self.assertEqual(self.actor.accept("approve"), "Forced Mousepad to quit: process 4242 ended.")
+        # SIGKILL is tier 3: a plain "approve" does not send it.
+        self.assertEqual(self.actor.accept("approve"), "Say approve submit.")
+        self.assertEqual(len(sender.sent), 1)
+        self.assertEqual(self.actor.accept("approve submit"), "Forced Mousepad to quit: process 4242 ended.")
         self.assertEqual(sender.sent, [(4242, signal.SIGTERM, 5000), (4242, signal.SIGKILL, 5000)])
         record = self.actor.runtime.audit.records[-1]
         self.assertEqual((record["capability"], record["tier"], record["approval"], record["verified"]),
-                         ("force_stop_app", 2, "spoken", True))
+                         ("force_stop_app", 3, "spoken", True))
 
     def test_force_quit_is_never_the_first_signal(self):
         sender = self._sender()
         self.actor.accept("force quit mousepad")
-        self.assertEqual(self.actor.accept("approve"), "Say quit mousepad first. I force an app to quit only when it did "
+        self.assertEqual(self.actor.accept("approve submit"), "Say quit mousepad first. I force an app to quit only when it did "
                                                        "not quit after I asked it to.")
         self.assertEqual(sender.sent, [])
         self.assertFalse(self.actor.runtime.audit.records[-1]["verified"])
@@ -185,7 +188,7 @@ class QuitTests(unittest.TestCase):
         self.proc.end(4242)
         self.proc.add(4242, "mousepad", "/usr/bin/mousepad", start=9999)
         self.actor.accept("force quit mousepad")
-        self.assertEqual(self.actor.accept("approve"), "The Mousepad I asked to quit has ended. To stop the one open "
+        self.assertEqual(self.actor.accept("approve submit"), "The Mousepad I asked to quit has ended. To stop the one open "
                                                        "now, say quit mousepad first.")
         self.assertEqual(sender.sent, [(4242, signal.SIGTERM, 5000)])
         self.assertFalse(self.actor.runtime.audit.records[-1]["verified"])
@@ -197,7 +200,7 @@ class QuitTests(unittest.TestCase):
         self.proc.end(4242)
         self.desk.close_of(4242)
         self.actor.accept("force quit mousepad")
-        self.assertEqual(self.actor.accept("approve"), "Mousepad has already quit.")
+        self.assertEqual(self.actor.accept("approve submit"), "Mousepad has already quit.")
         self.assertEqual(len(sender.sent), 1)
         self.assertTrue(self.actor.runtime.audit.records[-1]["verified"])
 
@@ -249,6 +252,92 @@ class QuitTests(unittest.TestCase):
                                                                          "window closes and a copy or move in progress stops")
         self.assertEqual(goal_line("restart_app", {"app": "files"}), "quit Files and open it again; every file manager "
                                                                       "window closes and a copy or move in progress stops")
+
+    def _vs_code_with_terminals(self) -> None:
+        # VS Code's tree: the main process, its pty host (a code helper), two integrated terminals (bash on their own
+        # pseudo-terminals) running Claude Code and a test run, and a Firefox it opened without a terminal.
+        self.proc.add(5246, "code", "/usr/share/code/code")
+        self.proc.add(5300, "code", ppid=5246, title="/usr/share/code/code --type=ptyHost")
+        self.proc.add(6100, "bash", "/usr/bin/bash", ppid=5300, tty=34817)
+        self.proc.add(6200, "claude", "claude", ppid=6100, tty=34817)
+        self.proc.add(6101, "bash", "/usr/bin/bash", ppid=5300, tty=34818)
+        self.proc.add(6300, "pytest", "/usr/bin/python3", ppid=6101, tty=34818)
+        self.proc.add(7000, "firefox", "/snap/firefox/9137/usr/lib/firefox/firefox", ppid=5246)
+        self.desk.open("code", "notes.py - OS - Visual Studio Code", 5246)
+
+    WORK = "Ending Visual Studio Code also ends its 2 terminals and what runs in them, and a Claude Code session."
+
+    def test_quitting_vs_code_names_its_terminals_and_the_sessions_in_them_before_the_approve(self):
+        self._vs_code_with_terminals()
+        sender = self._sender()
+        self.assertEqual(self.actor.accept("quit vs code"),
+                         f"{self.WORK} Say approve to quit Visual Studio Code; unsaved work in it may be lost.")
+        self.assertEqual(sender.sent, [])
+        self.assertEqual(self.actor.accept("approve"), "Visual Studio Code has quit: process 5246 ended.")
+        self.assertEqual(sender.sent, [(5246, signal.SIGTERM, 5000)])
+        self.assertEqual(procctl.terminal_work(self.proc.root, (), "vscode"), "")
+
+    def test_restart_names_them_too_and_mousepad_without_terminals_names_none(self):
+        self._vs_code_with_terminals()
+        self._sender()
+        self.assertEqual(self.actor.accept("restart vs code"),
+                         f"{self.WORK} Say approve to quit Visual Studio Code and open it again; unsaved work in it may "
+                         "be lost.")
+        self.actor.accept("reject")
+        self.assertEqual(self.actor.accept("quit mousepad"),
+                         "Say approve to quit Mousepad; unsaved work in it may be lost.")
+
+    def test_force_quit_is_tier_three_and_names_the_terminal_work_it_kills(self):
+        self._vs_code_with_terminals()
+        sender = self._sender(stubborn={5246})
+        self.actor.accept("quit vs code")
+        self.assertIn("say force quit vs code, then approve submit", self.actor.accept("approve"))
+        self.assertEqual(self.actor.accept("force quit vs code"),
+                         f"{self.WORK} Say approve submit to force Visual Studio Code to quit at once; unsaved work in "
+                         "it will be lost.")
+        self.assertEqual(self.actor.accept("approve"), "Say approve submit.")
+        self.assertEqual(sender.sent, [(5246, signal.SIGTERM, 5000)])
+        self.assertEqual(self.actor.accept("approve submit"), "Forced Visual Studio Code to quit: process 5246 ended.")
+        self.assertEqual(sender.sent, [(5246, signal.SIGTERM, 5000), (5246, signal.SIGKILL, 5000)])
+        record = self.actor.runtime.audit.records[-1]
+        self.assertEqual((record["capability"], record["tier"], record["verified"]), ("force_stop_app", 3, True))
+
+    def test_a_session_started_while_the_approve_waits_cancels_it(self):
+        self._vs_code_with_terminals()
+        sender = self._sender()
+        self.actor.accept("quit vs code")
+        # A Codex session starts in a third terminal before the approve: what was named is no longer all that ends.
+        self.proc.add(6102, "bash", "/usr/bin/bash", ppid=5300, tty=34819)
+        self.proc.add(6400, "codex", "codex", ppid=6102, tty=34819)
+        self.assertEqual(self.actor.accept("approve"), "That approval is no longer valid, so I did not run it.")
+        self.assertEqual(sender.sent, [])
+
+    def test_short_lived_programs_in_its_terminals_do_not_void_the_approve(self):
+        # A build or an agent at work starts and ends programs all the time: the approve is bound to the terminals
+        # and the agent sessions, not to each of them.
+        self._vs_code_with_terminals()
+        sender = self._sender()
+        self.assertTrue(self.actor.accept("quit vs code").startswith(self.WORK))
+        self.proc.end(6300)
+        self.proc.add(6301, "rg", "/usr/bin/rg", ppid=6200, tty=34817)
+        self.proc.add(6302, "git", "/usr/bin/git", ppid=6101, tty=34818)
+        self.assertEqual(self.actor.accept("approve"), "Visual Studio Code has quit: process 5246 ended.")
+        self.assertEqual(sender.sent, [(5246, signal.SIGTERM, 5000)])
+
+    def test_an_agent_session_without_a_terminal_is_named_too(self):
+        # The Claude Code and Codex extensions run their programs under VS Code's extension host, with no terminal:
+        # they end with VS Code. A Codex started by Claude Code is part of that session's work, not a second one.
+        self.proc.add(5246, "code", "/usr/share/code/code")
+        self.proc.add(5400, "code", ppid=5246, title="/usr/share/code/code --type=extensionHost")
+        self.proc.add(5500, "claude", "/home/u/.vscode/extensions/anthropic.claude-code/claude", ppid=5400)
+        self.proc.add(5501, "node", "/usr/bin/node", ppid=5500)
+        self.proc.add(5600, "codex", "codex", ppid=5400)
+        self.proc.add(5601, "codex", "codex", ppid=5400)
+        self.desk.open("code", "notes.py - OS - Visual Studio Code", 5246)
+        self._sender()
+        self.assertEqual(self.actor.accept("quit vs code"),
+                         "Ending Visual Studio Code also ends a Claude Code session and 2 Codex sessions. Say approve "
+                         "to quit Visual Studio Code; unsaved work in it may be lost.")
 
     def test_an_app_that_is_not_open_is_said_and_nothing_is_signalled(self):
         sender = self._sender()
@@ -420,7 +509,7 @@ class ActorRefusalTests(unittest.TestCase):
                                      (capability, 2, "spoken", False))
                     # Nothing was asked to quit, so there is nothing to force: SIGKILL is never a first signal.
                     actor.accept("force quit mousepad")
-                    self.assertTrue(actor.accept("approve").startswith("Say quit mousepad first."))
+                    self.assertTrue(actor.accept("approve submit").startswith("Say quit mousepad first."))
                     self.assertEqual(sender.sent, [])
                     self.assertTrue(procctl.alive(self.proc.root, pid, 5000))
 
@@ -660,8 +749,8 @@ class PhraseTests(unittest.TestCase):
             "exit the vs code app": ("stop_app", "vs code", 2),
             "end the firefox process": ("stop_app", "firefox", 2),
             "can you quit my task manager please": ("stop_app", "task manager", 2),
-            "force quit firefox": ("force_stop_app", "firefox", 2),
-            "force mousepad to close": ("force_stop_app", "mousepad", 2),
+            "force quit firefox": ("force_stop_app", "firefox", 3),
+            "force mousepad to close": ("force_stop_app", "mousepad", 3),
             "restart the file manager": ("restart_app", "files", 2),
             "is vs code not responding": ("app_status", "vs code", 0),
         }

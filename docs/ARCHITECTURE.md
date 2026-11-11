@@ -87,7 +87,7 @@ flowchart TB
         WEB["browse · pagecontrol · webresults · research ·<br/>extension · installcap · amo"]
         TXT["dictation · writing · forms · revision · rewrite · resume"]
         FIL["files · folders · homefiles · organize · makefiles"]
-        CODE["projects · editor · agents · devtools · commands · codehelp ·<br/>patches · patchfiles · fixes · testgen · projectreport · report"]
+        CODE["projects · editor · agents · devtools · commands · codehelp · readgit ·<br/>patches · patchfiles · fixes · testgen · projectreport · report"]
     end
     subgraph G8["Models"]
         LLM["llm · models · assistant · extract<br/>cloud chain with routes, local model,<br/>key sentences without a model"]
@@ -319,7 +319,7 @@ flowchart TD
     CAP --> PROC["procctl.py + xping.py<br/>/proc, _NET_WM_PING in a process of its own,<br/>signals through a pidfd"]
     CAP --> FILES["files.py / homefiles.py / folders.py / organize.py / makefiles.py<br/>approved roots and home folders,<br/>secret files refused, a download moves<br/>only after approve, never over a file"]
     CAP --> CODE["devtools.py / patches.py / fixes.py / autofix.py<br/>tests, reviewed patches,<br/>all-or-none apply and undo"]
-    CAP --> REPORT["projectreport.py / codehelp.py / extract.py<br/>facts from the project, git read-only,<br/>key sentences without a model"]
+    CAP --> REPORT["projectreport.py / codehelp.py / readgit.py / extract.py<br/>facts from the project, git read-only (repo config never runs),<br/>key sentences without a model"]
     WINS & APPS & INST & PAGE & PLACE & CMD & SEE & TYPE & CLK & KEYS & PROC & FILES & CODE & REPORT --> V["verify(): observed state<br/>(active window title, read-back text, saved bytes,<br/>exit code, OCR count, a picture that changed,<br/>WM_CLASS, a process gone from /proc)"]
 ```
 
@@ -339,7 +339,7 @@ A pack (`voice_os.packs`) adds capabilities as a group: each pack module holds i
 | 3 | `orb` (details window) | `show_details`, `hide_details`: 0 | fixed sets: `show the details`, `hide the details` | Fixed phrases |
 | 4 | `hints` (numbers on the screen) | `show_hints` 0, `hide_hints` 0, `click_hint` 1, raised by the bound label | `show numbers`, `hide numbers`, `click twelve` (one to sixty); claims `click number two` while numbers are drawn on the window in use | Before `keyactions`, so a click by number always reaches the numbers, never the pointer |
 | 5 | `resultlist` (results by count) | `list_first_results` 0 | `read the first five results` | The backlog slice's own order, kept |
-| 6 | `procctl` (process control) | `app_status` 0; `stop_app`, `force_stop_app`, `restart_app` 2 | `is firefox responding`, `quit mousepad`, `force quit mousepad`, `restart mousepad`; refuses `kill process 1234` | Backlog's order, kept. Before `keyactions`, so a quit of an app stays process control whatever a later pack matches (the backlog review: the first pack in `MODULES` wins) |
+| 6 | `procctl` (process control) | `app_status` 0; `stop_app`, `restart_app` 2; `force_stop_app` 3 | `is firefox responding`, `quit mousepad`, `force quit mousepad`, `restart mousepad`; refuses `kill process 1234` | Backlog's order, kept. Before `keyactions`, so a quit of an app stays process control whatever a later pack matches (the backlog review: the first pack in `MODULES` wins) |
 | 7 | `clispeak` (plain words to command lines) | `cli_answer` 0, raised by the command line's rule (4 for a line this pack did not make) | question tables: `what is my ip address`, `list the processes`, `show the last five commits`, `which branch am i on` | Fixed question tables before the broad key and pointer phrases |
 | 8 | `keyactions` (keys and pointer) | `key_action`, `press_keys`, `click_pointer` 1, raised by the keys or the click; `move_pointer`, `nudge_pointer`, `scroll_pointer` 1; `list_key_actions` 0 | `press control shift p` (1), `press enter` (3), `save the file` (2), `zoom in`, `click here`, `double click` (2), `scroll down five times`, `what can i do here` | The broadest command pack: many key and pointer verbs, so after every narrower one |
 | 8a | `choose` (choose in apps; 2026-11-03) | `read_options`, `choose_option`, `theme_status` 0; `search_here`, `open_option`, `open_best` 1; `use_option` 2; `install_option` 3 | `what are my options`, `prefer dark blue themes`, `search themes`, `open it`, `open the one about …`, `use it`, `install it`; claims `read the options`, `open number two` and `search …` while the window shows what they mean | After the keys: its phrases are narrower than nothing older, and "browse extensions" and "change the color theme" are key actions |

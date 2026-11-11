@@ -11,12 +11,15 @@ import sqlite3
 import stat
 import tempfile
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from voice_os.paths import append_private, open_private, private_dir, set_aside, write_private
+from voice_os.paths import (
+    SET_ASIDE_KEEP, SET_ASIDE_SECONDS, append_private, open_private, private_dir, prune_set_aside, set_aside,
+    write_private,
+)
 from voice_os.taskstore import TaskStore
 
 
@@ -305,6 +308,77 @@ class SetAsideTests(unittest.TestCase):
         store.create("t1", "goal", ["open firefox"], [1], "sentence")
         self.assertEqual(TaskStore(tasks).count(), 1)
 
+
+class SetAsideRetentionTests(unittest.TestCase):
+    """S3 2026-11-11 memory/corrupt-copies-kept-forever, critic/C5: copies set aside were only renamed, never deleted,
+    so private context, task history and schedules in them stayed on disk without end."""
+
+    DAY = 24 * 3600.0
+
+    def setUp(self) -> None:
+        self.state = Path(tempfile.mkdtemp()) / "state"
+        self.state.mkdir(mode=0o700)
+
+    def copies(self, name: str) -> list[str]:
+        return sorted(path.name for path in self.state.iterdir() if path.name.startswith(f"{name}.corrupt-"))
+
+    def test_a_file_set_aside_day_after_day_keeps_only_the_newest_copies(self):
+        base = self.state / "context.sqlite3"
+        start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        for day in range(40):
+            base.write_bytes(b"private context")
+            (self.state / "context.sqlite3-journal").write_bytes(b"journal")
+            set_aside(base, start + timedelta(days=day))
+        kept = self.copies("context.sqlite3")
+        self.assertEqual(kept, ["context.sqlite3.corrupt-20260207T000000Z",
+                                "context.sqlite3.corrupt-20260207T000000Z-journal",
+                                "context.sqlite3.corrupt-20260208T000000Z",
+                                "context.sqlite3.corrupt-20260208T000000Z-journal",
+                                "context.sqlite3.corrupt-20260209T000000Z",
+                                "context.sqlite3.corrupt-20260209T000000Z-journal"])
+        self.assertEqual(SET_ASIDE_KEEP, 3)
+
+    def test_a_copy_older_than_the_retention_is_deleted_with_its_journal_and_others_are_left(self):
+        moment = datetime(2026, 11, 1, tzinfo=timezone.utc)
+        (self.state / "x.sqlite3").write_bytes(b"one")
+        (self.state / "x.sqlite3-wal").write_bytes(b"wal")
+        old = set_aside(self.state / "x.sqlite3", moment)
+        (self.state / "x.sqlite3").write_bytes(b"live")
+        (self.state / "y.sqlite3.corrupt-20200101T000000Z").write_bytes(b"other file's copy")
+        self.assertEqual(prune_set_aside(self.state / "x.sqlite3", now=old.stat().st_mtime + SET_ASIDE_SECONDS - 1,
+                                         max_age=SET_ASIDE_SECONDS),
+                         0)
+        self.assertEqual(prune_set_aside(self.state / "x.sqlite3", now=old.stat().st_mtime + SET_ASIDE_SECONDS,
+                                         max_age=SET_ASIDE_SECONDS), 2)
+        self.assertEqual(self.copies("x.sqlite3"), [])
+        self.assertEqual((self.state / "x.sqlite3").read_bytes(), b"live")
+        self.assertEqual(self.copies("y.sqlite3"), ["y.sqlite3.corrupt-20200101T000000Z"])
+
+    def test_task_and_schedule_copies_are_never_deleted_by_age_only_beyond_the_newest_three(self):
+        """Review 2026-11-11: a damaged task history or schedule file is the only copy of what it held (those stores
+        have no time limit), so its copies are kept whatever their age; only the newest SET_ASIDE_KEEP stay."""
+        from voice_os.schedules import Clock, ScheduleBook
+
+        for name in ("tasks.sqlite3", "schedules.json"):
+            for number in range(4):
+                copy = self.state / f"{name}.corrupt-2026010{number + 1}T000000Z"
+                copy.write_bytes(b"the only copy")
+                stamp = datetime.now(timezone.utc).timestamp() - (90 - number) * self.DAY
+                os.utime(copy, (stamp, stamp))
+        TaskStore(self.state / "tasks.sqlite3")
+        ScheduleBook(self.state / "schedules.json", Clock())
+        for name in ("tasks.sqlite3", "schedules.json"):
+            self.assertEqual(self.copies(name), [f"{name}.corrupt-2026010{number}T000000Z" for number in (2, 3, 4)])
+
+    def test_the_notices_of_a_set_aside_task_or_schedule_file_say_how_many_copies_are_kept(self):
+        from voice_os.schedules import Clock, ScheduleBook
+
+        (self.state / "tasks.sqlite3").write_bytes(b"\x00garbage" * 512)
+        (self.state / "schedules.json").write_text("{not json", encoding="utf-8")
+        tasks = TaskStore(self.state / "tasks.sqlite3")
+        book = ScheduleBook(self.state / "schedules.json", Clock())
+        for problem in (tasks.problem, book.problem):
+            self.assertTrue(problem.endswith(" I keep the last 3 such copies."), problem)
 
 if __name__ == "__main__":
     unittest.main()

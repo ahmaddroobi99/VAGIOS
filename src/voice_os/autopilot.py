@@ -65,6 +65,7 @@ from voice_os.taskplan import (
     PlanStep,
     TaskPlan,
     build_plan,
+    checker_words,
     depends_on,
     goal_problems,
     parse_json,
@@ -637,7 +638,8 @@ class Autopilot:
         session.waiting = None
         status, states = self.hooks.inspect(run_id)
         segment = session.plan.steps[first : first + count]
-        stop = self._absorb(session, segment, first, result, status or "completed", states)
+        known = result if status else f"{result} I have no record of what that run did."  # unknown, never "completed"
+        stop = self._absorb(session, segment, first, known, status, states)
         return stop if stop is not None else self._run(session)
 
     # Execute, Verify, Update, Continue.
@@ -708,13 +710,12 @@ class Autopilot:
                 # A dry run previews every step and runs none.
                 return said
             return f"{said} Autopilot ended."
-        if not states:
-            # No per-step record (tests, or a run that did not start): the run's status decides for all.
-            states = ["verified" if status == "completed" else "failed"] * len(segment)
+        if not states:  # no per-step record (tests, a run that did not start): its status decides; none: unknown
+            states = [{"completed": "verified", "": "unknown"}.get(status, "failed")] * len(segment)
         failed_at: int | None = None
         for offset, step in enumerate(segment):
             state = states[offset] if offset < len(states) else "pending"
-            if state in {"verified", "skipped"}:
+            if state == "verified":  # "skipped" never ran: it is not done (as "pending")
                 session.done[step.id] = said
                 session.note(step.id, "verified")
                 session.steps_run += 1
@@ -763,12 +764,12 @@ class Autopilot:
         assert plan is not None
         session.state = "recovering"
         session.note(step.id, f"failed ({state})")
-        if state == "running":
-            # The outcome is unknown: the step may have happened. It is never repeated.
+        if state in {"running", "unknown"}:
+            # The outcome is unknown: the step may have happened. It is never repeated ("unknown": no record to resume).
             session.unknown.append(step.id)
-            return self._finish(session, f"{said} I will not repeat a step that may have happened; check it, then "
-                                         "say resume the task or tell me what to do next.")
-        if state == "pending":
+            then = "yourself" if state == "unknown" else "then say resume the task or tell me what to do next"
+            return self._finish(session, f"{said} I will not repeat a step that may have happened; check it {then}.")
+        if state in {"pending", "skipped"}:
             # The run stopped before this step for a reason of its own (dictation began, an approval was refused).
             return self._finish(session, said)
         if step.id not in session.retried and step.idempotent and step.tier <= 1 and _PASSING.search(said):
@@ -862,8 +863,8 @@ class Autopilot:
                 continue
             number = item.get("part")
             if isinstance(number, int) and not isinstance(number, bool) and 1 <= number <= len(plan.parts):
-                judged[number] = (item["done"], " ".join(str(item.get("why") or "").split())[:200])
-        say = " ".join(scrub(str(data.get("say") or "")).split())[:600]
+                judged[number] = (item["done"], checker_words(str(item.get("why") or ""), 200, "the checking model says: "))
+        say = checker_words(scrub(str(data.get("say") or "")), 600)
         return judged, say
 
     def _repeats(self, session: Session, step: PlanStep) -> bool:
@@ -967,8 +968,6 @@ class Autopilot:
             if not _short_of(session, number):
                 session.undone.add(number)
         missing = [(number, part) for number, part in enumerate(plan.parts, 1) if not _part_done(session, number)]
-        if answer:
-            last = answer
         if not missing:
             # Every part done means every step was verified by code: there is nothing else to tell apart.
             closing = (f"Every part of the request was carried out and checked: {len(plan.parts)} "
@@ -983,7 +982,8 @@ class Autopilot:
                                + (["Say resume the task to try again."] if self._retryable(session) else []))
         # A tail that already begins with the last reply replaces it; otherwise both are said.
         head = tail if tail and last and tail.startswith(last) else " ".join(text for text in (last, tail) if text)
-        return f"{head} {closing}".strip()
+        remark = f"The checking model's own words, not a record of what ran: {answer}" if answer and not missing else ""
+        return " ".join(text for text in (head, closing, remark) if text)
 
     def _retryable(self, session: Session) -> bool:
         """True when "resume the task" tries a failed step again and runs nothing the plan already ran: the plan's last

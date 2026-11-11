@@ -15,7 +15,8 @@ independent review; acceptance gate**.
 
 ## Resume here
 
-- **S2 security sweep, 2026-11-11:** all 12 S2 batches reproduced, fixed test-first, independently reviewed until approved, and merged on `integrate/s2` (base `24ad410`). Full suite 2434 passed, 0 failed, 6473 subtests. Report: `docs/reports/S2_SECURITY_2026-11-11_REPORT.md`; records under `state/backups/program/s2-2026-11-11/`. Open: Ahmad's decisions listed there, the 3 S3 batches, live checks (MANUAL-PENDING).
+- **S3 security sweep, 2026-11-11:** the 3 S3 batches (autopilot reporting, memory durability and retention, process and git hardening) reproduced, fixed test-first, independently reviewed until approved (1, 2 and 4 rounds), merged on `integrate/s3`. Force quit is tier 3 (`git revert 325a8e2` restores tier 2). Records under `state/backups/program/s2-2026-11-11/`.
+- **S2 security sweep, 2026-11-11:** all 12 S2 batches reproduced, fixed test-first, independently reviewed until approved, and merged on `integrate/s2` (base `24ad410`); in main via PR #26. Full suite 2434 passed, 0 failed, 6473 subtests. Report: `docs/reports/S2_SECURITY_2026-11-11_REPORT.md`. Open: Ahmad's decisions listed there, live checks (MANUAL-PENDING).
 - **screen-capture-private (F14), 2026-11-11 00:20 MST:** on `fix/screen-capture-private` (base `8eff52d`), pending review; not merged or pushed. No OCR read keeps a window picture on disk any more: `Screen.words` deletes its screenshot as soon as it is read, the add-on installer finds its buttons in the same picture held in memory (`Screen.shot`), and its failure pictures are gone. Record: `state/backups/program/overnight-2026-11-11/screen-capture-private.md`. Old `state/debug/*.png` files stay until Ahmad deletes them.
 
 - **p8-benchmark (Phase 8 M8.5), 2026-11-11 00:30 MST:** built on `feat/p8-benchmark` (worktree
