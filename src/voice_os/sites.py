@@ -2044,11 +2044,60 @@ def _firefox_window(desktop: Any, active: Window) -> bool:
     return active.id in _firefox_ids(desktop)
 
 
-class PageDraft:
-    """Type into a focused allowlisted page. Enter is never pressed."""
+# What a page's text field is, as the bridge add-on names roles (voice_os.bridge.ROLES).
+_FIELD_ROLES = frozenset({"textbox", "searchbox"})
 
-    def __init__(self, desktop: Any) -> None:
+
+def site_at(address: str, hint: Site | None = None) -> Site | None:
+    """The known site whose fixed address has the same host as ``address``, or None. ``hint`` (the site the title
+    suggests) is kept when its host is this one, since a host can serve more than one known site."""
+    try:
+        host = (urllib.parse.urlsplit(address).hostname or "").casefold()
+    except ValueError:
+        return None
+    if not host or not address.startswith("https://"):
+        return None
+
+    def own(site: Site) -> str:
+        return (urllib.parse.urlsplit(site.url).hostname or "").casefold()
+
+    if hint is not None and own(hint) == host:
+        return hint
+    return next((site for site in SITES.values() if own(site) == host), None)
+
+
+def _field_box(page: Any, near: tuple[int, int]) -> tuple[int, int, int, int] | None:
+    """The screen box (left, top, width, height) of the enabled text field the add-on reported nearest ``near``
+    (a screen point): one whose box holds it first. None when the page reports no text field."""
+    boxes = []
+    for item in getattr(page, "elements", ()):
+        if item.role not in _FIELD_ROLES or item.disabled:
+            continue
+        scale = page.ratio
+        left, top = round((page.screen_x + item.x) * scale), round((page.screen_y + item.y) * scale)
+        width, height = max(1, round(item.width * scale)), max(1, round(item.height * scale))
+        boxes.append((left, top, width, height))
+
+    def distance(box: tuple[int, int, int, int]) -> tuple[bool, float]:
+        left, top, width, height = box
+        inside = left <= near[0] < left + width and top <= near[1] < top + height
+        return not inside, ((left + width / 2 - near[0]) ** 2 + (top + height / 2 - near[1]) ** 2) ** 0.5
+
+    return min(boxes, key=distance) if boxes else None
+
+
+class PageDraft:
+    """Type into a focused allowlisted page. Enter is never pressed.
+
+    A text field is clicked only where the bridge add-on (``screen.page_snapshot``) reports one, on a page whose
+    address is the site's own host; the site then comes from that address, not the window title. Without the add-on
+    nothing is clicked: the words are pasted where the cursor is, and the person is told to click the field
+    (s2-pagedraft-blind-fraction-click). A page the add-on reports at another host is never written into.
+    """
+
+    def __init__(self, desktop: Any, screen: Any = None) -> None:
         self.desktop = desktop
+        self.screen = screen
         self.drafting = False
         self.paused = False
         self.composing = False
@@ -2065,10 +2114,30 @@ class PageDraft:
         self.chunks.clear()
 
     def focused_site(self) -> Site | None:
+        """The known site in front: from the page's address when the add-on reports it, else named by the title
+        (then nothing is clicked, see ``_aim``)."""
         active = self.desktop.active_window()
         if not isinstance(active, Window) or not _firefox_window(self.desktop, active):
             return None
-        return site_from_title(active.title or "")
+        named = site_from_title(active.title or "")
+        page = self._page(active.id)
+        return named if page is None else site_at(page.url, named)
+
+    def _foreign(self) -> bool:
+        """True when the add-on reports the page in the drafting window at a host that is not the site's."""
+        page = None if self.window_id is None else self._page(self.window_id)
+        return page is not None and site_at(page.url, self.site) is not self.site
+
+    def _page(self, wid: int) -> Any:
+        """The add-on's report of the page in ``wid``, or None when it does not report it."""
+        reader = getattr(self.screen, "page_snapshot", None)
+        if not callable(reader):
+            return None
+        try:
+            page = reader(wid)
+        except Exception:
+            return None
+        return page if page is not None and getattr(page, "reader", "page") == "page" else None
 
     def start(self) -> WriteResult | None:
         site = self.focused_site()
@@ -2088,16 +2157,7 @@ class PageDraft:
         self.drafting = True
         self.paused = False
         self.composing = False
-        if has_text_field(site.key):
-            if self._aim():
-                sentence = f"Writing in {site.label}. I clicked the text field. I will not press Enter."
-            else:
-                sentence = f"Writing in {site.label}. I could not click the text field. I will not press Enter."
-        else:
-            sentence = (
-                f"Writing in {site.label}. Click the text field if the cursor is not there. "
-                "I will not press Enter."
-            )
+        sentence = self._started(site)
         return WriteResult(
             sentence,
             True,
@@ -2128,22 +2188,22 @@ class PageDraft:
         self.paused = False
         self.composing = bool(compose and key == "gmail")
         if self.composing:
-            if self._aim(escape=False):
-                sentence = "Writing in Gmail. I clicked the message box. I will not send it."
-            else:
-                sentence = "Writing in Gmail. I could not click the message box. I will not send it."
+            aimed = self._aim(escape=False)
+            sentence = {
+                "clicked": "Writing in Gmail. I clicked the message box. I will not send it.",
+                "manual": "Writing in Gmail. Click the message box if the cursor is not there. I will not send it.",
+            }.get(aimed, "Writing in Gmail. I could not click the message box. I will not send it.")
             return WriteResult(sentence, True, site.label, "start_writing", goal="Write in Gmail.")
-        if has_text_field(site.key):
-            if self._aim():
-                sentence = f"Writing in {site.label}. I clicked the text field. I will not press Enter."
-            else:
-                sentence = f"Writing in {site.label}. I could not click the text field. I will not press Enter."
-        else:
-            sentence = (
-                f"Writing in {site.label}. Click the text field if the cursor is not there. "
-                "I will not press Enter."
-            )
+        sentence = self._started(site)
         return WriteResult(sentence, True, site.label, "start_writing", goal=f"Write in {site.label}.")
+
+    def _started(self, site: Site) -> str:
+        aimed = self._aim() if has_text_field(site.key) else "manual"
+        if aimed == "clicked":
+            return f"Writing in {site.label}. I clicked the text field. I will not press Enter."
+        if aimed == "manual":
+            return f"Writing in {site.label}. Click the text field if the cursor is not there. I will not press Enter."
+        return f"Writing in {site.label}. I could not click the text field. I will not press Enter."
 
     def pause(self) -> str:
         if not self.drafting:
@@ -2167,8 +2227,10 @@ class PageDraft:
         text = (spoken if literal else apply_punctuation(spoken)).replace("\n", " ").strip()
         if not text:
             return WriteResult("I did not catch that.", False, "empty", "insert_text", log=False)
+        aimed = ""
         if site.key == "gmail":
-            if not self.composing or not self._aim(escape=False):
+            aimed = self._aim(escape=False) if self.composing else "refused"
+            if aimed == "refused":
                 return WriteResult(
                     "I could not aim the message box in Gmail. I will not send it.",
                     False,
@@ -2178,7 +2240,8 @@ class PageDraft:
                 )
             evidence = "aimed the message box and pasted into Gmail"
         elif has_text_field(site.key):
-            if not self._aim():
+            aimed = self._aim()
+            if aimed == "refused":
                 return WriteResult(
                     f"I could not aim the text field in {site.label}.",
                     False,
@@ -2187,8 +2250,11 @@ class PageDraft:
                     goal=f"Write in {site.label}.",
                 )
             evidence = f"aimed the text field and pasted into {site.title_token}"
-        else:
-            if not self._still():
+        if aimed == "manual":
+            # No field was reported, so none was clicked: the words go where the cursor is.
+            evidence = f"pasted where the cursor was in {site.title_token}, no field clicked"
+        elif not aimed:
+            if not self._still() or self._foreign():
                 return WriteResult(
                     f"{site.label} is not in focus.", False, "focus refused", "insert_text", goal=f"Write in {site.label}."
                 )
@@ -2202,9 +2268,11 @@ class PageDraft:
                 f"That did not land in {site.label}.", False, "paste failed", "insert_text", goal=f"Write in {site.label}."
             )
         self.chunks.append(text)
-        said = f"Typed into {site.label}. I cannot read the page back."
+        # With no field clicked the person hears so: the words went wherever the cursor was.
+        into = f"where the cursor was in {site.label}" if aimed == "manual" else f"into {site.label}"
+        said = f"Typed {into}. I cannot read the page back."
         if site.key == "gmail":
-            said = "Typed into Gmail. I cannot read the page back. I will not send it."
+            said = f"Typed {into}. I cannot read the page back. I will not send it."
         return WriteResult(
             said,
             True,
@@ -2215,36 +2283,57 @@ class PageDraft:
             outcome=f"Typed into {site.label}.",
         )
 
-    def _aim(self, *, escape: bool = True) -> bool:
-        """Click the writing surface. Never press Enter, Return, or a send key.
+    def _aim(self, *, escape: bool = True) -> str:
+        """Click the writing surface the add-on reports. Never press Enter, Return, or a send key.
 
-        Gmail compose does not get Escape. Escape closes that message.
+        "clicked" when a reported text field was clicked; "manual" when the add-on reports no field here (it is off,
+        or the page shows none, as Google Docs' canvas), so nothing is pressed and the words go where the cursor
+        is; "refused" when the window is not the site's, or the add-on reports a page at another host. The field
+        nearest the site's usual spot (``field_point``, ``compose_point``) is chosen; the pointer goes there, the
+        page is read again, and the press comes only while a field still covers the spot. Gmail compose does not
+        get Escape. Escape closes that message.
         """
         if self.site is None or self.window_id is None:
-            return False
+            return "refused"
         gmail_message = self.site.key == "gmail" and self.composing
         if not gmail_message and not has_text_field(self.site.key):
-            return False
+            return "refused"
         if not self._still():
-            return False
+            return "refused"
         try:
-            _x, _y, width, height = self.desktop.geometry(self.window_id)
+            left, top, width, height = self.desktop.geometry(self.window_id)
         except Exception:
-            return False
+            return "refused"
         point = compose_point(width, height) if gmail_message else field_point(self.site.key, width, height)
         if point is None:
-            return False
+            return "refused"
+        near = (left + point[0], top + point[1])
+        page = self._page(self.window_id)
+        if page is not None and site_at(page.url, self.site) is not self.site:
+            return "refused"
+        box = None if page is None else _field_box(page, near)
+        if box is None:
+            return "manual"
         if gmail_message:
             escape = False
         if escape and not self._safe_key("Escape"):
-            return False
+            return "refused"
         if not self._still():
-            return False
+            return "refused"
+        spot = (box[0] + box[2] // 2, box[1] + box[3] // 2)
         try:
-            self.desktop.click(point[0], point[1], window=self.window_id)
+            self.desktop.point(*spot)
+            again = self._page(self.window_id)
+            held = None if again is None or site_at(again.url, self.site) is not self.site else _field_box(again,
+                                                                                                         spot)
+            if held is None or not (held[0] <= spot[0] < held[0] + held[2] and held[1] <= spot[1] < held[1] + held[3]):
+                return "refused"
+            if not self._still():
+                return "refused"
+            self.desktop.click(*spot)
         except Exception:
-            return False
-        return self._still()
+            return "refused"
+        return "clicked" if self._still() else "refused"
 
     def _safe_key(self, combo: str) -> bool:
         folded = combo.casefold()

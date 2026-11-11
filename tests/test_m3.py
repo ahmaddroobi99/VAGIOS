@@ -25,6 +25,7 @@ from voice_os.registry import CAPABILITIES, tier_for
 from voice_os.runtime import Runtime
 from voice_os.screen import Word
 from tests.test_m1 import Desk
+from tests.test_pagedraft import SitePages
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = "https://addons.mozilla.org/en-US/firefox/addon/ublock-origin/"
@@ -796,7 +797,8 @@ class SiteTests(unittest.TestCase):
         before = len(spawned)
         said = actor.accept("beach")
         self.assertIn("Claude", said)
-        self.assertIn("will not press Enter", said)
+        # This desk cannot paste; no add-on reports a field, so none is clicked either (s2-pagedraft-blind-fraction-click).
+        self.assertEqual(said, "That did not land in Claude.")
         self.assertNotIn("Google Maps", said)
         self.assertEqual(len(spawned), before)
         dry = Actor(Desk(), CancelToken(), dry_run=True, spawn=lambda argv: spawned.append(argv))
@@ -952,8 +954,11 @@ class SiteTests(unittest.TestCase):
         desk.paste_text = paste_text
         desk.key = key
         desk.click = click
-        actor = Actor(desk, CancelToken(), spawn=lambda argv: (_ for _ in ()).throw(AssertionError("launched")))
-        self.assertEqual(actor.next_step(), "Say start writing. I will click the text field in Claude.")
+        desk.point = lambda x, y, window=None: None
+        # The bridge add-on reports claude.ai with its prompt field (tests/test_pagedraft.py).
+        actor = Actor(desk, CancelToken(), screen=SitePages(desk),
+                      spawn=lambda argv: (_ for _ in ()).throw(AssertionError("launched")))
+        self.assertEqual(actor.next_step(), "Say start writing. I will look for the text field in Claude.")
         said = actor.accept("start writing")
         self.assertIn("I clicked the text field", said)
         self.assertIn("I will not press Enter", said)
@@ -965,10 +970,9 @@ class SiteTests(unittest.TestCase):
         self.assertEqual(desk.keys, ["Escape", "Escape"])
         self.assertTrue(all("return" not in combo.casefold() and "enter" not in combo.casefold() for combo in desk.keys))
         self.assertEqual(len(desk.clicks), 2)
-        x, y, window = desk.clicks[-1]
-        self.assertEqual(window, wid)
-        self.assertLess(x, 360)
-        self.assertGreater(y, 450)
+        # The middle of the field the add-on reported, on the screen.
+        self.assertEqual(desk.clicks[-1], (400, 540, None))
+        self.assertEqual(desk.title(wid), "Claude — Mozilla Firefox")
         point = field_point("grok", 800, 600)
         self.assertIsNotNone(point)
         self.assertLess(point[0], 360)
@@ -1202,7 +1206,8 @@ class SiteFollowTests(unittest.TestCase):
         desk.paste_text = paste_text
         desk.key = lambda combo: desk.keys.append(combo)
         desk.click = lambda x, y, window=None: desk.clicks.append((x, y, window))
-        actor = Actor(desk, CancelToken(), spawn=spawn)
+        desk.point = lambda x, y, window=None: None
+        actor = Actor(desk, CancelToken(), spawn=spawn, screen=SitePages(desk))
         self.assertEqual(actor.accept("open rock"), "Grok is open.")
         self.assertEqual(actor.site_mode, "grok")
         self.assertIn("type", actor.next_step())
@@ -1210,8 +1215,7 @@ class SiteFollowTests(unittest.TestCase):
         self.assertEqual(desk.pastes, ["Hello there"])
         self.assertEqual(desk.keys, ["Escape", "Escape"])
         self.assertTrue(all("return" not in item.casefold() and "enter" not in item.casefold() for item in desk.keys))
-        self.assertLess(desk.clicks[-1][0], 360)
-        self.assertGreater(desk.clicks[-1][1], 450)
+        self.assertEqual(desk.clicks[-1], (400, 540, None))
         before = len(spawned)
         self.assertEqual(actor.accept("send it"), "I will not press Enter on this page.")
         self.assertEqual(len(spawned), before)
@@ -1431,19 +1435,23 @@ class SiteChromeTests(unittest.TestCase):
         self.assertEqual(desk.pastes, [])
         self.assertEqual(actor.accept("new chat"), "New chat is open.")
         self.assertEqual(spawned[-1][2], "https://claude.ai/new")
-        self.assertEqual(actor.accept("hello there"), "Typed into Claude. I cannot read the page back.")
+        self.assertEqual(actor.accept("hello there"), "Typed where the cursor was in Claude. I cannot read the page back.")
         self.assertEqual(actor.accept("open rock"), "Grok is open.")
         before = len(spawned)
         self.assertIn("side panel", actor.accept("new chat"))
         self.assertEqual(len(spawned), before)
-        self.assertEqual(actor.accept("hello there"), "Typed into Grok. I cannot read the page back.")
+        self.assertEqual(actor.accept("hello there"), "Typed where the cursor was in Grok. I cannot read the page back.")
         self.assertEqual(actor.accept("open google docs"), "Google Docs is open.")
         self.assertEqual(actor.accept("home"), "Docs home is open.")
         self.assertEqual(spawned[-1][2], "https://docs.google.com/document/u/0/")
         before = len(desk.pastes)
         self.assertIn("spreadsheet", actor.accept("menu"))
         self.assertEqual(len(desk.pastes), before)
-        self.assertEqual(actor.accept("hello there"), "Typed into Google Docs. I cannot read the page back.")
+        # Docs draws its page on a canvas: the add-on reports no field there, so none is clicked.
+        clicks = len(desk.clicks)
+        self.assertEqual(actor.accept("hello there"),
+                         "Typed where the cursor was in Google Docs. I cannot read the page back.")
+        self.assertEqual(len(desk.clicks), clicks)
         self.assertEqual(desk.pastes, ["Hello there", "Hello there", "Hello there"])
         self.assertTrue(all("return" not in item.casefold() and "enter" not in item.casefold() for item in desk.keys))
         before = len(spawned)
@@ -1502,7 +1510,8 @@ class MailAndNotesTests(unittest.TestCase):
         desk.paste_text = lambda text: desk.pastes.append(text) or True
         desk.key = lambda combo: desk.keys.append(combo)
         desk.click = lambda x, y, window=None: desk.clicks.append((x, y, window))
-        actor = Actor(desk, CancelToken(), spawn=spawn)
+        desk.point = lambda x, y, window=None: None
+        actor = Actor(desk, CancelToken(), spawn=spawn, screen=SitePages(desk))
         self.assertEqual(actor.accept("search gmail"), "Gmail is open.")
         self.assertEqual(
             actor.accept("invoices"),
@@ -1556,7 +1565,7 @@ class MailAndNotesTests(unittest.TestCase):
         spoken = notes.accept("apply the notes")
         self.assertIn("did not type", spoken)
         self.assertIn("Ideas", spoken)
-        chat = Actor(desk, CancelToken(), spawn=spawn)
+        chat = Actor(desk, CancelToken(), spawn=spawn, screen=SitePages(desk))
         chat.ideas.append("a quiet beach")
         chat.session = "requirements"
         self.assertEqual(chat.accept("open chat gee pee tee"), "ChatGPT is open.")
