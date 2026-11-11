@@ -15,6 +15,8 @@ independent review; acceptance gate**.
 
 ## Resume here
 
+- **sec-s2-addon-install-hardening, 2026-11-11:** on `fix/sec-s2-addon-install-hardening` (base `24ad410`), pending review; not merged or pushed. Add-on install is tier 3 (approve submit; SPEC §9 says 2: Ahmad's call, own commit `4055734`); the install prompt is clicked only when it names the approved add-on, on its OCR-read Add; allowed_page refuses backslash/whitespace/userinfo/port URLs; safe_profile accepts only folders inside `state/`. Live prompt click MANUAL-PENDING. Record: `state/backups/program/s2-2026-11-11/sec-s2-addon-install-hardening.md`.
+
 - **screen-capture-private (F14), 2026-11-11 00:20 MST:** on `fix/screen-capture-private` (base `8eff52d`), pending review; not merged or pushed. No OCR read keeps a window picture on disk any more: `Screen.words` deletes its screenshot as soon as it is read, the add-on installer finds its buttons in the same picture held in memory (`Screen.shot`), and its failure pictures are gone. Record: `state/backups/program/overnight-2026-11-11/screen-capture-private.md`. Old `state/debug/*.png` files stay until Ahmad deletes them.
 
 - **p8-benchmark (Phase 8 M8.5), 2026-11-11 00:30 MST:** built on `feat/p8-benchmark` (worktree

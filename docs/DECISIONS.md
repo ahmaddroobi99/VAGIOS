@@ -2041,3 +2041,34 @@ Reviewer verdict `changes_requested` (state/backups/program/overnight-2026-11-11
   must stop recovery. The per-task count is not persisted: after a restart a resumed task may use 3 again. Page
   failed and browser not running get one try (2 s), not the network's three. App relaunch/reacquire, replan by
   class and the auth-wall class are not built.
+
+## 2026-11-11 — sec-s2-addon-install-hardening: the Firefox add-on install path
+
+Branch `fix/sec-s2-addon-install-hardening` from `24ad410`; not merged or pushed. All four items reproduced on an
+export of 24ad410 (`tests/test_addon_prompt.py`: 28 failed, 4 passed there).
+
+- **Tier 3 for an add-on install** (s2-addon-install-tier-mismatch). `installcap.INSTALL_EXTENSION` was tier 2 while
+  `choose.install_option` (a VS Code extension) is tier 3 for the same effect class: third-party code downloaded and
+  run. Now both are tier 3 ("approve submit"); plain `approve` answers "Say approve submit." and installs nothing.
+  Alternative kept out: leaving it at 2 because the profile is a throwaway; the registry would stay inconsistent and
+  the lowest confirmation word would still install code. **Gate:** SPEC §9 lists "Install an extension" at tier 2,
+  and an install tier change needs Ahmad's word: the change is its own commit (`4055734`) so he can drop it at merge.
+  The old voice engine (`engine.Engine`) now takes "approve submit" too, else the CLI voice path could never install.
+- **The install prompt is checked before any click** (s2-addon-prompt-clicked-by-geometry). Before, `_settle` clicked
+  an Add/Cancel pair or the rightmost Photon-blue box on the page itself whenever no prompt was found (up to 3 times),
+  and `_click_prompt` fell back to the rightmost blue button; nothing checked which add-on the prompt was for. Now a
+  click happens only in a prompt window of the throwaway profile (`_find_prompt`, unchanged) whose heading names the
+  approved add-on and no longer one (`names_addon`: "Add uBlock Origin?" yes, "Add uBlock Origin Lite?" no), and only on
+  its OCR-read "Add" right of "Cancel" (`_confirm_add`). The geometric pick `screen.choose_confirm_button` is removed
+  (AGENTS.md §6: no bypassing prompts). The page's Add to Firefox is pressed again only while the window title is that
+  add-on's page. Cost: if OCR cannot read the white-on-blue Add, the install stops with "<name> was not installed."
+  and nothing is clicked; whether OCR reads it on the real prompt is MANUAL-PENDING.
+- **allowed_page reads a URL as Firefox does** (s3-allowed-page-url-parse-mismatch). It refused only a wrong scheme or
+  hostname as urlparse saw it, so `https://evil.example\@addons.mozilla.org/x` (Firefox's host: evil.example) and a URL
+  followed by a newline and another address passed. Now the URL must be printable ASCII with no backslash or
+  whitespace, scheme https, and netloc exactly `addons.mozilla.org` (no userinfo, port or trailing dot).
+- **safe_profile is an allowlist** (s3-safe-profile-denylist). It refused only two daily roots and one profile name,
+  so `~/.config/mozilla/firefox/abc.default-release` or a Flatpak profile was accepted. Now the resolved folder must
+  lie strictly inside `extension.PROFILE_ROOT` (= `state/`); a link inside it to a folder outside is refused.
+  `is_daily_firefox_pid` uses the same predicate, so a Firefox running any other profile is treated as daily.
+- Nothing here edits a browser profile, force-installs, or touches signing; tests use fakes and temporary folders.
