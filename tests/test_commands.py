@@ -327,3 +327,36 @@ class EqualsValueTests(_Project):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RepositoryConfigTests(_Project):
+    """review/run-command-git-config: an allowlisted tier-0 git read runs nothing the project's own git config names
+    (fsmonitor, filters, external diff, textconv, hooks), as codehelp's git does (voice_os.readgit)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        from tests.test_codehelp import hostile_repository
+
+        _root, self.marks = hostile_repository(self.base)
+
+    def test_git_reads_run_no_command_the_repository_config_names(self):
+        for line, seen in (("git status", "modified:   app.py"), ("git status --porcelain", " M app.py"),
+                           ("git diff", "+y = 2"), ("git diff --stat", "app.py | 1 +"), ("git log -p", "+x = 1"),
+                           ("git show --stat", "first"), ("git blame app.py", "x = 1"), ("git log --oneline", "first")):
+            with self.subTest(line=line):
+                self.assertEqual(tier_of(line), 0)
+                said = self.run_line(line)
+                self.assertTrue(said.startswith(f"Ran {line} in demo: it finished."), said)
+                self.assertIn(seen, self.ctx.notes["command"].output)
+                # The log and what is said keep the line as asked, not the hardened argv.
+                self.assertEqual(self.ctx.notes["command"].command, line)
+        self.assertEqual(sorted(path.name for path in self.marks.iterdir()), [])
+
+    def test_inherited_git_variables_do_not_reach_it(self):
+        other = self.base / "elsewhere"
+        other.mkdir()
+        with mock.patch.dict("os.environ", {"GIT_DIR": str(other), "GIT_EXTERNAL_DIFF": str(self.marks / "env-diff")}):
+            said = self.run_line("git diff")
+        self.assertTrue(said.startswith("Ran git diff in demo: it finished."), said)
+        self.assertIn("+y = 2", self.ctx.notes["command"].output)
+        self.assertEqual(sorted(path.name for path in self.marks.iterdir()), [])

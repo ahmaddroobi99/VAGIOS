@@ -57,6 +57,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from voice_os import readgit
 from voice_os.cancel import end_group
 from voice_os.devtools import _environment
 from voice_os.files import ApprovedRoot
@@ -445,9 +446,22 @@ def _command_environment() -> dict[str, str]:
     return {name: value for name, value in _environment().items() if not name.startswith("GIT_CONFIG_")}
 
 
+def _git_read(command: CommandLine) -> bool:
+    """A tier-0 git read in a project (git status, diff, log ...): run through voice_os.readgit."""
+    return command.rule.prefix[0] == "git" and command.rule.tier == 0 and command.rule.project
+
+
+def _run_environment(command: CommandLine) -> dict[str, str]:
+    """The command's environment; for a tier-0 git read, also without any inherited GIT_ variable."""
+    return readgit.environment(_command_environment()) if _git_read(command) else _command_environment()
+
+
 def _argv(command: CommandLine, root: Path | None) -> list[str]:
-    """Project Python for python and pytest when the project has a virtual environment; none outside a project."""
+    """Project Python for python and pytest when the project has a virtual environment; none outside a project.
+    A tier-0 git read runs with nothing the project's git config names (voice_os.readgit)."""
     argv = list(command.argv)
+    if root is not None and _git_read(command):
+        return readgit.argv(root, argv[1:], _run_environment(command))
     if argv[0] in {"python", "python3", "pytest"}:
         places = (root / ".venv" / "bin" / "python", root / "venv" / "bin" / "python") if root is not None else ()
         python = next((str(path) for path in places if path.is_file()), "python3")
@@ -524,7 +538,7 @@ def run_command(arguments: dict[str, str], ctx: Any) -> str:
     limit = READ_SECONDS if checked.tier == 0 else WORK_SECONDS
     try:
         process = subprocess.Popen(
-            _argv(checked, root.path if root is not None else None), cwd=folder, env=_command_environment(),
+            _argv(checked, root.path if root is not None else None), cwd=folder, env=_run_environment(checked),
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True,
         )
     except OSError as error:

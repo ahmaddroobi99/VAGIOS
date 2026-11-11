@@ -81,7 +81,7 @@ def hostile_repository(base: Path) -> tuple[Path, Path]:
     filter process, an external diff, a textconv, a hook): each one, if git ran it,
     would leave a marker file. Returns the repository and the marker folder."""
     root, marks = base / "demo", base / "marks"
-    root.mkdir()
+    root.mkdir(exist_ok=True)
     marks.mkdir()
     git = ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
     subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True)

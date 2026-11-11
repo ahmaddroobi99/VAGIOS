@@ -87,7 +87,7 @@ flowchart TB
         WEB["browse · pagecontrol · webresults · research ·<br/>extension · installcap · amo"]
         TXT["dictation · writing · forms · revision · rewrite · resume"]
         FIL["files · folders · homefiles · organize · makefiles"]
-        CODE["projects · editor · agents · devtools · commands · codehelp ·<br/>patches · patchfiles · fixes · testgen · projectreport · report"]
+        CODE["projects · editor · agents · devtools · commands · codehelp · readgit ·<br/>patches · patchfiles · fixes · testgen · projectreport · report"]
     end
     subgraph G8["Models"]
         LLM["llm · models · assistant · extract<br/>cloud chain with routes, local model,<br/>key sentences without a model"]
@@ -319,7 +319,7 @@ flowchart TD
     CAP --> PROC["procctl.py + xping.py<br/>/proc, _NET_WM_PING in a process of its own,<br/>signals through a pidfd"]
     CAP --> FILES["files.py / homefiles.py / folders.py / organize.py / makefiles.py<br/>approved roots and home folders,<br/>secret files refused, a download moves<br/>only after approve, never over a file"]
     CAP --> CODE["devtools.py / patches.py / fixes.py / autofix.py<br/>tests, reviewed patches,<br/>all-or-none apply and undo"]
-    CAP --> REPORT["projectreport.py / codehelp.py / extract.py<br/>facts from the project, git read-only,<br/>key sentences without a model"]
+    CAP --> REPORT["projectreport.py / codehelp.py / readgit.py / extract.py<br/>facts from the project, git read-only (repo config never runs),<br/>key sentences without a model"]
     WINS & APPS & INST & PAGE & PLACE & CMD & SEE & TYPE & CLK & KEYS & PROC & FILES & CODE & REPORT --> V["verify(): observed state<br/>(active window title, read-back text, saved bytes,<br/>exit code, OCR count, a picture that changed,<br/>WM_CLASS, a process gone from /proc)"]
 ```
 
