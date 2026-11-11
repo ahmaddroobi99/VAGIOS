@@ -497,11 +497,15 @@ _FETCH_KEYS = re.compile(
     r"remote\.[^\n]+\.(?:url|fetch|tagopt|prune|prunetags|mirror)|branch\.[^\n]+\.(?:remote|merge|rebase)|"
     r"submodule\.[^\n]+\.(?:url|active)|user\.(?:name|email)|pull\.(?:rebase|ff)|fetch\.(?:prune|prunetags)|"
     r"init\.defaultbranch)$")
+# A remote address through a transport helper: "<transport>::<address>" (git-remote-<transport>).
+_TRANSPORT = re.compile(r"^([A-Za-z0-9][A-Za-z0-9+.-]*)::")
 # What every fetch gets on top: no hook (a planted .git/hooks/reference-transaction), no fsmonitor, no alternate refs
-# command, no cookie saved (a user's own http.cookieFile with http.saveCookies would let the server write it), no
-# submodule fetch (each runs with its own config) and no automatic maintenance afterwards.
+# command, no fd:: or ext:: transport (also through a user's own url.insteadOf), no cookie saved (a user's own
+# http.cookieFile with http.saveCookies would let the server write it), no submodule fetch (each runs with its own
+# config) and no automatic maintenance afterwards.
 _FETCH_SETTINGS = (("core.hooksPath", "/dev/null"), ("core.fsmonitor", "false"), ("core.alternateRefsCommand", ""),
-                   ("http.saveCookies", "false"), ("http.cookieFile", ""), ("fetch.recurseSubmodules", "false"),
+                   ("http.saveCookies", "false"), ("http.cookieFile", ""), ("protocol.fd.allow", "never"),
+                   ("protocol.ext.allow", "never"), ("fetch.recurseSubmodules", "false"),
                    ("maintenance.auto", "false"), ("gc.auto", "0"))
 
 
@@ -521,6 +525,13 @@ def _fetch_environment(root: ApprovedRoot, env: dict[str, str]) -> dict[str, str
         name, _newline, value = entry.partition("\n")
         if scope not in {"local", "worktree"}:
             continue
+        helper = _TRANSPORT.match(value) if name.startswith("remote.") and name.endswith(".url") else None
+        if helper:
+            # fd::0,1 would talk to git's own stdin and stdout and hang until the time limit; ext:: runs a command.
+            remote = name[len("remote."):-len(".url")]
+            return (f"I did not run it: the remote {remote} of {root.name} goes through git's {helper.group(1)} "
+                    f"transport helper (an address starting with \"{helper.group(1)}::\"), which git fetch may not "
+                    "use here. Fetch it yourself in a terminal.")
         if not _FETCH_KEYS.match(name) or (name == "core.worktree" and readgit.outside(root.path, value, env)):
             return (f"I did not run it: {root.name}'s own git configuration sets {name}, which git fetch may not "
                     "honour here. Fetch it yourself in a terminal, or remove that setting from the project's "

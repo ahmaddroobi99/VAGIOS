@@ -450,7 +450,8 @@ class FetchConfigTests(_Project):
             ("core.sshCommand", "ssh://example.invalid/x.git", f"touch {self.marks / 'ssh'}; false"),
             ("remote.origin.uploadpack", str(self.base / "upstream"),
              f"touch {self.marks / 'uploadpack'}; git-upload-pack"),
-            ("protocol.ext.allow", f"ext::sh -c touch% {self.marks / 'ext'}", "always"),
+            # An ext:: address itself is refused first (test_a_remote_through_a_transport_helper_is_refused_at_once).
+            ("protocol.ext.allow", str(self.base / "upstream"), "always"),
         )
         for key, url, value in cases:
             with self.subTest(key=key):
@@ -504,6 +505,30 @@ class FetchConfigTests(_Project):
         self.assertTrue(said.startswith("Ran git fetch origin in demo:"), said)
         self.assertEqual(victim.read_text(), "ORIGINAL\n")
         self.assertEqual(self._marks(), [])
+
+    def test_a_remote_through_a_transport_helper_is_refused_at_once(self):
+        # fd::0,1 would make git talk to its own stdin and stdout: the fetch hangs until its time limit. ext:: runs
+        # a command. Any "<transport>::" address is refused before git starts, naming the transport.
+        import time
+
+        for url, transport in (("fd::0,1", "fd"), (f"ext::sh -c touch% {self.marks / 'ext'}", "ext"),
+                               ("testgit::/x", "testgit")):
+            with self.subTest(url=url):
+                _git(self.root, "remote", "add", "origin", url)
+                try:
+                    started = time.monotonic()
+                    said = self.run_line("git fetch origin")
+                    took = time.monotonic() - started
+                finally:
+                    _git(self.root, "remote", "remove", "origin")
+                self.assertEqual(said, f"I did not run it: the remote origin of demo goes through git's {transport} "
+                                       "transport helper (an address starting with \"" + transport + "::\"), which "
+                                       "git fetch may not use here. Fetch it yourself in a terminal.")
+                self.assertLess(took, 2.0)
+        self.assertEqual(self._marks(), [])
+        self.assertEqual(self.logs(), [])
+        self.assertEqual(dict(commands._FETCH_SETTINGS)["protocol.fd.allow"], "never")
+        self.assertEqual(dict(commands._FETCH_SETTINGS)["protocol.ext.allow"], "never")
 
     def test_a_hook_planted_in_the_project_does_not_run_and_the_fetch_still_works(self):
         _git(self.root, "remote", "add", "origin", str(self.base / "upstream"))
