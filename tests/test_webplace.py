@@ -17,7 +17,7 @@ from voice_os.appcatalog import REMOTE, SHARING, SYSTEM
 from voice_os.handsfree import _is_command
 from voice_os.keyactions import PARTS
 from voice_os.parse import parse
-from voice_os.webplace import listed_results, names_place, place_command, site_rank, verify_open_web_place
+from voice_os.webplace import _choose_result, listed_results, place_command, site_rank, verify_open_web_place
 
 DDG = "https://duckduckgo.com/?q="
 # What a name nothing else has becomes (voice_os.webplace, voice_os.appcatalog).
@@ -170,9 +170,6 @@ class MatchTests(unittest.TestCase):
         self.assertEqual(site_rank("wolfram", "https://www.wolframalpha.com"), 1)
         self.assertIsNone(site_rank("chess", "https://lichess.org"))
         self.assertIsNone(site_rank("lichess", "no address here"))
-        self.assertTrue(names_place("lichess", "lichess.org • Free Online Chess"))
-        self.assertTrue(names_place("fire truck", "Fire Truck Toys for Kids"))
-        self.assertFalse(names_place("fire truck", "Fire engine - Wikipedia"))
 
     def test_the_sites_own_name_ranks_before_a_page_on_another_site(self):
         # The name before the ending is the site's own; a name further left is a page on another site.
@@ -181,14 +178,25 @@ class MatchTests(unittest.TestCase):
         self.assertEqual(site_rank("lichess", "https://lichess.fandom.com › wiki"), 2)
         self.assertEqual(site_rank("lichess", "https://lichess.org.example.net"), 2)
         self.assertEqual(site_rank("fandom com", "https://lichess.fandom.com"), 0)
-        from voice_os.webplace import _choose_result
-
         found = listed_results(_results(("https://lichess.fandom.com › wiki", "Lichess | Chess Wiki | Fandom"),
                                         ("https://lichess.org.example.net", "Lichess Online Chess"),
                                         ("https://lichess.org", "lichess.org Free Online Chess")))
         self.assertEqual(_choose_result("lichess", found).address, "https://lichess.org")
-        # With no page of the site's own, a page about it elsewhere is still the one its address names.
-        self.assertEqual(_choose_result("lichess", found[:1]).address, "https://lichess.fandom.com › wiki")
+        # With no page of the site's own, nothing is chosen: a page about it elsewhere, or a lookalike, is the
+        # person's to pick after hearing its host (s2-open-web-place-lookalike).
+        self.assertIsNone(_choose_result("lichess", found[:1]))
+        self.assertIsNone(_choose_result("lichess", found[:2]))
+
+    def test_a_lookalike_host_or_a_title_never_chooses_the_site(self):
+        """s2-open-web-place-lookalike: a host that only contains the name, a host the name merely starts, and a
+        title that names it are never opened by "open <name>"."""
+        for address, title in (("https://lichess.org.example.net/login", "Lichess: play chess free"),
+                               ("https://lichessfree.com", "Lichess free"),
+                               ("https://www.toyshop.example", "Lichess Online Chess")):
+            with self.subTest(address=address):
+                found = listed_results(_results((address, title)))
+                self.assertEqual(len(found), 1)
+                self.assertIsNone(_choose_result("lichess", found))
 
     def test_results_keep_their_address_lines(self):
         found = listed_results(_results(("https://www.chess.com › play", "Play Chess Online for Free"),
@@ -230,26 +238,58 @@ class WebTests(unittest.TestCase):
                         ("https://www.chess.com › play", "Play Chess Online for Free with Friends"),
                         ("https://lichess.org", "lichess.org Free Online Chess"))
         desk, opened, actor = self._browser("lichess", page, {"Online": "lichess.org • Free Online Chess"})
+        desk.click_urls["Online"] = "https://lichess.org/"
         # YouTube was the page before: once lichess.org is in front, the next words are no YouTube search.
         actor.site_mode, actor.site_query = "youtube", "chess openings"
         said = actor.accept("open lichess")
-        self.assertEqual(said, "Opened lichess.org • Free Online Chess.")
+        self.assertEqual(said, "Opened lichess.org • Free Online Chess at lichess.org.")
         self.assertEqual(opened, [("firefox", "--new-tab", DDG + "lichess")])
-        # The advertisement and the other chess site were passed over: one click, on lichess.org's title.
+        # The advertisement and the other chess site were passed over: one click, on lichess.org's title. The
+        # address was then read back from the bar (no Enter) and closed with Escape.
         self.assertEqual(desk.clicks, ["Online"])
+        self.assertEqual(desk.keys, ["ctrl+l", "ctrl+Insert", "Escape"])
         record = actor.runtime.audit.records[-1]
         self.assertEqual((record["capability"], record["tier"], record["verified"]), ("open_web_place", 1, True))
         # "open the second result" afterwards reads this search.
         self.assertEqual(actor.runtime.notes["last_search"], ("web", "lichess"))
         self.assertEqual((actor.site_mode, actor.site_query), ("", ""))
 
-    def test_with_no_address_naming_it_the_first_title_naming_it_is_clicked(self):
+    def test_a_title_naming_it_on_another_host_is_said_with_its_host_and_not_clicked(self):
+        """s2-open-web-place-lookalike: before, the first title naming the place was clicked and verified by the
+        page's own title."""
         page = _results(("https://en.wikipedia.org › wiki › Fire_engine", "Fire engine - Wikipedia"),
                         ("https://www.toyshop.example", "Fire Truck Toys for Kids"))
         desk, _opened, actor = self._browser("fire truck", page, {"Toys": "Fire Truck Toys for Kids | Toy Shop"})
-        self.assertEqual(actor.accept("open fire truck"), "Opened Fire Truck Toys for Kids | Toy Shop.")
-        self.assertEqual(desk.clicks, ["Toys"])
-        self.assertTrue(actor.runtime.audit.records[-1]["verified"])
+        self.assertEqual(actor.accept("open fire truck"),
+                         "No result is the site of fire truck itself. The first results are: 1: Fire engine - "
+                         "Wikipedia, at en.wikipedia.org. 2: Fire Truck Toys for Kids, at www.toyshop.example. Say "
+                         "open the first result to open one.")
+        self.assertEqual(desk.clicks, [])
+        self.assertFalse(actor.runtime.audit.records[-1]["verified"])
+
+    def test_a_lookalike_result_is_said_with_its_host_and_not_clicked(self):
+        page = _results(("https://lichess.org.example.net", "Lichess: play chess free"))
+        desk, _opened, actor = self._browser("lichess", page, {"free": "Lichess: play chess free"})
+        said = actor.accept("open lichess")
+        self.assertEqual(said, "No result is the site of lichess itself. The first results are: 1: Lichess: play "
+                               "chess free, at lichess.org.example.net. Say open the first result to open one.")
+        self.assertEqual(desk.clicks, [])
+        self.assertFalse(actor.runtime.audit.records[-1]["verified"])
+
+    def test_the_opened_page_is_checked_by_its_address_not_its_title(self):
+        # The result's address line said lichess.org, but the page the click opened is elsewhere (a redirect).
+        page = _results(("https://lichess.org", "lichess.org Free Online Chess"))
+        desk, _opened, actor = self._browser("lichess", page, {"Online": "lichess.org • Free Online Chess"})
+        desk.click_urls["Online"] = "https://lichess.org.example.net/login"
+        said = actor.accept("open lichess")
+        self.assertEqual(said, "Opened lichess.org • Free Online Chess, but it is at lichess.org.example.net, "
+                               "which is not the site of lichess.")
+        self.assertFalse(actor.runtime.audit.records[-1]["verified"])
+        # No address could be read: said so, and not verified.
+        desk, _opened, actor = self._browser("lichess", page, {"Online": "lichess.org • Free Online Chess"})
+        said = actor.accept("open lichess")
+        self.assertEqual(said, "Opened lichess.org • Free Online Chess, but I could not check its address.")
+        self.assertFalse(actor.runtime.audit.records[-1]["verified"])
 
     def test_when_no_result_names_the_place_the_titles_are_said_and_nothing_opens(self):
         page = _results(("https://www.chess.com › play", "Play Chess Online for Free with Friends"),
@@ -258,9 +298,10 @@ class WebTests(unittest.TestCase):
                         ("https://www.fide.com", "International Chess Federation"))
         desk, _opened, actor = self._browser("zugzwang club", page, {})
         said = actor.accept("open zugzwang club")
-        self.assertEqual(said, "No result names zugzwang club. The first results are: 1: Play Chess Online for Free "
-                               "with Friends. 2: Chess - Wikipedia. 3: ChessBase Chess News and Shop. Say open the "
-                               "first result to open one.")
+        self.assertEqual(said, "No result is the site of zugzwang club itself. The first results are: 1: Play Chess "
+                               "Online for Free with Friends, at www.chess.com. 2: Chess - Wikipedia, at "
+                               "en.wikipedia.org. 3: ChessBase Chess News and Shop, at www.chessbase.com. Say open "
+                               "the first result to open one.")
         self.assertEqual(desk.clicks, [])
         # One more screen was read, then the page went back to where it was.
         self.assertEqual(desk.scrolls, [(10, True), (10, False)])
@@ -290,11 +331,12 @@ class WebTests(unittest.TestCase):
         self.assertEqual(desk.clicks, [])
         self.assertFalse(actor.runtime.audit.records[-1]["verified"])
 
-    def test_a_page_whose_title_does_not_name_the_place_is_not_verified(self):
+    def test_a_page_on_the_site_is_verified_by_its_address_whatever_its_title(self):
         page = _results(("https://lichess.org", "lichess.org Free Online Chess"))
-        _desk, _opened, actor = self._browser("lichess", page, {"Online": "Sign in to continue"})
-        self.assertEqual(actor.accept("open lichess"), "Opened Sign in to continue, but its title does not name lichess.")
-        self.assertFalse(actor.runtime.audit.records[-1]["verified"])
+        desk, _opened, actor = self._browser("lichess", page, {"Online": "Sign in to continue"})
+        desk.click_urls["Online"] = "https://lichess.org/login"
+        self.assertEqual(actor.accept("open lichess"), "Opened Sign in to continue at lichess.org.")
+        self.assertTrue(actor.runtime.audit.records[-1]["verified"])
 
     def test_without_a_screen_reader_nothing_is_searched(self):
         desk = BrowserDesk(["New Tab"])

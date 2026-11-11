@@ -61,7 +61,10 @@ class BrowserDesk(PageDesk):
         self.query = ""
         self.selected = ""
         self.clipboard = "saved clipboard"
-        # What the address bar holds while it has focus, and what a page field took instead.
+        # The front page's address, the address of the page a click opens, what the address bar holds while it has
+        # focus, and what a page field took instead.
+        self.url = ""
+        self.click_urls: dict[str, str] = {}
         self.bar = ""
         self.field: list[str] = []
         # A page or web app that takes Ctrl+L itself: focus stays in its text field.
@@ -93,16 +96,21 @@ class BrowserDesk(PageDesk):
             self.find_open = self.find_works
         elif combo == "Escape":
             self.find_open = False
+            self.address = False
+            self.bar = ""
         elif combo == "ctrl+Insert" and self.address:
             if self.bar:
                 self.clipboard = self.bar
         elif combo == "ctrl+Insert" and self.selected:
             self.clipboard = self.selected
-        elif combo == "ctrl+l":
-            self.address = self.address or not self.swallow_ctrl_l
+        elif combo == "ctrl+l" and not self.swallow_ctrl_l:
+            if not self.address:
+                self.bar = self.url
+            self.address = True
         elif combo == "Return" and self.address and self.loading:
             self.address = False
             self.bar = ""
+            self.url = self.loading
             self._show(self.pages.get(self.loading, "Page not found · GitHub"))
             self.loading = ""
             self.blank = self.loading_reads
@@ -139,6 +147,8 @@ class BrowserDesk(PageDesk):
 
     def click_word(self, wid, word):
         self.clicks.append(word.text)
+        if word.text in self.click_urls:
+            self.url = self.click_urls[word.text]
         if word.text in self.click_titles:
             self._show(self.click_titles[word.text])
 
