@@ -849,7 +849,12 @@ class CancelTests(Fixture):
             self.assertEqual(Board(agentjobs.JOBS).get("left").state, "cancelled")
         finally:
             _kill(pid)
-        self.assertIn("self._adopt_agent_jobs()", inspect.getsource(panel.Panel.run))
+        # Before the model loads (hands-free starts from there), the schedules tick and the main loop runs: no Stop
+        # or scheduled step can come before the left jobs are on the board.
+        run = inspect.getsource(panel.Panel.run)
+        adopt = run.index("self._adopt_agent_jobs()")
+        self.assertLess(adopt, run.index("threading.Thread("))
+        self.assertLess(adopt, run.index("self._gtk.main()"))
 
     def test_a_stop_that_lands_while_the_job_starts_ends_it(self):
         """Stop between the last cancel check and the job being on the board: the job is ended as soon as it is there,
