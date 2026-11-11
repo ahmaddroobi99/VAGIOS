@@ -161,7 +161,7 @@ A pack module defines `PACK` (§5): its capabilities, a matcher from a phrase to
 | 3 | `orb.py` | `show_details`, `hide_details` (0) | "show the details", "hide the details" | ui slice |
 | 4 | `hints.py` | `show_hints`, `hide_hints` (0), `click_hint` (1, raised by the label's words; `bind` and `claim`) | "show numbers", "click twelve" | ui slice |
 | 5 | `resultlist.py` | `list_first_results` (0) | "read the first five results" | backlog F3 |
-| 6 | `procctl.py` (+ `xping.py`) | `app_status` (0), `stop_app`, `force_stop_app`, `restart_app` (2) | "is firefox responding", "quit mousepad" | backlog F1 |
+| 6 | `procctl.py` (+ `xping.py`) | `app_status` (0), `stop_app`, `restart_app` (2), `force_stop_app` (3, since 2026-11-11) | "is firefox responding", "quit mousepad" | backlog F1 |
 | 7 | `clispeak.py` (+ `clireadings.py`) | `cli_answer` (0; the line's tier from `commands.tier_of`) | "what is my ip address", "show the last five commits" | cli slice |
 | 8 | `keyactions.py` | `key_action`, `press_keys`, `click_pointer` (1, raised by the keys or the click), `move_pointer`, `nudge_pointer`, `scroll_pointer` (1), `list_key_actions` (0) | "press control shift p", "focus explorer", "click here" | keys slice |
 | 9 | `webcatalog.py` | `search_web_site` (1); also merges 166 sites into `sites.SITES` for `open_site` | "open reddit", "search stack overflow for kalman filter" | web slice |
@@ -229,8 +229,8 @@ class Pack:
 |---|---|---|---|
 | 0 | Read only | read/summarize page, list results, what windows are open, where am I, computer questions, "is firefox responding" | runs |
 | 1 | Reversible, ordinary | open site/app, search, scroll, click ordinary labels, new file (never overwrite), most key presses | runs (autonomy `auto`) |
-| 2 | Changes something that matters | close a window, apply a code patch, run tests via fix job, move a file, quit/force quit/restart an app, save the file, press Delete, double click | "approve" |
-| 3 | Leaves the computer or is final | submit, send, buy, publish; click download, install, Save File, Add to Firefox; press Enter or Space | "approve submit" (echo) |
+| 2 | Changes something that matters | close a window, apply a code patch, run tests via fix job, move a file, quit/restart an app, save the file, press Delete, double click | "approve" |
+| 3 | Leaves the computer or is final | submit, send, buy, publish; click download, install, Save File, Add to Firefox; press Enter or Space; force quit an app (SIGKILL) | "approve submit" (echo) |
 | 4 | Never | sudo, disk ops, CAPTCHA, deleting data, unrestricted shell, Ctrl+Alt+Delete, typed keys outside dictation | blocked |
 
 ---
