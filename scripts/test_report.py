@@ -19,9 +19,9 @@ CATEGORIES = {
     "unit": """a11y_focus a11y_target_scope aios appcatalog choose cli_flags clicks clispeak context contracts controls copying draft extract folderpick hints homefiles m2 m6 makefiles memwatch menus models morning_setup orb packs perception plan_eval planning projectreport projects resultlist resume routes size_budget taskplan visualcheck voice_os windows""",
     "integration": """action_specs benchmark engine fileagent longtask observed orchestrator perception_paths phase7_flow reliability scenario schedules supervise""",
     "speech": """dictation fuzzy handsfree layla m1 m4 parse_golden readiness voice_conditions voice_regression""",
-    "browser": """addon_js bridge bridge_protocol bridge_results browse browser_trials m3 m5 pageverify sourcelinks webcatalog webplace webresults""",
+    "browser": """addon_js addon_prompt bridge bridge_protocol bridge_results browse browser_trials m3 m5 pagedraft pageverify sourcelinks webcatalog webplace webresults""",
     "memory": """contextstore recall remember""",
-    "safety": """approvals bound_targets cancel_safety capability_contract click_context click_tiers commands cross_safety faults file_window_targeting fileops fixes form_fill_target form_submit form_target injection keyactions organize patch_safety patches prepared_specs private_state procctl revision save_check secret_withholding send_verification step_tokens target_binding target_faults task_approvals""",
+    "safety": """approvals audit_log bound_targets cancel_safety cloud_route capability_contract click_context click_tiers commands cross_safety faults file_window_targeting fileops fixes form_fill_target form_submit form_target injection keyactions organize patch_safety patches prepared_specs private_state procctl revision save_check secret_withholding send_verification step_tokens target_binding target_faults task_approvals""",
     "agents": """agentjobs agentpipes assistant autofix autonomy codehelp deepseek_routes devtools""",
 }
 FILE_CATEGORY = {f"test_{name}": category for category, names in CATEGORIES.items() for name in names.split()}

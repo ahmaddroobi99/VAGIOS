@@ -7,6 +7,7 @@ stand-in add-on; nothing touches the real desktop.
 from __future__ import annotations
 
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -106,16 +107,27 @@ class ReadOnlyFolderTests(unittest.TestCase):
 
 
 class SilentBridgeTests(unittest.TestCase):
-    def test_a_silenced_add_on_still_looks_connected_and_answers_nothing_until_it_speaks_again(self):
+    def test_a_silenced_add_on_counts_as_gone_until_it_asks_for_work_again(self):
+        # bridge/dead-poll-and-stale-connection: after a request goes unanswered the add-on is not connected, so the
+        # next request falls back at once instead of waiting on it again; its next poll connects it again.
+        from unittest import mock
+
+        from voice_os import bridge as bridge_module
+
         faults = Faults(self)
-        bridge, addon = faults.bridge(PAGE)
-        self.assertTrue(bridge.connected)
-        self.assertEqual(getattr(bridge.snapshot(), "title", ""), PAGE["title"])
-        addon.silence()
-        self.assertEqual(bridge.snapshot(timeout=0.3), "The browser bridge add-on did not answer in time.")
-        self.assertTrue(bridge.connected)
-        addon.speak()
-        self.assertEqual(getattr(bridge.snapshot(), "title", ""), PAGE["title"])
+        with mock.patch.object(bridge_module, "POLL_SECONDS", 1.0):
+            bridge, addon = faults.bridge(PAGE)
+            self.assertTrue(bridge.connected)
+            self.assertEqual(getattr(bridge.snapshot(), "title", ""), PAGE["title"])
+            addon.silence()
+            self.assertEqual(bridge.snapshot(timeout=0.3), "The browser bridge add-on did not answer in time.")
+            self.assertFalse(bridge.connected)
+            self.assertEqual(bridge.snapshot(timeout=0.3), "The browser bridge add-on is not connected.")
+            addon.speak()
+            deadline = time.monotonic() + 3
+            while not bridge.connected and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertEqual(getattr(bridge.snapshot(), "title", ""), PAGE["title"])
 
 
 if __name__ == "__main__":

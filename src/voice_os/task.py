@@ -44,4 +44,8 @@ class Task:
 def describe(task: Task) -> str:
     state = task.status.replace("_", " ")
     goal = task.goal.strip().rstrip(".")
-    return f"Plan: {goal}. {state}."
+    # A step that sends files or screen words to cloud models lists every one, in order (voice_os.llm.route_label).
+    routes = [str(step.arguments.get("route")) for step in task.steps
+              if step.arguments.get("route") not in (None, "local")]
+    sent = "".join(f" It may send them to, in order: {route}." for route in routes)
+    return f"Plan: {goal}. {state}.{sent}"

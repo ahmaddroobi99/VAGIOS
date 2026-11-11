@@ -28,8 +28,8 @@ pressed by number waits for "approve submit" as the button that says delete woul
 that come and go, dictation.plain_title) or its size changes, and when the drawn numbers left the screen because
 another window came to the front or this one moved. Before the click the window is read again and the
 label must still be where it was, because scrolling moves labels without changing the title; otherwise nothing is
-clicked. A click counts only when something visible changed (voice_os.clicks.changed); one that changed nothing is
-reported as unconfirmed and never repeated. The numbers go away after a click. Terminals are never numbered or
+clicked. A click counts only when something visible changed (voice_os.visualcheck); one that changed nothing, or
+after which its window was no longer shown, is reported as unconfirmed and never repeated. The numbers go away after a click. Terminals are never numbered or
 clicked, nothing is typed, and Enter is never pressed.
 
 Nothing is numbered or clicked while the program has a menu or list open (desktop.popups): a menu is a window of
@@ -48,11 +48,12 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from voice_os import clicks
-from voice_os.clicks import AGREE, CHOOSER_REFUSAL, CONTEXT_WORDS, IN_DIALOG, ClickTarget, browser_file_chooser, confirm_label, in_order, _look, changed, consequential, tier_for_label
+from voice_os.clicks import AGREE, CHOOSER_REFUSAL, CONTEXT_WORDS, IN_DIALOG, ClickTarget, browser_file_chooser, confirm_label, in_order, consequential, tier_for_label
 from voice_os.dictation import plain_title, window_in_use
 from voice_os.packs import Match, Pack, PackCapability
 from voice_os.pagecontrol import robot_check
 from voice_os.screen import Word
+from voice_os.visualcheck import CHANGED, GONE, take, wait_for_change
 
 MAX_HINTS = 60
 MAX_WORDS = 4
@@ -406,7 +407,7 @@ def run_show_hints(_arguments: dict[str, str], ctx: Any) -> str:
         return menu
     ctx.cancel.check()
     left, top, width, height = ctx.desktop.geometry(target.wid)
-    words = ctx.screen.control_words(target.wid)
+    words = ctx.screen.control_words(target.wid, cancel=ctx.cancel)
     ctx.cancel.check()
     text = page_text(words)
     if robot_page(target.title, words):
@@ -552,7 +553,7 @@ def run_click_hint(arguments: dict[str, str], ctx: Any) -> str:
     if overlay is not None:
         # The window is read again without the badges over it.
         overlay.hide()
-    words = ctx.screen.control_words(shown.wid)
+    words = ctx.screen.control_words(shown.wid, cancel=ctx.cancel)
     ctx.cancel.check()
     if robot_page(active.title, words):
         # A puzzle can open over the page without changing its title.
@@ -570,7 +571,7 @@ def run_click_hint(arguments: dict[str, str], ctx: Any) -> str:
     x, y = fresh.centre
     desktop.point(x, y, window=shown.wid)
     ctx.cancel.check()
-    before = _look(desktop, shown.wid)
+    before = take(desktop, shown.wid)
     ctx.cancel.check()
     # The pointer on the label can open a menu (a menu bar with another menu open does).
     problem = snapshot.problem(desktop) or _menu_problem(desktop, shown.wid, shown.app,
@@ -580,14 +581,13 @@ def run_click_hint(arguments: dict[str, str], ctx: Any) -> str:
         return problem
     desktop.click(x, y, window=shown.wid)
     forget(ctx)
-    end = time.monotonic() + clicks.CHANGE_SECONDS
-    reason = ""
-    while not reason and time.monotonic() < end:
-        ctx.cancel.check()
-        time.sleep(0.25)
-        ctx.cancel.check()
-        reason = changed(before, _look(desktop, shown.wid))
-    ctx.notes[CLICKED] = reason or "nothing changed after click"
+    # The click path's verdict (voice_os.visualcheck): a window that went away proves nothing about the click.
+    verdict = wait_for_change(desktop, shown.wid, before, time.monotonic() + clicks.CHANGE_SECONDS, ctx.cancel)
+    reason = verdict.reason if verdict.kind == CHANGED else ""
+    ctx.notes[CLICKED] = reason or (clicks.WINDOW_GONE if verdict.kind == GONE else "nothing changed after click")
+    if verdict.kind == GONE:
+        return (f"I clicked number {value}, {label}, in {shown.app}, and then its window was no longer shown, so I "
+                "cannot confirm what the click did. Check it before trying again.")
     if not reason:
         return (f"I clicked number {value}, {label}, in {shown.app}, but nothing visible changed. "
                 "Check it before trying again.")

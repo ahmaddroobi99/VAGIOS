@@ -6,6 +6,7 @@ import threading
 import time
 import uuid
 import hashlib
+import math
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -24,7 +25,7 @@ from voice_os.cancel import CancelToken, Cancelled
 from voice_os.files import CONFIG, FileIntent, FileLibrary, interpret, load_library
 from voice_os.parse import heard_slips, parse
 from voice_os.policy import gate
-from voice_os.registry import CAPABILITIES, validate, tier_for
+from voice_os.registry import CAPABILITIES, ROUTED, validate, tier_for
 from voice_os.snapshot import STALE, STALE_LINE, WINDOW_KINDS, ContextSnapshot, drift, take, usable
 from voice_os.sites import (
     ask_search_line,
@@ -47,6 +48,16 @@ _APPROVAL_SECONDS = 15.0
 _RETRYABLE = ("did not take focus.", "did not open.")
 
 
+# A tier 0-1 step past its time limit is refused again for at most this many times its own limit while its worker
+# runs; a tier 2-3 one until its worker ends.
+OVERDUE_FACTOR = 10.0
+
+
+class NotesRevoked(Cancelled):
+    """A timed-out or stopped step's worker tried to write the runtime's notes (StepNotes). Unlike its token check
+    before acting, this comes after the step did its work, so what it did may have happened (Runtime._late)."""
+
+
 class StepNotes(dict[str, Any]):
     """The runtime's notes. A step's worker whose own token was cancelled (its time limit ran out, or Stop) can no
     longer change them: it keeps running until it next checks its token, and what it would write then belongs to no
@@ -59,7 +70,7 @@ class StepNotes(dict[str, Any]):
 
     def _check(self) -> None:
         if self._revoked():
-            raise Cancelled()
+            raise NotesRevoked()
 
     def __setitem__(self, key: str, value: Any) -> None:
         self._check()
@@ -149,7 +160,9 @@ class Runtime:
         self.dictation: Any = None
         # The Claude API client for read-only explanations. Set by the actor; None in tests unless faked.
         self.assistant: Any = None
-        # The local model on this computer, the default for explanations.
+        # The window's model chain (llm.files_model): the local model alone with cloud_files no, else the cloud
+        # providers of config/agent.txt first. Screen words and drafts go to its local models only (llm.local_only)
+        # unless cloud_screen_text allows; project files go to a cloud route after "approve" (registry.ROUTED).
         self.local_model: Any = None
         # The model for autopilot plans and summaries: free cloud providers, then the local model (voice_os.llm).
         self.agent_model: Any = None
@@ -159,6 +172,9 @@ class Runtime:
         # progress lines, and what the browser planner resolved (the add-on install step reads all three).
         self.installer: Any = None
         self.speaker: Callable[[str], Any] | None = None
+        # How the app says something nobody asked for just now (a timed-out step that finished later): the actor's
+        # notify, which the window shows and speaks. None: the speaker above, when there is one.
+        self.notify: Callable[[str], Any] | None = None
         self.addon_stash: dict[str, Any] = {}
         # Set by the window: its details window ("show the details", voice_os.orb.DetailsHook) and the numbers drawn
         # over the window in use ("show numbers", voice_os.orb.OverlayHook). None in the command line and the tests.
@@ -167,6 +183,11 @@ class Runtime:
         self.desktop = desktop
         # Each step's worker thread sees its own child of the utterance's token as ``cancel`` (_once).
         self._step = threading.local()
+        # The capabilities whose step ran past its time limit and whose worker still runs, with when that refusal
+        # ends: not started again until the worker ends or OVERDUE_FACTOR times its limit passed (_once), so a
+        # command said again cannot do the same thing twice, and one hung worker does not block it for good.
+        self._overdue: dict[str, float] = {}
+        self._overdue_lock = threading.Lock()
         self.cancel = cancel
         self.audit = audit or AuditLog()
         self.dry_run = dry_run
@@ -257,6 +278,13 @@ class Runtime:
             return "That is more than one command. Say each one as a step of its own."
         step = planned.steps[0]
         capability = self.capabilities.get(step.capability)
+        if capability is not None and capability.bind is not None and step.capability in ROUTED:
+            # Where its files or screen words would go is not tied to a window: bound now, so the spec's tier (and a
+            # schedule's preview) says whether it will ask; _bind binds it again when the step starts.
+            try:
+                capability.bind(step.arguments, self)
+            except Exception:
+                return "I could not check that, so I did nothing."
         tier = tier_for(step.capability, step.arguments, self.capabilities)
         if capability is None or tier is None or validate(capability, step.arguments) is not None:
             return "That is not a command I can run."
@@ -438,11 +466,17 @@ class Runtime:
     def execute(self, task: Task) -> str:
         try:
             return self._execute(task)
-        except Cancelled:
-            task.status = "cancelled"
-            self.plan_text = describe(task)
-            self._log(task, None, approval="cancelled", outcome="Stopped.", verified=False, evidence="cancelled")
-            return "Stopped."
+        except Cancelled as stop:
+            return self._stopped(task, stop)
+
+    def _stopped(self, task: Task, stop: Cancelled) -> str:
+        """What is said and logged when you said stop: "Stopped.", or what a step that was part way through said it
+        left done (a file batch: voice_os.fileops)."""
+        said = str(stop) or "Stopped."
+        task.status = "cancelled"
+        self.plan_text = describe(task)
+        self._log(task, None, approval="cancelled", outcome=said, verified=False, evidence="cancelled")
+        return said
 
     def approve(self, text: str) -> str:
         if self.pending is None:
@@ -489,11 +523,8 @@ class Runtime:
             if len(parts) == 1:
                 return parts[0]
             return " ".join(part.strip() for part in parts if part.strip())
-        except Cancelled:
-            task.status = "cancelled"
-            self.plan_text = describe(task)
-            self._log(task, None, approval="cancelled", outcome="Stopped.", verified=False, evidence="cancelled")
-            return "Stopped."
+        except Cancelled as stop:
+            return self._stopped(task, stop)
 
     def reject(self) -> str:
         if self.pending is None:
@@ -542,6 +573,11 @@ class Runtime:
             if len(task.steps) != 1 or (step.capability, tier) != (scheduled.capability, scheduled.tier):
                 # Its words mean something else now (another screen, file or pack): what was approved is not this.
                 said = "Its words now mean another command than the one you scheduled, so I did not run it."
+                if len(task.steps) == 1 and step.capability == scheduled.capability and "route" in step.arguments:
+                    # The same command, but its files or screen words would go elsewhere (registry.ROUTED).
+                    route = step.arguments["route"]
+                    said = ("Where it would send its files changed since you scheduled it (now: "
+                            f"{'the local model' if route == 'local' else route}), so I did not run it. Schedule it again.")
                 task.status = "blocked"
                 scheduled.refused = said
                 self._log(task, step, approval="rejected", outcome=said, verified=False,
@@ -657,7 +693,7 @@ class Runtime:
         verified = False
         for attempt in range(attempts):
             self.cancel.check()
-            said, verified, evidence = self._once(capability, step)
+            said, verified, evidence = self._once(capability, step, self._late(task, step, approval))
             task.evidence.append(evidence)
             if verified:
                 task.status = "verified"
@@ -673,13 +709,69 @@ class Runtime:
         self._log(task, step, approval=approval, outcome=said, verified=False, evidence=evidence)
         return said
 
-    def _once(self, capability: Any, step: Step) -> tuple[str, bool, str]:
+    def _late(self, task: Task, step: Step, approval: str) -> Callable[[dict[str, Any]], None]:
+        """What is recorded, and said, when a step's worker ends after the step was reported timed out. Its row is
+        marked late, so it is never read as a later request's record (AuditLog.since), and never verified: its
+        notes could no longer be written (StepNotes). A worker refused its notes write, or failing, after its limit
+        may have done its work, so that outcome is unknown and said; one that stopped at its own token check did
+        not act after its limit. The notice names the step, not the request, for a private capability."""
+        capability = self.capabilities.get(step.capability)
+        private = capability is not None and capability.private
+        label = f"the {step.capability.replace('_', ' ')} step" if private else task.goal.strip()
+        label = label if label.endswith((".", "?", "!")) else f"{label}."
+
+        def ended(box: dict[str, Any]) -> None:
+            if "said" in box:
+                said = str(box.get("said") or "")
+                outcome, evidence = f"Finished after its time limit: {said}", "finished after its time limit; not verified"
+                notice = f"A step that timed out finished after all: {label}"
+            elif box.get("revoked") or box.get("error"):
+                outcome = "It may have done its work after its time limit; its outcome is unknown."
+                evidence, notice = "outcome unknown after its time limit", (
+                    f"A step that timed out may have finished after all: {label} Check it before you ask for it again.")
+            else:
+                outcome, evidence, notice = "It stopped at its own check after its time limit.", "ended after its time limit", ""
+            self._log(task, step, approval=approval, outcome=outcome, verified=False, evidence=evidence, late=True)
+            tell = self.notify or self.speaker
+            if notice and tell is not None:
+                tell(notice)
+
+        return ended
+
+    def _once(self, capability: Any, step: Step,
+              late: Callable[[dict[str, Any]], None] | None = None) -> tuple[str, bool, str]:
+        with self._overdue_lock:
+            until = self._overdue.get(step.capability, 0.0)
+            wait = until - time.monotonic()
+            if wait > 0:
+                named = f"The last {step.capability.replace('_', ' ')} step is still running past its time limit, so I"
+                if wait == math.inf:
+                    return f"{named} did not start it again; check it before you ask again.", False, "still running"
+                seconds = max(1, math.ceil(wait))
+                return (f"{named} did not start it again. If it does not finish, say it again in {seconds} "
+                        f"second{'s' if seconds != 1 else ''}."), False, "still running"
         box: dict[str, Any] = {}
         # The step's own token: Stop cancels it with the utterance's; its time limit cancels it alone (voice_os.cancel).
         token = self.cancel.child()
+        # Whether the worker ended, and whether the step was reported timed out first, decided under one lock.
+        ending = threading.Lock()
 
         def work() -> None:
             self._step.cancel = token
+            try:
+                body()
+            finally:
+                with ending:
+                    box["done"] = True
+                    overdue = bool(box.get("overdue"))
+                if overdue:
+                    with self._overdue_lock:
+                        if self._overdue.get(step.capability) == box.get("until"):
+                            self._overdue.pop(step.capability, None)
+                    if late is not None:
+                        late(box)
+
+        def body() -> None:
             try:
                 if step.prepared is not None and (self.spec_problem(step.prepared)
                                                   or dict(step.prepared.arguments) != step.arguments):
@@ -699,23 +791,47 @@ class Runtime:
                     return
                 token.check()
                 box["said"] = capability.run(step.arguments, self)
-            except Cancelled:
-                box["cancelled"] = True
+            except Cancelled as stop:
+                box["cancelled"] = str(stop) or True
+                box["revoked"] = isinstance(stop, NotesRevoked)
             except Exception:
                 box["error"] = True
 
         worker = threading.Thread(target=work, daemon=True)
+        started = time.monotonic()
         worker.start()
         worker.join(capability.timeout_s)
         # The step may have changed the desktop: what was seen before it is not reused after it.
         self.seen = None
+        overdue = ""
         if worker.is_alive():
             # Ends this step's helpers only: the utterance's token, its spoken reply and an app a step opened stay.
             token.cancel()
             worker.join(0.4)
-            return "That timed out.", False, "timeout"
+            with ending:
+                if not box.get("done"):
+                    # Still working in-process: what it does later is recorded then (_late), and it is not started
+                    # again meanwhile.
+                    box["overdue"] = True
+                    # A consequential step (tier 2 or 3) stays refused until its worker ends; a read or an
+                    # undoable step for at most OVERDUE_FACTOR times its limit, so one hung worker cannot block it.
+                    tier = tier_for(step.capability, step.arguments, self.capabilities)
+                    box["until"] = (math.inf if tier is None or tier >= 2 else
+                                    started + max(OVERDUE_FACTOR * capability.timeout_s, capability.timeout_s + 0.4))
+                    with self._overdue_lock:
+                        self._overdue[step.capability] = box["until"]
+                    return "That timed out.", False, "timeout"
+            if box.get("revoked") and not self.cancel.cancelled:
+                # Its notes write came after its work: that work may have happened.
+                return ("That timed out, and it may have finished just after; check it before you ask for it again.",
+                        False, "outcome unknown after its time limit")
+            if "said" not in box and not self.cancel.cancelled:
+                return "That timed out.", False, "timeout"
+            # It finished in the time given after its limit: what it did is said and verified as usual.
+            overdue = "; finished after its time limit"
         if box.get("cancelled") or self.cancel.cancelled:
-            raise Cancelled()
+            stopped = box.get("cancelled")
+            raise Cancelled(*([stopped] if isinstance(stopped, str) else []))
         if box.get("error"):
             return "That did not finish.", False, "error"
         if box.get("target_changed"):
@@ -724,9 +840,10 @@ class Runtime:
             return STALE_LINE, False, STALE
         said = str(box.get("said") or "")
         verified, evidence = capability.verify(step.arguments, self, said)
-        return said, verified, evidence
+        return said, verified, evidence + overdue
 
-    def _log(self, task: Task, step: Step | None, *, approval: str, outcome: str, verified: bool, evidence: str) -> None:
+    def _log(self, task: Task, step: Step | None, *, approval: str, outcome: str, verified: bool, evidence: str,
+             late: bool = False) -> None:
         capability = self.capabilities.get(step.capability) if step is not None else None
         if capability is not None and capability.private:
             from voice_os.contracts import private_evidence
@@ -751,6 +868,8 @@ class Runtime:
                 "evidence": evidence,
                 "dry_run": self.dry_run,
                 "read_only": self.read_only,
+                # Written by a worker that ended after its step was reported timed out (_late).
+                **({"late": True} if late else {}),
             }
         )
 

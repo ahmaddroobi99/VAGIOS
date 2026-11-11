@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -243,7 +244,8 @@ class Spoken:
 
     def _window(self, heard: str = "") -> SimpleNamespace:
         fake = SimpleNamespace(
-            actor=self.actor, _closed=False, _worker_alive=False, holding=True, cancel=None, speaking=False,
+            actor=self.actor, _closed=False, _worker_alive=False, _worker_lock=threading.Lock(), holding=True,
+            cancel=None, speaking=False,
             _quiet_until=0.0, hands_free=None, _set_heard=lambda _text: None, _idle_show=lambda *_args: None,
             _idle_board=lambda: None, _orb_reply=lambda _text: False, _confirm=lambda _text: None,
             _resting=lambda: ("Idle", ""), _hint=lambda: "", _finish_worker=lambda: False,

@@ -296,10 +296,13 @@ class Outcome:
     # Why the batch stopped early, and the file it stopped at; "" when every operation was done.
     why: str = ""
     name: str = ""
+    # True when you said stop before the operations ran out: the caller says what was done, then stops (Cancelled).
+    stopped: bool = False
 
 
 def execute(plan: Plan, folder: Path, cancel: CancelToken) -> Outcome:
-    """Carry the plan out in order, each operation written ahead and verified; stop at the first surprise."""
+    """Carry the plan out in order, each operation written ahead and verified; stop at the first surprise, or when you
+    say stop (Outcome.stopped: the caller raises Cancelled once it has said how far the batch got)."""
     home = Path(plan.home)
     expected = {name: (device, inode) for name, device, inode in plan.folders}
     made: dict[str, tuple[int, int]] = {}
@@ -311,7 +314,7 @@ def execute(plan: Plan, folder: Path, cancel: CancelToken) -> Outcome:
                 cancel.check()
             except Cancelled:
                 journal.write({"event": "stopped", "index": index, "why": "you said stop"})
-                raise
+                return Outcome(journal.path, done, "you said stop", stopped=True)
             if operation.kind == "folder":
                 reason = _make_folder(home, operation, index, journal, made)
             else:
@@ -558,6 +561,8 @@ class UndoOutcome:
     restored: list[Operation]
     removed: list[str]
     kept: list[tuple[str, str]]
+    # True when you said stop before every file was back (see Outcome.stopped).
+    stopped: bool = False
 
 
 def execute_undo(plan: Plan, batch: Batch, cancel: CancelToken) -> UndoOutcome:
@@ -572,7 +577,8 @@ def execute_undo(plan: Plan, batch: Batch, cancel: CancelToken) -> UndoOutcome:
                 cancel.check()
             except Cancelled:
                 journal.write({"event": "undo-stopped", "why": "you said stop"})
-                raise
+                outcome.stopped = True
+                return outcome
             if operation.kind == "unfolder":
                 reason = _remove_folder(home, operation, journal)
                 if reason:

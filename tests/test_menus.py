@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 from tests.test_clicks import ClickDesk
 from tests.test_controls import _actor
+from voice_os.contracts import Outcome, classify
 
 MENU_WINDOW = 900
 
@@ -112,6 +113,31 @@ class MenuTests(unittest.TestCase):
         self.assertEqual(desk.keys, ["alt+s"])
         self.assertEqual(actor.accept("close the menu"), "The menu is closed.")
         self.assertEqual(actor.accept("next menu"), "No menu is open.")
+
+    def test_a_key_after_which_the_window_is_no_longer_shown_is_not_a_menu_seen_to_open(self):
+        # The shared verdict (voice_os.visualcheck.judge): another window in front after the window went away is no
+        # proof that a menu opened.
+        desk, wid, actor = _setup("code com.microsoft.vscode", "app.py - demo - Visual Studio Code", draws_inside=True)
+        other = desk.add("mousepad org.xfce.mousepad", "notes.txt - Mousepad")
+        desk.order.insert(0, desk.order.pop())
+
+        def vanish(combo):
+            desk.keys.append(combo)
+            desk.windows[wid]["hidden"] = True
+            desk.active = other
+
+        desk.key = vanish
+        self.assertEqual(actor.accept("open the selection menu"),
+                         "I pressed alt+s, and then VS Code was no longer shown, so I cannot confirm what the key "
+                         "did. Check it before trying again.")
+        self.assertEqual(desk.keys, ["alt+s"])
+        record = actor.runtime.audit.records[-1]
+        self.assertEqual((record["capability"], record["verified"], record["evidence"]),
+                         ("menu_key", False, "window gone after key"))
+        # The key was pressed and what it did is unknown: never retried, never taken for a key not pressed.
+        self.assertEqual(classify(record), Outcome.UNKNOWN)
+        # The menu was not seen open, so "next menu" does not press keys into whatever is in front now.
+        self.assertNotIn("menu_open", actor.runtime.notes)
 
     def test_stop_releases_every_modifier(self):
         desk, _wid, actor = _setup("mousepad org.xfce.mousepad", "notes.txt - Mousepad")

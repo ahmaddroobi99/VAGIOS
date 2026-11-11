@@ -2041,3 +2041,796 @@ Reviewer verdict `changes_requested` (state/backups/program/overnight-2026-11-11
   must stop recovery. The per-task count is not persisted: after a restart a resumed task may use 3 again. Page
   failed and browser not running get one try (2 s), not the network's three. App relaunch/reacquire, replan by
   class and the auth-wall class are not built.
+
+## 2026-11-11 — sec-s2-file-effects: what file steps really do and say (`fix/sec-s2-file-effects`, base `24ad410`)
+
+- **A file beside its `.part` is still downloading.** `homefiles.recent_downloads` (and so `organize.newest_download`)
+  leaves out a name with a `.part`, `.crdownload`, `.partial` or `.download` sibling, as `fileplan._downloading`
+  already did; `run_move_download` refuses such a name at run time ("is still downloading"). Alternative: only the
+  run-time refusal; rejected, since "newest" would still bind to the placeholder and refuse a request that has a
+  finished answer.
+- **`move_download`/`move_back` move with `filejournal.move_noreplace`.** Through O_NOFOLLOW folder descriptors,
+  after checking that the file at the old name still has the identity (device, inode, size, mtime) stat'ed just
+  before; a different file found at the new name afterwards gets its old name back ("changed just before the move,
+  so I moved nothing"). The hard link then unlink removed a file saved over the approved name in between.
+  The approval's own identity binding (targets._file, p8-contract) is unchanged and still checked first.
+- **Topic words are whole words**, a plural s either way ("robot" finds "robots", "notes" finds "note"). Behaviour
+  change: a run-together name ("RoboticsIdeas.txt") no longer matches "robotics".
+- **Dry run and read-only write no Voice OS state for file plans**: no plan list, and `_recover` does nothing (a
+  cut-off batch is resolved by the next real session). The preview then names no list file.
+- **Stop part way through a batch says what stays done.** `filejournal.execute`/`execute_undo` return an outcome
+  marked stopped (the journal line is unchanged); `fileops.run_plan`/`run_undo` raise `Cancelled` carrying "Stopped
+  after N of M files. ... say put everything back ...", and `Runtime._stopped` says and logs that instead of
+  "Stopped.". The RAN note is not written after Stop: runtime.StepNotes refuses a stopped step's writes by design,
+  and "put everything back" finds the batch by its journal. Alternative: set RAN through the notes' base dict;
+  rejected, it would undo the StepNotes guarantee.
+- **Undoing a change that made a file is a delete, tier 3.** `patches.bind_undo_change` puts the files it would
+  delete in a bound `removes` argument; `undo_tier` makes it tier 3 ("approve submit"), the ask says "undo the
+  change, which deletes X, the new file it made", and `run_undo_change` refuses unless `removes` is exactly what it
+  would delete. An autofix lease (tier 2 only) never covers it. Behaviour change for "propose tests" users: the undo
+  now needs "approve submit". For Ahmad's review (AGENTS.md §6: no delete without tier 3).
+- **A summary file cut at 20,000 characters says so** in the preview ("only its first 20000 characters, about N
+  words, are kept") and the reply ("Only its first 20000 characters were kept."). Alternative: refuse; rejected, the
+  file is still useful and the person hears the cut before approving. Not changed: when the name is taken at
+  approve time the file gets the next number and the reply names it (the preview says nothing is overwritten).
+- **`save_report` opens `report-<second>.md` with O_EXCL|O_NOFOLLOW** (mode 600) and takes `-2`, `-3`, ... on a
+  collision, so a second report in the same second, or a link at that name, never replaces or redirects anything.
+- **Not reproduced / already fixed in the base:** the summary content swap between preview and approve is refused by
+  the p8-contract digest (reverify probe: no file written); a dry-run "what did you do with my files" over a cut-off
+  journal did not change the journal on the base either (kept as a regression test); a new proposal while apply
+  waits is refused by the Actor ("Say approve or reject.") and approve writes the change asked about (test added).
+
+## 2026-11-11 — sec-s2-file-effects review rework
+
+- **Stop during the last operation** (every file done) now says "Stopped after 3 of 3 files. ... say put everything
+  back to undo them." (`run_plan` also checks the token after the batch ran out); an undo stopped after its last
+  file says "Stopped after putting all 3 files back.".
+- **A put-back that cannot be done** (a different file was moved and its old name was taken again) no longer ends
+  "Nothing changed.": the reply says where that file is now, that the file at the old name is newer still, and that
+  nothing was deleted (`organize.STRAY`).
+- **Topic words split where a capital or a digit joins two words**, for topic matching only: "robotics" finds
+  "RoboticsNotes.txt" and "robotics2026.pdf" again. This replaces the earlier entry's note that run-together names
+  no longer match; an all-lower-case run-together name ("roboticsnotes.txt") still does not, and "ai"/"ros" still
+  do not find "email"/"across" (nor "emailRobot"/"AcrossTheBoard").
+- **The dry-run recovery test** now says "organize my robotics notes" in a dry run over a cut-off journal, which
+  reaches `_recover`; it fails on 24ad410 ("The last file change was cut off ...").
+- **History rewritten (branch never pushed):** the combined fileops commit is now two (dry-run state; Stop part
+  way), and the whole-word fix carries its own test. The pre-rewrite head is kept as the local branch
+  `backup/s2-file-effects-pre-split` (d6f5215); the trees differ only by the reworked dry-run test.
+
+## 2026-11-11 — sec-s2-approvals-and-audit: who grants tier 3, forgetting tasks, what the audit log keeps (05:55 MST)
+
+Branch `fix/sec-s2-approvals-and-audit` from `24ad410`. All four items reproduced on an export of 24ad410 first.
+
+- **Forget my tasks is tier 3, bound to ids** (s2-forget-tasks-tier-2-delete). It asked at tier 2 and ran
+  `DELETE FROM tasks`; the digest held the count, so "approve" also deleted a task stored after the question
+  (repro: 2 counted, 3 deleted, broker history `requested 2`, `granted 2`). Deleting stored data is delete-class
+  (AGENTS.md section 6), so the question is now tier 3 ("approve submit"), its arguments are the sorted task ids,
+  and `TaskStore.forget(ids)` deletes only those (with their budgets and confirmations). `_ask_confirm` takes the
+  tier; the confirm branch now also takes "approve submit", and words that do not grant the question's tier answer
+  "Say approve submit. Nothing has run." with the question still waiting. Alternative not taken: a count digest
+  re-checked at approve (refuses instead of keeping a later task; ids say exactly what goes).
+- **"approve submit" needs her name or the button** (s2-handsfree-grants-approvals; speech-03, SPEC Appendix A R7).
+  `Gate.admit` passed the bare words whenever anything waited, before any wake test. Now unnamed "approve submit" is
+  dropped (shown as not for her) everywhere: waiting, follow-up window, conversation and dictation. "Layla, approve
+  submit" and push-to-talk are unchanged. Bare "approve" (tier 2) and "reject" still answer a waiting question,
+  as the spec allows. Cost: hands-free users must say the name for tier 3; the spoken prompt still says "Say
+  approve submit" (not changed: ptt.py budget). Speaker identity is still not checked by anything.
+- **Audit values are scrubbed** (s2-audit-redaction-keys-only). `redact` now also passes every string value at any
+  depth through `audit.redact_text`: the shared predicate `files.scrub_text` (from sec-s0-cloud-secret-withholding:
+  labelled values whatever the quoting, key and token prefixes, PEM blocks, JWTs, URL userinfo, cookies), plus
+  private query values (a parameter named, after an optional prefix, sig, signature, credential, session, sid,
+  auth, otp, nonce, ticket, key, apikey, code, state, jwt, token, secret, password, pass, pwd; `keywords=`, `q=`
+  and `page=` stay), plus the word after a spoken secret's name ("password hunter2", "my api key is …"; after
+  secret, token and pin only with "is"/"was"; common following words such as field, settings, manager are kept).
+  Keys named like a secret are still replaced whole. Old records already on disk are not rewritten. Known gaps: a
+  secret spoken with no name before it, or a name the list lacks, is kept.
+- **What failed skips waiting records** (orchestration/what-failed-reports-pending). `last_failure` passes over
+  records `contracts.classify` calls WAITING or CANCELLED and dry-run previews; rejected and blocked records are
+  still failures to report.
+
+## 2026-11-11 — sec-s2-approvals-and-audit review rework (06:40 MST)
+
+Review verdict `request_changes` (state/backups/program/s2-2026-11-11/sec-s2-approvals-and-audit.review.json).
+
+- **The gate reads tier-3 words as the actor will.** The check compared the raw words, while `Actor._accept`
+  strips " ?.!" and a leading "i"/"a" (`strip_aios`), so "i approve submit", "a approve submit" and "approve
+  submit." granted tier 3 in the follow-up window, the conversation and after the bare name. `ptt._words` moved to
+  `parse.heard_words` (ptt imports it under the old name for scripts and tests); `Gate.admit` now tests
+  `strip_aios(heard_words(rest))` against "approve submit" before every other branch except paused.
+- **Only her own name names tier 3.** A Layla reading (`parse.strip_layla`: "Layla", "hey Layla", "i layla",
+  "lila" …) with the words, or her name said alone and then exactly "approve submit" as the very next stretch of
+  speech within FOLLOW_SECONDS (`Gate.named_until`, spent by any next words). The "AIOS" sound runs, "a i o s",
+  "ios", "computer" and the "hey os"/"desktop" wakes no longer count for tier 3; they still wake every other command.
+- **A spoken hint instead of silence.** When tier-3 words are refused while a tier-3 approval waits (the broker's
+  request at tier 3, a send waiting, or a form submit waiting), `HandsFree` calls its new `say` callback with
+  `handsfree.HINT` "Say Layla, approve submit. Nothing has been sent."; the window speaks it
+  (`panel._hands_free_hint`, skipped while a turn runs). It grants nothing. Alternative not taken: change every
+  tier-3 prompt to say "Layla, approve submit" in hands-free (some ten modules; push-to-talk does not need it).
+  The panel wiring is not covered by a unit test (needs GTK and audio): MANUAL-PENDING.
+- **Audit:** keys are scrubbed as values are; bytes values become scrubbed text (before, they made `append` raise
+  TypeError on json.dumps); "passwd" and "pwd" join the spoken names.
+- **Forget:** `TaskStore.forget` deletes budgets and confirmations of the chosen ids only, not every orphan row.
+
+## 2026-11-11 — sec-s2-approvals-and-audit round-2 should-fix: her own hint never grants (07:00 MST)
+
+The hint "Say Layla, approve submit. Nothing has been sent." holds a whole named grant, so an echo of her own voice
+could approve. `HandsFree.once` now calls `Gate.hint_said()` when `say` returns (the window speaks on the loop
+thread, so that is when the speech ends); for `ECHO_GUARD_SECONDS` (2.5 s, longer than the window's 0.6 s echo guard)
+no tier-3 words are taken, named or not, and none hint again. The hint is said at most once per waiting request
+(`Gate.hinted`: the broker request id, else the send or form submit that waits); a new request gets its own. The
+wording is unchanged. Cost: a real "Layla, approve submit" within 2.5 s of the hint must be said again.
+
+## 2026-11-11 — sec-s2-memory-write-and-forget: memory writes and forgets say what happened (06:55 MST)
+
+Batch `sec-s2-memory-write-and-forget` (S2), on `fix/sec-s2-memory-write-and-forget` from the approvals branch
+(0395f7f), re-checked on the ported schema 2 store (per-project scopes). All six items reproduced there.
+
+- **A refused change waits for the next transaction** (`failed-write-not-retried-forget-claims-success`).
+  `ContextStore._apply_scopes` keeps the batches the file refused (`_unsaved`) and makes them first, in order, in
+  the next transaction; every sync runs one, so the next step's write-through retries. `forget_all` and
+  `forget_scope` go through it too (`ALL` deletes a scope's rows, or every row). Chosen over "mark seen after
+  success": that covers a write, not a forget, whose session state is already gone. Alternative not taken: hold the
+  session state until the file agrees (a forget would then not take effect in the session). Forget replies
+  (`forget that`, `that is wrong`, `clear this task context`, `forget this project`, `forget the context`) say
+  "I forgot … here, but I could not remove it from context.sqlite3 (<error>), so it may come back after a restart.
+  I will try again after your next command." and set no done note, so they are logged unverified.
+  `forget_context` is now verified by `verify_forget_context`, which reads the file (`ContextStore.holds_nothing`:
+  no row of any scope, nothing waiting).
+- **Restored notes are not "on the screen"** (`stale-memory-to-planner`). `Actor._observe` gets its result and
+  summary lines from `contextstore.planner_notes` (moved out of ptt.py, which shrank to 1946 lines). An item still
+  exactly as it was loaded from the file (`ContextStore.remembered_only`, recorded by `restore` and `enter`) is
+  labelled "… remembered from earlier, not on the screen:"; the summary goes to a cloud planner only with
+  `cloud_page_text`. Result titles keep going as before (the brief gated the summary only). Known limit: an item seen
+  again with the very same values is still labelled remembered.
+- **Expired names are forgotten** (`expired-names-survive-forget`): `forget_all` clears every scope's expired names,
+  `forget` pops the names it forgets.
+- **Forget replies are private** (`forget-replies-written-to-audit`): FORGET_LAST, CLEAR_TASK, CORRECT_WRONG and
+  FORGET_PROJECT set `private=True`; the audit log keeps the reply's length. The spoken reply is unchanged.
+- **The real reason a page is session-only** (`address-less-page-said-secret`): `Entry.refused` (from
+  `contextstore.refused`) says "I did not read its address, so it could not be opened again after a restart" for a
+  page without an address; anything else refused still says "it may hold a secret".
+- **The command line's memory** (`cli-memory-separate-forget-misleads`): a store without a file
+  (`ContextStore.run_only`) says "Forgotten for this run only: … The memory file is not changed." for `forget the
+  context` (and "for this run only" in the other forget replies), and recall says "I keep it for this run only, not
+  in the memory file." in place of "The command line keeps it until it ends" (also right for the window's fallback
+  when its file could not be opened). Alternative not taken: let the command line open the window's file (two
+  writers).
+
+## 2026-11-11 — sec-s2-memory-write-and-forget review should-fixes (07:24 MST)
+
+Review verdict approve with six should-fixes (`sec-s2-memory-write-and-forget.review.json`). cfa5abc was split into
+three fix commits (retry and honest forget replies; planner notes; the four wording and privacy items) plus docs;
+the old head is kept as branch `backup/sec-s2-memory-write-and-forget-cfa5abc`.
+
+- **"that is wrong" without a file asks again** (regression of cfa5abc): `run_correct_wrong` tests
+  `startswith("Forgotten")`, so "Forgotten for this run only:" gets the question; a refused forget ("I forgot …")
+  does not. In the split history the regression never exists.
+- **Expired names go with a forgotten file everywhere**: `ContextStore._expired_paths` keeps the files and folders
+  each expired item named (set by `expire` and at start by `_read`); `forget` drops every scope's expired name that
+  names a forgotten path.
+- **Result titles follow choose.py**: `planner_notes(notes, memory, cloud=…, settings=…)` gives a cloud planner the
+  titles only with `cloud_choice_text` or `cloud_page_text` (`choose._shares_options` for search results), the
+  summary only with `cloud_page_text`. `_observe`'s docstring says so.
+- **Bounded, crash-safe queue**: the changes that wait are merged (`_pending`: the last write or the delete per
+  scope and item; `_clear_scopes`; `_clear_all`; a clearing drops what waited for it and is made first), so twenty
+  refused syncs wait as one write. The forgets among them are written to `state/context-forgets.json` (beside the
+  file; `write_private`, mode 600; JSON of scope and item names only, never values) whenever the file refuses, and
+  removed once the file takes them. At start the store loads that file, tries the forgets before `_read`, skips any
+  row they still cover and its expired name, and tries again after reading. An unreadable forgets file is set aside.
+  With it written, the refused reply says "… yet. I will remove it after your next command, or when I start again.";
+  only if it cannot be written does it still say "may come back after a restart". Alternative not taken: keep the
+  forgotten rows' scope and item in a table of the same SQLite file (a locked file refuses that write too).
+- **"forget this project" under a lock** is tested (refused wording, unverified, the scope's delete made by the next
+  command).
+
+## 2026-11-11 — sec-s2-memory-write-and-forget round-2 review: every waiting forget survives a crash (07:43 MST)
+
+Round-2 review `request_changes` (`sec-s2-memory-write-and-forget.review.json`, head 3e80798).
+
+- **A forget stays in the forgets file until it is made** (must-fix 1). `ContextStore._forgets` holds every (scope,
+  item) a waiting forget must delete or rewrite, apart from `_pending`. A later write to the same item replaces the
+  pending delete in memory (it supersedes it in the next transaction), but the key stays in
+  `state/context-forgets.json` until a transaction that makes it succeeds. After a crash the start deletes the row
+  whole before reading: the unsaved newer write is lost, as the session never kept it.
+- **Rewrites are forgets too** (must-fix 2). `forget` (with `_unname` and `_unname_elsewhere`) and `forget_summary`
+  pass the keys of the items they rewrote; they join `_forgets` and `_partial`. At a start each is deleted whole. The
+  refused reply says so: "… I will remove it after your next command, or when I start again. If that has to wait for
+  the start, I will forget all of the folder and file in use then." (the labels of the rewritten items). Alternative
+  not taken: keep the forgotten paths in the file (file names in a second file).
+- **The forgets file is read strictly** (should-fix). `_read_forgets` reads at most 64 KiB (`MAX_FORGETS_BYTES`),
+  catches RecursionError, and accepts only exactly `{"all": bool, "scopes": [non-empty str], "items": [[non-empty
+  str, item name in BY_NAME]]}`; nothing is assigned until it all checks. Otherwise the file is set aside (an
+  OSError there is ignored), nothing of it is used, memory is kept, the store is made, and `problem` says once: "I
+  could not read context-forgets.json, so I set it aside: something you asked me to forget may still be remembered.
+  Say forget the context to be sure."
+
+## 2026-11-11 — sec-s2-memory-write-and-forget round-3 review should-fixes (07:55 MST)
+
+Round-3 review approved, with three should-fixes, done:
+
+- **A stale forgets file goes with the next success.** `_apply_scopes` removes `state/context-forgets.json`
+  after a successful transaction whenever the file is there, not only when `forgets_kept` is set. Before this, if a
+  rewrite of the file failed (`write_private` raising), the old file stayed and the next start deleted an item
+  written after the forget.
+- **Another project's item is named.** The refused reply's start sentence gives each rewritten item's label with
+  its place when it is not the current scope ("the folder and file in use in project b"; "outside any project" for a
+  session scope). The alternative, keeping only the path removal for project b's item, was not taken: it would put
+  file names in the forgets file.
+- **Notices at start add up.** `ContextStore._tell` adds to `problem` instead of replacing it, so the
+  "could not read context-forgets.json" notice is still said when the database also fails at the same start.
+
+## 2026-11-11 — sec-s2-agent-jobs-lifecycle: what an agent job may read, Stop, last checks (05:58 MST)
+
+Branch `fix/sec-s2-agent-jobs-lifecycle` from `24ad410`. Four items of the security plan, each reproduced on 24ad410
+first.
+
+- **Voice OS's own state is never an agent's folder** (s2-agent-job-reads-voice-os-state, `cdbf704`). The approved
+  root `voice-os` is `.`, the checkout that holds `state/` (audit log, memory, dictation session, form drafts), and
+  nothing kept a job off it. `agentjobs.private_state(path)`: "holds" when paths.STATE is inside the folder (the
+  checkout, or a folder above it such as ~/Desktop), "is part of" when the folder is inside it, else "". Chosen over
+  naming it in the plan (the alternative the batch offered): a person approving "read voice-os" would not expect the
+  dictation and form drafts to go to OpenAI or Anthropic, and there is no read-only way to hide one subfolder from
+  Codex's sandbox or Claude's file tools. Refused, saying why, wherever the folder is chosen (approved root, word
+  match, folder in use, project in view), again in `checked()` and in `Board.start`. A folder that cannot be
+  resolved counts as holding it.
+- **Stop reaches jobs left running and jobs that are starting** (s2-stop-misses-orphan-and-new-jobs, `4a29ae8`). The
+  window builds the jobs board and the pipelines as it starts (`Panel._adopt_agent_jobs`, from `run()`), so a job a
+  killed Voice OS left running is adopted, its time limit watched, and Stop ends it. Stop's own `stop_all` still
+  reads nothing from disk. `Board.start` takes the request's token: cancelled before `Popen`, nothing starts;
+  cancelled once the job is on the board (Stop marks the token before it reads the board), the job is cancelled at
+  once and "Stopped." is said. Pipelines keep their own lock (a step starts under it, Stop marks under it), so they
+  pass no token: the context's token there can be a later utterance's.
+- **Quoted data keeps no angle bracket** (s3-answer-tag-split-across-line, `24ea04c`). Test output and earlier
+  answers are NFKC-folded, invisible format characters (Unicode Cf: zero-width spaces, joiners, bidi marks) dropped,
+  the block's own tags withheld in any spelling (now also across lines), and every remaining `<`, `>` and look-alike
+  (‹ › ⟨ ⟩ 〈 〉 ❮ ❯) written `&lt;`/`&gt;`; the request says so. Readable text such as `a < b` stays readable.
+- **The last check covers the folder** (s3-board-start-no-folder-check, `693462f`). `unsafe()` wants exactly one
+  `--cd` and one `--output-last-message` for Codex; `Board.start` refuses a job folder outside the home folder (the
+  board's `home`, from the context, or Path.home()), one holding Voice OS's state, or a Codex `--cd` other than the
+  job's folder (Claude Code's folder is its working folder, the job's).
+
+## 2026-11-11 — sec-s2-agent-jobs-lifecycle review rework (06:20 MST)
+
+Review `state/backups/program/s2-2026-11-11/sec-s2-agent-jobs-lifecycle.review.json` (request_changes).
+
+- **A pipeline's first step after Stop (must).** `Pipelines.begin(pipe, ctx, cancel)` reads the request's token
+  under its lock once the pipeline is in `_live`; cancelled, the pipeline ends cancelled ("you said stop") and no step
+  starts; `run_pipeline` then raises Cancelled, so "Stopped." is said. Every interleaving is covered: Stop marks the
+  token before `agentpipes.stop_all` takes the same lock to mark the pipelines on the board, and a step starts only
+  under that lock. No token is passed to later steps (their context's token can be a later utterance's).
+- **Codex's answer file.** Codex writes `--output-last-message` itself, outside its sandbox: `Board.start` wants it
+  to be `<jobs>/<id>/answer.txt`. A relative job folder is refused.
+- **Not a read boundary, said.** The Codex plan line now says its read-only sandbox can also read files outside the
+  folder (MAY), and docs/phase7/agents.md and USER_GUIDE say the folder refusal does not stop a steered agent reading
+  `state/` by absolute path or a symlink. A real boundary (a sandbox profile denying state/, or moving state/ out of
+  the checkout) is not built here.
+- **Never signal a process Voice OS did not start.** `same_process` needs a recorded start time (a job file with
+  ticks 0 is not adopted); `Board.cancel` checks an adopted job's identity under the lock and settles one whose
+  process ended instead of signalling it; `_end_group` re-checks before SIGTERM and before SIGKILL for adopted jobs,
+  the time limit included. Trade-off: when the adopted job's first process ends on SIGTERM, what remains of its
+  group gets no SIGKILL, since its members can no longer be told to be the job's.
+- **Look-alikes.** U+300A/B (and the vertical forms that fold to them), U+02C2/3, U+29FC/D and U+1438/1433 are
+  escaped too. Optional item 3: the window test now asserts the adoption comes before any background thread (the
+  model load starts hands-free) and before the main loop, still by reading `Panel.run`'s source (no GTK).
+
+## 2026-11-11 — sec-s2-agent-jobs-lifecycle review round 2 (06:45 MST)
+
+- **The adopted job's whole group ends on Stop (must; replaces the 06:20 trade-off).** `Board._own_group(job)`: the
+  group is the job's own while its first process is that job's (same_process), or while no process has that pid and
+  the group still exists: Linux does not hand out a pid that is still a process-group or session id, and the job
+  leads its own session (start_new_session), so nothing else can be in that group. Never when the pid is a process
+  with another start time, or no start time was recorded. `_end_group` checks it before SIGTERM and before SIGKILL
+  (so a child that ignores SIGTERM is killed, on Stop and at the time limit), and `Board.cancel` uses it for an
+  adopted job whose first process already ended (cancelled, its group ended).
+- **What is kept for a job Stop found already ended:** done when it left its answer, else failed with "it ended on
+  its own before Stop reached it, with no answer" (it was "it ended while Voice OS was away", which was untrue).
+
+## 2026-11-11 — sec-s2-agent-pipelines-robustness (07:10 MST)
+
+Branch `fix/sec-s2-agent-pipelines-robustness`, from `fix/sec-s2-agent-jobs-lifecycle` (5fcb40c). Seven items, each
+reproduced on an export of 5fcb40c before its fix.
+
+- **A damaged pipeline file is skipped (s2-damaged-pipeline-file-raises).** `Pipeline.load` tests every field's type
+  (a step's agent that is a list or a mapping raised TypeError, outside its try) and returns None, as for any damaged
+  file; the file is left on disk untouched. `agentpipes.stop_all` reaches `agentjobs.stop_all` whatever building or
+  saving the pipelines does (a broad except there, on purpose: quitting must end the jobs); `Pipelines.recover`
+  keeps settling when a save fails.
+- **No launched job is left without a cancel path (s2-failed-save-leaves-job-running).** `Pipelines.begin`: when
+  `_start` raises after step 1's job was launched (the save after the launch), the job is taken from `_jobs` and
+  ended (`Board.cancel`, waited for) before the failure is reported; the step is failed with "Voice OS could not save
+  the pipeline, so I stopped this step (…)". The pipeline thread's error path marks without saving, ends the job,
+  then saves, so a second failing save cannot skip the cancel. `Board.start`: a failed save after the process is on
+  `_live` fails the job, still starts its watcher (so it is judged no further and the board lets it go when its
+  group ends) and ends its group at once; said: "I could not keep a record of the Codex job, so I stopped it: …".
+  Chosen over "keep watching and carry on": a job with no record on disk would be lost to a restart.
+- **A step that failed while Voice OS was away is said with its reason (s3-restart-hides-step-failure).** Recover
+  ends the pipeline failed (or cancelled) at the first step whose job had ended so, error "step N of M, <agent>,
+  failed"; "what did the pipeline find" then gives the step's own reason, as for any failed step.
+- **No duration that was never measured (s3-cancel-claims-zero-duration).** When `Board.cancel` returns None (the job
+  had already ended), "cancel the pipeline" says "step N of M, <agent>, had already ended before the cancel reached
+  it" and the audit note has no time. The pipeline is still marked cancelled (no later step starts), and the step
+  keeps its answer (`_settle`).
+- **A later step needs its earlier answers (s3-empty-earlier-answer).** `_start` refuses, under the lock, a step
+  whose earlier answer is empty or gone: "the answer of step N, <agent>, is empty or gone, so I started nothing"; the
+  pipeline fails there.
+- **What a finished job leaves in its group is ended (review/agentjobs-leftover-group).** `Board._finish` (both
+  watchers and the adopted-ended path of `cancel` go through it) ends the job's group, SIGTERM then SIGKILL after the
+  grace, when the group still exists and `_own_group` says it is the job's. A job whose start time was not read as
+  it started (`ticks` 0) is not checked this way (`_own_group` needs it).
+- **The pid-gone branch of `_own_group` needs a member (review/agentjobs-pid-gone-guard).** Besides "no process with
+  another start time at that pid", a live member of the group must have the job's pid as its session id and a start
+  time no earlier than the job's (`_member`, a scan of /proc stat). A zombie leader does not count.
+
+## 2026-11-11 — sec-s2-agent-pipelines-robustness review (07:20 MST)
+
+- **Settle first, then clean up (should 1).** `Board._finish` judges the job, sets its state, answer and error and
+  pops it from `_live` before it ends what the job left in its group. A cancel or Stop during that cleanup finds the
+  job done ("No Codex job is running. The last one, on Robotics-Sim, is done.") and the answer is kept; the reviewer's
+  finish_race.py now prints "running = []", "cancel took: None final state: done exit: 0", child gone. Trade-off: a
+  pipeline's next step can start while the previous step's leftovers are still being ended (at most GRACE_SECONDS +
+  2 s), and Stop no longer reaches a job in that cleanup (the cleanup itself is ending it).
+- **A failed save in the watcher (should 2).** `_finish` catches OSError from its save and prints one line,
+  `agentjobs: could not save job <id>: <error>`, to stderr (as schedules.py does); no traceback.
+- **Out of reach (should 3).** agents.md Limitations: a command that moves itself to another process group or session
+  escapes Stop, the time limit and the cleanup.
+
+## 2026-11-11 — sec-s2-bridge-addon-snapshot: what the Bridge reports is what a click reaches (2026-11-11 06:21 MST)
+
+Branch `fix/sec-s2-bridge-addon-snapshot` (base `24ad410`). Nine re-verified Bridge findings
+(state/backups/2026-11-06-phase7/reverify/bridge--*.json), each reproduced on an export of 24ad410 first.
+
+- **Covered and hidden controls are not reported** (bridge/covered-controls-reported). content.js keeps a control
+  only when `document.elementFromPoint` at the centre of its visible box is the control or inside it, and
+  `checkVisibility({visibilityProperty, opacityProperty})` is true (fallback: own style plus ancestors' display).
+  Alternative "report it flagged covered" rejected: the click path has no use for a control it must not click, and
+  the accessibility tree or OCR is the fallback. Without `elementFromPoint` nothing is reported (fail closed).
+- **Boxes are clipped to the view** (bridge/centre-outside-viewport). The add-on reports the visible part of each box
+  and `view_width`/`view_height`; `parse_snapshot` clips again with the view size and drops boxes wholly outside, so
+  controls_from and web_results_from (unchanged) click the visible centre. An older add-on without a view size keeps
+  whole boxes (no way to know the view); add-on bumped to 0.2.2.
+- **Results filter** (bridge/ddg-result-filter-drops-results): only duckduckgo.com, duck.com, duck.ai (equal or a
+  subdomain) are the site's own links; google.com and bing.com are left out only for their `/search` pages ("search
+  on Google" links), so firebase.google.com is a result. The title floor is 2 characters (NumPy, YouTube).
+- **Page identity** (bridge/page-identity-checks-loose): the window title must be the report's title followed only by
+  Firefox's suffixes (profile, " — Mozilla Firefox"), not merely start with it; the Bridge's results are used only
+  when the parsed host is duckduckgo.com (or a subdomain) with a non-empty `q`; BridgedScreen remembers each X
+  window's Firefox `window_id` and refuses a report from another. Only a forward map: Firefox window ids reset on
+  restart while X ids are new, so a reverse check could refuse a correct report.
+- **Private windows** (bridge/private-windows-not-excluded): manifest `"incognito": "not_allowed"`, background.js
+  answers nothing for `tab.incognito` and keeps no history for it, BridgedScreen refuses a window whose title ends
+  "Private Browsing" (title form unverified live).
+- **Connection** (bridge/dead-poll-and-stale-connection): a waiting poll checks its socket (select + MSG_PEEK) before
+  taking a request and leaves it queued when the add-on has gone; a failed reply re-queues; a snapshot timeout
+  marks the add-on not connected until its next poll (so later requests fall back at once instead of waiting 2 s
+  each); handler socket timeout 30 s; a non-numeric Content-Length is 400. tests/test_faults.py's silent-add-on test
+  pinned the old "still connected" behaviour and was changed to the new contract.
+- **file: history** (bridge/file-url-history-voids-reports): background.js sends `file:///path` (URL.origin is
+  "null" for files).
+- **Text report** (bridge/text-report-hidden-and-missed-text): hidden ancestors are skipped; a div with words and no
+  block inside is read as a block; read_page checks a Bridge text under 60 characters against OCR and reads the
+  screen's words when they hold at least twice as much.
+- **Tests** (bridge/addon-js-and-gating-untested): the window-geometry branch has a test (fails on the `if False:`
+  mutant); content.js and background.js run under node with stand-in DOMs in tests/test_addon_js.py.
+- Not done: live Firefox (MANUAL-PENDING); sticky headers and iframes over controls are not modelled.
+
+## 2026-11-11 — sec-s2-bridge-addon-snapshot review rework (2026-11-11 06:38 MST)
+
+Review (state/backups/program/s2-2026-11-11/sec-s2-bridge-addon-snapshot.review.json): approve, three should-fixes.
+
+- **Profile suffix is not page text** (`c264a60`). The words before "Mozilla Firefox" in the window title count as
+  Firefox's profile only in the form " — <name> profile — Mozilla Firefox", and only when every Firefox window
+  (`desktop.firefox_windows`) ends with the same name (`bridge.firefox_profile`); otherwise they are the page's
+  words and the report is refused. A page titled "Settings — Edit profile" can no longer pass for "Settings".
+  Alternative rejected: reading profiles.ini (a file outside the repository). With two profiles open at once the
+  profile form is refused and the tree/OCR is used.
+- **checkVisibility's old option names** (`2b989da`): content.js passes checkOpacity/checkVisibilityCSS as well as
+  opacityProperty/visibilityProperty, so Firefox 115–121 check opacity and visibility. No version bump: the branch
+  is already 0.2.2, not yet released.
+- **Window bindings end** (`c264a60`): the X window → Firefox window binding records the owning process
+  (`desktop.pid`); it is dropped when the X window is no longer in `desktop.stacking()` or another process owns the
+  id (Firefox restarted), and a window not in the list is never bound. When the desktop cannot be read, nothing new
+  is bound and an existing binding still holds.
+
+## 2026-11-11 — Schedules: one run at a time, Stop ends the check, parser, ids, trigger after restart (`fix/sec-s2-schedule-concurrency-parsing`)
+
+- **Claim (s2-schedule-claim-not-atomic).** Decision: `ActorSchedules._claim` checks `_free()` and takes the actor
+  for one run under the same Condition that `turn()` (Actor.accept) uses; words accepted on another thread while a
+  run is held wait for it (same-thread re-entry passes). The window's `_worker_alive` is tested and set under
+  `Panel._worker_lock` on the button, hands-free, draft and schedule paths (Panel.run untouched). Alternative: refuse
+  the words while a run is held ("busy") — rejected, it drops what was said. Reproduced on 24ad410: with
+  `scheduler.ran` held, `accept("close firefox")` finished inside the gap, then the scheduled run asked, and "approve"
+  closed VS Code. After: the words wait, then meet the scheduled run's waiting question ("Say approve or reject.") as
+  any words do; nothing of them runs beside it.
+- **Stop and Quit (s2-stop-does-not-end-the-tick).** Decision: the tick ends when the token held at its start is
+  cancelled; the schedules still due in it are moved on as missed ones are (`Scheduler.stopped`, a one-off is done,
+  a repeat goes to its next time), recorded `stopped` (new outcome; files without it still load) and said
+  ("Stopped, so these did not run: …"). Not run later in the same window: Stop meant stop. The window's claim gives
+  the run a fresh token it shares, and `_on_destroy` also cancels `actor.cancel`. A Stop before the check still does
+  not cancel what is planned (the token swap moved from `_fire` to the start of the check).
+- **Parser (s3-schedule-parser-hijacks-commands).** "in <amount> <unit> …" whose amount is no delay returns None
+  (the planner gets it); "remind me in …" without a delay still asks when.
+- **Ids (s3-schedule-ids-reused).** schedules.json keeps `last_id`; ids are `[1-9]\d{0,5}` and never reused (past
+  999999, the lowest free one). A file without `last_id` starts from its highest id.
+- **Trigger after restart (s3-download-trigger-after-restart).** Decision: report, not only document. At start, with a
+  trigger set, finished files (the poll's rules) modified after the trigger's `created_at` are named once ("While
+  Voice OS was off, your download finished: …") and the trigger is done. Alternative: say only that it was off —
+  rejected, it loses the name. Limit: a file whose mtime is later than the trigger but which was there before it
+  (touched) would be named.
+- **Tests (s3-p12-test-gaps).** America/Denver across 2026-11-01 and 2027-03-14, repeated daily and weekday runs, a
+  restart with a live trigger, and the thread test. The DST, repeat and live-trigger tests pass on 24ad410 too: they
+  cover claims that held, not defects.
+
+## 2026-11-11 — Schedules review rework: five should-fixes (`fix/sec-s2-schedule-concurrency-parsing`)
+
+Review: `state/backups/program/s2-2026-11-11/sec-s2-schedule-concurrency-parsing.review.json` (approve, 5 should-fix).
+- **Parser.** Only an "in … <unit>" whose amount starts with a word of no quantity (`_NO_QUANTITY`: the, this, that,
+  next, last, my, your, its, first, second, third) is a command; "a few", "a couple of", "two and a half", "some",
+  "zero" get ASK_WHEN again, as on 24ad410, and never reach the planner or autopilot.
+- **Which question.** While a schedule's question waits, other words get `ActorSchedules.waiting_line()`: "Schedule
+  N is waiting for your answer: <words>. <about_line>". Other waiting questions keep "Say approve or reject." (their
+  own reply came just before). ptt.py: one line changed, 1964 lines.
+- **Quit vs Stop.** `tick(closing=…)`, the window passes `_schedule_stop.is_set`: on Quit the rest of the check stay
+  due and the next start's missed report names them; Stop still says and moves them on (`stopped`).
+- **Download at start.** A file changed in the last `SETTLED_SECONDS` (10 s, two ticks; file mtime against wall time)
+  is not named at start: the watch begins with it unknown and names it once its size holds over two polls. Names
+  said are capped at `MAX_NAMES` (3), then "and N more".
+- **last_id.** An invalid value is ignored (the highest id kept is used), not a reason to set the file aside.
+
+## 2026-11-11 — sec-s2-perception-verification: fusion, shared verdict, Stop, freshness (2026-11-11 06:36 MST)
+
+Batch sec-s2-perception-verification (state/backups/program/security/batches.json), on
+`fix/sec-s2-perception-verification` from 24ad410. Every item reproduced on 24ad410 first.
+
+- **Words inside a large element are its label only when that fits** (`perception.same_place`). An OCR phrase
+  inside a named element is that element's label when the element is leaf-sized around it (`leaf_sized`: at most 3
+  word heights tall and at most 6 word heights wider than the words) or when its name holds the words
+  (`clicks.name_fit`). Otherwise it is its own element: "Delete" drawn on an 800x600 card link named "Card: Weekly
+  report" is no longer dropped. The sizes are this project's heuristic, measured on the test boxes, not a paper's.
+  The rule that the tree wins over a misread inside a button-sized control stays.
+- **One verdict for every click path.** `click <number>` (hints), `click here` / double / right click
+  (keyactions) and the menu keys (menus) judge with `visualcheck.judge` / `wait_for_change`, as `click <words>`
+  does. A window no longer shown after the action is unconfirmed ("…and then its window was no longer shown, so I
+  cannot confirm what the click did"; evidence `window gone after click`, UNKNOWN), never "Clicked", even with
+  another window in front. A menu key after which the window vanished reports that and does not mark a menu open.
+  The unused `clicks._look` alias is gone.
+- **Stop reaches the screen reads.** `Screen.control_words(…, cancel=)` and `Screen.capture(…, cancel=)` run
+  import, convert and tesseract through `screen._run`: with a token, each helper runs in its own process group,
+  is tracked (`CancelToken.track`), is signalled at once by Stop, and Cancelled is raised; without a token it is
+  the old `subprocess.run`. `perceive` checks the token around every source and passes it to the OCR reader;
+  `run_list_controls` and `run_locate` pass `ctx.cancel`; the readers re-raise Cancelled instead of treating it
+  as an empty source. Other callers of `control_words` (hints, clicks) still call it without a token: not in this
+  batch.
+- **"where is" speaks only a fresh reading, names as quoted data.** `run_locate` reads the window's title and box
+  before and after perceiving: if either changed it says so and gives no place; an element older than
+  `FRESH_SECONDS` (10 s) is not said. Names are spoken in double quotes, and a name holding more than the words
+  said is described ("Its name holds more than the words you said. To press it, say click and its whole name"),
+  never spoken back as "Say click <page text>". `verify_locate` counts neither case as verified.
+- **"what can i click" lists text fields and options** (`_ROLE_GROUPS`: "text fields" for the Bridge's textbox and
+  searchbox, "options" for option). The add-on names them by label, never by value.
+- **The p9-perception row is partial** (docs/PROGRAM_PHASES_8_12.md): no region signatures exist
+  (`visualcheck.take` has the whole-window 32x32 thumbnail only; a 20x10 change in a 1920x1080 window moves one
+  thumbnail pixel, below PIXELS_CHANGED, test_visualcheck ResolutionTests), and the fused elements feed only the two
+  read paths. Region signatures are not built here.
+
+## 2026-11-11 — sec-s2-perception-verification review rework (2026-11-11 07:03 MST)
+
+Review verdict request_changes (state/backups/program/s2-2026-11-11/sec-s2-perception-verification.review.json).
+
+- **Must:** ruff B905 in ResolutionTests fixed (`zip(..., strict=True)`).
+- **A menu key whose window went away is UNKNOWN, not FAILED:** `menus.verify_menu_key` records
+  `window gone after key`, added to `contracts._UNCONFIRMED`, so a plan does not take the key for unpressed.
+- **The token reaches every direct OCR read of a step:** `click` (clicks.py popups and window), `show numbers` and
+  `click <number>` (hints.py), `click here` (keyactions.py) call `control_words(..., cancel=ctx.cancel)`. Two
+  helpers without a ctx (`clicks._shown`, the confirm-label context read in `clicks`) still read untracked; each
+  step checks the token right after them.
+- **Risky drawn words are never folded into a gentler name:** OCR words inside a leaf-sized control stay their own
+  element when they add a consequential word (`clicks.consequential`) that the control's name lacks ("Delete" on
+  "Archive", "Pay now" on "Next"); "where is delete" finds them at tier 3. A gentle misread stays the control's.
+- **Spoken marker, not only quotes:** speech does not voice quotes, so "where is" says "There is a push button
+  labelled \"Save\" …" / "text that reads \"Open\"" and "Clicking the one labelled \"Send\" …". README reworded.
+- **Freshness limits documented:** only the title and the box are compared; a page that only scrolls during the read
+  is not noticed (run_locate docstring, README). The click path reads the window again before it clicks.
+- **A reader without the cancel parameter fails loudly:** `word_elements` re-raises TypeError instead of treating
+  it as no words; called without a token, an old reader is read as before.
+- test_perception_paths: `unittest.main` moved below the new classes.
+
+## 2026-11-11 — sec-s2-perception-verification round-2 should-fixes (2026-11-11 07:15 MST)
+
+- **Risky phrases split across OCR runs are judged together** (`perception._joined_on_controls`). The OCR runs on
+  one leaf-sized named control (leaf_sized around their union) are joined in reading order; when together they add
+  a word or phrase that sends, pays or deletes (`clicks.consequential`: "check out", "sign up", "close account")
+  that the control's name does not say, they become one OCR phrase that is never the control's label, so "where is
+  check out" finds it at tier 3. Large elements (cards, panels) are not joined: their phrases stay apart. The
+  risky-word test in `same_place` now runs before the IoU test, so a tight box no longer hides it.
+- **The last two OCR reads in clicks.py take the token:** `observe_context(..., cancel)` (the confirm-label
+  window read, at bind time with the runtime's token and again in run_click) and `_shown(..., cancel)` re-raise
+  Cancelled. A Stop during the bind-time read ends with "I could not check that, so I did nothing." (the runtime's
+  binder rule); nothing is asked or clicked. ptt.py unchanged (1964).
+- Noted, not changed: the risky-word comparison is by surface form, so "Deleting" with OCR "Delete" keeps an extra
+  element (conservative).
+
+## 2026-11-11 — Screen words and project files follow the configured route (`fix/sec-s2-cloud-route-consent`)
+
+Item s2-local-model-is-cloud-chain (S2). `ctx.local_model` is `llm.files_model(brain)`: with `cloud_files yes` it is
+the whole chain, cloud providers first. "describe my screen" (tier 1, up to 4000 OCR characters), the draft rewrites,
+"explain this file" and "why did the tests fail" (tier 0), "explain the architecture" (tier 1) and the propose
+change/fix/tests steps (tier 1) reached the first ready cloud provider with no question, against
+`cloud_screen_text no` and the modules' "runs on this computer". Reproduced on 24ad410 with a fake cloud model.
+
+- **Decision.** Each of those capabilities (`registry.ROUTED`) gets a bound argument `route`, written by its binder
+  in `Runtime._bind` before the tier is computed: `llm.route_label` gives `local` when the first ready model of the
+  step's route (`code`, `change`, or the whole chain) runs here, else that cloud model's label. `tier_of`: a cloud
+  route is tier 2, as the same files sent to Claude (`explain_with_claude`) are; the question names the provider
+  ("Say approve to send project files to OpenRouter deepseek/deepseek-v4.1-flash, a cloud model, to …"). The
+  binder always overwrites `route`, so a model's plan that names `route local` cannot lower the tier. The handler
+  asks `llm.routed`: a `local` route keeps the chain's local models only (`llm.local_only`), so a cloud key that
+  appears between the question and the run never receives the files. "describe my screen" binds `local` unless
+  `cloud_screen_text yes`, and its handler drops cloud models while that setting is no. Rewrites have no
+  capability: `rewrite.rewrite_model` keeps the local models unless `cloud_screen_text yes` (a draft is words on
+  the screen).
+- **Alternatives.** (a) Rename `local_model` and build a separate local model in the window: larger change across
+  panel, `__main__`, ptt and every test, and it would drop Ahmad's `cloud_files yes` opt-in. (b) Only name the
+  providers in the reply: the files would already have left. (c) Tier from `cloud_files` alone: wrong when no
+  cloud key is ready (the local model answers) and silent about which provider.
+- **Kept.** Free questions (`ptt._answer`) keep the chain: the question is the person's own words, as an autopilot
+  goal is; its docstring now says so. With `cloud_files no` or `providers local` nothing changes. A direct handler
+  call with no `route` (only tests do this; the runtime always binds) keeps the chain (the S0 withholding test).
+- **Consequences.** "fix the failing tests" leases run, apply and undo only, so on a cloud route the job ends at
+  round 1 with the fix step's own question pending (pinned by a test); leasing `propose_fix` would need the job's
+  question to name the provider and is left for Ahmad. A schedule of one of these commands recorded at tier 0 or 1
+  meets `Runtime._begin_step`'s tier comparison when it fires on a cloud route and is refused there (read from
+  the code; not exercised by a test in this batch).
+  `tests/test_deepseek_routes.py`'s step-time-limit test now says approve first.
+
+## 2026-11-11 — Cloud route consent, review rework (`fix/sec-s2-cloud-route-consent`)
+
+Review verdict request_changes (state/backups/program/s2-2026-11-11/sec-s2-cloud-route-consent.review.json).
+
+- **Every cloud model the run may reach is named, and only those are asked (must).** The bound `route` is now every
+  ready cloud model of the step's route, in the order they are asked, joined by ", " (`llm.route_label`; labels
+  are cleaned by `llm.route_name`, so a label cannot hold the separator). The question reads "Say approve to send
+  project files to OpenRouter deepseek/deepseek-v4.1-flash, or if it fails Groq llama-3.3-70b, cloud models, to …"
+  (`controls.route_phrase`). Before the run, `llm.routed` computes the route again: if it is not the approved one
+  (a key removed, a provider out of credit, a provider newly ready), nothing is sent and the reply is "The cloud
+  models changed since I asked, so I sent nothing. Say it again." Otherwise the chain keeps only the named cloud
+  models and its local models. A provider's own fallback models (`Provider.fallbacks`, e.g. openai/gpt-4o
+  behind DeepSeek flash at OpenRouter) are inside the named provider: same company, same key; they are not listed.
+- **Schedules (should 1).** `Runtime.spec_for` runs the route binder for ROUTED capabilities (not window-tied), so a
+  schedule stores tier 2 on a cloud route and its preview says "It will ask you to say approve each time"; the fire
+  asks, naming the providers. A fire whose route changed is refused with "Where it would send its files changed
+  since you scheduled it (now: …), so I did not run it. Schedule it again." instead of "Its words now mean another
+  command".
+- **Words (should 2).** Readiness replies say "the local model" only on a local route (`llm.model_words`), else "a
+  language model"; free questions say "answering questions needs a language model" and "The model could not
+  answer"; their audit evidence falls back to "the model". Free questions keep the chain (the person's own words).
+- **Rewrites (should 3).** With `cloud_screen_text yes` and a cloud model first, a rewrite asks first (the actor's
+  own tier-2 question): "Say approve to send the draft to …, to make it shorter, or reject."; after approve the
+  route is checked again and the revision preview follows as before (a second approve changes the editor).
+  `rewrite.offer`, `rewrite.unavailable`; ptt.py stays at 1964 lines.
+- **Tests (should 4).** The tier test pins each base tier on a local route (explain_failures, explain_file 0;
+  propose_fix, propose_tests, propose_change, explain_architecture, describe_screen 1).
+
+## 2026-11-11 — Cloud route consent, round-2 review: a provider's fallback models and routers
+
+- **Correction to the rework entry above.** It said a provider's own fallback models are "inside the named
+  provider: same company, same key". That is wrong: each fallback is a request of its own, and OpenRouter forwards
+  `openai/gpt-4o` to OpenAI, another company with its own terms, after a 402/404/429/503 from DeepSeek flash or
+  while flash is skipped for no credit. Groq's and Gemini's fallbacks stay on their host but are other models.
+- **Decision.** The bound `route` names every concrete model the run may ask, in order, as "<model> at
+  <provider>" (`llm.route_entries` from `CloudModel.models_now`: the model, then its fallbacks, less those
+  skipped for no credit). Before the run that list is computed again (`llm.routed`): a model out of credit, a key
+  removed or a provider newly ready changes it, and nothing is sent. The run keeps each CloudModel to exactly its
+  named models (`ModelChain.allowed`, passed as `CloudModel.ask(only=…)`).
+- **Routers never get routed text.** `llm.ROUTER_MODELS`: `openrouter/free`, `openrouter/auto` and a service's own
+  default (`""`, Developers Digest) let the service pick the model, so nobody could say who reads it; they are left
+  out of routed routes and never asked for a routed send. They still answer plans, summaries and questions as before.
+- **The spoken question stays short.** `controls.route_phrase` groups the list by maker and service: "Say approve to
+  send project files to DeepSeek, then OpenAI, then Qwen, then Google models through OpenRouter, Groq and Google
+  Gemini, cloud models each named in the plan, to …". The full list is the bound argument (in the audit record) and
+  the plan text (`task.describe`: "It may send them to, in order: …"), which the window shows and "show the plan"
+  says while the question waits. A dedicated "which models" reply was not added: ptt.py has no room (1964).
+
+## 2026-11-11 — Cloud route consent, round-3 notes
+
+- **A rewrite's question has its model list in the plan.** "Say approve to send the draft to …, cloud models each
+  named in the plan, …" now sets the runtime's plan (`rewrite.offer`, shown in the window through `on_plan`) to
+  "Plan: send the draft to cloud models to <phrase>. awaiting confirmation. It may send them to, in order: …", so
+  "show the plan" gives the full bound list; before, it answered "There is no plan." ptt.py stays at 1964 lines.
+- **Open choice for Ahmad: OpenRouter inference hosts.** OpenRouter can serve one model id from several inference
+  hosts, and Voice OS sends no host preference (no `provider` field in the request), so
+  `deepseek/deepseek-v4.1-flash` may be run by a company other than DeepSeek. The question names makers and the
+  route names model ids; neither names the host. Pinning hosts (OpenRouter's provider order / allow list, and
+  naming the host in the question) is left to Ahmad. Unverified against the live service from this machine.
+
+## 2026-11-11 — sec-s2-addon-install-hardening: the Firefox add-on install path
+
+Branch `fix/sec-s2-addon-install-hardening` from `24ad410`; not merged or pushed. All four items reproduced on an
+export of 24ad410 (`tests/test_addon_prompt.py`, first version: 28 failed, 4 passed there). Reworked after the
+independent review (`state/backups/program/s2-2026-11-11/sec-s2-addon-install-hardening.review.json`); the first
+version is kept as branch `backup/sec-s2-addon-install-hardening-r1` (3e4eb6e).
+
+- **The install prompt is checked before any click** (s2-addon-prompt-clicked-by-geometry). Before, `_settle` clicked
+  an Add/Cancel pair or the rightmost Photon-blue box on the page itself whenever no prompt was found (up to 3 times),
+  and `_click_prompt` fell back to the rightmost blue button; nothing checked which add-on the prompt was for. Now a
+  click happens only in a prompt window of the throwaway profile (`_find_prompt`, unchanged) whose heading is
+  "Add <exactly the add-on's name>?" (`names_addon`: the line starts with Add, the name's words follow, the last ends
+  with "?"; a heading wrapped onto the next OCR line counts; a permission line that ends with the name does not),
+  and only on its OCR-read "Add" right of "Cancel" (`_confirm_add`). The geometric pick `screen.choose_confirm_button`
+  is removed (AGENTS.md §6). Cost: if OCR cannot read the white-on-blue Add, the install stops with "<name> was not
+  installed." and nothing is clicked; whether OCR reads it on the real prompt is MANUAL-PENDING.
+- **The page's final address is read before Add to Firefox** (review). The title was the only proof the window still
+  showed the listing. `_require_amo_address` reads the address bar (`pagecontrol.read_address`: Ctrl+L, Ctrl+Insert
+  only while the throwaway window is in front, the clipboard put back) before the page button is pressed, in
+  `_download` and in `_settle`'s second press; an address that fails `allowed_page`, or none, stops the install with
+  a sentence saying why. Alternative kept out: the bridge add-on, which the throwaway profile does not have.
+- **allowed_page reads a URL as Firefox does** (s3-allowed-page-url-parse-mismatch). It refused only a wrong scheme or
+  hostname as urlparse saw it, so `https://evil.example\@addons.mozilla.org/x` (Firefox's host: evil.example) and a URL
+  followed by a newline and another address passed. Now the URL must be printable ASCII with no backslash or
+  whitespace, scheme https, and netloc exactly `addons.mozilla.org` (no userinfo, port or trailing dot).
+- **safe_profile is an allowlist** (s3-safe-profile-denylist). It refused only two daily roots and one profile name,
+  so `~/.config/mozilla/firefox/abc.default-release` or a Flatpak profile was accepted. Now the resolved folder must
+  be named `firefox-<something>` directly inside `extension.PROFILE_ROOT` (= `state/`), so `state/backups` and
+  `state/debug` are refused too (review); a link to a folder outside is refused. `is_daily_firefox_pid` uses the same
+  predicate. A refused folder outside the daily roots hears "I will only install into a throwaway Firefox profile: a
+  folder named firefox- something in the state folder." (`profile_refusal`), and `--profile`'s help says so.
+- **The old voice engine takes "approve submit"** for any tier-3 step (the broker still checks the phrase against the
+  tier), and its reminders, `finish_install`'s included, name the word the waiting step needs.
+- Nothing here edits a browser profile, force-installs, or touches signing; tests use fakes and temporary folders.
+
+## 2026-11-11 — sec-s2-addon-install-hardening: an add-on install is tier 3 (needs Ahmad's word)
+
+- **Tier 3 for an add-on install** (s2-addon-install-tier-mismatch). `installcap.INSTALL_EXTENSION` was tier 2 while
+  `choose.install_option` (a VS Code extension) is tier 3 for the same effect class: third-party code downloaded and
+  run. Now both are tier 3 ("approve submit"); plain `approve` answers "Say approve submit." and installs nothing.
+  Alternative kept out: leaving it at 2 because the profile is a throwaway; the registry would stay inconsistent and
+  the lowest confirmation word would still install code.
+- **Gate:** SPEC §9 lists "Install an extension" at tier 2, and an install tier change needs Ahmad's word. The change
+  is in two commits of its own, the code with its tests (`8636a23`) and this docs commit; reverting both leaves tier
+  2 with every other fix of the branch, its tests passing and the docs saying `approve` (checked, TESTLOG).
+
+## 2026-11-11 — sec-s2-addon-install-hardening: round-2 review should-fixes
+
+- **The address is read before every Add to Firefox try** in `_download` (four tries while the page paints), not once
+  before them: a page that moves off addons.mozilla.org between tries is not pressed.
+- **A wrapped prompt heading is joined only when the two OCR lines look like one heading** (`_continues`): no "?" in
+  the first line, the second's top at most 1.5 line heights below the first's, the same left edge within 6 px and
+  the same text height within 20% (at least 3 px). Otherwise each line is judged alone.
+- Both commits sit after the tier commits and touch no tier code; reverting 7924f7b and 8636a23 still leaves tier 2.
+
+## 2026-11-11 — sec-s2-browser-navigation-proof (`fix/sec-s2-browser-navigation-proof`, base `047f22a`)
+
+How a browser step proves the page or field it acts on before it presses Return or clicks. Built on the Bridge
+snapshot batch (`047f22a`); every item reproduced there first.
+
+- **Return only after the bar reads back** (s2-navigate-enter-without-address-bar-proof, `92f87a4`). browse._navigate
+  (find/open repository, README, my repositories) pastes after Ctrl+L, then reads the bar back with Ctrl+L,
+  Ctrl+Insert (pagecontrol.bar_text, split out of read_address; clipboard saved and restored) and presses Return only
+  when it holds exactly the address. A page that takes Ctrl+L keeps focus in its own field: nothing is selected, the
+  copy gives nothing, and the reply says Enter was not pressed and to check the page for pasted text. Limit: a hostile
+  page that fakes the copy can only receive its own Return; live behaviour of the second Ctrl+L in Firefox
+  (selects the typed text) is unverified (MANUAL-PENDING).
+- **"open <name>" opens only the site's own address** (s2-open-web-place-lookalike, `40cb127`). A result is clicked
+  only at site_rank 0 (the host's own label is the name). A host that merely contains it (lichess.org.example.net,
+  lichess.fandom.com, wolframalpha.com for "wolfram") or a title naming it is never clicked: the first three results
+  are said with their hosts and the person picks one ("open the second result"). Chosen over a tier-2 ask inside the
+  step: the existing pick path already lets the person choose after hearing the host. The opened page is checked by
+  its address (read_address: Bridge, else the bar; no Enter), never its title, and the reply names the host.
+  names_place (title check) was removed.
+- **PageDraft clicks only a reported field** (s2-pagedraft-blind-fraction-click, `aab46c4`). The field is the
+  textbox/searchbox the Bridge reports nearest the site's usual spot, on a page whose address host is the site's own
+  (sites.site_at); pointer, re-read, press only while a field still covers the spot. Without a report nothing is
+  clicked and the reply says "Typed where the cursor was in X". A page reported at another host is never written
+  into. Google Docs (canvas, no reported field) is now "where the cursor was" even with the add-on. ptt.py passes its
+  screen to PageDraft (no growth).
+- **Bridge pick after the glide** (bridge/relocate-then-glide, `76dccc6`): point, re-read, same destination and place,
+  then press (the click's glide is then from the spot to itself). A page still moving is followed once, then refused.
+- **Title-only picks** (tests/T3, `76dccc6`): a pick the add-on does not report reads the bar also when the title
+  agrees; when no address can be read the reply is "Opened X (I could not check its address)." **For Ahmad:**
+  pageverify.judge still gives SUCCESS 0.7 for title-only (the T3 judge-level repro still fails by design); options:
+  (a) keep, with the new wording (recommended, current); (b) make it UNCERTAIN, so OCR-only picks never verify.
+- **Downloads** (s3-download-navigation-tier-1, `f7afb40`): pick_tier also reads an OCR address line's last part
+  (› » >), so an installer/archive result found by OCR is not clicked by a pick or "open <name>"; a pick or
+  "open <name>" that opens no page but adds a file to Downloads says "opened no page: Firefox saved a file, NAME" and
+  notes pick_download; "open it again" never opens a download address. Limit: a link whose address names no file but
+  serves one is only detected after the fact.
+- **Open again** (s3-open-again-replays-query, `f7afb40`): replays https host and path only (pagecontrol.replay_link);
+  no query/fragment, http refused. "Queries on request at tier 2" was not built: nothing asks for it yet.
+- No add-on change (still 0.2.2).
+
+## 2026-11-11 — sec-s2-browser-navigation-proof review rework
+
+Review (state/backups/program/s2-2026-11-11/sec-s2-browser-navigation-proof.review.json): approve, five should-fixes.
+
+- **Ellipsis in an OCR address line**: pick_tier strips a trailing "…", "..." or "·" before taking the file ending,
+  so "example.com › file.deb …" is tier 3 and is not clicked.
+- **Host, not user part**: webplace._host takes urlsplit(...).hostname of the first address token, so
+  "https://lichess.org@evil.example/" is evil.example (no rank). When a known site (voice_os.sites, which includes
+  the web catalogue) has the name as its own label, rank 0 also requires that host or a subdomain of it ("grok" is
+  grok.com, never grok.xyz). For names no known site has, any registrable domain with the name as its label still
+  counts (lichess.xyz), and the reply says the host.
+- **Honest refusal**: an OCR pick whose address differs from an approval-bound destination says "That result's
+  address differs from the one I checked"; "downloads a file" only when the OCR address itself is tier 3.
+- **Known limit, address-bar read-back**: a page that takes Ctrl+L keeps focus, receives the pasted address, and can
+  answer the trusted Ctrl+Insert by selecting its own field or writing the clipboard, so the read-back passes and
+  Return goes to that page's field. The harm is that page posting the address it was given; no benign site does
+  this. A stronger proof (the Bridge's tab address changing after Return, or the bar via accessibility) is not built.
+- **Audit for title-only picks**: chosen "verified with a note", consistent with contracts (UNKNOWN is for a step
+  that could not be checked at all, and pageverify keeps title-only SUCCESS per the open policy question): the step
+  stays verified, and verify_pick_result's evidence starts "address unchecked; " whenever the address signal could
+  not decide.
+
+## 2026-11-11 — sec-s2-step-timeouts-and-stop
+
+Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9` (24ad410 + the reviewed sec-s2-file-effects batch).
+
+- **A timed-out step whose worker goes on is recorded when it ends (`runtime._once`, `_late`).** Python cannot
+  stop a thread, and a capability past its last token check cannot be made unable to commit in general, so the
+  record follows the world instead: when the worker ends after "That timed out.", an audit row is added for the same
+  task and step ("Finished after its time limit: ...", evidence "finished after its time limit; not verified", or
+  "ended after its time limit" when it ended with no result), and the runtime's speaker says "A step that timed out
+  finished after all: <goal>". It is never verified, as its notes can no longer be written (StepNotes). While that
+  worker lives, the same capability is refused ("... is still running, so I did not start it again.", evidence
+  "still running"), so a command said again cannot do the same thing twice. A worker that finishes within the 0.4 s
+  after its limit says and verifies its result (evidence suffix "; finished after its time limit") instead of
+  "That timed out.". Alternative rejected: refuse every step while any late worker lives (one hung read would block
+  unrelated commands).
+- **SIGKILL escalation (`cancel._signal`, `cancel.end_group`).** A signalled group gets SIGKILL after
+  `GRACE_SECONDS` = 0.3 s, only while it is its own group (pgid == leader pid, never our own group) and its leader
+  was never waited for, so its id cannot have been given to another program. run_command and execute_tests use
+  `end_group`: SIGTERM at the time limit, 0.3 s, SIGKILL, 0.3 s, then stop reading output a process outside the
+  group still holds open. 0.3 s keeps Stop -> last side effect under 500 ms (measured 296-297 ms for a helper that
+  ignores SIGTERM; a helper that honours it ends at once).
+- **A helper tracked on a cancelled token** is signalled once and forgotten in every token above it.
+- **run_command is verified only on exit 0**, or exit 1 of grep/rg (no match; evidence "exit 1 (no match)"),
+  at every tier: a failed read (cat of a missing file) is not verified either.
+- **Test hygiene:** CommandTests and DeveloperFlowTests patch `commands.LOGS`.
+- **MIC-06** now says to press Stop in the details window or Escape while the command runs; a spoken stop is heard
+  only between commands. MIC-06 stays MANUAL-PENDING.
+- Regression test added: `spec_problem` refuses a stored spec whose `timeout_s` differs (already enforced on the
+  base since p8-contract; the test passes there).
+
+## 2026-11-11 — sec-s2-step-timeouts-and-stop review rework
+
+- **The late notice reaches the desktop app.** `Runtime.notify` is new; the Actor points it at its own `notify`,
+  which the window sets to show and speak (as a due reminder). `Runtime.speaker` (the `listen` CLI; a stdout print
+  in the panel) is only the fallback, so the panel does not say it twice. A private capability's notice names the
+  step ("the <capability> step."), never the request's words.
+- **A late worker refused its notes write is "outcome unknown", not "not finished".** StepNotes raises
+  `NotesRevoked` (a `Cancelled`), which most capabilities hit right after their effect (makefiles, run_command,
+  editor). That ending, and a late exception, is recorded as "outcome unknown after its time limit" and said: "A
+  step that timed out may have finished after all: <goal> Check it before you ask for it again." A plain token
+  check refusal (before acting) is recorded as "ended after its time limit" and not said. In the 0.4 s grace a
+  refused notes write replies "That timed out, and it may have finished just after; check it ...".
+- **Late rows are not a later request's.** They carry `late: true` and their own task id; `AuditLog.since` and
+  `contracts.result_from_records` leave them out; `AuditLog.append` and `since` take a lock.
+- **The refusal to start the same capability again expires** after 10 times its limit (`OVERDUE_FACTOR`), and the
+  reply names the step and how many seconds to wait, so one hung worker does not block it until restart.
+- **No SIGTERM to a reaped helper** (`_signal` checks `returncode` too); run_command and execute_tests untrack their
+  process after `end_group`.
+- **Tier-0 verification keeps reads:** tier 1-2 only on exit 0; tier 0 on exit 0, grep/rg exit 1 (no match), or
+  another exit with output (find/du over an unreadable folder, which, pip show), evidence "exit N (a read: its
+  output is in the log)". This replaces the earlier entry's "at every tier".
+- test_injection patches `commands.LOGS`; HARDWARE_ACCEPTANCE_CHECKLIST HW-4.2 and USER_GUIDE "How fast" updated
+  for MIC-06 (still MANUAL-PENDING).
+
+## 2026-11-11 — sec-s2-step-timeouts-and-stop review round 2
+
+- **Tier-0 verification is a table, not "any output".** run_command merges stderr into its output, so output
+  proves nothing. A non-zero exit is verified only as exit 1 of the reads in `commands._READ_EXITS` (grep, rg, git
+  grep: no match; find, du: unreadable folders; which, pip show: not found; diff: files differ), with that meaning
+  in the evidence. cat of a missing file (1), ls of a missing name (2) and git status outside a repository (128) are
+  unverified again. git grep and diff are not allowlisted today; their rows say what exit 1 would mean if they are.
+  This replaces the previous entry's tier-0 rule.
+- **A tier 2-3 step stays refused until its late worker ends** ("... so I did not start it again; check it before
+  you ask again."); tier 0-1 keep the 10x-limit expiry.
+- **The late notice is not queued for an idle moment.** The panel has no such hook: a due reminder is said through
+  the same `_confirm` at once, from its timer's thread. The late notice behaves the same; queuing both is left for
+  a later change to the panel.
+- test_contracts picks the timed-out row by its evidence and waits for the late row.
+
+## 2026-11-11 — sec-s2-step-timeouts-and-stop review round 3
+
+- find and du exit 1 is verified only with an output line that is not their own "find:"/"du:" message
+  (`commands._PARTIAL`); git grep and diff rows are dropped from `_READ_EXITS` (not allowlisted). The late notice
+  stays as it is.

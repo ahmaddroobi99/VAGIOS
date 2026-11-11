@@ -87,11 +87,13 @@ from voice_os.testgen import run_propose_tests, verify_propose_tests
 from voice_os.fixes import run_propose_fix, verify_propose_fix
 from voice_os.menus import ACTIONS as MENU_ACTIONS, MENU_NAMES, run_menu_key, verify_menu_key
 from voice_os.patches import (
+    bind_undo_change,
     run_apply_change,
     run_discard_change,
     run_propose_change,
     run_show_change,
     run_undo_change,
+    undo_tier,
     verify_apply_change,
     verify_discard_change,
     verify_propose_change,
@@ -192,6 +194,9 @@ def validate(capability: Capability, arguments: dict[str, Any]) -> str | None:
         set(arguments) != {"project", "line"} or isinstance(parse_line(arguments.get("line", "")), str)
     ):
         return "bad argument"
+    if "route" in capability.bound_arguments and "route" in arguments:
+        # The bound route (_route_binder) is checked here; the spoken arguments are checked without it.
+        arguments = {key: value for key, value in arguments.items() if key != "route"}
     if capability.name in controls.CAPABILITIES and not _control_arguments_ok(capability.name, arguments):
         return "bad argument"
     return None
@@ -255,6 +260,9 @@ def _control_arguments_ok(name: str, arguments: dict[str, object]) -> bool:
                 and plain_name(str(arguments.get("file", ""))))
     if name == controls.MOVE_BACK:
         return arguments == {}
+    if name == controls.UNDO_CHANGE:
+        # Only what voice_os.patches.bind_undo_change gives: the files undoing would delete.
+        return set(arguments) <= {"removes"} and len(str(arguments.get("removes", ""))) <= 1000
     if name == controls.SAVE_SUMMARY:
         return (set(arguments) == {"name", "where"} and arguments.get("where") in FOLDERS
                 and 1 <= len(str(arguments.get("name", ""))) <= 60)
@@ -1043,9 +1051,11 @@ CAPABILITIES: dict[str, Capability] = {
     controls.APPLY_CHANGE: _spec(controls.APPLY_CHANGE, 2, frozenset(), run_apply_change, verify_apply_change, 640.0, 0,
                                  idempotent=False, verify_level="effect", method="file", target_kind="file",
                                  expects="The project's files match the proposed change."),
-    controls.UNDO_CHANGE: _spec(controls.UNDO_CHANGE, 2, frozenset(), run_undo_change, verify_undo_change, 10.0, 0,
-                                idempotent=False, verify_level="effect", method="file", target_kind="file",
-                                expects="The changed files match their originals again."),
+    # Undo of a change that made a file deletes it: the binder names those files ("removes"), which makes it tier 3.
+    controls.UNDO_CHANGE: replace(_spec(controls.UNDO_CHANGE, 2, frozenset(), run_undo_change, verify_undo_change,
+                                        10.0, 0, idempotent=False, verify_level="effect", method="file",
+                                        target_kind="file", expects="The changed files match their originals again."),
+                                  bind=bind_undo_change, tier_of=undo_tier, bound_arguments=frozenset({"removes"})),
     controls.DISCARD_CHANGE: _spec(controls.DISCARD_CHANGE, 0, frozenset(), run_discard_change, verify_discard_change,
                                    5.0, 0, idempotent=True, verify_level="effect", method="file", target_kind="none",
                                    expects="The proposed change is discarded."),
@@ -1107,3 +1117,34 @@ CAPABILITIES[controls.PICK] = replace(CAPABILITIES[controls.PICK], bind=bind_pic
 # A click's window is observed before its tier is computed: a confirming label carries the dialog's words.
 CAPABILITIES[controls.CLICK] = replace(CAPABILITIES[controls.CLICK], bind=bind_click_context,
                                        bound_arguments=frozenset({"context", "control"}))
+
+# Project files and screen words go where config/agent.txt's chain would send them now (voice_os.llm.route_label),
+# bound before the tier is computed: a cloud route is tier 2, as the same files sent to Claude are (explain_with_claude),
+# and the question names the provider. The binder always writes the route it finds, so a step that names its own
+# route (a model's plan) cannot lower its tier. The purpose is the chain's route each one asks (voice_os.report).
+from voice_os.llm import LOCAL_ROUTE, route_label  # noqa: E402
+
+ROUTED = {controls.EXPLAIN: "", controls.EXPLAIN_FILE: "code", controls.EXPLAIN_FAILURES: "code",
+          controls.PROPOSE_CHANGE: "change", controls.PROPOSE_FIX: "change", controls.PROPOSE_TESTS: "change",
+          controls.DESCRIBE_SCREEN: ""}
+
+
+def _route_binder(name: str) -> Callable[[dict[str, str], Any], str]:
+    def bind(arguments: dict[str, str], ctx: Any) -> str:
+        from voice_os.report import load_settings
+
+        # Screen words may go to a cloud model only while cloud_screen_text says yes.
+        allowed = name != controls.DESCRIBE_SCREEN or load_settings().cloud_screen_text
+        arguments["route"] = route_label(getattr(ctx, "local_model", None), ROUTED[name], allowed)
+        return ""
+
+    return bind
+
+
+def route_tier(arguments: dict[str, str]) -> int:
+    return 0 if arguments.get("route", LOCAL_ROUTE) == LOCAL_ROUTE else 2
+
+
+for _name in ROUTED:
+    CAPABILITIES[_name] = replace(CAPABILITIES[_name], bind=_route_binder(_name), tier_of=route_tier,
+                                  bound_arguments=frozenset({"route"}))

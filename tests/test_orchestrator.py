@@ -242,11 +242,13 @@ class CrashTests(unittest.TestCase):
         actor._run_steps(["what windows are open", "what windows are open"], goal="look twice")
         self.assertEqual(actor.accept("task history"), "Most recent first. look twice: completed, 2 of 2 steps done.")
         said = actor.accept("forget my task history")
-        self.assertEqual(said, "Say approve to delete 1 stored task from state/tasks.sqlite3. The audit log is kept.")
+        # Deleting stored tasks is tier 3 (sec-s2-approvals-and-audit, 2026-11-11): approve submit, not approve.
+        self.assertEqual(said, "Say approve submit to delete 1 stored task from state/tasks.sqlite3. "
+                               "The audit log is kept.")
         self.assertEqual(actor.accept("reject"), "Rejected. Nothing ran.")
         self.assertEqual(actor.tasks.count(), 1)
         actor.accept("forget my task history")
-        self.assertEqual(actor.accept("approve"), "Deleted 1 stored tasks. The audit log is kept.")
+        self.assertEqual(actor.accept("approve submit"), "Deleted 1 stored tasks. The audit log is kept.")
         self.assertEqual(actor.tasks.count(), 0)
 
 

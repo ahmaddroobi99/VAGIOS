@@ -72,6 +72,8 @@ _NOT_RUN = frozenset(
 # shown (voice_os.clicks) may have done anything.
 _UNCONFIRMED = frozenset({
     "timeout", "error", "title unchanged", "no read-back", "nothing changed after click", "window gone after click",
+    # menu_key (voice_os.menus): the key was pressed and its window was no longer shown afterwards.
+    "window gone after key",
     # send_message: Enter was pressed once and the box, or the agent's screen, did not show what it did.
     "no read-back after Enter", "screen unchanged after Enter",
     # submit_form (voice_os.forms): the form's submit button was pressed once and the form, read again, did not
@@ -530,9 +532,10 @@ def classify(record: Mapping[str, Any]) -> Outcome:
 def result_from_records(records: Iterable[Mapping[str, Any]], said: str) -> ActionResult:
     """What one spoken step achieved, judged from the audit records it wrote.
 
-    A step that wrote nothing could not be checked, so it is UNKNOWN.
+    A step that wrote nothing could not be checked, so it is UNKNOWN. A row a worker wrote late for an earlier,
+    timed-out step ("late", voice_os.runtime.Runtime._late) is not this step's and is left out.
     """
-    items = list(records)
+    items = [item for item in records if not item.get("late")]
     if not items:
         return ActionResult(Outcome.UNKNOWN, said)
     outcomes = [classify(item) for item in items]

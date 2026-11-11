@@ -23,6 +23,8 @@ from voice_os.folders import FOLDERS
 
 MAX_NAME = 64
 MAX_TEXT = 2000
+# The most characters a saved summary file holds; longer summaries are cut there, and the preview and reply say so.
+MAX_SUMMARY = MAX_TEXT * 10
 # Why the last file could not be written, for verify_made and so the audit log ("write failed: OSError ENOSPC, file
 # removed"). A note of this session only (voice_os.contextstore does not keep it).
 WRITE_PROBLEM = "write_problem"
@@ -217,6 +219,12 @@ def _gathered(ctx: Any) -> list[tuple[str, str, str]]:
     return reports
 
 
+def _summary_text(reports: list[tuple[str, str, str]]) -> tuple[str, bool]:
+    """The text a summary file holds, and whether it was cut at MAX_SUMMARY characters."""
+    text = "\n\n".join(f"{name}\n{url or NO_ADDRESS}\n{summary}" for name, summary, url in reports)
+    return text[:MAX_SUMMARY], len(text) > MAX_SUMMARY
+
+
 def preview_save_summary(arguments: dict[str, str], ctx: Any) -> tuple[str, bool]:
     """What "save the summaries" will write, said before its approval: how many summaries, of which pages, how many
     words, and where; (sentence, False) when there is nothing to save, so no approval is asked."""
@@ -228,8 +236,10 @@ def preview_save_summary(arguments: dict[str, str], ctx: Any) -> tuple[str, bool
     names = "; ".join(" ".join(str(name).split())[:60] for name, _summary, _url in reports[:5])
     more = f" and {count - 5} more" if count > 5 else ""
     where = arguments.get("where", "documents")
+    text, cut = _summary_text(reports)
+    kept = f"; only its first {MAX_SUMMARY} characters, about {len(text.split())} words, are kept" if cut else ""
     return (f"The new file {arguments.get('name', 'summary')} in your {where} folder will hold {count} "
-            f"summar{'ies' if count != 1 else 'y'} ({names}{more}), about {words} words; nothing is overwritten.",
+            f"summar{'ies' if count != 1 else 'y'} ({names}{more}), about {words} words{kept}; nothing is overwritten.",
             True)
 
 
@@ -245,7 +255,7 @@ def run_save_summary(arguments: dict[str, str], ctx: Any) -> str:
     if not reports:
         return "There is no summary yet. Open a page and say summarize this page first."
     missing = sum(1 for _name, _summary, url in reports if not url)
-    text = "\n\n".join(f"{name}\n{url or NO_ADDRESS}\n{summary}" for name, summary, url in reports)[:MAX_TEXT * 10]
+    text, cut = _summary_text(reports)
     data = (text + "\n").encode("utf-8")
     place, problem = _place(arguments["where"], ctx)
     if place is None:
@@ -272,8 +282,10 @@ def run_save_summary(arguments: dict[str, str], ctx: Any) -> str:
     ctx.notes["made"] = ("file", str(path), data.decode("utf-8"))
     count = len(reports)
     made = f"Made the file {path.name} in {path.parent.name} with {count} summar{'ies' if count != 1 else 'y'}"
+    kept = f" Only its first {MAX_SUMMARY} characters were kept." if cut else ""
     if not missing:
-        return f"{made} and {'their' if count != 1 else 'its'} web address{'es' if count != 1 else ''}."
+        return f"{made} and {'their' if count != 1 else 'its'} web address{'es' if count != 1 else ''}.{kept}"
     if missing == count:
-        return f"{made}. {'Their web addresses' if count != 1 else 'Its web address'} could not be read, so the file has none."
-    return f"{made}. The web address of {missing} could not be read, so the file does not have it."
+        return (f"{made}. {'Their web addresses' if count != 1 else 'Its web address'} could not be read, so the file "
+                f"has none.{kept}")
+    return f"{made}. The web address of {missing} could not be read, so the file does not have it.{kept}"

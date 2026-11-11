@@ -202,6 +202,25 @@ def strip_layla(norm: str) -> str:
     return ""
 
 
+def heard_words(transcript: str | None) -> str:
+    """A transcript as the actor reads it before anything else (voice_os.ptt.Actor._accept): normalized, one space
+    between words, " ?.!" stripped from the ends; "" when the recognizer gave [unk] (not understood), except that
+    "stop" or "cancel" followed only by [unk] or name sounds is a stop. voice_os.handsfree judges tier-3 words on this
+    too, so the gate and the actor never read the same speech differently."""
+    if transcript is None:
+        return ""
+    tokens = normalize(transcript).split()
+    # Stopping is always safe: "stop [unk]" and "stop ios" (a heard "stop AIOS") still stop.
+    if tokens and tokens[0] in {"stop", "cancel"} and all(
+        token == "[unk]" or token in NAME_SOUNDS for token in tokens[1:]
+    ):
+        return tokens[0]
+    if "[unk]" in transcript.lower():
+        return ""
+    text = normalize(transcript).replace("[unk]", " ")
+    return " ".join(text.split()).strip(" ?.!")
+
+
 def strip_aios(norm: str, accept: Callable[[str], bool] | None = None) -> str:
     """Drop a spoken "AIOS" in front of a command. Push to talk needs no name.
 

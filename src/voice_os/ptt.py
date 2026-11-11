@@ -11,13 +11,13 @@ from typing import Any
 
 from voice_os import fuzzy
 from voice_os.agent import split_steps
-from voice_os.approvals import EXPIRED, Broker, Request
+from voice_os.approvals import EXPIRED, PHRASES, Broker, Request
 from voice_os.audit import AuditLog
 from voice_os.autopilot import Autopilot, Hooks as AutopilotHooks, explicit_goal
 from voice_os.awareness import open_windows
 from voice_os.report import is_cloud, load_settings as agent_settings
 from voice_os.cancel import CancelToken
-from voice_os.contextstore import ContextStore
+from voice_os.contextstore import ContextStore, planner_notes
 from voice_os.choose import liked
 from voice_os.recipes import recipe
 from voice_os.dictation import FieldDictation, Target, describe, window_in_use
@@ -26,14 +26,16 @@ from voice_os.copying import paste_text
 from voice_os.forms import FormSession
 from voice_os.orchestrator import Hooks, Orchestrator
 from voice_os.planning import looks_like_task, plan_request
-from voice_os.rewrite import GRAMMAR_ONLY, INSTRUCTIONS as REWRITES, rewriter
-from voice_os.taskstore import TaskStore
+from voice_os.rewrite import GRAMMAR_ONLY, INSTRUCTIONS as REWRITES, offer, rewrite_model, rewriter, unavailable
+from voice_os.taskstore import TaskStore, forget_question
 from voice_os.runtime import Runtime, send_task, submit_task
 from voice_os.apps import resolve_app
 from voice_os.appcatalog import NO_SUCH_APP
 from voice_os.agents import agent_named
 from voice_os.controls import control_command
-from voice_os.parse import NAME_SOUNDS, agent_slip, parse, strip_aios
+# _words: the name scripts and tests import; the gate reads speech with the same function (voice_os.handsfree).
+from voice_os.parse import agent_slip, parse, strip_aios
+from voice_os.parse import heard_words as _words
 from voice_os.sites import SITES, PageDraft, has_text_field, help_speech, help_topic, site_followup
 from voice_os.layla import Switch, saved_switch, spoken_setting
 from voice_os.text import normalize
@@ -248,7 +250,7 @@ class Actor:
         self.phase = "idle"
         # One broker for every approval: runtime steps, forms, revisions and the actor's own questions.
         self.approvals = Broker(trail=approvals_log)
-        self.page = PageDraft(desktop)
+        self.page = PageDraft(desktop, screen)
         self.writer = Writer(
             desktop,
             dry_run=dry_run,
@@ -263,9 +265,7 @@ class Actor:
             desktop,
             dry_run=dry_run,
             read_only=read_only,
-            clock=clock or time.monotonic,
-            cancel=cancel,
-            code_focus=code_focus,
+            clock=clock or time.monotonic, cancel=cancel, code_focus=code_focus,
             # A terminal agent's box is proved on its screen (termagents); a chat page by the add-on's address.
             terminal_text=getattr(screen, "terminal_text", None), page_address=getattr(screen, "page_address", None),
         )
@@ -341,7 +341,8 @@ class Actor:
             ),
             self.tasks,
         )
-        self.runtime.on_prepared = self.orchestrator.prepared
+        # A timed-out step that finished later is said the way a due reminder is (notify; voice_os.runtime._late).
+        self.runtime.on_prepared, self.runtime.notify = self.orchestrator.prepared, lambda text: self.notify(text)
         self.long, self.supervisor = LongTasks(self), Supervisor(self)
         self.approving_task: Any = None
         # One spoken goal, observed and re-planned round by round (voice_os.autopilot).
@@ -527,36 +528,38 @@ class Actor:
         if text in REWRITES and not self.field.drafting:
             if self.runtime.pending or self.forms.pending is not None:
                 return self._say("Say approve or reject the current action first.")
-            model = self.runtime.local_model
+            model, route = rewrite_model(self.runtime.local_model)
             if model is None or str(model.ready() or ""):
                 if text in GRAMMAR_ONLY:
                     return self._logged(self.writer.propose_revision())
-                why = str(model.ready()) if model is not None else "no local model is set up."
-                return self._say(f"Rewriting needs a local language model provider: {why} Offline cleanup is available: say proofread that.")
-            return self._logged(self.writer.propose_revision(rewrite=rewriter(model, text)))
+                return self._say(unavailable(model, route))
+            return offer(route, lambda: self._logged(self.writer.propose_revision(rewrite=rewriter(
+                self.runtime.local_model, text, route))), self._ask_confirm, text, self.runtime)
         echo = self.runtime.pending and self.runtime.pending_mode == "echo"
         if text == "approve submit" and self.forms.submit_pid and not echo:
             # A form's submit or fill may be a step of a task: marked running first, and the task goes on after it.
             before = self._approving(self.forms.submit_ticket)
             return self._continue_task(self._say(self.forms.confirm_submit()), before)
-        if self.confirm_wait is not None and not self.runtime.pending and (text in _APPROVE or text in _REJECT):
+        if self.confirm_wait is not None and not self.runtime.pending and (text in _APPROVE | _REJECT or text == "approve submit"):
             # Only a question a waiting task's own step asked goes on with that task: not a newer question that
             # superseded the step's request (Orchestrator.waiting_request). The action an answer runs (a resumed task
             # or plan, a plan run after approve) may leave a new step waiting for its own approve, which this answer
             # never gives.
             held = self.confirm_ticket
+            if held is not None and text not in _REJECT and text not in PHRASES[held[0].tier]:
+                return self._say(f"Say {held[0].phrase}. Nothing has run.")  # Still waits; a tier-3 question needs approve submit.
             own = held is not None and held[0] is self.orchestrator.waiting_request
             asked_by = self.orchestrator.waiting_task if own else None
-            if asked_by is not None and text in _APPROVE:
+            if asked_by is not None and text not in _REJECT:
                 # The job the question asks for (the fix job) may run now: its step is marked running first, as a
                 # step's own approve marks it (_approving), so a crash while it runs leaves it as may have happened.
                 self.orchestrator.approving()
-            answer = self._answer_confirm(text in _APPROVE)
+            answer = self._answer_confirm(text)
             if asked_by is None or self.orchestrator.waiting_task is not asked_by:
                 return self._say(answer)
             # The question was a step of a task: the task goes on (or ends) with the answer.
             task = self.orchestrator.waiting_task
-            granted = text in _APPROVE and not answer.startswith(("That question expired", "That approval is no longer"))
+            granted = text not in _REJECT and not answer.startswith(("That question expired", "That approval is no longer"))
             rest = self._orchestrated(lambda: self.orchestrator.after_question(granted), task.steps,
                                       self.orchestrator.waiting_index + 1)
             said = f"{answer} {rest}".strip()
@@ -566,7 +569,7 @@ class Actor:
                 return self._say(f"{answer} Autopilot ended. {self.autopilot.refused()}".strip())
             # An autopilot plan that waited on this question goes on with its next steps.
             return self._resume_autopilot(self._say(said))
-        if text in _APPROVE and self.runtime.pending:
+        if (text in _APPROVE or text == "approve submit") and self.runtime.pending:
             before = self._approving(self.runtime.ticket)
             said = self._say(self.runtime.approve(text))
             if "GitHub is open." in said:
@@ -599,7 +602,7 @@ class Actor:
         if task_reply is not None:
             return self._say(task_reply)
         if self.runtime.pending:
-            return self._say("Say approve or reject.")
+            return self._say(self.schedules.waiting_line() or "Say approve or reject.")
         if self.field.drafting:
             return self._field_turn(text)
         if text in _PASTE:
@@ -983,7 +986,7 @@ class Actor:
         return self._ask_confirm(question, action, "run_plan", {"plan": question})
 
     def _observe(self) -> str:
-        """What the autopilot may see now. Titles always; command output and screen text as config/agent.txt allows."""
+        """What the autopilot may see now. Window titles always; the rest as config/agent.txt allows (planner_notes)."""
         settings = agent_settings()
         cloud = is_cloud(self.runtime.agent_model)
         lines: list[str] = []
@@ -996,12 +999,7 @@ class Actor:
         if listed:
             lines.append("Open windows: " + ", ".join(listed[:12]))
         notes = self.runtime.notes
-        results = notes.get("results")
-        if isinstance(results, list) and results:
-            lines.append("Video results seen: " + " | ".join(f"{n}. {t}" for n, t in enumerate(results[:10], 1)))
-        summary = notes.get("summary")
-        if isinstance(summary, str) and summary:
-            lines.append(f"Last page summary: {summary}")
+        lines += planner_notes(notes, self.memory, cloud=cloud, settings=settings)
         command = notes.get("command")
         if command is not None and hasattr(command, "observed") and (not cloud or settings.cloud_command_output):
             lines.append(f"Last command, {command.command}, exit code {command.exit_code}:\n{command.observed()}")
@@ -1051,23 +1049,23 @@ class Actor:
         )
 
     def _answer(self, question: str) -> str:
-        """A question no command covers: the local model answers in words only and cannot act. Not logged as text."""
+        """A question no command covers: the window's chain answers, in words only. Not logged as text."""
         from voice_os.assistant import speakable
         from voice_os.codehelp import ANSWER_SYSTEM
 
         model = self.runtime.local_model
         problem = "no local model is set up." if model is None else str(model.ready() or "")
         if problem:
-            return f"No command does that, and answering questions needs the local model: {problem}"
+            return f"No command does that, and answering questions needs a language model: {problem}"
         answer = model.ask(question, system=ANSWER_SYSTEM)
         failed = str(getattr(answer, "problem", "") or "")
         text = "" if failed else speakable(str(getattr(answer, "text", "")))
         self.runtime.audit.append({
             "capability": "answer_question", "arguments": {}, "tier": 0, "approval": "not_required",
             "outcome": f"Answered in {len(text)} characters." if text else (failed or "No answer."),
-            "verified": bool(text), "evidence": str(getattr(answer, "model", "") or "local model"),
+            "verified": bool(text), "evidence": str(getattr(answer, "model", "") or "the model"),
         })
-        return text or f"The local model could not answer: {failed or 'it gave no answer'}"
+        return text or f"The model could not answer: {failed or 'it gave no answer'}"
 
     def halt(self) -> None:
         """Spoken stop and the Stop button: end dictation, drop every waiting approval, cancel the step."""
@@ -1188,10 +1186,10 @@ class Actor:
         # A plan that ended with this step begins its account with what was just said: it is said once.
         return self._say(more if more.startswith(said) else f"{said} {more}".strip())
 
-    def _ask_confirm(self, question: str, action: Any, capability: str, arguments: dict[str, Any]) -> str:
-        """A question of the actor's own, tier 2: "approve" runs ``action`` once, for exactly these arguments."""
+    def _ask_confirm(self, question: str, action: Any, capability: str, arguments: dict[str, Any], tier: int = 2) -> str:
+        """A question of the actor's own (tier 2, or ``tier``): its tier's words run ``action`` once, for these arguments."""
         ticket = self.approvals.ask(
-            "actor", capability=capability, arguments=arguments, tier=2, summary=question, seconds=CONFIRM_SECONDS,
+            "actor", capability=capability, arguments=arguments, tier=tier, summary=question, seconds=CONFIRM_SECONDS,
             clock=time.monotonic, on_drop=self._confirm_dropped,
         )
         self.confirm_wait = (question, ticket.deadline, action)
@@ -1202,7 +1200,7 @@ class Actor:
         self.confirm_wait = None
         self.confirm_ticket = None
 
-    def _answer_confirm(self, yes: bool) -> str:
+    def _answer_confirm(self, said: str) -> str:
         _question, _until, action = self.confirm_wait or ("", 0.0, lambda: "There is nothing to approve.")
         held = self.confirm_ticket
         self._confirm_dropped()
@@ -1212,10 +1210,10 @@ class Actor:
         if ticket.expired():
             self.approvals.reject(ticket)
             return "That question expired. Ask again."
-        if not yes:
+        if said in _REJECT:
             self.approvals.reject(ticket)
             return "Rejected. Nothing ran."
-        problem = self.approvals.grant(ticket, "approve", capability, arguments, 2)
+        problem = self.approvals.grant(ticket, said, capability, arguments, ticket.tier)
         if problem == EXPIRED:
             return "That question expired. Ask again."
         if problem:
@@ -1243,15 +1241,12 @@ class Actor:
         if text in _FIX_LOOP:
             return self._offer_fix_loop()
         if text in _TASK_FORGET:
-            count = self.tasks.count()
-            if not count:
+            # Deleting stored data is tier 3, bound to the tasks counted now (a task stored later is kept).
+            ids = self.tasks.ids()
+            if not ids:
                 return "There is no stored task to forget."
-            return self._ask_confirm(
-                f"Say approve to delete {count} stored task{'s' if count != 1 else ''} from state/tasks.sqlite3. "
-                "The audit log is kept.",
-                lambda: f"Deleted {self.tasks.forget()} stored tasks. The audit log is kept.",
-                "forget_tasks", {"count": count},
-            )
+            return self._ask_confirm(forget_question(len(ids)), lambda: f"Deleted {self.tasks.forget(ids)} stored tasks. "
+                                     "The audit log is kept.", "forget_tasks", {"tasks": ids}, tier=3)
         return None
 
     def _cancel_task(self) -> str:
@@ -1684,7 +1679,7 @@ class Actor:
         if self.forms.pending is not None:
             return "Filling the form is tier 2. It waits for approval. I have not submitted it."
         if self.confirm_wait is not None:
-            return "Running a plan, resuming a task or forgetting tasks is tier 2. It waits for approval. Nothing has run."
+            return f"Tier {self.confirm_ticket[0].tier if self.confirm_ticket else 2}. {self.confirm_wait[0]} Nothing has run."
         return "Nothing is waiting for approval."
 
     def board_lines(self) -> tuple[str, str, str]:
@@ -1785,7 +1780,7 @@ class Actor:
         except Exception:
             site = None
         if site is not None and has_text_field(site.key):
-            return f"Say start writing. I will click the text field in {site.label}."
+            return f"Say start writing. I will look for the text field in {site.label}."
         if site is not None:
             return f"Click the text field in {site.label}, then say start writing."
         return "Hold the button and say a phrase from the list."
@@ -1948,17 +1943,3 @@ def _code_text(raw: str) -> str:
     text = "\n".join(lines).strip("\n")
     return text[:MAX_WRITTEN]
 
-
-def _words(transcript: str | None) -> str:
-    if transcript is None:
-        return ""
-    tokens = normalize(transcript).split()
-    # Stopping is always safe: "stop [unk]" and "stop ios" (a heard "stop AIOS") still stop.
-    if tokens and tokens[0] in {"stop", "cancel"} and all(
-        token == "[unk]" or token in NAME_SOUNDS for token in tokens[1:]
-    ):
-        return tokens[0]
-    if "[unk]" in transcript.lower():
-        return ""
-    text = normalize(transcript).replace("[unk]", " ")
-    return " ".join(text.split()).strip(" ?.!")

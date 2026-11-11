@@ -48,21 +48,32 @@ def _spoken_name(path: Path) -> str:
     return "a private file" if is_secret(path) else path.name
 
 
+def arriving_beside(names: set[str], name: str) -> bool:
+    """Whether ``name`` is a download still arriving: a browser's partial file itself, or the file at the final name
+    that Firefox keeps (empty) beside name.part until the download ends. ``names``: every name in the folder."""
+    return Path(name).suffix.lower() in PARTIAL or any(name + suffix in names for suffix in PARTIAL)
+
+
 def recent_downloads(folder: Path) -> tuple[list[tuple[Path, float]], int]:
     """Finished downloads, newest first, with their change times; and how many are still arriving."""
     done: list[tuple[Path, float]] = []
     arriving = 0
-    with os.scandir(folder) as entries:
-        for entry in entries:
-            if entry.name.startswith(".") or not entry.is_file(follow_symlinks=False):
-                continue
-            if Path(entry.name).suffix.lower() in PARTIAL:
-                arriving += 1
-                continue
-            try:
-                done.append((Path(entry.path), entry.stat(follow_symlinks=False).st_mtime))
-            except OSError:
-                continue
+    with os.scandir(folder) as scanned:
+        entries = [entry for entry in scanned if not entry.name.startswith(".")]
+    names = {entry.name for entry in entries}
+    for entry in entries:
+        if not entry.is_file(follow_symlinks=False):
+            continue
+        if Path(entry.name).suffix.lower() in PARTIAL:
+            arriving += 1
+            continue
+        if arriving_beside(names, entry.name):
+            # Counted once, by its partial file.
+            continue
+        try:
+            done.append((Path(entry.path), entry.stat(follow_symlinks=False).st_mtime))
+        except OSError:
+            continue
     done.sort(key=lambda item: item[1], reverse=True)
     return done, arriving
 

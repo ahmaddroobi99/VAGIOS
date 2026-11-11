@@ -14,6 +14,10 @@ if said then (Runtime.command, planned then: DECISIONS 2026-11-08), bound to wha
 a step of another capability or tier is refused and said, a step of tier 2 or more asks for its own approve, which
 only you can give, and never spends a lease. Every run writes an audit row naming the schedule, and its outcome, and
 what became of its question, is kept in the schedule file.
+
+One run at a time: the check that Voice OS is free and the claim of it are one step under one lock (``_claim``), and
+words accepted on another thread meanwhile wait for the run to end (``turn``). Stop or Quit during a run ends the whole
+check: what else was due then is said and moved on, not run (``_stopped``).
 """
 
 from __future__ import annotations
@@ -48,25 +52,44 @@ class ActorSchedules:
             self.scheduler = Scheduler(ScheduleBook(path, clock or Clock()), downloads or Path.home() / "Downloads")
         # Said by the actor once, before its first reply: the schedule file could not be read and was set aside.
         self.problem = self.scheduler.book.problem if self.scheduler is not None else ""
-        # How many commands are in hand now (accept, and a schedule's run): a schedule waits while any is.
+        # How many commands are in hand now (accept): a schedule waits while any is. ``_holder``: the thread whose
+        # schedule run is in hand; words accepted on any other thread wait for it. One lock for both, so the check that
+        # Voice OS is free and the claim of it are one step (``_claim``), never apart.
         self._turns = 0
-        self._turn_lock = threading.Lock()
+        self._holder: threading.Thread | None = None
+        self._turn_lock = threading.Condition()
         self._tick_lock = threading.Lock()
         # The schedule whose run asked, its question and its task, until the question is answered or ends (_settle).
         self._asked: tuple[Schedule, Question, Unattended] | None = None
 
     @contextmanager
     def turn(self) -> Iterator[None]:
-        """A command in hand while the block runs (Actor.accept): no schedule is said or run meanwhile."""
-        self._turn(1)
+        """A command in hand while the block runs (Actor.accept): no schedule is said or run meanwhile, and words that
+        come while a schedule's run is in hand wait until it ends, so the two never share the runtime's question."""
+        me = threading.current_thread()
+        with self._turn_lock:
+            while self._holder is not None and self._holder is not me:
+                self._turn_lock.wait()
+            self._turns += 1
         try:
             yield
         finally:
-            self._turn(-1)
+            with self._turn_lock:
+                self._turns -= 1
+                self._turn_lock.notify_all()
 
-    def _turn(self, step: int) -> None:
+    def _claim(self) -> bool:
+        """Take Voice OS for one schedule's run when it is free, in one step with the check (``_free``)."""
         with self._turn_lock:
-            self._turns += step
+            if self._holder is not None or not self._free():
+                return False
+            self._holder = threading.current_thread()
+            return True
+
+    def _unclaim(self) -> None:
+        with self._turn_lock:
+            self._holder = None
+            self._turn_lock.notify_all()
 
     def _free(self) -> bool:
         """Nothing is in hand: no command runs, no approval or question waits (the broker's live request), no words are
@@ -79,14 +102,15 @@ class ActorSchedules:
                     or actor.field.drafting or actor.field.awaiting_confirmation or actor.writer.drafting
                     or actor.page.drafting)
 
-    def tick(self, ready: Callable[[], bool] = lambda: True) -> None:
+    def tick(self, ready: Callable[[], bool] = lambda: True, closing: Callable[[], bool] = lambda: False) -> None:
         """One check of the schedules (Actor.tick_schedules), from the window's schedule thread or a test.
 
         What is due is said or run on this thread only when Voice OS is free (``_free``) and ``ready()`` agrees: the
         window's own check that no command of its runs and nothing is being recorded or said. Otherwise it waits for a
         later check, and past schedules.GRACE_SECONDS it is reported missed, never run late. A reminder is said
         (Actor.notify); a command runs through the runtime as if said now, and a step of tier 2 or more asks for its
-        own approve, which only you can give."""
+        own approve, which only you can give. ``closing``: whether the window is ending (Quit): what was still due is
+        then left for the next start's report of missed runs."""
         scheduler = self.scheduler
         if scheduler is None or not self._tick_lock.acquire(blocking=False):
             return
@@ -103,14 +127,40 @@ class ActorSchedules:
                 lines.append(finished)
             for line in lines:
                 self.actor.notify(line)
-            for schedule in due.run:
-                if not self._free():
+            actor = self.actor
+            if actor.cancel.cancelled:
+                # A Stop before this check ended what ran then, not what was planned: these runs have a token of their
+                # own (the window gives one when it lets the check run), which Stop and Quit cancel.
+                actor.use_cancel(CancelToken())
+            token = actor.cancel
+            for index, schedule in enumerate(due.run):
+                if token.cancelled:
+                    # Stop or Quit came during a run before it: the rest of this check ends too. After Stop they are
+                    # said and moved on; on Quit nobody may hear it, so they stay due and the next start reports them.
+                    if not closing():
+                        self._stopped(scheduler, due.run[index:])
+                    break
+                if not self._claim():
                     # A run before it left a question; the rest wait for a later check.
                     break
-                scheduler.ran(schedule)
-                self._fire(schedule)
+                try:
+                    scheduler.ran(schedule)
+                    self._fire(schedule)
+                finally:
+                    self._unclaim()
         finally:
             self._tick_lock.release()
+
+    def _stopped(self, scheduler: Scheduler, rest: list[Schedule]) -> None:
+        """Schedules due in a check that Stop or Quit ended: moved on as missed ones are (a repeating one to its next
+        time), recorded, and said; never run late."""
+        try:
+            said = scheduler.stopped(rest)
+        except OSError:
+            said = "; ".join(sched.item(item, scheduler.clock.now(), scheduler.clock) for item in rest)
+        for schedule in rest:
+            self._record(schedule, sched.STOPPED, "Stop came during an earlier scheduled run")
+        self.actor.notify(f"Stopped, so these did not run: {said}.")
 
     def _fire(self, schedule: Schedule) -> None:
         actor = self.actor
@@ -125,11 +175,7 @@ class ActorSchedules:
             self._record(schedule, sched.REFUSED, f"capability {schedule.capability or 'not kept'}")
             actor.notify(actor._say(f"Scheduled: {schedule.what}. {said}"))
             return
-        if actor.cancel.cancelled:
-            # Stop ended what ran then, not what was planned: this run has a token of its own, which Stop ends too.
-            actor.use_cancel(CancelToken())
         bound = Unattended(schedule.capability, schedule.tier)
-        self._turn(1)
         failed = ""
         try:
             runtime.unattended = bound
@@ -138,7 +184,6 @@ class ActorSchedules:
             said, failed = "That did not finish.", type(error).__name__
         finally:
             runtime.unattended = None
-            self._turn(-1)
         asked = actor.approvals.waiting()
         task = bound.task
         if failed or task is None:
@@ -155,6 +200,15 @@ class ActorSchedules:
         actor.notify(said)
         # A question it asked is timed from when it has been said, as a reply's is (approvals.Broker.heard).
         actor.approvals.heard(asked)
+
+    def waiting_line(self) -> str:
+        """Said to other words while a schedule's question waits: which one (it came unasked), "" when none does."""
+        if self._asked is None:
+            return ""
+        schedule, question, _bound = self._asked
+        if question.state != "waiting" or question.expired() or self.actor.runtime.pending is None:
+            return ""
+        return f"Schedule {schedule.id} is waiting for your answer: {schedule.what}. {self.actor.about_line()}"
 
     def _settle(self) -> None:
         """What became of the question a schedule's run asked: approved (and what the step did), rejected, expired or

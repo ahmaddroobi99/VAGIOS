@@ -20,11 +20,13 @@ from voice_os.extension import (
     safe_profile,
 )
 from voice_os.installcap import browser_capabilities, browser_planner, verify_install
+from voice_os.paths import STATE
 from voice_os.ptt import Actor
 from voice_os.registry import CAPABILITIES, tier_for
 from voice_os.runtime import Runtime
 from voice_os.screen import Word
 from tests.test_m1 import Desk
+from tests.test_pagedraft import SitePages
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = "https://addons.mozilla.org/en-US/firefox/addon/ublock-origin/"
@@ -126,11 +128,14 @@ class ProfileTests(unittest.TestCase):
             def firefox_windows(self):
                 return []
 
+        root = patch("voice_os.extension.PROFILE_ROOT", Path(folder.name))
+        root.start()
         try:
-            installer = ExtensionInstaller(Quiet(), None, lambda _text: None, profile=str(Path(folder.name) / "profile"))
+            installer = ExtensionInstaller(Quiet(), None, lambda _text: None, profile=str(Path(folder.name) / "firefox-profile"))
             with self.assertRaises(RuntimeError):
                 installer._open()
         finally:
+            root.stop()
             extension.subprocess.Popen = original
             extension.DEBUG = original_debug
             folder.cleanup()
@@ -158,10 +163,12 @@ class ProcessIdentityTests(unittest.TestCase):
                 self.assertTrue(is_daily_firefox_pid(424242))
 
     def test_a_recycled_historical_pid_is_decided_from_its_current_process(self):
+        # A throwaway profile is a folder inside the state folder (safe_profile).
+        throwaway = str(STATE / "firefox-voice-os-throwaway").encode()
         for command in (
             b"/usr/bin/python3\0script.py\0",
-            b"/usr/bin/firefox\0--profile\0/tmp/voice-os-throwaway\0",
-            b"/usr/bin/firefox\0--profile=/tmp/voice-os-throwaway\0",
+            b"/usr/bin/firefox\0--profile\0" + throwaway + b"\0",
+            b"/usr/bin/firefox\0--profile=" + throwaway + b"\0",
         ):
             with self.subTest(command=command), patch("voice_os.extension.Path.read_bytes", return_value=command):
                 self.assertFalse(is_daily_firefox_pid(301690))
@@ -213,6 +220,9 @@ class ClickTests(unittest.TestCase):
         class Words:
             def words(self, _wid):
                 return [
+                    Word("Add", 40, 40, 32, 22, 90, (1, 1, 0), origin_x=718, origin_y=131),
+                    Word("uBlock", 80, 40, 60, 22, 90, (1, 1, 0), origin_x=718, origin_y=131),
+                    Word("Origin?", 150, 40, 60, 22, 90, (1, 1, 0), origin_x=718, origin_y=131),
                     Word("Cancel", 300, 390, 50, 26, 90, (1, 1, 1), origin_x=718, origin_y=131),
                     Word("Add", 380, 390, 32, 26, 90, (1, 1, 1), origin_x=718, origin_y=131),
                 ]
@@ -229,7 +239,7 @@ class ClickTests(unittest.TestCase):
         extension.DEBUG = Path(folder.name)
         try:
             installer = ExtensionInstaller(desk, Words(), lambda _text: None, profile=safe_profile(None))
-            self.assertTrue(installer._click_prompt(5))
+            self.assertTrue(installer._click_prompt(5, listed()))
         finally:
             extension.DEBUG = original_debug
             folder.cleanup()
@@ -356,18 +366,20 @@ class GateTests(unittest.TestCase):
     def test_download_waits_for_approve_and_yes_does_not_install(self):
         actor, calls = self._pair()
         said = actor.accept("download the ublock origin extension")
-        self.assertEqual(said, "Say approve to install uBlock Origin by Raymond Hill.")
+        self.assertEqual(said, "Say approve submit to install uBlock Origin by Raymond Hill.")
         self.assertEqual(calls, [])
         arguments = actor.runtime.pending.steps[0].arguments
         self.assertNotIn("301690", str(arguments))
         self.assertNotIn("fygc09xh.default", str(arguments))
         self.assertTrue(str(arguments["profile"]).endswith("firefox-m3-profile"))
-        self.assertEqual(actor.accept("yes"), "Say approve or reject.")
+        self.assertEqual(actor.accept("yes"), "Say approve submit.")
         self.assertEqual(calls, [])
-        self.assertEqual(actor.accept("approve"), "uBlock Origin is installed.")
+        actor.accept("approve")
+        self.assertEqual(calls, [])
+        self.assertEqual(actor.accept("approve submit"), "uBlock Origin is installed.")
         self.assertEqual(calls, ["uBlock Origin"])
         self.assertEqual(actor.runtime.audit.records[-1]["approval"], "spoken")
-        self.assertEqual(tier_for("install_extension", arguments, browser_capabilities()), 2)
+        self.assertEqual(tier_for("install_extension", arguments, browser_capabilities()), 3)
 
     def test_approval_expires_without_a_click(self):
         actor, calls = self._pair()
@@ -375,7 +387,7 @@ class GateTests(unittest.TestCase):
         actor.runtime.clock = lambda: now["t"]
         actor.accept("download extension ublock origin")
         now["t"] = 16
-        self.assertEqual(actor.accept("approve"), "That approval expired.")
+        self.assertEqual(actor.accept("approve submit"), "That approval expired.")
         self.assertEqual(calls, [])
 
     def test_download_the_app_then_opens_git_hub_after_approve(self):
@@ -433,7 +445,7 @@ class GateTests(unittest.TestCase):
         said = actor.accept("download the you block origin extension and open git")
         self.assertEqual(
             said,
-            "Say approve to install uBlock Origin by Raymond Hill. "
+            "Say approve submit to install uBlock Origin by Raymond Hill. "
             "This can take a minute or two, then open GitHub.",
         )
         self.assertEqual(calls, [])
@@ -458,12 +470,12 @@ class GateTests(unittest.TestCase):
         said = actor.accept("you block origin")
         self.assertEqual(
             said,
-            "Say approve to install uBlock Origin by Raymond Hill. "
+            "Say approve submit to install uBlock Origin by Raymond Hill. "
             "This can take a minute or two, then open GitHub.",
         )
         self.assertEqual(actor.addon_wait, "")
-        self.assertEqual(actor.accept("yes"), "Say approve or reject.")
-        self.assertEqual(actor.accept("approve"), "uBlock Origin is installed. GitHub is open.")
+        self.assertEqual(actor.accept("yes"), "Say approve submit.")
+        self.assertEqual(actor.accept("approve submit"), "uBlock Origin is installed. GitHub is open.")
         self.assertEqual(calls, ["uBlock Origin"])
         self.assertEqual(spawned, [("firefox", "--new-tab", "https://github.com/")])
         self.assertEqual(actor.site_mode, "github")
@@ -516,8 +528,9 @@ class GateTests(unittest.TestCase):
         self.assertIsNone(actor.runtime.pending)
 
     def test_already_installed_is_reported_and_left_in_place(self):
-        with tempfile.TemporaryDirectory() as folder:
-            profile = Path(folder)
+        with tempfile.TemporaryDirectory() as folder, patch("voice_os.extension.PROFILE_ROOT", Path(folder)):
+            profile = Path(folder) / "firefox-profile"
+            profile.mkdir()
             path = profile / "extensions.json"
             payload = {
                 "addons": [
@@ -796,7 +809,8 @@ class SiteTests(unittest.TestCase):
         before = len(spawned)
         said = actor.accept("beach")
         self.assertIn("Claude", said)
-        self.assertIn("will not press Enter", said)
+        # This desk cannot paste; no add-on reports a field, so none is clicked either (s2-pagedraft-blind-fraction-click).
+        self.assertEqual(said, "That did not land in Claude.")
         self.assertNotIn("Google Maps", said)
         self.assertEqual(len(spawned), before)
         dry = Actor(Desk(), CancelToken(), dry_run=True, spawn=lambda argv: spawned.append(argv))
@@ -952,8 +966,11 @@ class SiteTests(unittest.TestCase):
         desk.paste_text = paste_text
         desk.key = key
         desk.click = click
-        actor = Actor(desk, CancelToken(), spawn=lambda argv: (_ for _ in ()).throw(AssertionError("launched")))
-        self.assertEqual(actor.next_step(), "Say start writing. I will click the text field in Claude.")
+        desk.point = lambda x, y, window=None: None
+        # The bridge add-on reports claude.ai with its prompt field (tests/test_pagedraft.py).
+        actor = Actor(desk, CancelToken(), screen=SitePages(desk),
+                      spawn=lambda argv: (_ for _ in ()).throw(AssertionError("launched")))
+        self.assertEqual(actor.next_step(), "Say start writing. I will look for the text field in Claude.")
         said = actor.accept("start writing")
         self.assertIn("I clicked the text field", said)
         self.assertIn("I will not press Enter", said)
@@ -965,10 +982,9 @@ class SiteTests(unittest.TestCase):
         self.assertEqual(desk.keys, ["Escape", "Escape"])
         self.assertTrue(all("return" not in combo.casefold() and "enter" not in combo.casefold() for combo in desk.keys))
         self.assertEqual(len(desk.clicks), 2)
-        x, y, window = desk.clicks[-1]
-        self.assertEqual(window, wid)
-        self.assertLess(x, 360)
-        self.assertGreater(y, 450)
+        # The middle of the field the add-on reported, on the screen.
+        self.assertEqual(desk.clicks[-1], (400, 540, None))
+        self.assertEqual(desk.title(wid), "Claude — Mozilla Firefox")
         point = field_point("grok", 800, 600)
         self.assertIsNotNone(point)
         self.assertLess(point[0], 360)
@@ -1202,7 +1218,8 @@ class SiteFollowTests(unittest.TestCase):
         desk.paste_text = paste_text
         desk.key = lambda combo: desk.keys.append(combo)
         desk.click = lambda x, y, window=None: desk.clicks.append((x, y, window))
-        actor = Actor(desk, CancelToken(), spawn=spawn)
+        desk.point = lambda x, y, window=None: None
+        actor = Actor(desk, CancelToken(), spawn=spawn, screen=SitePages(desk))
         self.assertEqual(actor.accept("open rock"), "Grok is open.")
         self.assertEqual(actor.site_mode, "grok")
         self.assertIn("type", actor.next_step())
@@ -1210,8 +1227,7 @@ class SiteFollowTests(unittest.TestCase):
         self.assertEqual(desk.pastes, ["Hello there"])
         self.assertEqual(desk.keys, ["Escape", "Escape"])
         self.assertTrue(all("return" not in item.casefold() and "enter" not in item.casefold() for item in desk.keys))
-        self.assertLess(desk.clicks[-1][0], 360)
-        self.assertGreater(desk.clicks[-1][1], 450)
+        self.assertEqual(desk.clicks[-1], (400, 540, None))
         before = len(spawned)
         self.assertEqual(actor.accept("send it"), "I will not press Enter on this page.")
         self.assertEqual(len(spawned), before)
@@ -1431,19 +1447,23 @@ class SiteChromeTests(unittest.TestCase):
         self.assertEqual(desk.pastes, [])
         self.assertEqual(actor.accept("new chat"), "New chat is open.")
         self.assertEqual(spawned[-1][2], "https://claude.ai/new")
-        self.assertEqual(actor.accept("hello there"), "Typed into Claude. I cannot read the page back.")
+        self.assertEqual(actor.accept("hello there"), "Typed where the cursor was in Claude. I cannot read the page back.")
         self.assertEqual(actor.accept("open rock"), "Grok is open.")
         before = len(spawned)
         self.assertIn("side panel", actor.accept("new chat"))
         self.assertEqual(len(spawned), before)
-        self.assertEqual(actor.accept("hello there"), "Typed into Grok. I cannot read the page back.")
+        self.assertEqual(actor.accept("hello there"), "Typed where the cursor was in Grok. I cannot read the page back.")
         self.assertEqual(actor.accept("open google docs"), "Google Docs is open.")
         self.assertEqual(actor.accept("home"), "Docs home is open.")
         self.assertEqual(spawned[-1][2], "https://docs.google.com/document/u/0/")
         before = len(desk.pastes)
         self.assertIn("spreadsheet", actor.accept("menu"))
         self.assertEqual(len(desk.pastes), before)
-        self.assertEqual(actor.accept("hello there"), "Typed into Google Docs. I cannot read the page back.")
+        # Docs draws its page on a canvas: the add-on reports no field there, so none is clicked.
+        clicks = len(desk.clicks)
+        self.assertEqual(actor.accept("hello there"),
+                         "Typed where the cursor was in Google Docs. I cannot read the page back.")
+        self.assertEqual(len(desk.clicks), clicks)
         self.assertEqual(desk.pastes, ["Hello there", "Hello there", "Hello there"])
         self.assertTrue(all("return" not in item.casefold() and "enter" not in item.casefold() for item in desk.keys))
         before = len(spawned)
@@ -1502,7 +1522,8 @@ class MailAndNotesTests(unittest.TestCase):
         desk.paste_text = lambda text: desk.pastes.append(text) or True
         desk.key = lambda combo: desk.keys.append(combo)
         desk.click = lambda x, y, window=None: desk.clicks.append((x, y, window))
-        actor = Actor(desk, CancelToken(), spawn=spawn)
+        desk.point = lambda x, y, window=None: None
+        actor = Actor(desk, CancelToken(), spawn=spawn, screen=SitePages(desk))
         self.assertEqual(actor.accept("search gmail"), "Gmail is open.")
         self.assertEqual(
             actor.accept("invoices"),
@@ -1556,7 +1577,7 @@ class MailAndNotesTests(unittest.TestCase):
         spoken = notes.accept("apply the notes")
         self.assertIn("did not type", spoken)
         self.assertIn("Ideas", spoken)
-        chat = Actor(desk, CancelToken(), spawn=spawn)
+        chat = Actor(desk, CancelToken(), spawn=spawn, screen=SitePages(desk))
         chat.ideas.append("a quiet beach")
         chat.session = "requirements"
         self.assertEqual(chat.accept("open chat gee pee tee"), "ChatGPT is open.")

@@ -51,13 +51,13 @@ from __future__ import annotations
 import os
 import re
 import shlex
-import signal
 import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from voice_os.cancel import end_group
 from voice_os.devtools import _environment
 from voice_os.files import ApprovedRoot
 from voice_os.paths import STATE, open_private, private_dir
@@ -530,16 +530,10 @@ def run_command(arguments: dict[str, str], ctx: Any) -> str:
     except OSError as error:
         return f"I could not start {checked.shown()}: {error.strerror or error}."
     ctx.cancel.track(process)
-    timed_out = False
-    try:
-        output_bytes, _ = process.communicate(timeout=limit)
-    except subprocess.TimeoutExpired:
-        timed_out = True
-        try:
-            os.killpg(process.pid, signal.SIGTERM)
-        except OSError:
-            pass
-        output_bytes, _ = process.communicate()
+    # Past its time limit it gets SIGTERM, then SIGKILL, and the wait for its output is bounded (voice_os.cancel).
+    output_bytes, timed_out = end_group(process, limit)
+    # Ended and waited for: a later Stop must not signal its process id, which may be another program's now.
+    ctx.cancel.untrack(process)
     output = output_bytes.decode("utf-8", errors="replace")
     stamp = time.strftime("%Y%m%d-%H%M%S")
     name = root.name if root is not None else ""
@@ -556,11 +550,40 @@ def run_command(arguments: dict[str, str], ctx: Any) -> str:
     return run.summary()
 
 
-def verify_run_command(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
+# The tier-0 reads whose exit 1 still means they read what they were asked to: what that exit says. Any other
+# non-zero exit of a read is a failure, whatever its output (stderr is in it: "cat: x: No such file").
+_READ_EXITS: dict[tuple[str, ...], str] = {
+    ("grep",): "no match",
+    ("rg",): "no match",
+    ("find",): "find: some folders could not be read",
+    ("du",): "du: some folders could not be read",
+    ("which",): "which: not found",
+    ("pip", "show"): "pip show: not installed",
+}
+# Of those, the reads that also exit 1 when they read nothing at all ("find nothere"): verified only with a line of
+# their output that is not their own complaint, so a found file or a size is there.
+_PARTIAL = frozenset({("find",), ("du",)})
+
+
+def verify_run_command(arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
+    """Verified when the command exited 0, so a failed build, switch, script or read is never recorded as done and a
+    later plan step does not build on a state never reached. The one exception is a tier-0 read whose exit 1 means a
+    partial read or no match (_READ_EXITS; for find and du only with a result line, _PARTIAL): verified, and the
+    evidence says what that exit means."""
     run = ctx.notes.get("command")
-    if not isinstance(run, CommandRun) or run.timed_out or run.exit_code is None:
+    if not isinstance(run, CommandRun) or run.timed_out or run.exit_code is None or not said.startswith("Ran "):
         return False, said
-    return said.startswith("Ran "), f"exit {run.exit_code}; log {run.log}"
+    if run.exit_code == 0:
+        return True, f"exit 0; log {run.log}"
+    checked = parse_line(arguments.get("line", ""))
+    meaning = "" if isinstance(checked, str) or checked.tier != 0 else _READ_EXITS.get(checked.rule.prefix, "")
+    if run.exit_code == 1 and meaning and not isinstance(checked, str):
+        if checked.rule.prefix in _PARTIAL:
+            own = f"{checked.argv[0]}:"
+            if not any(line.strip() and not line.startswith(own) for line in run.output.splitlines()):
+                return False, f"exit 1 ({checked.argv[0]} read nothing); log {run.log}"
+        return True, f"exit 1 ({meaning}); log {run.log}"
+    return False, f"exit {run.exit_code}; log {run.log}"
 
 
 _SPOKEN = re.compile(r"^(?i:please\s+)?(?i:run|execute)\s+(?i:the\s+)?(?i:command)\s+(?P<line>.+)$")

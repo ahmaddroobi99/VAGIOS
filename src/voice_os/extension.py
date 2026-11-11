@@ -9,8 +9,9 @@ import subprocess
 import time
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urlsplit
 
 from voice_os.amo import Addon, AddonLookupError, choose
 from voice_os.paths import DEBUG, STATE, append_private, open_private, private_dir
@@ -19,7 +20,6 @@ from voice_os.screen import (
     Screen,
     Shot,
     Word,
-    choose_confirm_button,
     choose_page_add_button,
     find_phrase,
     find_phrases,
@@ -27,7 +27,11 @@ from voice_os.screen import (
 
 HOME = "https://addons.mozilla.org/en-US/firefox/extensions/"
 SEARCH = "https://addons.mozilla.org/en-US/firefox/search/?q="
-THROWAWAY_PROFILE = STATE / "firefox-m3-profile"
+AMO_HOST = "addons.mozilla.org"
+# A throwaway profile is a folder firefox-<something> directly in this one (safe_profile): an allowlist.
+PROFILE_ROOT = STATE
+PROFILE_PREFIX = "firefox-"
+THROWAWAY_PROFILE = PROFILE_ROOT / "firefox-m3-profile"
 _DAILY_CMDLINE = "stage-desk/index.html"
 
 
@@ -63,7 +67,7 @@ class ExtensionInstaller:
             raise ActionError(f"I will not install {addon.name} without an id.")
         safe = safe_profile(self.profile)
         if safe is None:
-            raise ActionError("I will not install into the daily Firefox profile.")
+            raise ActionError(profile_refusal(self.profile))
         if not allowed_page(addon.page_url):
             raise ActionError("I will not open that page.")
         self.profile = safe
@@ -82,7 +86,7 @@ class ExtensionInstaller:
         # Do not click a Firefox window that is already open. That window may be the daily one.
         if not pending:
             return "There is no extension waiting to finish."
-        return "Say approve to install the extension."
+        return "Say approve submit to install the extension."
 
     def _check(self) -> None:
         if self.cancel is not None:
@@ -99,7 +103,7 @@ class ExtensionInstaller:
     def _open(self) -> None:
         safe = safe_profile(self.profile)
         if safe is None:
-            raise ActionError("I will not install into the daily Firefox profile.")
+            raise ActionError(profile_refusal(self.profile))
         self.profile = safe
         self._check()
         self.speaker("Opening the browser to extensions.")
@@ -170,8 +174,10 @@ class ExtensionInstaller:
         if not self._wait_addon_page(addon):
             self._note("download failed")
             raise ActionError(f"The page for {addon.name} did not open.")
-        # The button is white on blue. Give the page a few paints before falling back.
+        # The button is white on blue. Give the page a few paints before falling back. The address is read again
+        # before each try: the page may move off the site while it paints.
         for _ in range(4):
+            self._require_amo_address(addon)
             if self._click_add_button():
                 return
             time.sleep(0.6)
@@ -182,6 +188,13 @@ class ExtensionInstaller:
         raise ActionError(f"Could not find the download for {addon.name}.")
 
     def _settle(self, addon: Addon) -> None:
+        """Click Add on the install prompt that names this add-on, then wait for extensions.json to show it.
+
+        Only the prompt is clicked: a window of the throwaway profile (_find_prompt) whose heading names the approved
+        add-on, on its OCR-read Add beside Cancel (_click_prompt). Nothing on the page is clicked as a confirmation,
+        and no blue shape is clicked by its place. With no prompt in sight, the page's Add to Firefox is pressed
+        once more, only while the window is still that add-on's page.
+        """
         self.speaker(f"Finishing setup for {addon.name}.")
         assert self.wid is not None
         deadline = time.time() + 40
@@ -196,21 +209,14 @@ class ExtensionInstaller:
                 return
             # The install prompt is its own small window. It is not drawn inside the page.
             prompt = self._find_prompt()
-            if prompt is not None and clicked_confirm < 3 and self._click_prompt(prompt):
-                clicked_confirm += 1
-                time.sleep(1.2)
-                continue
-            shot = self._look()
-            confirm = _confirm_add(shot.words) or choose_confirm_button(shot.buttons())
-            if confirm is not None and clicked_confirm < 3:
-                self._note(f"confirm click {confirm.left},{confirm.top} {confirm.width}x{confirm.height}")
-                self.desktop.click_word(self.wid, confirm)
-                clicked_confirm += 1
-                time.sleep(1.2)
-                continue
-            if clicked_page < 1 and time.time() >= page_wait_until:
+            if prompt is not None:
+                if clicked_confirm < 3 and self._click_prompt(prompt, addon):
+                    clicked_confirm += 1
+                    time.sleep(1.2)
+                    continue
+            elif clicked_page < 1 and time.time() >= page_wait_until:
                 clicked_page += 1
-                if self._click_add_button():
+                if self._on_addon_page(addon) and self._require_amo_address(addon) and self._click_add_button():
                     page_wait_until = time.time() + 3
                     time.sleep(1.2)
                     continue
@@ -220,6 +226,34 @@ class ExtensionInstaller:
             return
         self._note("settle failed")
         raise ActionError(f"{addon.name} was not installed.")
+
+    def _require_amo_address(self, addon: Addon) -> bool:
+        """The page's final address, read from the address bar, is still on addons.mozilla.org; else ActionError.
+
+        The title alone does not prove it: a redirect after load, or another site's page titled with the add-on's
+        name, would pass. Read with pagecontrol.read_address (the clipboard is put back); an address that cannot
+        be read refuses too.
+        """
+        from voice_os import pagecontrol
+        from voice_os.cancel import CancelToken
+
+        assert self.wid is not None
+        ctx = SimpleNamespace(desktop=self.desktop, screen=self.screen, cancel=self.cancel or CancelToken())
+        address, problem = pagecontrol.read_address(ctx, self.wid)
+        if not address:
+            self._note(f"address not read: {problem}")
+            raise ActionError(f"I could not read the address of the page for {addon.name} ({problem}), "
+                              "so I did not press Add to Firefox.")
+        if not allowed_page(address):
+            self._note("address left addons.mozilla.org")
+            raise ActionError(f"The page for {addon.name} is not on addons.mozilla.org any more, "
+                              "so I did not press Add to Firefox.")
+        return True
+
+    def _on_addon_page(self, addon: Addon) -> bool:
+        assert self.wid is not None
+        title = _fold(self.desktop.title(self.wid))
+        return "search results" not in title and _fold(addon.name) in title and "extension" in title
 
     def _dismiss_done(self) -> None:
         words = self._read()
@@ -246,14 +280,16 @@ class ExtensionInstaller:
                 return wid
         return None
 
-    def _click_prompt(self, wid: int) -> bool:
+    def _click_prompt(self, wid: int, addon: Addon) -> bool:
+        """Click the prompt's Add, only when its words name ``addon`` and OCR read an Add right of Cancel."""
         # The install prompt is an override-redirect window. A window-relative click misses it.
         self._check()
         shot = self.screen.shot(wid)
+        if not names_addon(shot.words, addon.name):
+            self._note(f"prompt {wid} did not name the approved add-on")
+            return False
         confirm = _confirm_add(shot.words)
         if confirm is None:
-            confirm = choose_confirm_button(shot.buttons())
-        if confirm is None or confirm.text.lower() == "cancel":
             self._note(f"prompt {wid} had no Add button")
             return False
         # xwininfo's origin was 0,0 for this prompt, so a "screen" click landed on the page.
@@ -436,13 +472,18 @@ def prompt_screen_point(word: Word, geometry: tuple[int, int, int, int]) -> tupl
 
 
 def safe_profile(requested: str | None) -> str | None:
-    """A profile under this project, never the daily Firefox profile."""
+    """A throwaway profile: a folder named firefox-<something> directly inside PROFILE_ROOT (the state folder).
+
+    An allowlist. Any other folder is refused: the daily Firefox roots, the rest of the state folder (backups,
+    debug) and a link named firefox-... that leads out of it (the path is resolved first).
+    """
     path = Path(requested).expanduser() if requested else THROWAWAY_PROFILE
     try:
         resolved = path.resolve()
-    except OSError:
+        root = PROFILE_ROOT.resolve()
+    except (OSError, RuntimeError):
         return None
-    if _under_daily_firefox(resolved):
+    if resolved.parent != root or not resolved.name.startswith(PROFILE_PREFIX) or resolved.name == PROFILE_PREFIX:
         return None
     text = str(resolved)
     if any(mark in text for mark in ("\n", ";", "|", "&", "$", "`")):
@@ -450,20 +491,17 @@ def safe_profile(requested: str | None) -> str | None:
     return text
 
 
-def _under_daily_firefox(path: Path) -> bool:
-    if "fygc09xh.default" in path.parts:
-        return True
-    roots = (
-        Path.home() / "snap/firefox/common/.mozilla/firefox",
-        Path.home() / ".mozilla/firefox",
-    )
-    for root in roots:
-        try:
-            path.relative_to(root.resolve())
-        except (OSError, ValueError):
-            continue
-        return True
-    return False
+def profile_refusal(requested: str | None) -> str:
+    """Why safe_profile refused ``requested``, in words that are true for that folder."""
+    home = Path.home()
+    daily = (home / ".mozilla", home / "snap/firefox", home / ".config/mozilla", home / ".var/app/org.mozilla.firefox")
+    try:
+        resolved = Path(requested).expanduser().resolve() if requested else THROWAWAY_PROFILE
+    except (OSError, RuntimeError):
+        resolved = Path("/")
+    if any(resolved.is_relative_to(root) for root in daily):
+        return "I will not install into the daily Firefox profile."
+    return "I will only install into a throwaway Firefox profile: a folder named firefox- something in the state folder."
 
 
 def is_daily_firefox_pid(pid: int) -> bool:
@@ -500,11 +538,20 @@ def is_daily_firefox_pid(pid: int) -> bool:
 
 
 def allowed_page(url: str) -> bool:
+    """An https page on exactly addons.mozilla.org, read the same way by urlparse and by Firefox.
+
+    urlparse and a WHATWG URL parser disagree on some strings: Firefox reads a backslash as a slash, so in
+    ``https://evil.example\\@addons.mozilla.org/`` its host is evil.example, and the address bar takes a newline typed
+    after a URL as Return. So the URL must be printable ASCII with no backslash or whitespace, and its whole netloc
+    (no userinfo, no port, no trailing dot) must be the host.
+    """
+    if not url or not url.isascii() or any(ch == "\\" or ch.isspace() or not ch.isprintable() for ch in url):
+        return False
     try:
-        parsed = urlparse(url)
+        parsed = urlsplit(url)
     except ValueError:
         return False
-    return parsed.scheme == "https" and (parsed.hostname or "").lower() == "addons.mozilla.org"
+    return parsed.scheme == "https" and parsed.netloc == AMO_HOST
 
 
 def _is_page_title(title: str) -> bool:
@@ -524,6 +571,47 @@ def _query(name: str) -> str:
     from urllib.parse import quote_plus
 
     return quote_plus(name)
+
+
+def names_addon(words: list[Word], name: str) -> bool:
+    """True when the prompt's heading is "Add <name>?": a line that starts with Add, then exactly the name's words,
+    the last one ending with a question mark ("Add uBlock Origin?", not "Add uBlock Origin Lite?", not a permission
+    line that ends with the name). A heading Firefox wrapped onto the next OCR line counts as one line, only when the
+    two look like one heading (_continues)."""
+    wanted = ["add"] + [_bare(part) for part in name.split() if _bare(part)]
+    if len(wanted) < 2:
+        return False
+    lines: dict[tuple[int, int, int], list[Word]] = {}
+    for word in words:
+        if word.conf >= 30 and _bare(word.text):
+            lines.setdefault(word.line, []).append(word)
+    ordered = sorted((sorted(group, key=lambda item: item.left) for group in lines.values()),
+                     key=lambda group: min(item.top for item in group))
+    for index, first in enumerate(ordered):
+        candidates = [first]
+        if index + 1 < len(ordered) and _continues(first, ordered[index + 1]):
+            candidates.append(first + ordered[index + 1])
+        for heading in candidates:
+            if [_bare(item.text) for item in heading] == wanted and heading[-1].text.rstrip().endswith("?"):
+                return True
+    return False
+
+
+def _continues(first: list[Word], second: list[Word]) -> bool:
+    """``second`` is the wrapped rest of heading line ``first``: no question mark in ``first``, ``second`` directly
+    below it (its top at most 1.5 line heights lower), the same left edge (within 6 px) and the same text height
+    (within 20%, at least 3 px)."""
+    if any("?" in word.text for word in first):
+        return False
+    top, second_top = min(word.top for word in first), min(word.top for word in second)
+    height, second_height = max(word.height for word in first), max(word.height for word in second)
+    left, second_left = min(word.left for word in first), min(word.left for word in second)
+    return (0 < second_top - top <= 1.5 * height and abs(second_left - left) <= 6
+            and abs(second_height - height) <= max(3, 0.2 * height))
+
+
+def _bare(text: str) -> str:
+    return "".join(ch for ch in text.casefold() if ch.isalnum())
 
 
 def _confirm_add(words: list[Word]) -> Word | None:
