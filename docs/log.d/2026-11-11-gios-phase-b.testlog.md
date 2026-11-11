@@ -45,3 +45,13 @@ Not run: the whole suite (memory; by instruction), live checks (MANUAL-PENDING a
 | same | `drive.py`, final tables | 0 refused | PASS |
 | same | `pytest -q -p no:cacheprovider tests/test_lifecycle_states.py tests/test_recall.py tests/test_audit_log.py tests/test_longtask.py tests/test_orchestrator.py tests/test_supervise.py tests/test_resume.py tests/test_size_budget.py tests/test_private_state.py tests/test_task_approvals.py tests/test_cancel_safety.py tests/test_autonomy.py` | 239 passed, 199 subtests passed in 48.66s | PASS |
 | same | `mypy --strict src`; `ruff check src tests scripts`; `scripts/capability_catalog.py --check`; lines > 120 in the two files; `wc -l` ptt/autopilot | no issues (125 files); all checks passed; up to date; none; 1945 / 1092 | PASS |
+
+## Review round 3 polish (tree anchored to git commit times)
+
+| Tree (git) | Command | Result | Verdict |
+|---|---|---|---|
+| `0906275` + new tests (committed `91d96ba`) | `pytest -q -p no:cacheprovider tests/test_lifecycle_states.py` | 10 failed, 27 passed (no `level_of`; direct-call `waiting_approval → failed` refused) | FAIL (expected, test-first) |
+| `dc6e802` | same | 34 passed, 24 subtests passed in 26.74s | PASS |
+| `dc6e802` | `mypy --strict src`; `ruff check src tests scripts`; `scripts/capability_catalog.py --check` | no issues (125 files); all checks passed; up to date | PASS |
+| `fd37245` | `pytest -q -p no:cacheprovider` on lifecycle_states, recall, audit_log, longtask, orchestrator, supervise, resume, size_budget, private_state, task_approvals, cancel_safety, autonomy | 242 passed, 199 subtests passed in 48.79s | PASS |
+| `fd37245` (`date`: 14:04:47 → 14:09:56) | `flock /home/ahmad/Desktop/OS/state/pytest.lock /home/ahmad/Desktop/OS/.venv/bin/python -m pytest -q -p no:cacheprovider` (whole suite, once), output `state/backups/program/s2-2026-11-11/fullrun-gios-phase-b.txt` | **2531 passed, 1 warning, 6554 subtests passed in 306.80s**, exit 0; the warning is a `PyGIDeprecationWarning` (`GLib.unix_signal_add_full`) in `test_approvals` | PASS |

@@ -85,3 +85,14 @@ schema reading today's files (proposed). Proposed ones get no code until Ahmad a
 - Refused moves still refused, each driven (EXECUTION_STATE_MACHINE §3.1 table and §4): created → failed/blocked;
   ready → paused; recovering → waiting_approval/interrupted; paused → recovering/waiting_approval/interrupted;
   interrupted → ready/failed; failed → ready.
+
+## 2026-11-11 14:01 — Review round 3 (approve) polish
+
+- `SETTLED` stated as a task- and step-level rule (module comment, EXECUTION_STATE_MACHINE §2): at the command level
+  a verified `Task.status` goes on to the next step (finding 8).
+- Task `waiting_approval → failed` allowed as a direct-call-only move (`orchestrator.after_approval` `:434` without
+  `approving()` first), like the same call's step `pending → failed` (`:433`); the "only V1 makes them" wording fixed.
+- Citations: command `ready → cancelled` is `runtime.py:476` (`_stopped`); `:901` (`_dropped`) acts only on the
+  waiting step; `:506` sets blocked ("no longer valid").
+- `lifecycle_states.level_of(vocabulary)` (RUNTIME_TASK → command, STORED_TASK and AUTOPILOT → task, STORED_STEP →
+  step; OUTCOME and copies raise ValueError); its user is the conformance recorder, and an enforcing writer (unit 2).
