@@ -6,6 +6,8 @@ clicks and changes its title or picture as a real window would.
 
 from __future__ import annotations
 
+import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -60,7 +62,7 @@ class FakeScreen:
         self.popup_words = popup_words or {}
         self.reads = 0
 
-    def control_words(self, wid):
+    def control_words(self, wid, cancel=None):
         self.reads += 1
         return list(self.popup_words.get(wid, self.words))
 
@@ -388,7 +390,7 @@ class ClickTests(unittest.TestCase):
     def test_page_changed_during_ocr_is_not_pointed_at_or_clicked(self):
         desk, wid, actor = _setup(SAVE_BAR)
 
-        def read(_wid):
+        def read(_wid, cancel=None):
             desk.windows[wid]["title"] = "A different page"
             return SAVE_BAR
 
@@ -434,13 +436,62 @@ class ClickTests(unittest.TestCase):
     def test_stop_during_ocr_means_no_pointer_movement_or_click(self):
         desk, _wid, actor = _setup(SAVE_BAR)
 
-        def read(_wid):
+        def read(_wid, cancel=None):
             actor.cancel.cancel()
             return SAVE_BAR
 
         with patch.object(actor.runtime.screen, "control_words", side_effect=read):
             self.assertEqual(actor.accept("click save"), "Stopped.")
         self.assertEqual((desk.points, desk.clicks), ([], []))
+
+    def test_stop_while_the_words_are_read_ends_the_read_at_once(self):
+        # The step's token reaches the screen, whose OCR helpers it tracks (voice_os.screen._run): a slow read ends on
+        # Stop instead of when Tesseract exits.
+        desk, _wid, actor = _setup(SAVE_BAR)
+        tokens = []
+
+        def slow(_wid, cancel=None):
+            tokens.append(cancel)
+            end = time.monotonic() + 3.0
+            while time.monotonic() < end:
+                if cancel is not None and cancel.cancelled:
+                    raise Cancelled()
+                time.sleep(0.02)
+            return list(SAVE_BAR)
+
+        actor.runtime.screen.control_words = slow
+        threading.Timer(0.3, actor.cancel.cancel).start()
+        started = time.monotonic()
+        with self.assertRaises(Cancelled):
+            run_click({"label": "save", "index": "only"}, actor.runtime)
+        self.assertLess(time.monotonic() - started, 1.5)
+        self.assertEqual(tokens, [actor.runtime.cancel])
+        self.assertEqual(desk.clicks, [])
+
+    def test_stop_reaches_the_reads_of_a_confirming_labels_window_and_of_a_controls_words(self):
+        from voice_os.cancel import CancelToken
+        from voice_os.clicks import _shown, observe_context
+
+        desk, wid, _actor = _setup(SAVE_BAR)
+
+        def slow(_wid, cancel=None):
+            end = time.monotonic() + 3.0
+            while time.monotonic() < end:
+                if cancel is not None and cancel.cancelled:
+                    raise Cancelled()
+                time.sleep(0.02)
+            return list(SAVE_BAR)
+
+        screen = FakeScreen(SAVE_BAR)
+        screen.control_words = slow
+        for read in (lambda token: observe_context(desk, screen, wid, "notes.txt - Mousepad", "ok", cancel=token),
+                     lambda token: _shown(screen, wid, SAVE_BAR[1], cancel=token)):
+            token = CancelToken()
+            threading.Timer(0.3, token.cancel).start()
+            started = time.monotonic()
+            with self.assertRaises(Cancelled):
+                read(token)
+            self.assertLess(time.monotonic() - started, 1.5)
 
     def test_stop_immediately_after_click_interrupts_verification(self):
         desk, _wid, actor = _setup(SAVE_BAR)

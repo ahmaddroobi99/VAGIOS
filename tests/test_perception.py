@@ -13,8 +13,9 @@ import unittest
 from tests.test_bridge import PAGE, FirefoxDesk
 from voice_os.a11y import Control
 from voice_os.bridge import BridgedScreen, parse_snapshot
+from voice_os.cancel import CancelToken
 from voice_os.perception import (
-    ACCESSIBILITY, BRIDGE, OCR, TEXT, UIElement, fuse, inside, iou, locate, perceive, same_place,
+    ACCESSIBILITY, BRIDGE, OCR, TEXT, UIElement, fuse, inside, iou, locate, perceive, same_place, word_elements,
 )
 from voice_os.screen import Word
 
@@ -42,7 +43,7 @@ class Program:
     def accessible_controls(self, wid, wait=2.0):
         return list(self.controls)
 
-    def control_words(self, wid):
+    def control_words(self, wid, cancel=None):
         self.word_reads += 1
         return list(self.words)
 
@@ -162,10 +163,73 @@ class ConflictTests(unittest.TestCase):
         notice = _element(OCR, "Saved two minutes ago", (10, 300, 180, 14))
         self.assertEqual(fuse([save], [dialog_save, straddling, notice]), [save, dialog_save, straddling, notice])
 
+    def test_words_inside_a_large_element_that_its_name_does_not_hold_are_kept_as_their_own(self):
+        # A card link the page names, with a Delete button drawn on it that only OCR reads.
+        card = _element(BRIDGE, "Card: Weekly report", (0, 0, 800, 600), role="link")
+        delete = _element(OCR, "Delete", (100, 100, 40, 14))
+        self.assertFalse(same_place(card, delete))
+        self.assertEqual(fuse([card], [delete]), [card, delete])
+        self.assertEqual([found.element for found in locate(fuse([card], [delete]), "delete")], [delete])
+        # The card's own title read on it is the card, as a label is its button.
+        title = _element(OCR, "Weekly report", (20, 20, 120, 14))
+        self.assertEqual(fuse([card], [title, delete]), [card, delete])
+
+    def test_words_that_send_pay_or_delete_on_a_control_named_otherwise_stay_their_own(self):
+        # A page may name a button "Archive" or "Next" and draw "Delete" or "Pay now" on it: the drawn risky words are
+        # never hidden by the gentler name, so "where is delete" finds them and "click delete" asks for approve submit.
+        archive = _element(BRIDGE, "Archive", (0, 0, 120, 40))
+        delete = _element(OCR, "Delete", (35, 13, 50, 14))
+        self.assertEqual(fuse([archive], [delete]), [archive, delete])
+        self.assertEqual([found.tier for found in locate(fuse([archive], [delete]), "delete")], [3])
+        following = _element(ACCESSIBILITY, "Next", (0, 0, 160, 60))
+        pay = _element(OCR, "Pay now", (40, 16, 80, 28))
+        self.assertEqual(fuse([following], [pay]), [following, pay])
+        # A gentle misread on a control stays the control's, as before.
+        self.assertEqual(fuse([following], [_element(OCR, "Nest", (40, 16, 40, 28))]), [following])
+
+    def test_risky_words_split_across_runs_on_a_control_are_judged_together(self):
+        # A wide gap (page letter spacing) cuts "Check out" into two runs; neither half sends or pays alone.
+        for name, box, words, phrase in (
+                ("Next", (0, 0, 90, 30), (("Check", (8, 8, 30, 14)), ("out", (60, 8, 20, 14))), "check out"),
+                ("Next", (0, 0, 90, 30), (("Sign", (8, 8, 26, 14)), ("up", (64, 8, 16, 14))), "sign up"),
+                ("Settings", (0, 0, 110, 30), (("Close", (6, 8, 32, 14)), ("account", (60, 8, 46, 14))),
+                 "close account")):
+            with self.subTest(phrase=phrase):
+                control = _element(BRIDGE, name, box)
+                runs = [_element(OCR, text, place) for text, place in words]
+                fused = fuse([control], runs)
+                self.assertEqual(fused[0], control)
+                self.assertEqual([element.name for element in fused[1:]], [" ".join(text for text, _ in words)])
+                found = locate(fused, phrase)
+                self.assertEqual([item.tier for item in found], [3])
+        # Gentle words on a control stay its label, however they are cut.
+        nxt = _element(BRIDGE, "Next", (0, 0, 90, 30))
+        self.assertEqual(fuse([nxt], [_element(OCR, "Go", (8, 8, 16, 14)), _element(OCR, "on", (60, 8, 16, 14))]),
+                         [nxt])
+
+    def test_a_wide_row_keeps_its_own_label_but_not_other_words_on_it(self):
+        row = _element(ACCESSIBILITY, "Open", (0, 40, 300, 24), role="menu item")
+        self.assertEqual(fuse([row], [_element(OCR, "Open", (30, 45, 36, 14))]), [row])
+        shortcut = _element(OCR, "Remove", (220, 45, 54, 14))
+        self.assertEqual(fuse([row], [shortcut]), [row, shortcut])
+
     def test_one_sources_own_elements_are_never_merged(self):
         outer = _element(ACCESSIBILITY, "Documents", (0, 100, 300, 24), role="list item")
         button = _element(ACCESSIBILITY, "Open", (0, 100, 300, 24))
         self.assertEqual(fuse([outer, button]), [outer, button])
+
+
+class ReaderTests(unittest.TestCase):
+    def test_a_reader_that_cannot_take_the_token_fails_loudly_instead_of_reading_nothing(self):
+        class Old:
+            def control_words(self, wid):
+                return [_w("Save", 20, 10)]
+
+        token = CancelToken()
+        with self.assertRaises(TypeError):
+            word_elements(Old(), WID, cancel=token)
+        # Without a token the old reader is read as before.
+        self.assertEqual([element.name for element in word_elements(Old(), WID)], ["Save"])
 
 
 class LocateTests(unittest.TestCase):

@@ -13,6 +13,7 @@ from tests.test_clicks import ClickDesk, FakeScreen, _word
 from tests.test_controls import _actor
 from voice_os import hints
 from voice_os.clicks import tier_for_label
+from voice_os.contracts import Outcome, classify
 from voice_os.hints import (
     MAX_HINTS,
     NOTE,
@@ -577,6 +578,28 @@ class ClickTests(unittest.TestCase):
         record = actor.runtime.audit.records[-1]
         self.assertEqual((record["verified"], record["evidence"]), (False, "nothing changed after click"))
         self.assertEqual(len(desk.clicks), 1)
+
+    def test_a_click_after_which_its_window_is_no_longer_shown_is_unconfirmed(self):
+        # The shared verdict (voice_os.visualcheck.judge), as "click save" judges it: another window in front after
+        # the window went away proves nothing about what the click did.
+        desk, wid, actor, _overlay = self._shown()
+        other = desk.add("mousepad org.xfce.mousepad", "other - Mousepad")
+        # Behind the window in use.
+        desk.order.insert(0, desk.order.pop())
+
+        def close(_x, _y):
+            desk.windows[wid]["hidden"] = True
+            desk.active = other
+
+        desk.on_click = close
+        said = actor.accept("click three")
+        self.assertEqual(said, "I clicked number 3, close, in Mousepad, and then its window was no longer shown, so "
+                               "I cannot confirm what the click did. Check it before trying again.")
+        self.assertEqual(len(desk.clicks), 1)
+        record = actor.runtime.audit.records[-1]
+        self.assertEqual((record["capability"], record["verified"], record["evidence"]),
+                         ("click_hint", False, "window gone after click"))
+        self.assertEqual(classify(record), Outcome.UNKNOWN)
 
     def test_read_only_mode_never_clicks(self):
         desk, _wid, actor, _overlay = self._shown(read_only=True)

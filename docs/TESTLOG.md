@@ -2676,3 +2676,45 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
 - After (0e7304b), same 16 files as the first run: **380 passed, 1138 subtests passed in 43.22s**; Concurrency and
   DownloadRestart tests 5 runs in a row, 6 passed each. `mypy --strict src`: Success, 123 files. ruff: clean. ptt.py
   1964, autopilot.py 1092. PASS.
+
+## 2026-11-11 06:36 MST — sec-s2-perception-verification, fix/sec-s2-perception-verification on 24ad410
+
+- Before, on a copy of 24ad410 (state/backups/program/s2-2026-11-11/exports/perception-verification) with the new
+  tests, under the lock: `tests/test_perception.py tests/test_perception_paths.py tests/test_hints.py
+  tests/test_menus.py tests/test_keyactions.py tests/test_visualcheck.py`: **22 failed, 191 passed, 872 subtests**
+  (14 new tests and 8 "where is" expectations now quoting names). Output:
+  `state/backups/program/s2-2026-11-11/sec-s2-perception-verification.before.txt`. Repros seen: fuse kept only the
+  card; "click three", "click here" and "open the selection menu" said Clicked / menu open after the window vanished;
+  run_list_controls returned a list after Stop and run_locate raised only after the 3 s read; locate said "Say click
+  save and send then say approve submit to press it". The reverify test
+  `bridge--what-can-i-click-misses-bridge-roles.test.py` failed on 24ad410 ("firefox lists no named controls.") and
+  passes after (2 passed). ResolutionTests passes on both: it records the limitation, not a fix.
+- After, in the worktree under the lock: the batch's six files plus test_parse_golden, test_voice_regression, test_m2
+  and every test file importing perception, hints, menus, keyactions, screen or clicks (31 files): **819 passed,
+  2002 subtests, 1 warning** (PyGIDeprecationWarning in test_orb, unrelated) in 58.21 s. `mypy --strict src`:
+  Success, 123 files. ruff: all checks passed. `scripts/capability_catalog.py --check`: up to date. ptt.py 1964,
+  autopilot.py 1092 (unchanged).
+- Live checks (real Tesseract under Stop, a real page with a large card, real window closing on a click):
+  MANUAL-PENDING.
+
+## 2026-11-11 07:03 MST — sec-s2-perception-verification review rework
+
+- Before, on the 24ad410 copy with the reworked tests (`tests/test_perception.py tests/test_clicks.py tests/test_menus.py
+  tests/test_perception_paths.py`): **22 failed, 86 passed, 34 subtests**, including the new
+  test_words_that_send_pay_or_delete_on_a_control_named_otherwise_stay_their_own, test_clicks
+  test_stop_while_the_words_are_read_ends_the_read_at_once, and the menu test now asserting
+  `window gone after key` / UNKNOWN. ReaderTests passes on the base trivially (its word_elements has no cancel
+  parameter, so the call raises TypeError there too). Output:
+  `state/backups/program/s2-2026-11-11/sec-s2-perception-verification.rework-before.txt`.
+- After, in the worktree under the lock, the same 31 files as before plus test_contracts (32): **834 passed, 2031
+  subtests, 1 warning** (PyGIDeprecationWarning in test_orb, unrelated) in 57.83 s. `mypy --strict src`: Success, 123
+  files. `ruff check src tests scripts`: All checks passed. Catalog: up to date.
+
+## 2026-11-11 07:15 MST — sec-s2-perception-verification round-2 should-fixes
+
+- Before, on the 24ad410 copy: `tests/test_perception.py tests/test_clicks.py -k "split_across or
+  confirming_labels"`: **4 failed, 1 passed** (the three split-phrase subtests and the clicks Stop test). Output:
+  `state/backups/program/s2-2026-11-11/sec-s2-perception-verification.round2-before.txt`.
+- After, in the worktree under the lock, the same 32 files: **836 passed, 2034 subtests, 1 warning** (test_orb
+  PyGIDeprecationWarning, unrelated) in 61.38 s. `mypy --strict src`: Success, 123 files. ruff: All checks passed.
+  ptt.py 1964, autopilot.py 1092.
