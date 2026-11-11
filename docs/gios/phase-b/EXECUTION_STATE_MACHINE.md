@@ -281,7 +281,9 @@ each step's state. The table is deterministic data in `lifecycle_states`; the st
 **Atomic.** Check and write are one SQLite transaction: `BEGIN IMMEDIATE` (the write lock is taken before the row is
 read), the stored `status` and `step_states` read, the move checked **from the stored row, never from the caller's
 copy**, then `UPDATE … WHERE id = ? AND status = ? AND step_states = ?` with the row count verified (1, or the reason
-`CHANGED`). An in-process lock serialises the in-memory store's one shared connection. Tested with a second connection
+`CHANGED`). The row-count check is **defensive only** (belt and braces): `BEGIN IMMEDIATE` already holds the write lock
+between the read and the `UPDATE`, so no test reaches `CHANGED` (the independent review's mutation removing the branch
+survived the tests); it is not tested behaviour. An in-process lock serialises the in-memory store's one shared connection. Tested with a second connection
 holding the file's lock while a move waits (the move then sees the other writer's `cancelled` and is refused), and
 with two connections and two threads racing `completed` against `cancelled` (15 rounds each: exactly one wins).
 
@@ -294,18 +296,45 @@ in `orchestrator.resumable`).
 **Idempotency.** Writing the state the row already has is **no move**: allowed from every state, settled ones
 included, and the row's other fields (screen, specs, checkpoints) are written as given (`prepared` relies on it). So
 a retried `move`, `mark_step` or `checkpoint` of the same values leaves the same row, and a stale copy repeating a
-move another copy already made is a no-op. `confirm` was already keyed by (task, step).
+move another copy already made is a no-op. `confirm` was already keyed by (task, step). What a same-state write does
+**not** check: the goal, the steps' words, tiers, specs and checkpoints are written as given. One structural rule is
+checked: a **settled** row (`completed`, `failed`, `cancelled`) keeps its number of steps (reason `STEPS_CHANGED`;
+its step states are compared one for one, `zip(strict=True)`), so steps cannot be appended to or dropped from a finished
+task. An open row may still be written whole (its new steps start pending and are checked when they move); no
+production path changes a task's steps, and the recorder runs show no refusal from `src/` with this rule.
 
 **Rejection.** A refused write writes nothing and leaves the caller's object as it was. It is logged on stderr as one
 line, as the stores log their errors (`taskstore: refused task <id>: <from> -> <to> (<level> level): <reason>`; ids
 and stored words only, never the goal), kept in `TaskStore.refusals` (last 20), and raised as
 `taskstore.TransitionRefused` (a `ValueError`, what `move` already raised for a word that is no status) carrying a
 frozen `taskstore.Refusal(task_id, level, from_state, to_state, reason, index)`. Reasons: `NOT_ALLOWED` (the table),
-`NOT_A_RESUME`, `UNKNOWN` (a stored word this Voice OS does not know), `CHANGED`, `STORED`. **No caller catches it**: the
-run stops at the refused write, so nothing more of that task runs (tested: a task cancelled by another writer while
-its step ran stops before its next step). No caller's reply was changed. What a person would hear on a refusal is the
-window's existing reply for any error, "That did not finish." (`panel._worker`); no path the suite reaches makes a
-refused write.
+`NOT_A_RESUME`, `UNKNOWN` (a stored word this Voice OS does not know), `CHANGED` (defensive only), `STORED`,
+`STEPS_CHANGED`. **No caller catches it**: the run stops at the refused write, so nothing more of that task runs
+(tested: a task cancelled by another writer while its step ran stops before its next step). No caller's reply text was
+changed. What a person gets on a refusal, by path (read from the code; no path the suite reaches makes a refused write):
+
+| Path | What the person gets |
+|---|---|
+| Push-to-talk button (`panel._worker`, `panel.py:965-967`) | nothing spoken; the window's idle line shows "That did not finish." (with "The microphone is off.") |
+| Hands-free (`panel._hands_free_act`, `panel.py:1230-1231`) | nothing spoken and nothing shown beyond the resting line; the exception is printed on stderr |
+| A schedule firing (`actorschedules.py:183-184`) | the schedule is recorded `FAILED` (`TransitionRefused`) and the window says "Scheduled: <what>. That did not finish." (schedules run single commands through `runtime`, which writes no stored task, so this is not expected to happen) |
+
+**Known limit: a round id already stored.** `Autopilot.save` swallows an `OSError` (`autopilot.py:311-314`, disk full
+or a permission error). If a round was stored after the last save that worked and Voice OS then restarts, the restored
+plan counts fewer rounds than the task store holds, and its next round's id (`<plan>-<n>`) is one already stored:
+`create` refuses it (`STORED`) instead of overwriting that round's row, its budget and its confirmations. Driven by
+`CancelTaskTests.test_a_round_id_already_stored_*` (`tests/test_task_approvals.py`):
+
+- the first "continue the plan" after that restart is refused, and nothing runs;
+- the refused round was counted and saved before it started (`autopilot.py:674-680`), so **saying "continue the plan"
+  again** (in the same session or after another restart) goes on with a new round id, and the step that never ran
+  runs then, once, after its own approve;
+- if the plan file still cannot be written, each restart repeats that one refusal; **"cancel the task"** drops the plan
+  and its file, and nothing of it runs. The stored round the plan lost count of stays `failed`, and "resume the task"
+  then offers it on its own behind its approve, as for any failed task (unchanged behaviour).
+
+Plan ids are `uuid4` and the limit needs a failed save followed by a restart. Making the round id skip ids already
+stored belongs to a later unit (`autopilot.py` is at its line budget).
 
 **Stored data.** No schema change. Rows in states the tables cannot move out of (`completed`, `cancelled`) or with a
 word this Voice OS does not know load, list, are offered or not by `resumable`, are forgotten and trimmed exactly as
