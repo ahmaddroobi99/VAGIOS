@@ -46,6 +46,7 @@ from voice_os.paths import open_private, private_dir, set_aside, write_private
 
 if TYPE_CHECKING:
     from voice_os.files import ApprovedRoot
+    from voice_os.report import AgentSettings
 
 # How long a remembered item is kept after its last change. A week covers "yesterday's task" and the weekend.
 RETENTION_SECONDS = 7 * 24 * 3600.0
@@ -495,6 +496,9 @@ class ContextStore:
         # Items that expired, by what they were, for "open it again" after a week.
         self.expired: dict[str, str] = self._expired.setdefault(self._active_scope, {})
         self._seen: dict[tuple[str, str], str] = {}
+        # What each item was when it was loaded from the file (restore, enter), by scope: while the session still
+        # holds that, it is remembered, not seen in this session (planner_notes).
+        self._loaded: dict[tuple[str, str], str] = {}
         self._order = 0
         self._memory: sqlite3.Connection | None = None
         self._open()
@@ -771,6 +775,7 @@ class ContextStore:
                 item = BY_NAME[entry.item]
                 notes.update(item.load(entry.values))
                 self._seen[(self._active_scope, entry.item)] = _mark(_raw(item, notes))
+                self._loaded[(self._active_scope, entry.item)] = _mark(_raw(item, notes))
         return sum(1 for entry in self.entries.values() if entry.kept)
 
     def enter(self, notes: dict[str, Any]) -> None:
@@ -795,6 +800,7 @@ class ContextStore:
             entry = self.entries.get(item.name)
             if entry is not None and entry.values is not None:
                 notes.update(item.load(entry.values))
+                self._loaded[(scope, item.name)] = _mark(_raw(item, notes))
             elif entry is not None:
                 self.entries.pop(item.name)
             self._seen[(scope, item.name)] = _mark(_raw(item, notes))
@@ -1020,6 +1026,12 @@ class ContextStore:
         self._apply_scopes([(ALL, [], [ALL])])
         return said
 
+    def remembered_only(self, name: str, notes: dict[str, Any]) -> bool:
+        """True while the session holds an item exactly as it was loaded from the file: it was remembered, not seen
+        or made in this session (or in this project since it was entered)."""
+        loaded = self._loaded.get((self._active_scope, name), "")
+        return bool(loaded) and loaded == _mark(_raw(BY_NAME[name], notes))
+
     def not_removed(self, *, one: bool) -> str:
         """After a forget: "" when the file holds none of it, else what a reply says instead of "Forgotten" (the
         session let it go; the file refused, and the next write-through tries again, _apply_scopes)."""
@@ -1086,3 +1098,25 @@ class ContextStore:
         newest = self.newest()
         return newest.task if newest is not None else ""
 
+
+def planner_notes(notes: dict[str, Any], memory: ContextStore | None, *, cloud: bool,
+                  settings: AgentSettings) -> list[str]:
+    """The result titles and the page summary as the autopilot's observation gives them (voice_os.ptt Actor._observe):
+    what was loaded from the file and not seen again is labelled remembered, not on the screen (it may be a week old).
+    For a ``cloud`` planner, the titles only with cloud_choice_text or cloud_page_text (as voice_os.choose gives search
+    results to a cloud model) and the summary, derived from page text, only with cloud_page_text."""
+    titles = not cloud or settings.cloud_choice_text or settings.cloud_page_text
+    page_text = not cloud or settings.cloud_page_text
+    lines: list[str] = []
+    results = notes.get("results")
+    if titles and isinstance(results, list) and results:
+        listed = " | ".join(f"{number}. {title}" for number, title in enumerate(results[:10], 1))
+        old = memory is not None and memory.remembered_only("search", notes)
+        lines.append(("Results remembered from earlier, not on the screen: " if old else "Video results seen: ")
+                     + listed)
+    summary = notes.get("summary")
+    if page_text and isinstance(summary, str) and summary:
+        old = memory is not None and memory.remembered_only("summaries", notes)
+        lines.append(("Page summary remembered from earlier, not on the screen: " if old else "Last page summary: ")
+                     + summary)
+    return lines

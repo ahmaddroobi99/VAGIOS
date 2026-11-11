@@ -17,7 +17,7 @@ from voice_os.autopilot import Autopilot, Hooks as AutopilotHooks, explicit_goal
 from voice_os.awareness import open_windows
 from voice_os.report import is_cloud, load_settings as agent_settings
 from voice_os.cancel import CancelToken
-from voice_os.contextstore import ContextStore
+from voice_os.contextstore import ContextStore, planner_notes
 from voice_os.choose import liked
 from voice_os.recipes import recipe
 from voice_os.dictation import FieldDictation, Target, describe, window_in_use
@@ -987,7 +987,7 @@ class Actor:
         return self._ask_confirm(question, action, "run_plan", {"plan": question})
 
     def _observe(self) -> str:
-        """What the autopilot may see now. Titles always; command output and screen text as config/agent.txt allows."""
+        """What the autopilot may see now. Window titles always; the rest as config/agent.txt allows (planner_notes)."""
         settings = agent_settings()
         cloud = is_cloud(self.runtime.agent_model)
         lines: list[str] = []
@@ -1000,12 +1000,7 @@ class Actor:
         if listed:
             lines.append("Open windows: " + ", ".join(listed[:12]))
         notes = self.runtime.notes
-        results = notes.get("results")
-        if isinstance(results, list) and results:
-            lines.append("Video results seen: " + " | ".join(f"{n}. {t}" for n, t in enumerate(results[:10], 1)))
-        summary = notes.get("summary")
-        if isinstance(summary, str) and summary:
-            lines.append(f"Last page summary: {summary}")
+        lines += planner_notes(notes, self.memory, cloud=cloud, settings=settings)
         command = notes.get("command")
         if command is not None and hasattr(command, "observed") and (not cloud or settings.cloud_command_output):
             lines.append(f"Last command, {command.command}, exit code {command.exit_code}:\n{command.observed()}")

@@ -27,9 +27,11 @@ from voice_os.cancel import CancelToken
 from voice_os.contextstore import (
     OPENED_FILE, OPENED_PAGE, RETENTION_SECONDS, ContextStore, clean_link, clean_path, clean_text, opened_page,
 )
+from voice_os import ptt
 from voice_os.fileagent import run_forget_context, verify_forget_context
 from voice_os.options import place
 from voice_os.ptt import Actor
+from voice_os.report import AgentSettings
 
 WIKI = "https://en.wikipedia.org/wiki/Kalman_filter"
 
@@ -777,6 +779,59 @@ class WriteFailureTests(Base):
         with sqlite3.connect(self.path) as db:
             db.execute("INSERT INTO items VALUES ('two', 'page', '', '{}', 0, 0, 9e12, '', '', '', 0)")
         self.assertFalse(verify_forget_context({}, ctx, said)[0])
+
+
+class Cloud:
+    cloud = True
+
+
+class PlannerNoteTests(unittest.TestCase):
+    """S2 2026-11-11, memory/stale-memory-to-planner: what the window restored from the file is not told to the
+    autopilot as on the screen, and a page summary reaches a cloud planner only while cloud_page_text allows."""
+
+    setUp = ActorTests.setUp
+    actor = ActorTests.actor
+
+    def _restarted(self) -> Actor:
+        first = self.actor()
+        first.runtime.notes.update({"results": ["Kalman Filter Tutorial", "Kalman filter - Wikipedia"],
+                                    "last_search": ("web", "kalman filter"),
+                                    "summary": "It explains how the filter estimates a state.", "summary_url": WIKI})
+        first.memory.sync(first.runtime.notes)
+        return self.actor()
+
+    def test_restored_results_and_summary_are_labelled_remembered_not_on_the_screen(self):
+        again = self._restarted()
+        self.assertIn("results", again.runtime.notes)
+        seen = again._observe()
+        self.assertNotIn("Video results seen", seen)
+        self.assertNotIn("Last page summary", seen)
+        self.assertIn("Results remembered from earlier, not on the screen: 1. Kalman Filter Tutorial | 2. "
+                      "Kalman filter - Wikipedia", seen)
+        self.assertIn("Page summary remembered from earlier, not on the screen: It explains how the filter "
+                      "estimates a state.", seen)
+        # Seen anew in this session, they are what was just seen.
+        again.runtime.notes["results"] = ["Kalman filter talk"]
+        self.assertIn("Video results seen: 1. Kalman filter talk", again._observe())
+
+    def test_the_summary_reaches_a_cloud_planner_only_with_cloud_page_text(self):
+        again = self._restarted()
+        again.runtime.agent_model = Cloud()
+        again.runtime.notes["summary"] = "A summary made in this session."
+        with mock.patch.object(ptt, "agent_settings", lambda: AgentSettings(cloud_page_text=False)):
+            self.assertNotIn("summary", again._observe())
+        with mock.patch.object(ptt, "agent_settings", lambda: AgentSettings(cloud_page_text=True)):
+            self.assertIn("Last page summary: A summary made in this session.", again._observe())
+
+    def test_result_titles_reach_a_cloud_planner_as_choose_gives_them(self):
+        # Review should-fix 2: search results are page text (voice_os.choose._shares_options).
+        again = self._restarted()
+        again.runtime.agent_model = Cloud()
+        for page_text, choice_text, shown in ((False, False, False), (True, False, True), (False, True, True)):
+            settings = AgentSettings(cloud_page_text=page_text, cloud_choice_text=choice_text)
+            with self.subTest(page_text=page_text, choice_text=choice_text), \
+                    mock.patch.object(ptt, "agent_settings", lambda settings=settings: settings):
+                self.assertEqual("Kalman Filter Tutorial" in again._observe(), shown)
 
 
 if __name__ == "__main__":
