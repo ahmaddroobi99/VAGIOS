@@ -1136,5 +1136,28 @@ class CollectSeparatorTests(unittest.TestCase):
                 self.assertIn("- z ran", (repo / "docs/TESTLOG.md").read_text(encoding="utf-8"))
 
 
+class StatusOwnerTests(unittest.TestCase):
+    def test_changing_another_batchs_status_file_is_advised(self):
+        repo = _repo(self)
+        _write(repo, "docs/status.d/other.md", "# other\n")
+        _write(repo, "docs/status.d/feature.md", "# feature\n")
+        _commit(repo, "docs(status): two batches")
+        _git(repo, "tag", "-f", "base")
+        _write(repo, "docs/status.d/feature.md", "# feature, in review\n")
+        for change in ("overwrite", "delete"):
+            with self.subTest(change=change):
+                if change == "overwrite":
+                    _write(repo, "docs/status.d/other.md", "# other, rewritten\n")
+                else:
+                    (repo / "docs/status.d/other.md").unlink()
+                code, report, out = _gate(repo, "--base", "base", "--checks", "logs", "--strict-logs")
+                self.assertEqual(code, 0, out)
+                advice = _advice(report, "logs")
+                self.assertEqual([found["path"] for found in advice], ["docs/status.d/other.md"], out)
+                self.assertIn("other", str(advice[0]["message"]))
+                code, report, out = _gate(repo, "--base", "base", "--checks", "logs", "--integrator")
+                self.assertEqual((code, report["advisories"]), (0, []), out)
+
+
 if __name__ == "__main__":
     unittest.main()

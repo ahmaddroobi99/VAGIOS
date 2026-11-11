@@ -72,7 +72,9 @@ def _real_date(text: str) -> bool:
 def findings(base: Tree, trees: list[Tree], *, integrator: bool, branch: str | None = None) -> list[Finding]:
     """What the entry-file rule finds: a shared doc edited by a branch that is not the integrator's, and an entry
     file whose name does not follow the pattern or whose date is not a real date. An entry file named for another
-    batch than ``branch`` (the last part of the branch name) is advice: a rework branch may have another name."""
+    batch than ``branch`` (the last part of the branch name) is advice: a rework branch may have another name. So is
+    a docs/status.d file the base has, overwritten or removed by a branch whose name is not that batch's: a status
+    file is its batch's own (the integrator, which folds and removes them, gets no such advice)."""
     found: list[Finding] = []
     if not integrator:
         for path in SHARED_DOCS:
@@ -106,6 +108,18 @@ def findings(base: Tree, trees: list[Tree], *, integrator: bool, branch: str | N
                     continue
                 if finding not in found:
                     found.append(finding)
+    if not integrator and branch:
+        for path in base.list(STATUS_DIR):
+            match = _NAMES[STATUS_DIR].match(path[len(STATUS_DIR) + 1:])
+            if match is None or match["batch"] == branch:
+                continue
+            before = base.read(path)
+            where = [tree.name for tree in trees if tree.read(path) != before]
+            if where:
+                found.append(Finding(f"{path} is batch {match['batch']!r}'s status, and this branch ({branch!r}) "
+                                     f"changes or removes it (in {', '.join(where)})", f"restore it (git checkout "
+                                     f"<base> -- {path}) and write docs/status.d/{branch}.md, unless this branch is "
+                                     "that batch's rework", path, advice=True))
     return found
 
 
