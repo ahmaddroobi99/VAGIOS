@@ -448,6 +448,11 @@ def _indent(line: str) -> int:
     return len(line) - len(line.lstrip())
 
 
+def _deeper(line: str, indent: int) -> bool:
+    """A line under a name at ``indent``: indented deeper, or a YAML list item at the same indent."""
+    return _indent(line) > indent or (_indent(line) == indent and line.lstrip().startswith("- "))
+
+
 def _value_lines(lines: list[str]) -> set[int]:
     """The indexes of the lines that hold the value of a name _OPEN_LABEL finds with no value on its own line: to the
     bracket that closes the opening one, the end of a backslash continuation (comment lines in it included), the
@@ -483,14 +488,11 @@ def _value_lines(lines: list[str]) -> set[int]:
                 if opener in lines[after - 1]:
                     break
         else:
-            def deeper(line: str) -> bool:
-                return _indent(line) > indent or (_indent(line) == indent and line.lstrip().startswith("- "))
-
             while after < len(lines):
                 ahead = after
                 while ahead < len(lines) and not lines[ahead].strip():
                     ahead += 1
-                if ahead == len(lines) or not deeper(lines[ahead]):
+                if ahead == len(lines) or not _deeper(lines[ahead], indent):
                     break
                 found.update(range(after, ahead + 1))
                 after = ahead + 1
