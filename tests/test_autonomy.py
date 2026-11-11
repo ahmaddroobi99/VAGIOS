@@ -294,7 +294,9 @@ class CommandTests(unittest.TestCase):
             self.assertTrue(ok, evidence)
             self.assertIn("exit 1 (find: some folders could not be read)", evidence)
             # stderr is in the output too, so output alone proves nothing: a read that failed is not verified.
-            for line, code in (("cat missing.txt", 1), ("ls nothere", 2), ("git status", 128)):
+            # find and du of a name that is not there exit 1 with only their own complaint: nothing was read.
+            for line, code in (("cat missing.txt", 1), ("ls nothere", 2), ("git status", 128), ("find nothere", 1),
+                               ("du nothere", 1)):
                 arguments = {"project": "demo", "line": line}
                 said = commands.run_command(arguments, ctx)
                 self.assertIn(f"exit code {code}", said)

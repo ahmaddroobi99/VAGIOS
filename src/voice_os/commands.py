@@ -559,15 +559,17 @@ _READ_EXITS: dict[tuple[str, ...], str] = {
     ("du",): "du: some folders could not be read",
     ("which",): "which: not found",
     ("pip", "show"): "pip show: not installed",
-    ("git", "grep"): "no match",
-    ("diff",): "the files differ",
 }
+# Of those, the reads that also exit 1 when they read nothing at all ("find nothere"): verified only with a line of
+# their output that is not their own complaint, so a found file or a size is there.
+_PARTIAL = frozenset({("find",), ("du",)})
 
 
 def verify_run_command(arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     """Verified when the command exited 0, so a failed build, switch, script or read is never recorded as done and a
     later plan step does not build on a state never reached. The one exception is a tier-0 read whose exit 1 means a
-    partial read or no match (_READ_EXITS): verified, and the evidence says what that exit means."""
+    partial read or no match (_READ_EXITS; for find and du only with a result line, _PARTIAL): verified, and the
+    evidence says what that exit means."""
     run = ctx.notes.get("command")
     if not isinstance(run, CommandRun) or run.timed_out or run.exit_code is None or not said.startswith("Ran "):
         return False, said
@@ -575,7 +577,11 @@ def verify_run_command(arguments: dict[str, str], ctx: Any, said: str) -> tuple[
         return True, f"exit 0; log {run.log}"
     checked = parse_line(arguments.get("line", ""))
     meaning = "" if isinstance(checked, str) or checked.tier != 0 else _READ_EXITS.get(checked.rule.prefix, "")
-    if run.exit_code == 1 and meaning:
+    if run.exit_code == 1 and meaning and not isinstance(checked, str):
+        if checked.rule.prefix in _PARTIAL:
+            own = f"{checked.argv[0]}:"
+            if not any(line.strip() and not line.startswith(own) for line in run.output.splitlines()):
+                return False, f"exit 1 ({checked.argv[0]} read nothing); log {run.log}"
         return True, f"exit 1 ({meaning}); log {run.log}"
     return False, f"exit {run.exit_code}; log {run.log}"
 
