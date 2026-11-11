@@ -2878,3 +2878,15 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9` (24ad410 + the reviewe
 - **"forget the context" with a copy left** names it and is not marked done; it no longer says "Forgotten".
 - **Output cap wording**: checked every 0.5 s, so a fast writer can pass 16 MB briefly before it is stopped and its file
   cut; a bound on what is kept, not on what is written meanwhile.
+
+## 2026-11-11 — sec-s3-memory-durability-retention review round 2
+
+- **Set aside only on damage SQLite reports** (a sqlite3.DatabaseError that is not an OperationalError). ValueError,
+  TypeError, KeyError and AttributeError at start join OSError and other errors: the file is left as it is, memory is
+  this session's only, and the problem is said. Rows of another shape never raise (they are deleted by `_DAMAGED`, a
+  value of another shape is ignored by `_cleaned`). This replaces round 1's row-shape errors in the set-aside branch.
+- **A copy that cannot be deleted never stops the start**: an OSError on unlinking the copy that held a waiting forget
+  is said with the copy's name ("Delete it yourself …"); a damaged file that cannot be moved aside or replaced leaves
+  the store in memory with the reason.
+- **Known limit (KNOWN_LIMITS MEM-006):** a transient "database disk image is malformed" (a network filesystem, say)
+  sets the file aside like real damage; the copy is kept 7 days and can be put back by hand while Voice OS is stopped.

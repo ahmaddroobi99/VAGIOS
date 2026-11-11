@@ -2952,3 +2952,13 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9`.
   no file in the state folder holds b"Kalman".
 - `mypy --strict src`: Success, 123 files. ruff (src tests scripts): clean. scripts/gate.py: not on this base.
   ptt.py 1945, autopilot.py 1092 (unchanged).
+
+## 2026-11-11 09:15 MST — sec-s3-memory-durability-retention review round 2
+
+- Fail-before on d8e7439 (under the lock, test_contextstore DamageTests with the new tests): **7 failed** (a
+  ValueError/TypeError/KeyError/AttributeError at start set the file aside; a PermissionError on unlinking the
+  forgotten copy raised out of ContextStore(); a set_aside PermissionError raised out of ContextStore()). The
+  word-for-word forget-the-context reply test passed before too (it guards round 1's fix).
+- After: the same 48 targeted files: **1039 passed, 2675 subtests, 170.14 s**. PASS.
+- `mypy --strict src`: Success, 123 files. ruff (src tests scripts): clean. scripts/gate.py: not on this base.
+  ptt.py 1945, autopilot.py 1092 (unchanged).
