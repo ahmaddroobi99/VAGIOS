@@ -1,6 +1,7 @@
 // Voice OS Bridge, browser side: asks Voice OS on 127.0.0.1 for work and answers with the active tab's controls
 // or its readable text. Only after pairing (port and token saved in the options page). It never runs anything Voice
-// OS sends: the requests it knows are "snapshot" and "text", and its answer goes only to 127.0.0.1.
+// OS sends: the requests it knows are "snapshot" and "text", and its answer goes only to 127.0.0.1. Private windows
+// are never read.
 "use strict";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -14,15 +15,17 @@ const visited = new Map();
 function plain(address) {
   try {
     const url = new URL(address);
-    if (url.protocol !== "https:" && url.protocol !== "http:" && url.protocol !== "file:") return "";
+    // A file's origin is "null": its place is file:// and its path.
+    if (url.protocol === "file:") return ("file://" + url.pathname).slice(0, 2000);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return "";
     return (url.origin + url.pathname).slice(0, 2000);
   } catch (error) {
     return "";
   }
 }
 
-browser.tabs.onUpdated.addListener((tabId, change) => {
-  if (!change.url) return;
+browser.tabs.onUpdated.addListener((tabId, change, tab) => {
+  if (!change.url || (tab && tab.incognito)) return;
   const place = plain(change.url);
   if (!place) return;
   const list = visited.get(tabId) || [];
@@ -61,7 +64,8 @@ async function tabOnly(tab) {
 
 async function answer(kind) {
   const [tab] = await browser.tabs.query({ active: true, lastFocusedWindow: true });
-  if (!tab || tab.id === undefined) return null;
+  // A private window's tab is never reported (the manifest also keeps the add-on out of private windows).
+  if (!tab || tab.id === undefined || tab.incognito) return null;
   let page = null;
   try {
     page = await browser.tabs.sendMessage(tab.id, { kind });

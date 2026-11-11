@@ -1,9 +1,10 @@
 {
   "manifest_version": 2,
   "name": "Voice OS Bridge",
-  "version": "0.2.1",
-  "description": "Tells Voice OS on this computer which buttons, links and fields the active tab has, and its text when asked, after you pair it. It reads only: it never clicks or types, and never sends what is in form fields.",
+  "version": "0.2.2",
+  "description": "Tells Voice OS on this computer which buttons, links and fields the active tab has, and its text when asked, after you pair it. It reads only: it never clicks or types, and never sends what is in form fields. It never reads private windows.",
   "permissions": ["tabs", "storage", "http://127.0.0.1/*"],
+  "incognito": "not_allowed",
   "content_scripts": [{"matches": ["<all_urls>"], "js": ["content.js"], "run_at": "document_idle"}],
   "background": {"scripts": ["background.js"]},
   "options_ui": {"page": "options.html"},
