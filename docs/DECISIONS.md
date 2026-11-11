@@ -2873,3 +2873,31 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9` (24ad410 + the reviewe
   explicit confirmation. SIGKILL throws away unsaved work and ends terminal sessions irreversibly, so tier 3 does
   not contradict SPEC. It does change the earlier design table (SYSTEM_DESIGN_HANDOFF: force quit tier 2), which is
   updated. The tier change was kept in 151b3f8 with the preview, not split out.
+
+## 2026-11-11 — sec-s3-process-and-git-hardening, review round 2
+
+- **Every readgit override goes by environment.** `readgit.prepare` passes all its settings as
+  GIT_CONFIG_COUNT/KEY_n/VALUE_n: `-c` splits at the first "=", so a filter driver named "a=b" escaped
+  `-c filter.a=b.clean=` (reproduced: its clean command ran on diff and diff --numstat HEAD).
+- **No signature program on tier-0 reads.** `gpg.program`, `gpg.openpgp.program`, `gpg.ssh.program` and
+  `gpg.x509.program` are `false` and `format.pretty` is `medium` (git's default): a repository format with %G?
+  ran its gpg program (or gpg.ssh.program with gpg.format=ssh) on `git log` and `git show`, whatever
+  log.showSignature said.
+- **readgit fails closed.** The config is read once (`git config --list -z`, includes followed). If that fails or
+  takes over 10 s (an include of a FIFO), git is not run and the reason is said. `core.worktree` that is not the
+  project folder is refused (it made `git diff` print a file outside the project).
+- **git fetch (tier 1, no approve) refuses commands named by the project's own config.** Local- or worktree-scope
+  `core.sshCommand`, `core.gitProxy`, `core.askPass`, `credential[.<url>].helper`,
+  `remote.<name>.uploadpack/receivepack/vcs` and `protocol[.<name>].allow` refuse the fetch and are named. The
+  user's global settings still apply. Refusing was chosen over overriding: an override cannot unset a key, and
+  protocol.allow replaces ext's "never" default. Every fetch also gets core.hooksPath=/dev/null,
+  core.fsmonitor=false, fetch.recurseSubmodules=false, maintenance.auto=false and gc.auto=0, and an unreadable
+  config refuses it. `_remote_problem`'s `git remote` goes through readgit. Reproduced locally with no network:
+  core.sshCommand on an ssh:// remote, uploadpack on a folder remote, ext:: with protocol.ext.allow.
+  credential.helper was not reproduced (it needs an http remote) and is refused on its name alone.
+- **The quit approve binds counts, not programs.** `terminal_work` says the number of terminals and the agent
+  sessions by kind (with or without a terminal; an agent below an agent is that session's work). Programs coming
+  and going in a terminal no longer void the approval; a new terminal or session still does. This replaces the
+  "named by comm" part of the first entry.
+- **The force quit tier is its own commit.** b3c5644 puts force_stop_app back to tier 2 everywhere. 325a8e2 is
+  exactly its inverse (tier 3: code, tests, CAPABILITIES.md, user docs), so `git revert 325a8e2` restores tier 2.
