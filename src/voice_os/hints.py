@@ -48,7 +48,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from voice_os import clicks
-from voice_os.clicks import AGREE, CONTEXT_WORDS, IN_DIALOG, ClickTarget, confirm_label, in_order, _look, changed, consequential, tier_for_label
+from voice_os.clicks import AGREE, CHOOSER_REFUSAL, CONTEXT_WORDS, IN_DIALOG, ClickTarget, browser_file_chooser, confirm_label, in_order, _look, changed, consequential, tier_for_label
 from voice_os.dictation import plain_title, window_in_use
 from voice_os.packs import Match, Pack, PackCapability
 from voice_os.pagecontrol import robot_check
@@ -398,6 +398,8 @@ def run_show_hints(_arguments: dict[str, str], ctx: Any) -> str:
         return "I do not number or click things in the terminal."
     if ctx.screen is None:
         return "I cannot read the screen."
+    if browser_file_chooser(ctx.desktop, target.wid, target.title):
+        return CHOOSER_REFUSAL
     menu = _menu_problem(ctx.desktop, target.wid, target.label,
                          f"{target.label} has a menu open. Close it first, or say click and the words on the menu.")
     if menu:

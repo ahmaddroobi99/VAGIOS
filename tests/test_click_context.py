@@ -111,5 +111,30 @@ class ConfirmByNumberTests(unittest.TestCase):
         self.assertEqual(desk.clicks, [])
 
 
+CHOOSER = [*_words("report.pdf", 200, 200), *_words("Cancel", 300, 500), *_words("Open", 420, 500)]
+
+
+class FileChooserTests(unittest.TestCase):
+    def test_nothing_is_clicked_in_a_browsers_file_chooser(self):
+        for cls in ("firefox firefox", "navigator firefox_firefox", "xdg-desktop-portal-gtk Xdg-desktop-portal-gtk"):
+            for label in ("open", "report.pdf", "cancel"):
+                with self.subTest(cls=cls, label=label):
+                    desk, _wid, actor = _dialog(CHOOSER, "File Upload", cls=cls)
+                    said = actor.accept(f"click {label}")
+                    self.assertEqual(said, "I do not click in a browser's file chooser: the file picked there goes "
+                                           "to the web page. Pick it yourself, or say press escape.")
+                    self.assertEqual(desk.clicks, [])
+
+    def test_nothing_is_numbered_in_a_browsers_file_chooser(self):
+        desk, _wid, actor = _dialog(CHOOSER, "File Upload", cls="firefox firefox", hints=True)
+        self.assertEqual(actor.accept("show numbers"), "I do not click in a browser's file chooser: the file picked "
+                                                       "there goes to the web page. Pick it yourself, or say press escape.")
+        self.assertEqual(desk.clicks, [])
+
+    def test_an_editors_own_open_dialog_is_still_clicked(self):
+        desk, _wid, actor = _dialog(CHOOSER, "Open File", cls="mousepad org.xfce.mousepad")
+        self.assertEqual(actor.accept("click report.pdf"), "Clicked report.pdf in Mousepad.")
+
+
 if __name__ == "__main__":
     unittest.main()

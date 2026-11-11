@@ -158,6 +158,14 @@ CONFIRM_LABELS = AGREE | frozenset({"continue", "proceed", "done", "next", "got 
 CONTEXT_WORDS = 3
 # What voice_os.hints adds to a number's label in a dialog, so its tier is the dialog's.
 IN_DIALOG = "in a dialog"
+# Firefox's and Chromium's file chooser (their own dialog, or the desktop portal's): the file picked there is handed
+# to the web page, an upload, so nothing is clicked in it (s1-file-chooser-upload-tier-1).
+CHOOSER_REFUSAL = ("I do not click in a browser's file chooser: the file picked there goes to the web page. "
+                   "Pick it yourself, or say press escape.")
+_BROWSERS = ("firefox", "librewolf", "chromium", "chrome", "brave", "vivaldi", "opera", "epiphany")
+_CHOOSER_TITLE = re.compile(r"\b(?:file upload|upload|(?:open|choose|select) (?:a )?files?)\b")
+
+
 def _tokens(text: str) -> list[str]:
     return re.findall(r"[a-z0-9]+", text.casefold())
 
@@ -185,6 +193,19 @@ def _window_kind(desktop: Any, wid: int) -> str:
         return str(desktop.window_kind(wid) or "")
     except Exception:
         return ""
+
+
+def browser_file_chooser(desktop: Any, wid: int, title: str) -> bool:
+    """True when the window is a browser's file chooser: a browser's dialog titled as one ("File Upload", "Open
+    File"), or the desktop portal's chooser for an upload."""
+    try:
+        classes = str(desktop.wm_class(wid) or "").casefold()
+    except Exception:
+        classes = ""
+    named = _CHOOSER_TITLE.search(" ".join(_tokens(title))) is not None
+    if "xdg-desktop-portal" in classes:
+        return "upload" in _tokens(title)
+    return named and _window_kind(desktop, wid) == "dialog" and any(name in classes for name in _BROWSERS)
 
 
 def observe_context(desktop: Any, screen: Any, wid: int, title: str, label: str) -> str:
@@ -226,12 +247,14 @@ def context_phrase(label: str, context: str) -> str:
 
 def bind_click_context(arguments: dict[str, str], ctx: Any) -> str:
     """Before the tier and any approval: the window the click would land in is observed into ``context``, replacing
-    any given, so the approval covers that dialog; "" when bound, else what to say."""
+    any given, so the approval covers that dialog; "" when bound, else what to say (a browser's file chooser)."""
     arguments.pop("context", None)
     target = window_in_use(ctx.desktop)
     if target is None or target.kind == "terminal" or getattr(ctx, "screen", None) is None:
         # run_click says why it cannot click.
         return ""
+    if browser_file_chooser(ctx.desktop, target.wid, target.title):
+        return CHOOSER_REFUSAL
     arguments["context"] = observe_context(ctx.desktop, ctx.screen, target.wid, target.title,
                                            str(arguments.get("label", "")))
     return ""
@@ -475,6 +498,8 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
         return "I will not click in the terminal."
     if ctx.screen is None:
         return "I cannot read the screen."
+    if browser_file_chooser(desktop, target.wid, target.title):
+        return CHOOSER_REFUSAL
     if confirm_label(label):
         # The window is read again: a dialog that now asks more than the one this was asked and approved in.
         bound = context_tier(label, arguments.get("context", ""))
