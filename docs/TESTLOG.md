@@ -2067,6 +2067,132 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
   scripts`: All checks passed! `scripts/capability_catalog.py --check`: up to date. `ptt.py` 1987,
   `autopilot.py` 1092, unchanged.
 
+## 2026-11-10 — sec-s1-schedule-fire-binding (`fix/sec-s1-schedule-fire-binding`, base `f50a5fd`)
+
+- **Fail before:** `tests/test_schedules.py`, copied into an export of `f50a5fd`
+  (`state/backups/program/overnight-2026-11-11/exports/sec-s1-f50a5fd`, PYTHONPATH set to the export), under the
+  lock: 14 failed, 21 passed. Observed on the base:
+  - s1: "at nine pm click ok" was previewed as "It runs without asking, as when you say it." A `click ok` that
+    fell due clicked: "Scheduled: click ok. I clicked ok in git-cola, but nothing visible changed." The same
+    happened for "click continue", "click the third button" and "switch to the next tab". "press enter" was kept
+    at tier 3.
+  - s2: with an autofix lease open for `run_tests` in calc, a scheduled "run the tests of calc", previewed as "It
+    will ask you to say approve each time", ran unasked: "Scheduled: run the tests of calc. Tests of calc, … 2
+    failed." When the words planned to `launch_application` at fire time, the run tried to open Mousepad.
+    No `run_schedule` audit row was written.
+  - s3: no outcome was kept in the file (KeyError 'outcome'), and an expired question produced no record and
+    nothing was said.
+- **Pass after (worktree):** `tests/test_schedules.py` 30 passed, 15 subtests passed. The new tests are in
+  `FireBindingTests`. `FireTests.test_a_due_task_runs…` now finds the step's row before the `run_schedule` row.
+  `tests/test_action_specs.py` (`click send` is now refused, not kept at tier 3) 26 passed, 26 subtests.
+- **Targeted runs under the lock:**
+  - test_schedules, test_action_specs, test_approvals, test_autofix, test_parse_golden, test_voice_regression,
+    test_m2, test_voice_conditions, test_agentjobs, test_clicks, test_bound_targets: 281 passed + the
+    action_specs fix (26 passed) on a rerun.
+  - test_context, test_autonomy, test_capability_contract, test_engine, test_commands, test_cancel_safety,
+    test_fileagent, test_faults, test_fuzzy, test_plan_eval, test_remember, test_injection: 301 passed, 1797
+    subtests.
+  - test_m6, test_m3, test_target_faults, test_planning, test_webcatalog, test_step_tokens, test_taskplan: 119
+    passed, 1024 subtests.
+- **Static checks:** `mypy --strict src`: Success, 118 source files. `ruff check src tests scripts`: All checks
+  passed! `capability_catalog.py --check`: up to date. ptt.py is 1987 lines and autopilot.py 1092, both unchanged.
+
+## 2026-11-10 — sec-s1-click-resolution-page-names (2026-11-10 23:24 MST)
+
+- **Fail before** (export of `f50a5fd`, under the lock, with the new tests copied in): 11 failed, 59 passed in
+  tests/test_addon_js.py, test_bridge_protocol.py, test_clicks.py. Repro lines: "'Clicked learn more in Firefox.' !=
+  'Say approve submit to click the learn mor…'" (a), "'I clicked continue in Firefox, but nothin…' != 'Say approve
+  submit to click the continue …'" (b), "'Clicked learn more in Mousepad.' != 'That control shows place order. …'"
+  (accessibility + OCR), and the add-on under node: names "['my bank pin is 4921 and my secret note', 'prefilled
+  private draft text', 'Visa ending 4242 Mastercard ending 1881'] != ['', '', '']". The two `reads` assertions in
+  test_clicks.py changed from 0 to 1 (one OCR for the box check), so they fail on the base by design.
+- **Pass after** (`3eccd15`): the same three files 70 passed, 31 subtests. node is /usr/bin/node (already installed).
+- **Related run** under the lock: test_bridge, test_bridge_results, test_perception, test_perception_paths,
+  test_click_context, test_click_tiers, test_parse_golden, test_voice_regression, test_m2, test_hints,
+  test_a11y_focus, test_a11y_target_scope, test_action_specs, test_contracts, test_capability_contract,
+  test_keyactions, test_sourcelinks, test_task_approvals, test_choose, test_controls: **430 passed, 1792 subtests**.
+  Then test_agentjobs, test_autonomy, test_context, test_commands, test_fileops, test_clispeak, test_orb,
+  test_packs, test_fileagent, test_private_state, test_m6, test_remember, test_handsfree, test_m3, test_procctl,
+  test_taskplan: **480 passed, 1345 subtests**, one existing PyGI warning.
+- **Static checks:** `mypy --strict src`: no issues in 118 files. `ruff check src tests scripts`: all passed.
+  `capability_catalog.py --check`: up to date. ptt.py and autopilot.py untouched.
+- **MANUAL-PENDING:** add-on 0.2.1 not loaded into a live Firefox; no live click was made.
+
+## 2026-11-10 — sec-s1-click-resolution-page-names review rework
+
+- **Fail before** (export of `3a6f657` with the new tests, under the lock): 6 failed, 21 passed:
+  labelledby "['my pin is 4921', 'my pin is 4921', 'my pin is 4921', 'Notes'] != ['', '', 'Save', 'Notes']"; form
+  owner "KeyError: 'context'"; long text "'Place order' not found in 'x x x …'"; run-together paths (three
+  subtests) "I clicked close in Firefox, but nothing visible changed."
+- **Pass after** (`51c736b`): test_addon_js, test_bridge_protocol, test_clicks 74 passed, 34 subtests.
+- **Reviewer's list and related** under the lock: test_parse_golden, test_voice_regression, test_m2,
+  test_click_tiers, test_click_context, test_bridge, test_bridge_results, test_hints, test_perception,
+  test_perception_paths, test_contracts, test_capability_contract, test_keyactions, test_sourcelinks,
+  test_controls, test_action_specs: **357 passed, 1783 subtests**. `mypy --strict src`: no issues in 118 files.
+  `ruff check src tests scripts`: all passed. Live Firefox: MANUAL-PENDING.
+
+## 2026-11-10 23:26 MST — sec-s1-field-send-proof (`fix/sec-s1-field-send-proof`, base `f50a5fd`, commit `bc02726`)
+
+- **Fail before:** the new tests in `tests/test_send_verification.py` (`EnterTargetProofTests`,
+  `SendApprovalBindingTests`, `FieldEditProofTests`, `SendSiteTests`) run on an export of `f50a5fd` with
+  PYTHONPATH=<export>/src:<export>, under the lock: **12 failed, 11 passed** (subtests included in the failures). Among
+  them: a dialog button got Enter ("(0, 1) != (0, 0)"), VS Code's terminal got Enter with no accessibility, the
+  terminal box "[Pasted text #1 +3 lines] and push to main" and "Drop the database, then run the tests" each got
+  Enter ("1 != 0"), "undo last action" while waiting then "approve submit" said "Sent." with the first phrase only,
+  two messages had one digest ("1 != 2"), "clear this field" in a field the cursor moved to erased "My long draft
+  of a complaint", and a GitHub page titled "Fix claude plugin …" was asked "Say approve submit to send …".
+  Output: main `state/backups/program/overnight-2026-11-11/sec-s1-field-send-proof.before.txt`.
+- **Pass after:** the same file 23 passed. Changed expectations: the send and submit asks now begin with the preview
+  (`tests/test_dictation.py` two tests, `tests/test_morning_setup.py` one); chat-page fakes report an address.
+- **Targeted run** under the lock (56 files: every test file that imports dictation or termagents or names
+  send_message, submit_form, previews, save_summary or the capability catalog, plus test_parse_golden,
+  test_voice_regression, test_m2, test_task_approvals, test_bound_targets, test_target_faults, test_approvals,
+  test_size_budget, test_morning_setup, test_agentjobs): **1237 passed, 4391 subtests passed in 88.94s**.
+- **Static checks:** `mypy --strict src`: Success: no issues found in 118 source files. `ruff check src tests
+  scripts`: All checks passed! `scripts/capability_catalog.py --check`: up to date after regenerating
+  (send_message and submit_form now list the argument "message"). `ptt.py` 1987 lines, unchanged.
+
+## 2026-11-10 23:46 MST — sec-s1-field-send-proof review rework (commit `5114b83`)
+
+- **Fail before (at `cfd3c61`):** new and extended tests in `tests/test_send_verification.py` under the lock:
+  **14 failed, 22 passed**: terminal boxes "Run the tests\n\n  and push to main", "Drop the database\n  > Run the
+  tests", "Drop the database\n❯ Run the tests" and a Codex box with a blank line each said "Sent." or pressed Enter;
+  fields "Hi. Hello there" / "x Hello there" took the Enter; with nothing dictated, clear / select all / change acted
+  on the field moved to (six subtests); http://claude.ai was a chat site; the audit held sha256("Yes")[:16].
+  Output: main `state/backups/program/overnight-2026-11-11/sec-s1-field-send-proof.rework-before.txt`.
+- **Pass after:** the reviewer's 16 files (test_parse_golden, test_voice_regression, test_m2, test_dictation,
+  test_send_verification, test_task_approvals, test_approvals, test_bound_targets, test_cross_safety,
+  test_morning_setup, test_agentjobs, test_target_faults, test_size_budget, test_makefiles,
+  test_capability_contract, test_taskplan): **280 passed, 1346 subtests passed in 32.90s**. The other 39 files of the
+  earlier targeted set: **964 passed, 3056 subtests passed in 58.71s**.
+- **Probes:** probe_web2.py: "Hi. Hello there" and "x Hello there" refused, no Enter; identical "Hello there" still
+  takes the Enter (documented limit); clear with nothing dictated refused, "Long draft" kept. probe_term_rework.py
+  (probe_term.py with the new signature): blank-line, "> " and "❯ " boxes do not hold the words and are not sent.
+- **Static checks:** mypy --strict: Success, 118 files. ruff: All checks passed! Catalog: up to date. ptt.py 1987.
+
+## 2026-11-10 — M8.2 observed effects and checkpoints (`feat/p8-observed`, 2026-11-10 23:40 MST)
+
+- **New tests:** `tests/test_observed.py`, 20 tests (snapshot fields and sources, reuse rule with a fake clock,
+  drift, freshness end to end through `Runtime.execute`/`approve`, checkpoints in memory, on disk and through the
+  runtime, a schema 2 file migrated to 3, plan validation). On an export of `f50a5fd` (PYTHONPATH=export/src:export)
+  the file fails at collection: "ImportError: cannot import name 'plan_problem' from 'voice_os.orchestrator'".
+  Behaviour probe on the same export (scratchpad `base_probe.py`): a tier 2 step asked, the window in use switched,
+  then "approve": "base approve after window switch: Tidied. ran: [1]"; `Runtime(read_only=True).spec_for("open git
+  hub")` gave an `ActionSpec`. In the worktree: 20 passed in 1.52 s.
+- **Changed tests:** `tests/test_action_specs.py` schema assertions 2 → 3 and the newer-file case 3 → 4.
+- **First related run** showed six existing tests whose refusal words were replaced by the snapshot line
+  (`test_target_binding` key, click and close cases; `test_action_specs` window switch; `test_target_faults`
+  switched): nothing was pressed or closed in any of them. The comparison was narrowed to steps not acting on a
+  window or tab (DECISIONS, same date); all six pass again.
+- **Related files** (91 test files importing runtime, orchestrator, taskstore, task, contracts or ptt, plus
+  test_m2, test_parse_golden, test_voice_regression; models/ present), in 8 batches of 12 under the lock:
+  224, 382, 303, 158, 177, 252, 152 and 123 passed, **1771 passed, 0 failed**, with 5680 subtests. Not the full
+  suite (the lead runs it).
+- **Static checks:** `mypy --strict src`: Success: no issues found in 119 source files. `ruff check src tests
+  scripts`: All checks passed! No capability changed (catalog not regenerated). `ptt.py` 1987 lines (one line
+  edited), `autopilot.py` 1092, unchanged.
+- **MANUAL-PENDING:** nothing was run against the live desktop, Bridge or microphone.
+
 ## 2026-11-10 — p11-long-horizon (2026-11-10 23:33 MST)
 
 - **New `tests/test_longtask.py`, 12 tests** on a fake desktop (`tests.test_windows.WindowDesk`, a scratch home):
@@ -2104,3 +2230,17 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
 - Reviewer's 13 files plus test_m3, test_fuzzy (help), test_private_state, test_prepared_specs under the lock: **336
   passed, 1149 subtests passed in 26.57s**. `mypy --strict src`: Success, 119 files. `ruff`: All checks passed.
   `ptt.py` 1974 lines (budget 1987), `autopilot.py` 1092.
+
+## 2026-11-10 — merge of integrate/overnight (9d4e8a9, feat/p8-observed) into feat/p11-long-horizon (2026-11-10 23:58 MST)
+
+- Conflicts: taskstore.py (docstring, imports, table creation, checkpoint methods), orchestrator.py (docstring,
+  imports, Hooks, start), ptt.py (Hooks wiring), DECISIONS.md and TESTLOG.md (both kept). New test
+  `test_a_schema_3_file_gains_the_budget_and_confirmation_tables_and_keeps_its_rows`.
+- Under the lock: test_longtask, test_observed, test_action_specs, test_orchestrator, test_engine,
+  test_task_approvals, test_autonomy, test_reliability, test_scenario, test_phase7_flow, test_target_binding,
+  test_target_faults, test_schedules, test_parse_golden, test_voice_regression, test_m2: **307 passed, 1 failed, 279
+  subtests**. The failure, `test_reliability.py::StopTests::test_stop_drops_a_waiting_submit_and_ends_dictation`
+  (expects "Say approve submit to submit the form in Firefox.", gets 'The field in Firefox ends with "Hello"; I will
+  press Enter there once. Say approve submit …'), also fails on a plain export of 9d4e8a9 (1 failed, 3 passed), so it
+  comes from integrate/overnight, not from this merge. `mypy --strict src`: Success, 120 files. ruff: clean. Catalog:
+  up to date.

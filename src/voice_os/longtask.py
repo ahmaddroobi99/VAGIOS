@@ -14,8 +14,10 @@ measured by the orchestrator's clock within a session and added up across restar
 does not count. Before every step, and before a resume, a spent budget stops the task (cancelled: nothing more of it
 runs) and says why.
 
-A checkpoint is written for every task's verified step before the next one starts (voice_os.taskstore.Checkpoint):
-the step's capability, its spec's digest, how it was confirmed and when. Never what was said or read.
+Every step of every task gets its data checkpoint after it ran (voice_os.taskstore.StepCheckpoint, Phase 8: its
+outcome, evidence and what it produced). For every verified step a confirmation is also written before the next one
+starts (voice_os.taskstore.Confirmation): the step's capability, its spec's digest, how it was confirmed and when.
+Never what was said or read.
 
 "How far along are you" (PROGRESS) says, for the task in hand, or else the newest one on record: how many steps are
 done, when the last was confirmed, what the next step is or what it waits for, and what the budget has used.
@@ -23,7 +25,7 @@ done, when the last was confirmed, what the next step is or what it waits for, a
 Resume after a restart ("resume the task", with its approve as before): verified steps are never run again. A step a
 restart cut off while it ran may have happened. For a long task it is never run again without a check that it did
 not: a step whose effect can be looked at (PROBES: a folder or file it makes) is looked at; there, it is reported as
-done (a "found" checkpoint) and the task goes on after it; not there, it runs again. A step that only reads (tier 0
+done (a "found" confirmation) and the task goes on after it; not there, it runs again. A step that only reads (tier 0
 and idempotent) runs again. Any other is reported, not repeated: the task goes on after it once the person has
 checked it and said approve. An ordinary task keeps its earlier offer (check it first, then approve runs it again,
 and a step of tier 2 or 3 asks its own approval then).
@@ -41,7 +43,7 @@ from voice_os.agent import is_step, split_steps
 from voice_os.controls import spoken_number
 from voice_os.makefiles import already_made
 from voice_os.parse import PROGRESS_PHRASES, strip_aios
-from voice_os.taskstore import Budget, Checkpoint, StoredTask
+from voice_os.taskstore import Budget, Confirmation, StoredTask
 
 MAX_LONG_STEPS = 30
 MAX_LONG_SECONDS = 8 * 3600
@@ -163,11 +165,11 @@ def plan_resume(task: StoredTask, ctx: Any) -> Resumption:
                                                 f"again; check it yourself.{after}",))
 
 
-def progress_line(task: StoredTask, budget: Budget | None, points: list[Checkpoint], now: float, waiting: int = -1,
+def progress_line(task: StoredTask, budget: Budget | None, points: list[Confirmation], now: float, waiting: int = -1,
                   running: bool = False) -> str:
-    """The spoken progress of ``task``: steps done, the last checkpoint's age, where it is, and its budget."""
+    """The spoken progress of ``task``: steps done, the last confirmation's age, where it is, and its budget."""
     total = len(task.steps)
-    # A found checkpoint counts only for a step that was not run again (skipped), as the resume offer sees it.
+    # A found confirmation counts only for a step that was not run again (skipped), as the resume offer sees it.
     found = {point.index for point in points if point.how == "found" and point.index < total
              and task.step_states[point.index] == "skipped"}
     done = sum(1 for state in task.step_states if state == "verified") + len(found)
@@ -229,7 +231,7 @@ def _count(number: int, noun: str) -> str:
 
 
 class LongTasks:
-    """The actor's long tasks: the orchestrator's budget and checkpoint hooks, "long task …", "how far along are
+    """The actor's long tasks: the orchestrator's budget and confirmation hooks, "long task …", "how far along are
     you", and "resume the task" (the offer the actor asks, with its approve)."""
 
     def __init__(self, actor: Any, wall: Callable[[], float] = time.time) -> None:
@@ -263,15 +265,15 @@ class LongTasks:
 
     def marked(self, task: StoredTask, index: int, state: str,
                then: Callable[[str, int, str], None] = lambda _task, _index, _state: None) -> None:
-        """Hooks.marked: a verified step's checkpoint, written before the next step starts; then ``then`` (the task's
+        """Hooks.marked: a verified step's confirmation, written before the next step starts; then ``then`` (the task's
         id, the step's index, the state), what shows the task's progress (voice_os.autopilot.Autopilot.track)."""
         if state == "verified":
-            self._checkpoint(task, index)
+            self._confirm(task, index)
         then(task.task_id, index, state)
 
-    def _checkpoint(self, task: StoredTask, index: int) -> None:
+    def _confirm(self, task: StoredTask, index: int) -> None:
         spec = task.specs[index] if index < len(task.specs) else None
-        self.actor.tasks.checkpoint(task.task_id, Checkpoint(
+        self.actor.tasks.confirm(task.task_id, Confirmation(
             index, spec.capability if spec is not None else "", spec.digest() if spec is not None else "", "verified",
             self.wall()))
 
@@ -306,7 +308,7 @@ class LongTasks:
                 return "No task of several steps is in progress or on record."
             task = recent[0]
         waiting = orchestrator.waiting_index if task is orchestrator.waiting_task else -1
-        return progress_line(task, actor.tasks.budget(task.task_id), actor.tasks.checkpoints(task.task_id),
+        return progress_line(task, actor.tasks.budget(task.task_id), actor.tasks.confirmations(task.task_id),
                              self.wall(), waiting, task is orchestrator.running)
 
     def offer_resume(self) -> str:
@@ -341,7 +343,7 @@ class LongTasks:
                 store.mark_step(task, plan.skip, "skipped")
                 if plan.found:
                     spec = task.specs[plan.skip] if plan.skip < len(task.specs) else None
-                    store.checkpoint(task.task_id, Checkpoint(plan.skip, spec.capability if spec else "",
+                    store.confirm(task.task_id, Confirmation(plan.skip, spec.capability if spec else "",
                                                               spec.digest() if spec else "", "found", self.wall()))
             if plan.start >= total:
                 store.move(task, "completed", actor._screen_note())

@@ -1496,6 +1496,188 @@ Written 2026-11-10 21:56 MST, after the independent review in main `state/backup
   `_withhold` over this repository's .py files went from 6.9 s to 1.5 s. Known limit: a plural name with an unquoted
   value after `=` (`tokens = abc`) is not counted, so code such as `tokens = parts` is kept.
 
+## 2026-11-10 — A schedule's run is bound to the capability and tier it was approved for (`fix/sec-s1-schedule-fire-binding`)
+
+- **Decision (s1):** a schedule never keeps a command whose capability clicks, presses keys or picks on whatever
+  the screen shows then (`schedules.SCREEN_METHODS`: method `click`, `keys` or `atspi`, so click_control,
+  click_hint, click_pointer, press_keys, key_action, menu_key, pick_result, the on-screen options, switch_tab and
+  page_control). The check uses the spec's capability, not the words, and it runs again when the schedule falls due,
+  so a click written into the file by hand is refused too. "open firefox" and "maximize firefox" still schedule.
+  **Alternative:** ask at fire time with the approval bound to the resolved window and control. **Reason:** nobody
+  may be present at fire time. The control does not exist when the schedule is made, so no approval given then can
+  cover it. A tier-1 "click ok" pressed whatever dialog was in front: on `f50a5fd` it clicked OK in a
+  "Push to origin?" dialog.
+- **Decision (s2):** the schedule file keeps the capability and tier its preview named (`Schedule.capability`,
+  `.tier`). The words are still planned when they fire (2026-11-08 decision; no ActionSpec or target is stored).
+  The run sets `Runtime.unattended`, and `_begin_step` refuses a first step of another capability or tier, or a task
+  of more than one step. It says "Its words now mean another command than the one you scheduled, so I did not run
+  it." and logs the refusal. A schedule's step never spends an approvals lease. Every run writes one `run_schedule`
+  audit row (schedule id, capability, tier, outcome, task id in the evidence; not the words), and so does whatever
+  becomes of its question. **Alternative:** store the whole ActionSpec and run it with `run_spec`. That needs
+  Ahmad's word, because it reverses the 2026-11-08 decision. **Reason:** without this binding, the approval of a
+  sentence could cover a different action later. On `f50a5fd`, a live autofix lease let a scheduled "run the tests
+  of calc" run unasked, even though its preview said it would ask.
+- **Decision (s3):** the run is still marked as started (`Scheduler.ran`) before it runs, so a crash can never run it
+  twice or late. The outcome is then written to the file (`Schedule.outcome`: ran, failed, refused, asked) and to
+  the audit log. A question the run asked is followed (`ActorSchedules._settle`) until it is approved, rejected,
+  expired or dropped. Each of those ends is recorded too. When the question expired or was dropped, the run did not
+  happen, and Voice OS says so. **Alternative:** mark the run only after it finishes. **Reason:** that alternative
+  breaks the no-double-run guarantee after a crash, and an expired one-shot is past its grace time anyway. What
+  was missing was the record, and this adds it.
+- **Compatibility:** schedule entries without `capability`, `tier` or `outcome` still load. A command entry
+  without a capability is refused when it falls due ("It was not kept with the command you approved … Schedule it
+  again."). It is never re-planned unbound.
+
+## 2026-11-10 — A click is judged by the control found, not only by the name the page gave it (`fix/sec-s1-click-resolution-page-names`)
+
+- **What was wrong** (s1-click-target-from-page-controlled-name, S1). With the Bridge or an accessibility tree,
+  `run_click` matched the spoken label against the control's accessible name, which the page or program picks
+  (content.js `nameOf`: aria-labelledby, then aria-label, before the visible text), and the only run-time guard
+  ("That control says ...") used that same name. On f50a5fd, "click learn more" on a button labelled "Learn more"
+  that shows "Place order" said "Clicked learn more in Firefox." at tier 1, and "click continue" on a link to
+  `/account/delete` inside a "Delete this account?" dialog was clicked at tier 1.
+- **Decision.** Page words may only raise a click's tier, never pick a lower-tier control or lower it. The add-on
+  reports, per control, `text` (what it shows when it differs from the name) and `context` (its dialog's or form's
+  name and the path the form sends to); `controls_from` keeps them with the link's path in `Control.context`.
+  `bind_click_context` binds `control`, the consequential words that context carries beyond the label (the
+  ordinal's pick, else all matches; text fields excluded, since clicking one only places the cursor), so the tier
+  is 3 and the ask names them: "Say approve submit to click the learn more control, which the page also labels
+  order." At the click, the words the screen shows inside the control's box (OCR) and the page's context then must
+  name nothing beyond the label and the approval; otherwise nothing is clicked ("That control shows place order.
+  Say click place order to press it; ..." or "The page also labels learn more order now, so I did not click.").
+- **Why both a bound argument and a refusal.** A raised tier lets the user approve a control whose risky words are
+  invisible (a link's path), which a refusal alone would leave unclickable by voice; the run-time check covers the
+  accessibility tree, which has no page text, and a page that changes after the approval.
+- **Cost.** A click found by accessible name now reads the window's words once (one OCR), for the box check; before,
+  it read none. Accepted: it is the only evidence not chosen by the page or program.
+- **Known limits.** A link whose path holds such a word ("/blog/how-to-install-python") asks for approve submit for
+  a harmless label. The dialog evidence is the dialog's name or heading only, not its body text (which can hold
+  field contents). `voice_os.perception` (listing and locating, no clicks) still reports names only.
+- **Editor text** (bridge/editor-text-sent-as-control-name, S3). Editors (textarea, textbox, searchbox, combobox,
+  contenteditable) and selects are named only by aria-labelledby, aria-label, label (without the field's own text),
+  placeholder or title; their text is never sent, so the manifest's "never sends what is in form fields" holds.
+  Add-on version 0.2.1; the protocol is unchanged apart from the two optional fields, which an older add-on omits.
+- **Review rework (same day).** The form evidence is the control's form owner (`el.form`, which honours
+  `form="..."` outside the form) or else the enclosing form, plus the button's own `formaction` with or without a
+  form; before, a "Close" button tied to a `/checkout` form elsewhere carried no form path and stayed tier 1.
+  Run-together words part before they are judged (`/deleteAccount`, `/DeleteAccount`, `/account.delete2` say
+  "delete account"). aria-labelledby never names an editor by itself or by an element holding or held by it, and
+  no control by a target that holds or sits in an editor. Shown words include image alt, image-input alt and title;
+  a text past 200 characters sends each further word once (up to 200 more; `MAX_SHOWN` 420), a bounded report
+  rather than the whole text, so a word repeated only in a very long text's middle can still be dropped (known
+  limit). Over-escalation by path words is kept as is (safe direction).
+
+## 2026-11-10 — Field proof before Enter and whole-field keys, send approvals bound to the words (`fix/sec-s1-field-send-proof`)
+
+Security batch sec-s1-field-send-proof (base `f50a5fd`), four items, all reproduced on an export of `f50a5fd`.
+
+- **Enter needs the field proved now (s1-enter-target-not-proved).** `_check_target` sees the window and its title
+  only; VS Code without accessibility gives an empty place that passed, and a page's focused element was never
+  read. `FieldDictation._unproved` now reads the dictated words back before the cursor (the module's
+  Shift+Left/Ctrl+Insert proof, then Right) right before Enter in `send` and `submit`; with none dictated, one
+  character of text must read back. Anything else stops dictation and presses nothing. Chosen over accessibility
+  because Snap Firefox and VS Code expose none here. For a terminal agent `termagents.shows` (last 60 squeezed
+  characters, or "[pastedtext" anywhere) is replaced by `termagents.holds`: the box, from the last prompt line to
+  the rule or blank line under it, must equal the words. A box with other words at start is refused too, since
+  they would be sent with the message. Cost: a paste the agent folds into "[Pasted text …]" can no longer be sent.
+- **The approval is bound to the words (s2-send-approval-unbound-arguments).** `send_message` and `submit_form`
+  take one argument, `message`: `dictation.words_digest` of the words (16 hex characters), never the words. So
+  every ask has its own digest. Each has a preview (said before "Say approve submit …": the words, the box and the
+  site), and `Runtime.approve` makes the preview again: words changed while it waits (`undo last action` runs
+  before the pending guard in ptt) make it not ready, the spec digest becomes "changed" and the grant is refused.
+  `send`/`submit` compare the digest again before any key. The pending audit record now keeps the request and
+  the preview's length, not the preview (for every capability with a preview: the words may be private, as
+  ActionSpec.preview_digest already assumed). ptt.py stays at 1987 lines (the undo order is handled by the digest).
+- **Whole-field keys prove the field (s2-clear-field-no-selection-proof).** `select_all`, `clear_field` and (through
+  it) `replace_field` run the same proof before Ctrl+A. Known limit: with nothing dictated, a second text field
+  holding text reads the same as the first.
+- **Chat sites by address (s3-can-send-by-page-title).** `can_send` no longer folds the title for "chatgpt",
+  "claude" or "grok". It takes the address the browser add-on reports for the window
+  (`BridgeScreen.page_address`, which already checks the reported title against the window's) and accepts
+  chatgpt.com, chat.openai.com, claude.ai and grok.com or a site under them; no address, no Enter. The ask names the
+  site ("to chatgpt.com in Firefox"). Address-bar OCR was not added: the add-on is the reliable source.
+
+## 2026-11-10 — sec-s1-field-send-proof review rework: box edges, field prefix, https, keyed digest
+
+Independent review (`state/backups/program/overnight-2026-11-11/sec-s1-field-send-proof.review.json`) asked for
+changes; probes kept in `.../review-probes-sec-s1-field-send-proof/`.
+
+- **The agent box between its edges (blocker).** `termagents.box` started at the last prompt-like line and stopped at
+  the first blank line, so a blank line or a "> "/"❯ " line inside the box hid extra words. Rule lines alone do not
+  frame Codex's box, so the edges are taken from the screen itself: when the box held only the marker,
+  `termagents.frame` keeps the three lines above it and every line below it (`Frame`). The agent sits at its prompt
+  all through dictation, so those do not change; the box is everything between them, from the prompt on. Lines
+  below not as they were, the lines above found other than exactly once, or no prompt at the box's first line: no
+  box, nothing sent. Cost: a hint line under Claude Code's box that changes while it holds words would stop the
+  send (fail closed; live check pending).
+- **The field is bound by what preceded the dictation (major).** The marker read-back at the start now copies up to 24
+  characters before the marker (`FieldDictation.prefix`, `whole` when that reached the field's start). Before Enter
+  and before Ctrl+A, prefix plus the words must read back before the cursor, and nothing before them when `whole`.
+  A field that only ends with the same words ("Hi. Hello there") is refused. Known limit: two fields holding the
+  very same text cannot be told apart by keys; Firefox here gives no accessibility, and the add-on reports no
+  focused element.
+- **Nothing dictated (major).** Clear, select all and change need that prefix. A field that was empty at the start
+  gives nothing to check by: clear and select all are refused ("Say a phrase first"); change writes its words only
+  after a one-character read finds the field still empty, and then reads them back as any phrase. After the app's
+  own undo the prefix is no longer known and those keys are refused.
+- **Minors.** `chat_site` takes only https addresses. `words_digest` is an HMAC-SHA-256 with a key made each run
+  (`secrets.token_bytes`): ask and approval are in one run, and a digest in the audit log cannot be looked up for
+  "yes". Right after a read-back is pressed only when the copy gave text, which only a text selection made by
+  Shift+Left gives, so it only collapses that selection (left in place in another field, the person's next key would
+  replace it); after a button, radio button or slider nothing is copied and Right is not pressed. The Shift+Left of
+  the read-back itself cannot be avoided by a keyboard proof. The pending audit record of save_summary keeps the
+  preview's length only (review: acceptable).
+
+## 2026-11-10 — M8.2 observed effects and checkpoints: snapshot freshness, step checkpoints, plan validation (`feat/p8-observed`)
+
+Base `f50a5fd`. Program slice p8-observed (`docs/PROGRAM_PHASES_8_12.md`), M8.2 in `PHASE8_ROADMAP.md`.
+
+- **`voice_os.snapshot.ContextSnapshot`** is the flat record of one observation: application (kind and name),
+  window id, pid, plain title, focused element, the add-on's tab id and address, selected text, project, task id,
+  capture time and a source per field. It is built from `contracts.observe_context` (kept as is) by `take()`. The
+  focused element (`"atspi"`) and the selection (`"request"`) are read only through readers the caller passes;
+  the runtime passes none, so both stay `None` with source `"none"` (REQ-P8-001.3, architecture R8). It has no
+  fingerprint or digest and is never part of an approval, a grant or a `TargetRef`.
+- **Reuse rule (REQ-P8-001.4):** `usable(snapshot, tier, now)` allows a cached snapshot up to 3 s old at tier 0
+  and 1.5 s at tier 1, never at tier 2 or 3. `Runtime.snapshot(tier)` applies it; a step's run drops the cache.
+- **Freshness before tier 2 and 3 steps.** `Runtime._begin_step` takes a snapshot before the step is asked about
+  (or run, with a lease). Inside the step's worker, after `targets.changed` and before `Capability.run`, it
+  observes again; `drift(seen, now, page=False)` reporting a change refuses the step with "What I saw is out of
+  date; say it again." (audit evidence `context stale`, in `contracts._NOT_RUN`, so the outcome is BLOCKED and the
+  task status `blocked`). This is only an extra refusal: the target check runs first, and the policy gate and the
+  approval are unchanged.
+- **Scope of the comparison (chosen after the first run of the related tests):** steps acting on a window or tab
+  (`target_kind` window/tab: `close_window`, `send_message`, `use_option`, `install_option`, `submit_form`, the key
+  and click capabilities) are not compared. Their window is bound when asked and re-checked by `targets.changed`
+  (whose identity already holds the plain title and the add-on's tab) and by the capability's own check of the
+  window in use; those refusals name the window ("... is no longer the window in use, so I pressed nothing"). Six
+  existing tests showed the snapshot line replacing those words, so the narrower scope keeps them. Every other tier
+  2 or 3 step (project, file, folder, app, job) is refused when the window in use changed (id, pid or kind, or it
+  could not be read now). A title change alone does not refuse such a step: pages finish loading and terminals
+  retitle while an approval waits, and that window is not what the step acts on. `drift` still reports title, tab
+  and address changes (`page=True`) for consumers that want them.
+- **Checkpoints (REQ-P8-004.1, partial).** `tasks.sqlite3` schema 3 adds `results`: one
+  `taskstore.StepCheckpoint` per step after it ran, with the outcome (from its audit records), whether it was
+  verified, its evidence codes (joined, at most 300 characters; a private capability's are lengths only, as in the
+  audit log) and what it produced (`ContextSnapshot.produced()`: window kind, plain title, window id, address,
+  each at most 300 characters). Never the spoken reply or page text. `Orchestrator` writes it after every step
+  and after an approved step (`after_approval`), reading `Hooks.observed` (wired to `Runtime.observed` on the
+  existing `paused=` line of `ptt.py`, so `ptt.py` stays 1987 lines). Schema 1 and 2 files gain the column with no
+  checkpoints; a damaged checkpoint list reads as none (checkpoints are only shown, never authority). The "before"
+  checkpoint is the existing `running` mark with the stored spec. The two `test_action_specs` schema assertions
+  moved from 2 to 3 (and the "newer file" case from 3 to 4).
+- **Plan validation.** `orchestrator.plan_problem(steps, specs, needs)` refuses the whole task before anything
+  runs when a step needs a step that does not come before it (itself, a later one or none; so no cycle can pass),
+  when its approval is not the one its tier gives, or when it declares no verification (no check name, level or
+  expected outcome). `Orchestrator.start` takes `needs`; `validate` applies it to the steps not yet done.
+  Permissions at plan time: in read-only mode `Runtime.spec_for` refuses any step of tier 1 or more, so a plan in
+  which a later step would be blocked is refused whole instead of running its first steps (it was: step 1 ran,
+  step 2 was blocked at the gate).
+- **Not done in this slice (pending):** the panel's 3 s poll does not yet share the cache; the "after" snapshot is
+  not compared with the capability's `expects`; specs resumed after a restart do not re-establish the produced URL
+  (REQ-P8-004.4); the form and dictation paths (`forms.pending`, field sends) keep their own checks and take no
+  snapshot; autopilot plans do not pass `needs` to the orchestrator (taskplan already checks them).
+
 ## 2026-11-10 — p11-long-horizon: long tasks, budgets, checkpoints, progress, resume (2026-11-10 23:33 MST)
 
 - **New module `voice_os/longtask.py`** (autopilot.py untouched; ptt.py went from 1987 to 1973 lines because
@@ -1553,3 +1735,21 @@ Review verdict: approve with minor findings (`state/backups/program/overnight-20
   schema 3 from feat/p8-observed does not change it). `TaskStore.drop_budget` (no caller) was removed.
 - `_START` no longer takes "the long task …"; the "everyday" help topic names "long task" and "how far along are
   you".
+
+## 2026-11-10 — p11-long-horizon merged with integrate/overnight (feat/p8-observed) (2026-11-10 23:58 MST)
+
+- **Two checkpoint APIs, clearly named.** p8's `TaskStore.checkpoint(task, index, StepCheckpoint)` (the `results`
+  column: outcome, evidence, what the step produced) stays the data checkpoint of every step. Phase 11's ledger is
+  renamed: `Checkpoint` → `Confirmation`, table `checkpoints` → `confirmations`, `checkpoint`/`checkpoints` →
+  `confirm`/`confirmations` (a verified step, or one found done after a restart; capability, digest, how, when). The
+  rename was possible because neither branch had been released. The earlier p11 entries' "checkpoint" means this
+  confirmation.
+- **One schema number: 4.** 3 (p8) added `results`; 4 the `budgets` and `confirmations` tables. Migration is
+  additive from 1, 2 and 3: missing columns are added, the tables are made with CREATE TABLE IF NOT EXISTS whatever
+  the number, and the number is raised, never lowered. test_observed and test_action_specs assert 4 (a newer file's
+  number now 5 in the keeps-its-number test).
+- **Orchestrator:** Hooks keep both p8's `observed` and p11's `budget`/`begins`/`ran`; `start` takes both `needs`
+  and `budget`/`most`, with `check_limits(steps, most)`; long tasks go through the same `validate` and so through
+  p8's `plan_problem`. In the step loop `hooks.begins` is called before the run, `hooks.ran` in its `finally`, then
+  p8's `_checkpoint` before the dry-run branch; after an approval the approved run's seconds go to `ran` and p8's
+  checkpoint follows.

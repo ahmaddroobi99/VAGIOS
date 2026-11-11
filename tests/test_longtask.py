@@ -77,7 +77,7 @@ class LongTaskTests(unittest.TestCase):
         self.assertEqual(actor.accept("AIOS, how far along are you?"),
                          "No task of several steps is in progress or on record.")
 
-    def test_a_checkpoint_is_on_disk_before_the_next_step_starts_and_holds_no_spoken_words(self):
+    def test_a_confirmation_is_on_disk_before_the_next_step_starts_and_holds_no_spoken_words(self):
         desk, actor = self._actor()
         real = actor.orchestrator.hooks.run
         seen = []
@@ -85,7 +85,7 @@ class LongTaskTests(unittest.TestCase):
         def run(step):
             if step == FILE:
                 task = actor.orchestrator.running
-                seen.extend(TaskStore(self.path).checkpoints(task.task_id))
+                seen.extend(TaskStore(self.path).confirmations(task.task_id))
             return real(step)
 
         actor.orchestrator.hooks.run = run
@@ -97,7 +97,7 @@ class LongTaskTests(unittest.TestCase):
         assert task.specs[0] is not None
         self.assertEqual([(point.index, point.capability, point.digest, point.how) for point in seen],
                          [(0, "create_folder", task.specs[0].digest(), "verified")])
-        self.assertEqual(len(actor.tasks.checkpoints(task.task_id)), 2)
+        self.assertEqual(len(actor.tasks.confirmations(task.task_id)), 2)
         self.assertNotIn(b"Made the folder", self.path.read_bytes())
 
     def test_a_step_budget_stops_the_task_and_nothing_more_of_it_runs(self):
@@ -197,7 +197,7 @@ class LongTaskTests(unittest.TestCase):
         self.assertEqual(notes.read_text(), "kept\n")
         task = later.tasks.recent(1)[0]
         self.assertEqual((task.status, task.step_states), ("completed", ["verified", "skipped", "verified"]))
-        self.assertEqual([point.how for point in later.tasks.checkpoints(task.task_id)], ["verified", "found", "verified"])
+        self.assertEqual([point.how for point in later.tasks.confirmations(task.task_id)], ["verified", "found", "verified"])
         self.assertIn("3 of 3 steps are done.", later.accept("how far along are you"))
 
     def test_a_step_cut_off_before_its_effect_is_checked_and_runs_again(self):
@@ -306,14 +306,14 @@ class LongTaskTests(unittest.TestCase):
         self.assertIn("Task: minimize this window maximize this window. 1 of 2 steps are done.",
                       later.accept("resume the task"))
 
-    def test_progress_counts_a_found_checkpoint_only_for_a_step_that_was_not_run_again(self):
-        from voice_os.taskstore import Checkpoint
+    def test_progress_counts_a_found_confirmation_only_for_a_step_that_was_not_run_again(self):
+        from voice_os.taskstore import Confirmation
 
         self._crash_at(FILE, after_effect=True)
         _desk, later = self._actor()
         task = later.tasks.recent(1)[0]
         # A row that says found for a step whose state does not agree (written by hand, or left by another version).
-        later.tasks.checkpoint(task.task_id, Checkpoint(1, "create_file", "x", "found", 0.0))
+        later.tasks.confirm(task.task_id, Confirmation(1, "create_file", "x", "found", 0.0))
         self.assertIn("1 of 3 steps are done.", later.accept("how far along are you"))
         self.assertIn("1 of 3 steps are done.", later.accept("resume the task"))
 
@@ -327,7 +327,7 @@ class LongTaskTests(unittest.TestCase):
         TaskStore(self.path)
         db = sqlite3.connect(self.path)
         try:
-            counts = [db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] for table in ("budgets", "checkpoints")]
+            counts = [db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] for table in ("budgets", "confirmations")]
         finally:
             db.close()
         self.assertEqual(counts, [0, 0])
@@ -354,14 +354,40 @@ class LongTaskTests(unittest.TestCase):
         self.assertIn("long task", said)
         self.assertIn("how far along are you", said)
 
-    def test_forgetting_tasks_forgets_their_budgets_and_checkpoints(self):
+    def test_a_schema_3_file_gains_the_budget_and_confirmation_tables_and_keeps_its_rows(self):
+        import json
+
+        db = sqlite3.connect(self.path)
+        db.execute("CREATE TABLE tasks (id TEXT PRIMARY KEY, goal TEXT, source TEXT, status TEXT, steps TEXT, "
+                   "step_states TEXT, tiers TEXT, created REAL, updated REAL, screen TEXT, "
+                   "specs TEXT NOT NULL DEFAULT '[]', results TEXT NOT NULL DEFAULT '[]')")
+        db.execute("INSERT INTO tasks VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                   ("old", "goal", "sentence", "interrupted", json.dumps(["a", "b"]), json.dumps(["verified", "pending"]),
+                    json.dumps([1, 0]), 1.0, 2.0, "", "[]", "[]"))
+        db.execute("PRAGMA user_version = 3")
+        db.commit()
+        db.close()
+        store = TaskStore(self.path)
+        old = store.get("old")
+        assert old is not None
+        self.assertEqual((old.step_states, store.budget("old"), store.confirmations("old")),
+                         (["verified", "pending"], None, []))
+        db = sqlite3.connect(self.path)
+        try:
+            tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+        finally:
+            db.close()
+        self.assertEqual((tables >= {"tasks", "budgets", "confirmations"}, version), (True, 4))
+
+    def test_forgetting_tasks_forgets_their_budgets_and_confirmations(self):
         _desk, actor = self._actor()
         actor.accept("long task minimize this window then maximize this window")
         actor.accept("forget my tasks")
         actor.accept("approve")
         db = sqlite3.connect(self.path)
         try:
-            counts = [db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] for table in ("budgets", "checkpoints")]
+            counts = [db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] for table in ("budgets", "confirmations")]
         finally:
             db.close()
         self.assertEqual(counts, [0, 0])

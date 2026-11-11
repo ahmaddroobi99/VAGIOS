@@ -63,6 +63,12 @@ independent review; acceptance gate**.
 - **Same-title tabs.** Without the Bridge, two Firefox tabs with the same title are not told apart (acceptance
   step 2).
 - **Windows without a pid.** A window without `_NET_WM_PID` is refused for tier-1-or-higher steps (step 7).
+- **Sending without the add-on** (2026-11-10, `fix/sec-s1-field-send-proof`): `send it` on ChatGPT, Claude or Grok
+  needs the browser add-on's page address; the title no longer counts. A terminal agent's box must show exactly
+  the dictated words, read between the lines above and below it as they were at the start, so a paste the agent
+  folds into "[Pasted text …]" is not sent, and a change to the lines under the box (a hint line) stops a send.
+  The field is bound by up to 24 characters before the cursor at the start; two fields holding the very same text
+  are still not told apart. In a field that was empty at the start, clear and select all need a phrase first.
 - Older stored specs (format below 4) need a fresh plan; history is retained. The separate Phase 7 form
   effect-verification issue remains open. Binding protects only the observed form snapshot.
 
@@ -80,3 +86,34 @@ microphone driving, new external APIs, or deletion of user content.
   `b90df9b`: Codex's 887215c ported file by file, its reviewed defects fixed test-first (DECISIONS 2026-11-10).
   Not merged or pushed; it needs an independent review, then Ahmad's word. Schema 2 is one-way: back up
   `state/context.sqlite3` before running it. Results: TESTLOG 2026-11-10.
+
+## 2026-11-10 — Schedule runs bound to what was approved (`fix/sec-s1-schedule-fire-binding`)
+
+- Worktree `/home/ahmad/Desktop/OS/.claude/worktrees/sec-s1-schedule-fire-binding`, branch
+  `fix/sec-s1-schedule-fire-binding` from `f50a5fd`. Security batch items s1, s2 and s3 were reproduced on
+  `f50a5fd` and fixed test-first (DECISIONS and TESTLOG 2026-11-10). Not merged or pushed. A schedule file written
+  before this change has no capability recorded for its commands, so those commands are refused when they fall due
+  and must be scheduled again. Reminders are unaffected.
+
+## 2026-11-10 — Click resolution by page names (`fix/sec-s1-click-resolution-page-names`)
+
+- [x] s1-click-target-from-page-controlled-name: a control found by accessible name is judged by what it shows, where
+  its link leads and its dialog or form; those words raise the click to tier 3 and are named in the ask (`3eccd15`).
+- [x] bridge/editor-text-sent-as-control-name: editors and selects are named only by their label (`e83f112`), add-on
+  0.2.1.
+- [x] Review rework: form owners and formaction, run-together path words, editor-safe labelledby, alt/title and
+  words past the cut (`76c81e5`, `51c736b`).
+- [ ] Live Firefox with add-on 0.2.1: MANUAL-PENDING. Not merged or pushed.
+
+## 2026-11-10 — Phase 8 M8.2 observed effects and checkpoints (`feat/p8-observed`)
+
+- Worktree `/home/ahmad/Desktop/OS/.claude/worktrees/p8-observed`, branch `feat/p8-observed` from `f50a5fd`.
+  Built, pending review; not merged or pushed. Commits `3e67bc4` (snapshot, freshness refusal, read-only plan
+  check) and `b02a3e9` (checkpoints, plan validation), then docs.
+- `voice_os.snapshot.ContextSnapshot`; tier 2 and 3 steps not acting on a window or tab are refused when the window
+  in use changed between the question and the run ("What I saw is out of date; say it again."). `tasks.sqlite3` is
+  now schema 3 (a `results` column; one-way: back up `state/tasks.sqlite3` first). Plans are refused whole for a
+  bad dependency, a mismatched permission, an acting step in read-only mode, or no declared verification.
+- Evidence: TESTLOG 2026-11-10 (1771 related tests passed; mypy and ruff clean). Pending: panel poll sharing the
+  cache, `expects` compared with the after-snapshot, restart re-establishing the produced URL (REQ-P8-004.4),
+  live checks.

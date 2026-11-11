@@ -13,13 +13,20 @@ Schema 2 (PRAGMA user_version) added the ``specs`` column; a schema 1 file is
 migrated in place when it opens, and its tasks keep every row (their steps
 have no spec and are planned again, once, if they are resumed).
 
-Two more tables (voice_os.longtask) are made when the file opens, without a
-new schema number, since a reader that does not know them never reads them:
-``budgets``, a long task's step and time budget and what it used, and
-``checkpoints``, one row a verified step (its capability, its spec's digest,
-how it was confirmed and when), written before the next step starts. They
-hold no spoken replies, page text or dictated words either, and go with
-their task when it is trimmed or forgotten.
+Schema 3 (Phase 8 M8.2, REQ-P8-004.1) added ``results``: each step's
+checkpoint after it ran (StepCheckpoint: its outcome, whether it was
+verified, its evidence and what it produced, each kept short). Together with
+the step marked running with its spec before it starts, every step is
+checkpointed twice. Older files gain the column with no checkpoints.
+
+Schema 4 (Phase 11, voice_os.longtask) added two tables: ``budgets``, a
+long task's step and time budget and what it used, and ``confirmations``,
+one row a confirmed step (its capability, its spec's digest, how it was
+confirmed and when: by its own check, or found done by a check after a
+restart). They are made with CREATE TABLE IF NOT EXISTS whatever number the
+file has (a file of schema 2 or 3 gains them empty), hold no spoken replies,
+page text or dictated words, and go with their task when it is trimmed or
+forgotten; rows whose task is gone are deleted when the file opens.
 """
 
 from __future__ import annotations
@@ -28,14 +35,17 @@ import json
 import os
 import sqlite3
 import time
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any
 
-from voice_os.contracts import ActionSpec
+from voice_os.contracts import ActionSpec, Outcome
 from voice_os.paths import open_private, private_dir, set_aside
+from voice_os.snapshot import KEEP_CHARS, ContextSnapshot
 
-SCHEMA = 2
+SCHEMA = 4
 
 # The task state machine. "interrupted" is set at start for tasks a crash or exit left open.
 STATUSES = (
@@ -47,7 +57,7 @@ OPEN = frozenset({"created", "planned", "awaiting_approval", "running", "verifyi
 KEEP_TASKS = 200
 # A step's own states: not started, started (may have happened), verified, failed, skipped.
 STEP_STATES = ("pending", "running", "verified", "failed", "skipped")
-# How a checkpoint's step was confirmed: its own check passed when it ran, or, after a restart cut it off, a check of
+# How a confirmation's step was confirmed: its own check passed when it ran, or, after a restart cut it off, a check of
 # its effect found it had happened (voice_os.longtask), so it was not run again.
 CONFIRMED = ("verified", "found")
 
@@ -66,14 +76,57 @@ class Budget:
 
 
 @dataclass(frozen=True)
-class Checkpoint:
-    """One confirmed step of a task, written before the next step starts."""
+class Confirmation:
+    """One confirmed step of a task (voice_os.longtask), written before the next step starts; its data checkpoint is
+    the task's StepCheckpoint for that step."""
 
     index: int
     capability: str
     digest: str
     how: str
     at: float
+
+
+@dataclass(frozen=True)
+class StepCheckpoint:
+    """A step after it ran: its outcome (voice_os.contracts.Outcome, from its audit records), whether it was
+    verified, its evidence (the records' evidence codes, as the audit log keeps them: a private capability's are
+    lengths only) and what it produced (voice_os.snapshot.ContextSnapshot.produced: the window kind, plain title, id
+    and address it left). Never the spoken reply, page text or dictated words."""
+
+    outcome: str
+    verified: bool
+    evidence: str = ""
+    produced: Mapping[str, str] = field(default_factory=dict)
+    at: float = 0.0
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "produced", MappingProxyType(dict(self.produced)))
+
+    @staticmethod
+    def of(outcome: Outcome, verified: bool, evidence: Iterable[str], after: ContextSnapshot | None,
+           at: float | None = None) -> StepCheckpoint:
+        said = "; ".join(item for item in evidence if item)
+        return StepCheckpoint(outcome.value, verified, said[:KEEP_CHARS], after.produced() if after else {},
+                              time.time() if at is None else at)
+
+    def to_json(self) -> dict[str, Any]:
+        return {"outcome": self.outcome, "verified": self.verified, "evidence": self.evidence,
+                "produced": dict(self.produced), "at": self.at}
+
+    @staticmethod
+    def from_json(raw: Any) -> StepCheckpoint | None:
+        """A stored checkpoint, or None for one that is not a record of the right shape (it is only shown)."""
+        if not isinstance(raw, Mapping):
+            return None
+        produced = raw.get("produced")
+        if (not isinstance(raw.get("outcome"), str) or not isinstance(raw.get("verified"), bool)
+                or not isinstance(raw.get("evidence"), str) or not isinstance(produced, Mapping)
+                or not all(isinstance(key, str) and isinstance(value, str) for key, value in produced.items())
+                or not isinstance(raw.get("at"), (int, float))):
+            return None
+        return StepCheckpoint(raw["outcome"], raw["verified"], raw["evidence"][:KEEP_CHARS],
+                              {key: value[:KEEP_CHARS] for key, value in produced.items()}, float(raw["at"]))
 
 
 @dataclass
@@ -94,6 +147,8 @@ class StoredTask:
     specs: list[ActionSpec | None] = field(default_factory=list)
     # Why a stored spec could not be read back (a damaged or changed row): such a task is not run again.
     unreadable: str = ""
+    # Each step's checkpoint after it ran (StepCheckpoint); None for a step that has not run.
+    results: list[StepCheckpoint | None] = field(default_factory=list)
 
     def next_index(self) -> int:
         """The first step that is not verified or skipped; len(steps) when all are."""
@@ -143,23 +198,26 @@ class TaskStore:
                 db.execute(
                     "CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, goal TEXT, source TEXT, status TEXT, "
                     "steps TEXT, step_states TEXT, tiers TEXT, created REAL, updated REAL, screen TEXT, "
-                    "specs TEXT NOT NULL DEFAULT '[]')"
+                    "specs TEXT NOT NULL DEFAULT '[]', results TEXT NOT NULL DEFAULT '[]')"
                 )
-                # Schema 1 had no specs: its rows stay, each with an empty list (no step has a spec).
-                if "specs" not in {row[1] for row in db.execute("PRAGMA table_info(tasks)")}:
+                columns = {row[1] for row in db.execute("PRAGMA table_info(tasks)")}
+                # Schema 1 had no specs, schema 2 no results: their rows stay, each with empty lists.
+                if "specs" not in columns:
                     db.execute("ALTER TABLE tasks ADD COLUMN specs TEXT NOT NULL DEFAULT '[]'")
+                if "results" not in columns:
+                    db.execute("ALTER TABLE tasks ADD COLUMN results TEXT NOT NULL DEFAULT '[]'")
                 db.execute(
                     "CREATE TABLE IF NOT EXISTS budgets (task_id TEXT PRIMARY KEY, steps INTEGER, seconds REAL, "
                     "used_steps INTEGER NOT NULL DEFAULT 0, used_seconds REAL NOT NULL DEFAULT 0, "
                     "stopped TEXT NOT NULL DEFAULT '')"
                 )
                 db.execute(
-                    "CREATE TABLE IF NOT EXISTS checkpoints (task_id TEXT, idx INTEGER, capability TEXT, digest TEXT, "
+                    "CREATE TABLE IF NOT EXISTS confirmations (task_id TEXT, idx INTEGER, capability TEXT, digest TEXT, "
                     "how TEXT, at REAL, PRIMARY KEY (task_id, idx))"
                 )
                 # Rows whose task is gone (an older Voice OS's forget knows only the tasks table) go now.
                 db.execute("DELETE FROM budgets WHERE task_id NOT IN (SELECT id FROM tasks)")
-                db.execute("DELETE FROM checkpoints WHERE task_id NOT IN (SELECT id FROM tasks)")
+                db.execute("DELETE FROM confirmations WHERE task_id NOT IN (SELECT id FROM tasks)")
                 # Raised, never lowered: a file a newer Voice OS wrote keeps its own number.
                 if int(db.execute("PRAGMA user_version").fetchone()[0]) < SCHEMA:
                     db.execute(f"PRAGMA user_version = {SCHEMA}")
@@ -181,10 +239,11 @@ class TaskStore:
         with db:
             db.execute(
                 "INSERT OR REPLACE INTO tasks (id, goal, source, status, steps, step_states, tiers, created, updated, "
-                "screen, specs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "screen, specs, results) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (task.task_id, task.goal, task.source, task.status, json.dumps(task.steps), json.dumps(task.step_states),
                  json.dumps(task.tiers), task.created, task.updated, task.screen,
-                 json.dumps([None if spec is None else spec.to_json() for spec in task.specs])),
+                 json.dumps([None if spec is None else spec.to_json() for spec in task.specs]),
+                 json.dumps([None if result is None else result.to_json() for result in task.results])),
             )
         if self.path is not None:
             db.close()
@@ -193,7 +252,8 @@ class TaskStore:
                specs: list[ActionSpec | None] | None = None) -> StoredTask:
         now = time.time()
         task = StoredTask(task_id, goal, source, "created", list(steps), ["pending"] * len(steps), list(tiers), now, now,
-                          specs=list(specs) if specs is not None else [None] * len(steps))
+                          specs=list(specs) if specs is not None else [None] * len(steps),
+                          results=[None] * len(steps))
         self._save(task)
         self._trim()
         return task
@@ -223,22 +283,22 @@ class TaskStore:
                         (task_id,))
         return None if row is None else Budget(int(row[0]), float(row[1]), int(row[2]), float(row[3]), str(row[4]))
 
-    def checkpoint(self, task_id: str, point: Checkpoint) -> None:
+    def confirm(self, task_id: str, point: Confirmation) -> None:
         if point.how not in CONFIRMED:
             raise ValueError(point.how)
-        self._write("INSERT OR REPLACE INTO checkpoints (task_id, idx, capability, digest, how, at) "
+        self._write("INSERT OR REPLACE INTO confirmations (task_id, idx, capability, digest, how, at) "
                     "VALUES (?, ?, ?, ?, ?, ?)",
                     (task_id, point.index, point.capability, point.digest, point.how, point.at))
 
-    def checkpoints(self, task_id: str) -> list[Checkpoint]:
+    def confirmations(self, task_id: str) -> list[Confirmation]:
         db = self._connect()
         try:
-            rows = db.execute("SELECT idx, capability, digest, how, at FROM checkpoints WHERE task_id = ? ORDER BY idx",
+            rows = db.execute("SELECT idx, capability, digest, how, at FROM confirmations WHERE task_id = ? ORDER BY idx",
                               (task_id,)).fetchall()
         finally:
             if self.path is not None:
                 db.close()
-        return [Checkpoint(int(row[0]), str(row[1]), str(row[2]), str(row[3]), float(row[4])) for row in rows]
+        return [Confirmation(int(row[0]), str(row[1]), str(row[2]), str(row[3]), float(row[4])) for row in rows]
 
     def _write(self, sql: str, values: tuple[object, ...]) -> None:
         db = self._connect()
@@ -255,6 +315,13 @@ class TaskStore:
             if self.path is not None:
                 db.close()
         return None if row is None else tuple(row)
+
+    def checkpoint(self, task: StoredTask, index: int, result: StepCheckpoint) -> None:
+        """Step ``index``'s checkpoint after it ran, written at once."""
+        if len(task.results) < len(task.steps):
+            task.results.extend([None] * (len(task.steps) - len(task.results)))
+        task.results[index] = result
+        self._save(task)
 
     def get(self, task_id: str) -> StoredTask | None:
         return next((task for task in self._rows("WHERE id = ?", (task_id,))), None)
@@ -302,7 +369,7 @@ class TaskStore:
         with db:
             count = db.execute("DELETE FROM tasks").rowcount
             db.execute("DELETE FROM budgets")
-            db.execute("DELETE FROM checkpoints")
+            db.execute("DELETE FROM confirmations")
         if self.path is not None:
             db.close()
         return int(count)
@@ -321,9 +388,9 @@ class TaskStore:
                 "DELETE FROM tasks WHERE id NOT IN (SELECT id FROM tasks ORDER BY updated DESC LIMIT ?)",
                 (KEEP_TASKS,),
             )
-            # A trimmed task's budget and checkpoints go with it.
+            # A trimmed task's budget and confirmations go with it.
             db.execute("DELETE FROM budgets WHERE task_id NOT IN (SELECT id FROM tasks)")
-            db.execute("DELETE FROM checkpoints WHERE task_id NOT IN (SELECT id FROM tasks)")
+            db.execute("DELETE FROM confirmations WHERE task_id NOT IN (SELECT id FROM tasks)")
         if self.path is not None:
             db.close()
 
@@ -331,7 +398,8 @@ class TaskStore:
         db = self._connect()
         try:
             rows = db.execute(
-                "SELECT id, goal, source, status, steps, step_states, tiers, created, updated, screen, specs FROM tasks "
+                "SELECT id, goal, source, status, steps, step_states, tiers, created, updated, screen, specs, results "
+                "FROM tasks "
                 + clause,
                 values,
             ).fetchall()
@@ -343,6 +411,7 @@ class TaskStore:
             task = StoredTask(row[0], row[1], row[2], row[3], json.loads(row[4]), json.loads(row[5]),
                               json.loads(row[6]), row[7], row[8], row[9] or "")
             task.specs, task.unreadable = _specs(row[10], len(task.steps))
+            task.results = _results(row[11], len(task.steps))
             tasks.append(task)
         return tasks
 
@@ -362,3 +431,14 @@ def _specs(raw: str | None, count: int) -> tuple[list[ActionSpec | None], str]:
             return [None] * count, f"step {number}'s stored action could not be used: {spec}"
         specs.append(spec)
     return specs or [None] * count, ""
+
+
+def _results(raw: str | None, count: int) -> list[StepCheckpoint | None]:
+    """A row's checkpoints, one a step; a damaged list or entry reads as no checkpoint (they are only shown)."""
+    try:
+        stored = json.loads(raw or "[]")
+    except ValueError:
+        stored = []
+    if not isinstance(stored, list) or len(stored) != count:
+        return [None] * count
+    return [StepCheckpoint.from_json(item) for item in stored]

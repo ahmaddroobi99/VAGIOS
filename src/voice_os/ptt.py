@@ -266,8 +266,8 @@ class Actor:
             clock=clock or time.monotonic,
             cancel=cancel,
             code_focus=code_focus,
-            # A coding agent's box in a terminal is proved on the terminal's screen (voice_os.termagents).
-            terminal_text=getattr(screen, "terminal_text", None),
+            # A terminal agent's box is proved on its screen (termagents); a chat page by the add-on's address.
+            terminal_text=getattr(screen, "terminal_text", None), page_address=getattr(screen, "page_address", None),
         )
         # What still means something after a restart ("it", the page opened, the summary): on disk for the window
         # (state/context.sqlite3), in memory otherwise; tagged with the task of several steps in progress.
@@ -332,9 +332,9 @@ class Actor:
                 # Each step planned once into an ActionSpec, stored, rechecked on resume and run from it.
                 spec=self.runtime.spec_for, stale=self.runtime.spec_problem, hand=self.runtime.hold,
                 asked=lambda: self.approvals.current,
-                paused=lambda: self.paused,
+                paused=lambda: self.paused, observed=self.runtime.observed,
                 # A plan's checklist, the orb and "what are you doing" follow the step in hand (Autopilot.track); a
-                # verified step's checkpoint is written first. A long task's budget stops it (voice_os.longtask).
+                # verified step's confirmation is written first. A long task's budget stops it (voice_os.longtask).
                 marked=lambda task, index, state: self.long.marked(task, index, state, then=self.autopilot.track),
                 budget=lambda *at: self.long.budget(*at), begins=lambda *at: self.long.begins(*at),
                 ran=lambda *at: self.long.ran(*at),
@@ -1455,11 +1455,11 @@ class Actor:
             # A chat page sends with Enter; any other page field submits its form. Both wait for approve submit.
             refusal = self.field.can_send()
             if not refusal:
-                return self._say(self.runtime.execute(send_task(label)))
+                return self._say(self.runtime.execute(send_task(label, self.field.written)))
             if text in _SUBMIT_FORM or text in {"submit", "submit it"}:
                 refusal = self.field.can_submit()
                 if not refusal:
-                    return self._say(self.runtime.execute(submit_task(label)))
+                    return self._say(self.runtime.execute(submit_task(label, self.field.written)))
             return self._say(refusal)
         if text in _READ_FIELD:
             return self._logged(self.field.read_field())

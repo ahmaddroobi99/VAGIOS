@@ -48,12 +48,13 @@ def _book(folder: Path) -> list[dict]:
 class Scheduled:
     """An actor with a schedule file, a fake wall clock and its own Downloads folder; what it says unasked is kept."""
 
-    def __init__(self, folder: Path | None = None, *, moment: datetime = SUNDAY, windows: bool = False, **kwargs) -> None:
+    def __init__(self, folder: Path | None = None, *, moment: datetime = SUNDAY, windows: bool = False, desk=None,
+                 **kwargs) -> None:
         self.folder = folder or Path(tempfile.mkdtemp())
         self.downloads = self.folder / "Downloads"
         self.downloads.mkdir(exist_ok=True)
         self.wall = Wall(moment)
-        self.desk = WindowDesk() if windows else None
+        self.desk = WindowDesk() if windows else desk
         extra = {"screen": BrowserScreen(self.desk, {})} if windows else {}
         self.actor = _actor(self.desk, schedules=self.folder / "schedules.json", schedule_clock=Clock(ZONE, self.wall),
                             downloads=self.downloads, **extra, **kwargs)
@@ -219,8 +220,10 @@ class FireTests(unittest.TestCase):
         box.wall.moment = SUNDAY.replace(hour=21, minute=0)
         self.assertEqual(box.tick(), ["Scheduled: maximize firefox. Firefox is maximized."])
         self.assertEqual(box.desk.states[box.desk.wid], {"maximized_vert", "maximized_horz"})
-        record = box.actor.runtime.audit.records[-1]
+        # The step's own row, then the schedule's run naming it (FireBindingTests).
+        record, fired = box.actor.runtime.audit.records[-2:]
         self.assertEqual((record["capability"], record["verified"]), ("window_control", True))
+        self.assertEqual((fired["capability"], fired["outcome"]), ("run_schedule", "ran"))
         box.wall.moment = SUNDAY.replace(hour=21, minute=30)
         self.assertEqual(box.tick(), ["Scheduled: close vs code. Say approve to close the window titled notes.py - OS - "
                                       "Visual Studio Code."])
@@ -432,6 +435,177 @@ class WithoutFileTests(unittest.TestCase):
         self.assertEqual(actor.accept("every weekday at nine read my notes"),
                          "Schedules are kept by the Voice OS window, which runs them. Say this there.")
         self.assertIsNone(actor.approvals.current)
+
+
+def _fired(box: Scheduled) -> list[dict]:
+    """The audit rows of schedule runs and of what became of their questions."""
+    return [record for record in box.actor.runtime.audit.records if record["capability"] == "run_schedule"]
+
+
+class FireBindingTests(unittest.TestCase):
+    """What an unattended run may do and what is recorded about it (security batch sec-s1-schedule-fire-binding)."""
+
+    def _click_box(self) -> Scheduled:
+        from tests.test_clicks import ClickDesk, FakeScreen, _word
+
+        desk = ClickDesk()
+        desk.add("voice-os voice-os", "Voice OS")
+        wid = desk.add("git-cola git-cola", "Push to origin? - git-cola")
+        desk.order = [wid, desk.order[0]]
+        desk.active = wid
+        return Scheduled(desk=desk, screen=FakeScreen([_word("Cancel", 10, 5, 1), _word("OK", 120, 5, 1)]))
+
+    def test_a_generic_click_key_or_on_screen_pick_is_never_scheduled_and_open_firefox_still_is(self):
+        # s1-scheduled-generic-click-unattended
+        box = self._click_box()
+        for phrase in ("at nine pm click ok", "every weekday at nine click continue", "at nine pm click the third "
+                       "button", "at nine pm press enter", "at nine pm switch to the next tab"):
+            with self.subTest(phrase=phrase):
+                said = box.say(phrase)
+                self.assertTrue(said.startswith("I will not schedule that: it clicks, presses keys or picks"), said)
+                self.assertIsNone(box.actor.approvals.current)
+        self.assertFalse((box.folder / "schedules.json").exists())
+        box.wall.moment = SUNDAY.replace(hour=21, minute=0)
+        box.tick()
+        self.assertEqual((box.desk.points, box.desk.clicks), ([], []))
+        self.assertTrue(box.say("at ten pm open firefox").startswith("At 10:00 PM today, I would run: open firefox."))
+        box.say("approve")
+        self.assertEqual([(item["what"], item["capability"], item["tier"]) for item in _book(box.folder)],
+                         [("open firefox", "launch_application", 1)])
+
+    def test_a_click_written_into_the_file_by_hand_is_refused_when_it_falls_due(self):
+        box = self._click_box()
+        box.say("at nine pm open firefox", "approve")
+        book = json.loads((box.folder / "schedules.json").read_text(encoding="utf-8"))
+        book["schedules"][0].update(what="click ok", capability="click_control")
+        (box.folder / "schedules.json").write_text(json.dumps(book), encoding="utf-8")
+        later = Scheduled(box.folder, desk=box.desk, screen=box.actor.runtime.screen)
+        later.wall.moment = SUNDAY.replace(hour=21, minute=0)
+        self.assertEqual(later.tick(), ["Scheduled: click ok. It was not kept with the command you approved, so I did "
+                                        "not run it. Schedule it again."])
+        self.assertEqual(box.desk.clicks, [])
+        [row] = _fired(later)
+        self.assertEqual((row["arguments"], row["outcome"], row["verified"]),
+                         ({"schedule": "1", "runs": "click_control"}, "refused", False))
+        self.assertEqual(_book(box.folder)[0]["outcome"], "refused")
+
+    def test_a_schedule_made_before_its_capability_was_kept_is_refused_not_replanned(self):
+        # s2-schedule-stores-words-only: a file of the earlier format has words only.
+        box = Scheduled(windows=True)
+        box.say("at nine pm maximize firefox", "approve")
+        book = json.loads((box.folder / "schedules.json").read_text(encoding="utf-8"))
+        for key in ("capability", "tier", "outcome"):
+            del book["schedules"][0][key]
+        (box.folder / "schedules.json").write_text(json.dumps(book), encoding="utf-8")
+        later = Scheduled(box.folder, desk=box.desk, screen=box.actor.runtime.screen)
+        later.wall.moment = SUNDAY.replace(hour=21, minute=0)
+        self.assertEqual(later.tick(), ["Scheduled: maximize firefox. It was not kept with the command you approved, "
+                                        "so I did not run it. Schedule it again."])
+        self.assertEqual(box.desk.states[box.desk.wid], set())
+
+    def test_words_that_mean_another_command_when_they_fall_due_are_refused_and_said(self):
+        # s2-schedule-stores-words-only: the previewed capability and tier hold at fire time.
+        from voice_os.runtime import plan
+
+        box = Scheduled(windows=True)
+        box.say("at nine pm maximize firefox", "approve")
+        spawned: list[tuple[str, ...]] = []
+        box.actor.runtime.spawn = lambda argv: spawned.append(tuple(argv))
+        # At nine the same words plan to another step (another planner, screen or file): opening Mousepad.
+        box.actor.runtime.planner = lambda text: plan("open mousepad", box.actor.runtime.files)
+        box.wall.moment = SUNDAY.replace(hour=21, minute=0)
+        self.assertEqual(box.tick(), ["Scheduled: maximize firefox. Its words now mean another command than the one "
+                                      "you scheduled, so I did not run it."])
+        self.assertEqual(spawned, [])
+        step = [record for record in box.actor.runtime.audit.records if record["capability"] == "launch_application"]
+        self.assertEqual([(record["approval"], record["verified"]) for record in step], [("rejected", False)])
+        [row] = _fired(box)
+        self.assertEqual((row["arguments"]["schedule"], row["outcome"]), ("1", "refused"))
+        # A tier the registry gives now that is not the previewed one is refused too (here: the file says tier 1).
+        box.actor.runtime.planner = lambda text: plan(text, box.actor.runtime.files)
+        box.say("at nine thirty pm close vs code", "approve")
+        book = json.loads((box.folder / "schedules.json").read_text(encoding="utf-8"))
+        book["schedules"][1]["tier"] = 1
+        (box.folder / "schedules.json").write_text(json.dumps(book), encoding="utf-8")
+        later = Scheduled(box.folder, windows=True)
+        later.wall.moment = SUNDAY.replace(hour=21, minute=30)
+        self.assertEqual(later.tick(), ["Scheduled: close vs code. Its words now mean another command than the one "
+                                        "you scheduled, so I did not run it."])
+        self.assertIn(later.desk.code, later.desk.stacking())
+        self.assertIsNone(later.actor.approvals.current)
+
+    def test_a_scheduled_tier_two_step_asks_even_with_a_lease_open_and_its_run_is_audited(self):
+        # s2-schedule-stores-words-only: a lease for an autofix job is not spent by a schedule.
+        from tests import test_fixes
+        from voice_os.files import load_library
+
+        test_fixes.FixTests.setUp(self)
+        box = Scheduled(desk=self.desk, files=load_library(self.root.parent / "roots.txt"), local_model=self.model)
+        self.assertTrue(box.say("at nine pm run the tests of calc").endswith(
+            "It will ask you to say approve each time, before it runs. Schedules run only while Voice OS runs. Say "
+            "approve to schedule it, or reject."))
+        box.say("approve")
+        broker = box.actor.approvals
+        granted = broker.ask("autofix", capability="lease", arguments={"project": "calc"}, tier=2, summary="job",
+                             seconds=30)
+        self.assertEqual(broker.grant(granted, "approve", "lease", {"project": "calc"}, 2), "")
+        lease = broker.open_lease(granted, project="calc", capabilities=frozenset({"run_tests"}), uses=3,
+                                  seconds=3600)
+        box.wall.moment = SUNDAY.replace(hour=21, minute=0)
+        [said] = box.tick()
+        self.assertTrue(said.startswith("Scheduled: run the tests of calc. Say approve to run the declared tests"), said)
+        self.assertEqual(lease.uses, 3)
+        self.assertNotIn("lease", " ".join(str(record["approval"]) for record in box.actor.runtime.audit.records))
+        [row] = _fired(box)
+        self.assertEqual((row["arguments"], row["tier"], row["outcome"], row["approval"]),
+                         ({"schedule": "1", "runs": "run_tests"}, 2, "asked", "scheduled"))
+        self.assertEqual(box.say("reject"), "Rejected.")
+        box.tick()
+        self.assertEqual([row["outcome"] for row in _fired(box)], ["asked", "rejected"])
+        self.assertEqual(_book(box.folder)[0]["outcome"], "rejected")
+
+    def test_a_one_off_whose_question_expires_is_recorded_and_said_not_consumed_silently(self):
+        # s3-schedule-marked-ran-before-fire
+        now = [1000.0]
+        box = Scheduled(windows=True)
+        box.actor.runtime.clock = lambda: now[0]
+        box.say("at nine pm close vs code", "approve")
+        box.wall.moment = SUNDAY.replace(hour=21, minute=0)
+        [asked] = box.tick()
+        self.assertTrue(asked.startswith("Scheduled: close vs code. Say approve to close"), asked)
+        [kept] = _book(box.folder)
+        self.assertEqual((kept["outcome"], kept["last_run"]), ("asked", "2026-11-08T21:00:00-07:00"))
+        now[0] += 60
+        box.wall.move(minutes=1)
+        self.assertEqual(box.tick(), ["Schedule 1, close vs code: Nobody said approve in time, so it did not run."])
+        self.assertIn(box.desk.code, box.desk.stacking())
+        self.assertEqual([(row["outcome"], row["verified"]) for row in _fired(box)],
+                         [("asked", False), ("expired", False)])
+        self.assertEqual(_book(box.folder)[0]["outcome"], "expired")
+        self.assertEqual(box.tick(), [])
+
+    def test_an_approved_scheduled_step_is_recorded_as_approved_and_run(self):
+        box = Scheduled(windows=True)
+        box.say("at nine pm close vs code", "approve")
+        box.wall.moment = SUNDAY.replace(hour=21, minute=0)
+        box.tick()
+        self.assertEqual(box.say("approve"), "Closed the VS Code window.")
+        box.tick()
+        self.assertEqual([(row["outcome"], row["verified"]) for row in _fired(box)],
+                         [("asked", False), ("approved", True)])
+        self.assertEqual(_book(box.folder)[0]["outcome"], "approved")
+
+    def test_a_tier_one_run_writes_one_row_naming_the_schedule(self):
+        box = Scheduled(windows=True)
+        box.say("every day at nine pm maximize firefox", "approve")
+        box.wall.moment = SUNDAY.replace(hour=21, minute=0)
+        self.assertEqual(box.tick(), ["Scheduled: maximize firefox. Firefox is maximized."])
+        [row] = _fired(box)
+        self.assertEqual((row["arguments"], row["tier"], row["outcome"], row["verified"]),
+                         ({"schedule": "1", "runs": "window_control"}, 1, "ran", True))
+        self.assertTrue(row["evidence"].endswith("verified"), row["evidence"])
+        self.assertNotIn("firefox", json.dumps(row))
+        self.assertEqual(_book(box.folder)[0]["outcome"], "ran")
 
 
 if __name__ == "__main__":

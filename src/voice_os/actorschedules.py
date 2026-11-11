@@ -7,9 +7,13 @@ calls (schedules.keep_ticking).
 
 A command phrase is checked when it is scheduled as a task's step is planned (Runtime.spec_for: the fixed planner,
 which has no side effects, plans it into one ActionSpec with the tier the registry gives it). A phrase refused there,
-a tier-4 one among them, is never kept, and the preview says from the spec's tier whether it will ask each time. At its
-time it runs through the runtime as if it had been said then (Runtime.command), so a step of tier 2 or more asks for
-its own approve, which only you can give.
+a tier-4 one among them, is never kept, nor one whose capability clicks, presses keys or picks on whatever the screen
+shows (schedules.SCREEN_METHODS): nobody may be there when it runs. The preview says from the spec's tier whether it
+will ask each time, and the schedule keeps that capability and tier. At its time the words run through the runtime as
+if said then (Runtime.command, planned then: DECISIONS 2026-11-08), bound to what was approved (runtime.Unattended):
+a step of another capability or tier is refused and said, a step of tier 2 or more asks for its own approve, which
+only you can give, and never spends a lease. Every run writes an audit row naming the schedule, and its outcome, and
+what became of its question, is kept in the schedule file.
 """
 
 from __future__ import annotations
@@ -25,6 +29,8 @@ from typing import TYPE_CHECKING
 from voice_os import schedules as sched
 from voice_os.cancel import CancelToken
 from voice_os.everyday import LIST_PHRASES as TIMER_LISTS, understood as everyday_phrase
+from voice_os.approvals import Request as Question
+from voice_os.runtime import Unattended
 from voice_os.schedules import Clock, Request, Schedule, ScheduleBook, Scheduler
 
 if TYPE_CHECKING:
@@ -46,6 +52,8 @@ class ActorSchedules:
         self._turns = 0
         self._turn_lock = threading.Lock()
         self._tick_lock = threading.Lock()
+        # The schedule whose run asked, its question and its task, until the question is answered or ends (_settle).
+        self._asked: tuple[Schedule, Question, Unattended] | None = None
 
     @contextmanager
     def turn(self) -> Iterator[None]:
@@ -83,6 +91,7 @@ class ActorSchedules:
         if scheduler is None or not self._tick_lock.acquire(blocking=False):
             return
         try:
+            self._settle()
             if not scheduler.pending() or not self._free() or not ready():
                 return
             lines = [scheduler.report] if scheduler.report else []
@@ -108,21 +117,84 @@ class ActorSchedules:
         if schedule.action != sched.RUN:
             actor.notify(f"Reminder: {schedule.what}.")
             return
+        runtime = actor.runtime
+        known = runtime.capabilities.get(schedule.capability)
+        if known is None or known.method in sched.SCREEN_METHODS:
+            # A file from before schedules kept their capability, or one edited by hand: nothing approved covers it.
+            said = "It was not kept with the command you approved, so I did not run it. Schedule it again."
+            self._record(schedule, sched.REFUSED, f"capability {schedule.capability or 'not kept'}")
+            actor.notify(actor._say(f"Scheduled: {schedule.what}. {said}"))
+            return
         if actor.cancel.cancelled:
             # Stop ended what ran then, not what was planned: this run has a token of its own, which Stop ends too.
             actor.use_cancel(CancelToken())
+        bound = Unattended(schedule.capability, schedule.tier)
         self._turn(1)
+        failed = ""
         try:
-            said = actor.runtime.command(schedule.what)
-        except Exception:
-            said = "That did not finish."
+            runtime.unattended = bound
+            said = runtime.command(schedule.what)
+        except Exception as error:
+            said, failed = "That did not finish.", type(error).__name__
         finally:
+            runtime.unattended = None
             self._turn(-1)
-        said = actor._say(f"Scheduled: {schedule.what}. {said}".strip())
         asked = actor.approvals.waiting()
+        task = bound.task
+        if failed or task is None:
+            self._record(schedule, sched.FAILED, failed or "no step began")
+        elif bound.refused:
+            self._record(schedule, sched.REFUSED, f"task {task.id} blocked")
+        elif task.status == "awaiting_confirmation" and asked is not None and asked.task_id == task.id:
+            self._asked = (schedule, asked, bound)
+            self._record(schedule, sched.ASKED, f"task {task.id} request {asked.request_id}")
+        else:
+            outcome = sched.RAN if task.status == "verified" else sched.FAILED
+            self._record(schedule, outcome, f"task {task.id} {task.status}")
+        said = actor._say(f"Scheduled: {schedule.what}. {said}".strip())
         actor.notify(said)
         # A question it asked is timed from when it has been said, as a reply's is (approvals.Broker.heard).
         actor.approvals.heard(asked)
+
+    def _settle(self) -> None:
+        """What became of the question a schedule's run asked: approved (and what the step did), rejected, expired or
+        dropped by Stop or a newer question. Written to the schedule file and the audit log; said when it did not run
+        and you did not reject it."""
+        if self._asked is None:
+            return
+        schedule, question, bound = self._asked
+        if question.state == "waiting" and not question.expired():
+            return
+        self._asked = None
+        task = bound.task
+        state = question.state if question.state != "waiting" else "expired"
+        verified = state == "granted" and task is not None and task.status == "verified"
+        if state == "granted":
+            outcome, said = sched.APPROVED, "Approved; it ran." if verified else "Approved; it did not finish."
+        elif state == "rejected":
+            outcome, said = sched.REJECTED, "Rejected; it did not run."
+        elif state == "expired":
+            outcome, said = sched.EXPIRED, "Nobody said approve in time, so it did not run."
+        else:
+            outcome, said = sched.DROPPED, "Its question was dropped, so it did not run."
+        evidence = f"request {question.request_id} {state}" + (f", task {task.id} {task.status}" if task else "")
+        self._record(schedule, outcome, evidence, verified)
+        if outcome in (sched.EXPIRED, sched.DROPPED):
+            self.actor.notify(f"Schedule {schedule.id}, {schedule.what}: {said}")
+
+    def _record(self, schedule: Schedule, outcome: str, evidence: str, verified: bool | None = None) -> None:
+        """One audit row per run of a schedule, and per end of its question, naming the schedule; and its outcome in
+        the file. Neither its words nor what was said are logged here (the runtime's own row has the step)."""
+        self.actor.runtime.audit.append({
+            "capability": sched.FIRED, "tier": schedule.tier, "approval": "scheduled",
+            "arguments": {"schedule": schedule.id, "runs": schedule.capability},
+            "outcome": outcome, "verified": outcome == sched.RAN if verified is None else verified,
+            "evidence": evidence})
+        if self.scheduler is not None:
+            try:
+                self.scheduler.record(schedule, outcome)
+            except OSError:
+                pass
 
     def handle(self, text: str) -> str | None:
         """Make, list or cancel schedules; None when the words are about none. Without a schedule file only the
@@ -153,7 +225,7 @@ class ActorSchedules:
         actor = self.actor
         if actor.runtime.read_only:
             return "Read only mode will not schedule anything."
-        action, tier = sched.SAY, 0
+        action, tier, capability = sched.SAY, 0, ""
         if request.when.kind != sched.EVENT and not request.remind:
             phrase = request.what
             if phrase in sched.ANSWERS:
@@ -162,7 +234,10 @@ class ActorSchedules:
             if isinstance(spec, str):
                 return f"I cannot schedule that. {spec}"
             if spec is not None:
-                action, tier = sched.RUN, spec.tier
+                known = actor.runtime.capabilities.get(spec.capability)
+                if known is None or known.method in sched.SCREEN_METHODS:
+                    return sched.ON_SCREEN
+                action, tier, capability = sched.RUN, spec.tier, spec.capability
         if len(scheduler.book.enabled()) >= sched.MAX_SCHEDULES:
             return f"I already keep {sched.MAX_SCHEDULES} schedules. Say cancel all reminders, or cancel one, first."
         shown = sched.preview(request, action, tier, scheduler.clock.now(), scheduler.clock,
@@ -171,16 +246,17 @@ class ActorSchedules:
             return f"I would schedule this: {shown[:1].lower()}{shown[1:]} Dry run keeps nothing."
         return actor._ask_confirm(
             f"{shown} Schedules run only while Voice OS runs. Say approve to schedule it, or reject.",
-            lambda: self._keep(scheduler, request, action),
-            sched.CREATE.name, {"action": action, "what": request.what, "when": asdict(request.when)},
+            lambda: self._keep(scheduler, request, action, capability, tier),
+            sched.CREATE.name, {"action": action, "what": request.what, "when": asdict(request.when),
+                                "capability": capability, "tier": tier},
         )
 
-    def _keep(self, scheduler: Scheduler, request: Request, action: str) -> str:
+    def _keep(self, scheduler: Scheduler, request: Request, action: str, capability: str, tier: int) -> str:
         """After approve: the schedule is written, read back from the file, and logged without its words."""
         audit = self.actor.runtime.audit
         step = sched.CREATE
         try:
-            kept = scheduler.add(request, action)
+            kept = scheduler.add(request, action, capability, tier)
         except OSError as error:
             audit.append({"capability": step.name, "arguments": {"action": action, "when": request.when.kind},
                           "tier": step.tier, "approval": "spoken", "outcome": "The schedule was not saved.",
@@ -188,7 +264,8 @@ class ActorSchedules:
             return f"I could not save the schedule: {error.strerror or error}."
         verified, evidence = step.verify(scheduler.book.path, [kept.id])
         audit.append({"capability": step.name, "tier": step.tier, "approval": "spoken",
-                      "arguments": {"schedule": kept.id, "action": kept.action, "when": kept.when.kind},
+                      "arguments": {"schedule": kept.id, "action": kept.action, "when": kept.when.kind,
+                                    **({"runs": kept.capability} if kept.capability else {})},
                       "outcome": f"Scheduled {kept.id}." if verified else "The schedule was not read back.",
                       "verified": verified, "evidence": evidence})
         if not verified:

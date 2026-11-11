@@ -62,9 +62,11 @@ class Outcome(str, Enum):
 _SEVERITY = (Outcome.UNKNOWN, Outcome.FAILED, Outcome.CANCELLED, Outcome.BLOCKED, Outcome.WAITING, Outcome.SUCCEEDED)
 # A stored spec whose capability, arguments or tier the registry no longer gives is refused (Runtime.run_spec).
 STALE_SPEC = "spec no longer matches the registry"
+# A step at tier 2 or 3 refused because the desktop it was asked about changed before it ran (voice_os.snapshot).
+STALE_CONTEXT = "context stale"
 _NOT_RUN = frozenset(
     {"dry run", "read only", "blocked", "unknown capability", "arguments do not match", "privileged argument",
-     STALE_SPEC, "target changed", "target unavailable"}
+     STALE_SPEC, "target changed", "target unavailable", STALE_CONTEXT}
 )
 # The key may already have been pressed or the work may have started. A click after which its window was no longer
 # shown (voice_os.clicks) may have done anything.
