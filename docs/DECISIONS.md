@@ -2854,3 +2854,16 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9` (24ad410 + the reviewe
   approve (VS Code save, Firefox close). Two guards refuse by X id: `targets.changed` (bound target) and
   `windows.moved` (inside the capability). The tests accept either refusal; one more test takes each guard out in
   turn, so a `windows.moved()` that always passes fails it (Ctrl+S pressed in the reopened editor).
+
+## 2026-11-11 — sec-s3-autopilot-reporting review round 1 (three should-fixes)
+
+- **The check model's per-part "why" is labelled** inside the code-made line: "Not done: part N, X (the checking
+  model says: …)". Code-made reasons (fewer summaries than asked, a file saved too early) stay unlabelled.
+- **Its words never copy the record.** `taskplan.checker_words` drops any sentence of the why or the remark shaped
+  like Layla's own account (carried out and checked, Done and checked, Not done:, Failed:, Not confirmed, Blocked,
+  Skipped because, Not run:, resume the task, Autopilot ended, no record of what, checking model). The closing remark
+  is dropped whenever a part is not done. Alternative: quote the remark with a closing delimiter; in speech a
+  delimiter is not heard, so dropping is used.
+- **A missing run record ends "check it yourself"**, not "say resume the task": `_absorb` marks such steps
+  "unknown" (not "running"), and `_recover` words that state without the resume offer, since nothing of that run is
+  left for `TaskStore.resumable` to offer. A step left "running" keeps its wording.

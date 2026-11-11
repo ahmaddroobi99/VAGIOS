@@ -570,9 +570,11 @@ account: "Rejected. Autopilot ended. Done and checked: …".
 
 What the steps themselves reported always comes first, then that closing line. The model that checks the outcome
 may add a remark of its own; it is said last and labelled: "The checking model's own words, not a record of what
-ran: …". Only the closing line is Layla's record. A step that was skipped is never counted done, and when the record
+ran: …", and only when every part is done. Its reason for a part it judges not done is said as "(the checking model
+says: …)". Sentences of the model's that copy Layla's own account ("carried out and checked", "Not done: …") are
+left out. Only the closing line is Layla's record. A step that was skipped is never counted done, and when the record
 of a run that waited for your approve is missing, Layla says "I have no record of what that run did", counts none of
-its steps done, repeats none of them, and asks you to check it, then say resume the task.
+its steps done, repeats none of them, and says "check it yourself": there is nothing of that run to resume.
 
 Known limits:
 
