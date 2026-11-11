@@ -21,7 +21,7 @@ from tests.test_autonomy import GROQ, _opener
 from voice_os import fileplan
 from voice_os.cancel import CancelToken
 from voice_os.codehelp import run_explain_file
-from voice_os.files import ApprovedRoot, FileLibrary, _withhold, is_secret
+from voice_os.files import ApprovedRoot, FileLibrary, _withhold, is_secret, read_report, search_report
 from voice_os.llm import CloudModel, scrub
 
 GITHUB = "ghp_" + "a1B2c3D4e5F6" * 3
@@ -165,6 +165,39 @@ class SecretNameTests(unittest.TestCase):
             with self.subTest(name=name):
                 protected = fileplan.protection(checks, relative) == fileplan.SECRET
                 self.assertEqual(protected, is_secret(Path(*relative.parts)))
+
+
+class ReadAndSearchTests(unittest.TestCase):
+    """s2-read-document-speaks-credential-files: 'read the file …' and 'find …' (tier 0) in an approved project."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        (self.root / "token.txt").write_text(GITHUB + "\n", encoding="utf-8")
+        (self.root / "id_ed25519").write_text("\n".join(PRIVATE_KEY) + "\n", encoding="utf-8")
+        (self.root / "notes.txt").write_text(f"deploy with {GITHUB}\nthen restart\n", encoding="utf-8")
+        (self.root / "settings.json").write_text('{"password": "hunter2"}\n', encoding="utf-8")
+        (self.root / "README.md").write_text("# Demo\n\nA demo project.\n", encoding="utf-8")
+        self.library = FileLibrary((ApprovedRoot("demo", self.root),))
+
+    def test_credential_files_and_secret_lines_are_not_read_aloud(self):
+        for name in ("token.txt", "id_ed25519", "notes.txt", "settings.json"):
+            with self.subTest(name=name):
+                said, _evidence = read_report(self.library, "demo", name)
+                for leak in (GITHUB, PRIVATE_KEY[0], PRIVATE_KEY[1], "hunter2"):
+                    self.assertNotIn(leak, said)
+        self.assertEqual(read_report(self.library, "demo", "token.txt")[0], "I will not read token.txt.")
+        self.assertEqual(read_report(self.library, "demo", "notes.txt")[0],
+                         "notes.txt, 2 lines. It contains a secret-looking line, which I will not read.")
+        self.assertEqual(read_report(self.library, "demo", "README.md")[0], "README.md, 3 lines. It says: Demo. A demo project.")
+
+    def test_a_search_does_not_confirm_which_file_holds_a_token(self):
+        said, evidence = search_report(self.library, "demo", GITHUB)
+        self.assertEqual(evidence, "0 files")
+        self.assertNotIn("notes.txt", said)
+        self.assertNotIn("token.txt", said)
+        self.assertEqual(search_report(self.library, "demo", "restart")[1], "1 files: notes.txt")
+        # The note put in place of a withheld line is not searched either.
+        self.assertEqual(search_report(self.library, "demo", "withheld")[1], "0 files")
 
 
 if __name__ == "__main__":

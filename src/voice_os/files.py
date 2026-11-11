@@ -317,7 +317,7 @@ def read_report(library: FileLibrary, root_name: str, relative: str) -> tuple[st
         return f"{display} is not a text file. I did not read it.", display
     count = len(text.splitlines())
     quote = _excerpt(display, text)
-    if quote and _SECRET_TEXT.search(quote):
+    if quote and secret_line(quote):
         return f"{display}, {count} lines. It contains a secret-looking line, which I will not read.", display
     if not quote:
         return f"{display}, {count} lines. It has no text.", display
@@ -669,7 +669,8 @@ def _matches(path: Path, relative: str, tokens: list[str]) -> bool:
     text = _safe_text_from_file(path)
     if text is None:
         return False
-    hay = hay + "\n" + text.lower()
+    # Lines that may hold a secret are left out, so a search never confirms which file holds a given token.
+    hay = hay + "\n" + _withhold(text, "")[0].lower()
     return all(token in hay for token in tokens)
 
 
