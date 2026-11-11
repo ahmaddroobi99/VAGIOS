@@ -49,7 +49,8 @@ class Base(unittest.TestCase):
         self.clock = Clock()
 
     def store(self, task: str = "") -> ContextStore:
-        return ContextStore(self.path, clock=self.clock, task=lambda: task)
+        # No approved roots: a schema 1 file migrated here never reads this machine's config/approved-roots.txt.
+        return ContextStore(self.path, clock=self.clock, task=lambda: task, roots=lambda: ())
 
     def raw(self) -> bytes:
         """The file's bytes, with any journal beside it: nothing forgotten may be in either."""
