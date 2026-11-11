@@ -2408,3 +2408,16 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
   **327 passed, 274 subtests, 0 skipped, in 33.94s**. The 47 files importing orchestrator, taskstore, longtask, ptt
   or parse: **1174 passed, 3986 subtests in 69.40s**. `mypy --strict src`: Success, 123 files. ruff: clean.
   Catalog: up to date. ptt.py 1964, autopilot.py 1092.
+
+## 2026-11-11 — sec-s2-schedule-concurrency-parsing (06:27 MST)
+
+- Fail-before on an export of 24ad410 (`state/backups/program/s2-2026-11-11/exports/schedule-concurrency-base`, the
+  new tests/test_schedules.py copied in), under the lock: `pytest -q tests/test_schedules.py` — **9 failed (3
+  ConcurrencyTests, 4 ParserTests subtests, BookTests, DownloadRestartTests named-at-start), 34 passed**. Output:
+  `state/backups/program/s2-2026-11-11/sec-s2-schedule-concurrency-parsing.fail-before-final.txt`; the race probe
+  (approve closed VS Code, the scheduled step) in `…fail-before.txt`. PASS (fails as expected).
+- After, in the worktree under the lock: tests/test_schedules.py test_handsfree.py test_size_budget.py
+  test_parse_golden.py test_voice_regression.py test_m2.py test_action_specs.py test_approvals.py test_autofix.py
+  test_agentjobs.py test_autonomy.py test_browse.py test_controls.py test_layla.py test_orb.py test_packs.py:
+  **377 passed, 1129 subtests passed in 43.14s**. ConcurrencyTests 8 runs in a row: 3 passed each. `mypy --strict
+  src`: Success, 123 files. ruff: All checks passed. ptt.py 1964, autopilot.py 1092. PASS.

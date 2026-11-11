@@ -15,6 +15,8 @@ independent review; acceptance gate**.
 
 ## Resume here
 
+- **sec-s2-schedule-concurrency-parsing, 2026-11-11 06:30 MST:** on `fix/sec-s2-schedule-concurrency-parsing` (base `24ad410`), pending review; not merged or pushed. A scheduled run and spoken words never share the runtime (one lock for the free check and the claim, and for the window's `_worker_alive`); Stop or Quit during a run ends the whole check (the rest said, moved on, outcome `stopped`); "in the second tab …" is a command again; schedule numbers are never reused (`last_id` in schedules.json); a download that finished while Voice OS was off is named at start. DST and repeat tests added. Record: `state/backups/program/s2-2026-11-11/sec-s2-schedule-concurrency-parsing.md`.
+
 - **screen-capture-private (F14), 2026-11-11 00:20 MST:** on `fix/screen-capture-private` (base `8eff52d`), pending review; not merged or pushed. No OCR read keeps a window picture on disk any more: `Screen.words` deletes its screenshot as soon as it is read, the add-on installer finds its buttons in the same picture held in memory (`Screen.shot`), and its failure pictures are gone. Record: `state/backups/program/overnight-2026-11-11/screen-capture-private.md`. Old `state/debug/*.png` files stay until Ahmad deletes them.
 
 - **p8-benchmark (Phase 8 M8.5), 2026-11-11 00:30 MST:** built on `feat/p8-benchmark` (worktree
