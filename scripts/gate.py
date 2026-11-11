@@ -5,6 +5,7 @@
     /home/ahmad/Desktop/OS/.venv/bin/python scripts/gate.py --fix           # ruff's safe fixes and the catalog, then judge again
     /home/ahmad/Desktop/OS/.venv/bin/python scripts/gate.py --base 2983a55 --json
     /home/ahmad/Desktop/OS/.venv/bin/python scripts/gate.py --history       # rounds to approval and β^N per batch
+    /home/ahmad/Desktop/OS/.venv/bin/python scripts/gate.py --committed     # review, integration: HEAD alone, fails on it
     /home/ahmad/Desktop/OS/.venv/bin/python scripts/gate.py --integrator --collect   # docs/log.d into the logs
 
 Exit 0 when no check that ran found a violation (advisories do not fail), 1 when one did (each is printed with its

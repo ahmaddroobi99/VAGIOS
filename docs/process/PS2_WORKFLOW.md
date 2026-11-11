@@ -34,18 +34,18 @@ This page covers:
 | `ruff` | `ruff check src tests scripts` is clean (working tree) | each finding; the fixable ones are marked | `ruff check --fix` (safe fixes only) |
 | `catalog` | `scripts/capability_catalog.py --check` (working tree); a script the base has must still be there | regenerate docs/CAPABILITIES.md | regenerates it |
 | `size` | every file named in the base's or the current `BUDGET` of `tests/test_size_budget.py` is at most the least of the base's BUDGET, the current BUDGET and its size at the base: 1945 for ptt.py and 1092 for autopilot.py today (main's test still allows 1987 and 1159). Deleting the test, dropping a name, a value that is not a number, or deleting a budgeted file is a violation. | "ptt.py is N lines; budget M": move code out | never |
-| `append_only` | docs/DECISIONS.md and docs/TESTLOG.md start with the base's text, byte for byte and line endings included, in HEAD, the index and the working tree; an entry file the base has (docs/log.d, docs/status.d) is unchanged | the first line edited, removed, inserted above or re-ended, and in which state | never |
+| `append_only` | docs/DECISIONS.md and docs/TESTLOG.md start with the base's text, byte for byte and line endings included, in HEAD, the index and the working tree; a docs/log.d entry file the base has is unchanged (a docs/status.d file is not: its batch overwrites it, section 6) | the first line edited, removed, inserted above or re-ended, and in which state | never |
 | `categories` | every `tests/**/test_*.py` is in exactly one category of `scripts/test_report.py`. A test file below a subfolder can never be categorized (test_report names it by the folder). A category name with no test file is stale. | the name to add, the categories to choose from, or the stale name | never |
-| `secrets` | no line the branch added holds a value shaped like a key, anywhere on the line: `voice_os.files.KEY_SHAPE`, the provider prefixes, private key blocks, JSON web tokens and bearer values of the S0 predicate `SECRET_SHAPE`. This covers values inside `NAME=value`, `"api_key": "…"`, `Authorization: Bearer …` and `user:key@host`. Every non-merge commit of `base..HEAD`, the index, the working tree, untracked files and every commit message are scanned. A key added and later removed still counts. | remove it, rotate it; if it is in a commit or a message, rewrite that history | never |
+| `secrets` | no line the branch added holds a value shaped like a key, anywhere on the line: `voice_os.files.KEY_SHAPE`, the provider prefixes, private key blocks, JSON web tokens and bearer values of the S0 predicate `SECRET_SHAPE`. This covers values inside `NAME=value`, `"api_key": "…"`, `Authorization: Bearer …` and `user:key@host`. Every non-merge commit of `base..HEAD`, HEAD's content against the base (so a merge commit's own resolution), the index, the working tree, untracked files and every commit message are scanned, files git calls binary included (`--text`). A key added and later removed still counts. A file over 2 MB is not scanned: it is an advisory that names it. | remove it, rotate it; if it is in a commit or a message, rewrite that history | never |
 | `commits` | every non-merge commit of the branch ends with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` (`--trailer` changes it; `--message-file` judges the message about to be committed) | amend or reword | never |
-| `mic` | a microphone step from 6 to 12 is never marked settled by a line that HEAD, the index or the working tree adds, or by a commit message | write MANUAL-PENDING | never |
+| `mic` | a microphone step from 6 to 12 is never marked settled by a line that HEAD, the index or the working tree adds, or by a commit message (a negation excuses a mark only in its own clause) | write MANUAL-PENDING | never |
 | `revert` | the backup policy above: the branch reverts cleanly to the base | split the commit, or judge against the fork point | never |
-| `logs` | a branch that is not the integrator's edits none of docs/DECISIONS.md, docs/TESTLOG.md, docs/STATUS.md and writes entry files by the name pattern (section 6). **Advisory by default**; `--strict-logs` makes it fail; `--integrator` allows the edits. | the entry file to write instead | never |
+| `logs` | a branch that is not the integrator's edits none of docs/DECISIONS.md, docs/TESTLOG.md, docs/STATUS.md and writes entry files by the name pattern with a real date (section 6). **Advisory by default**; `--strict-logs` makes it fail; `--integrator` allows the edits. An entry file named for another batch than the branch's last name part is advice in every mode (not with `--integrator`). | the entry file to write instead | never |
 | `targeted` (with `--targeted`) | pytest passes on the test files that import a changed module or were changed (under `flock …/state/pytest.lock`) | the failing tests | never |
 
-A patch is read by its hunk counts, so an added line that begins with "++ " is content, not a header. The `secrets`
-detail lists binary and large files the scan skipped. When the working tree differs from the index, the report warns
-that mypy, ruff, the catalog and pytest judged the working tree.
+A patch is read by its hunk counts, so an added line that begins with "++ " is content, not a header, and with
+`--text`, so a NUL byte or a `-diff` attribute does not hide a file. When the working tree differs from the index, the
+report warns that mypy, ruff, the catalog and pytest judged the working tree.
 
 ## 3. How agents use it
 
@@ -55,13 +55,21 @@ that mypy, ruff, the catalog and pytest judged the working tree.
 /home/ahmad/Desktop/OS/.venv/bin/python scripts/gate.py --fix                # mechanical fixes, then judged again
 /home/ahmad/Desktop/OS/.venv/bin/python scripts/gate.py --message-file MSG   # with the message you will commit
 /home/ahmad/Desktop/OS/.venv/bin/python scripts/gate.py --base 2983a55 --json
+/home/ahmad/Desktop/OS/.venv/bin/python scripts/gate.py --committed          # review, integration: HEAD alone
 /home/ahmad/Desktop/OS/.venv/bin/python scripts/gate.py --integrator --collect   # integrator only (section 6)
 ```
 
-- **Exit codes.** Exit 0: no check that ran found a violation. Advisories (`base`, `logs`) are printed as ADVISE and
-  listed in `advisories[]`, and they do not fail. Exit 1: violations, each printed with its fix (`--json`:
+- **Exit codes.** Exit 0: no check that ran found a violation. Advisories (`base`, `logs`, a file too large to scan
+  for keys, an entry file named for another batch) are printed as ADVISE or "advise:" and listed in `advisories[]`,
+  and they do not fail. Exit 1: violations, each printed with its fix (`--json`:
   `violations[]` with `check`, `path`, `line`, `message`, `fix`). Exit 2: a usage error (unknown check, a base that
-  is not a commit, diverged main and origin/main, `--collect` without `--integrator`).
+  is not a commit, diverged main and origin/main, `--collect` without `--integrator` or with a file that is not
+  UTF-8, `--committed` with `--message-file` or `--fix`).
+- **Before a commit, or on a committed branch.** By default the gate judges HEAD, the index and the working tree. A
+  violation that only HEAD has, and that the index already fixes, is a warning ("commit the fix"), so the commit that
+  fixes it is not refused. A reviewer or integrator passes `--committed`: HEAD alone is judged and such a violation
+  fails. The index, the working tree and untracked files are then not judged, and the tool checks (mypy, ruff, the
+  catalog, pytest), which can only read the working tree, fail unless it matches HEAD: run it in a clean worktree.
 - **It fails closed.** A check that crashes or cannot run fails with the reason in the JSON, and the other checks
   still run.
 - `--checks a,b` runs a subset. The others are listed as "not run", which is not a pass.
@@ -75,8 +83,9 @@ that mypy, ruff, the catalog and pytest judged the working tree.
 
 Like the paper's theorem, the guarantee covers only the constraints encoded, and only from a certified base.
 
-- **Guaranteed, when the gate exits 0:** each check in section 2 that ran holds against the named base, in HEAD, the
-  index and the working tree (the tool checks: in the working tree), and the branch's commits revert to the base.
+- **Guaranteed, when the gate exits 0:** each check in section 2 that ran holds against the named base, in the index
+  and the working tree (the tool checks: in the working tree), and the branch's commits revert to the base. In HEAD it
+  holds too, except for the violations listed as "only HEAD has it" warnings. With `--committed`: in HEAD.
 - **Not guaranteed:**
   - **Correctness.** A logic bug, a wrong test, a missing test or a security hole that passes mypy, ruff and the
     targeted tests passes the gate. Reviewers are still needed.
@@ -85,16 +94,28 @@ Like the paper's theorem, the guarantee covers only the constraints encoded, and
   - **Secrets in other shapes.** A password with no key shape (`password = "hunter2"`) is caught by the cloud filter,
     not here. That named form matches ordinary code: 39 of the 9466 lines the S2 diff added, mostly
     `token = CancelToken()`. Key-shaped fixtures are reported; build them at run time.
-  - **A merge's own resolution lines.** They are judged in HEAD's content, not by the history scan of secrets.
+  - **A commit of something other than the judged index.** The gate judges the index and the working tree as two
+    states. `git commit -a` commits the tracked files of the working tree without its untracked files (a new test
+    file the categories check saw, say), and `git commit -- <paths>` commits the working tree's version of those
+    paths over HEAD and leaves the rest of the index out: neither tree was judged as such. Nor was a file saved after
+    the gate ran. Commit the judged index with a plain `git commit`, or run `--committed` after the commit.
+  - **A violation only HEAD has.** Without `--committed`, a violation in HEAD that the staged index fixes is a warning,
+    not a failure. Run on a worktree with a staged but uncommitted fix, the gate exits 0 while the branch head is in
+    violation. Reviewers and integrators use `--committed`.
+  - **Files over 2 MB.** They are not scanned for keys; each is an advisory that names it.
   - **The tool configuration.** A change to `pyproject.toml` that loosens ruff's rules or mypy's per-module
     overrides is not checked. The gate passes `--strict` itself, but an `ignore_errors` override would hide errors.
   - **Ways around the `mic` heuristic.** It is a single-line heuristic, and it knows only its own marks: passed,
     passes, PASS, green, verified, done, ok, complete(d), confirmed, accepted, signed off, ✓ ✔ ✅ ☑. A mark is
     excused only by a negation (not, never, no, until, unless, pending …) among the three words before it, or
-    before every step on the line. Known misses:
+    before every step on the line, in the same clause: the window stops at , ; : . ! ? a bracket, an en or em dash
+    or a spaced hyphen. Known misses:
     - a mark on another line than the step (a table split over lines);
     - a step written without its number;
-    - a mark word it does not know ("works", "fine").
+    - a mark word it does not know ("works", "fine");
+    - a negation in the same clause that is about something else: "No doubt `<step>` passed" and "Not only
+      `<step>` passed" exit 0, with `<step>` a step from 6 to 12;
+    - a step named by a word ("the seventh microphone step passed").
 
     Known false findings: a sentence about the rule itself, which the gate reported in its own first wording.
   - **Reverting one merged batch onto a later main.** The `revert` check proves only that a branch reverts onto its
@@ -135,17 +156,23 @@ rewrote the same status page. The fix (voice_os.devlogs) is that a batch adds on
 
 The rules:
 
-- An entry file the base has never changes. A correction is a new entry file that says what it corrects. This is
-  enforced, in `append_only`.
+- A `docs/log.d` entry file the base has never changes, for the integrator too. A correction is a new entry file
+  that says what it corrects. This is enforced, in `append_only`.
+- A `docs/status.d` file is its batch's own and is not immutable: the batch overwrites it while it is open (a rework
+  branch cut from main after a merge too), and the integrator removes it when it folds it into docs/STATUS.md.
+- An entry file's date is a real date, and its `<batch>` is the branch name's last part (`feat/ps2-dev-gate` writes
+  `…-ps2-dev-gate.testlog.md`). Another batch name is advice, since a rework branch may be named differently.
 - A branch that is not the integrator's does not edit docs/DECISIONS.md, docs/TESTLOG.md or docs/STATUS.md. This is
   the `logs` check: advisory now, enforcing with `--strict-logs`, allowed with `--integrator`.
 - The integrator runs `scripts/gate.py --integrator --collect` on the integration branch after the merges:
   - it appends each committed `docs/log.d` entry not yet collected to DECISIONS.md or TESTLOG.md, under a marker line
-    `<!-- collected from docs/log.d/<file> -->`;
+    `<!-- collected from docs/log.d/<file> -->`. An entry counts as collected only when a whole line of the target is
+    its marker, and a marker-shaped line inside an entry is escaped (`&lt;!--`) as it is appended, so an entry that
+    quotes a marker cannot hide another entry;
   - it commits those two files in a commit of their own;
   - a second run collects nothing.
 
-  The integrator edits STATUS.md from `docs/status.d` in its own commit.
+  The integrator edits STATUS.md from `docs/status.d` in its own commit, and removes the status files it folded in.
 
 Proof, in `tests/test_gate.py` (`EntryFileRevertTests`):
 
@@ -156,19 +183,49 @@ Proof, in `tests/test_gate.py` (`EntryFileRevertTests`):
   conflicts in docs/TESTLOG.md.
 - `--history` reports the first as clean and the second as a conflict.
 
-### Proposed AGENTS.md §2 wording (for Ahmad's approval; AGENTS.md is not changed)
+### Proposed AGENTS.md wording (for Ahmad's approval; AGENTS.md is not changed)
 
-Replace the three rows for STATUS, DECISIONS and TESTLOG in the §2 table with:
+Ahmad has approved the idea of per-batch entry files. The wording below is the whole change to AGENTS.md: every
+place that tells a batch to read, update or append docs/STATUS.md, docs/DECISIONS.md or docs/TESTLOG.md, or that
+names docs/TESTLOG.md as where the evidence is. The main session applies it after this round is approved.
 
-> | `docs/status.d/<batch>.md` | The batch's milestone, checklist, blockers, next step, measured resource use | One file per batch; overwrite while the batch is open; the integrator folds it into `docs/STATUS.md` (under 80 lines) after the merge |
-> | `docs/log.d/<YYYY-MM-DD>-<batch>.decisions.md` | Decision, alternatives, reason, evidence, date | New file per batch; never edit a file that is on main (a correction is a new file); the integrator appends it to `docs/DECISIONS.md` with `scripts/gate.py --integrator --collect` |
-> | `docs/log.d/<YYYY-MM-DD>-<batch>.testlog.md` | Command run, real output summary, PASS / FAIL / MANUAL-PENDING | As for decisions, into `docs/TESTLOG.md` |
-> | `docs/STATUS.md`, `docs/DECISIONS.md`, `docs/TESTLOG.md` | The collected state and logs | Edited only by the integrator, in commits of their own; DECISIONS and TESTLOG stay append only |
+1. **§1 step 1.** Replace "Read `docs/STATUS.md` and `docs/DECISIONS.md`." with:
 
-and add under the table: "A batch branch never edits docs/STATUS.md, docs/DECISIONS.md or docs/TESTLOG.md, so its
-merge can be reverted on a later main (`scripts/gate.py --strict-logs` checks it)."
+   > 1. Read `docs/STATUS.md` and `docs/DECISIONS.md`, then the entries not yet collected into them: `docs/status.d/`
+   > and `docs/log.d/` (your own batch's first). If `docs/STATUS.md` does not exist, you are in **M0** and must follow
+   > M0 rules.
 
-When Ahmad approves, `--strict-logs` becomes the agents' default and the integrator passes `--integrator`.
+2. **§1 step 5.** Replace "Before ending: update `docs/STATUS.md`, append to `docs/DECISIONS.md` and `docs/TESTLOG.md`."
+   with:
+
+   > 5. Before ending: on a batch branch, overwrite your batch's `docs/status.d/<batch>.md` and add your entries as new
+   > files `docs/log.d/<YYYY-MM-DD>-<batch>.decisions.md` and `docs/log.d/<YYYY-MM-DD>-<batch>.testlog.md` (§2). Only
+   > the integrator updates `docs/STATUS.md` and appends to `docs/DECISIONS.md` and `docs/TESTLOG.md`.
+
+3. **§2 table.** Replace the three rows for STATUS, DECISIONS and TESTLOG with:
+
+   > | `docs/status.d/<batch>.md` | The batch's milestone, checklist, blockers, next step, measured resource use | One file per batch, the batch's own: overwrite it while the batch is open (a rework branch too); the integrator folds it into `docs/STATUS.md` (under 80 lines) after the merge and removes it |
+   > | `docs/log.d/<YYYY-MM-DD>-<batch>.decisions.md` | Decision, alternatives, reason, evidence, date | New file per batch; never edit or delete a file that is on main (a correction is a new file); the integrator appends it to `docs/DECISIONS.md` with `scripts/gate.py --integrator --collect` |
+   > | `docs/log.d/<YYYY-MM-DD>-<batch>.testlog.md` | Command run, real output summary, PASS / FAIL / MANUAL-PENDING | As for decisions, into `docs/TESTLOG.md` |
+   > | `docs/STATUS.md`, `docs/DECISIONS.md`, `docs/TESTLOG.md` | The collected state and logs | Edited only by the integrator, in commits of their own; DECISIONS and TESTLOG stay append only |
+
+   Add under the table: "A batch branch never edits docs/STATUS.md, docs/DECISIONS.md or docs/TESTLOG.md, so its merge
+   can be reverted on a later main (`scripts/gate.py --strict-logs` checks it)." And replace "A new session must be able
+   to resume from them alone." with "A new session must be able to resume from them and the entries in `docs/status.d/`
+   and `docs/log.d/` alone."
+
+4. **§5, first rule.** Replace "without the command and its real output in `docs/TESTLOG.md`" with "without the
+   command and its real output in your batch's `docs/log.d/<YYYY-MM-DD>-<batch>.testlog.md` (collected into
+   `docs/TESTLOG.md` by the integrator)".
+
+5. **§7, second rule.** Replace "`docs/TESTLOG.md` holds every run; `docs/STATUS.md` records measured idle/peak RSS,
+   CPU and key latencies." with "`docs/TESTLOG.md` and the `docs/log.d/*.testlog.md` entries not yet collected hold
+   every run; `docs/STATUS.md` (or, before the integrator folds it in, the batch's `docs/status.d/<batch>.md`)
+   records measured idle/peak RSS, CPU and key latencies."
+
+No other line of AGENTS.md names these files. When Ahmad approves, `--strict-logs` becomes the agents' default, the
+integrator passes `--integrator`, and reviewers and integrators run `--committed`. CLAUDE.md's "Resume from
+`docs/STATUS.md`" stays true for the main session, which works as the integrator.
 
 ## 7. Later: the same idea in Layla's runtime (a proposal, not implemented)
 
