@@ -380,16 +380,17 @@ class TaskStore:
         return found
 
     def forget(self, ids: Iterable[str]) -> int:
-        """Delete the stored tasks with these ids, with their budgets and confirmations; a task stored since they were
-        counted is kept. Returns how many were deleted. The audit log is separate and kept."""
+        """Delete the stored tasks with these ids, with their budgets and confirmations and no other rows; a task stored
+        since they were counted is kept. Returns how many were deleted. The audit log is separate and kept."""
         chosen = [(task_id,) for task_id in dict.fromkeys(ids)]
         db = self._connect()
         with db:
             before = int(db.execute("SELECT COUNT(*) FROM tasks").fetchone()[0])
             db.executemany("DELETE FROM tasks WHERE id = ?", chosen)
             count = before - int(db.execute("SELECT COUNT(*) FROM tasks").fetchone()[0])
-            db.execute("DELETE FROM budgets WHERE task_id NOT IN (SELECT id FROM tasks)")
-            db.execute("DELETE FROM confirmations WHERE task_id NOT IN (SELECT id FROM tasks)")
+            # Only the chosen tasks' rows: one written for a task whose row is not there yet is not this forget's.
+            db.executemany("DELETE FROM budgets WHERE task_id = ?", chosen)
+            db.executemany("DELETE FROM confirmations WHERE task_id = ?", chosen)
         if self.path is not None:
             db.close()
         return count

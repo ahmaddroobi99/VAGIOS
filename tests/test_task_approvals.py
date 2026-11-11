@@ -637,6 +637,18 @@ class ForgetTasksTests(unittest.TestCase):
         self.assertEqual(self.actor.accept("approve submit"), "Deleted 2 stored tasks. The audit log is kept.")
         self.assertEqual([task.goal for task in TaskStore(self.path).recent(5)], ["look later"])
 
+    def test_only_the_chosen_tasks_budget_and_confirmation_rows_go(self):
+        from voice_os.taskstore import Budget, Confirmation
+
+        # A row whose task row is not written yet (another writer between its two statements) is not this forget's.
+        self.actor.tasks.set_budget("not-yet", Budget(5, 60.0))
+        self.actor.tasks.confirm("not-yet", Confirmation(0, "list_windows", "d1", "verified", 1.0))
+        self.actor.accept("forget my tasks")
+        self.assertEqual(self.actor.accept("approve submit"), "Deleted 2 stored tasks. The audit log is kept.")
+        # Read through the same store: opening the file again tidies rows with no task (TaskStore.__init__).
+        store = self.actor.tasks
+        self.assertEqual((store.budget("not-yet") is not None, len(store.confirmations("not-yet"))), (True, 1))
+
     def test_reject_deletes_nothing(self):
         self.actor.accept("forget my tasks")
         self.assertEqual(self.actor.accept("reject"), "Rejected. Nothing ran.")
