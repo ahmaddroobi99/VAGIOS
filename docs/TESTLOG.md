@@ -2442,3 +2442,19 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
   plus test_parse_golden, test_m2, test_size_budget, test_fuzzy, test_phase7_flow: **1530 passed, 5447 subtests,
   0 failed, in 145.41s**. `mypy --strict src`: Success, 123 files. ruff: clean. Catalog: up to date. ptt.py 1964,
   autopilot.py 1092. PASS.
+
+## 2026-11-11 — sec-s2-cloud-route-consent round-2 review (07:4x MST)
+
+- Test-first: `tests/test_cloud_route.py` ShippedChainTests (3 tests, the shipped chain from
+  `tests.test_deepseek_routes._shipped_chain` with a fake transport), and the DeepSeek time-limit test's question
+  and plan expectations. On the previous head 7af8166 (export cloud-route-7af8166): **4 failed, 38 passed**: the
+  question named "OpenRouter deepseek/deepseek-v4.1-flash, or if it fails Groq …, or if that fails Developers
+  Digest", and with flash out of credit after the question the file went to openai/gpt-4o with no refusal ("About
+  calc/ops.py. OK"); the router test bound "OpenRouter free models x/a:free". Output:
+  `state/backups/program/s2-2026-11-11/sec-s2-cloud-route-consent.round2-before.txt`.
+- After: the 14-file targeted set (test_cloud_route, test_revision, test_codehelp, test_autonomy, test_size_budget,
+  test_deepseek_routes, test_secret_withholding, test_autofix, test_schedules, test_patches, test_fixes,
+  test_assistant, test_handsfree, test_routes): **270 passed, 420 subtests**. The 72 test files that import a changed
+  module or use these commands, schedules or model chains, plus test_parse_golden, test_m2, test_size_budget,
+  test_fuzzy, test_phase7_flow: **1554 passed, 5447 subtests, 0 failed, in 153.68s**. `mypy --strict src`: Success,
+  123 files. ruff: clean. Catalog: up to date. ptt.py 1964, autopilot.py 1092. PASS.

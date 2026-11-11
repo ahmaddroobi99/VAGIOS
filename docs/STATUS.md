@@ -169,6 +169,7 @@ microphone driving, new external APIs, or deletion of user content.
 - [x] s2-local-model-is-cloud-chain: screen words and drafts stay on the local model unless `cloud_screen_text yes`;
   project files reach a cloud model only after "approve" (tier 2 from the bound route), and the question names the
   provider. Review rework: the question names every cloud model the run may reach, the route is checked again
-  before the run, schedules and rewrites ask. DECISIONS and TESTLOG 2026-11-11.
+  before the run, schedules and rewrites ask. Round 2: fallback models are named and bound, routers never get
+  routed text, the question is grouped by maker. DECISIONS and TESTLOG 2026-11-11.
 - [ ] Follow-up for Ahmad: on a cloud route "fix the failing tests" stops at its first fix step's own question
   (the job lease does not cover sending files).

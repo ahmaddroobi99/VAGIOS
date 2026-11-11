@@ -2102,3 +2102,23 @@ Review verdict request_changes (state/backups/program/s2-2026-11-11/sec-s2-cloud
   `rewrite.offer`, `rewrite.unavailable`; ptt.py stays at 1964 lines.
 - **Tests (should 4).** The tier test pins each base tier on a local route (explain_failures, explain_file 0;
   propose_fix, propose_tests, propose_change, explain_architecture, describe_screen 1).
+
+## 2026-11-11 — Cloud route consent, round-2 review: a provider's fallback models and routers
+
+- **Correction to the rework entry above.** It said a provider's own fallback models are "inside the named
+  provider: same company, same key". That is wrong: each fallback is a request of its own, and OpenRouter forwards
+  `openai/gpt-4o` to OpenAI, another company with its own terms, after a 402/404/429/503 from DeepSeek flash or
+  while flash is skipped for no credit. Groq's and Gemini's fallbacks stay on their host but are other models.
+- **Decision.** The bound `route` names every concrete model the run may ask, in order, as "<model> at
+  <provider>" (`llm.route_entries` from `CloudModel.models_now`: the model, then its fallbacks, less those
+  skipped for no credit). Before the run that list is computed again (`llm.routed`): a model out of credit, a key
+  removed or a provider newly ready changes it, and nothing is sent. The run keeps each CloudModel to exactly its
+  named models (`ModelChain.allowed`, passed as `CloudModel.ask(only=…)`).
+- **Routers never get routed text.** `llm.ROUTER_MODELS`: `openrouter/free`, `openrouter/auto` and a service's own
+  default (`""`, Developers Digest) let the service pick the model, so nobody could say who reads it; they are left
+  out of routed routes and never asked for a routed send. They still answer plans, summaries and questions as before.
+- **The spoken question stays short.** `controls.route_phrase` groups the list by maker and service: "Say approve to
+  send project files to DeepSeek, then OpenAI, then Qwen, then Google models through OpenRouter, Groq and Google
+  Gemini, cloud models each named in the plan, to …". The full list is the bound argument (in the audit record) and
+  the plan text (`task.describe`: "It may send them to, in order: …"), which the window shows and "show the plan"
+  says while the question waits. A dedicated "which models" reply was not added: ptt.py has no room (1964).

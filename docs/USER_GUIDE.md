@@ -623,10 +623,13 @@ Known limits:
   the screen." (a rewrite: "Say approve to send the draft to …, to make it shorter, or reject.").
 - With `cloud_files yes`, project files go to a cloud model only after `approve`: `explain this file`, `explain
   the architecture`, `why did the tests fail`, `propose a change …`, `propose a fix …` and `propose tests for …`
-  ask "Say approve to send project files to <provider>, or if it fails <next provider>, cloud models, to …"
-  (tier 2, as `ask claude to explain the architecture` is). Only the providers named may get them; if the ready
-  providers changed before you approve, nothing is sent: "The cloud models changed since I asked, so I sent
-  nothing. Say it again." A schedule of one of them says it will ask each time. When the local model would answer, they run as before, on this
+  ask "Say approve to send project files to DeepSeek, then OpenAI, … models through OpenRouter, Groq …, cloud
+  models each named in the plan, to …" (tier 2, as `ask claude to explain the architecture` is). `show the plan`
+  says every model, in order ("… It may send them to, in order: deepseek/deepseek-v4.1-flash at OpenRouter,
+  openai/gpt-4o at OpenRouter, …"); only those models may get the files. If they changed before you approve (a key,
+  a model out of credit), nothing is sent: "The cloud models changed since I asked, so I sent nothing. Say it
+  again." OpenRouter's free router and Developers Digest's default model, which pick the model themselves, never
+  get them. A schedule of one of these commands says it will ask each time. When the local model would answer, they run as before, on this
   computer, and never fall through to a cloud provider. A model's plan cannot choose the route; it is read from
   `config/agent.txt` and the keys present when the step starts. With `cloud_files no` nothing of a project leaves.
 - Each cloud request adds one line to `state/logs/model-usage.jsonl`: provider, model, purpose, seconds, tokens
