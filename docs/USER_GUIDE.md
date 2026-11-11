@@ -60,8 +60,10 @@ wakes before a question only when it starts with what, why, how, tell me, explai
 count. `stop` and `stop Layla` stop her. `who are you` gets "I'm Layla…".
 
 **Hands-free answers, without the details window.** While she waits for you, `approve` and `reject` need no
-name. `approve submit` (tier 3: send, submit, push, delete) always needs it: say `Layla, approve submit`, or hold
-the button; said alone it is shown as not for her and nothing is sent. `stop` always works. `Layla, pause listening` pauses her without a click to come back:
+name. `approve submit` (tier 3: send, submit, push, delete) always needs it: say `Layla, approve submit` (or
+`Layla`, then `approve submit` as your next words), or hold the button. Said without her name it is shown as not
+for her, and while something waits for it she says "Say Layla, approve submit. Nothing has been sent." The old
+names ("AIOS", "computer") do not count for it. `stop` always works. `Layla, pause listening` pauses her without a click to come back:
 the microphone stays on, the lamp is orange and the orb says "Paused · say “Layla, resume”", and she listens only
 for `Layla, resume` (or `resume, Layla`) and the stop words. Everything else said while paused is dropped: not
 acted on, not shown, not kept, and a plain "resume" (from a video, say) does not unpause her. To close the

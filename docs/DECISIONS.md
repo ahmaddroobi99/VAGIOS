@@ -2072,3 +2072,26 @@ Branch `fix/sec-s2-approvals-and-audit` from `24ad410`. All four items reproduce
 - **What failed skips waiting records** (orchestration/what-failed-reports-pending). `last_failure` passes over
   records `contracts.classify` calls WAITING or CANCELLED and dry-run previews; rejected and blocked records are
   still failures to report.
+
+## 2026-11-11 — sec-s2-approvals-and-audit review rework (06:40 MST)
+
+Review verdict `request_changes` (state/backups/program/s2-2026-11-11/sec-s2-approvals-and-audit.review.json).
+
+- **The gate reads tier-3 words as the actor will.** The check compared the raw words, while `Actor._accept`
+  strips " ?.!" and a leading "i"/"a" (`strip_aios`), so "i approve submit", "a approve submit" and "approve
+  submit." granted tier 3 in the follow-up window, the conversation and after the bare name. `ptt._words` moved to
+  `parse.heard_words` (ptt imports it under the old name for scripts and tests); `Gate.admit` now tests
+  `strip_aios(heard_words(rest))` against "approve submit" before every other branch except paused.
+- **Only her own name names tier 3.** A Layla reading (`parse.strip_layla`: "Layla", "hey Layla", "i layla",
+  "lila" …) with the words, or her name said alone and then exactly "approve submit" as the very next stretch of
+  speech within FOLLOW_SECONDS (`Gate.named_until`, spent by any next words). The "AIOS" sound runs, "a i o s",
+  "ios", "computer" and the "hey os"/"desktop" wakes no longer count for tier 3; they still wake every other command.
+- **A spoken hint instead of silence.** When tier-3 words are refused while a tier-3 approval waits (the broker's
+  request at tier 3, a send waiting, or a form submit waiting), `HandsFree` calls its new `say` callback with
+  `handsfree.HINT` "Say Layla, approve submit. Nothing has been sent."; the window speaks it
+  (`panel._hands_free_hint`, skipped while a turn runs). It grants nothing. Alternative not taken: change every
+  tier-3 prompt to say "Layla, approve submit" in hands-free (some ten modules; push-to-talk does not need it).
+  The panel wiring is not covered by a unit test (needs GTK and audio): MANUAL-PENDING.
+- **Audit:** keys are scrubbed as values are; bytes values become scrubbed text (before, they made `append` raise
+  TypeError on json.dumps); "passwd" and "pwd" join the spoken names.
+- **Forget:** `TaskStore.forget` deletes budgets and confirmations of the chosen ids only, not every orphan row.

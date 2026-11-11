@@ -2427,3 +2427,19 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
   expectation was updated and test_layla then gave 25 passed), **332**, **371**, **426 passed**, 0 failed. `mypy --strict src`:
   Success, 123 files. ruff: clean. `capability_catalog.py --check`: up to date. ptt.py 1963 (was 1964),
   autopilot.py 1092.
+
+## 2026-11-11 — sec-s2-approvals-and-audit review rework (06:40 MST)
+
+- Fail-before on an export of the reviewed head b022404 (`exports/head-b022404`, PYTHONPATH=<export>/src:<export>,
+  under the lock), new and changed tests (test_handsfree TierThreeLoopTests 5, test_layla hands-free send,
+  test_audit_log bytes/keys/passwd, test_task_approvals chosen rows): **29 failed, 3 passed** (most loop tests fail
+  on the new `say` argument; the bytes test on "bytes is not JSON serializable"; the rows test (False, 0) != (True,
+  1)). Output: `state/backups/program/s2-2026-11-11/sec-s2-approvals-and-audit.rework-before.txt`. Behaviour probe
+  (real Actor + Gate, "forget my tasks" waiting at tier 3; 8 phrasings x idle/follow-up/conversation/after the bare
+  name): on b022404 **22 combinations deleted the tasks** (i/a approve submit, "approve submit." and "?", ios,
+  "and i", "computer"); after the rework **only "approve submit" after the bare "layla"** (intended).
+- After, worktree under the lock: test_task_approvals, test_handsfree, test_audit_log, test_approvals,
+  test_size_budget, test_parse_golden, test_voice_regression, test_m2, test_layla, test_dictation,
+  test_orchestrator, test_longtask: **220 passed, 198 subtests**. Files importing ptt, parse, handsfree, audit or
+  taskstore, two runs: **525 passed** and **520 passed**, 0 failed. `mypy --strict src`: Success, 123 files. ruff:
+  clean. Catalog: up to date. ptt.py 1951, autopilot.py 1092.
