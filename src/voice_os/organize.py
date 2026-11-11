@@ -24,7 +24,7 @@ from __future__ import annotations
 import errno
 import os
 import stat
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Any
 
 from voice_os import filejournal
@@ -56,6 +56,17 @@ def plain_name(name: str) -> bool:
             and Path(name).suffix.lower() not in PARTIAL)
 
 
+# _move_file's reason when a different file was moved and its old name was taken again before it could go back.
+STRAY = "stray"
+
+
+def _stray(name: str, now_in: str, newer_in: str) -> str:
+    """What is said when a different file was moved and could not be given its name back: where each file is."""
+    return (f"{name} changed just before the move: another program had saved a different file under that name, and I "
+            f"could not give it its name back, so that file is now {name} in {now_in}, and the {name} in {newer_in} "
+            "is newer still. Nothing was deleted.")
+
+
 def _move_file(home: Path, source: Path, target: Path, wanted: tuple[int, int, int, int] | None = None) -> str:
     """Give the file at ``source`` the name ``target`` (both inside home) in one step, never over an existing file and
     never removing a name; "" when done, else why not. ``wanted``: the identity (voice_os.fileplan.identity) the file
@@ -78,7 +89,8 @@ def _move_file(home: Path, source: Path, target: Path, wanted: tuple[int, int, i
                 try:
                     filejournal.move_noreplace(to_dir, new.name, from_dir, old.name)
                 except OSError:
-                    return f"changed while it was moved, and a different file stayed at {PurePosixPath(new)}"
+                    # Its old name is taken again: that file stays at the new name (STRAY, said by the caller).
+                    return STRAY
                 return "changed"
     except OSError as error:
         if error.errno == errno.EEXIST:
@@ -113,6 +125,8 @@ def run_move_download(arguments: dict[str, str], ctx: Any) -> str:
         return f"There is already a file called {name} in your {to} folder, so I moved nothing."
     if problem == "changed":
         return f"{name} changed just before the move, so I moved nothing."
+    if problem == STRAY:
+        return _stray(name, f"your {to} folder", "your downloads folder")
     if problem == "other disk":
         return f"Your {to} folder is on another disk, so I moved nothing."
     if problem:
@@ -154,6 +168,8 @@ def run_move_back(_arguments: dict[str, str], ctx: Any) -> str:
         return f"A new {name} is in your downloads folder, so I did not move the old one back."
     if problem == "changed":
         return f"The {name} there changed just before the move, so I moved nothing."
+    if problem == STRAY:
+        return _stray(name, "your downloads folder", f"{Path(new).parent.name}")
     if problem:
         return f"I could not move {name} back: {problem}. Nothing changed."
     ctx.notes.pop("moved", None)

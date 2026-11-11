@@ -157,6 +157,34 @@ class ArrivingAndRaceTests(MoveTests):
         self.assertIn(b"a newer report", self._files().values(), "the file saved over the name lost its only name")
         self.assertFalse(self.actor.runtime.audit.records[-1]["verified"])
 
+    def test_a_put_back_that_cannot_be_done_says_where_each_file_is(self):
+        real = filejournal.move_noreplace
+        calls: list[int] = []
+
+        def move(from_dir, old, to_dir, new):
+            calls.append(1)
+            if len(calls) == 1:
+                # Another program saves over the approved name just before the move, then saves a third file there.
+                fresh = self.report.with_name("fresh")
+                fresh.write_text("other", encoding="utf-8")
+                os.replace(fresh, self.report)
+                real(from_dir, old, to_dir, new)
+                self.report.write_text("third", encoding="utf-8")
+                return
+            real(from_dir, old, to_dir, new)
+
+        self.actor.accept("move my newest download to my documents folder")
+        with mock.patch.object(filejournal, "move_noreplace", move):
+            said = self.actor.accept("approve")
+        self.assertEqual(said, "report.pdf changed just before the move: another program had saved a different file "
+                               "under that name, and I could not give it its name back, so that file is now report.pdf "
+                               "in your documents folder, and the report.pdf in your downloads folder is newer still. "
+                               "Nothing was deleted.")
+        self.assertNotIn("Nothing changed", said)
+        self.assertEqual(self._files(), {"Downloads/report.pdf": b"third", "Documents/report.pdf": b"other",
+                                         "Downloads/old.zip": b"x", "Downloads/movie.mkv.part": b"x"})
+        self.assertFalse(self.actor.runtime.audit.records[-1]["verified"])
+
     def test_a_file_saved_over_the_moved_name_while_it_moves_back_keeps_its_name(self):
         self.actor.accept("move my newest download to my documents folder")
         self.actor.accept("approve")
