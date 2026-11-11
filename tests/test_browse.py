@@ -61,6 +61,11 @@ class BrowserDesk(PageDesk):
         self.query = ""
         self.selected = ""
         self.clipboard = "saved clipboard"
+        # What the address bar holds while it has focus, and what a page field took instead.
+        self.bar = ""
+        self.field: list[str] = []
+        # A page or web app that takes Ctrl+L itself: focus stays in its text field.
+        self.swallow_ctrl_l = False
         self.lose_focus_on = ""
         # Reads of the bare "Mozilla Firefox" title a page load shows first.
         self.loading_reads = 0
@@ -88,15 +93,21 @@ class BrowserDesk(PageDesk):
             self.find_open = self.find_works
         elif combo == "Escape":
             self.find_open = False
+        elif combo == "ctrl+Insert" and self.address:
+            if self.bar:
+                self.clipboard = self.bar
         elif combo == "ctrl+Insert" and self.selected:
             self.clipboard = self.selected
         elif combo == "ctrl+l":
-            self.address = True
+            self.address = self.address or not self.swallow_ctrl_l
         elif combo == "Return" and self.address and self.loading:
             self.address = False
+            self.bar = ""
             self._show(self.pages.get(self.loading, "Page not found · GitHub"))
             self.loading = ""
             self.blank = self.loading_reads
+        elif combo == "Return" and not self.address and self.field:
+            self.field.append("<posted>")
 
     def paste_text(self, text, *, guard=None):
         if guard is not None and not guard():
@@ -104,7 +115,16 @@ class BrowserDesk(PageDesk):
         self.pasted.append(text)
         if self.address:
             self.loading = text
+            self.bar = text
+        else:
+            self.field.append(text)
         return True
+
+    def save_clipboard(self):
+        return ("text", self.clipboard.encode())
+
+    def restore_clipboard(self, saved):
+        self.clipboard = saved[1].decode()
 
     def type_text(self, text):
         self.typed.append(text)
@@ -263,7 +283,7 @@ class RepositoryTests(unittest.TestCase):
         desk.loading_reads = 3
         self.assertEqual(actor.accept("find the classroom os repository"), "Opened ahmaddroobi99/ClassroomOS.")
         self.assertEqual(desk.pasted, [SEARCH_URL])
-        self.assertEqual(desk.keys, ["ctrl+l", "Return"])
+        self.assertEqual(desk.keys, ["ctrl+l", "ctrl+l", "ctrl+Insert", "Return"])
         self.assertEqual(desk.clicks, ["ahmaddroobi99/ClassroomOS"])
         self.assertTrue(_entries(actor.runtime.audit)[-1]["verified"])
 
@@ -280,6 +300,20 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual(actor.accept("find the classroom os repository"), "Firefox lost focus, so I did not search.")
         self.assertEqual(desk.pasted, [])
         self.assertNotIn("Return", desk.keys)
+
+    def test_enter_is_not_pressed_when_ctrl_l_stays_in_a_page_field(self):
+        """s2-navigate-enter-without-address-bar-proof: a page that takes Ctrl+L keeps focus in its text field; the
+        paste lands there, and Enter, which could post it, is not pressed."""
+        desk, _screen, actor = _browser([REPO_TITLE])
+        desk.pages[README_URL] = README_TITLE
+        desk.swallow_ctrl_l = True
+        said = actor.accept("open its read me")
+        self.assertEqual(said, "The address bar did not take the address, so I did not press Enter to open it. "
+                               "Check the page for pasted text.")
+        self.assertEqual(desk.field, [README_URL])
+        self.assertNotIn("Return", desk.keys)
+        self.assertEqual(desk.clipboard, "saved clipboard")
+        self.assertFalse(_entries(actor.runtime.audit)[-1]["verified"])
 
     def test_open_its_readme_needs_a_repository_page(self):
         desk, _screen, actor = _browser([REPO_TITLE])

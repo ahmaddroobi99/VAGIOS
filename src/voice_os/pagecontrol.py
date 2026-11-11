@@ -1113,14 +1113,9 @@ ADDRESS_READS = 8
 def read_address(ctx: Any, wid: int) -> tuple[str, str]:
     """The address of the page in Firefox window ``wid``, and "" or why it could not be read. Nothing is invented.
 
-    From the bridge add-on when it reports this window's page (no keys). Otherwise from the address bar: Ctrl+L,
-    then Ctrl+Insert, Firefox's copy key, which means nothing to a terminal (voice_os.copying), with a placeholder
-    on the clipboard first; the clipboard is put back as it was whatever happens. Each key goes only after ``wid``
-    is proved to be the active Firefox window, and a copy that is not a web address gives "". Escape then closes the
-    address bar's list, only after an address was read there.
+    From the bridge add-on when it reports this window's page (no keys). Otherwise from the address bar
+    (``bar_text``). Escape then closes the address bar's list, only after an address was read there.
     """
-    from voice_os.copying import PLACEHOLDER
-
     reported = getattr(getattr(ctx, "screen", None), "page_address", None)
     if callable(reported):
         try:
@@ -1129,19 +1124,40 @@ def read_address(ctx: Any, wid: int) -> tuple[str, str]:
             link = ""
         if link:
             return link, ""
+    copied, problem = bar_text(ctx, wid)
+    if problem:
+        return "", problem
+    link = source_link(copied)
+    if not link:
+        return "", "the address bar gave no web address"
+    if _in_front(ctx.desktop, wid):
+        ctx.desktop.key("Escape")
+    return link, ""
+
+
+def _in_front(desktop: Any, wid: int) -> bool:
+    try:
+        active = desktop.active_window()
+        return active is not None and active.id == wid and wid in desktop.windows_by_class("firefox")
+    except Exception:
+        return False
+
+
+def bar_text(ctx: Any, wid: int) -> tuple[str, str]:
+    """What Firefox's address bar in ``wid`` holds, and "" or why it could not be read.
+
+    Ctrl+L, then Ctrl+Insert, Firefox's copy key, which means nothing to a terminal (voice_os.copying), with a
+    placeholder on the clipboard first; the clipboard is put back as it was whatever happens. Each key goes only
+    after ``wid`` is proved to be the active Firefox window. When Ctrl+L does not reach the bar (a page that takes
+    the key), nothing is selected, the placeholder stays, and the answer is "the address bar gave no web address".
+    """
+    from voice_os.copying import PLACEHOLDER
+
     desktop = ctx.desktop
-
-    def front() -> bool:
-        try:
-            active = desktop.active_window()
-            return active is not None and active.id == wid and wid in desktop.windows_by_class("firefox")
-        except Exception:
-            return False
-
     save = getattr(desktop, "save_clipboard", None)
     if not callable(save):
         return "", "the clipboard cannot be read here"
-    if not front():
+    if not _in_front(desktop, wid):
         return "", "Firefox was not in front"
     previous = save()
     if previous is None:
@@ -1151,7 +1167,7 @@ def read_address(ctx: Any, wid: int) -> tuple[str, str]:
         desktop.set_clipboard_text(PLACEHOLDER)
         for combo in ("ctrl+l", "ctrl+Insert"):
             ctx.cancel.check()
-            if not front():
+            if not _in_front(desktop, wid):
                 return "", "Firefox lost focus"
             desktop.key(combo)
             time.sleep(0.2 if combo == "ctrl+l" else 0.05)
@@ -1166,9 +1182,6 @@ def read_address(ctx: Any, wid: int) -> tuple[str, str]:
         return "", "the address bar could not be read"
     finally:
         desktop.restore_clipboard(previous)
-    link = "" if copied == PLACEHOLDER else source_link(copied)
-    if not link:
+    if copied == PLACEHOLDER:
         return "", "the address bar gave no web address"
-    if front():
-        desktop.key("Escape")
-    return link, ""
+    return copied.strip(), ""
