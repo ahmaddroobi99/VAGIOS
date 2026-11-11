@@ -307,6 +307,68 @@ class OrganizeTests(FileOpsCase):
         self.assertTrue(said.startswith("I would move 3 files into Documents/Robotics"), said)
         self.assertFalse((self.home / "Documents" / "Robotics").exists())
 
+    def test_topic_words_are_found_beside_digits_and_inside_joined_capitalized_names(self):
+        wanted = [_touch(self.home / "Desktop" / name) for name in
+                  ("robotics_notes.txt", "robotics-2026.pdf", "my.robotics.txt", "robotics2026.pdf", "RoboticsNotes.txt")]
+        for name in ("emailRobot.txt", "AcrossTheBoard.txt", "roboticsnotes.txt"):
+            _touch(self.home / "Desktop" / name)
+        self.remember()
+        said = self.say("organize my robotics files")
+        self.assertTrue(said.startswith("Say approve to move 5 files into"), said)
+        self.assertEqual(sorted(operation.source for operation in self.waiting_plan().moves()),
+                         sorted(str(path.relative_to(self.home)) for path in wanted))
+        self.say("reject")
+        self.assertIn("I found no", self.say("organize my ai files"))
+        self.assertIn("I found no", self.say("organize my ros files"))
+
+    def test_dry_run_and_read_only_write_no_state(self):
+        self.robotics()
+        self.remember()
+        for flags in ({"dry_run": True}, {"read_only": True}):
+            actor = _actor(Desk(), **flags)
+            actor.runtime.home = self.home
+            actor.runtime.fileops_dir = self.state
+            said = actor.accept("organize my robotics notes")
+            self.assertNotIn(str(self.state), said, flags)
+            self.assertNotIn("The full list is in", said, flags)
+            actor.accept("what did you do with my files")
+            found = sorted(path.name for path in self.state.rglob("*")) if self.state.exists() else []
+            self.assertEqual(found, [], f"{flags} wrote Voice OS state")
+
+    def test_dry_run_does_not_resolve_a_cut_off_batch(self):
+        self.robotics()
+        self.remember()
+        self.say("organize my robotics notes")
+        plan = self.waiting_plan()
+        journal = filejournal.Journal.create(self.state, plan)
+        journal.write({"event": "intent", "index": 0})
+        journal.close()
+        before = journal.path.read_bytes()
+        names = sorted(path.name for path in self.state.rglob("*"))
+        actor = _actor(Desk(), dry_run=True)
+        actor.runtime.home = self.home
+        actor.runtime.fileops_dir = self.state
+        said = actor.accept("organize my robotics notes")
+        self.assertNotIn("cut off", said)
+        self.assertEqual(journal.path.read_bytes(), before, "a dry run wrote the recovery into the journal")
+        self.assertEqual(sorted(path.name for path in self.state.rglob("*")), names, "a dry run wrote Voice OS state")
+    def test_topic_words_match_whole_words_only(self):
+        ai = _touch(self.home / "Desktop" / "ai notes.txt")
+        _touch(self.home / "Desktop" / "email draft.txt")
+        _touch(self.home / "Desktop" / "maintenance plan.md")
+        _touch(self.home / "Desktop" / "across the board.txt")
+        _touch(self.home / "Documents" / "robots.txt")
+        self.remember()
+        said = self.say("organize my ai notes")
+        self.assertTrue(said.startswith("Say approve to move 1 file into"), said)
+        self.assertEqual([operation.source for operation in self.waiting_plan().moves()],
+                         [str(ai.relative_to(self.home))])
+        self.say("reject")
+        self.assertIn("I found no", self.say("organize my ros notes"))
+        # A plural s still matches: "robot" finds robots.txt.
+        said = self.say("organize my robot notes")
+        self.assertTrue(said.startswith("Say approve to move 1 file into"), said)
+
 
 class CollisionTests(FileOpsCase):
     def test_collisions_are_skipped_for_the_whole_batch_and_nothing_is_written_over(self):
@@ -535,12 +597,70 @@ class FailureTests(FileOpsCase):
             self.actor.cancel.cancel()
 
         with mock.patch.object(filejournal, "move_noreplace", then_stop):
-            self.assertEqual(self.say("approve"), "Stopped.")
+            said = self.say("approve")
+        # The files already moved are said, and how to put them back (sec-s2-file-effects).
+        self.assertEqual(said, "Stopped after 1 of 3 files. The 1 done stays done; say put everything back to undo it.")
         events = [record["event"] for record in self.journal()]
         self.assertEqual(events[-1], "stopped")
         self.assertEqual(self.journal()[-1]["why"], "you said stop")
         self.assertEqual(sum(path.exists() for path in files.values()), 2)
+        record = self.actor.runtime.audit.records[-1]
+        self.assertEqual((record["approval"], record["outcome"], record["verified"]), ("cancelled", said, False))
+        self.actor.use_cancel(CancelToken())  # the next utterance has its own token, as in the window
+        asked = self.say("put everything back")
+        self.assertIn("Say approve", asked)
+        self.say("approve")
+        self.assertTrue(all(path.exists() for path in files.values()))
 
+
+    def _stop_on(self, call: int):
+        """move_noreplace that says stop right after its call number ``call`` (the move itself is done)."""
+        real = filejournal.move_noreplace
+        calls: list[int] = []
+
+        def then_stop(*arguments):
+            real(*arguments)
+            calls.append(1)
+            if len(calls) == call:
+                self.actor.cancel.cancel()
+
+        return mock.patch.object(filejournal, "move_noreplace", then_stop)
+
+    def test_stop_during_the_last_move_still_says_the_count(self):
+        files = self.robotics()
+        self.remember()
+        self.say("organize my robotics notes")
+        with self._stop_on(3):
+            said = self.say("approve")
+        self.assertEqual(said, "Stopped after 3 of 3 files. The 3 done stay done; say put everything back to undo them.")
+        self.assertFalse(any(path.exists() for path in files.values()))
+        self.actor.use_cancel(CancelToken())
+        self.say("put everything back")
+        with self._stop_on(3):
+            said = self.say("approve")
+        self.assertEqual(said, "Stopped after putting all 3 files back.")
+        self.assertTrue(all(path.exists() for path in files.values()))
+
+    def test_stop_while_putting_back_says_how_many_went_back(self):
+        files = self.robotics()
+        self.remember()
+        self.say("organize my robotics notes")
+        self.say("approve")
+        self.say("put everything back")
+        real = filejournal.move_noreplace
+
+        def then_stop(*arguments):
+            real(*arguments)
+            self.actor.cancel.cancel()
+
+        with mock.patch.object(filejournal, "move_noreplace", then_stop):
+            said = self.say("approve")
+        self.assertEqual(said, "Stopped after putting 1 file of 3 back. Say put everything back to put back the rest.")
+        self.assertEqual(sum(path.exists() for path in files.values()), 1)
+        self.actor.use_cancel(CancelToken())
+        self.say("put everything back")
+        self.say("approve")
+        self.assertTrue(all(path.exists() for path in files.values()))
 
 class _Crash(BaseException):
     """The process dies here."""

@@ -1141,6 +1141,11 @@ def goal_line(capability: str, arguments: dict[str, str]) -> str:
         # Read inside "Say approve to ...".
         return "apply the proposed code change to its file and run the project's tests"
     if capability == UNDO_CHANGE:
+        removes = arguments.get("removes", "")
+        if removes:
+            # voice_os.patches.bind_undo_change: undoing deletes the files the change made, and the ask says so.
+            what = "the new files it made" if ", " in removes else "the new file it made"
+            return f"undo the change, which deletes {removes}, {what}"
         return "put the changed file back as it was before the change"
     if capability == DISCARD_CHANGE:
         return "Discard the proposed code change."

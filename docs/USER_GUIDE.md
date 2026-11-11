@@ -359,7 +359,7 @@ hands-free mode these words need no name while something waits.
 | `save the file`, `undo`, `format the document`, `delete the line` | `send it` while dictating in a chat page or a coding agent's box |
 | `press the delete key`, `press alt f four` | `submit the form` while dictating in a field on a Firefox page |
 | `double click`, `lock the screen` | `click anyway` (nothing names what it presses) |
-| `move my newest download to my documents folder` | |
+| `move my newest download to my documents folder` (a file still downloading, such as Firefox's empty file beside its `.part`, is never the newest) | `undo the change` when the change made a new file (tests from `propose tests`): the ask names the file it deletes |
 | `organize my robotics notes`, `move these documents into a folder called reports`, `rename these files consistently`, `put everything back` (the approval names the plan; see "Organizing and renaming files") | |
 | Voice OS's own questions: resume a task, continue a plan after a crash, run a model's plan, forget task history, fix the failing tests | |
 
@@ -932,7 +932,7 @@ list is in state/fileops/plan-3f9a2c1b4d5e.txt." A plan not approved within two 
 
 | Say | What happens |
 |---|---|
-| `organize my robotics notes` (also `documents`, `pictures`, `pdf files`, `files`) | Visible files below your home folder whose names hold the words go into `Documents/Robotics`, made when missing |
+| `organize my robotics notes` (also `documents`, `pictures`, `pdf files`, `files`) | Visible files below your home folder whose names hold the words as whole words ("robot" also finds "robots", and "robotics" finds "RoboticsNotes" and "robotics2026"; "ai" does not find "email") go into `Documents/Robotics`, made when missing |
 | `move these documents into a folder called reports` | "These" are the files just listed (`show me the pdf files in downloads`), or the files in the folder in use; they go into a folder of that name beside them. With nothing to point at, Voice OS asks which files |
 | `move the pdf files in downloads into a folder called invoices` | The same, for the files directly in a folder you name |
 | `rename these files consistently`, `rename the files in documents consistently` | Lower-case words joined by hyphens, a leading date first as 2024-03-05, the extension kept: "Lab Report (Final).TXT" becomes lab-report-final.txt |
@@ -943,7 +943,9 @@ Never moved or renamed: hidden files and folders, secret-looking files (keys, pa
 files inside a project (a folder with `.git`), links, files still downloading, and `~/Documents/robotics-notes*.txt`.
 Nothing is ever deleted or written over: a file whose new name is taken is skipped and listed. A file is never copied
 to another disk. Two files with the same content are reported, and both are kept. If Voice OS stops part way, the
-next file command says how far it got, and `put everything back` undoes what was done. Each change is kept in
+next file command says how far it got, and `put everything back` undoes what was done. If you say stop part way,
+the reply says how many files were done ("Stopped after 1 of 3 files ... say put everything back to undo it").
+A dry run or read-only session writes nothing, not even the plan's list. Each change is kept in
 `state/fileops/` (private to your account).
 
 ### Writing at the cursor
