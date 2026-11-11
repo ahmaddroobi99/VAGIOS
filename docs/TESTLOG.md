@@ -2923,3 +2923,16 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9`.
 - `mypy --strict src`: no issues in 123 files. `ruff check src tests scripts`: clean.
   `scripts/capability_catalog.py --check`: up to date. PASS.
 - Live checks for these batches: MANUAL-PENDING (listed in docs/reports/S2_SECURITY_2026-11-11_REPORT.md).
+
+## 2026-11-11 08:29 MST — sec-s3-process-and-git-hardening
+
+- Before, on the 2983a55 export with the new tests (under the lock, PYTHONPATH=export/src): test_codehelp
+  RepositoryConfigTests and test_projectreport git_facts **3 failed** (marker files `fsmonitor`, `process` written;
+  an inherited GIT_DIR made status exit 128). test_procctl **8 failed** (no terminal named before the approve;
+  force tier 2 and "then approve"; a Codex session started while the approve waited was still signalled).
+- After, worktree: test_procctl, test_task_approvals, test_bound_targets, test_capability_contract, test_codehelp,
+  test_projectreport: **152 passed, 598 subtests**. test_autonomy, test_cancel_safety, test_cloud_route,
+  test_private_state, test_routes, test_sourcelinks, test_secret_withholding, test_parse_golden,
+  test_voice_regression, test_m2: **186 passed, 447 subtests**.
+- `mypy --strict src`: Success, 123 files. ruff: clean. `capability_catalog.py --check` after regenerating
+  CAPABILITIES.md (force_stop_app 3): up to date. Live quit of VS Code with terminals: MANUAL-PENDING.

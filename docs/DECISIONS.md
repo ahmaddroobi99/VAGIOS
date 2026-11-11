@@ -2834,3 +2834,27 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9` (24ad410 + the reviewe
 - find and du exit 1 is verified only with an output line that is not their own "find:"/"du:" message
   (`commands._PARTIAL`); git grep and diff rows are dropped from `_READ_EXITS` (not allowlisted). The late notice
   stays as it is.
+
+## 2026-11-11 — sec-s3-process-and-git-hardening
+
+- **Force quit is tier 3.** `force_stop_app` (SIGKILL) waits for "approve submit": it gives the app no chance to save
+  and ends the work in its terminals at once. Quit and restart stay tier 2. The quit's "still running" reply says
+  "then approve submit".
+- **The approve names the terminal work that ends.** `stop_app`, `restart_app` and `force_stop_app` have a preview,
+  `procctl.terminal_work`: the processes below the app's main processes (for a force quit, the ones the quit asked
+  to end) that have a controlling terminal and do not run the app's program, grouped by terminal; Claude Code,
+  Codex, Aider, Gemini and OpenCode are named as sessions, shells as the terminal itself, other programs by comm.
+  A program started without a terminal is not counted (it survives: Thunar's Firefox). The preview is read only
+  from the real /proc with the real desktop or a test's table, and is recomputed at the approve, so a terminal or
+  session that changed in between voids the approval (Runtime.approve's preview digest). Unsaved editor state
+  stays "unsaved work": it cannot be seen from /proc.
+- **Read-only git runs nothing the repository names.** `codehelp._git` (project_changes, projectreport.git_facts)
+  runs `git --no-pager` with `-c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.pager=cat
+  -c diff.external= -c log.showSignature=false -c status.submoduleSummary=false`, empties every filter driver the
+  config names (`filter.<d>.clean/smudge/process=`, `required=false`; read with `git config --get-regexp`, which
+  runs nothing), adds `--no-ext-diff --no-textconv` to diff and log and `--ignore-submodules=all` to diff and status
+  (a submodule's own config is not checked), sets GIT_CONFIG_NOSYSTEM=1 and drops inherited GIT_ variables. Seen
+  on 2983a55: core.fsmonitor and a filter process ran on `git status`; an earlier spike also ran a clean filter.
+  Submodule changes are no longer counted by "what changed in the project".
+- Not in this batch: run_command's allowlisted `git status`, `git diff`, `git log` (commands.py, tier 0) still run
+  git with the repository's config; left for the lead to place in a batch.
