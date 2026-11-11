@@ -90,11 +90,19 @@ class ClickDesk(PageDesk):
         super().__init__()
         self._set_title(RESULTS_TITLE)
         self.points: list[tuple[int, int]] = []
+        self.hovers: list[tuple[int, int]] = []
+        self.moves_on_point: list[dict[str, object]] = []
         self.opens: dict[tuple[int, int], tuple[str, str]] = {}
         self.screen: BridgeScreen | None = None
         self.history: list[str] = []
         # Pages the add-on's content script cannot read (Firefox's own error pages): only the tab list answers.
         self.tab_only: set[tuple[int, int]] = set()
+
+    def point(self, x: int, y: int, window: int | None = None) -> None:
+        # The pointer's visible glide; a page that moves meanwhile is set by a test (``moves_on_point``).
+        self.hovers.append((x, y))
+        if self.moves_on_point and self.screen is not None:
+            self.screen.page = self.moves_on_point.pop(0)
 
     def click(self, x: int, y: int, window: int | None = None) -> None:
         self.points.append((x, y))
@@ -199,12 +207,35 @@ class PickTests(unittest.TestCase):
     def test_a_result_that_moved_before_the_click_is_clicked_where_it_is_now(self):
         moved = {result.title: result.screen for result in web_results_from(_snapshot(results_page(shift=150)))}
         # Destination binding and the two target checks observe the page first. Two further agreeing reports
-        # settle the list; only the final pre-click report moves it (an answer box loads above the results).
-        self.screen.pages = [results_page() for _ in range(5)] + [results_page(shift=150)]
+        # settle the list; then it moves and stays there (an answer box loads above the results).
+        self.screen.pages = [results_page() for _ in range(5)]
+        self.screen.page = results_page(shift=150)
         self.desk.opens[moved["Kalman filter - Wikipedia"]] = ("Kalman filter - Wikipedia — Mozilla Firefox", WIKI)
         said = self.actor.accept("open the second result")
         self.assertEqual(said, f"Opened Kalman filter - Wikipedia, at {WIKI}.")
         self.assertEqual(self.desk.points, [moved["Kalman filter - Wikipedia"]])
+
+    def test_a_page_that_moves_while_the_pointer_glides_is_pressed_where_the_link_is_then(self):
+        """bridge/relocate-then-glide: the pointer glides to the link (~320 ms) before the press; an answer box that
+        loads meanwhile moves the results. The page is read again with the pointer there, so the press is at the
+        link's new place, not the one read before the glide."""
+        stale = self.places["Kalman filter - Wikipedia"]
+        moved = {result.title: result.screen for result in web_results_from(_snapshot(results_page(shift=150)))}
+        self.desk.moves_on_point = [results_page(shift=150)]
+        self.desk.opens[moved["Kalman filter - Wikipedia"]] = ("Kalman filter - Wikipedia — Mozilla Firefox", WIKI)
+        said = self.actor.accept("open the second result")
+        self.assertEqual(said, f"Opened Kalman filter - Wikipedia, at {WIKI}.")
+        self.assertNotIn(stale, self.desk.points)
+        self.assertEqual(self.desk.points, [moved["Kalman filter - Wikipedia"]])
+        # The pointer went to the old place, then to the new one; the press came only once it held still there.
+        self.assertEqual(self.desk.hovers, [stale, moved["Kalman filter - Wikipedia"]])
+
+    def test_a_page_that_keeps_moving_under_the_pointer_is_not_pressed(self):
+        self.desk.moves_on_point = [results_page(shift=150), results_page(shift=40), results_page(shift=90)]
+        said = self.actor.accept("open the second result")
+        self.assertEqual(said, "Kalman filter - Wikipedia is no longer on the page, so I did not click. "
+                               "Say read the results.")
+        self.assertEqual(self.desk.points, [])
 
     def test_a_result_gone_before_the_click_is_not_clicked(self):
         gone = results_page()

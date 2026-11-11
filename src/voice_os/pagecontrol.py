@@ -489,6 +489,28 @@ def _bridge_target(ctx: Any, wid: int, chosen: Result) -> Result | None:
     return same[0] if len(same) == 1 else None
 
 
+# Times the pointer goes to a link that moved while it glided there before the pick gives up.
+HOLD_TRIES = 2
+
+
+def _held_target(ctx: Any, wid: int, chosen: Result) -> Result | None:
+    """``chosen`` where the add-on reports it, with the pointer moved onto it (the visible glide, ~320 ms) and the
+    page read again there: the link with the same exact destination at the same place. A page that moves meanwhile
+    (an answer box loading above the results) is followed once more; None when the link is gone or keeps moving,
+    and nothing is clicked."""
+    current = _bridge_target(ctx, wid, chosen)
+    for _ in range(HOLD_TRIES):
+        if current is None or current.screen is None:
+            return None
+        ctx.desktop.point(*current.screen)
+        ctx.cancel.check()
+        again = _bridge_target(ctx, wid, chosen)
+        if again is not None and again.screen == current.screen:
+            return again
+        current = again
+    return None
+
+
 def _tokens(text: str) -> set[str]:
     return {token for token in re.findall(r"[a-z0-9]+", text.casefold()) if len(token) >= 3}
 
@@ -908,13 +930,15 @@ def run_pick_result(arguments: dict[str, str], ctx: Any) -> str:
     if chosen.screen is not None:
         # The add-on's exact place of the link, in screen pixels, read again just before the click: the link with
         # this exact destination, wherever it is now.
-        current = _bridge_target(ctx, wid, chosen)
+        current = _held_target(ctx, wid, chosen)
         if current is None or current.screen is None:
             return f"{_short(chosen.title)} is no longer on the page, so I did not click. Say read the results."
         ctx.cancel.check()
         chosen = current
         if _destination_changed(arguments, chosen.address):
             return "That result's destination changed or needs approval. Say which result to open again."
+        # The pointer is already on the link, so the click's own glide does not move it: the press is at the place
+        # read last (bridge/relocate-then-glide).
         desktop.click(*current.screen)
     else:
         desktop.click_word(wid, chosen.target)
@@ -964,10 +988,11 @@ def _judged_pick(ctx: Any, wid: int, chosen: Result, before: str, title: str, sc
     observed = _observe(ctx, wid, title, read_bar=False)
     check = judge(expected, observed)
     failed = check.signal("error page") is not None
-    if check.verdict is not Verdict.SUCCESS and not observed.url and chosen.address and not failed:
-        # The title could not confirm it: a second signal, the address Firefox shows against the result's own. A
-        # document (a PDF) names itself, not the result, so only its address can (live, 2026-11-03). An error page's
-        # title has decided: Firefox keeps the address it tried there, so the address bar cannot help.
+    if not observed.url and chosen.address and not failed:
+        # The add-on did not report the page: a second signal, the address Firefox shows against the result's own,
+        # also when the title alone agrees (a mirror or ad can copy a title exactly, tests/T3). A document (a PDF)
+        # names itself, not the result, so only its address can (live, 2026-11-03). An error page's title has
+        # decided: Firefox keeps the address it tried there, so the address bar cannot help.
         observed = _observe(ctx, wid, title, read_bar=True)
         check = judge(expected, observed)
     ctx.notes["pick_check"] = check
@@ -984,6 +1009,9 @@ def _judged_pick(ctx: Any, wid: int, chosen: Result, before: str, title: str, sc
                 return f"Opened {_short(chosen.title)}."
             ctx.notes["pick_address"] = place
             return f"Opened {_short(chosen.title)}, at {place}."
+        if not observed.url:
+            # The title matched and nothing could read the address: said so, never as a checked page (tests/T3).
+            return f"Opened {shown} (I could not check its address)."
         return f"Opened {shown}."
     if check.verdict is Verdict.UNCERTAIN:
         # Back from here too, so the next result can be tried.
