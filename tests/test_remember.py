@@ -702,6 +702,35 @@ class HonestForgetTests(MemoryTestCase):
         actor.accept("what do you remember")
         self.assertNotIn(b"Resume_2026", self.raw())
 
+    def test_the_forget_replies_are_not_kept_in_the_audit_log(self):
+        # memory/forget-replies-written-to-audit
+        for command in ("forget that", "that is wrong", "clear this task context"):
+            with self.subTest(command=command):
+                self.state = Path(tempfile.mkdtemp()) / "state"
+                actor = self.actor()
+                actor.accept("find the latest version of my resume")
+                actor.accept("open it")
+                said = actor.accept(command)
+                self.assertIn("Resume_2026.pdf", said)
+                record = actor.runtime.audit.records[-1]
+                self.assertTrue(record["verified"], record)
+                self.assertNotIn("Resume_2026", record["outcome"])
+                self.assertNotIn("Resume_2026", str(record.get("evidence", "")))
+
+    def test_the_command_lines_memory_says_its_forget_is_for_this_run_only(self):
+        # memory/cli-memory-separate-forget-misleads: the command line keeps its own memory, in memory.
+        window = self.actor()
+        window.accept("find the latest version of my resume")
+        cli = Actor(ClickDesk(), CancelToken(), audit=AuditLog(self.state / "audit.jsonl"),
+                    tasks=self.state / "tasks.sqlite3")
+        cli.runtime.home = self.home
+        cli.accept("find the latest version of my resume")
+        self.assertIn("I keep it for this run only, not in the memory file.", cli.accept("what do you remember"))
+        said = cli.accept("forget the context")
+        self.assertEqual(said, "Forgotten for this run only: the folder, file, options and likes I was keeping for "
+                               "this task, and the pages, summaries and files I remembered. The memory file is not "
+                               "changed. The log of past actions is kept.")
+        self.assertIn(b"Resume_2026", self.raw())
 
 
 if __name__ == "__main__":

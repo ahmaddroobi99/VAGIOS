@@ -31,6 +31,7 @@ from voice_os import ptt
 from voice_os.fileagent import run_forget_context, verify_forget_context
 from voice_os.options import place
 from voice_os.ptt import Actor
+from voice_os.remember import bind_open_again, run_correct_wrong, run_recall_context
 from voice_os.report import AgentSettings
 
 WIKI = "https://en.wikipedia.org/wiki/Kalman_filter"
@@ -779,6 +780,73 @@ class WriteFailureTests(Base):
         with sqlite3.connect(self.path) as db:
             db.execute("INSERT INTO items VALUES ('two', 'page', '', '{}', 0, 0, 9e12, '', '', '', 0)")
         self.assertFalse(verify_forget_context({}, ctx, said)[0])
+
+
+class ExpiredNameTests(Base):
+    """S2 2026-11-11, memory/expired-names-survive-forget: "forget the context" also forgets the names of what expired,
+    so "open it again" no longer speaks a forgotten page's title."""
+
+    def test_forget_all_and_forget_let_go_of_the_names_of_expired_items(self):
+        for forget in ("all", "page"):
+            with self.subTest(forget=forget):
+                self.path.unlink(missing_ok=True)
+                self.store().sync({OPENED_PAGE: {"title": "Kalman filter - Wikipedia", "url": WIKI}})
+                self.clock.now += RETENTION_SECONDS + 1
+                store = self.store()
+                self.assertIn("page", store.expired)
+                notes: dict[str, object] = {}
+                if forget == "all":
+                    store.forget_all(notes)
+                else:
+                    store.forget(["page"], notes)
+                self.assertEqual(store.expired, {})
+                said = bind_open_again({"what": "it"}, SimpleNamespace(notes=notes, memory=store))
+                self.assertNotIn("Kalman", said)
+                self.assertEqual(said, "I remember no page or file that I opened, so there is nothing to open again.")
+
+
+class ExpiredElsewhereTests(Base):
+    def test_a_forgotten_file_leaves_the_expired_names_of_other_projects(self):
+        # Review should-fix 1: notes.txt was opened in project b (now expired) and in project a; "forget that" in a.
+        notes: dict[str, object] = {"project": "b", OPENED_FILE: "/home/a/Documents/notes.txt"}
+        self.store().sync(notes)
+        self.clock.now += RETENTION_SECONDS - 100
+        store = self.store()
+        notes = {"project": "a"}
+        store.restore(notes)
+        notes[OPENED_FILE] = "/home/a/Documents/notes.txt"
+        store.sync(notes)
+        self.clock.now += 200
+        store = self.store()
+        notes = {"project": "a"}
+        store.restore(notes)
+        self.assertIn("file", store._expired["b"])
+        self.assertEqual(store.forget(["file"], notes), ["the file notes.txt you opened, in Documents"])
+        self.assertEqual(store._expired.get("b", {}), {})
+        other: dict[str, object] = {"project": "b"}
+        store.enter(other)
+        self.assertEqual(bind_open_again({"what": "file"}, SimpleNamespace(notes=other, memory=store)),
+                         "I remember no file that I opened, so there is nothing to open again.")
+
+
+class RefusedReasonTests(Base):
+    def test_that_is_wrong_without_a_file_still_asks_what_to_remember(self):
+        # Review should-fix 4: the command line's reply starts "Forgotten for this run only".
+        notes: dict[str, object] = {OPENED_PAGE: {"title": "Kalman filter - Wikipedia", "url": WIKI}}
+        store = ContextStore(None, clock=self.clock, roots=lambda: ())
+        store.sync(notes)
+        said = run_correct_wrong({}, SimpleNamespace(notes=notes, memory=store))
+        self.assertEqual(said, "Forgotten for this run only: the page Kalman filter - Wikipedia, at en.wikipedia.org. "
+                               "What should I remember instead? The log of past actions is kept.")
+
+    def test_a_page_without_its_address_is_said_to_lack_it_not_to_hold_a_secret(self):
+        # S2 2026-11-11, memory/address-less-page-said-secret.
+        notes: dict[str, object] = {OPENED_PAGE: {"title": "Robot kinematics course", "url": ""}}
+        store = self.store()
+        store.sync(notes)
+        said = run_recall_context({"scope": "all"}, SimpleNamespace(notes=notes, memory=store))
+        self.assertEqual(said, "I remember, newest first: the page I opened last (for this session only: I did not "
+                               "read its address, so it could not be opened again after a restart).")
 
 
 class Cloud:

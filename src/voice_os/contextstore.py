@@ -342,6 +342,16 @@ ALL = "*"
 NOTE_KEYS = frozenset(key for item in ITEMS for key in item.keys)
 
 
+def refused(item: Item, raw: dict[str, Any]) -> str:
+    """Why what the session holds of ``item`` is not kept on disk, as said: a page whose address was not read cannot be
+    opened again after a restart; for anything else the sanitizer refused (a secret, or text too long), "it may hold a
+    secret", as before."""
+    page = raw.get(OPENED_PAGE)
+    if item.name == "page" and isinstance(page, dict) and clean_text(page.get("title")) and not page.get("url"):
+        return "I did not read its address, so it could not be opened again after a restart"
+    return "it may hold a secret"
+
+
 def _raw(item: Item, notes: dict[str, Any]) -> dict[str, Any]:
     return {key: notes[key] for key in item.keys if notes.get(key) not in (None, "", [], {}, ())}
 
@@ -434,6 +444,8 @@ class Entry:
     action_id: str = ""
     audit_task_id: str = ""
     verified: bool = False
+    # Why the sanitizer refused it, as said ("" when kept): refused().
+    refused: str = ""
 
     @property
     def kept(self) -> bool:
@@ -491,6 +503,9 @@ class ContextStore:
         # scope's, the one the session's notes hold (enter).
         self._scoped: dict[str, dict[str, Entry]] = {}
         self._expired: dict[str, dict[str, str]] = {}
+        # The files and folders each expired item named, by (scope, item): a file forgotten anywhere takes its
+        # expired names with it (forget).
+        self._expired_paths: dict[tuple[str, str], set[str]] = {}
         self._active_scope = self.scope_of({})
         self.entries: dict[str, Entry] = self._scoped.setdefault(self._active_scope, {})
         # Items that expired, by what they were, for "open it again" after a week.
@@ -637,6 +652,7 @@ class ContextStore:
             for scope, item, value in db.execute("SELECT scope, item, value FROM items WHERE expires <= ?",
                                                  (now,)).fetchall():
                 self._expired.setdefault(str(scope), {})[str(item)] = self._said_raw(str(item), str(value))
+                self._expired_paths[(str(scope), str(item))] = self._paths_raw(str(item), str(value))
             db.execute("DELETE FROM items WHERE expires <= ?", (now,))
             return [(str(row[0]), str(row[1]), str(row[2]), str(row[3]), float(row[4]), float(row[5]),
                      float(row[6]), str(row[7]), str(row[8]), str(row[9]), int(row[10]))
@@ -659,6 +675,14 @@ class ContextStore:
         except (ValueError, TypeError, KeyError):
             values = None
         return item.said(values) if values is not None else item.label
+
+    def _paths_raw(self, name: str, value: str) -> set[str]:
+        item = BY_NAME.get(name)
+        try:
+            values = item.clean(json.loads(value)) if item is not None else None
+        except (ValueError, TypeError, KeyError):
+            values = None
+        return named_paths(name, item.load(values)) if item is not None and values is not None else set()
 
     def _take(self, scope: str, name: str, task: str, value: str, created: float, updated: float,
               expires: float, capability: str, action_id: str, audit_task_id: str, verified: int) -> None:
@@ -853,9 +877,10 @@ class ContextStore:
             created = old.created if old is not None and old.task == task else now
             self._order += 1
             entry = Entry(item.name, task, created, now, now + self.retention, values, self._order, scope,
-                          capability, action_id, audit_task_id, verified)
+                          capability, action_id, audit_task_id, verified, refused(item, raw) if values is None else "")
             self.entries[item.name] = entry
             self.expired.pop(item.name, None)
+            self._expired_paths.pop((scope, item.name), None)
             if values is None:
                 deletes.append(item.name)
             else:
@@ -869,6 +894,9 @@ class ContextStore:
         gone = [entry for entry in self.entries.values() if entry.expires <= moment]
         for entry in gone:
             self.expired[entry.item] = entry.said()
+            values = entry.values
+            self._expired_paths[(self._active_scope, entry.item)] = (
+                named_paths(entry.item, BY_NAME[entry.item].load(values)) if values is not None else set())
         self._drop([entry.item for entry in gone], notes)
         return [entry.item for entry in gone]
 
@@ -949,6 +977,12 @@ class ContextStore:
         known = [name for name in names if name in BY_NAME]
         paths = {path for name in known for path in named_paths(name, notes)}
         self._let_go(known, notes)
+        for name in known:
+            self.expired.pop(name, None)
+        for (scope, name), named in list(self._expired_paths.items()):
+            if named & paths:
+                self._expired.get(scope, {}).pop(name, None)
+                self._expired_paths.pop((scope, name))
         taken, writes, deletes = self._unname(paths, notes) if paths else ([], [], [])
         elsewhere = self._unname_elsewhere(paths) if paths else []
         self._apply_scopes([(self._active_scope, writes, [*known, *deletes]), *elsewhere])
@@ -1020,9 +1054,13 @@ class ContextStore:
             for key in BY_NAME[name].keys:
                 notes.pop(key, None)
             self._seen[(self._active_scope, name)] = ""
-        # Every scope's: the current one's dict stays the one ``entries`` is.
+        # Every scope's, and the names of what expired: the current one's dicts stay the ones ``entries`` and
+        # ``expired`` are.
         for remembered in self._scoped.values():
             remembered.clear()
+        for gone in self._expired.values():
+            gone.clear()
+        self._expired_paths.clear()
         self._apply_scopes([(ALL, [], [ALL])])
         return said
 
@@ -1056,6 +1094,11 @@ class ContextStore:
             return False
         return count == 0 and not self.waiting() and not any(self._scoped.values())
 
+    def run_only(self) -> bool:
+        """True when nothing is kept on disk: the command line's memory, or the window's when its file could not be
+        opened. What it forgets is forgotten for this run only, and the memory file is not changed."""
+        return self.path is None
+
     # -- questions --------------------------------------------------------------------------------------------------
 
     def ordered(self, task: str | None = None, *, scope: str | None = None) -> list[Entry]:
@@ -1084,6 +1127,7 @@ class ContextStore:
             self._seen[(scope, name)] = ""
         remembered.clear()
         self._expired.get(scope, {}).clear()
+        self._expired_paths = {key: named for key, named in self._expired_paths.items() if key[0] != scope}
         self._apply_scopes([(scope, [], [ALL])])
         return said
 
