@@ -220,6 +220,8 @@ _MORNING = (("in", "the", "morning"), ("a", "m"), ("am",), ("a.m",))
 _EVENING = (("in", "the", "afternoon"), ("in", "the", "evening"), ("at", "night"), ("tonight",), ("p", "m"), ("pm",),
             ("p.m",))
 _CLOCKS = (("o", "clock"), ("o'clock",), ("oclock",))
+# Words that begin "in <unit>" with no amount: an article or a pointer before an ordinal ("in the second tab").
+_NO_QUANTITY = frozenset({"the", "this", "that", "next", "last", "my", "your", "its", "first", "second", "third"})
 _FILLER = frozenset({"the", "my", "a", "an", "to", "for", "at", "about", "that", "on", "of"})
 
 
@@ -359,8 +361,9 @@ def understand(text: str, clock: Clock) -> Request | str | None:
         return ASK_WHEN
     found = _IN_DO.match(words)
     if found:
-        if _delay(found.group("amount"), found.group("unit")) is None:
-            # "in the second tab click save" says no delay: a command, not a schedule (the planner gets it).
+        if found.group("amount").split()[0] in _NO_QUANTITY:
+            # "in the second tab click save", "in the next minute view …": no amount at all, so a command, not a
+            # schedule (the planner gets it). An amount that cannot be read ("a few", "some") is still asked for.
             return None
         return _task(found.group("what"), clock) or _after(found.group("amount"), found.group("unit"),
                                                           found.group("what"), False, now)

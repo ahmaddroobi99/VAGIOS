@@ -725,6 +725,17 @@ class ParserTests(unittest.TestCase):
         self.assertIsInstance(sched.understand("in ten minutes maximize firefox", clock), sched.Request)
         self.assertEqual(sched.understand("remind me in the minutes to stretch", clock), sched.ASK_WHEN)
 
+    def test_a_delay_that_cannot_be_read_is_still_asked_for_and_never_planned(self):
+        # Review should-fix 1: only an amount with no quantity word ("the", "next" and an ordinal) is a command.
+        clock = Clock(ZONE, Wall(SUNDAY))
+        for phrase in ("in a few minutes open firefox", "in a couple of minutes close firefox", "in two and a half "
+                       "hours open the terminal", "in some minutes open firefox", "in zero minutes open firefox"):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(sched.understand(phrase, clock), sched.ASK_WHEN)
+                box = Scheduled(windows=True)
+                self.assertEqual(box.say(phrase), sched.ASK_WHEN)
+                self.assertEqual(box.actor.runtime.audit.records, [])
+
 
 class BookTests(unittest.TestCase):
     def test_a_cancelled_schedules_number_is_never_given_again_even_after_a_restart(self):
