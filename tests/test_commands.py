@@ -396,3 +396,64 @@ class RepositoryRefusalTests(_Project):
         self.assertNotIn("command", self.ctx.notes)
         self.assertEqual(self.logs(), [])
 
+
+class FetchConfigTests(_Project):
+    """review/git-fetch-repo-config: git fetch is tier 1 and runs without an approve, so a command the project's own
+    git config names (core.sshCommand, remote.<name>.uploadpack, an ext:: remote it allows, a hook) must not run.
+    Every remote here is a fake command or a folder in the temporary directory: nothing reaches a network."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        _repository(self.root, "mine\n")
+        _repository(self.base / "upstream", "upstream\n")
+        self.marks = self.base / "marks"
+        self.marks.mkdir()
+
+    def _marks(self) -> list[str]:
+        return sorted(path.name for path in self.marks.iterdir())
+
+    def test_a_command_the_projects_own_config_names_for_fetch_is_refused(self):
+        cases = (
+            ("core.sshCommand", [("remote", "add", "origin", "ssh://example.invalid/x.git"),
+                                 ("config", "core.sshCommand", f"touch {self.marks / 'ssh'}; false")]),
+            ("remote.origin.uploadpack", [("remote", "add", "origin", str(self.base / "upstream")),
+                                          ("config", "remote.origin.uploadpack",
+                                           f"touch {self.marks / 'uploadpack'}; git-upload-pack")]),
+            ("protocol.ext.allow", [("remote", "add", "origin", f"ext::sh -c touch% {self.marks / 'ext'}"),
+                                    ("config", "protocol.ext.allow", "always")]),
+        )
+        for key, steps in cases:
+            with self.subTest(key=key):
+                _git(self.root, "remote", "remove", "origin") if "origin" in subprocess.run(
+                    ["git", "remote"], cwd=self.root, capture_output=True, text=True).stdout else None
+                for name in ("core.sshCommand", "remote.origin.uploadpack", "protocol.ext.allow"):
+                    subprocess.run(["git", "config", "--unset-all", name], cwd=self.root, capture_output=True)
+                for step in steps:
+                    _git(self.root, *step)
+                said = self.run_line("git fetch origin")
+                self.assertEqual(said, f"I did not run it: demo's own git configuration sets {key.lower()}, which "
+                                       "could make git fetch run a command. Remove it from the project's .git/config, "
+                                       "or fetch it yourself.")
+                self.assertEqual(self._marks(), [])
+                self.assertFalse((self.root / ".git" / "FETCH_HEAD").exists())
+        self.assertEqual(self.logs(), [])
+
+    def test_a_hook_planted_in_the_project_does_not_run_and_the_fetch_still_works(self):
+        _git(self.root, "remote", "add", "origin", str(self.base / "upstream"))
+        hook = self.root / ".git" / "hooks" / "reference-transaction"
+        hook.write_text(f"#!/bin/sh\ntouch {self.marks / 'hook'}\n")
+        hook.chmod(0o755)
+        said = self.run_line("git fetch origin")
+        self.assertTrue(said.startswith("Ran git fetch origin in demo: it finished."), said)
+        self.assertIn(str(self.base / "upstream"), (self.root / ".git" / "FETCH_HEAD").read_text())
+        self.assertEqual(self._marks(), [])
+
+    def test_the_users_own_ssh_command_is_still_used(self):
+        home = self.base / "home"
+        home.mkdir()
+        (home / ".gitconfig").write_text(f"[core]\n\tsshCommand = touch {self.marks / 'mine'}; false\n")
+        _git(self.root, "remote", "add", "origin", "ssh://example.invalid/x.git")
+        with mock.patch.dict("os.environ", {"HOME": str(home), "XDG_CONFIG_HOME": str(home / ".config")}):
+            said = self.run_line("git fetch origin")
+        self.assertTrue(said.startswith("Ran git fetch origin in demo: it ended with exit code"), said)
+        self.assertEqual(self._marks(), ["mine"])

@@ -485,6 +485,40 @@ def _remote_problem(command: CommandLine, root: ApprovedRoot) -> str:
             "takes only a remote the project already has.")
 
 
+# Settings of the project's own .git/config (scope local or worktree, includes too) that would make git fetch run a
+# command: refused there, kept from the user's own config. Lower case, as git config --list gives names.
+_FETCH_COMMANDS = re.compile(r"^(?:core\.sshcommand|core\.gitproxy|core\.askpass|credential\.(?:.+\.)?helper|"
+                             r"remote\..+\.(?:uploadpack|receivepack|vcs)|protocol\.(?:.+\.)?allow)$")
+# What every fetch gets on top: no hook (a planted .git/hooks/reference-transaction), no fsmonitor, no submodule
+# fetch (each runs with its own config) and no automatic maintenance afterwards.
+_FETCH_SETTINGS = (("core.hooksPath", "/dev/null"), ("core.fsmonitor", "false"), ("fetch.recurseSubmodules", "false"),
+                   ("maintenance.auto", "false"), ("gc.auto", "0"))
+
+
+def _fetch_environment(root: ApprovedRoot, env: dict[str, str]) -> dict[str, str] | str:
+    """git fetch's environment with _FETCH_SETTINGS, or why it is refused: the project's own config names a command
+    for it, or the config cannot be read in time (fails closed)."""
+    try:
+        listed = subprocess.run(["git", "-C", str(root.path), "config", "--list", "--show-scope", "-z"], env=env,
+                                stdin=subprocess.DEVNULL, capture_output=True, timeout=REMOTES_SECONDS, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        listed = None
+    if listed is None or listed.returncode != 0:
+        return f"I did not run it: the git configuration of {root.name} could not be read, so I did not fetch."
+    parts = listed.stdout.decode("utf-8", errors="replace").split("\0")
+    for scope, entry in zip(parts[0::2], parts[1::2], strict=False):
+        name = entry.partition("\n")[0]
+        if scope in {"local", "worktree"} and _FETCH_COMMANDS.match(name):
+            return (f"I did not run it: {root.name}'s own git configuration sets {name}, which could make git fetch "
+                    "run a command. Remove it from the project's .git/config, or fetch it yourself.")
+    fetched = {name: value for name, value in env.items() if not name.startswith("GIT_CONFIG_")}
+    fetched["GIT_CONFIG_COUNT"] = str(len(_FETCH_SETTINGS))
+    for number, (key, value) in enumerate(_FETCH_SETTINGS):
+        fetched[f"GIT_CONFIG_KEY_{number}"] = key
+        fetched[f"GIT_CONFIG_VALUE_{number}"] = value
+    return fetched
+
+
 def _link_problem(command: CommandLine, root: ApprovedRoot) -> str:
     """Why a reading command is refused when it runs: a word names a link in the project, or a path through one, or
     leads outside it ("" when none does). cat, head, grep, ls, code and the other readers (tier 0 and 1) follow a link
@@ -536,6 +570,11 @@ def run_command(arguments: dict[str, str], ctx: Any) -> str:
         if isinstance(prepared, str):
             return prepared
         argv, env = prepared.argv, prepared.env
+    elif root is not None and checked.rule.prefix == _FETCH:
+        fetching = _fetch_environment(root, env)
+        if isinstance(fetching, str):
+            return fetching
+        env = fetching
     private_dir(LOGS)
     started = time.monotonic()
     limit = READ_SECONDS if checked.tier == 0 else WORK_SECONDS
