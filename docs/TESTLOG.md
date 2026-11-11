@@ -2936,3 +2936,13 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9`.
   test_voice_regression, test_m2: **186 passed, 447 subtests**.
 - `mypy --strict src`: Success, 123 files. ruff: clean. `capability_catalog.py --check` after regenerating
   CAPABILITIES.md (force_stop_app 3): up to date. Live quit of VS Code with terminals: MANUAL-PENDING.
+
+## 2026-11-11 08:34 MST — sec-s3-process-and-git-hardening extension (review/run-command-git-config)
+
+- Before, on the 2983a55 export with the new tests (under the lock): test_commands RepositoryConfigTests
+  **8 failed**. Markers fsmonitor, process and textconv were written; git status, diff, log -p and blame exited 128
+  ("the remote end hung up", the planted filter process); an inherited GIT_EXTERNAL_DIFF/GIT_DIR made git diff exit 129.
+- After: test_commands, test_codehelp, test_projectreport, test_autonomy, test_injection: **118 passed, 255
+  subtests**. test_cancel_safety, test_agentjobs, test_clispeak, test_private_state, test_parse_golden,
+  test_voice_regression, test_m2, test_procctl, test_bound_targets: **220 passed, 970 subtests**.
+- `mypy --strict src`: Success, 124 files. ruff: clean.

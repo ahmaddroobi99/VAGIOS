@@ -2858,3 +2858,18 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9` (24ad410 + the reviewe
   Submodule changes are no longer counted by "what changed in the project".
 - Not in this batch: run_command's allowlisted `git status`, `git diff`, `git log` (commands.py, tier 0) still run
   git with the repository's config; left for the lead to place in a batch.
+
+## 2026-11-11 — sec-s3-process-and-git-hardening, extension (review/run-command-git-config)
+
+- **run_command's tier-0 git reads use the same hardening.** The settings moved from codehelp into
+  `voice_os.readgit` (`argv`, `environment`); codehelp._git and `commands.run_command` both use it for every
+  allowlisted tier-0 git rule in a project (status, log, diff, show, blame, branch, remote, tag, stash list).
+  diff, log and show get --no-ext-diff --no-textconv, blame --no-textconv, diff and status
+  --ignore-submodules=all. The command line logged and said stays the one asked. Tier-1 and tier-2 git (fetch,
+  add, switch, stash) are unchanged: their approval or their own rules govern them. Seen on 2983a55: fsmonitor, a
+  filter process and a textconv ran. This replaces the "Not in this batch" line of the entry above.
+- **Force quit tier and SPEC §9.** SPEC §9 does not name force-quitting an app. Its tier 2 is "meaningful change"
+  (install an extension, edit a file); tier 3 is "external/irreversible ... delete important data", always with
+  explicit confirmation. SIGKILL throws away unsaved work and ends terminal sessions irreversibly, so tier 3 does
+  not contradict SPEC. It does change the earlier design table (SYSTEM_DESIGN_HANDOFF: force quit tier 2), which is
+  updated. The tier change was kept in 151b3f8 with the preview, not split out.
