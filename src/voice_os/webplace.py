@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import re
 import time
+import urllib.parse
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -170,8 +171,31 @@ def listed_results(words: Sequence[Word]) -> list[Result]:
 
 
 def _host(address: str) -> str:
-    found = re.search(r"https?://([a-z0-9.-]+)", address.casefold())
-    return found.group(1) if found else ""
+    """The host of an address or of a results page's address line ("https://lichess.org › training"): what
+    urlsplit takes as the host, so a user part ("lichess.org@evil.example") is never read as the site."""
+    found = re.search(r"https?://\S+", address.casefold())
+    if not found:
+        return ""
+    try:
+        host = urllib.parse.urlsplit(found.group(0)).hostname or ""
+    except ValueError:
+        return ""
+    return host if re.fullmatch(r"[a-z0-9.-]+", host) else ""
+
+
+def _known_hosts(name: str) -> frozenset[str]:
+    """The hosts of known sites (voice_os.sites, voice_os.webcatalog) whose own name is ``name`` run together: when
+    there are any, only they are that place's own site ("grok" is grok.com, not grok.xyz)."""
+    from voice_os.sites import SITES
+
+    joined = "".join(re.findall(r"[a-z0-9]+", name.casefold()))
+    found = set()
+    for site in SITES.values():
+        host = (urllib.parse.urlsplit(site.url).hostname or "").casefold()
+        labels = [label.replace("-", "") for label in host.split(".") if label]
+        if labels and labels[_own(labels)] == joined:
+            found.add(host.removeprefix("www."))
+    return frozenset(found)
 
 
 # Second parts of a country's two-part endings ("bbc.co.uk", "abc.net.au"): the site's own name is left of them.
@@ -215,7 +239,13 @@ def _choose_result(name: str, found: list[Result]) -> Result | None:
     """The first result whose address is the place's own site (site_rank 0); advertisements are skipped. A host
     that only contains the name, or a title that names it, is never enough: both are the page's to choose."""
     listed = [result for result in found if isinstance(result, Listed) and not _AD.search(result.address)]
-    return next((result for result in listed if site_rank(name, result.address) == 0), None)
+    known = _known_hosts(name)
+
+    def own(result: Listed) -> bool:
+        host = _host(result.address).removeprefix("www.")
+        return not known or any(host == item or host.endswith("." + item) for item in known)
+
+    return next((result for result in listed if site_rank(name, result.address) == 0 and own(result)), None)
 
 
 def _at(result: Result) -> str:

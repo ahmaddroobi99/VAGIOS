@@ -187,6 +187,18 @@ class MatchTests(unittest.TestCase):
         self.assertIsNone(_choose_result("lichess", found[:1]))
         self.assertIsNone(_choose_result("lichess", found[:2]))
 
+    def test_the_host_is_the_one_after_any_user_part_and_a_known_host_wins(self):
+        """Review 2: 'lichess.org@' is a user name, the host is evil.example; when a known site's address has the
+        name as its own label, only that host is the site's own (grok.com, not grok.xyz)."""
+        self.assertIsNone(site_rank("lichess", "https://lichess.org@evil.example/"))
+        self.assertEqual(site_rank("lichess", "https://lichess.org › training"), 0)
+        found = listed_results(_results(("https://lichess.org@evil.example/", "Lichess free chess")))
+        self.assertIsNone(_choose_result("lichess", found))
+        elsewhere = listed_results(_results(("https://grok.xyz", "Grok chat online")))
+        self.assertIsNone(_choose_result("grok", elsewhere))
+        own = listed_results(_results(("https://grok.xyz", "Grok chat online"), ("https://grok.com", "Grok by xAI")))
+        self.assertEqual(_choose_result("grok", own).address, "https://grok.com")
+
     def test_a_lookalike_host_or_a_title_never_chooses_the_site(self):
         """s2-open-web-place-lookalike: a host that only contains the name, a host the name merely starts, and a
         title that names it are never opened by "open <name>"."""

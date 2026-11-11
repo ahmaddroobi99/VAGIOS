@@ -842,7 +842,8 @@ def pick_tier(arguments: dict[str, str]) -> int:
     The destination is an address, or an address line as a results page shows it and OCR reads it
     ("example.com › releases › app.deb"): its last part is then the file's name (s3-download-navigation-tier-1).
     """
-    raw = arguments.get("destination", "")
+    # A long address line is shortened with "…" or "..." on the results page (and OCR may read a "·" after it).
+    raw = re.sub(r"(?:\s*(?:…|\.\.\.|·))+\s*$", "", arguments.get("destination", "").strip())
     try:
         path = urllib.parse.unquote(urllib.parse.urlsplit(raw).path).casefold()
     except ValueError:
@@ -953,9 +954,12 @@ def run_pick_result(arguments: dict[str, str], ctx: Any) -> str:
     index = _moved_to(arguments, found, index)
     chosen = found[index - 1]
     if _destination_changed(arguments, chosen.address):
-        if chosen.screen is None:
+        if chosen.screen is None and pick_tier({"destination": chosen.address}) >= 3:
             # Read from the screen: no exact address to approve, so a file download is never clicked.
             return f"{_short(chosen.title)} downloads a file, so I did not click it."
+        if chosen.screen is None:
+            return ("That result's address differs from the one I checked, so I did not click it. Say which result "
+                    "to open again.")
         return "That result's destination changed or needs approval. Say which result to open again."
     changed = _not_expected(arguments, chosen.title, index)
     if changed:
@@ -1090,8 +1094,11 @@ def verify_pick_result(_arguments: dict[str, str], ctx: Any, said: str) -> tuple
     if isinstance(check, Judgement):
         # Judged on every signal when it opened (pageverify); here, that the page is still the one judged.
         still = title == ctx.notes.get("pick_title")
+        address = check.signal("address")
+        # Verified on the title alone, with the weaker proof named in the trail (tests/T3): no address was read.
+        unchecked = "address unchecked; " if address is None or address.agrees is None else ""
         return (check.verdict is Verdict.SUCCESS and still,
-                check.evidence() + ("" if still else f"; the window now says {title}"))
+                unchecked + check.evidence() + ("" if still else f"; the window now says {title}"))
     return opened_result(expected, title), title
 
 

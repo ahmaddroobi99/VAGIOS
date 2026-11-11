@@ -309,6 +309,10 @@ class NavigationProofTests(unittest.TestCase):
         said, _clicked, _desk, actor = self._pick(DDG, opens=self.TITLE)
         self.assertEqual(said, "Opened Emerging Trends in Realistic Robotic Simulations: A (I could not check its "
                                "address).")
+        # The audit keeps the weaker proof too: verified on the title, with the address marked unchecked (review 5).
+        record = actor.runtime.audit.records[-1]
+        self.assertTrue(record["verified"])
+        self.assertIn("address unchecked", json.dumps(record))
         # The real address: said with it.
         said, _clicked, _desk, _actor_ = self._pick(
             DDG, opens=self.TITLE, url="https://www.researchgate.net/publication/380846232")
@@ -322,6 +326,35 @@ class NavigationProofTests(unittest.TestCase):
         self.assertEqual(said, "Emerging Trends in Realistic Robotic Simulations downloads a file, so I did not click it.")
         self.assertEqual(clicked, [])
         self.assertFalse(actor.runtime.audit.records[-1]["verified"])
+
+    def test_an_installer_line_shortened_with_an_ellipsis_is_still_a_download(self):
+        from voice_os.pagecontrol import pick_tier
+
+        for line in ("example.com › file.deb …", "https://github.com › x › releases › tool_1.2_amd64.deb...",
+                     "https://example.com » get » app.exe ·"):
+            with self.subTest(line=line):
+                self.assertEqual(pick_tier({"destination": line}), 3)
+        self.assertEqual(pick_tier({"destination": "https://www.nvidia.com > en-us > research …"}), 1)
+        page = [word for word in DDG if word.top != 689] + sentence(
+            "https://www.researchgate.net » releases » sim-tool.deb …", 689, (6, 1, 1), left=214)
+        said, clicked, _desk, _actor_ = self._pick(page, opens=self.TITLE)
+        self.assertEqual(said, "Emerging Trends in Realistic Robotic Simulations downloads a file, so I did not click it.")
+        self.assertEqual(clicked, [])
+
+    def test_a_bound_destination_that_differs_from_the_screen_is_said_as_such(self):
+        """Review 3: an approval bound an exact address (the Bridge was on then); the result read from the screen now
+        has another one, which is no download: it is said as a changed address, not as 'downloads a file'."""
+        from voice_os.pagecontrol import run_pick_result
+
+        desk = BrowserDesk(["robotics simulation research at DuckDuckGo"])
+        clicked: list = []
+        desk.click_word = lambda wid, word: clicked.append(word.text)
+        actor = _actor(desk, screen=BrowserScreen(desk, {"robotics simulation research at DuckDuckGo": DDG}))
+        actor.runtime.notes["last_search"] = ("web", "robotics simulation research")
+        said = run_pick_result({"index": "2", "destination": "https://files.example.org/sim-tool.deb"}, actor.runtime)
+        self.assertEqual(said, "That result's address differs from the one I checked, so I did not click it. Say "
+                               "which result to open again.")
+        self.assertEqual(clicked, [])
 
     def test_a_result_that_saves_a_file_is_said_as_a_download(self):
         said, clicked, _desk, actor = self._pick(DDG, saves="sim-tool.zip.part")
