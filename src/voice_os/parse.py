@@ -454,6 +454,11 @@ def spoken_names(path: Path | None = None) -> list[str]:
     return names[:40]
 
 
+# "How far along are you": the progress of the task in hand (voice_os.longtask).
+PROGRESS_PHRASES = (
+    "how far along are you", "how far along", "how far are you", "how far along is the task", "how is the task going",
+    "how far is the task", "progress report", "what is the progress", "task progress",
+)
 # What Voice OS tells the person to say about a task or a plan, and the other words the actor takes for it
 # (voice_os.ptt: _STATUS, _PLAN, _FAILED, _CONTINUE_PLAN, _TASK_RESUME, _TASK_CANCEL, _TASK_HISTORY, _TASK_FORGET;
 # the replies of voice_os.autopilot and voice_os.orchestrator). Both grammars hold them: without its phrase the
@@ -487,6 +492,7 @@ TASK_PHRASES = (
     "forget my task history",
     "delete my task history",
     "clear my task history",
+    *PROGRESS_PHRASES,
 )
 
 
