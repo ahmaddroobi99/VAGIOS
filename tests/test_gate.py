@@ -1159,5 +1159,17 @@ class StatusOwnerTests(unittest.TestCase):
                 self.assertEqual((code, report["advisories"]), (0, []), out)
 
 
+class LargePathWordingTests(unittest.TestCase):
+    def test_the_advisory_says_no_version_of_a_large_path_was_scanned(self):
+        repo = _repo(self)
+        (repo / "big.txt").write_bytes(b"x" * 2_100_000 + b"\n")
+        _commit(repo, "chore: big")
+        _write(repo, "big.txt", f"KEY={OPENAI}\n")
+        _commit(repo, "chore: small")
+        code, report, out = _gate(repo, "--base", "base", "--checks", "secrets")
+        [advice] = [found for found in _advice(report, "secrets") if found["path"] == "big.txt"]
+        self.assertIn("no version", str(advice["message"]), out)
+
+
 if __name__ == "__main__":
     unittest.main()

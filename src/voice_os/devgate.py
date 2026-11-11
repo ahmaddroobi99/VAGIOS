@@ -427,8 +427,9 @@ def check_secrets(scans: list[Scan], check: Check) -> None:
                             f"{len(value)} characters; in {', '.join(sources)})", fix, path, first.line))
     skipped = {path: why for scanned in scans for path, why in scanned.skipped.items()}
     for path, why in skipped.items():
-        check.advice.append(Violation("secrets", f"{path} was not scanned for keys ({why})", "keep large files out of "
-                                      "the repository, or check this one by hand", path))
+        check.advice.append(Violation("secrets", f"no version of {path} was scanned for keys, in any commit or state: "
+                                      f"one version is {why}, and the path is left out of every view", "keep large "
+                                      "files out of the repository, or check each version of this one by hand", path))
     check.detail["added_lines"] = len(lines)
     check.detail["skipped"] = skipped
 
