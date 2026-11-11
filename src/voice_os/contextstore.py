@@ -44,7 +44,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from voice_os.paths import open_private, prune_set_aside, set_aside, set_aside_copies, write_private
+from voice_os.paths import SET_ASIDE_SECONDS, open_private, prune_set_aside, set_aside, set_aside_copies, write_private
 
 if TYPE_CHECKING:
     from voice_os.files import ApprovedRoot
@@ -707,7 +707,7 @@ class ContextStore:
         found = _read_forgets(where)
         if found is None:
             with contextlib.suppress(OSError):
-                set_aside(where, self._moment())
+                set_aside(where, self._moment(), max_age=SET_ASIDE_SECONDS)
             self._tell(f"I could not read {where.name}, so I set it aside: something you asked me to forget may "
                        "still be remembered. Say forget the context to be sure.")
             return
@@ -742,7 +742,7 @@ class ContextStore:
         if self.path is not None:
             # Copies of a damaged file set aside earlier are kept SET_ASIDE_SECONDS, as long as what they held.
             for copied in self._copied():
-                prune_set_aside(copied, now=self.clock())
+                prune_set_aside(copied, now=self.clock(), max_age=SET_ASIDE_SECONDS)
             # Made 600 before SQLite opens it (SQLite would make it 644); its journal takes the same mode.
             os.close(open_private(self.path, os.O_WRONLY))
             self._load_forgets()
@@ -767,7 +767,7 @@ class ContextStore:
             if self.path is None:
                 raise
             self._let_go_held()
-            aside = set_aside(self.path, self._moment())
+            aside = set_aside(self.path, self._moment(), max_age=SET_ASIDE_SECONDS)
             self._tell(f"I could not read what I remembered in {self.path.name}, so I set the file aside as "
                        f"{aside.name} and started with nothing remembered.")
             os.close(open_private(self.path, os.O_WRONLY))

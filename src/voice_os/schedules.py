@@ -57,7 +57,7 @@ from datetime import date, datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 from typing import Any
 
-from voice_os.paths import prune_set_aside, set_aside, write_private
+from voice_os.paths import SET_ASIDE_KEEP, prune_set_aside, set_aside, write_private
 
 SAY, RUN = "say", "run"
 ONCE, AFTER, DAILY, WEEKDAYS, EVENT = "once", "after", "daily", "weekdays", "event"
@@ -665,7 +665,7 @@ class ScheduleBook:
         self.clock = clock
         self.problem = ""
         self.lock = threading.RLock()
-        # Copies of a damaged file set aside earlier are kept for paths.SET_ASIDE_SECONDS.
+        # Copies of a damaged file set aside earlier: the newest paths.SET_ASIDE_KEEP, whatever their age.
         prune_set_aside(path)
         self.items, self.last_id, why = _load(path)
         if why:
@@ -676,7 +676,7 @@ class ScheduleBook:
                                 f"aside, so none are kept until it is fixed.")
             else:
                 self.problem = (f"I could not read the schedules in {path.name}, so I set the file aside as "
-                                f"{aside.name} and started with none.")
+                                f"{aside.name} and started with none. I keep the last {SET_ASIDE_KEEP} such copies.")
 
     def save(self) -> None:
         with self.lock:

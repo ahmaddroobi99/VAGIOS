@@ -81,20 +81,23 @@ def write_private(path: Path, text: str) -> None:
     _sync_folder(path.parent)
 
 
-# How long a state file set aside (set_aside) is kept for a look, and how many copies of one file at most: a copy of
-# private context is not kept longer than what it held would have been (voice_os.contextstore.RETENTION_SECONDS).
-SET_ASIDE_SECONDS = 7 * 24 * 3600.0
+# How many copies of one state file set aside (set_aside) are kept for a look: the newest ones, whatever their age. A
+# copy of the task history or the schedules is the only copy of what it held (those stores have no time limit), so it
+# is never deleted by age. Copies of the memory file and its forgets file are also deleted SET_ASIDE_SECONDS after
+# they were set aside (voice_os.contextstore): not kept longer than what they held would have been.
 SET_ASIDE_KEEP = 3
+SET_ASIDE_SECONDS = 7 * 24 * 3600.0
 _SIDE_FILES = ("-journal", "-wal", "-shm")
 
 
-def set_aside(path: Path, now: datetime | None = None) -> Path:
+def set_aside(path: Path, now: datetime | None = None, max_age: float = float("inf")) -> Path:
     """Move a state file that cannot be read out of the way, kept for a look later: ``<name>.corrupt-<UTC time>``,
     mode 600, with SQLite's journal files beside it (``-journal``, ``-wal``, ``-shm``) moved under the same new name,
     so a database made again at ``path`` never meets the old file's journal. Returns the new path.
 
     The copy's modification time becomes ``now`` (the time it was set aside, which prune_set_aside counts its age
-    from), and the copies of ``path`` older than SET_ASIDE_SECONDS, or beyond the SET_ASIDE_KEEP newest, are deleted."""
+    from), and the copies of ``path`` beyond the SET_ASIDE_KEEP newest, or ``max_age`` old (no age by default), are
+    deleted."""
     moment = now or datetime.now(timezone.utc)
     stamp = moment.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     target = path.with_name(f"{path.name}.corrupt-{stamp}")
@@ -110,7 +113,7 @@ def set_aside(path: Path, now: datetime | None = None) -> Path:
             moved = target.with_name(target.name + suffix)
             os.rename(side, moved)
             _private_file(moved, moment.timestamp())
-    prune_set_aside(path, now=moment.timestamp())
+    prune_set_aside(path, now=moment.timestamp(), max_age=max_age)
     return target
 
 
@@ -123,7 +126,7 @@ def set_aside_copies(path: Path) -> list[Path]:
         return []
 
 
-def prune_set_aside(path: Path, *, now: float | None = None, max_age: float = SET_ASIDE_SECONDS,
+def prune_set_aside(path: Path, *, now: float | None = None, max_age: float = float("inf"),
                     keep: int = SET_ASIDE_KEEP) -> int:
     """Delete the copies of ``path`` set_aside made that are ``max_age`` seconds old or older (by their modification
     time, the time they were set aside), and all but the ``keep`` newest; a copy's journal files go with it. A copy
