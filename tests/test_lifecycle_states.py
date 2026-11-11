@@ -166,8 +166,15 @@ class VocabularyTests(unittest.TestCase):
 class TransitionTests(unittest.TestCase):
     def test_writing_the_same_state_again_is_always_allowed(self):
         for state in State:
-            self.assertTrue(lc.can_move("task", state, state))
-            self.assertTrue(lc.can_move("step", state, state))
+            for level in ("command", "task", "step"):
+                self.assertTrue(lc.can_move(level, state, state))
+
+    def test_a_command_goes_on_to_its_next_step_after_a_verified_one(self):
+        # runtime.Runtime._execute (runtime.py:548-552): Task.status "verified" is the last step's, not the command's.
+        for after in (State.WAITING_APPROVAL, State.FAILED, State.BLOCKED, State.CANCELLED):
+            self.assertTrue(lc.can_move("command", State.COMPLETED, after), after)
+            self.assertFalse(lc.can_move("task", State.COMPLETED, after), after)
+        self.assertFalse(lc.can_move("command", State.PREVIEWED, State.RUNNING))
 
     def test_every_open_stored_task_may_be_interrupted(self):
         # TaskStore.interrupt_open (taskstore.py:363-374) at start, over taskstore.OPEN.
@@ -199,13 +206,17 @@ class TransitionTests(unittest.TestCase):
     def test_moves_no_code_makes_are_refused(self):
         # Review of 2026-11-11: no writer at 5f3afbf (EXECUTION_STATE_MACHINE §3.1, §3.3).
         for level, before, after in [("task", State.CREATED, State.FAILED), ("task", State.CREATED, State.BLOCKED),
-                                     ("task", State.READY, State.PAUSED), ("task", State.RECOVERING, State.PAUSED),
+                                     ("task", State.READY, State.PAUSED),
                                      ("task", State.RECOVERING, State.WAITING_APPROVAL),
                                      ("task", State.PAUSED, State.RECOVERING),
                                      ("task", State.PAUSED, State.WAITING_APPROVAL),
                                      ("task", State.INTERRUPTED, State.READY), ("task", State.INTERRUPTED, State.FAILED),
-                                     ("task", State.FAILED, State.READY), ("step", State.READY, State.FAILED),
-                                     ("step", State.FAILED, State.SKIPPED)]:
+                                     ("task", State.FAILED, State.READY),
+                                     # Only a planned command (V1, level "command") makes these:
+                                     ("task", State.READY, State.WAITING_APPROVAL), ("task", State.READY, State.COMPLETED),
+                                     ("task", State.READY, State.BLOCKED), ("task", State.READY, State.PREVIEWED),
+                                     ("task", State.WAITING_APPROVAL, State.BLOCKED),
+                                     ("task", State.WAITING_APPROVAL, State.FAILED)]:
             self.assertFalse(lc.can_move(level, before, after), (level, before, after))
 
     def test_a_resume_with_nothing_left_completes_the_task(self):
@@ -216,6 +227,11 @@ class TransitionTests(unittest.TestCase):
     def test_an_unknown_level_is_refused(self):
         with self.assertRaises(ValueError):
             lc.can_move("job", State.READY, State.RUNNING)  # type: ignore[arg-type]
+
+    def test_after_approval_called_directly_marks_a_pending_step(self):
+        # orchestrator.after_approval (:423 verified, :433 failed) when no approving() came first: direct calls only.
+        self.assertTrue(lc.can_move("step", State.READY, State.COMPLETED))
+        self.assertTrue(lc.can_move("step", State.READY, State.FAILED))
 
 
 class AdoptionTests(unittest.TestCase):
@@ -307,19 +323,19 @@ def _recording(recorder: _Recorder) -> Iterator[None]:
             recorder.note("step", lc.STORED_STEP, item.step_states[index], state)
         mark(self, item, index, state)
 
-    def watching(cls: type, attribute: str, table: Any) -> None:
+    def watching(cls: type, attribute: str, table: Any, level: str) -> None:
         setattrs[cls] = cls.__setattr__
 
         def setattr_(self: Any, name: str, value: Any) -> None:
             if name == attribute and attribute in self.__dict__:
-                recorder.note("task", table, self.__dict__[attribute], value)
+                recorder.note(level, table, self.__dict__[attribute], value)
             object.__setattr__(self, name, value)
 
         cls.__setattr__ = setattr_  # type: ignore[method-assign,assignment]
 
     store.move, store.mark_step = moved, marked  # type: ignore[method-assign]
-    watching(task.Task, "status", lc.RUNTIME_TASK)
-    watching(autopilot.Session, "state", lc.AUTOPILOT)
+    watching(task.Task, "status", lc.RUNTIME_TASK, "command")
+    watching(autopilot.Session, "state", lc.AUTOPILOT, "task")
     try:
         yield
     finally:
@@ -369,8 +385,91 @@ class ResumeToTheEndTests(unittest.TestCase):
                 self.assertEqual(refused, [])
 
 
+class RetryOfAStepThatMayHaveHappenedTests(unittest.TestCase):
+    """"Retry the failed step" on a step that wrote no record (marked failed, checkpointed unknown): Supervisor.check
+    cannot tell whether it happened, so the retry skips it (supervise.py:383-384, applied at longtask.py:357) and
+    goes on, or finishes the task when it was the last step (longtask.py:362-364; EXECUTION_STATE_MACHINE finding 7)."""
+
+    def _failed_task(self, steps: list[str]) -> Any:
+        from tests.test_supervise import MINIMIZE, Desktop
+
+        fake = Desktop(self)
+        actor = fake.actor
+        real = actor.orchestrator.hooks.run
+
+        def run(step: str) -> Any:
+            if step == MINIMIZE:
+                real(step)
+                return "Minimized.", []  # it acted, but no record proves it
+            return real(step)
+
+        actor.orchestrator.hooks.run = run
+        said = actor.accept(" then ".join(steps))
+        self.assertIn("I could not check it", said)
+        return actor
+
+    def test_the_skipped_step_is_an_allowed_move_and_the_rest_runs(self):
+        from tests.test_supervise import FILE, MINIMIZE
+
+        actor = self._failed_task(["what windows are open", MINIMIZE, FILE])
+        task = actor.tasks.recent(1)[0]
+        self.assertEqual((task.status, task.step_states), ("failed", ["verified", "failed", "pending"]))
+        self.assertIn("I cannot check it, so I will not run it again", actor.accept("retry the failed step"))
+        recorder = _Recorder()
+        with _recording(recorder):
+            actor.accept("approve")
+        task = actor.tasks.recent(1)[0]
+        self.assertEqual((task.status, task.step_states), ("completed", ["verified", "skipped", "verified"]))
+        self.assertIn(("step", State.FAILED, State.SKIPPED), recorder.seen)
+        self.assertEqual([key for key in recorder.seen if not lc.can_move(*key)], [])
+
+    def test_when_it_was_the_last_step_the_task_is_stored_completed(self):
+        from tests.test_supervise import MINIMIZE
+
+        actor = self._failed_task(["what windows are open", MINIMIZE])
+        self.assertIn("Say approve to finish the task", actor.accept("retry the failed step"))
+        recorder = _Recorder()
+        with _recording(recorder):
+            self.assertIn("Nothing else was left to run.", actor.accept("approve"))
+        task = actor.tasks.recent(1)[0]
+        # Completed although its last step was never seen to happen: finding 7.
+        self.assertEqual((task.status, task.step_states), ("completed", ["verified", "skipped"]))
+        self.assertEqual(dict(recorder.seen), {("step", State.FAILED, State.SKIPPED): 1,
+                                               ("task", State.FAILED, State.COMPLETED): 1})
+        self.assertEqual([key for key in recorder.seen if not lc.can_move(*key)], [])
+
+
+class PauseDuringARecoveryTests(unittest.TestCase):
+    """A plan's round fails, the autopilot recovers (recovering), and the person had paused during the round: the
+    plan holds before going on (autopilot.py:742 → :765, then :656-657 → :751, recovering → paused)."""
+
+    def test_recovering_then_paused_is_an_allowed_move(self):
+        from tests.test_autonomy import Scripted, _plan
+        from voice_os.autopilot import Autopilot, Hooks
+        from voice_os.files import FileLibrary
+        from voice_os.runtime import plan
+
+        paused = {"now": False}
+
+        def run_round(goal: str, phrases: list[str], tiers: list[int], task_id: str) -> tuple[str, str]:
+            paused["now"] = True  # Pause pressed while the round ran
+            return "It failed.", "failed"
+
+        model = Scripted(_plan(["open youtube", "say what is open"], {"part": 1, "do": "open you tube"},
+                               {"part": 2, "do": "what windows are open", "needs": ["s1"]}))
+        hooks = Hooks(plan=lambda text: plan(text, FileLibrary(())), run_round=run_round, observe=lambda: "Firefox",
+                      cancelled=lambda: False, inspect=lambda _task_id: ("failed", ["failed", "pending"]),
+                      paused=lambda: paused["now"])
+        recorder = _Recorder()
+        with _recording(recorder):
+            said = Autopilot(model, hooks).start("open youtube and say what is open")
+        self.assertIn("Paused", said)
+        self.assertIn(("task", State.RECOVERING, State.PAUSED), recorder.seen)
+        self.assertEqual([key for key in recorder.seen if not lc.can_move(*key)], [])
+
+
 class ConformanceTests(unittest.TestCase):
-    """Runs six test modules again (179 tests, about 23 s on 2026-11-11) under the recorder: add a module only knowing it
+    """Runs six test modules and two runtime tests again (181 tests, about 25 s) under the recorder: add a module only knowing it
     runs twice in a full run."""
 
     MODULES = ("tests.test_orchestrator", "tests.test_longtask", "tests.test_task_approvals", "tests.test_step_tokens",
@@ -378,6 +477,10 @@ class ConformanceTests(unittest.TestCase):
     # Appends steps to a finished task and runs it directly (completed → running), which no production path does
     # (EXECUTION_STATE_MACHINE §4); every other test of these modules counts.
     LEFT_OUT = frozenset({"test_the_retry_cap_is_kept_with_the_task_across_its_continuations"})
+    # A command of two steps whose second one times out or is stopped after the first was verified (command level:
+    # completed → failed, completed → cancelled).
+    COMMANDS = ("tests.test_cancel_safety.TimeoutLeavesOpenedAppsRunning",
+                "tests.test_cancel_safety.StopDuringAPlan")
 
     def _suite(self) -> unittest.TestSuite:
         def flat(suite: unittest.TestSuite) -> Iterator[unittest.TestCase]:
@@ -387,7 +490,7 @@ class ConformanceTests(unittest.TestCase):
                 else:
                     yield item
 
-        cases = list(flat(unittest.defaultTestLoader.loadTestsFromNames(self.MODULES)))
+        cases = list(flat(unittest.defaultTestLoader.loadTestsFromNames(self.MODULES + self.COMMANDS)))
         kept = [case for case in cases if case.id().rsplit(".", 1)[-1] not in self.LEFT_OUT]
         self.assertEqual(len(cases) - len(kept), len(self.LEFT_OUT))
         return unittest.TestSuite(kept)
@@ -403,7 +506,9 @@ class ConformanceTests(unittest.TestCase):
         refused = {key: count for key, count in recorder.seen.items() if not lc.can_move(*key)}
         self.assertEqual(refused, {})
         levels = {level for level, _before, _after in recorder.seen}
-        self.assertEqual(levels, {"task", "step"})
+        self.assertEqual(levels, {"command", "task", "step"})
+        self.assertIn(("command", State.COMPLETED, State.FAILED), recorder.seen)
+        self.assertIn(("command", State.COMPLETED, State.CANCELLED), recorder.seen)
 
 
 if __name__ == "__main__":
