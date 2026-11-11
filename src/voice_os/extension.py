@@ -10,7 +10,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urlsplit
 
 from voice_os.amo import Addon, AddonLookupError, choose
 from voice_os.paths import DEBUG, STATE, append_private, open_private, private_dir
@@ -27,6 +27,7 @@ from voice_os.screen import (
 
 HOME = "https://addons.mozilla.org/en-US/firefox/extensions/"
 SEARCH = "https://addons.mozilla.org/en-US/firefox/search/?q="
+AMO_HOST = "addons.mozilla.org"
 THROWAWAY_PROFILE = STATE / "firefox-m3-profile"
 _DAILY_CMDLINE = "stage-desk/index.html"
 
@@ -500,11 +501,20 @@ def is_daily_firefox_pid(pid: int) -> bool:
 
 
 def allowed_page(url: str) -> bool:
+    """An https page on exactly addons.mozilla.org, read the same way by urlparse and by Firefox.
+
+    urlparse and a WHATWG URL parser disagree on some strings: Firefox reads a backslash as a slash, so in
+    ``https://evil.example\\@addons.mozilla.org/`` its host is evil.example, and the address bar takes a newline typed
+    after a URL as Return. So the URL must be printable ASCII with no backslash or whitespace, and its whole netloc
+    (no userinfo, no port, no trailing dot) must be the host.
+    """
+    if not url or not url.isascii() or any(ch == "\\" or ch.isspace() or not ch.isprintable() for ch in url):
+        return False
     try:
-        parsed = urlparse(url)
+        parsed = urlsplit(url)
     except ValueError:
         return False
-    return parsed.scheme == "https" and (parsed.hostname or "").lower() == "addons.mozilla.org"
+    return parsed.scheme == "https" and parsed.netloc == AMO_HOST
 
 
 def _is_page_title(title: str) -> bool:
