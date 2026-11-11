@@ -21,6 +21,7 @@ from tests.test_controls import _actor
 from tests.test_windows import WindowDesk
 from tests.test_browse import BrowserScreen
 from voice_os import fuzzy
+from voice_os.cancel import CancelToken
 from voice_os.schedules import Clock, keep_ticking
 
 ZONE = timezone(timedelta(hours=-7), "MST")
@@ -49,14 +50,14 @@ class Scheduled:
     """An actor with a schedule file, a fake wall clock and its own Downloads folder; what it says unasked is kept."""
 
     def __init__(self, folder: Path | None = None, *, moment: datetime = SUNDAY, windows: bool = False, desk=None,
-                 **kwargs) -> None:
+                 zone=ZONE, **kwargs) -> None:
         self.folder = folder or Path(tempfile.mkdtemp())
         self.downloads = self.folder / "Downloads"
         self.downloads.mkdir(exist_ok=True)
         self.wall = Wall(moment)
         self.desk = WindowDesk() if windows else desk
         extra = {"screen": BrowserScreen(self.desk, {})} if windows else {}
-        self.actor = _actor(self.desk, schedules=self.folder / "schedules.json", schedule_clock=Clock(ZONE, self.wall),
+        self.actor = _actor(self.desk, schedules=self.folder / "schedules.json", schedule_clock=Clock(zone, self.wall),
                             downloads=self.downloads, **extra, **kwargs)
         self.heard: list[str] = []
         self.actor.notify = self.heard.append
@@ -606,6 +607,106 @@ class FireBindingTests(unittest.TestCase):
         self.assertTrue(row["evidence"].endswith("verified"), row["evidence"])
         self.assertNotIn("firefox", json.dumps(row))
         self.assertEqual(_book(box.folder)[0]["outcome"], "ran")
+
+
+class ConcurrencyTests(unittest.TestCase):
+    """The schedule thread against spoken commands, Stop and Quit (security batch sec-s2-schedule-concurrency-parsing)."""
+
+    def test_a_command_said_while_a_scheduled_run_is_claimed_waits_and_approve_grants_its_own_question(self):
+        # s2-schedule-claim-not-atomic: the tick's free check and its claim were apart (scheduler.ran, an fsync, ran
+        # between them), so words accepted then ran beside the scheduled command and "approve" went to the later ask.
+        box = Scheduled(windows=True)
+        box.say("at nine pm close vs code", "approve")
+        box.wall.moment = SUNDAY.replace(hour=21, minute=0)
+        scheduler = box.actor.schedules.scheduler
+        entered, release = threading.Event(), threading.Event()
+        real = scheduler.ran
+
+        def held(schedule):
+            entered.set()
+            release.wait(5)
+            real(schedule)
+
+        spoken: list[str] = []
+        with mock.patch.object(scheduler, "ran", held):
+            ticking = threading.Thread(target=box.tick)
+            ticking.start()
+            self.assertTrue(entered.wait(5))
+            speaker = threading.Thread(target=lambda: spoken.append(box.actor.accept("close firefox")))
+            speaker.start()
+            speaker.join(0.5)
+            self.assertTrue(speaker.is_alive(), f"words ran while a schedule's run was claimed: {spoken}")
+            release.set()
+            ticking.join(5)
+            speaker.join(5)
+        # The words came after the scheduled run had asked, and said its question in full: they wait behind it as
+        # behind any waiting question, and nothing of them ran beside it.
+        self.assertEqual(spoken, ["Say approve or reject."])
+        self.assertIn(box.desk.wid, box.desk.stacking())
+        self.assertEqual(box.say("reject"), "Rejected.")
+        self.assertEqual(box.say("close firefox"), "Say approve to close the window titled New Tab — Mozilla Firefox.")
+        box.say("approve")
+        self.assertNotIn(box.desk.wid, box.desk.stacking())
+        self.assertIn(box.desk.code, box.desk.stacking(), "approve granted the scheduled step's question")
+        box.tick()
+        self.assertEqual([row["outcome"] for row in _fired(box)], ["asked", "rejected"])
+
+    def test_stop_during_a_scheduled_run_ends_the_tick_and_the_rest_are_said_not_run(self):
+        # s2-stop-does-not-end-the-tick
+        box = Scheduled(windows=True)
+        box.say("at nine pm maximize firefox", "approve")
+        box.say("at nine oh one pm close vs code", "approve")
+        ran: list[str] = []
+        real = box.actor.runtime.command
+
+        def command(words: str) -> str:
+            ran.append(words)
+            box.actor.halt()
+            return real(words)
+
+        box.actor.runtime.command = command
+        box.wall.moment = SUNDAY.replace(hour=21, minute=2)
+        said = box.tick()
+        self.assertEqual(ran, ["maximize firefox"])
+        self.assertEqual(said[-1], "Stopped, so these did not run: run: close vs code, today at 9:01 PM.")
+        box.wall.move(seconds=5)
+        self.assertEqual(box.tick(), [])
+        self.assertEqual(ran, ["maximize firefox"])
+        self.assertIn(box.desk.code, box.desk.stacking())
+        kept = {item["id"]: item for item in _book(box.folder)}
+        self.assertEqual((kept["2"]["enabled"], kept["2"]["outcome"]), (False, "stopped"))
+        self.assertEqual([(row["arguments"]["schedule"], row["outcome"]) for row in _fired(box)][-1], ("2", "stopped"))
+
+    def test_quitting_during_a_scheduled_run_cancels_the_token_it_holds_and_nothing_after_it_runs(self):
+        # s2-stop-does-not-end-the-tick: the window cancelled its own token, which a run after a Stop no longer held.
+        from types import SimpleNamespace
+
+        from voice_os import panel
+
+        box = Scheduled(windows=True)
+        box.say("at nine pm maximize firefox", "approve")
+        box.say("at nine oh one pm close vs code", "approve")
+        # A Stop before the tick, through the window's token.
+        earlier = CancelToken()
+        box.actor.use_cancel(earlier)
+        earlier.cancel()
+        window = SimpleNamespace(_closed=False, _worker_alive=False, holding=False, speaking=False, cancel=earlier,
+                                 actor=box.actor, _schedule_stop=threading.Event(), _worker_lock=threading.Lock(),
+                                 _idle_board=lambda: None, _gtk=SimpleNamespace(main_quit=lambda: None))
+        seen: list[tuple[str, bool, bool]] = []
+        real = box.actor.runtime.command
+
+        def command(words: str) -> str:
+            panel.Panel._on_destroy(window)
+            seen.append((words, box.actor.cancel.cancelled, box.actor.runtime.cancel.cancelled))
+            return real(words)
+
+        box.actor.runtime.command = command
+        box.wall.moment = SUNDAY.replace(hour=21, minute=2)
+        panel.Panel._schedule_turn(window)
+        self.assertEqual(seen, [("maximize firefox", True, True)])
+        self.assertIn(box.desk.code, box.desk.stacking())
+        self.assertFalse(window._worker_alive)
 
 
 if __name__ == "__main__":

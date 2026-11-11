@@ -372,6 +372,9 @@ class Panel:
         self.holding = False
         self._space_down = False
         self._worker_alive = False
+        # Held while _worker_alive is tested and set: the button, hands-free, the draft and the schedule thread each
+        # take the window for one command, and never two at once.
+        self._worker_lock = threading.Lock()
         self._closed = False
         self.collect_draft = False
         self.memory_note = ""
@@ -760,10 +763,13 @@ class Panel:
         if len(targets) != 1:
             self._show("Idle", "Open exactly one Mousepad window to choose a clear destination.")
             return
+        with self._worker_lock:
+            if self._worker_alive:
+                return
+            self._worker_alive = True
         self.cancel = CancelToken()
         self.actor.use_cancel(self.cancel)
         self.actor.writer.window_id = targets[0]
-        self._worker_alive = True
         self.mode.set_sensitive(False)
         self.draft_view.set_editable(False)
         self._show("Working", "Inserting the reviewed draft into Mousepad.")
@@ -897,9 +903,12 @@ class Panel:
             except ValueError as exc:
                 self._show("Idle", str(exc))
                 return
+        with self._worker_lock:
+            if self._closed or self._worker_alive:
+                return
+            self._worker_alive = True
         self.mode.set_sensitive(False)
         self.draft_view.set_editable(False)
-        self._worker_alive = True
         self.holding = True
         self.cancel = CancelToken()
         self.actor.use_cancel(self.cancel)
@@ -1177,9 +1186,10 @@ class Panel:
 
     def _hands_free_act(self, text: str) -> None:
         """What a release of the button does, for words heard without it."""
-        if self._worker_alive or self._closed:
-            return
-        self._worker_alive = True
+        with self._worker_lock:
+            if self._worker_alive or self._closed:
+                return
+            self._worker_alive = True
         token = CancelToken()
         self.cancel = token
         self.actor.use_cancel(token)
@@ -1328,14 +1338,18 @@ class Panel:
     def _schedule_turn(self) -> None:
         """One check of the schedules (Actor.tick_schedules). When something is due it runs on this thread only if no
         command of this window runs and nothing is being recorded or said, and while it runs it counts as the
-        window's command, so the button and hands-free wait for it; Stop ends it as any command."""
+        window's command, so the button and hands-free wait for it; Stop and Quit end it, and what else was due then,
+        through the token it holds, which is the window's."""
         claimed: list[bool] = []
 
         def claim() -> bool:
-            if self._closed or self._worker_alive or self.holding or self.speaking:
-                return False
-            self._worker_alive = True
+            with self._worker_lock:
+                if self._closed or self._worker_alive or self.holding or self.speaking:
+                    return False
+                self._worker_alive = True
             claimed.append(True)
+            self.cancel = CancelToken()
+            self.actor.use_cancel(self.cancel)
             return True
 
         try:
@@ -1350,6 +1364,8 @@ class Panel:
         self._schedule_stop.set()
         self.holding = False
         self.cancel.cancel()
+        # And the token the actor holds now, should a run have taken one of its own.
+        self.actor.cancel.cancel()
         try:
             # Coding-agent jobs run in their own session: they end now, or they would outlive Voice OS unwatched.
             self.actor.quit()

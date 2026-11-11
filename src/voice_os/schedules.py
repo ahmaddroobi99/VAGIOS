@@ -27,7 +27,8 @@ schedule 2", "cancel all reminders" (voice_os.actorschedules, for voice_os.ptt.A
   kept. Words the planner does not know are kept as a reminder, and the preview says they will only be said.
 - **Missed runs are reported, never replayed.** What fell due while Voice OS was off is reported at the next start
   and not run (a repeating schedule moves on to its next time); what a command, a question or Pause held back for
-  more than ``GRACE_SECONDS`` is reported missed too.
+  more than ``GRACE_SECONDS`` is reported missed too, and what was due with a run that Stop or Quit ended is said and
+  moved on (``STOPPED``), not run.
 - **Times.** Wall-clock moments are stored in ISO 8601 with their UTC offset; a daily or weekday time is kept as
   "HH:MM" local time and each next run is worked out with the system's zone rules (``Clock.at``), so 9:00 stays 9:00
   across a daylight saving change (AIOS_FUTURE_ROADMAP.md, task 12: "wall-clock deadlines are stored with the
@@ -83,10 +84,11 @@ SCREEN_METHODS = frozenset({"click", "keys", "atspi"})
 ON_SCREEN = ("I will not schedule that: it clicks, presses keys or picks on whatever the screen shows at that time, and "
              "nobody may be there to see it. Say it when you are here.")
 # What a schedule's last run did (Schedule.outcome): it ran and was verified, it failed, it was refused before anything
-# ran, it asked and waits for your approve, and what became of that question.
+# ran, it asked and waits for your approve, and what became of that question; or Stop or Quit, during a run due with
+# it, kept it from running.
 RAN, FAILED, REFUSED, ASKED = "ran", "failed", "refused", "asked"
-APPROVED, EXPIRED, REJECTED, DROPPED = "approved", "expired", "rejected", "dropped"
-OUTCOMES = frozenset({"", RAN, FAILED, REFUSED, ASKED, APPROVED, EXPIRED, REJECTED, DROPPED})
+APPROVED, EXPIRED, REJECTED, DROPPED, STOPPED = "approved", "expired", "rejected", "dropped", "stopped"
+OUTCOMES = frozenset({"", RAN, FAILED, REFUSED, ASKED, APPROVED, EXPIRED, REJECTED, DROPPED, STOPPED})
 NO_MATCH = "No schedule matches that. Say what is scheduled to hear them."
 # Grammar phrases (voice_os.parse.command_phrases): every word is in the small speech model.
 PHRASES = (
@@ -835,6 +837,14 @@ class Scheduler:
             else:
                 schedule.next_run = _iso(following)
         self.book.save()
+
+    def stopped(self, schedules: list[Schedule]) -> str:
+        """Move on schedules that a Stop kept from running, as missed ones are; what to say about them."""
+        now = self.clock.now()
+        with self.book.lock:
+            parts = [self._skip(item, _moment(item.next_run) or now, now) for item in schedules]
+        self.book.save()
+        return "; ".join(parts)
 
     def record(self, schedule: Schedule, outcome: str) -> None:
         """What the schedule's run did (or its question became), in the file."""
