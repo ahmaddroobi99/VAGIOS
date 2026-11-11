@@ -834,6 +834,32 @@ class DangerousBindingTests(Shortcuts):
         self.assertEqual(desk.keys, [])
 
 
+class CustomCommandBindingTests(Shortcuts):
+    # s3-xfconf-bound-command-denylist. A desktop shortcut may start any script; only the window manager's own
+    # actions and the desktop's known launchers are pressed, whatever else a script's name says.
+    listing = (SHORTCUTS + "/commands/custom/<Super>F9                 /home/ahmad/bin/deploy.sh --push prod\n"
+               "/commands/custom/<Primary><Alt>g           git -C /home/ahmad/Desktop/OS push\n"
+               "/commands/custom/<Super>e                  exo-open --launch FileManager\n")
+
+    def test_a_key_bound_to_a_command_that_is_not_the_desktops_own_is_never_pressed(self):
+        desk, _wid = _desk(FIREFOX, "Chat — Mozilla Firefox")
+        actor = _actor(desk)
+        for phrase, keys in (("press super f nine", "Super+F9"), ("press control alt g", "Ctrl+Alt+G")):
+            with self.subTest(phrase=phrase):
+                said = actor.accept(phrase)
+                if said.startswith("Say approve"):
+                    said = actor.accept("approve submit" if said.startswith("Say approve submit") else "approve")
+                self.assertEqual(said, f"I never press {keys} here: it is bound to a command of its own, which may do "
+                                       "anything.")
+        self.assertEqual(desk.keys, [])
+        records = json.dumps(list(actor.runtime.audit.records))
+        self.assertNotIn("deploy", records)
+        self.assertNotIn("push", records)
+        # The desktop's own launchers and the window manager's actions are pressed as before.
+        self.assertEqual(actor.accept("press super e"), "Pressed Super+E in Firefox.")
+        self.assertEqual(actor.accept("press control f two"), "Pressed Ctrl+F2 in Firefox.")
+        self.assertEqual([keys for _wid, keys in desk.keys], ["super+e", "ctrl+F2"])
+
 class CodeTests(Shortcuts):
     def test_keys_a_program_in_the_terminal_panel_would_take_are_not_pressed_in_vs_code(self):
         desk, _wid = _desk()

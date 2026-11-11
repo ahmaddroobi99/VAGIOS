@@ -668,6 +668,22 @@ _CYCLE_ONLY = frozenset({"up_key", "down_key", "left_key", "right_key", "cancel_
 _DANGEROUS = re.compile(r"\b(?:xfce4-session-logout|xkill|shutdown|reboot|poweroff|halt|systemctl|loginctl|pkexec|"
                         r"sudo|gksu|xfce4-settings-manager|xfce4-display-settings|xfrun4|xfce4-appfinder|gmrun|"
                         r"dmenu_run|rofi|krunner|xfce4-taskmanager|gnome-system-monitor)\b")
+# The only commands a desktop shortcut may start when its keys are pressed: the desktop's own launchers, menus and
+# screenshots (this machine's xfconf, 2026-11-10). Any other command, a script of one's own included, may do anything
+# its name does not say, so its keys are never pressed. xfwm4's own actions are named "<what>_key".
+_DESKTOP_COMMANDS = frozenset({
+    "xfce4-popup-whiskermenu", "xfce4-screenshooter -f", "xfce4-screenshooter -w", "xfce4-screenshooter -r",
+    "xflock4", "xfce4-find-cursor", "xfce4-clipman-history", "exo-open --launch WebBrowser",
+    "exo-open --launch FileManager", "exo-open --launch TerminalEmulator", "exo-open --launch MailReader"})
+_XFWM_ACTION = re.compile(r"[a-z0-9_]+_key")
+
+
+def _unknown_command(value: str) -> bool:
+    """True when a shortcut starts a command that is not one of the desktop's own (_DESKTOP_COMMANDS)."""
+    return bool(value) and _XFWM_ACTION.fullmatch(value) is None and " ".join(value.split()) not in _DESKTOP_COMMANDS
+
+
+_OWN_COMMAND = "I never press {keys} here: it is bound to a command of its own, which may do anything."
 # The window manager's own action that ends every program in a terminal: closing its window.
 _CLOSES = "close_window_key"
 _SHORTCUTS_SECONDS = 60.0
@@ -1078,6 +1094,8 @@ def run_key_action(arguments: dict[str, str], ctx: Any) -> str:
         danger = _DANGEROUS.search(bound.get(combo, ""))
         if danger:
             return f"I never press {spoken_combo(combo)} here: it is bound to {danger.group(0)}."
+        if _unknown_command(bound.get(combo, "")):
+            return _OWN_COMMAND.format(keys=spoken_combo(combo))
         return _press(ctx, target, combo, times, action.check, action.does, desktop_keys=True)
     elsewhere = moved(arguments, ctx.desktop, None if target is None else target.wid, "pressed nothing")
     if elsewhere:
@@ -1138,6 +1156,9 @@ def run_press_keys(arguments: dict[str, str], ctx: Any) -> str:
         if danger:
             # Only the program is said: a command line bound to a key may hold anything (it goes to the audit log).
             return f"I never press {spoken_combo(chord)} here: it is bound to {danger.group(0)}."
+        if _unknown_command(bound.get(chord, "")):
+            # Not even the program is said: a script's path or arguments may hold anything.
+            return _OWN_COMMAND.format(keys=spoken_combo(chord))
     desktop_keys = all(_taken_by_desktop(chord, bound) for chord in combo.split())
     if context == TERMINAL:
         if any(bound.get(chord) == _CLOSES for chord in combo.split()):
