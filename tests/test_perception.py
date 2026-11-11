@@ -187,6 +187,26 @@ class ConflictTests(unittest.TestCase):
         # A gentle misread on a control stays the control's, as before.
         self.assertEqual(fuse([following], [_element(OCR, "Nest", (40, 16, 40, 28))]), [following])
 
+    def test_risky_words_split_across_runs_on_a_control_are_judged_together(self):
+        # A wide gap (page letter spacing) cuts "Check out" into two runs; neither half sends or pays alone.
+        for name, box, words, phrase in (
+                ("Next", (0, 0, 90, 30), (("Check", (8, 8, 30, 14)), ("out", (60, 8, 20, 14))), "check out"),
+                ("Next", (0, 0, 90, 30), (("Sign", (8, 8, 26, 14)), ("up", (64, 8, 16, 14))), "sign up"),
+                ("Settings", (0, 0, 110, 30), (("Close", (6, 8, 32, 14)), ("account", (60, 8, 46, 14))),
+                 "close account")):
+            with self.subTest(phrase=phrase):
+                control = _element(BRIDGE, name, box)
+                runs = [_element(OCR, text, place) for text, place in words]
+                fused = fuse([control], runs)
+                self.assertEqual(fused[0], control)
+                self.assertEqual([element.name for element in fused[1:]], [" ".join(text for text, _ in words)])
+                found = locate(fused, phrase)
+                self.assertEqual([item.tier for item in found], [3])
+        # Gentle words on a control stay its label, however they are cut.
+        nxt = _element(BRIDGE, "Next", (0, 0, 90, 30))
+        self.assertEqual(fuse([nxt], [_element(OCR, "Go", (8, 8, 16, 14)), _element(OCR, "on", (60, 8, 16, 14))]),
+                         [nxt])
+
     def test_a_wide_row_keeps_its_own_label_but_not_other_words_on_it(self):
         row = _element(ACCESSIBILITY, "Open", (0, 40, 300, 24), role="menu item")
         self.assertEqual(fuse([row], [_element(OCR, "Open", (30, 45, 36, 14))]), [row])

@@ -210,16 +210,56 @@ def same_place(kept: UIElement, other: UIElement) -> bool:
     sends, pays or deletes (voice_os.clicks.consequential) to its name. Words inside a large element that its name does
     not hold ("Delete" on a card named "Weekly report"), and risky words drawn on a control named otherwise ("Pay now"
     on "Next"), are their own element, never its label."""
+    words_on = other.source == OCR and kept.source != OCR
+    if words_on and not _holds_words(kept, other) and consequential(other.name.split()) - consequential(
+            kept.name.split()):
+        # Drawn words that send, pay or delete are never hidden by a gentler name ("Delete" on "Archive"), however
+        # tightly their box fits the control's.
+        return False
     if iou(kept.box, other.box) >= SAME_PLACE:
         return True
-    if other.source != OCR or kept.source == OCR or inside(other.box, kept.box) < TEXT_INSIDE:
+    if not words_on or inside(other.box, kept.box) < TEXT_INSIDE:
         return False
-    if _holds_words(kept, other):
-        return True
-    # Drawn words that send, pay or delete are never hidden by a gentler name ("Delete" on a control named "Archive").
-    if consequential(other.name.split()) - consequential(kept.name.split()):
-        return False
-    return leaf_sized(kept.box, other.box)
+    return _holds_words(kept, other) or leaf_sized(kept.box, other.box)
+
+
+def _risky_on(control: UIElement, words: list[UIElement]) -> bool:
+    """True when the words read on ``control``, taken together, add a word or phrase that sends, pays or deletes
+    (voice_os.clicks.consequential) that its name does not say, and its name does not hold them."""
+    joined = " ".join(word.name for word in words)
+    phrase = UIElement(TEXT, joined, control.box, OCR, 0.0, control.wid, 0.0, 0.0)
+    return not _holds_words(control, phrase) and bool(consequential(joined.split()) - consequential(control.name.split()))
+
+
+def _joined_on_controls(elements: list[UIElement]) -> list[UIElement]:
+    """``elements`` with the OCR runs that lie on one leaf-sized named control joined into one phrase, in reading order,
+    when together they send, pay or delete and the control's name does not say so (_risky_on): a wide gap a page draws
+    ("Check   out", "Close   account") cuts a risky phrase into harmless halves, and each half alone would be taken
+    for the control's label. The joined phrase is then never the control's (same_place), so it is found and tiered."""
+    joined: dict[UIElement, UIElement] = {}
+    for control in (element for element in elements if element.source != OCR):
+        on = [element for element in elements
+              if element.source == OCR and element not in joined and inside(element.box, control.box) >= TEXT_INSIDE]
+        if len(on) < 2:
+            continue
+        on.sort(key=lambda word: ((word.box[1] + word.box[3] // 2) // max(1, word.box[3]), word.box[0]))
+        left, top = min(word.box[0] for word in on), min(word.box[1] for word in on)
+        right = max(word.box[0] + word.box[2] for word in on)
+        bottom = max(word.box[1] + word.box[3] for word in on)
+        # Only on a control of leaf size around the words: a card or a panel holds phrases of its own.
+        if not leaf_sized(control.box, (left, top, right - left, bottom - top)) or not _risky_on(control, on):
+            continue
+        phrase = UIElement(TEXT, " ".join(word.name for word in on), (left, top, right - left, bottom - top), OCR,
+                           min(word.confidence for word in on), control.wid, min(word.observed_at for word in on),
+                           min(word.observed_wall for word in on))
+        for word in on:
+            joined[word] = phrase
+    result: list[UIElement] = []
+    for element in elements:
+        element = joined.get(element, element)
+        if element not in result:
+            result.append(element)
+    return result
 
 
 def fuse(*sources: Iterable[UIElement]) -> list[UIElement]:
@@ -228,7 +268,8 @@ def fuse(*sources: Iterable[UIElement]) -> list[UIElement]:
     a control exactly, OCR reads only what is drawn. Elements of one source are all kept, in their order; the list
     holds the Bridge's, then accessibility's, then OCR's."""
     kept: list[UIElement] = []
-    for element in sorted((element for group in sources for element in group), key=lambda item: _RANK[item.source]):
+    for element in sorted(_joined_on_controls([element for group in sources for element in group]),
+                          key=lambda item: _RANK[item.source]):
         if not any(other.source != element.source and same_place(other, element) for other in kept):
             kept.append(element)
     return kept
