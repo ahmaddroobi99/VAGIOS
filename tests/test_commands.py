@@ -281,5 +281,49 @@ class LinkTests(_Project):
         self.assertIn("plain project line", self.run_line("cat a.txt"))
 
 
+class EqualsValueTests(_Project):
+    """s3-equals-operand-escapes-path-check: the value after "=" in NAME=value and -DNAME=value is a path like any
+    other word, so it cannot lead outside the project or name a secret file."""
+
+    OUTSIDE = ("make PREFIX=/home/u/.local", "make all DESTDIR=/tmp/stage", "make OUT=../../x",
+               "python3 tools/run.py out=/etc/x", "cmake -S . -B build -DCMAKE_INSTALL_PREFIX=/usr",
+               "cmake -B build -DOUT=~/x", "colcon build --cmake-args -DCMAKE_INSTALL_PREFIX=/opt/ros")
+    KEPT = {"make -j8 all": 2, "make CFLAGS=-O2": 2, "make OUT=build/stage": 2,
+            "cmake -S . -B build -DCMAKE_BUILD_TYPE=Release": 2, "cmake -B build -DOUT=build/x": 2,
+            "colcon build --cmake-args -DCMAKE_BUILD_TYPE=Release": 2, "python3 tools/run.py out=results": 2}
+
+    def test_a_value_outside_the_project_is_refused_by_voice_and_in_a_plan(self):
+        for line in self.OUTSIDE:
+            with self.subTest(line=line):
+                said = parse_line(line)
+                # Before: CommandLine(... tier=2 ...), so a plain "approve" let it write outside the project.
+                self.assertIsInstance(said, str, said)
+                self.assertTrue(str(said).startswith("I did not run it: ") and
+                                str(said).endswith(" points outside the project."), said)
+                self.assertEqual(tier_for(RUN_COMMAND, {"project": "this", "line": line}, CAPABILITIES), 4)
+                self.assertIsInstance(check_step({"run": line}, plan), str)
+
+    def test_a_value_naming_a_secret_file_is_refused(self):
+        for line in ("make KEYFILE=.env", "cmake -B build -DKEY=deploy.pem", "python3 tools/run.py key=id_rsa"):
+            with self.subTest(line=line):
+                self.assertTrue(str(parse_line(line)).endswith(" looks like a secret file."), parse_line(line))
+
+    def test_values_inside_the_project_keep_their_tier(self):
+        for line, tier in self.KEPT.items():
+            with self.subTest(line=line):
+                self.assertEqual(tier_of(line), tier, parse_line(line))
+
+    def test_a_make_value_never_writes_outside_the_project(self):
+        # A stand-in Makefile that writes into the folder its OUT names.
+        (self.root / "Makefile").write_text("all:\n\tmkdir -p $(OUT) && touch $(OUT)/made\n")
+        outside = self.base / "outside"
+        # Before: the line passed and make left outside/made behind.
+        said = self.run_line(f"make OUT={outside}")
+        self.assertEqual(said, f"I did not run it: OUT={outside} points outside the project.")
+        self.assertFalse((outside / "made").exists())
+        self.assertTrue(self.run_line("make OUT=stage").startswith("Ran make OUT=stage in demo:"))
+        self.assertTrue((self.root / "stage" / "made").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

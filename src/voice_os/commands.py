@@ -304,9 +304,17 @@ def _operand_problem(token: str, rule: Rule) -> str:
     # git's <revision>:<path> names a file after its first ":" (git show HEAD:.env), VS Code's -g <file>:<line>
     # before it: the path part gets every check the whole word gets.
     places = (token, token.partition(":")[2]) if rule.prefix[0] == "git" and ":" in token else (token,)
+    return _place_problem(token, rule, places)
+
+
+def _place_problem(token: str, rule: Rule, places: tuple[str, ...]) -> str:
+    """Why ``token`` is refused when any of ``places`` (the word, or the parts of it naming a path) leads outside
+    the project or names a secret file ("" when none does). A NAME=value word (make PREFIX=/usr, a script's
+    out=~/x) and a -DNAME=value flag (cmake, colcon) name a path after their first "=", so that part is checked too."""
+    places = (*places, *(word.partition("=")[2] for word in places if "=" in word))
     if rule.paths and any(place.startswith(("/", "~")) or ".." in place.split("/") for place in places):
         return f"{token} points outside the project"
-    if any(_SECRET_NAME.search(part) for part in (token, *token.split(":"))):
+    if any(_SECRET_NAME.search(part) for place in (token, *places) for part in (place, *place.split(":"))):
         return f"{token} looks like a secret file"
     return ""
 
@@ -346,6 +354,10 @@ def parse_line(line: str) -> CommandLine | str:
                     return (f"{rule.prefix[0]} {token} follows links out of the project; say {rule.prefix[0]} "
                             f"{instead}, which does not.")
                 return f"The flag {token} is not allowed for {' '.join(rule.prefix)}."
+            # cmake -DCMAKE_INSTALL_PREFIX=/usr: the define's value is a word like any other.
+            problem = _place_problem(token, rule, (token[2:],)) if token.startswith("-D") and "=" in token else ""
+            if problem:
+                return f"I did not run it: {problem}."
             continue
         problem = _operand_problem(token, rule)
         if problem:
