@@ -1319,10 +1319,11 @@ def run_click_pointer(arguments: dict[str, str], ctx: Any) -> str:
     """Click where the pointer is. The words under it, and the accessible name of the control there, are read first
     and decide whether the click is allowed.
 
-    The step's tier is known before the click: "click here" is tier 1 and clicks only a plain readable word;
-    "click anyway" and double clicks are tier 2 and were approved. None of them clicks a control whose words or
-    accessible name send, pay or delete (tier 3): that is "click send", which asks for approve submit. Nothing
-    here raises a tier.
+    The step's tier is known before the click: "click here" is tier 1 and clicks only a plain readable word (one
+    with a letter); double clicks are tier 2, were approved, and need words or an accessible name; "click anyway"
+    is tier 3, since what nothing names may be an icon-only Send, Delete or Sync button, and waits for approve
+    submit. None of them clicks a control whose words or accessible name send, pay or delete: that is "click
+    send", which asks for approve submit. Nothing here raises a tier.
     A robot check is never answered. The file manager opens what is clicked (single-click is on here: xfconf
     thunar /misc-single-click, 2026-11-02), so a launcher, script or program is never clicked there, and neither
     is anything without a readable name under the pointer (an icon, whose name is drawn beside it).
@@ -1375,9 +1376,14 @@ def run_click_pointer(arguments: dict[str, str], ctx: Any) -> str:
             # On an icon the name is drawn beside or under it, not under the pointer: it could be a launcher.
             return ("In the file manager a click opens what it is on, and no name is under the pointer to show what "
                     "that is, so I did not click. Point at its name, then say click here.")
-        if not words and button == "left" and mode == "word":
+        # A read without letters (a count or badge on an icon: "2", "+") names nothing the control does.
+        readable = bool(re.search(r"[A-Za-z]", words))
+        if not readable and button == "left" and mode == "word":
             return ("Nothing readable is under the pointer, so I did not click. Say click anyway, and I will ask "
-                    "you to approve it.")
+                    "for approve submit.")
+        if not readable and not named and button == "double":
+            return ("Nothing readable is under the pointer, so I did not double-click. Say click anyway, and I will "
+                    "ask for approve submit.")
         if _pointer(desktop) != here:
             return "The pointer moved, so I did not click."
     if under == target.wid and not _bring_to_front(desktop, target):
@@ -1656,12 +1662,15 @@ def _press_tier(arguments: dict[str, str]) -> int:
 
 
 def _click_tier(arguments: dict[str, str]) -> int:
-    """1 for a click on a plain word under the pointer or a right click, 2 for "click anyway" and double clicks,
-    4 for any other button (a middle click pastes the selection: MIDDLE)."""
+    """1 for a click on a plain word under the pointer or a right click, 2 for double clicks, 3 for "click anyway"
+    (nothing names what it presses: it may be an icon-only Send or Delete), 4 for any other button (a middle click
+    pastes the selection: MIDDLE)."""
     button, mode = arguments.get("button", ""), arguments.get("mode", "")
     if button == "right" or (button == "left" and mode == "word"):
         return 1
-    return 2 if button in _BUTTONS else 4
+    if button not in _BUTTONS:
+        return 4
+    return 3 if button == "left" else 2
 
 
 def _action_goal(arguments: dict[str, str]) -> str:

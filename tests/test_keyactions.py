@@ -448,7 +448,7 @@ class TierTests(unittest.TestCase):
             "press space": 3, "press shift space": 3, "press control space": 1, "press tab": 1,
             "save the file": 2, "undo": 2, "redo": 2, "delete the line": 2, "format the document": 2,
             "comment the line": 2, "lock the screen": 2, "focus explorer": 1, "zoom in": 1, "go to tab three": 1,
-            "click here": 1, "right click": 1, "click anyway": 2, "double click": 2,
+            "click here": 1, "right click": 1, "click anyway": 3, "double click": 2,
             "move the mouse to the centre": 1, "scroll left": 1, "what can i do here": 0,
         }
         for phrase, tier in cases.items():
@@ -978,7 +978,7 @@ class ClickTests(Shortcuts):
                 desk, _wid, actor = self._click_desk([_word("Send", 100, 200)])
                 said = actor.accept(phrase)
                 if said.startswith("Say approve"):
-                    said = actor.accept("approve")
+                    said = actor.accept("approve submit" if said.startswith("Say approve submit") else "approve")
                 self.assertEqual(said, "The pointer is on send. Say click send; I will ask for approve submit.")
                 self.assertEqual(desk.buttons, [])
 
@@ -1009,7 +1009,7 @@ class ClickTests(Shortcuts):
                 actor = _actor(desk, screen=screen)
                 said = actor.accept(phrase)
                 if said.startswith("Say approve"):
-                    said = actor.accept("approve")
+                    said = actor.accept("approve submit" if said.startswith("Say approve submit") else "approve")
                 spoken = name.lower()
                 self.assertEqual(said, f"The pointer is on {spoken}. Say click {spoken}; I will ask for approve submit.")
                 self.assertEqual(desk.buttons, [])
@@ -1019,8 +1019,8 @@ class ClickTests(Shortcuts):
         desk.under, desk.here = wid, (130, 210)
         desk.on_click = lambda button: desk.set_title(wid, "Search — Mozilla Firefox")
         actor = _actor(desk, screen=NamedScreen([], [Control("push button", "Search", 110, 195, 40, 30)]))
-        self.assertTrue(actor.accept("click anyway").startswith("Say approve"))
-        self.assertEqual(actor.accept("approve"), "Clicked at the pointer in Firefox.")
+        self.assertTrue(actor.accept("click anyway").startswith("Say approve submit"))
+        self.assertEqual(actor.accept("approve submit"), "Clicked at the pointer in Firefox.")
         self.assertEqual(desk.buttons, [(1, 1, (130, 210))])
 
     def test_a_menu_item_is_judged_by_its_own_words_not_the_control_beneath_the_menu(self):
@@ -1037,7 +1037,8 @@ class ClickTests(Shortcuts):
         desk.under, desk.here = wid, (130, 210)
         actor = _actor(desk, screen=NamedScreen([], [Control("check box", "I'm not a robot", 110, 195, 40, 30)]))
         actor.accept("click anyway")
-        self.assertEqual(actor.accept("approve"), "That is a robot check, which I do not answer, so I did not click.")
+        self.assertEqual(actor.accept("approve submit"),
+                         "That is a robot check, which I do not answer, so I did not click.")
         self.assertEqual(desk.buttons, [])
 
     def test_a_robot_check_is_never_clicked(self):
@@ -1048,7 +1049,7 @@ class ClickTests(Shortcuts):
                 desk, _wid, actor = self._click_desk(words)
                 said = actor.accept(phrase)
                 if said.startswith("Say approve"):
-                    said = actor.accept("approve")
+                    said = actor.accept("approve submit" if said.startswith("Say approve submit") else "approve")
                 self.assertEqual(said, "That is a robot check, which I do not answer, so I did not click.")
                 self.assertEqual(desk.buttons, [])
 
@@ -1080,7 +1081,7 @@ class ClickTests(Shortcuts):
                 actor = _actor(desk, screen=ControlScreen([_word("Handy.desktop", 100, 260, width=120)]))
                 said = actor.accept(phrase)
                 if said.startswith("Say approve"):
-                    said = actor.accept("approve")
+                    said = actor.accept("approve submit" if said.startswith("Say approve submit") else "approve")
                 self.assertEqual(said, "In the file manager a click opens what it is on, and no name is under the "
                                        "pointer to show what that is, so I did not click. Point at its name, then "
                                        "say click here.")
@@ -1105,14 +1106,47 @@ class ClickTests(Shortcuts):
     def test_nothing_readable_needs_click_anyway_and_an_approval(self):
         desk, wid, actor = self._click_desk([_word("Elsewhere", 600, 600)])
         self.assertEqual(actor.accept("click here"), "Nothing readable is under the pointer, so I did not click. "
-                                                     "Say click anyway, and I will ask you to approve it.")
+                                                     "Say click anyway, and I will ask for approve submit.")
         self.assertEqual(desk.buttons, [])
         self.assertEqual(actor.accept("click anyway"),
-                         "Say approve to click where the pointer is in the window titled Results — Mozilla Firefox, "
-                         "though nothing readable is there.")
+                         "Say approve submit to click where the pointer is in the window titled Results — Mozilla "
+                         "Firefox, though nothing readable is there.")
         desk.on_click = lambda button: desk.set_title(wid, "Changed — Mozilla Firefox")
-        self.assertEqual(actor.accept("approve"), "Clicked at the pointer in Firefox.")
+        self.assertEqual(actor.accept("approve submit"), "Clicked at the pointer in Firefox.")
         self.assertEqual(desk.buttons, [(1, 1, (130, 210))])
+
+    def test_a_control_nothing_names_waits_for_approve_submit(self):
+        # s1-click-anyway-unnamed-control. An icon-only Send, Delete or Sync button that neither the screen nor the
+        # accessibility tree names reads as nothing, so a plain "approve" must not press it.
+        desk, wid = _desk(FIREFOX, "Chat — Mozilla Firefox")
+        desk.under, desk.here = wid, (130, 210)
+        desk.on_click = lambda button: desk.set_title(wid, "Sent — Mozilla Firefox")
+        actor = _actor(desk, screen=NamedScreen([], []))
+        self.assertEqual(actor.accept("click anyway"),
+                         "Say approve submit to click where the pointer is in the window titled Chat — Mozilla "
+                         "Firefox, though nothing readable is there.")
+        self.assertEqual(actor.accept("approve"), "Say approve submit.")
+        self.assertEqual(desk.buttons, [])
+        self.assertEqual(actor.accept("approve submit"), "Clicked at the pointer in Firefox.")
+        self.assertEqual(desk.buttons, [(1, 1, (130, 210))])
+        # A double click on it is refused: nothing says what it opens or sends.
+        desk.buttons.clear()
+        said = actor.accept("double click")
+        if said.startswith("Say approve"):
+            said = actor.accept("approve")
+        self.assertEqual(said, "Nothing readable is under the pointer, so I did not double-click. Say click anyway, "
+                               "and I will ask for approve submit.")
+        self.assertEqual(desk.buttons, [])
+
+    def test_a_read_without_letters_is_nothing_readable(self):
+        # A message count or badge ("2", "+") drawn on an icon button names nothing it does.
+        for text in ("2", "+", "12"):
+            with self.subTest(text=text):
+                desk, _wid, actor = self._click_desk([_word(text, 100, 200)])
+                self.assertEqual(actor.accept("click here"), "Nothing readable is under the pointer, so I did not "
+                                                             "click. Say click anyway, and I will ask for approve "
+                                                             "submit.")
+                self.assertEqual(desk.buttons, [])
 
     def test_no_click_when_the_pointer_is_over_another_window_or_a_terminal(self):
         desk, _wid, actor = self._click_desk([_word("Open", 100, 200)])

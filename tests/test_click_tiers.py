@@ -66,7 +66,7 @@ class CrossSliceTierTests(test_keyactions.Shortcuts):
                     actor = _actor(desk, screen=test_keyactions.ControlScreen(words))
                     said = actor.accept(phrase)
                     if said.startswith("Say approve"):
-                        said = actor.accept("approve")
+                        said = actor.accept("approve submit" if said.startswith("Say approve submit") else "approve")
                     self.assertEqual(said, f"The pointer is on {spoken}. Say click {spoken}; I will ask for approve "
                                            "submit.")
                     self.assertEqual(desk.buttons, [])

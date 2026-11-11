@@ -309,7 +309,7 @@ hands-free mode these words need no name while something waits.
 | `quit mousepad`, `restart firefox`, `force quit mousepad` | `press enter`, `press space` (pressed once) |
 | `save the file`, `undo`, `format the document`, `delete the line` | `send it` while dictating in a chat page or a coding agent's box |
 | `press the delete key`, `press alt f four` | `submit the form` while dictating in a field on a Firefox page |
-| `double click`, `click anyway`, `lock the screen` | |
+| `double click`, `lock the screen` | `click anyway` (nothing names what it presses) |
 | `move my newest download to my documents folder` | |
 | `organize my robotics notes`, `move these documents into a folder called reports`, `rename these files consistently`, `put everything back` (the approval names the plan; see "Organizing and renaming files") | |
 | Voice OS's own questions: resume a task, continue a plan after a crash, run a model's plan, forget task history, fix the failing tests | |
@@ -634,9 +634,10 @@ Where keys never go:
 |---|---|---|
 | `move the mouse to the center` (also `to the top left`; add `of the screen` for the screen) | Moves the pointer to that place of the window in use, a tenth in from its edges. | nothing |
 | `move the mouse down three` (also `move the mouse up a bit`) | Moves in 50-pixel steps, up to 20, and stops at the screen's edge. | nothing |
-| `click here` (or `click`) | Clicks the word under the pointer. It refuses a word that sends, pays or deletes (say `click` and the words, which waits for `approve submit`), and refuses when nothing readable is there (say `click anyway`). | nothing |
+| `click here` (or `click`) | Clicks the word under the pointer. It refuses a word that sends, pays or deletes (say `click` and the words, which waits for `approve submit`), and refuses when nothing readable is there, a count or badge without letters included (say `click anyway`). | nothing |
 | `right click` | Opens the menu under the pointer. | nothing |
-| `double click`, `click anyway` | | `approve` |
+| `double click` | Refuses when nothing readable or named is under the pointer. | `approve` |
+| `click anyway` | Clicks where nothing readable is: it may be an icon-only Send or Delete. | `approve submit` |
 | `middle click` | Never: it would paste the selection into whatever is under the pointer. | never |
 | `scroll down five times` (also `scroll up three times`, `scroll left`, `scroll right`) | Turns the wheel over the window in use; a terminal scrolls with its own keys. `scroll down` alone is still the older page scroll. | nothing |
 
