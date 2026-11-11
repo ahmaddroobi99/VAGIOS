@@ -55,6 +55,12 @@ if mode in ("sleep", "stubborn"):
     with open(os.path.join(HERE, NAME + "-child"), "w") as handle:
         handle.write(str(child.pid))
     time.sleep(120)
+if mode == "leave":
+    # Answers and exits at once, leaving in its group a child that ignores SIGTERM.
+    code = "import signal, time\\nsignal.signal(signal.SIGTERM, signal.SIG_IGN)\\ntime.sleep(120)"
+    child = subprocess.Popen([sys.executable, "-c", code])
+    with open(os.path.join(HERE, NAME + "-child"), "w") as handle:
+        handle.write(str(child.pid))
 answer = config.get("answer", "")
 if mode == "fail":
     sys.stderr.write("starting\\nerror: the login expired, api_key=sk-abcdefghijklmnopqrstuvwx\\nsee the docs\\n")
@@ -997,6 +1003,94 @@ class ProcessIdentityTests(Fixture):
             self.assertEqual(Board(jobs).get("noticks").state, "interrupted")
         finally:
             _kill(pid)
+
+
+class GroupLeftoverTests(Fixture):
+    """A job's first process can end on its own and leave commands it ran in its group. Its watcher (for a job this
+    Voice OS started and for one it adopted) ends what is left while the group is still the job's own, so nothing of
+    a job outlives its record. No watcher is patched out here."""
+
+    def test_what_a_finished_job_leaves_in_its_group_is_ended(self):
+        with mock.patch.object(agentjobs, "GRACE_SECONDS", 0.3):
+            self.configure("codex", mode="leave")
+            self.assertTrue(self.ask_and_approve().startswith("Started Codex on Robotics-Sim"))
+            self.assertTrue(_wait(lambda: (self.fakes / "codex-child").is_file()))
+            child = int((self.fakes / "codex-child").read_text())
+            self.addCleanup(_kill, child)
+            job = self.finished()
+            self.assertEqual(job.state, "done")
+            self.assertTrue(_wait(lambda: _gone(child), 5), "what the job left in its group outlives it")
+        self.assertEqual(self.actor.accept("what did codex say"),
+                         f"Codex answered about Robotics-Sim: {ANSWER} The full answer is in {job.output}.")
+
+    def test_what_an_adopted_job_leaves_when_its_first_process_ends_is_ended(self):
+        jobs = self.folder / "left-behind"
+        with mock.patch.object(agentjobs, "GRACE_SECONDS", 0.3):
+            pid, child = ProcessIdentityTests._stubborn_job(self, jobs)
+            restarted = Board(jobs)
+            self.boards.append(restarted)
+            self.assertEqual([job.id for job in restarted.running()], ["stubborn"])
+            os.kill(pid, 9)
+            self.assertTrue(_wait(lambda: _gone(child), 10), "what the adopted job left in its group outlives it")
+            self.assertTrue(_wait(lambda: restarted.running() == [], 5))
+        self.assertEqual(Board(jobs).get("stubborn").state, "failed")
+
+    def _left_group(self) -> tuple[int, int, list[str]]:
+        """A group whose first process (in its own session, started by a launcher that exits at once) has ended,
+        leaving a child that sleeps: the first process's pid, the child's and the first process's argv."""
+        child_file = self.folder / f"child-{uuid.uuid4().hex}"
+        leader = ("import subprocess, sys\nsubprocess.Popen([sys.executable, '-c', 'import os, sys, time; "
+                  "open(sys.argv[1], \"w\").write(str(os.getpid())); time.sleep(60)', sys.argv[1]])\n")
+        argv = [sys.executable, "-c", leader, str(child_file)]
+        launcher = subprocess.run(
+            [sys.executable, "-c", "import subprocess, sys; print(subprocess.Popen(sys.argv[1:], start_new_session=True, "
+             "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).pid)", *argv],
+            capture_output=True, text=True, check=True, timeout=30)
+        pid = int(launcher.stdout)
+        self.assertTrue(_wait(lambda: child_file.is_file() and child_file.read_text() != "", 10))
+        child = int(child_file.read_text())
+        self.addCleanup(_kill, child)
+        self.assertTrue(_wait(lambda: not Path(f"/proc/{pid}").exists(), 10))
+        self.assertFalse(agentjobs._gone(pid), "the child keeps the group")
+        return pid, child, argv
+
+    @staticmethod
+    def _stat(proc: Path, pid: int, group: int, session: int, ticks: int) -> None:
+        (proc / str(pid)).mkdir(parents=True, exist_ok=True)
+        fields = ["S", "1", str(group), str(session)] + ["0"] * 15 + [str(ticks)] + ["0"] * 10
+        (proc / str(pid) / "stat").write_text(f"{pid} (python3) {' '.join(fields)}\n", encoding="utf-8")
+
+    def test_a_group_whose_first_process_is_gone_is_the_jobs_only_with_a_member_of_its_session_started_after_it(self):
+        """The pid is gone and a group with that id lives: it is the job's own only when one of its members has the
+        job's pid as its session and started no earlier than the job; otherwise nothing is signalled."""
+        import shutil
+
+        pid, child, argv = self._left_group()
+        cases = (("a member started before the job", pid, 999, False),
+                 ("a member of another session", 4242, 1001, False),
+                 ("a member of its session started after it", pid, 1001, True))
+        for label, session, started, own in cases:
+            with self.subTest(label):
+                jobs = self.folder / f"group-{uuid.uuid4().hex[:6]}"
+                proc = ProcessIdentityTests._fake_proc(self, pid, 1000, argv)
+                Board(jobs).save(Job("left", "codex", "1", str(self.sim), "Robotics-Sim", "r", pid=pid, ticks=1000,
+                                     started=time.time(), argv=argv))
+                with mock.patch.object(Board, "_watch_adopted", lambda _board, _job: None):
+                    restarted = Board(jobs, proc)
+                self.assertEqual([job.id for job in restarted.running()], ["left"])
+                shutil.rmtree(proc / str(pid))
+                self._stat(proc, child, pid, session, started)
+                job = restarted.running()[0]
+                self.assertEqual(restarted._own_group(job), own)
+                restarted.cancel(job)
+                time.sleep(agentjobs.GRACE_SECONDS + 0.3)
+                if own:
+                    self.assertTrue(_wait(lambda: _gone(child), 5), "the job's own group outlives Stop")
+                    self.assertEqual(Board(jobs).get("left").state, "cancelled")
+                else:
+                    self.assertFalse(_gone(child), "Voice OS signalled a group it cannot tell is the job's own")
+                    self.assertEqual(Board(jobs).get("left").state, "failed")
+                shutil.rmtree(proc)
 
 
 class SaveFailureTests(Fixture):

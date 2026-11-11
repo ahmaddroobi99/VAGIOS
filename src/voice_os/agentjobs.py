@@ -605,6 +605,24 @@ def same_process(proc: Path, job: Job) -> bool:
     return bool(tail) and argv[-len(tail):] == tail
 
 
+def _member(proc: Path, job: Job) -> bool:
+    """A live process in the job's group (its pid as the group id) and its session, started no earlier than the job's
+    first process (start times from /proc/<pid>/stat fields 5, 6 and 22)."""
+    try:
+        entries = [entry for entry in proc.iterdir() if entry.name.isdigit()]
+    except OSError:
+        return False
+    for entry in entries:
+        try:
+            rest = (entry / "stat").read_text(encoding="utf-8", errors="replace").rpartition(")")[2].split()
+        except OSError:
+            continue
+        if (len(rest) >= 20 and rest[0] not in {"Z", "X"} and rest[2] == rest[3] == str(job.pid)
+                and rest[19].isdigit() and int(rest[19]) >= job.ticks):
+            return True
+    return False
+
+
 def _gone(pgid: int) -> bool:
     try:
         os.killpg(pgid, 0)
@@ -878,6 +896,11 @@ class Board:
         self._finish(job, None, False)
 
     def _finish(self, job: Job, code: int | None, timed_out: bool) -> None:
+        """The job's first process has ended (or no longer is the job's): what it left running in its group (a command
+        its agent ran) is ended while the group is still the job's own (_own_group), so nothing of the job outlives
+        its record where no Stop would reach it; then its state, answer and error are made final."""
+        if job.pid > 1 and not _gone(job.pid) and self._own_group(job):
+            self._end_group(job.pid, None, job)
         folder = self.folder / job.id
         with self._lock:
             pending = job.state == RUNNING and not timed_out
@@ -910,16 +933,18 @@ class Board:
                 time.sleep(0.01)
 
     def _own_group(self, job: Job) -> bool:
-        """The adopted job's process group is still its own: its first process runs on (same_process), or no process
-        has that pid any more while the group lives on. Linux does not hand out a pid that is still a group's or a
-        session's id, and the job leads its own session, so what is left of that group is the job's (a command its
-        agent ran). Never when that pid is a process with another start time, or no start time was recorded."""
+        """The job's process group is still its own: its first process runs on (same_process), or that process has
+        ended while a member of the group lives on whose session is the job's (the job leads its own session) and
+        which started no earlier than the job (_member). Linux does not hand out a pid that is still a group's or a
+        session's id, so such a member is what the job left (a command its agent ran); the member test also holds
+        should that pid have been freed and taken again by a group leader of another program. Never when that pid is a
+        process with another start time, or no start time was recorded."""
         if same_process(self.proc, job):
             return True
         _letter, ticks = _ticks(self.proc, job.pid)
         if not job.ticks or job.pid <= 1 or (ticks and ticks != job.ticks):
             return False
-        return not _gone(job.pid)
+        return _member(self.proc, job)
 
     def cancel(self, job: Job, *, wait: bool = True) -> float | None:
         """Cancel a running job: marked cancelled first, then its process group ended. Seconds until the group was
