@@ -1200,5 +1200,17 @@ class OctopusMergeSecretTests(unittest.TestCase):
                 self.assertNotIn(OPENAI, out)
 
 
+class CollectCrlfTests(unittest.TestCase):
+    def test_a_marker_in_a_crlf_log_still_counts(self):
+        repo = _repo(self)
+        entry = "docs/log.d/2026-11-11-feature.testlog.md"
+        (repo / "docs/TESTLOG.md").write_bytes(b"# Test log\r\n\r\n<!-- collected from " + entry.encode()
+                                               + b" -->\r\n## feature\r\n")
+        _write(repo, entry, "## feature\n\n- ran\n")
+        _commit(repo, "docs: a CRLF log that holds the entry")
+        code, report, out = _gate(repo, "--collect", "--integrator")
+        self.assertEqual((code, report["collected"]), (0, []), out)
+
+
 if __name__ == "__main__":
     unittest.main()

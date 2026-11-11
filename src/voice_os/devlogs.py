@@ -127,7 +127,8 @@ _MARKER = "<!-- collected from {path} -->"
 # A line of an entry that looks like a marker: escaped when collected, so it can never stand for another entry's.
 # A line is what "\n" ends, here (re.MULTILINE's ^ follows only "\n") and in the marker set (str.split("\n")):
 # str.splitlines would also split at \r, \v, \f, \x1c-\x1e, \x85, U+2028 and U+2029, and a marker after one of
-# those would count without ever having been escaped.
+# those would count without ever having been escaped. A "\r" before the "\n" is dropped, so a CRLF log keeps its
+# markers (an entry's "\r" before a marker is mid-line, never at a line's end).
 _MARKER_LIKE = re.compile(r"^(\s*)<!--\s*collected from", re.MULTILINE)
 
 
@@ -160,7 +161,7 @@ def collect(repo: Path, trailer: str) -> dict[str, object]:
         if target not in texts:
             data = head.read(target)
             texts[target] = _decoded(data, target) if data is not None else ""
-            markers[target] = set(texts[target].split("\n"))
+            markers[target] = {line.removesuffix("\r") for line in texts[target].split("\n")}
         marker = _MARKER.format(path=path)
         if marker in markers[target]:
             continue
