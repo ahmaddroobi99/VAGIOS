@@ -2076,3 +2076,14 @@ version is kept as branch `backup/sec-s2-addon-install-hardening-r1` (3e4eb6e).
 - **The old voice engine takes "approve submit"** for any tier-3 step (the broker still checks the phrase against the
   tier), and its reminders, `finish_install`'s included, name the word the waiting step needs.
 - Nothing here edits a browser profile, force-installs, or touches signing; tests use fakes and temporary folders.
+
+## 2026-11-11 — sec-s2-addon-install-hardening: an add-on install is tier 3 (needs Ahmad's word)
+
+- **Tier 3 for an add-on install** (s2-addon-install-tier-mismatch). `installcap.INSTALL_EXTENSION` was tier 2 while
+  `choose.install_option` (a VS Code extension) is tier 3 for the same effect class: third-party code downloaded and
+  run. Now both are tier 3 ("approve submit"); plain `approve` answers "Say approve submit." and installs nothing.
+  Alternative kept out: leaving it at 2 because the profile is a throwaway; the registry would stay inconsistent and
+  the lowest confirmation word would still install code.
+- **Gate:** SPEC §9 lists "Install an extension" at tier 2, and an install tier change needs Ahmad's word. The change
+  is in two commits of its own, the code with its tests (`8636a23`) and this docs commit; reverting both leaves tier
+  2 with every other fix of the branch, its tests passing and the docs saying `approve` (checked, TESTLOG).
