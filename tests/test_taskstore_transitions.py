@@ -380,6 +380,41 @@ class StoredDataTests(unittest.TestCase):
         self.assertIn(offered.status, taskstore.RESUMABLE)
         self.assertEqual(store.forget(store.ids()), len(taskstore.STATUSES) + 1)
 
+    def test_a_settled_task_keeps_its_number_of_steps(self):
+        # Appending steps to (or dropping them from) a completed, failed or cancelled task and writing it with the same
+        # status is refused: the step states are compared one for one (zip strict), so no extra step goes unchecked.
+        for status in lc.names(lc.STORED_TASK, lc.SETTLED):
+            for change in ("more", "fewer"):
+                with self.subTest(status=status, change=change):
+                    store = TaskStore(None)
+                    task = store.create("t1", "goal", ["open firefox", "open git hub"], [0, 0], "sentence")
+                    _put(store, "t1", status, ["verified", "failed"])
+                    task.status, task.step_states = status, ["verified", "failed"]
+                    if change == "more":
+                        task.steps.append("open its read me")
+                        task.step_states.append("pending")
+                        task.tiers.append(0)
+                        task.specs.append(None)
+                        task.results.append(None)
+                    else:
+                        del task.steps[1], task.step_states[1], task.tiers[1], task.specs[1], task.results[1]
+                    with _quiet(), self.assertRaises(TransitionRefused) as caught:
+                        store.move(task, status)
+                    self.assertEqual(caught.exception.refusal, Refusal("t1", "task", status, status,
+                                                                       taskstore.STEPS_CHANGED))
+                    self.assertEqual(_row(store, "t1"), (status, ["verified", "failed"]))
+                    self.assertEqual(len(store.get("t1").steps), 2)  # type: ignore[union-attr]
+
+    def test_an_open_task_may_still_be_written_whole(self):
+        # Only a settled row is held to its steps; an open one is written as before.
+        store = TaskStore(None)
+        task = store.create("t1", "goal", ["open firefox"], [0], "sentence")
+        store.move(task, "planned")
+        task.steps.append("open git hub")
+        task.step_states.append("pending")
+        store.move(task, "running")
+        self.assertEqual(_row(store, "t1"), ("running", ["pending", "pending"]))
+
     def test_a_settled_or_unknown_row_cannot_be_moved_out_of_but_can_be_written_again(self):
         store = TaskStore(self._file())
         for status, reason in [("completed", taskstore.NOT_ALLOWED), ("cancelled", taskstore.NOT_ALLOWED),
