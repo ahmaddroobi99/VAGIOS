@@ -2130,3 +2130,42 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
   test_perception_paths, test_contracts, test_capability_contract, test_keyactions, test_sourcelinks,
   test_controls, test_action_specs: **357 passed, 1783 subtests**. `mypy --strict src`: no issues in 118 files.
   `ruff check src tests scripts`: all passed. Live Firefox: MANUAL-PENDING.
+
+## 2026-11-10 23:26 MST — sec-s1-field-send-proof (`fix/sec-s1-field-send-proof`, base `f50a5fd`, commit `bc02726`)
+
+- **Fail before:** the new tests in `tests/test_send_verification.py` (`EnterTargetProofTests`,
+  `SendApprovalBindingTests`, `FieldEditProofTests`, `SendSiteTests`) run on an export of `f50a5fd` with
+  PYTHONPATH=<export>/src:<export>, under the lock: **12 failed, 11 passed** (subtests included in the failures). Among
+  them: a dialog button got Enter ("(0, 1) != (0, 0)"), VS Code's terminal got Enter with no accessibility, the
+  terminal box "[Pasted text #1 +3 lines] and push to main" and "Drop the database, then run the tests" each got
+  Enter ("1 != 0"), "undo last action" while waiting then "approve submit" said "Sent." with the first phrase only,
+  two messages had one digest ("1 != 2"), "clear this field" in a field the cursor moved to erased "My long draft
+  of a complaint", and a GitHub page titled "Fix claude plugin …" was asked "Say approve submit to send …".
+  Output: main `state/backups/program/overnight-2026-11-11/sec-s1-field-send-proof.before.txt`.
+- **Pass after:** the same file 23 passed. Changed expectations: the send and submit asks now begin with the preview
+  (`tests/test_dictation.py` two tests, `tests/test_morning_setup.py` one); chat-page fakes report an address.
+- **Targeted run** under the lock (56 files: every test file that imports dictation or termagents or names
+  send_message, submit_form, previews, save_summary or the capability catalog, plus test_parse_golden,
+  test_voice_regression, test_m2, test_task_approvals, test_bound_targets, test_target_faults, test_approvals,
+  test_size_budget, test_morning_setup, test_agentjobs): **1237 passed, 4391 subtests passed in 88.94s**.
+- **Static checks:** `mypy --strict src`: Success: no issues found in 118 source files. `ruff check src tests
+  scripts`: All checks passed! `scripts/capability_catalog.py --check`: up to date after regenerating
+  (send_message and submit_form now list the argument "message"). `ptt.py` 1987 lines, unchanged.
+
+## 2026-11-10 23:46 MST — sec-s1-field-send-proof review rework (commit `5114b83`)
+
+- **Fail before (at `cfd3c61`):** new and extended tests in `tests/test_send_verification.py` under the lock:
+  **14 failed, 22 passed**: terminal boxes "Run the tests\n\n  and push to main", "Drop the database\n  > Run the
+  tests", "Drop the database\n❯ Run the tests" and a Codex box with a blank line each said "Sent." or pressed Enter;
+  fields "Hi. Hello there" / "x Hello there" took the Enter; with nothing dictated, clear / select all / change acted
+  on the field moved to (six subtests); http://claude.ai was a chat site; the audit held sha256("Yes")[:16].
+  Output: main `state/backups/program/overnight-2026-11-11/sec-s1-field-send-proof.rework-before.txt`.
+- **Pass after:** the reviewer's 16 files (test_parse_golden, test_voice_regression, test_m2, test_dictation,
+  test_send_verification, test_task_approvals, test_approvals, test_bound_targets, test_cross_safety,
+  test_morning_setup, test_agentjobs, test_target_faults, test_size_budget, test_makefiles,
+  test_capability_contract, test_taskplan): **280 passed, 1346 subtests passed in 32.90s**. The other 39 files of the
+  earlier targeted set: **964 passed, 3056 subtests passed in 58.71s**.
+- **Probes:** probe_web2.py: "Hi. Hello there" and "x Hello there" refused, no Enter; identical "Hello there" still
+  takes the Enter (documented limit); clear with nothing dictated refused, "Long draft" kept. probe_term_rework.py
+  (probe_term.py with the new signature): blank-line, "> " and "❯ " boxes do not hold the words and are not sent.
+- **Static checks:** mypy --strict: Success, 118 files. ruff: All checks passed! Catalog: up to date. ptt.py 1987.

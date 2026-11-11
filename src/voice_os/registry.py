@@ -102,6 +102,8 @@ from voice_os.copying import run_copy_selection, verify_copy_selection
 from voice_os.recall import run_recall, verify_recall
 from voice_os.dictation import (
     PANEL_TITLE,
+    preview_send_message,
+    preview_submit_form,
     run_send_message,
     run_submit_form,
     verify_send_message,
@@ -1083,12 +1085,16 @@ CAPABILITIES: dict[str, Capability] = {
     SAVE_REPORT: _spec(SAVE_REPORT, 1, frozenset(), run_save_report, verify_save_report, 5.0, 0, idempotent=False,
                        verify_level="effect", method="file", target_kind="none",
                        expects="The report is saved in Voice OS's own folder."),
-    "send_message": _spec("send_message", 3, frozenset(), run_send_message, verify_send_message, 8.0, 0,
-                          idempotent=False, verify_level="effect", method="keys", target_kind="window",
-                          expects="The message box was read back empty after one Enter."),
-    "submit_form": _spec("submit_form", 3, frozenset(), run_submit_form, verify_submit_form, 12.0, 0,
-                         idempotent=False, verify_level="effect", method="keys", target_kind="tab",
-                         expects="The page changed after one Enter in the proven field."),
+    # The argument is the digest of the words (dictation.words_digest), never the words: the ask says them (preview),
+    # and words changed while it waits change the preview, so the approval no longer matches.
+    "send_message": replace(_spec("send_message", 3, frozenset({"message"}), run_send_message, verify_send_message,
+                                  8.0, 0, idempotent=False, verify_level="effect", method="keys", target_kind="window",
+                                  expects="The message box was read back empty after one Enter."),
+                            preview=preview_send_message),
+    "submit_form": replace(_spec("submit_form", 3, frozenset({"message"}), run_submit_form, verify_submit_form, 12.0,
+                                 0, idempotent=False, verify_level="effect", method="keys", target_kind="tab",
+                                 expects="The page changed after one Enter in the proven field."),
+                           preview=preview_submit_form),
 }
 # Capability packs (voice_os.packs): tier, argument check, run, verify and the contract are each pack module's own.
 CAPABILITIES.update(packs.capabilities())
