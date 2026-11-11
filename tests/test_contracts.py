@@ -240,7 +240,15 @@ class StepOutcomeTests(unittest.TestCase):
             "I did not run: read this page.",
         )
         self.assertEqual(calls, ["down"])
-        self.assertIs(classify(actor.runtime.audit.records[-1]), Outcome.UNKNOWN)
+        timed_out = [record for record in actor.runtime.audit.records if record.get("evidence") == "timeout"]
+        self.assertEqual(len(timed_out), 1)
+        self.assertIs(classify(timed_out[0]), Outcome.UNKNOWN)
+        # The worker ends after the reply; its late row is written before the test ends, and is never verified.
+        deadline = time.monotonic() + 3
+        while not any(record.get("late") for record in actor.runtime.audit.records) and time.monotonic() < deadline:
+            time.sleep(0.02)
+        late = [record for record in actor.runtime.audit.records if record.get("late")]
+        self.assertEqual([record["verified"] for record in late], [False])
 
 
 if __name__ == "__main__":
