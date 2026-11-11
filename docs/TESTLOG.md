@@ -2096,3 +2096,37 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
     passed, 1024 subtests.
 - **Static checks:** `mypy --strict src`: Success, 118 source files. `ruff check src tests scripts`: All checks
   passed! `capability_catalog.py --check`: up to date. ptt.py is 1987 lines and autopilot.py 1092, both unchanged.
+
+## 2026-11-10 — sec-s1-click-resolution-page-names (2026-11-10 23:24 MST)
+
+- **Fail before** (export of `f50a5fd`, under the lock, with the new tests copied in): 11 failed, 59 passed in
+  tests/test_addon_js.py, test_bridge_protocol.py, test_clicks.py. Repro lines: "'Clicked learn more in Firefox.' !=
+  'Say approve submit to click the learn mor…'" (a), "'I clicked continue in Firefox, but nothin…' != 'Say approve
+  submit to click the continue …'" (b), "'Clicked learn more in Mousepad.' != 'That control shows place order. …'"
+  (accessibility + OCR), and the add-on under node: names "['my bank pin is 4921 and my secret note', 'prefilled
+  private draft text', 'Visa ending 4242 Mastercard ending 1881'] != ['', '', '']". The two `reads` assertions in
+  test_clicks.py changed from 0 to 1 (one OCR for the box check), so they fail on the base by design.
+- **Pass after** (`3eccd15`): the same three files 70 passed, 31 subtests. node is /usr/bin/node (already installed).
+- **Related run** under the lock: test_bridge, test_bridge_results, test_perception, test_perception_paths,
+  test_click_context, test_click_tiers, test_parse_golden, test_voice_regression, test_m2, test_hints,
+  test_a11y_focus, test_a11y_target_scope, test_action_specs, test_contracts, test_capability_contract,
+  test_keyactions, test_sourcelinks, test_task_approvals, test_choose, test_controls: **430 passed, 1792 subtests**.
+  Then test_agentjobs, test_autonomy, test_context, test_commands, test_fileops, test_clispeak, test_orb,
+  test_packs, test_fileagent, test_private_state, test_m6, test_remember, test_handsfree, test_m3, test_procctl,
+  test_taskplan: **480 passed, 1345 subtests**, one existing PyGI warning.
+- **Static checks:** `mypy --strict src`: no issues in 118 files. `ruff check src tests scripts`: all passed.
+  `capability_catalog.py --check`: up to date. ptt.py and autopilot.py untouched.
+- **MANUAL-PENDING:** add-on 0.2.1 not loaded into a live Firefox; no live click was made.
+
+## 2026-11-10 — sec-s1-click-resolution-page-names review rework
+
+- **Fail before** (export of `3a6f657` with the new tests, under the lock): 6 failed, 21 passed:
+  labelledby "['my pin is 4921', 'my pin is 4921', 'my pin is 4921', 'Notes'] != ['', '', 'Save', 'Notes']"; form
+  owner "KeyError: 'context'"; long text "'Place order' not found in 'x x x …'"; run-together paths (three
+  subtests) "I clicked close in Firefox, but nothing visible changed."
+- **Pass after** (`51c736b`): test_addon_js, test_bridge_protocol, test_clicks 74 passed, 34 subtests.
+- **Reviewer's list and related** under the lock: test_parse_golden, test_voice_regression, test_m2,
+  test_click_tiers, test_click_context, test_bridge, test_bridge_results, test_hints, test_perception,
+  test_perception_paths, test_contracts, test_capability_contract, test_keyactions, test_sourcelinks,
+  test_controls, test_action_specs: **357 passed, 1783 subtests**. `mypy --strict src`: no issues in 118 files.
+  `ruff check src tests scripts`: all passed. Live Firefox: MANUAL-PENDING.

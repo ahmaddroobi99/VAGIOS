@@ -3,9 +3,11 @@
 Snap Firefox is outside the desktop accessibility tree, so on web pages Voice
 OS reads words off the screen and cannot name icon buttons. This add-on tells
 Voice OS which buttons, links and fields the active tab has (role, accessible
-name and box), its headings and main text when asked ("read this page"), and for a link where it leads (scheme, host and path; never its
-query or fragment, so tokens in addresses stay on the page). It reads only. It never clicks, types, or sends field values,
-and it skips password fields. Clicking stays with Voice OS, which checks the
+name and box; a control's own words, image alt text and title when the page named it otherwise, and the name of
+the dialog it is in and of the form it submits, with the path that form or the button sends to), its headings and main text when asked ("read this page"), and for a link where it leads (scheme, host and path; never its
+query or fragment, so tokens in addresses stay on the page). It reads only. It never clicks, types, or sends field values:
+a text field, editor or list is named only by its label, placeholder or title, never by what is written or offered in
+it; and it skips password fields. Clicking stays with Voice OS, which checks the
 words you said against its tiers (send, delete, merge… need "approve submit")
 and re-reads the page's controls just before it clicks.
 
@@ -32,6 +34,11 @@ a separate decision. `./voice-os bridge off` stops the listener at the next star
   loading or complete, and the last few places it went: scheme, host and path only, kept in memory by the
   add-on, so Voice OS can tell a redirect from a wrong page). `reader` is `tab` when the page itself could not
   answer (Firefox's PDF viewer, a page still loading): then only the address and title are sent, no controls.
+- Each control may carry `text` (the words it shows, alt text and title, when they differ from its name; past 200
+  characters each further word once; never an editor's or a list's) and `context` (its dialog's name, its form
+  owner's name, and the path the form or the button's formaction sends to). aria-labelledby never names a field by
+  text inside a field. Voice OS treats both as page text that
+  can only make a click need `approve submit`, never pick a control or lower a tier.
 - Link destinations (`href`) and history entries never carry a query or fragment; they only help Voice OS check
   where a click led. Voice OS never navigates to them: a click goes to the page's own link.
 - Every request needs `Authorization: Bearer <token>` and a loopback `Host`; any

@@ -1527,3 +1527,42 @@ Written 2026-11-10 21:56 MST, after the independent review in main `state/backup
 - **Compatibility:** schedule entries without `capability`, `tier` or `outcome` still load. A command entry
   without a capability is refused when it falls due ("It was not kept with the command you approved … Schedule it
   again."). It is never re-planned unbound.
+
+## 2026-11-10 — A click is judged by the control found, not only by the name the page gave it (`fix/sec-s1-click-resolution-page-names`)
+
+- **What was wrong** (s1-click-target-from-page-controlled-name, S1). With the Bridge or an accessibility tree,
+  `run_click` matched the spoken label against the control's accessible name, which the page or program picks
+  (content.js `nameOf`: aria-labelledby, then aria-label, before the visible text), and the only run-time guard
+  ("That control says ...") used that same name. On f50a5fd, "click learn more" on a button labelled "Learn more"
+  that shows "Place order" said "Clicked learn more in Firefox." at tier 1, and "click continue" on a link to
+  `/account/delete` inside a "Delete this account?" dialog was clicked at tier 1.
+- **Decision.** Page words may only raise a click's tier, never pick a lower-tier control or lower it. The add-on
+  reports, per control, `text` (what it shows when it differs from the name) and `context` (its dialog's or form's
+  name and the path the form sends to); `controls_from` keeps them with the link's path in `Control.context`.
+  `bind_click_context` binds `control`, the consequential words that context carries beyond the label (the
+  ordinal's pick, else all matches; text fields excluded, since clicking one only places the cursor), so the tier
+  is 3 and the ask names them: "Say approve submit to click the learn more control, which the page also labels
+  order." At the click, the words the screen shows inside the control's box (OCR) and the page's context then must
+  name nothing beyond the label and the approval; otherwise nothing is clicked ("That control shows place order.
+  Say click place order to press it; ..." or "The page also labels learn more order now, so I did not click.").
+- **Why both a bound argument and a refusal.** A raised tier lets the user approve a control whose risky words are
+  invisible (a link's path), which a refusal alone would leave unclickable by voice; the run-time check covers the
+  accessibility tree, which has no page text, and a page that changes after the approval.
+- **Cost.** A click found by accessible name now reads the window's words once (one OCR), for the box check; before,
+  it read none. Accepted: it is the only evidence not chosen by the page or program.
+- **Known limits.** A link whose path holds such a word ("/blog/how-to-install-python") asks for approve submit for
+  a harmless label. The dialog evidence is the dialog's name or heading only, not its body text (which can hold
+  field contents). `voice_os.perception` (listing and locating, no clicks) still reports names only.
+- **Editor text** (bridge/editor-text-sent-as-control-name, S3). Editors (textarea, textbox, searchbox, combobox,
+  contenteditable) and selects are named only by aria-labelledby, aria-label, label (without the field's own text),
+  placeholder or title; their text is never sent, so the manifest's "never sends what is in form fields" holds.
+  Add-on version 0.2.1; the protocol is unchanged apart from the two optional fields, which an older add-on omits.
+- **Review rework (same day).** The form evidence is the control's form owner (`el.form`, which honours
+  `form="..."` outside the form) or else the enclosing form, plus the button's own `formaction` with or without a
+  form; before, a "Close" button tied to a `/checkout` form elsewhere carried no form path and stayed tier 1.
+  Run-together words part before they are judged (`/deleteAccount`, `/DeleteAccount`, `/account.delete2` say
+  "delete account"). aria-labelledby never names an editor by itself or by an element holding or held by it, and
+  no control by a target that holds or sits in an editor. Shown words include image alt, image-input alt and title;
+  a text past 200 characters sends each further word once (up to 200 more; `MAX_SHOWN` 420), a bounded report
+  rather than the whole text, so a word repeated only in a very long text's middle can still be dropped (known
+  limit). Over-escalation by path words is kept as is (safe direction).

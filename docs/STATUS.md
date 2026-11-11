@@ -81,3 +81,13 @@ microphone driving, new external APIs, or deletion of user content.
   `f50a5fd` and fixed test-first (DECISIONS and TESTLOG 2026-11-10). Not merged or pushed. A schedule file written
   before this change has no capability recorded for its commands, so those commands are refused when they fall due
   and must be scheduled again. Reminders are unaffected.
+
+## 2026-11-10 — Click resolution by page names (`fix/sec-s1-click-resolution-page-names`)
+
+- [x] s1-click-target-from-page-controlled-name: a control found by accessible name is judged by what it shows, where
+  its link leads and its dialog or form; those words raise the click to tier 3 and are named in the ask (`3eccd15`).
+- [x] bridge/editor-text-sent-as-control-name: editors and selects are named only by their label (`e83f112`), add-on
+  0.2.1.
+- [x] Review rework: form owners and formaction, run-together path words, editor-safe labelledby, alt/title and
+  words past the cut (`76c81e5`, `51c736b`).
+- [ ] Live Firefox with add-on 0.2.1: MANUAL-PENDING. Not merged or pushed.
