@@ -568,6 +568,14 @@ At most three steps are named in a group, then "and N more". A plan that is all 
 request was carried out and checked: N parts, M steps." Rejecting a plan step's approve ends the plan with the same
 account: "Rejected. Autopilot ended. Done and checked: …".
 
+What the steps themselves reported always comes first, then that closing line. The model that checks the outcome
+may add a remark of its own; it is said last and labelled: "The checking model's own words, not a record of what
+ran: …", and only when every part is done. Its reason for a part it judges not done is said as "(the checking model
+says: …)". Sentences of the model's that copy Layla's own account ("carried out and checked", "Not done: …") are
+left out. Only the closing line is Layla's record. A step that was skipped is never counted done, and when the record
+of a run that waited for your approve is missing, Layla says "I have no record of what that run did", counts none of
+its steps done, repeats none of them, and says "check it yourself": there is nothing of that run to resume.
+
 Known limits:
 
 - The command line (`./voice-os run`) keeps tasks in memory only. After a crash there, every step of the round
@@ -1021,7 +1029,12 @@ approve a job only on a repository you trust.
   the first three results one by one, and saves them after your approve.
 - `what do you remember (about this task)`, `forget that`, `clear this task context`, `open it again`, `summarize it`:
   the folder, file, results, page and summaries of your task are kept for 7 days in `state/context.sqlite3`, also
-  after a restart; never passwords, tokens or private addresses. If the file cannot be changed (another program holds
+  after a restart (each page summary 7 days after it was made); nothing shaped like a password, token or key that
+  Voice OS knows, and no address that is itself a credential (a webhook, a reset or sign-in link). It knows common
+  shapes only, so do not rely on it to keep a secret out. A damaged file is set aside as
+  `context.sqlite3.corrupt-<time>`; the copy is deleted after 7 days or by `forget the context` (at once when it still
+  held something you had asked to forget). A damaged `tasks.sqlite3` or `schedules.json` is set aside the same way;
+  those copies are never deleted by age, only the newest 3 of each are kept. If the file cannot be changed (another program holds
   it), a forget says so instead of "Forgotten" and is made after your next command, or at the next start (it is
   noted, by item name only, in `state/context-forgets.json`). The command line
   (`./voice-os run`) keeps its own memory: what it forgets is "for this run only", and the window's file is not

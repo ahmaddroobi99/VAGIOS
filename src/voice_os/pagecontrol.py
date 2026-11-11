@@ -1155,6 +1155,34 @@ def verify_list_results(_arguments: dict[str, str], ctx: Any, said: str) -> tupl
 _PRIVATE_NAME = re.compile(r"(?:^|[_.-])(?:token|key|apikey|secret|password|passwd|pwd|auth|session|sessionid|sid|sig|"
                            r"signature|code|credential|otp|jwt)(?:$|[_.-])", re.IGNORECASE)
 MAX_ADDRESS = 2048
+# Addresses that are themselves a credential (S3 2026-11-11 memory/sanitizer-blocklist-gaps): whoever holds a webhook
+# address can post with it, and a reset, sign-in, invitation or verification link carries its one-time key in the path.
+# A blocklist cannot know every shape, so this covers the known webhook hosts and paths, a path segment shaped like a
+# key (24 or more letters and digits with upper case, lower case and digits mixed), and a segment of 16 or more letters
+# and digits after a path word that names such a link.
+_WEBHOOK_HOSTS = ("hooks.slack.com", "hooks.zapier.com", "webhook.office.com", "maker.ifttt.com")
+_WEBHOOK_PATH = re.compile(r"/webhooks?/(?=[^/]*[0-9])[^/]{8,}", re.IGNORECASE)
+_KEY_SEGMENT = re.compile(r"(?=[A-Za-z0-9]*[a-z])(?=[A-Za-z0-9]*[A-Z])(?=[A-Za-z0-9]*[0-9])[A-Za-z0-9]{24,}")
+_ONE_TIME_WORD = re.compile(r"reset|passw|token|verif|confirm|invit|magic|login|log-in|signin|sign-in|auth|activat|"
+                            r"unsubscribe|secret|apikey|api-key|api_key|session|recover", re.IGNORECASE)
+_ONE_TIME_KEY = re.compile(r"(?=[A-Za-z0-9_-]*[0-9])[A-Za-z0-9_-]{16,}")
+
+
+def secret_address(parts: urllib.parse.SplitResult) -> bool:
+    """True when an address's host or path is itself a credential: a webhook, or a path segment that holds a key
+    (above); its query and fragment are judged by _public."""
+    host = (parts.hostname or "").casefold().rstrip(".")
+    if any(host == known or host.endswith("." + known) for known in _WEBHOOK_HOSTS):
+        return True
+    if _WEBHOOK_PATH.search(parts.path):
+        return True
+    segments = [urllib.parse.unquote(segment) for segment in parts.path.split("/") if segment]
+    for index, segment in enumerate(segments):
+        if _KEY_SEGMENT.fullmatch(segment):
+            return True
+        if _ONE_TIME_KEY.fullmatch(segment) and any(_ONE_TIME_WORD.search(word) for word in segments[:index]):
+            return True
+    return False
 
 
 def _public(part: str) -> str:
@@ -1178,7 +1206,8 @@ def replay_link(text: str) -> str:
 
 def source_link(text: str) -> str:
     """A web address fit to write next to a page's summary: http or https, one line, without a user name or
-    password and without query values whose names look private; "" when ``text`` is no such address."""
+    password and without query values whose names look private; "" when ``text`` is no such address, or when the
+    address is itself a credential (secret_address: a webhook, a key in the path)."""
     from voice_os.llm import scrub
 
     raw = text.strip()
@@ -1189,7 +1218,7 @@ def source_link(text: str) -> str:
         port = parts.port
     except ValueError:
         return ""
-    if parts.scheme.casefold() not in {"http", "https"} or not parts.hostname:
+    if parts.scheme.casefold() not in {"http", "https"} or not parts.hostname or secret_address(parts):
         return ""
     host = (f"[{parts.hostname}]" if ":" in parts.hostname else parts.hostname) + (f":{port}" if port else "")
     link = urllib.parse.urlunsplit((parts.scheme.casefold(), host, parts.path, _public(parts.query),

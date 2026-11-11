@@ -2861,3 +2861,192 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9` (24ad410 + the reviewe
   (runs module code; `ast` reads it instead); a coverage run for per-module test evidence (no coverage tool is
   installed; installing is a gate).
 - **Evidence:** `docs/gios/phase-a/README.md` and the five documents beside it; TESTLOG 2026-11-11 GIOS Phase A.
+
+## 2026-11-11 — sec-s3-autopilot-reporting
+
+- **Size budgets are the current sizes** (tests/test_size_budget.py): ptt.py 1945, autopilot.py 1092 (were 1987
+  and 1159, the pre-Phase-8 sizes, so 60 lines appended to autopilot.py still passed). A budget is lowered whenever
+  its file shrinks. The "dead tiers" half is refuted at 2983a55: `task.tiers` is read by `supervise.TaskView.of`
+  ("it asks approve when it runs", tested in tests/test_supervise.py), and a step whose `Hooks.spec` returns None is
+  refused before the task is stored ("no registered capability"), so no tier 0 is written for it.
+- **The check model's 'say' no longer replaces the record.** `_finish_line` says what the steps reported, then the
+  code-made closing line, then the remark labelled "The checking model's own words, not a record of what ran: …".
+  Alternative: drop the remark. Kept, labelled, because it carries the answer to a question asked in the request.
+- **'skipped' is not done; a missing run record is unknown.** `_absorb` counts only 'verified' steps done; a
+  'skipped' one ends the plan as a step that never ran ('pending'). `resume()` no longer reads no record as
+  'completed': the round's steps are 'running' (unknown), so none is counted done or repeated, and the reply says "I
+  have no record of what that run did" and asks the person to check it. The `_run` path keeps its status fallback
+  (its status comes from the run itself).
+- **T8 (test gap):** plan-level tests where the app of step 2 exits or is reopened while step 2 waits for its
+  approve (VS Code save, Firefox close). Two guards refuse by X id: `targets.changed` (bound target) and
+  `windows.moved` (inside the capability). The tests accept either refusal; one more test takes each guard out in
+  turn, so a `windows.moved()` that always passes fails it (Ctrl+S pressed in the reopened editor).
+
+## 2026-11-11 — sec-s3-autopilot-reporting review round 1 (three should-fixes)
+
+- **The check model's per-part "why" is labelled** inside the code-made line: "Not done: part N, X (the checking
+  model says: …)". Code-made reasons (fewer summaries than asked, a file saved too early) stay unlabelled.
+- **Its words never copy the record.** `taskplan.checker_words` drops any sentence of the why or the remark shaped
+  like Layla's own account (carried out and checked, Done and checked, Not done:, Failed:, Not confirmed, Blocked,
+  Skipped because, Not run:, resume the task, Autopilot ended, no record of what, checking model). The closing remark
+  is dropped whenever a part is not done. Alternative: quote the remark with a closing delimiter; in speech a
+  delimiter is not heard, so dropping is used.
+- **A missing run record ends "check it yourself"**, not "say resume the task": `_absorb` marks such steps
+  "unknown" (not "running"), and `_recover` words that state without the resume offer, since nothing of that run is
+  left for `TaskStore.resumable` to offer. A step left "running" keeps its wording.
+
+## 2026-11-11 — sec-s3-memory-durability-retention
+
+- **A damaged row is dropped, never fatal.** `ContextStore._read` deletes rows whose times, flag or columns are not
+  of the table's types before reading any; a value that is JSON but not an object counts as one that does not clean
+  (`_cleaned`); any other error while reading rows sets the file aside as a damaged file does (memory/damaged-row-stops-window-start).
+- **Every connection opens the memory file through `open_private`**, and an empty file gets the table: a file deleted
+  while Voice OS runs is made again 600 and written at the next step. What the session still holds is not written
+  back, so a file deleted to wipe memory stays wiped except for later changes; docs say to delete it while Voice OS
+  is stopped (memory/deleted-file-recreated-644).
+- **Set-aside copies: 7 days, 3 per file** (`paths.SET_ASIDE_SECONDS`, `SET_ASIDE_KEEP`). `set_aside` stamps the copy
+  with the time it was set aside and prunes; the context, task and schedule stores prune at open. 7 days because a copy
+  of the context should not outlive what it held. "forget the context" deletes the context and forgets copies, says
+  so, and is not verified while one is left (memory/corrupt-copies-kept-forever, critic/C5).
+- **Agent job folders: 30 days after the record was last written, 50 at most; output 16 MB per file.** Pruned at
+  start (`Board.prune`), never a running or watched job; age by job.json's mtime, since saved records may carry no
+  times. The watcher looks every 0.5 s and stops and fails a job past `MAX_OUTPUT_BYTES`, and the file is cut to it
+  (a soft cap: up to 0.5 s of output past it is written, then cut). RLIMIT_FSIZE was not used: it would need a
+  preexec_fn in a threaded process and would also cap the agent's own files (critic/C5).
+- **Each page summary has its own time**, kept in the summaries row only (`report_times`, `summary_time`), never in
+  the session's notes or report.py's tuples. A summary keeps its time while it is unchanged; summarized again it
+  takes the new time. A row from before this change gives all its summaries the row's first time (the oldest they can
+  be), so some may go sooner than 7 days after they were made, never later (memory/report-summaries-outlive-retention).
+- **Addresses that are credentials are refused by `source_link`** (known webhook hosts and `/webhook(s)/<id>` paths,
+  a 24+ character mixed-case alphanumeric segment, a 16+ character segment with a digit after a reset, sign-in,
+  token, invitation or verification word). Accepted false positives: such a segment in an ordinary page's path drops
+  its address (the summary is still saved, without it). The text shapes the finding named were already refused at
+  2983a55 by the shared `files.SECRET_SHAPE` through `llm.scrub`; a test keeps them. Docs now say "known shapes"
+  (memory/sanitizer-blocklist-gaps).
+
+## 2026-11-11 — sec-s3-memory-durability-retention review round 1
+
+- **Task and schedule copies are never deleted by age.** Those stores have no time limit, so a damaged copy is the
+  only copy of the user's tasks or reminders. `set_aside`/`prune_set_aside` keep the newest `SET_ASIDE_KEEP` (3) by
+  default; only the memory and forgets copies are also deleted after `SET_ASIDE_SECONDS`. The task and schedule notices
+  end "I keep the last 3 such copies." This replaces the earlier entry's "7 days, 3 per file" for those two stores.
+- **A damaged memory file set aside while a forget waited is deleted, not kept**: the copy holds what the person asked
+  to forget and a damaged file cannot be edited. The notice says so.
+- **Only damage sets the memory file aside**: sqlite3.DatabaseError (not OperationalError) and the row-shape errors
+  (ValueError, TypeError, KeyError, AttributeError). An OSError from `open_private` or while reading (EMFILE, EACCES,
+  ENOSPC), and any other error, leave the file as it is and remember for this session only, as a locked file does.
+- **"forget the context" with a copy left** names it and is not marked done; it no longer says "Forgotten".
+- **Output cap wording**: checked every 0.5 s, so a fast writer can pass 16 MB briefly before it is stopped and its file
+  cut; a bound on what is kept, not on what is written meanwhile.
+
+## 2026-11-11 — sec-s3-memory-durability-retention review round 2
+
+- **Set aside only on damage SQLite reports** (a sqlite3.DatabaseError that is not an OperationalError). ValueError,
+  TypeError, KeyError and AttributeError at start join OSError and other errors: the file is left as it is, memory is
+  this session's only, and the problem is said. Rows of another shape never raise (they are deleted by `_DAMAGED`, a
+  value of another shape is ignored by `_cleaned`). This replaces round 1's row-shape errors in the set-aside branch.
+- **A copy that cannot be deleted never stops the start**: an OSError on unlinking the copy that held a waiting forget
+  is said with the copy's name ("Delete it yourself …"); a damaged file that cannot be moved aside or replaced leaves
+  the store in memory with the reason.
+- **Known limit (KNOWN_LIMITS MEM-006):** a transient "database disk image is malformed" (a network filesystem, say)
+  sets the file aside like real damage; the copy is kept 7 days and can be put back by hand while Voice OS is stopped.
+
+## 2026-11-11 — sec-s3-process-and-git-hardening
+
+- **Force quit is tier 3.** `force_stop_app` (SIGKILL) waits for "approve submit": it gives the app no chance to save
+  and ends the work in its terminals at once. Quit and restart stay tier 2. The quit's "still running" reply says
+  "then approve submit".
+- **The approve names the terminal work that ends.** `stop_app`, `restart_app` and `force_stop_app` have a preview,
+  `procctl.terminal_work`: the processes below the app's main processes (for a force quit, the ones the quit asked
+  to end) that have a controlling terminal and do not run the app's program, grouped by terminal; Claude Code,
+  Codex, Aider, Gemini and OpenCode are named as sessions, shells as the terminal itself, other programs by comm.
+  A program started without a terminal is not counted (it survives: Thunar's Firefox). The preview is read only
+  from the real /proc with the real desktop or a test's table, and is recomputed at the approve, so a terminal or
+  session that changed in between voids the approval (Runtime.approve's preview digest). Unsaved editor state
+  stays "unsaved work": it cannot be seen from /proc.
+- **Read-only git runs nothing the repository names.** `codehelp._git` (project_changes, projectreport.git_facts)
+  runs `git --no-pager` with `-c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.pager=cat
+  -c diff.external= -c log.showSignature=false -c status.submoduleSummary=false`, empties every filter driver the
+  config names (`filter.<d>.clean/smudge/process=`, `required=false`; read with `git config --get-regexp`, which
+  runs nothing), adds `--no-ext-diff --no-textconv` to diff and log and `--ignore-submodules=all` to diff and status
+  (a submodule's own config is not checked), sets GIT_CONFIG_NOSYSTEM=1 and drops inherited GIT_ variables. Seen
+  on 2983a55: core.fsmonitor and a filter process ran on `git status`; an earlier spike also ran a clean filter.
+  Submodule changes are no longer counted by "what changed in the project".
+- Not in this batch: run_command's allowlisted `git status`, `git diff`, `git log` (commands.py, tier 0) still run
+  git with the repository's config; left for the lead to place in a batch.
+
+## 2026-11-11 — sec-s3-process-and-git-hardening, extension (review/run-command-git-config)
+
+- **run_command's tier-0 git reads use the same hardening.** The settings moved from codehelp into
+  `voice_os.readgit` (`argv`, `environment`); codehelp._git and `commands.run_command` both use it for every
+  allowlisted tier-0 git rule in a project (status, log, diff, show, blame, branch, remote, tag, stash list).
+  diff, log and show get --no-ext-diff --no-textconv, blame --no-textconv, diff and status
+  --ignore-submodules=all. The command line logged and said stays the one asked. Tier-1 and tier-2 git (fetch,
+  add, switch, stash) are unchanged: their approval or their own rules govern them. Seen on 2983a55: fsmonitor, a
+  filter process and a textconv ran. This replaces the "Not in this batch" line of the entry above.
+- **Force quit tier and SPEC §9.** SPEC §9 does not name force-quitting an app. Its tier 2 is "meaningful change"
+  (install an extension, edit a file); tier 3 is "external/irreversible ... delete important data", always with
+  explicit confirmation. SIGKILL throws away unsaved work and ends terminal sessions irreversibly, so tier 3 does
+  not contradict SPEC. It does change the earlier design table (SYSTEM_DESIGN_HANDOFF: force quit tier 2), which is
+  updated. The tier change was kept in 151b3f8 with the preview, not split out.
+
+## 2026-11-11 — sec-s3-process-and-git-hardening, review round 2
+
+- **Every readgit override goes by environment.** `readgit.prepare` passes all its settings as
+  GIT_CONFIG_COUNT/KEY_n/VALUE_n: `-c` splits at the first "=", so a filter driver named "a=b" escaped
+  `-c filter.a=b.clean=` (reproduced: its clean command ran on diff and diff --numstat HEAD).
+- **No signature program on tier-0 reads.** `gpg.program`, `gpg.openpgp.program`, `gpg.ssh.program` and
+  `gpg.x509.program` are `false` and `format.pretty` is `medium` (git's default): a repository format with %G?
+  ran its gpg program (or gpg.ssh.program with gpg.format=ssh) on `git log` and `git show`, whatever
+  log.showSignature said.
+- **readgit fails closed.** The config is read once (`git config --list -z`, includes followed). If that fails or
+  takes over 10 s (an include of a FIFO), git is not run and the reason is said. `core.worktree` that is not the
+  project folder is refused (it made `git diff` print a file outside the project).
+- **git fetch (tier 1, no approve) refuses commands named by the project's own config.** Local- or worktree-scope
+  `core.sshCommand`, `core.gitProxy`, `core.askPass`, `credential[.<url>].helper`,
+  `remote.<name>.uploadpack/receivepack/vcs` and `protocol[.<name>].allow` refuse the fetch and are named. The
+  user's global settings still apply. Refusing was chosen over overriding: an override cannot unset a key, and
+  protocol.allow replaces ext's "never" default. Every fetch also gets core.hooksPath=/dev/null,
+  core.fsmonitor=false, fetch.recurseSubmodules=false, maintenance.auto=false and gc.auto=0, and an unreadable
+  config refuses it. `_remote_problem`'s `git remote` goes through readgit. Reproduced locally with no network:
+  core.sshCommand on an ssh:// remote, uploadpack on a folder remote, ext:: with protocol.ext.allow.
+  credential.helper was not reproduced (it needs an http remote) and is refused on its name alone.
+- **The quit approve binds counts, not programs.** `terminal_work` says the number of terminals and the agent
+  sessions by kind (with or without a terminal; an agent below an agent is that session's work). Programs coming
+  and going in a terminal no longer void the approval; a new terminal or session still does. This replaces the
+  "named by comm" part of the first entry.
+- **The force quit tier is its own commit.** b3c5644 puts force_stop_app back to tier 2 everywhere. 325a8e2 is
+  exactly its inverse (tier 3: code, tests, CAPABILITIES.md, user docs), so `git revert 325a8e2` restores tier 2.
+
+## 2026-11-11 — sec-s3-process-and-git-hardening, review round 3
+
+- **The fetch refusal goes by the shape of a key's name.** A key-by-key list missed `core.alternateRefsCommand`
+  (fetch ran it through the shell for a project with objects/info/alternates). Any local- or worktree-scope key
+  (includes count in the including file's scope) whose name holds command, program, helper, pack, proxy or askpass,
+  or starts with core.alternate, protocol. or url., or remote.<name>.vcs, refuses the fetch and is named. Some
+  harmless keys match (pack.threads, core.packedGitLimit): refusing them is the cost of not listing keys. Every
+  fetch also gets core.alternateRefsCommand="". This replaces the list in the round 2 entry.
+- **A relative core.worktree counts from `git rev-parse --absolute-git-dir`**, so a submodule checkout (git folder
+  .git/modules/<name>, core.worktree ../../../<name>) is read, not refused. An unknown git folder still refuses.
+- **The narrow quit-approval voiding case is recorded in KNOWN_LIMITS, not fixed.** It needs code already running
+  below the app (a program briefly under an agent's name, or one opening its own pty), and it fails closed.
+
+## 2026-11-11 — sec-s3-process-and-git-hardening, review round 4
+
+- **git fetch honours an allowlist of the project's own config keys, not a denylist.** Three rounds each found a
+  key a list of bad names missed (core.sshCommand and others, core.alternateRefsCommand, and now http.cookieFile
+  with http.saveCookies: the server of a tier-1 fetch overwrote a file of its choosing with a cookie jar holding
+  shell code, reproduced with a loopback server the test starts). A fetch now runs only if every local- or
+  worktree-scope key matches `commands._FETCH_KEYS`: what git init, clone, remote add, submodule add and branch
+  tracking write, and pull.rebase/ff, fetch.prune/pruneTags, user.name/email, init.defaultBranch. core.worktree
+  must be the project (readgit.outside). Anything else, include.path too, refuses the fetch, named, with how to
+  fetch by hand. Harmless keys (core.autocrlf, lfs.*) are refused as well: the list is kept short on purpose. The
+  user's own config is not limited. Every fetch also gets http.saveCookies=false and http.cookieFile="", so the
+  user's own cookie jar is never written. This replaces the round 3 name-shape rule.
+
+## 2026-11-11 — sec-s3-process-and-git-hardening, after review round 4
+
+- **No transport helper on a fetch.** A project remote `fd::0,1` hung a tier-1 fetch until its 900 s limit. A
+  project `remote.<name>.url` of the form `<transport>::` is refused before git starts, naming the transport, and
+  every fetch gets protocol.fd.allow=never and protocol.ext.allow=never (so a user's own url.insteadOf cannot
+  reach them either).
