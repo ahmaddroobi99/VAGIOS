@@ -398,7 +398,6 @@ class CancelTaskTests(unittest.TestCase):
         is one already stored, and the task store refuses that create. ``saves``: whether the plan file can be written
         after the restart. The restarted actor, its plan's id and goal."""
         import voice_os.autopilot as autopilot
-        from voice_os import taskstore
 
         old = autopilot.SEGMENT
         autopilot.SEGMENT = 1  # one step a round: Pause holds the plan between rounds
