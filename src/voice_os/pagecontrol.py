@@ -837,12 +837,45 @@ _DOWNLOAD_SUFFIXES = frozenset({"deb", "rpm", "appimage", "exe", "msi", "msix", 
 
 
 def pick_tier(arguments: dict[str, str]) -> int:
-    """Installer/archive links require explicit submission approval (REQ-P8-006.2), from code and URL only."""
+    """Installer/archive links require explicit submission approval (REQ-P8-006.2), from code and URL only.
+
+    The destination is an address, or an address line as a results page shows it and OCR reads it
+    ("example.com › releases › app.deb"): its last part is then the file's name (s3-download-navigation-tier-1).
+    """
+    raw = arguments.get("destination", "")
     try:
-        path = urllib.parse.unquote(urllib.parse.urlsplit(arguments.get("destination", "")).path).casefold()
+        path = urllib.parse.unquote(urllib.parse.urlsplit(raw).path).casefold()
     except ValueError:
         return 3
-    return 3 if path.rsplit(".", 1)[-1] in _DOWNLOAD_SUFFIXES else 1
+    # OCR reads the results page's separator as ›, » or >.
+    shown = re.split(r"\s+[›»>]\s+", raw.strip())[-1].casefold() if re.search(r"\s[›»>]\s", raw) else ""
+    return 3 if any(part.rsplit(".", 1)[-1] in _DOWNLOAD_SUFFIXES for part in (path, shown) if "." in part) else 1
+
+
+def downloads_now(ctx: Any) -> frozenset[str] | None:
+    """The names in the Downloads folder now (a file still arriving included), None when it cannot be listed."""
+    from pathlib import Path
+
+    from voice_os.folders import FOLDERS
+
+    folder = Path(getattr(ctx, "home", None) or Path.home()) / FOLDERS["downloads"]
+    try:
+        return frozenset(path.name for path in folder.iterdir() if not path.name.startswith("."))
+    except OSError:
+        return None
+
+
+def saved_since(ctx: Any, before: frozenset[str] | None) -> str:
+    """A file Firefox put in Downloads since ``before`` was listed (its name without a partial ending), or "": a
+    navigation that downloads opens no page, and is then said and logged as a download, not as a page that did not
+    open (s3-download-navigation-tier-1)."""
+    after = downloads_now(ctx)
+    if before is None or after is None:
+        return ""
+    new = sorted(after - before)
+    if not new:
+        return ""
+    return re.sub(r"\.(?:part|crdownload|partial|download)$", "", new[0], flags=re.IGNORECASE)
 
 
 def valid_pick(arguments: dict[str, object]) -> bool:
@@ -886,6 +919,11 @@ def bind_pick_result(arguments: dict[str, str], ctx: Any) -> str:
     return ""
 
 
+def _download_said(title: str, saved: str) -> str:
+    return (f"{_short(title)} opened no page: Firefox saved a file, {saved}, to your Downloads folder. I did not "
+            "open it.")
+
+
 def _destination_changed(arguments: dict[str, str], actual: str) -> bool:
     bound = arguments.get("destination")
     if bound:
@@ -915,6 +953,9 @@ def run_pick_result(arguments: dict[str, str], ctx: Any) -> str:
     index = _moved_to(arguments, found, index)
     chosen = found[index - 1]
     if _destination_changed(arguments, chosen.address):
+        if chosen.screen is None:
+            # Read from the screen: no exact address to approve, so a file download is never clicked.
+            return f"{_short(chosen.title)} downloads a file, so I did not click it."
         return "That result's destination changed or needs approval. Say which result to open again."
     changed = _not_expected(arguments, chosen.title, index)
     if changed:
@@ -927,6 +968,7 @@ def run_pick_result(arguments: dict[str, str], ctx: Any) -> str:
     ctx.cancel.check()
     ctx.notes["pick"] = chosen.title
     ctx.notes.pop("pick_check", None)
+    held = downloads_now(ctx)
     if chosen.screen is not None:
         # The add-on's exact place of the link, in screen pixels, read again just before the click: the link with
         # this exact destination, wherever it is now.
@@ -945,6 +987,10 @@ def run_pick_result(arguments: dict[str, str], ctx: Any) -> str:
     same = opened_result if web else resembles
     title = _wait_page(desktop, wid, before, chosen.title, ctx.cancel, same)
     if not title:
+        saved = saved_since(ctx, held)
+        if saved:
+            ctx.notes["pick_download"] = saved
+            return _download_said(chosen.title, saved)
         return f"{_short(chosen.title)} did not open."
     if web and robot_check(title):
         # Back to the results from here too, so the next result can be tried.
@@ -1110,6 +1156,17 @@ def _public(part: str) -> str:
         return part
     kept = [pair for pair in part.split("&") if pair and not _PRIVATE_NAME.search(pair.split("=", 1)[0])]
     return "&".join(kept)
+
+
+def replay_link(text: str) -> str:
+    """A remembered page's address as "open it again" may replay it: https, host and path only. A query or fragment
+    (a confirm, unsubscribe or one-time link's token) is never sent again on a spoken "again"
+    (s3-open-again-replays-query); "" when the address is not https."""
+    link = source_link(text)
+    if not link.startswith("https://"):
+        return ""
+    parts = urllib.parse.urlsplit(link)
+    return urllib.parse.urlunsplit((parts.scheme, parts.netloc, parts.path or "/", "", ""))
 
 
 def source_link(text: str) -> str:

@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import tempfile
 import unittest
+from pathlib import Path
 
 from tests.test_assistant import FakeAssistant
 from tests.test_browse import BrowserDesk, BrowserScreen, sentence
@@ -262,6 +264,72 @@ class PickTests(unittest.TestCase):
         said = actor.accept("list the results")
         self.assertEqual(said, "I can see 2 videos. 1: Isaac Sim full guide. 2: Robot kinematics course. "
                                "Say open the first one, or another number.")
+
+
+class NavigationProofTests(unittest.TestCase):
+    """Without the add-on: a result's page is checked by the address bar too, and a result that downloads is never a
+    tier-1 pick (tests/T3, s3-download-navigation-tier-1)."""
+
+    TITLE = "Emerging Trends in Realistic Robotic Simulations: A Comprehensive Review | ResearchGate"
+
+    def setUp(self):
+        from voice_os import pagecontrol
+
+        old = pagecontrol.PICK_SECONDS
+        pagecontrol.PICK_SECONDS = 0.3
+        self.addCleanup(setattr, pagecontrol, "PICK_SECONDS", old)
+        self.home = Path(tempfile.mkdtemp())
+        (self.home / "Downloads").mkdir()
+
+    def _pick(self, page, *, opens="", url="", saves=""):
+        desk = BrowserDesk(["robotics simulation research at DuckDuckGo"])
+        clicked: list = []
+
+        def click(wid, word):
+            clicked.append(word.text)
+            desk.url = url
+            if opens:
+                desk._show(opens)
+            if saves:
+                (self.home / "Downloads" / saves).write_bytes(b"x")
+
+        desk.click_word = click
+        actor = _actor(desk, screen=BrowserScreen(desk, {"robotics simulation research at DuckDuckGo": page}))
+        actor.runtime.home = self.home
+        actor.runtime.notes["last_search"] = ("web", "robotics simulation research")
+        return actor.accept("open the second result"), clicked, desk, actor
+
+    def test_a_title_only_match_reads_the_address_bar_and_says_when_it_cannot_check_it(self):
+        # A mirror copies the title exactly; the bar shows where Firefox really is.
+        said, clicked, desk, _actor_ = self._pick(DDG, opens=self.TITLE, url="https://mirror.example.net/review")
+        self.assertTrue(said.startswith("A page opened, Emerging Trends"), said)
+        self.assertIn("the address is somewhere else", said)
+        self.assertEqual(desk.keys, ["ctrl+l", "ctrl+Insert", "Escape"])
+        # The bar gives no address: the title alone is never said as a checked page.
+        said, _clicked, _desk, actor = self._pick(DDG, opens=self.TITLE)
+        self.assertEqual(said, "Opened Emerging Trends in Realistic Robotic Simulations: A (I could not check its "
+                               "address).")
+        # The real address: said with it.
+        said, _clicked, _desk, _actor_ = self._pick(
+            DDG, opens=self.TITLE, url="https://www.researchgate.net/publication/380846232")
+        self.assertEqual(said, "Opened Emerging Trends in Realistic Robotic Simulations, at "
+                               "https://www.researchgate.net/publication/380846232.")
+
+    def test_a_result_whose_address_line_names_an_installer_is_not_clicked(self):
+        page = [word for word in DDG if word.top != 689] + sentence(
+            "https://www.researchgate.net » releases » sim-tool.deb", 689, (6, 1, 1), left=214)
+        said, clicked, _desk, actor = self._pick(page, opens=self.TITLE)
+        self.assertEqual(said, "Emerging Trends in Realistic Robotic Simulations downloads a file, so I did not click it.")
+        self.assertEqual(clicked, [])
+        self.assertFalse(actor.runtime.audit.records[-1]["verified"])
+
+    def test_a_result_that_saves_a_file_is_said_as_a_download(self):
+        said, clicked, _desk, actor = self._pick(DDG, saves="sim-tool.zip.part")
+        self.assertEqual(said, "Emerging Trends in Realistic Robotic Simulations opened no page: Firefox saved a "
+                               "file, sim-tool.zip, to your Downloads folder. I did not open it.")
+        self.assertEqual(len(clicked), 1)
+        self.assertEqual(actor.runtime.notes["pick_download"], "sim-tool.zip")
+        self.assertFalse(actor.runtime.audit.records[-1]["verified"])
 
 
 class BlockedPlayerTests(unittest.TestCase):

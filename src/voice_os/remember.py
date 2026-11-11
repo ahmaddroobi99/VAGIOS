@@ -440,11 +440,14 @@ def _reported_place(ctx: Any, wid: int, url: str) -> bool:
 def _open_page(ctx: Any, page: dict[str, str]) -> str:
     """The page's address in a new Firefox tab, as voice_os.pagecontrol opens a result read from the site, then a
     Firefox window whose title is the page's; a page that names itself otherwise (a document) by the address shown."""
-    from voice_os.pagecontrol import _firefox_windows, _focus, _title, page_name, read_address, same_place, \
-        target_browser
+    from voice_os.pagecontrol import _firefox_windows, _focus, _title, page_name, pick_tier, read_address, \
+        replay_link, same_place, target_browser
     from voice_os.sites import _spawn
 
-    title, url = page["title"], page["url"]
+    title, url = page["title"], replay_link(page["url"])
+    if not url or pick_tier({"destination": url}) >= 3:
+        # Only an https page, by host and path, opens again on "again"; never a file download (s3-download-navigation-tier-1).
+        return f"I open only a remembered https page again, so I did not open {_short(title)}."
     desktop = ctx.desktop
     wid = target_browser(desktop)
     if wid is None:

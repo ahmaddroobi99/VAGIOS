@@ -202,6 +202,21 @@ class ReferenceTests(MemoryTestCase):
                          "again. Say read the results, then open it by its number.")
         self.assertEqual(len(self.spawned), opened)
 
+    def test_open_again_replays_only_an_https_host_and_path(self):
+        """s3-open-again-replays-query and s3-download-navigation-tier-1: a spoken "again" (tier 1) never sends a
+        remembered query again, and never opens a plain-http address or a file download."""
+        actor = self.actor()
+        actor.runtime.notes[OPENED_PAGE] = {"title": "Kalman filter - Wikipedia", "url": WIKI + "?action=confirm&id=7"}
+        self.assertEqual(actor.accept("open the page again"), "Opened Kalman filter - Wikipedia again.")
+        self.assertEqual(self.spawned[-1], ("firefox", "--new-tab", WIKI))
+        for url in ("http://en.wikipedia.org/wiki/Kalman_filter", "https://example.com/releases/tool.deb"):
+            with self.subTest(url=url):
+                actor.runtime.notes[OPENED_PAGE] = {"title": "Tool", "url": url}
+                opened = len(self.spawned)
+                self.assertEqual(actor.accept("open the page again"),
+                                 "I open only a remembered https page again, so I did not open Tool.")
+                self.assertEqual(len(self.spawned), opened)
+
     def test_opening_again_is_tier_1_and_the_rest_tier_0(self):
         self.assertEqual(tier_for("open_again", {"what": "page"}, CAPABILITIES), 1)
         for name, arguments in (("recall_context", {"scope": "all"}), ("forget_last", {}),

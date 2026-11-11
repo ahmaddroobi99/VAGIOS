@@ -34,15 +34,19 @@ from voice_os.pagecontrol import (
     _URL_LINE,
     Result,
     _clean_title,
+    _download_said,
     _focus,
     _lines,
     _settled,
     _short,
     _title,
     _wait_page,
+    downloads_now,
     opened_result,
     page_name,
+    pick_tier,
     read_address,
+    saved_since,
     target_browser,
 )
 from voice_os.screen import Word
@@ -273,14 +277,22 @@ def _find_on_web(name: str, ctx: Any) -> str:
                           enumerate(found[:3], start=1))
         return (f"No result is the site of {name} itself. The first results are: {listed} Say open the first "
                 "result to open one.")
+    if pick_tier({"destination": chosen.address}) >= 3:
+        # An installer or archive is approve-submit (pagecontrol.pick_tier), never a tier-1 "open <name>".
+        return f"{_short(chosen.title)} downloads a file, so I did not click it."
     active = desktop.active_window()
     if active is None or active.id != wid:
         return "Firefox lost focus, so I did not click."
     ctx.cancel.check()
     ctx.notes["pick"] = chosen.title
+    held = downloads_now(ctx)
     desktop.click_word(wid, chosen.target)
     title = _wait_page(desktop, wid, before, chosen.title, ctx.cancel, opened_result)
     if not title:
+        saved = saved_since(ctx, held)
+        if saved:
+            ctx.notes["pick_download"] = saved
+            return _download_said(chosen.title, saved)
         return f"{_short(chosen.title)} did not open."
     if _robot(title):
         # Back to the results from here, so "open the second result" can try another (voice_os.pagecontrol).
