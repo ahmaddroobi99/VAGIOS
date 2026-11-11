@@ -1495,3 +1495,58 @@ Written 2026-11-10 21:56 MST, after the independent review in main `state/backup
   the token prefixes, ...) is not searched; output is the same with and without that check over 351 files, and
   `_withhold` over this repository's .py files went from 6.9 s to 1.5 s. Known limit: a plural name with an unquoted
   value after `=` (`tokens = abc`) is not counted, so code such as `tokens = parts` is kept.
+
+## 2026-11-10 — The assistant is Layla: name, wake words, voice, hands-free by voice (`feat/layla`)
+
+Ahmad (dictated 2026-11-10 23:0x MST): rename the assistant to Layla, give her a girl's voice, and make her feel
+like a normal desktop app that is always ready, without "microphone on / off".
+
+- **Wake words.** `parse.LAYLA_WAKES` ("hey/hi/hello/okay/ok layla" and a bare leading "layla") come first in
+  `parse.WAKES`; the old ones ("computer", "hey desktop", "hey os", "a i o s" and the AIOS sounds) are unchanged.
+  `strip_wake` also takes a typed comma after a wake ("Layla, open firefox"). Push to talk drops her name before any
+  words (`parse.strip_layla` inside `strip_aios`), except while dictating, where only a dictation control after it
+  loses the name. `controls._LEAD` drops a leading "layla"; "stop layla" stops (`parse.NAME_SOUNDS`, handsfree
+  `_STOP`).
+- **Both models know the word.** `vosk_model_find_word("layla")` is found in `vosk-model-small-en-us-0.15` and
+  `vosk-model-en-us-0.22-lgraph` (so are leila, laila, leyla, lela, lila; graph/words.txt of the large model lists
+  them; the small model has no words.txt, so the check is the API the VocabularyTests use).
+- **Her name in the grammar.** Measured offline (Piper Ryan, Amy, Lessac, 4 runs each, decoded with
+  `panel.decode_hold` and the small model, script in the scratchpad, results in the TESTLOG): with the base grammar
+  the command pass heard "Layla" as "later", "louder", "lab", "playlist", "mail" or "[unk]" and woke 1 of 120 wake
+  runs; the free pass heard it right. With the wake phrases in the command and page grammars, 131 of 132 runs woke (11
+  phrases, "layla stop" added; scored with the final `addressed`): Lessac's bare "layla" was once "mail", and Ryan's
+  "hi layla" twice "i layla", now a reading of the wake (`_LAYLA_READINGS`). "stop layla" was heard whole 4/4 (Ryan),
+  4/4 (Amy), 1/4 (Lessac, "top layla").
+- **Misheard forms, the AIOS_SOUNDS way, but only names.** `parse.LAYLA_HEARD` = leila, laila, leyla, lela, lila
+  (Lessac's free pass heard "leila" and "lila"); in hands-free they count only before a command (as "ios" does).
+  Heard but never counted, because sentences start with them: later, lay, layer, louder, lab, well, little, mail.
+- **The bare name guards hands-free.** "lay it on the table" became "layla on the toggle" in 2 of 12 synthetic
+  runs once her name was in the grammar, so a bare leading "layla" wakes only before a command (or a sentence of
+  them), a goal, a question, a stop or an answer (`handsfree._for_her`). The greeting forms wake at once.
+  Ordinary sentences measured (see you later, later, talk to you later, a little later, I will do it later, okay later then,
+  hello there, my friend Leila called, open the playlist later, lay it on the table) woke 0 of 120 runs when their
+  recorded readings are scored with the guard.
+- **Voice: Amy is Layla.** `speech._ACTIVE = "layla"`, played from `en_US-amy-medium`. Both Amy and Lessac are
+  female; no listening was possible, so the choice is by how the small model hears each voice's commands (20
+  commands × 3 runs, `decode_hold`): Amy 60/60 in the command pass and 58/60 in the page pass, Lessac 54/60 and
+  53/60 ("stop" became "top" in 6 of 6, "scroll down" "pull/grow/for down"), Ryan 59/60 and 55/60. Amy's wake
+  phrases were heard 44 of 44 (Lessac 43 of 44, "stop layla" 1 of 4). Amy is also the voice every earlier
+  synthetic evaluation used. Ryan stays (`ryan voice`, `sound cloud voice`), Lessac is `use_voice("lessac")` in code
+  only (the word is not in the small model). espeak 1.48.15 here speaks the female variant `-v en-us+f3` (checked:
+  it wrote a WAV file, exit 0) whenever Layla or Lessac is the voice; Ryan keeps espeak's default.
+- **Identity.** "who are you" → `layla.INTRO` ("I'm Layla. …"); help opens with "I'm Layla. Say my name first…";
+  status lines say "Layla is paused/idle/listening/speaking"; the orb and details window title, wordmark, Settings
+  labels, the conversation pane, the orb's hands-free title and the menu entry `Name=Layla` changed. The package,
+  paths, `./voice-os`, log lines, audit records and other spoken replies that name the program keep "Voice OS".
+  The title change keeps every own-window check: `dictation.OWN_TITLES = {"Layla", "Voice OS"}` is skipped
+  wherever `PANEL_TITLE` was compared, so tests and any old window titled "Voice OS" behave as before.
+- **Hands-free by voice.** It was already the default for new settings (`lifecycle.hands_free_wanted`, since
+  2026-10-31); Ahmad's own saved setting is `false`. `layla.spoken_setting` takes "hands free on/off" and natural
+  phrasings; the actor calls `hands_free_switch`, which the window replaces with its own (`Panel._spoken_hands_free`:
+  saves `hands_free` at once, then turns the Settings switch on the GTK thread, which opens or closes the
+  microphone and changes the lamp). Without the window the setting is saved for the next start
+  (`layla.saved_switch`). Approve, approve submit, reject and stop already worked by voice in hands-free without
+  the details window (`Gate` admits them without the name while something waits); tests now cover them through the
+  `HandsFree` loop. Pause by voice closes the microphone (unchanged: paused means not listening), so resuming takes
+  a click on the orb or Resume. No autostart entry was added; one already exists (see USER_GUIDE pending gate).
+- **Budgets.** `ptt.py` stays 1987 lines: the voice phrase sets moved to `voice_os.layla`.

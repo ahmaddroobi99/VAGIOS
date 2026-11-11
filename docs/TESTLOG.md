@@ -2066,3 +2066,36 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
 - **Static checks:** `mypy --strict src`: Success: no issues found in 118 source files. `ruff check src tests
   scripts`: All checks passed! `scripts/capability_catalog.py --check`: up to date. `ptt.py` 1987,
   `autopilot.py` 1092, unchanged.
+
+## 2026-11-10 — Layla: name, voice, identity, hands-free by voice (`feat/layla`, base `f50a5fd`, 23:09–23:41 MST)
+
+- **Offline speech measurements** (no microphone, nothing played; Piper's own worker writes audio in memory, the
+  small Vosk model decodes it with `panel.decode_hold`). Scripts and raw output:
+  `state/backups/program/overnight-2026-11-11/layla-evidence/` (`measure.py`, `voices.py`, `base.txt`,
+  `after1.txt`, `voices.txt`).
+  - Base grammar, 10 wake phrases × 4 runs × Ryan, Amy, Lessac: 1 of 120 woke; the command pass heard "Layla" as
+    "later", "louder", "lab", "playlist", "mail", "[unk]"; the free pass heard "layla" (once "leila", "lila",
+    "loyal", "well", "male").
+  - With her name in the grammars: 131 of 132 wake runs woke (re-scored with the final `addressed`); 10 everyday
+    sentences × 4 × 3 woke 0 of 120 (2 of 12 "lay it on the table" readings were "layla on the toggle", refused by
+    the bare-name guard).
+  - 20 commands × 3 runs, exact reading: Amy 60/60 (commands) and 58/60 (page; the two misses were "hands free
+    on/off", since added to the page grammar), Lessac 54/60 and 53/60, Ryan 59/60 and 55/60.
+- **`tests/test_layla.py`** (17 tests). On an export of `f50a5fd` with the file copied in: **14 of 17 tests failed** (pytest: "31 failed, 3 passed", counting subtests)
+  (the 3 are existing behaviour kept: old names wake, everyday words do not, new settings default to
+  hands-free). In the worktree: all pass. Approve, approve submit, reject and stop by voice in hands-free already
+  worked at the base with the old name; the new tests drive them through the `HandsFree` loop with "Layla".
+- **Golden replies updated where the name changed** (no assertion weakened): "Voice OS is paused/idle" → "Layla
+  is …" (test_m1, test_m3), menu and login messages (test_aios), the orb's hands-free title (test_orb), the task
+  hint (test_task_approvals), `next_hint` (test_handsfree), "amy voice" → "Layla is speaking." and espeak's female
+  argv (test_voice_os), scripts/soak.py's help check.
+- **Targeted run** under the lock (23:37–23:39): test_parse_golden, test_voice_regression (models present, the
+  vocabulary test ran), test_m2, test_handsfree, test_m1, test_m4, test_readiness, test_voice_conditions,
+  test_fuzzy, test_dictation, test_voice_os (speech tests), test_layla, test_size_budget and every test file that
+  imports a changed module (49 files): **1200 passed, 4155 subtests, 1 warning (the existing PyGI one)** in 95.46 s.
+  The first attempt errored at collection: scripts/voice_conditions.py read `ptt._RYAN_VOICE`; it now uses
+  `layla.is_setting`.
+- **Static checks:** `mypy --strict src`: no issues in 119 source files. `ruff check src tests scripts`: clean.
+  `scripts/capability_catalog.py --check`: up to date (no capability changed). `ptt.py` 1987, `autopilot.py` 1092.
+- **Not tried live:** her voice, her name at the microphone, the window title and the spoken hands-free switch are
+  MANUAL-PENDING (no desktop, microphone or Voice OS process was used).

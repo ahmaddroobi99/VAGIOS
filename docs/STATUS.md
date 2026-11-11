@@ -4,6 +4,15 @@ Updated: 2026-11-09 03:38 UTC (2026-11-08 20:38 MST).
 Current milestone: **M8.1, bound steps and safe stop — part 2 automated implementation verified after the second
 independent review; acceptance gate**.
 
+## Layla (branch `feat/layla`, 2026-11-10 23:41 MST, base `f50a5fd`)
+
+- [x] The assistant is Layla: wake words ("Layla", "hey/hi/hello/ok Layla"; old names kept), her name in both
+  grammars, Amy's female Piper voice named "layla" (espeak `en-us+f3` fallback), "I'm Layla", window/orb title,
+  menu entry `Name=Layla`, "Layla, hands free on/off" saved at once. Tests: `tests/test_layla.py`; targeted run
+  1200 passed. Decisions and measurements: DECISIONS and TESTLOG, 2026-11-10 Layla entries.
+- [ ] Live: her voice and name at the microphone, the spoken hands-free switch (MANUAL-PENDING). Gate: Ahmad runs
+  `./voice-os install --autostart` after landing to rename his existing menu and login entries (USER_GUIDE).
+
 ## Resume here
 
 - Worktree: `/home/ahmad/Desktop/OS/.claude/worktrees/p8-contract`, branch `feat/p8-contract`.
