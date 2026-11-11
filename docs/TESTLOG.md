@@ -2492,3 +2492,13 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9`.
   3 reruns: 6 passed each.
 - Targeted run, the same 105 files: **2103 passed, 6190 subtests, 1 warning, 195.63 s**. PASS. state/commands empty.
 - `mypy --strict src`: Success, 123 files. ruff: clean. ptt.py 1963 lines.
+
+## 2026-11-11 08:10 MST — sec-s2-step-timeouts-and-stop review round 3 items
+
+- New cases on 7c9090c (under the lock): test_autonomy `-k fails_is_not_verified` **1 failed** ("find nothere
+  exited 1 and was verified"). Output: `state/backups/program/s2-2026-11-11/sec-s2-step-timeouts-and-stop.round3-before.txt`.
+- After: test_autonomy, test_commands, test_step_tokens, test_cancel_safety, test_injection, test_devtools,
+  test_contracts: **138 passed, 345 subtests**. find over a partly unreadable folder with a result stays verified;
+  find/du of a missing name, cat, ls and git status failures are unverified. git grep and diff rows removed from
+  `_READ_EXITS` (not allowlisted).
+- `mypy --strict src`: Success, 123 files. ruff: clean.

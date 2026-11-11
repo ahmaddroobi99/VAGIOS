@@ -2166,3 +2166,9 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9` (24ad410 + the reviewe
   the same `_confirm` at once, from its timer's thread. The late notice behaves the same; queuing both is left for
   a later change to the panel.
 - test_contracts picks the timed-out row by its evidence and waits for the late row.
+
+## 2026-11-11 — sec-s2-step-timeouts-and-stop review round 3
+
+- find and du exit 1 is verified only with an output line that is not their own "find:"/"du:" message
+  (`commands._PARTIAL`); git grep and diff rows are dropped from `_READ_EXITS` (not allowlisted). The late notice
+  stays as it is.
