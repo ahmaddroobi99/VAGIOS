@@ -980,7 +980,13 @@ job; `cancel the codex job` (or Stop) ends it. Its answer is read out and kept i
   the first three results one by one, and saves them after your approve.
 - `what do you remember (about this task)`, `forget that`, `clear this task context`, `open it again`, `summarize it`:
   the folder, file, results, page and summaries of your task are kept for 7 days in `state/context.sqlite3`, also
-  after a restart; never passwords, tokens or private addresses.
+  after a restart; never passwords, tokens or private addresses. If the file cannot be changed (another program holds
+  it), a forget says so instead of "Forgotten" and is made after your next command, or at the next start (it is
+  noted, by item name only, in `state/context-forgets.json`). The command line
+  (`./voice-os run`) keeps its own memory: what it forgets is "for this run only", and the window's file is not
+  changed. Results and summaries remembered from before a restart are told to the autopilot as remembered, not as on
+  the screen; result titles reach a cloud planner only with `cloud_choice_text` or `cloud_page_text` on, a summary
+  only with `cloud_page_text`.
 
 ### Talking to Claude Code or Codex in a terminal
 

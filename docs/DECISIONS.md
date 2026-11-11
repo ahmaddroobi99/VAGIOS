@@ -2104,3 +2104,66 @@ thread, so that is when the speech ends); for `ECHO_GUARD_SECONDS` (2.5 s, longe
 no tier-3 words are taken, named or not, and none hint again. The hint is said at most once per waiting request
 (`Gate.hinted`: the broker request id, else the send or form submit that waits); a new request gets its own. The
 wording is unchanged. Cost: a real "Layla, approve submit" within 2.5 s of the hint must be said again.
+
+## 2026-11-11 — sec-s2-memory-write-and-forget: memory writes and forgets say what happened (06:55 MST)
+
+Batch `sec-s2-memory-write-and-forget` (S2), on `fix/sec-s2-memory-write-and-forget` from the approvals branch
+(0395f7f), re-checked on the ported schema 2 store (per-project scopes). All six items reproduced there.
+
+- **A refused change waits for the next transaction** (`failed-write-not-retried-forget-claims-success`).
+  `ContextStore._apply_scopes` keeps the batches the file refused (`_unsaved`) and makes them first, in order, in
+  the next transaction; every sync runs one, so the next step's write-through retries. `forget_all` and
+  `forget_scope` go through it too (`ALL` deletes a scope's rows, or every row). Chosen over "mark seen after
+  success": that covers a write, not a forget, whose session state is already gone. Alternative not taken: hold the
+  session state until the file agrees (a forget would then not take effect in the session). Forget replies
+  (`forget that`, `that is wrong`, `clear this task context`, `forget this project`, `forget the context`) say
+  "I forgot … here, but I could not remove it from context.sqlite3 (<error>), so it may come back after a restart.
+  I will try again after your next command." and set no done note, so they are logged unverified.
+  `forget_context` is now verified by `verify_forget_context`, which reads the file (`ContextStore.holds_nothing`:
+  no row of any scope, nothing waiting).
+- **Restored notes are not "on the screen"** (`stale-memory-to-planner`). `Actor._observe` gets its result and
+  summary lines from `contextstore.planner_notes` (moved out of ptt.py, which shrank to 1946 lines). An item still
+  exactly as it was loaded from the file (`ContextStore.remembered_only`, recorded by `restore` and `enter`) is
+  labelled "… remembered from earlier, not on the screen:"; the summary goes to a cloud planner only with
+  `cloud_page_text`. Result titles keep going as before (the brief gated the summary only). Known limit: an item seen
+  again with the very same values is still labelled remembered.
+- **Expired names are forgotten** (`expired-names-survive-forget`): `forget_all` clears every scope's expired names,
+  `forget` pops the names it forgets.
+- **Forget replies are private** (`forget-replies-written-to-audit`): FORGET_LAST, CLEAR_TASK, CORRECT_WRONG and
+  FORGET_PROJECT set `private=True`; the audit log keeps the reply's length. The spoken reply is unchanged.
+- **The real reason a page is session-only** (`address-less-page-said-secret`): `Entry.refused` (from
+  `contextstore.refused`) says "I did not read its address, so it could not be opened again after a restart" for a
+  page without an address; anything else refused still says "it may hold a secret".
+- **The command line's memory** (`cli-memory-separate-forget-misleads`): a store without a file
+  (`ContextStore.run_only`) says "Forgotten for this run only: … The memory file is not changed." for `forget the
+  context` (and "for this run only" in the other forget replies), and recall says "I keep it for this run only, not
+  in the memory file." in place of "The command line keeps it until it ends" (also right for the window's fallback
+  when its file could not be opened). Alternative not taken: let the command line open the window's file (two
+  writers).
+
+## 2026-11-11 — sec-s2-memory-write-and-forget review should-fixes (07:24 MST)
+
+Review verdict approve with six should-fixes (`sec-s2-memory-write-and-forget.review.json`). cfa5abc was split into
+three fix commits (retry and honest forget replies; planner notes; the four wording and privacy items) plus docs;
+the old head is kept as branch `backup/sec-s2-memory-write-and-forget-cfa5abc`.
+
+- **"that is wrong" without a file asks again** (regression of cfa5abc): `run_correct_wrong` tests
+  `startswith("Forgotten")`, so "Forgotten for this run only:" gets the question; a refused forget ("I forgot …")
+  does not. In the split history the regression never exists.
+- **Expired names go with a forgotten file everywhere**: `ContextStore._expired_paths` keeps the files and folders
+  each expired item named (set by `expire` and at start by `_read`); `forget` drops every scope's expired name that
+  names a forgotten path.
+- **Result titles follow choose.py**: `planner_notes(notes, memory, cloud=…, settings=…)` gives a cloud planner the
+  titles only with `cloud_choice_text` or `cloud_page_text` (`choose._shares_options` for search results), the
+  summary only with `cloud_page_text`. `_observe`'s docstring says so.
+- **Bounded, crash-safe queue**: the changes that wait are merged (`_pending`: the last write or the delete per
+  scope and item; `_clear_scopes`; `_clear_all`; a clearing drops what waited for it and is made first), so twenty
+  refused syncs wait as one write. The forgets among them are written to `state/context-forgets.json` (beside the
+  file; `write_private`, mode 600; JSON of scope and item names only, never values) whenever the file refuses, and
+  removed once the file takes them. At start the store loads that file, tries the forgets before `_read`, skips any
+  row they still cover and its expired name, and tries again after reading. An unreadable forgets file is set aside.
+  With it written, the refused reply says "… yet. I will remove it after your next command, or when I start again.";
+  only if it cannot be written does it still say "may come back after a restart". Alternative not taken: keep the
+  forgotten rows' scope and item in a table of the same SQLite file (a locked file refuses that write too).
+- **"forget this project" under a lock** is tested (refused wording, unverified, the scope's delete made by the next
+  command).
