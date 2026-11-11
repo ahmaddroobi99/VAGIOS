@@ -355,20 +355,42 @@ def find_web_results(words: Sequence[Word]) -> list[Result]:
     return results
 
 
-_SEARCH_HOSTS = ("duckduckgo.com", "duck.com", "duck.ai", "bing.com", "google.com")
+# DuckDuckGo's own sites: their links on a results page are the site's, never results.
+_SEARCH_HOSTS = ("duckduckgo.com", "duck.com", "duck.ai")
+# Other engines' search pages ("search on Google"), which a results page may link to.
+_OTHER_ENGINES = ("google.com", "bing.com")
+
+
+def _on_host(host: str, sites: tuple[str, ...]) -> bool:
+    """``host`` is one of ``sites`` or a subdomain of one (never a name that only ends the same: notgoogle.com)."""
+    return any(host == site or host.endswith("." + site) for site in sites)
+
+
+def search_address(address: str) -> bool:
+    """A DuckDuckGo search: the page's own host (or a subdomain, html.duckduckgo.com) with a ``q`` in its query,
+    not an address that only names DuckDuckGo somewhere (bridge/page-identity-checks-loose)."""
+    try:
+        parts = urllib.parse.urlsplit(address)
+    except ValueError:
+        return False
+    host = (parts.hostname or "").casefold()
+    return (parts.scheme in {"https", "http"} and _on_host(host, ("duckduckgo.com",))
+            and bool(urllib.parse.parse_qs(parts.query).get("q")))
 
 
 def _title_links(snapshot: Any) -> list[tuple[Any, str, str]]:
     """The links of the add-on's report that can be results, as (element, destination, name): links that leave the
-    search site, named like a title (not an address), in the report's order."""
+    search site (and do not open another engine's search), named like a title (not an address), in the report's
+    order. A short title counts ("NumPy"), and so does a page on google.com or bing.com other than their search
+    (bridge/ddg-result-filter-drops-results)."""
     found: list[tuple[Any, str, str]] = []
     for item in getattr(snapshot, "elements", ()):
         href = str(getattr(item, "href", "") or "")
         name = " ".join(str(getattr(item, "name", "")).split())
-        if getattr(item, "role", "") != "link" or not href or getattr(item, "disabled", False) or len(name) < 8:
+        if getattr(item, "role", "") != "link" or not href or getattr(item, "disabled", False) or len(name) < 2:
             continue
-        host, _path = address_parts(href)
-        if not host or host.endswith(_SEARCH_HOSTS) or host in _SEARCH_HOSTS:
+        host, path = address_parts(href)
+        if not host or _on_host(host, _SEARCH_HOSTS) or (_on_host(host, _OTHER_ENGINES) and path[:1] == ["search"]):
             continue
         # The address line of a result is a link too ("kalmanfilter.net › default.aspx"): not a title.
         if "›" in name or "»" in name or name.casefold().startswith(("http", "www.")) or (" " not in name and "." in name):
@@ -423,7 +445,7 @@ def _bridge_snapshot(ctx: Any, wid: int) -> Any:
 
 def _bridge_read(ctx: Any, wid: int) -> list[Result] | None:
     snapshot = _bridge_snapshot(ctx, wid)
-    if snapshot is None or "duckduckgo" not in str(getattr(snapshot, "url", "")):
+    if snapshot is None or not search_address(str(getattr(snapshot, "url", ""))):
         return None
     if indistinct_results(snapshot):
         # Its list would hold fewer results than the screen shows, numbered otherwise: the screen is read instead,
@@ -828,7 +850,7 @@ def bind_pick_result(arguments: dict[str, str], ctx: Any) -> str:
     if wid is None:
         return ""
     page = _bridge_snapshot(ctx, wid)
-    if page is None or "duckduckgo" not in str(getattr(page, "url", "")):
+    if page is None or not search_address(str(getattr(page, "url", ""))):
         return ""
     # The action may navigate back from an article to the search before reading results. Its settling and final
     # click checks must observe that current page, never reuse this pre-approval observation.

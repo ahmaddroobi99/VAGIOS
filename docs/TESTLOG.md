@@ -2620,3 +2620,36 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
   passed, 848 subtests, in 50.33 s** (1 unrelated GLib deprecation warning). `mypy --strict src`: Success, 123 files.
   ruff: clean. Reviewer's finish_race.py on the fix: "during _finish: running = []", "cancel took: None final state:
   done exit: 0", "child alive: False".
+
+## 2026-11-11 06:21 MST — sec-s2-bridge-addon-snapshot, fix/sec-s2-bridge-addon-snapshot on 24ad410
+
+- Fail-before, export of 24ad410 (state/backups/program/s2-2026-11-11/exports/bridge-base) with the new tests:
+  `PYTHONPATH=<export>/src:<export> flock state/pytest.lock .venv/bin/python -m pytest -q -p no:cacheprovider
+  tests/test_addon_js.py tests/test_bridge_protocol.py tests/test_bridge_results.py` → 22 failed, 51 passed
+  (overlay control listed; 'null/home/...' history; incognito page sent; SECRET hidden text read; 'GitHub' accepted
+  for 'GitHub Enterprise Admin'; 204 to the live poll; still connected after timeout; RemoteDisconnected on
+  Content-Length 'abc'; firebase.google.com/NumPy dropped; click y=805 below the page; evil.example/duckduckgo
+  read as results). FAIL as expected. Output: state/backups/program/s2-2026-11-11/sec-s2-bridge-addon-snapshot.before.txt.
+- Mutant: geometry check in BridgedScreen._snapshot replaced by `if False:` → the new geometry test fails
+  ('browser bridge' != 'accessibility tree'); passes on 24ad410 and on the branch.
+- Branch: same three files → 67 passed, 64 subtests passed. PASS.
+- Branch, targeted set (addon_js bridge bridge_protocol bridge_results perception perception_paths sourcelinks
+  browse bound_targets contracts choose browser_trials capability_contract faults phase7_flow webresults
+  send_verification private_state webplace resultlist target_faults parse_golden voice_regression m2 controls
+  fileagent fuzzy contextstore remember) → 520 passed, 2233 subtests passed. PASS. test_benchmark + test_observed →
+  37 passed. PASS. SilentBridge + ConnectionTests five times in a row: 5 passed each.
+- `ruff check src tests scripts` → All checks passed. `mypy --strict src` → no issues in 123 files. PASS.
+- Live Firefox with add-on 0.2.2 (reload in about:debugging; a cookie banner over a button, a result cut at the
+  page bottom, a private window, "read this page" on a div-laid page): MANUAL-PENDING.
+
+## 2026-11-11 06:38 MST — sec-s2-bridge-addon-snapshot review rework, on cc1b0f6
+
+- Fail-before on cc1b0f6 with the new tests: `flock state/pytest.lock .venv/bin/python -m pytest -q -p no:cacheprovider
+  tests/test_addon_js.py tests/test_bridge_protocol.py` → 4 failed, 42 passed (['Pay now', 'Delete', 'Save'] !=
+  ['Save'] under a stand-in that honours only checkOpacity/checkVisibilityCSS; window_shows('Bank - your profile',
+  'Bank') True; "Settings — Edit profile" window accepted for a "Settings" report; reused X id after a restart
+  refused). FAIL as expected. Output: state/backups/program/s2-2026-11-11/sec-s2-bridge-addon-snapshot.review-before.txt.
+- After `2b989da`, `c264a60`: same files → 46 passed, 30 subtests passed. PASS.
+- Targeted set (the 29 files of the 06:21 entry plus test_benchmark, test_observed, test_size_budget) → 562 passed,
+  2279 subtests passed. ruff All checks passed; mypy --strict src no issues (123 files). PASS.
+- Live Firefox 0.2.2 (including ESR-era checkVisibility and a profile-manager title): MANUAL-PENDING.
