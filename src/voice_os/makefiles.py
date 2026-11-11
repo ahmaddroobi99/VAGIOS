@@ -160,6 +160,28 @@ def run_create_file(arguments: dict[str, str], ctx: Any) -> str:
     return f"Made the file {name} in {place.name or 'your home folder'}{what}."
 
 
+def already_made(capability: str, arguments: dict[str, str], ctx: Any) -> tuple[bool | None, str]:
+    """After a restart cut off a create_folder or create_file step (voice_os.longtask): whether what it makes is there
+    now (True), is not there in a folder that is (False), or cannot be told (None), and what was seen. Nothing is
+    made or changed here. "it" (the folder made just before) is only known while this session's note of it is."""
+    folder = capability == "create_folder"
+    name = spoken_name(arguments.get("name", "")) if folder else _file_name(arguments.get("name", ""))
+    where = arguments.get("where", "")
+    made = ctx.notes.get("made_folder") if where in {"it", "there", "that folder", "the new folder"} else None
+    if not name or (made is None and where not in FOLDERS):
+        return None, ""
+    place = Path(str(made)) if made is not None else (_home(ctx) / FOLDERS[where] if FOLDERS[where] else _home(ctx))
+    if not place.is_dir() or place.is_symlink():
+        return None, ""
+    target = place / name
+    kind = "folder" if folder else "file"
+    shown = place.name or "your home folder"
+    if os.path.lexists(target):
+        right = target.is_dir() if folder else target.is_file()
+        return (True, f"the {kind} {name} is in {shown} now") if right and not target.is_symlink() else (None, "")
+    return False, f"there is no {kind} {name} in {shown}"
+
+
 def verify_made(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     made = ctx.notes.get("made")
     if not isinstance(made, tuple):
