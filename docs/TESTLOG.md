@@ -2946,3 +2946,22 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9`.
   subtests**. test_cancel_safety, test_agentjobs, test_clispeak, test_private_state, test_parse_golden,
   test_voice_regression, test_m2, test_procctl, test_bound_targets: **220 passed, 970 subtests**.
 - `mypy --strict src`: Success, 124 files. ruff: clean.
+
+## 2026-11-11 09:00 MST — sec-s3-process-and-git-hardening review round 2
+
+- Before (worktree at 1ec5b25, new tests, under the lock): test_codehelp RepositoryConfigTests: filter "a=b"
+  clean ran (marker `clean`); FIFO include: no refusal said (''); core.worktree outside: exit 0, outside file read.
+  test_commands: `git log`/`git show --stat` ran the signature program (markers `sig-openpgp`, `sig-ssh`);
+  `git diff` with filter "a=b" ran it (marker `clean`). git fetch (scratchpad repro through run_command):
+  markers `ssh` (core.sshCommand), `uploadpack`, `ext` (protocol.ext.allow) all created; FetchConfigTests 3 failed
+  (a planted reference-transaction hook ran too). test_procctl: churn and extension-host agent tests failed.
+- After (HEAD f022c8c): test_procctl, test_codehelp, test_projectreport, test_bound_targets, test_commands,
+  test_task_approvals, test_capability_contract: **183 passed, 715 subtests**. test_autonomy, test_injection,
+  test_cancel_safety, test_agentjobs, test_clispeak, test_private_state, test_cloud_route, test_routes,
+  test_sourcelinks, test_secret_withholding, test_parse_golden, test_voice_regression, test_m2: **278 passed,
+  1295 subtests**. mypy --strict src: Success, 124 files. ruff: clean. capability_catalog --check: up to date.
+  ptt.py 1945, autopilot.py 1092 lines.
+- Revert proof: temporary worktree on branch tmp/revert-proof-force-tier at f022c8c; `git revert --no-edit
+  325a8e2` applied without conflict (a7851e3). The tree then equals b3c5644 apart from DECISIONS.md;
+  force_stop_app tier 2; test_procctl, test_task_approvals, test_bound_targets, test_capability_contract
+  **124 passed, 598 subtests**; capability_catalog --check up to date. The temporary worktree and branch were removed.
