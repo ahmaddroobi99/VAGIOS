@@ -448,6 +448,35 @@ class FetchConfigTests(_Project):
         self.assertIn(str(self.base / "upstream"), (self.root / ".git" / "FETCH_HEAD").read_text())
         self.assertEqual(self._marks(), [])
 
+    def test_alternate_refs_and_other_command_like_keys_are_refused_by_their_names(self):
+        # Round 3: a key-by-key list missed core.alternateRefsCommand, which fetch runs through the shell when the
+        # project borrows objects from another repository. Any key of the project's own config whose name says
+        # command, program, helper, pack, proxy or askpass, or that starts with core.alternate, protocol. or url.,
+        # refuses the fetch.
+        _git(self.root, "remote", "add", "origin", str(self.base / "upstream"))
+        _repository(self.base / "lender", "lent\n")
+        (self.root / ".git" / "objects" / "info" / "alternates").write_text(
+            f"{self.base / 'lender' / '.git' / 'objects'}\n")
+        cases = (("core.alternateRefsCommand", f"sh -c 'touch {self.marks / 'alternate'}' -"),
+                 ("url.ext::sh -c touch% " + str(self.marks / "url") + ".insteadOf", str(self.base / "upstream")),
+                 ("http.proxy", "http://127.0.0.1:9"),
+                 ("uploadpack.packObjectsHook", f"touch {self.marks / 'hook'}"))
+        for key, value in cases:
+            with self.subTest(key=key):
+                _git(self.root, "config", key, value)
+                try:
+                    said = self.run_line("git fetch origin")
+                finally:
+                    _git(self.root, "config", "--unset", key)
+                self.assertEqual(said, f"I did not run it: demo's own git configuration sets {key.lower()}, which "
+                                       "could make git fetch run a command. Remove it from the project's .git/config, "
+                                       "or fetch it yourself.")
+        self.assertEqual(self._marks(), [])
+        self.assertFalse((self.root / ".git" / "FETCH_HEAD").exists())
+        # The project's ordinary settings (its remote, branch tracking, core options) still fetch.
+        _git(self.root, "config", "branch.master.remote", "origin")
+        self.assertTrue(self.run_line("git fetch origin").startswith("Ran git fetch origin in demo: it finished."))
+
     def test_the_users_own_ssh_command_is_still_used(self):
         home = self.base / "home"
         home.mkdir()

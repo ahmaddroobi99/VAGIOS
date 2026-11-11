@@ -485,14 +485,19 @@ def _remote_problem(command: CommandLine, root: ApprovedRoot) -> str:
             "takes only a remote the project already has.")
 
 
-# Settings of the project's own .git/config (scope local or worktree, includes too) that would make git fetch run a
-# command: refused there, kept from the user's own config. Lower case, as git config --list gives names.
-_FETCH_COMMANDS = re.compile(r"^(?:core\.sshcommand|core\.gitproxy|core\.askpass|credential\.(?:.+\.)?helper|"
-                             r"remote\..+\.(?:uploadpack|receivepack|vcs)|protocol\.(?:.+\.)?allow)$")
-# What every fetch gets on top: no hook (a planted .git/hooks/reference-transaction), no fsmonitor, no submodule
-# fetch (each runs with its own config) and no automatic maintenance afterwards.
-_FETCH_SETTINGS = (("core.hooksPath", "/dev/null"), ("core.fsmonitor", "false"), ("fetch.recurseSubmodules", "false"),
-                   ("maintenance.auto", "false"), ("gc.auto", "0"))
+# Settings of the project's own config (scope local or worktree: .git/config, config.worktree and what they
+# include) that refuse git fetch, named in the refusal; the same settings in the user's own config still apply.
+# By the shape of the name, not key by key (round 3: a list missed core.alternateRefsCommand): any name holding
+# command, program, helper, pack, proxy or askpass, starting with core.alternate, protocol. or url. (insteadOf can
+# send a remote anywhere), or a remote's vcs helper. Lower case, as git config --list gives names. Ordinary keys
+# (core.bare, remote.origin.url/fetch, branch.*) do not match.
+_FETCH_COMMANDS = re.compile(r"(?:command|program|helper|pack|proxy|askpass)|^(?:core\.alternate|protocol\.|url\.)|"
+                             r"^remote\..+\.vcs$")
+# What every fetch gets on top: no hook (a planted .git/hooks/reference-transaction), no fsmonitor, no alternate refs
+# command (also refused above when the project sets it), no submodule fetch (each runs with its own config) and no
+# automatic maintenance afterwards.
+_FETCH_SETTINGS = (("core.hooksPath", "/dev/null"), ("core.fsmonitor", "false"), ("core.alternateRefsCommand", ""),
+                   ("fetch.recurseSubmodules", "false"), ("maintenance.auto", "false"), ("gc.auto", "0"))
 
 
 def _fetch_environment(root: ApprovedRoot, env: dict[str, str]) -> dict[str, str] | str:
@@ -508,7 +513,7 @@ def _fetch_environment(root: ApprovedRoot, env: dict[str, str]) -> dict[str, str
     parts = listed.stdout.decode("utf-8", errors="replace").split("\0")
     for scope, entry in zip(parts[0::2], parts[1::2], strict=False):
         name = entry.partition("\n")[0]
-        if scope in {"local", "worktree"} and _FETCH_COMMANDS.match(name):
+        if scope in {"local", "worktree"} and _FETCH_COMMANDS.search(name):
             return (f"I did not run it: {root.name}'s own git configuration sets {name}, which could make git fetch "
                     "run a command. Remove it from the project's .git/config, or fetch it yourself.")
     fetched = {name: value for name, value in env.items() if not name.startswith("GIT_CONFIG_")}
