@@ -33,11 +33,25 @@ function textOf(node) {
   return (node && node.textContent ? node.textContent : "").replace(/\s+/g, " ").trim();
 }
 
-// The page's own name for an element: aria-labelledby, then aria-label.
-function labelOf(el) {
+// Fields someone types in or picks from; text inside one of them is never sent.
+const EDITORS = 'textarea, select, input, [contenteditable], [role="textbox"], [role="searchbox"], [role="combobox"]';
+
+// The text of an aria-labelledby target, unless it is an editor, holds one or sits in one (its text would be what
+// was typed), or is the editor being named.
+function referenced(ref, el, own) {
+  if (!ref) return "";
+  if (own && (ref === el || (typeof ref.contains === "function" && ref.contains(el)) ||
+              (typeof el.contains === "function" && el.contains(ref)))) return "";
+  if (typeof ref.querySelector === "function" && ref.querySelector(EDITORS)) return "";
+  if (typeof ref.closest === "function" && ref !== el && ref.closest(EDITORS)) return "";
+  return textOf(ref);
+}
+
+// The page's own name for an element: aria-labelledby, then aria-label. ``own`` when el is an editor.
+function labelOf(el, own) {
   const ids = (el.getAttribute("aria-labelledby") || "").trim();
   if (ids) {
-    const joined = ids.split(/\s+/).map((id) => textOf(document.getElementById(id))).join(" ").trim();
+    const joined = ids.split(/\s+/).map((id) => referenced(document.getElementById(id), el, own)).join(" ").trim();
     if (joined) return joined;
   }
   return (el.getAttribute("aria-label") || "").trim();
@@ -59,7 +73,7 @@ function editor(el, role) {
 }
 
 function nameOf(el, role) {
-  const named = labelOf(el);
+  const named = labelOf(el, editor(el, role));
   if (named) return named;
   if (el.labels && el.labels.length) return labelText(el.labels[0], el);
   const tag = el.tagName.toLowerCase();
@@ -78,17 +92,42 @@ function nameOf(el, role) {
 }
 
 // What a control shows when the page named it otherwise ("Place order" on a button labelled "Learn more"), so Voice
-// OS can judge the control by its words as well as its name. Never an editor's or a select's text.
+// OS can judge the control by its words as well as its name: its text, an image's alt text, an image button's alt
+// and a title. Never an editor's or a select's text. A long text keeps its first 200 characters and then each other
+// word once, up to 200 more, so a word near its end still counts.
 function shownOf(el, role, name) {
   if (editor(el, role)) return "";
-  let shown = "";
-  if (el.tagName.toLowerCase() === "input") {
+  const parts = [];
+  const tag = el.tagName.toLowerCase();
+  if (tag === "input") {
     const type = (el.getAttribute("type") || "text").toLowerCase();
-    if (["button", "submit", "reset"].includes(type)) shown = (el.value || "").trim();
+    if (["button", "submit", "reset"].includes(type)) parts.push((el.value || "").trim());
+    if (type === "image") parts.push((el.getAttribute("alt") || "").trim());
   } else {
-    shown = textOf(el);
+    parts.push(textOf(el));
+    const image = el.querySelector("img[alt]");
+    if (image) parts.push((image.getAttribute("alt") || "").trim());
   }
-  return shown.toLowerCase() === name.toLowerCase() ? "" : shown.slice(0, 200);
+  parts.push((el.getAttribute("title") || "").trim());
+  const seen = new Set([name.toLowerCase()]);
+  const kept = [];
+  for (const part of parts) {
+    if (part && !seen.has(part.toLowerCase())) {
+      seen.add(part.toLowerCase());
+      kept.push(part);
+    }
+  }
+  const shown = kept.join(" ");
+  if (shown.length <= 200) return shown;
+  const words = [];
+  const known = new Set(shown.slice(0, 200).toLowerCase().split(/\s+/));
+  for (const word of shown.slice(200).split(/\s+/)) {
+    if (word && !known.has(word.toLowerCase())) {
+      known.add(word.toLowerCase());
+      words.push(word);
+    }
+  }
+  return (shown.slice(0, 200) + " " + words.join(" ").slice(0, 200)).trim();
 }
 
 // The name of a dialog or form a control sits in, and the path a form sends to (no host, query or fragment):
@@ -98,7 +137,7 @@ function regionOf(box) {
 }
 
 function actionOf(form, el) {
-  const raw = (el.getAttribute("formaction") || form.getAttribute("action") || "").trim();
+  const raw = (el.getAttribute("formaction") || (form ? form.getAttribute("action") : "") || "").trim();
   if (!raw) return "";
   try {
     const url = new URL(raw, location.href);
@@ -112,8 +151,11 @@ function contextOf(el) {
   const parts = [];
   const box = el.closest('dialog, [role="dialog"], [role="alertdialog"]');
   if (box) parts.push(regionOf(box));
-  const form = el.closest("form");
-  if (form) parts.push(regionOf(form), actionOf(form, el));
+  // The form it submits: its form owner (form="..." names one anywhere on the page), else the enclosing form; and
+  // its own formaction even without one.
+  const form = el.form || el.closest("form");
+  if (form) parts.push(regionOf(form));
+  parts.push(actionOf(form, el));
   return parts.filter(Boolean).join(" ").replace(/\s+/g, " ").trim().slice(0, 400);
 }
 
