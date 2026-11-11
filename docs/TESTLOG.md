@@ -3028,3 +3028,16 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9`.
   `scripts/gate.py --base eefa1f0 --committed --checks base,size,append_only,categories,secrets,commits,mic,revert,logs`:
   exit 0. Full `--committed` in this worktree: exit 1, mypy/ruff/catalog naming `models (untracked)`, the worktree's
   untracked symlink, as designed.
+
+## 2026-11-11 — ps2-dev-gate review round 4
+
+- Fail-before on 591028c: `flock … pytest -q -p no:cacheprovider tests/test_gate.py -k "OctopusMerge or
+  CollectCrlf or DetachedStatus"`: **4 failed, 1 passed in 1.40s** (the pass is the octopus test's parent item).
+  Output: `state/backups/program/s2-2026-11-11/ps2-dev-gate.round4-before.txt`.
+- Each commit's tree tested alone: tests/test_gate.py 89, 90, 91 passed (684fad5, 87cafc5, aa1e4e1). The working
+  tree was kept equal to each commit, and `scripts/gate.py --base eefa1f0 --committed` exited 0 after each of
+  684fad5, 87cafc5, aa1e4e1 and ec50156 (advisories base, logs); `--message-file` runs before each also exited 0.
+- `flock /home/ahmad/Desktop/OS/state/pytest.lock /home/ahmad/Desktop/OS/.venv/bin/python -m pytest -q -p
+  no:cacheprovider tests/test_gate.py tests/test_size_budget.py tests/test_secret_withholding.py`: **116 passed, 251
+  subtests passed in 47.60s**. `flock … mypy --strict src`: 126 files, no issues. ruff clean. Catalog up to date.
+  PASS.

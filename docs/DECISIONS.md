@@ -2960,3 +2960,16 @@ Review: state/backups/program/s2-2026-11-11/ps2-dev-gate.review.json (round 3, r
   the advisory now says no version of the path was scanned.
 - **UTF-16:** named in §4 as not guaranteed, not decoded.
 - **PROMPTS.md:79 and docs/SPEC.md:889** still name docs/TESTLOG.md; left alone (M0.5-era), named in §6.
+
+## 2026-11-11 — ps2-dev-gate review round 4 (approved; should-fixes)
+
+- **Octopus merges:** git skips `--remerge-diff` for three or more parents (warning, exit 0). Those merges are read
+  with `--diff-merges=first-parent --min-parents=3`, a superset; two-parent merges keep `--remerge-diff`
+  (`--max-parents=2`). Chosen over combined diffs, which parse_patch does not read.
+- **Ignored files under --committed:** documented in §4, not checked: the tools read what git ignores, and judging
+  that exactly needs a fresh detached worktree of HEAD, which §4 names.
+- **CRLF logs:** the collect marker set drops a "\r" at a line's end, so a CRLF TESTLOG/DECISIONS keeps its markers;
+  the separator spoof tests stay green.
+- **Detached HEAD:** the batch is unknown, so every changed status file of the base is advised.
+- `.gitignore` `models/` -> `/models` (591028c, at the coordinator's request): the worktrees' `models` symlink is
+  ignored, so `--committed` passes in a worktree.
