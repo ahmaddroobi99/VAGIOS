@@ -48,7 +48,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from voice_os import clicks
-from voice_os.clicks import CONSEQUENTIAL, ClickTarget, _look, changed, consequential, tier_for_label
+from voice_os.clicks import AGREE, CHOOSER_REFUSAL, CONTEXT_WORDS, IN_DIALOG, ClickTarget, browser_file_chooser, confirm_label, in_order, _look, changed, consequential, tier_for_label
 from voice_os.dictation import plain_title, window_in_use
 from voice_os.packs import Match, Pack, PackCapability
 from voice_os.pagecontrol import robot_check
@@ -76,10 +76,10 @@ _ROBOT_WORDS = re.compile(r"\b(?:not a robot|i am human|i m human|you are human|
 _PUZZLE = re.compile(r"\b(?:select all (?:the )?(?:images|squares|pictures)|click verify once there are none left|"
                      r"if there are none click skip|click (?:on )?(?:each|every|all) (?:image|picture)s?|"
                      r"verify you are a human)\b")
-# Labels that only agree to what the window around them asks ("Delete this repository?  Cancel  OK").
-_AGREE = frozenset({"ok", "okay", "yes"})
-# How many of the window's consequential words such a label carries.
-_CONTEXT_WORDS = 3
+# Labels that only agree to what the window around them asks ("Delete this repository?  Cancel  OK"), and how many
+# of the window's consequential words a confirming label carries: voice_os.clicks.AGREE and CONTEXT_WORDS.
+_AGREE = AGREE
+_CONTEXT_WORDS = CONTEXT_WORDS
 _ONES = {
     "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
     "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17,
@@ -121,8 +121,11 @@ class Shown:
     geometry: tuple[int, int, int, int]
     hints: list[Hint] = field(default_factory=list)
     drawn: bool = False
-    # Consequential words and phrases read anywhere in the window when it was numbered (_risky), for _binding.
+    # Consequential words and phrases read anywhere in the window when it was numbered (_risky), for _binding; in a
+    # dialog its title's too.
     risky: tuple[str, ...] = ()
+    # The window is a dialog: a confirming label in it ("Continue", "Next") does what the dialog asks.
+    dialog: bool = False
 
     def hint(self, number: int) -> Hint | None:
         return self.hints[number - 1] if 1 <= number <= len(self.hints) else None
@@ -136,13 +139,7 @@ def _risky(tokens: list[str]) -> list[str]:
     """The words and phrases of ``tokens`` that make a click consequential (voice_os.clicks.consequential), in the
     order they first come: phrases of several words too ("save file", "add to firefox"), which no word of theirs
     makes consequential alone."""
-    found = consequential(tokens)
-
-    def first(item: str) -> int:
-        words = item.split()
-        return next(start for start in range(len(tokens)) if tokens[start : start + len(words)] == words)
-
-    return sorted(found, key=first)
+    return in_order(tokens)
 
 
 def rows(words: list[Word], spoken: bool = True) -> list[list[Word]]:
@@ -192,7 +189,7 @@ def label_of(run: list[Word]) -> Label | None:
     if len(text.replace(" ", "")) < 2 and min(word.conf for word, _tokens in head) < SURE:
         return None
     rest = [token for _word, tokens in parts[MAX_WORDS:] for token in tokens]
-    risky = list(dict.fromkeys(token for token in rest if token in CONSEQUENTIAL))
+    risky = list(dict.fromkeys(token for token in rest if consequential([token])))
     # A phrase of several words that the cut after MAX_WORDS parts ("click here to save | file") or that the rest holds.
     kept = text.split()
     risky += [phrase for phrase in _risky(kept + rest) if " " in phrase and phrase not in consequential(kept)]
@@ -401,6 +398,8 @@ def run_show_hints(_arguments: dict[str, str], ctx: Any) -> str:
         return "I do not number or click things in the terminal."
     if ctx.screen is None:
         return "I cannot read the screen."
+    if browser_file_chooser(ctx.desktop, target.wid, target.title):
+        return CHOOSER_REFUSAL
     menu = _menu_problem(ctx.desktop, target.wid, target.label,
                          f"{target.label} has a menu open. Close it first, or say click and the words on the menu.")
     if menu:
@@ -415,8 +414,13 @@ def run_show_hints(_arguments: dict[str, str], ctx: Any) -> str:
     hints = number(labels(words))
     if not hints:
         return f"I could not read any words to number in {target.label}."
-    risky = tuple(_risky(_spoken(text)))[:_CONTEXT_WORDS]
-    shown = Shown(target.wid, target.title, target.label, (left, top, width, height), hints, risky=risky)
+    try:
+        dialog = ctx.desktop.window_kind(target.wid) == "dialog"
+    except Exception:
+        dialog = False
+    risky = tuple(_risky((_spoken(target.title) if dialog else []) + _spoken(text)))[:_CONTEXT_WORDS]
+    shown = Shown(target.wid, target.title, target.label, (left, top, width, height), hints, risky=risky,
+                  dialog=dialog)
     ctx.notes[NOTE] = shown
     overlay = _overlay(ctx)
     if overlay is not None:
@@ -464,11 +468,14 @@ def _binding(hint: Hint, shown: Shown) -> dict[str, str]:
 
     A label that only agrees ("OK", "Yes") does what the window around it asks, so in a window whose words send,
     delete or pay it carries those words ("ok … delete"), and its tier is theirs: a confirmation pressed by number
-    waits for "approve submit" as the button that says delete would.
+    waits for "approve submit" as the button that says delete would. In a dialog every confirming label
+    (voice_os.clicks.confirm_label: "Continue", "Next", "Save") carries "in a dialog", which makes it tier 2, and the
+    words of the dialog's title and text ("continue … in a dialog … push"), as "click continue" does by its words.
     """
     label = hint.label.text
-    if shown.risky and set(label.split()) <= _AGREE:
-        label = f"{label} … {' '.join(shown.risky)}"
+    if (shown.dialog and confirm_label(label)) or set(label.split()) <= _AGREE:
+        parts = [label, *([IN_DIALOG] if shown.dialog else []), *([" ".join(shown.risky)] if shown.risky else [])]
+        label = " … ".join(parts)
     return {"label": label, "window": str(shown.wid), "place": f"{hint.label.left},{hint.label.top}"}
 
 
@@ -609,7 +616,10 @@ def _click_ok(arguments: dict[str, str]) -> bool:
 
 def _click_tier(arguments: dict[str, str]) -> int:
     label = arguments.get("label", UNBOUND)
-    return tier_for_label(label) if label != UNBOUND else 1
+    if label == UNBOUND:
+        return 1
+    # A confirming label in a dialog (_binding) is at least tier 2; its carried words may make it 3.
+    return max(tier_for_label(label), 2 if f" … {IN_DIALOG}" in label else 1)
 
 
 def _click_goal(arguments: dict[str, str]) -> str:
