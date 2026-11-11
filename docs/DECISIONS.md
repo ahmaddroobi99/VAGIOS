@@ -2087,3 +2087,12 @@ version is kept as branch `backup/sec-s2-addon-install-hardening-r1` (3e4eb6e).
 - **Gate:** SPEC §9 lists "Install an extension" at tier 2, and an install tier change needs Ahmad's word. The change
   is in two commits of its own, the code with its tests (`8636a23`) and this docs commit; reverting both leaves tier
   2 with every other fix of the branch, its tests passing and the docs saying `approve` (checked, TESTLOG).
+
+## 2026-11-11 — sec-s2-addon-install-hardening: round-2 review should-fixes
+
+- **The address is read before every Add to Firefox try** in `_download` (four tries while the page paints), not once
+  before them: a page that moves off addons.mozilla.org between tries is not pressed.
+- **A wrapped prompt heading is joined only when the two OCR lines look like one heading** (`_continues`): no "?" in
+  the first line, the second's top at most 1.5 line heights below the first's, the same left edge within 6 px and
+  the same text height within 20% (at least 3 px). Otherwise each line is judged alone.
+- Both commits sit after the tier commits and touch no tier code; reverting 7924f7b and 8636a23 still leaves tier 2.
