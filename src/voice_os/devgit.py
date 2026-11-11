@@ -284,12 +284,16 @@ def large_files(repo: Path, base: str, committed: bool) -> dict[str, str]:
 
 def _merge_patches(repo: Path, base: str, rest: list[str]) -> str:
     """What each merge commit of base..HEAD changed against git's own merge of its parents (--remerge-diff, git
-    2.36): its resolution, as an ordinary patch. With an older git, the merge against its first parent, a superset
-    (it also holds what the merge brought in)."""
+    2.36): its resolution, as an ordinary patch. An octopus merge (three or more parents), which --remerge-diff
+    skips, and every merge with an older git, are read against the first parent: a superset (it also holds what the
+    merge brought in)."""
     common = ("log", *_PATCH, "--merges", "--format=%x00%H", f"{base}..HEAD")
-    done = git(repo, *common[:1], "--remerge-diff", *common[1:], *rest, check=False)
+    # git skips --remerge-diff for an octopus merge (a warning, exit 0): those are read against their first parent.
+    octopus = git(repo, "log", *_PATCH, "--diff-merges=first-parent", "--min-parents=3", "--format=%x00%H",
+                  f"{base}..HEAD", *rest).stdout
+    done = git(repo, *common[:1], "--remerge-diff", "--max-parents=2", *common[1:], *rest, check=False)
     if done.returncode == 0:
-        return done.stdout
+        return done.stdout + octopus
     return git(repo, *common[:1], "--diff-merges=first-parent", *common[1:], *rest).stdout
 
 

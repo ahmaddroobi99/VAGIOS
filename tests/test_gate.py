@@ -1171,5 +1171,34 @@ class LargePathWordingTests(unittest.TestCase):
         self.assertIn("no version", str(advice["message"]), out)
 
 
+
+# Review round 4 (state/backups/program/s2-2026-11-11/ps2-dev-gate.review.json, round 4, approved with should-fixes):
+# each test below passed wrongly on 591028c.
+
+
+class OctopusMergeSecretTests(unittest.TestCase):
+    def test_a_key_added_in_an_octopus_merge_and_removed_later_is_reported(self):
+        repo = _repo(self)
+        for side in ("b1", "b2"):
+            _git(repo, "checkout", "-q", "-b", side, "base")
+            _write(repo, f"{side}.txt", f"{side}\n")
+            _commit(repo, f"feat: {side}")
+        _git(repo, "checkout", "-q", "feature")
+        _write(repo, "feature.txt", "feature\n")
+        _commit(repo, "feat: feature")
+        _git(repo, "merge", "-q", "--no-commit", "--no-ff", "b1", "b2")
+        _write(repo, "f.txt", f"OPENAI_API_KEY={OPENAI}\n")
+        _git(repo, "add", "f.txt")
+        _git(repo, "commit", "-q", "-m", f"Merge branches 'b1' and 'b2' into feature\n\n{TRAILER}\n")
+        _write(repo, "f.txt", "nothing here\n")
+        _commit(repo, "chore: drop the key")
+        for args in ((), ("--base", "base")):
+            with self.subTest(base=args or "default"):
+                code, report, out = _gate(repo, *args, "--checks", "secrets")
+                self.assertEqual(code, 1, out)
+                self.assertEqual(_violations(report, "secrets")[0]["path"], "f.txt")
+                self.assertNotIn(OPENAI, out)
+
+
 if __name__ == "__main__":
     unittest.main()
