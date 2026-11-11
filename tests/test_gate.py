@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -20,7 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 GATE = ROOT / "scripts" / "gate.py"
 TRAILER = "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
-GIT_CHECKS = "append_only,categories,commits,revert,secrets,mic,size"
+GIT_CHECKS = "append_only,categories,commits,revert,secrets,mic,size,logs"
 
 REPORT = '''CATEGORIES = {
     "unit": """alpha size_budget""",
@@ -31,8 +32,12 @@ BUDGET = '''BUDGET = {"ptt.py": 12, "autopilot.py": 10}
 '''
 
 
+# The tests' git reads no user or system configuration (rerere, hooks, signing would change what they see).
+GIT_ENV = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+
+
 def _git(repo: Path, *args: str, check: bool = True) -> str:
-    done = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=False)
+    done = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=False, env=GIT_ENV)
     if check and done.returncode != 0:
         raise AssertionError(f"git {' '.join(args)}: {done.stderr}")
     return done.stdout.strip()
@@ -51,14 +56,25 @@ def _commit(repo: Path, subject: str, *, trailer: bool = True) -> str:
     return _git(repo, "rev-parse", "HEAD")
 
 
-def _repo() -> Path:
-    repo = Path(tempfile.mkdtemp(prefix="gate-test-"))
+def _temp(case: unittest.TestCase, prefix: str) -> Path:
+    """A temporary folder the test removes when it ends."""
+    folder = Path(tempfile.mkdtemp(prefix=prefix))
+    case.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+    return folder
+
+
+def _repo(case: unittest.TestCase) -> Path:
+    """A repository with the files the gate judges, committed on main and tagged base, with branch feature checked
+    out. The repository is root/repo; the lock and other files go in root."""
+    repo = _temp(case, "gate-test-") / "repo"
+    repo.mkdir()
     _git(repo, "init", "-q", "-b", "main")
     _git(repo, "config", "user.email", "gate@example.invalid")
     _git(repo, "config", "user.name", "Gate Test")
     _git(repo, "config", "commit.gpgsign", "false")
     _write(repo, "docs/DECISIONS.md", "# Decisions\n\n## one\n\n- first decision\n")
     _write(repo, "docs/TESTLOG.md", "# Test log\n\n## one\n\n- first run\n")
+    _write(repo, "docs/STATUS.md", "# Status\n\n- base\n")
     _write(repo, "scripts/test_report.py", REPORT)
     _write(repo, "tests/test_size_budget.py", BUDGET)
     _write(repo, "tests/test_alpha.py", "def test_alpha():\n    assert True\n")
@@ -72,10 +88,10 @@ def _repo() -> Path:
 
 
 def _gate(repo: Path, *args: str) -> tuple[int, dict[str, object], str]:
-    lock = repo.parent / f"{repo.name}.lock"
+    lock = repo.parent / "pytest.lock"
     command = [sys.executable, str(GATE), "--repo", str(repo), "--lock", str(lock), "--json", *args]
     done = subprocess.run(command, capture_output=True, text=True, check=False, timeout=300,
-                          env={**os.environ, "GIT_CONFIG_NOSYSTEM": "1"})
+                          env=GIT_ENV)
     try:
         report = json.loads(done.stdout)
     except json.JSONDecodeError:
@@ -90,10 +106,9 @@ def _violations(report: dict[str, object], check: str) -> list[dict[str, object]
 
 
 class CleanChangeTests(unittest.TestCase):
-    def test_an_appended_entry_with_the_trailer_passes_every_check(self):
-        repo = _repo()
-        with (repo / "docs/TESTLOG.md").open("a", encoding="utf-8") as log:
-            log.write("\n## two\n\n- second run\n")
+    def test_an_entry_file_with_the_trailer_passes_every_check(self):
+        repo = _repo(self)
+        _write(repo, "docs/log.d/2026-11-11-feature.testlog.md", "## 2026-11-11 — feature\n\n- second run\n")
         _commit(repo, "docs(testlog): second run")
         code, report, out = _gate(repo, "--base", "base", "--checks", GIT_CHECKS)
         self.assertEqual(code, 0, out)
@@ -103,21 +118,21 @@ class CleanChangeTests(unittest.TestCase):
         self.assertEqual(set(statuses.values()), {"pass"}, statuses)
 
     def test_the_checks_not_asked_for_are_reported_as_not_run_not_as_passed(self):
-        repo = _repo()
+        repo = _repo(self)
         code, report, out = _gate(repo, "--base", "base", "--checks", "append_only")
         self.assertEqual(code, 0, out)
         self.assertIn("secrets", report["not_run"])  # type: ignore[operator]
         self.assertNotIn("secrets", [check["name"] for check in report["checks"]])  # type: ignore[union-attr]
 
     def test_an_unknown_check_or_base_is_a_usage_error(self):
-        repo = _repo()
+        repo = _repo(self)
         self.assertEqual(_gate(repo, "--base", "base", "--checks", "nonsense")[0], 2)
         self.assertEqual(_gate(repo, "--base", "no-such-ref", "--checks", "append_only")[0], 2)
 
     def test_without_json_each_violation_is_printed_with_its_fix(self):
-        repo = _repo()
+        repo = _repo(self)
         _write(repo, "docs/DECISIONS.md", "# Decisions\n\n## one\n\n- a rewritten decision\n")
-        lock = repo.parent / f"{repo.name}.lock"
+        lock = repo.parent / "pytest.lock"
         done = subprocess.run([sys.executable, str(GATE), "--repo", str(repo), "--lock", str(lock), "--base", "base",
                                "--checks", "append_only"], capture_output=True, text=True, check=False)
         self.assertEqual(done.returncode, 1)
@@ -127,7 +142,7 @@ class CleanChangeTests(unittest.TestCase):
 
 class BaseCertificationTests(unittest.TestCase):
     def test_a_green_whole_run_recorded_for_the_base_or_before_a_docs_only_commit_certifies_it(self):
-        repo = _repo()
+        repo = _repo(self)
         _git(repo, "checkout", "-q", "main")
         run_at = _git(repo, "rev-parse", "--short=7", "HEAD")
         with (repo / "docs/TESTLOG.md").open("a", encoding="utf-8") as log:
@@ -136,14 +151,14 @@ class BaseCertificationTests(unittest.TestCase):
         _git(repo, "tag", "-f", "base")
         _git(repo, "checkout", "-q", "feature")
         _git(repo, "reset", "-q", "--hard", "base")
-        code, report, out = _gate(repo, "--base", "base", "--checks", "append_only")
+        code, report, out = _gate(repo, "--base", "base", "--checks", "base", "--require-certified")
         self.assertEqual(code, 0, out)
-        certification = report["base_certification"]
-        self.assertTrue(certification["certified"], certification)  # type: ignore[index]
-        self.assertEqual(certification["run_at"], run_at)  # type: ignore[index]
+        [certification] = [c["detail"] for c in report["checks"] if c["name"] == "base"]  # type: ignore[union-attr]
+        self.assertTrue(certification["certified"], certification)
+        self.assertEqual(certification["run_at"], run_at)
 
     def test_a_targeted_run_or_a_failing_one_does_not_certify(self):
-        repo = _repo()
+        repo = _repo(self)
         _git(repo, "checkout", "-q", "main")
         run_at = _git(repo, "rev-parse", "--short=7", "HEAD")
         with (repo / "docs/TESTLOG.md").open("a", encoding="utf-8") as log:
@@ -151,14 +166,15 @@ class BaseCertificationTests(unittest.TestCase):
                       "- whole suite: 9 passed, 10 failed.\n")
         _commit(repo, "docs(testlog): the run")
         _git(repo, "tag", "-f", "base")
-        code, report, out = _gate(repo, "--base", "base", "--checks", "append_only")
-        self.assertEqual(code, 0, out)
-        self.assertFalse(report["base_certification"]["certified"])  # type: ignore[index]
+        code, report, out = _gate(repo, "--base", "base", "--checks", "base", "--require-certified")
+        self.assertEqual(code, 1, out)
+        [certification] = [c["detail"] for c in report["checks"] if c["name"] == "base"]  # type: ignore[union-attr]
+        self.assertFalse(certification["certified"])
 
 
 class AppendOnlyTests(unittest.TestCase):
     def test_an_edited_line_is_reported_with_its_number_and_the_fix(self):
-        repo = _repo()
+        repo = _repo(self)
         _write(repo, "docs/DECISIONS.md", "# Decisions\n\n## one\n\n- a rewritten decision\n\n## two\n")
         code, report, out = _gate(repo, "--base", "base", "--checks", "append_only")
         self.assertEqual(code, 1, out)
@@ -168,7 +184,7 @@ class AppendOnlyTests(unittest.TestCase):
         self.assertIn("append", str(found["fix"]))
 
     def test_a_removed_line_is_a_violation(self):
-        repo = _repo()
+        repo = _repo(self)
         _write(repo, "docs/TESTLOG.md", "# Test log\n\n## one\n")
         code, report, out = _gate(repo, "--base", "base", "--checks", "append_only")
         self.assertEqual(code, 1, out)
@@ -177,14 +193,14 @@ class AppendOnlyTests(unittest.TestCase):
         self.assertEqual(found["line"], 4)
 
     def test_an_entry_inserted_above_the_end_is_a_violation(self):
-        repo = _repo()
+        repo = _repo(self)
         _write(repo, "docs/TESTLOG.md", "# Test log\n\n## zero\n\n## one\n\n- first run\n")
         code, report, out = _gate(repo, "--base", "base", "--checks", "append_only")
         self.assertEqual(code, 1, out)
         self.assertEqual(_violations(report, "append_only")[0]["line"], 3)
 
     def test_the_base_decides_what_counts_as_already_there(self):
-        repo = _repo()
+        repo = _repo(self)
         _write(repo, "docs/DECISIONS.md", "# Decisions\n\n## one\n\n- a rewritten decision\n")
         edited = _commit(repo, "docs: rewrite")
         self.assertEqual(_gate(repo, "--base", "base", "--checks", "append_only")[0], 1)
@@ -192,7 +208,7 @@ class AppendOnlyTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
 
     def test_fix_never_rewrites_an_append_only_file(self):
-        repo = _repo()
+        repo = _repo(self)
         changed = "# Decisions\n\n## one\n\n- a rewritten decision\n"
         _write(repo, "docs/DECISIONS.md", changed)
         code, _, out = _gate(repo, "--base", "base", "--checks", "append_only", "--fix")
@@ -202,7 +218,7 @@ class AppendOnlyTests(unittest.TestCase):
 
 class CategoryTests(unittest.TestCase):
     def test_a_new_test_file_in_no_category_is_reported(self):
-        repo = _repo()
+        repo = _repo(self)
         _write(repo, "tests/test_gamma.py", "def test_gamma():\n    assert True\n")
         code, report, out = _gate(repo, "--base", "base", "--checks", "categories")
         self.assertEqual(code, 1, out)
@@ -212,14 +228,14 @@ class CategoryTests(unittest.TestCase):
         self.assertIn("gamma", str(found["fix"]))
 
     def test_a_file_in_two_categories_is_reported(self):
-        repo = _repo()
+        repo = _repo(self)
         _write(repo, "scripts/test_report.py", REPORT.replace('"""beta"""', '"""beta alpha"""'))
         code, report, out = _gate(repo, "--base", "base", "--checks", "categories")
         self.assertEqual(code, 1, out)
         self.assertIn("alpha", str(_violations(report, "categories")[0]["message"]))
 
     def test_categorized_new_file_passes(self):
-        repo = _repo()
+        repo = _repo(self)
         _write(repo, "tests/test_gamma.py", "def test_gamma():\n    assert True\n")
         _write(repo, "scripts/test_report.py", REPORT.replace('"""beta"""', '"""beta gamma"""'))
         self.assertEqual(_gate(repo, "--base", "base", "--checks", "categories")[0], 0)
@@ -227,7 +243,7 @@ class CategoryTests(unittest.TestCase):
 
 class CommitMessageTests(unittest.TestCase):
     def test_a_commit_without_the_trailer_is_named(self):
-        repo = _repo()
+        repo = _repo(self)
         _write(repo, "notes.txt", "one\n")
         bare = _commit(repo, "docs: notes", trailer=False)
         _write(repo, "notes.txt", "one\ntwo\n")
@@ -239,8 +255,8 @@ class CommitMessageTests(unittest.TestCase):
         self.assertIn(TRAILER, str(found["fix"]))
 
     def test_a_pending_message_file_is_checked_too(self):
-        repo = _repo()
-        message = repo.parent / f"{repo.name}.msg"
+        repo = _repo(self)
+        message = repo.parent / "message.txt"
         message.write_text("feat: thing\n", encoding="utf-8")
         self.assertEqual(_gate(repo, "--base", "base", "--checks", "commits", "--message-file", str(message))[0], 1)
         message.write_text(f"feat: thing\n\n{TRAILER}\n", encoding="utf-8")
@@ -249,7 +265,7 @@ class CommitMessageTests(unittest.TestCase):
 
 class RevertTests(unittest.TestCase):
     def test_a_linear_branch_reverts_back_to_the_base(self):
-        repo = _repo()
+        repo = _repo(self)
         for n in range(3):
             with (repo / "docs/TESTLOG.md").open("a", encoding="utf-8") as log:
                 log.write(f"\n- run {n}\n")
@@ -263,7 +279,7 @@ class RevertTests(unittest.TestCase):
         self.assertEqual(check["detail"]["revert_alone"], 1)
 
     def test_a_base_that_is_not_an_ancestor_is_a_violation(self):
-        repo = _repo()
+        repo = _repo(self)
         _write(repo, "a.txt", "feature\n")
         _commit(repo, "feat: a")
         _git(repo, "checkout", "-q", "main")
@@ -275,7 +291,7 @@ class RevertTests(unittest.TestCase):
         self.assertIn("merge-base", str(_violations(report, "revert")[0]["fix"]))
 
     def test_a_branch_with_a_merge_commit_reverts_back_to_the_base(self):
-        repo = _repo()
+        repo = _repo(self)
         _write(repo, "shared.txt", "line\n")
         _commit(repo, "feat: shared")
         _git(repo, "checkout", "-q", "-b", "side")
@@ -299,7 +315,7 @@ class RevertTests(unittest.TestCase):
 
 class SecretTests(unittest.TestCase):
     def test_an_added_key_shaped_value_is_reported(self):
-        repo = _repo()
+        repo = _repo(self)
         key = "AKIA" + "Q" * 16
         _write(repo, "src/voice_os/conf.py", f"first = 1\nREGION = 'x'\nvalue = '{key}'\n")
         code, report, out = _gate(repo, "--base", "base", "--checks", "secrets")
@@ -309,12 +325,12 @@ class SecretTests(unittest.TestCase):
         self.assertNotIn(key, out, "the gate must not print the secret it found")
 
     def test_code_that_only_names_a_token_is_not_a_secret(self):
-        repo = _repo()
+        repo = _repo(self)
         _write(repo, "src/voice_os/conf.py", "token = CancelToken()\npassword_field = form.password\n")
         self.assertEqual(_gate(repo, "--base", "base", "--checks", "secrets")[0], 0)
 
     def test_a_key_already_in_the_base_is_not_reported_again(self):
-        repo = _repo()
+        repo = _repo(self)
         _write(repo, "old.txt", "sk-" + "a" * 30 + "\n")
         _commit(repo, "chore: old")
         _git(repo, "tag", "-f", "base")
@@ -324,26 +340,26 @@ class SecretTests(unittest.TestCase):
 
 class AcceptanceMarkTests(unittest.TestCase):
     def test_a_microphone_step_marked_passed_is_reported(self):
-        repo = _repo()
+        repo = _repo(self)
         _write(repo, "docs/ACCEPT.md", "| MIC-" + "09 | Approve a risky step | **PASS** |\n")
         code, report, out = _gate(repo, "--base", "base", "--checks", "mic")
         self.assertEqual(code, 1, out)
         self.assertEqual(_violations(report, "mic")[0]["path"], "docs/ACCEPT.md")
 
     def test_a_range_marked_passed_is_reported(self):
-        repo = _repo()
+        repo = _repo(self)
         _write(repo, "docs/ACCEPT.md", "MIC-" + "01–12 passed today.\n")
         self.assertEqual(_gate(repo, "--base", "base", "--checks", "mic")[0], 1)
 
     def test_pending_and_other_steps_are_not_reported(self):
-        repo = _repo()
+        repo = _repo(self)
         _write(repo, "docs/ACCEPT.md", "MIC-" + "06–12 remain MANUAL-PENDING.\nMIC-" + "03 passed.\n")
         self.assertEqual(_gate(repo, "--base", "base", "--checks", "mic")[0], 0)
 
 
 class SizeTests(unittest.TestCase):
     def test_growth_past_the_size_at_the_base_is_reported_with_the_numbers(self):
-        repo = _repo()
+        repo = _repo(self)
         with (repo / "src/voice_os/ptt.py").open("a", encoding="utf-8") as source:
             source.write("extra = 1\n")
         code, report, out = _gate(repo, "--base", "base", "--checks", "size")
@@ -352,24 +368,25 @@ class SizeTests(unittest.TestCase):
         self.assertIn("ptt.py is 11 lines; budget 10", str(found["message"]))
 
     def test_the_test_budget_caps_a_file_that_was_already_over_it(self):
-        repo = _repo()
+        repo = _repo(self)
         _write(repo, "src/voice_os/autopilot.py", "".join(f"y{n} = {n}\n" for n in range(12)))
         _commit(repo, "feat: over the budget at the base")
         _git(repo, "tag", "-f", "base")
         _write(repo, "src/voice_os/autopilot.py", "".join(f"y{n} = {n}\n" for n in range(11)))
         code, report, out = _gate(repo, "--base", "base", "--checks", "size")
         self.assertEqual(code, 1, out)
-        self.assertIn("autopilot.py is 11 lines; budget 10", str(_violations(report, "size")[0]["message"]))
+        messages = [str(found["message"]) for found in _violations(report, "size")]
+        self.assertTrue(any("autopilot.py is 11 lines; budget 10" in message for message in messages), messages)
 
     def test_shrinking_passes(self):
-        repo = _repo()
+        repo = _repo(self)
         _write(repo, "src/voice_os/ptt.py", "x = 1\n")
         self.assertEqual(_gate(repo, "--base", "base", "--checks", "size")[0], 0)
 
 
 class ToolCheckTests(unittest.TestCase):
     def test_fix_applies_ruffs_safe_fixes_and_then_passes(self):
-        repo = _repo()
+        repo = _repo(self)
         _write(repo, "src/voice_os/extra.py", "import os\n\nvalue = 1\n")
         code, report, out = _gate(repo, "--base", "base", "--checks", "ruff")
         self.assertEqual(code, 1, out)
@@ -380,7 +397,7 @@ class ToolCheckTests(unittest.TestCase):
         self.assertNotIn("import os", (repo / "src/voice_os/extra.py").read_text(encoding="utf-8"))
 
     def test_a_mypy_error_is_reported_with_its_place(self):
-        repo = _repo()
+        repo = _repo(self)
         _write(repo, "src/voice_os/__init__.py", "")
         _write(repo, "src/voice_os/typed.py", "def f(x: int) -> str:\n    return x\n")
         code, report, out = _gate(repo, "--base", "base", "--checks", "mypy")
@@ -389,7 +406,7 @@ class ToolCheckTests(unittest.TestCase):
         self.assertEqual(found[0]["line"], 2, out)
 
     def test_targeted_runs_only_the_tests_that_import_a_changed_module(self):
-        repo = _repo()
+        repo = _repo(self)
         _write(repo, "pyproject.toml", '[tool.pytest.ini_options]\npythonpath = ["src"]\n')
         _write(repo, "src/voice_os/__init__.py", "")
         _write(repo, "src/voice_os/thing.py", "def answer() -> int:\n    return 42\n")
@@ -414,8 +431,8 @@ class ToolCheckTests(unittest.TestCase):
 
 class HistoryTests(unittest.TestCase):
     def test_rounds_to_approve_and_the_arrival_score_come_from_the_review_files(self):
-        repo = _repo()
-        reviews = Path(tempfile.mkdtemp(prefix="gate-reviews-"))
+        repo = _repo(self)
+        reviews = _temp(self, "gate-reviews-")
         (reviews / "batch-a.review.json").write_text(json.dumps({"round": 2, "verdict": "approve"}), "utf-8")
         (reviews / "batch-b.review.json").write_text(json.dumps({"verdict": "approve"}), "utf-8")
         (reviews / "batch-c.review.json").write_text(json.dumps({"verdict": "request_changes"}), "utf-8")
@@ -429,6 +446,409 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(batches["batch-c"]["score"], 0.0)
         self.assertEqual(report["summary"]["approved"], 2)  # type: ignore[index]
         self.assertEqual(report["summary"]["batches"], 3)  # type: ignore[index]
+
+
+# Review round 1 (state/backups/program/s2-2026-11-11/ps2-dev-gate.review.json): each test below passed wrongly, or
+# could not run, on a8abe30.
+
+OPENAI = "sk-" + "proj-" + "Q7" * 12
+GITHUB = "gh" + "p_" + "Zx9" * 8
+STEP = "MIC" + "-"
+
+
+def _statuses(report: dict[str, object]) -> dict[str, str]:
+    checks = report.get("checks", [])
+    assert isinstance(checks, list)
+    return {check["name"]: check["status"] for check in checks}
+
+
+def _all(report: dict[str, object], key: str, check: str) -> list[dict[str, object]]:
+    found = report.get(key, [])
+    assert isinstance(found, list)
+    return [item for item in found if isinstance(item, dict) and item.get("check") == check]
+
+
+class SecretValueTests(unittest.TestCase):
+    def test_a_key_inside_a_named_value_a_header_or_an_address_is_reported(self):
+        forms = [f"OPENAI_API_KEY={OPENAI}", f"export ANTHROPIC_API_KEY={OPENAI}", f'api_key = "{OPENAI}"',
+                 f'"api_key": "{OPENAI}"', f"GITHUB_TOKEN={GITHUB}", f'token = "{GITHUB}"',
+                 "Authorization: Bear" + "er " + "a1B2c3D4e5F6g7H8i9", f"https://user:{OPENAI}@git.example.invalid/x"]
+        for form in forms:
+            with self.subTest(form=form[:16]):
+                repo = _repo(self)
+                _write(repo, "conf.env", f"# settings\n{form}\n")
+                code, report, out = _gate(repo, "--base", "base", "--checks", "secrets")
+                self.assertEqual(code, 1, out)
+                self.assertEqual(_violations(report, "secrets")[0]["line"], 2)
+                self.assertNotIn(OPENAI, out)
+
+    def test_a_key_committed_then_removed_is_still_reported(self):
+        repo = _repo(self)
+        _write(repo, "conf.env", f"KEY={OPENAI}\n")
+        _commit(repo, "chore: conf")
+        _write(repo, "conf.env", "KEY=\n")
+        _commit(repo, "chore: drop the key")
+        code, report, out = _gate(repo, "--base", "base", "--checks", "secrets")
+        self.assertEqual(code, 1, out)
+        [found] = _violations(report, "secrets")
+        self.assertIn("commit", str(found["message"]))
+        self.assertIn("rewritten", str(found["fix"]))
+
+    def test_a_key_removed_only_in_the_working_tree_is_still_reported(self):
+        repo = _repo(self)
+        _write(repo, "conf.env", f"KEY={OPENAI}\n")
+        _commit(repo, "chore: conf")
+        (repo / "conf.env").write_text("KEY=\n", encoding="utf-8")
+        self.assertEqual(_gate(repo, "--base", "base", "--checks", "secrets")[0], 1)
+
+    def test_a_key_in_a_commit_message_is_reported(self):
+        repo = _repo(self)
+        _write(repo, "notes.txt", "one\n")
+        _commit(repo, f"chore: notes\n\nused {OPENAI} to test")
+        code, report, out = _gate(repo, "--base", "base", "--checks", "secrets")
+        self.assertEqual(code, 1, out)
+        self.assertEqual(_violations(report, "secrets")[0]["path"], "(commit message)")
+
+    def test_skipped_binary_and_large_files_are_listed(self):
+        repo = _repo(self)
+        (repo / "blob.bin").write_bytes(b"\0\1\2" + OPENAI.encode())
+        code, report, out = _gate(repo, "--base", "base", "--checks", "secrets")
+        self.assertEqual(code, 0, out)
+        [check] = [c for c in report["checks"] if c["name"] == "secrets"]  # type: ignore[union-attr]
+        self.assertTrue(any("blob.bin" in item for item in check["detail"]["skipped"]), check["detail"])
+
+
+class DiffParsingTests(unittest.TestCase):
+    def test_an_added_line_that_starts_with_two_plus_signs_is_content_not_a_header(self):
+        repo = _repo(self)
+        _write(repo, "notes.md", "a\n")
+        _commit(repo, "docs: notes")
+        _write(repo, "notes.md", f"a\n++ counter\n{OPENAI}\n")
+        code, report, out = _gate(repo, "--base", "base", "--checks", "secrets")
+        self.assertEqual(code, 1, out)
+        self.assertEqual(_violations(report, "secrets")[0]["path"], "notes.md")
+        self.assertEqual(_violations(report, "secrets")[0]["line"], 3)
+
+    def test_a_plus_plus_b_line_does_not_move_later_lines_to_another_file(self):
+        repo = _repo(self)
+        _write(repo, "notes.md", "a\n")
+        _commit(repo, "docs: notes")
+        _write(repo, "notes.md", f"a\n++ b/elsewhere\n{OPENAI}\n")
+        code, report, out = _gate(repo, "--base", "base", "--checks", "secrets")
+        self.assertEqual(_violations(report, "secrets")[0]["path"], "notes.md", out)
+
+    def test_a_step_line_after_a_plus_plus_line_is_judged(self):
+        repo = _repo(self)
+        _write(repo, "notes.md", "a\n")
+        _commit(repo, "docs: notes")
+        _write(repo, "notes.md", f"a\n++ x\n{STEP}07 passed\n")
+        self.assertEqual(_gate(repo, "--base", "base", "--checks", "mic")[0], 1)
+
+
+class RemovedInputTests(unittest.TestCase):
+    def test_a_deleted_budget_test_is_a_violation_and_its_budget_still_holds(self):
+        repo = _repo(self)
+        (repo / "tests/test_size_budget.py").unlink()
+        _write(repo, "src/voice_os/ptt.py", "".join(f"x{n} = {n}\n" for n in range(40)))
+        code, report, out = _gate(repo, "--base", "base", "--checks", "size")
+        self.assertEqual(code, 1, out)
+        messages = " ".join(str(found["message"]) for found in _violations(report, "size"))
+        self.assertIn("gone", messages)
+        self.assertIn("ptt.py is 40 lines; budget 10", messages)
+
+    def test_a_name_dropped_from_the_budget_or_made_not_a_number_is_a_violation(self):
+        for budget in ('BUDGET = {"autopilot.py": 10}\n', 'BUDGET = {"ptt.py": "lots", "autopilot.py": 10}\n'):
+            with self.subTest(budget=budget):
+                repo = _repo(self)
+                _write(repo, "tests/test_size_budget.py", budget)
+                self.assertEqual(_gate(repo, "--base", "base", "--checks", "size")[0], 1)
+
+    def test_a_budgeted_file_that_is_gone_is_a_violation(self):
+        repo = _repo(self)
+        (repo / "src/voice_os/ptt.py").unlink()
+        self.assertEqual(_gate(repo, "--base", "base", "--checks", "size")[0], 1)
+
+    def test_a_deleted_catalog_script_that_was_at_the_base_is_a_violation(self):
+        repo = _repo(self)
+        _write(repo, "scripts/capability_catalog.py", "raise SystemExit(0)\n")
+        _commit(repo, "chore: catalog")
+        _git(repo, "tag", "-f", "base")
+        (repo / "scripts/capability_catalog.py").unlink()
+        self.assertEqual(_gate(repo, "--base", "base", "--checks", "catalog")[0], 1)
+
+
+class StateTests(unittest.TestCase):
+    def test_a_committed_edit_with_the_working_tree_restored_is_a_violation(self):
+        repo = _repo(self)
+        _write(repo, "docs/TESTLOG.md", "# Test log\n\n## one, rewritten\n\n- first run\n")
+        _commit(repo, "docs: rewrite")
+        _write(repo, "docs/TESTLOG.md", "# Test log\n\n## one\n\n- first run\n")
+        code, report, out = _gate(repo, "--base", "base", "--checks", "append_only")
+        self.assertEqual(code, 1, out)
+        self.assertIn("index", str(_violations(report, "append_only")[0]["message"]))
+
+    def test_a_committed_edit_whose_restoration_is_staged_is_a_warning_until_it_is_committed(self):
+        repo = _repo(self)
+        _write(repo, "docs/TESTLOG.md", "# Test log\n\n## one, rewritten\n\n- first run\n")
+        _commit(repo, "docs: rewrite")
+        _write(repo, "docs/TESTLOG.md", "# Test log\n\n## one\n\n- first run\n")
+        _git(repo, "add", "docs/TESTLOG.md")
+        code, report, out = _gate(repo, "--base", "base", "--checks", "append_only")
+        self.assertEqual(code, 0, out)
+        self.assertTrue(any("only HEAD has it" in str(item) for item in report["warnings"]), out)  # type: ignore[union-attr]
+
+    def test_a_staged_edit_with_the_working_tree_restored_is_a_violation(self):
+        repo = _repo(self)
+        _write(repo, "docs/TESTLOG.md", "# Test log\n\n## one, rewritten\n\n- first run\n")
+        _git(repo, "add", "docs/TESTLOG.md")
+        _write(repo, "docs/TESTLOG.md", "# Test log\n\n## one\n\n- first run\n")
+        code, report, out = _gate(repo, "--base", "base", "--checks", "append_only")
+        self.assertEqual(code, 1, out)
+        self.assertIn("index", str(_violations(report, "append_only")[0]["message"]))
+
+    def test_a_line_ending_rewrite_of_a_log_is_a_violation(self):
+        repo = _repo(self)
+        (repo / "docs/TESTLOG.md").write_bytes(b"# Test log\r\n\r\n## one\r\n\r\n- first run\r\n")
+        code, report, out = _gate(repo, "--base", "base", "--checks", "append_only")
+        self.assertEqual(code, 1, out)
+        self.assertIn("line endings", str(_violations(report, "append_only")[0]["message"]))
+
+
+class DefaultBaseTests(unittest.TestCase):
+    def test_the_newer_fork_point_of_main_and_origin_main_is_the_base(self):
+        repo = _repo(self)
+        _git(repo, "update-ref", "refs/remotes/origin/main", "base")
+        _git(repo, "checkout", "-q", "main")
+        with (repo / "docs/TESTLOG.md").open("a", encoding="utf-8") as log:
+            log.write("\n## two\n\n- a local entry\n")
+        _commit(repo, "docs: local entry")
+        _git(repo, "checkout", "-q", "-B", "feature", "main")
+        _write(repo, "docs/TESTLOG.md", "# Test log\n\n## one\n\n- first run\n\n## two\n\n- rewritten\n")
+        code, report, out = _gate(repo, "--checks", "append_only")
+        self.assertEqual(code, 1, out)
+        self.assertIn("main", str(report["base_ref"]))
+        self.assertEqual(report["base"], _git(repo, "rev-parse", "main"))
+
+    def test_diverged_main_and_origin_main_are_a_usage_error_that_says_why(self):
+        repo = _repo(self)
+        _git(repo, "checkout", "-q", "main")
+        _write(repo, "a.txt", "a\n")
+        _commit(repo, "feat: a")
+        _git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+        _git(repo, "reset", "-q", "--hard", "base")
+        _write(repo, "b.txt", "b\n")
+        _commit(repo, "feat: b")
+        _git(repo, "checkout", "-q", "feature")
+        _git(repo, "merge", "-q", "--no-edit", "main")
+        _git(repo, "merge", "-q", "--no-edit", "origin/main")
+        code, _, out = _gate(repo, "--checks", "append_only")
+        self.assertEqual(code, 2, out)
+        self.assertIn("diverged", out)
+
+
+class CategoryRoundOneTests(unittest.TestCase):
+    def test_a_test_file_below_a_subfolder_is_a_violation(self):
+        repo = _repo(self)
+        _write(repo, "tests/sub/test_hidden.py", "def test_hidden():\n    assert True\n")
+        code, report, out = _gate(repo, "--base", "base", "--checks", "categories")
+        self.assertEqual(code, 1, out)
+        self.assertEqual(_violations(report, "categories")[0]["path"], "tests/sub/test_hidden.py")
+
+    def test_a_category_name_with_no_file_is_a_violation(self):
+        repo = _repo(self)
+        (repo / "tests/test_beta.py").unlink()
+        code, report, out = _gate(repo, "--base", "base", "--checks", "categories")
+        self.assertEqual(code, 1, out)
+        self.assertIn('"beta"', str(_violations(report, "categories")[0]["message"]))
+
+    def test_an_unreadable_category_list_is_reported_not_a_traceback(self):
+        repo = _repo(self)
+        _write(repo, "scripts/test_report.py", "CATEGORIES = {\n")
+        code, report, out = _gate(repo, "--base", "base", "--checks", "categories")
+        self.assertEqual(code, 1, out)
+        self.assertIn("cannot be read", str(_violations(report, "categories")[0]["message"]))
+
+
+class StepWordingTests(unittest.TestCase):
+    def test_more_ways_of_marking_a_step_are_reported(self):
+        for line in (f"{STEP}07 verified by Ahmad", f"{STEP}11 green", "MIC" + " 06 passed", f"{STEP}08 passed, no issues",
+                     f"{STEP}09 passed; nothing remains", "MIC" + "_10: done"):
+            with self.subTest(line=line):
+                repo = _repo(self)
+                _write(repo, "docs/ACCEPT.md", line + "\n")
+                self.assertEqual(_gate(repo, "--base", "base", "--checks", "mic")[0], 1)
+
+    def test_a_negated_mark_is_not_reported(self):
+        for line in (f"{STEP}07 is not yet verified", f"{STEP}06–12 remain MANUAL-PENDING",
+                     f"{STEP}09 is never marked done by an agent"):
+            with self.subTest(line=line):
+                repo = _repo(self)
+                _write(repo, "docs/ACCEPT.md", line + "\n")
+                self.assertEqual(_gate(repo, "--base", "base", "--checks", "mic")[0], 0)
+
+
+class CrashTests(unittest.TestCase):
+    def test_a_check_that_crashes_fails_in_the_json_and_the_others_still_run(self):
+        repo = _repo(self)
+        code, report, out = _gate(repo, "--base", "base", "--checks", "ruff,append_only",
+                                  "--python", str(repo.parent / "no-such-python"))
+        self.assertEqual(code, 1, out)
+        self.assertIn("crashed", str(_violations(report, "ruff")[0]["message"]))
+        self.assertEqual(_statuses(report)["append_only"], "pass")
+
+
+class HistoryRoundOneTests(unittest.TestCase):
+    def test_round_zero_is_assumed_and_a_batch_name_matches_only_its_own_branch(self):
+        repo = _repo(self)
+        _git(repo, "checkout", "-q", "-b", "fix/sec-s2-file-effects", "main")
+        _write(repo, "effects.txt", "x\n")
+        _commit(repo, "fix: effects")
+        _git(repo, "checkout", "-q", "main")
+        _git(repo, "merge", "-q", "--no-ff", "-m", "Merge branch 'fix/sec-s2-file-effects'", "fix/sec-s2-file-effects")
+        reviews = _temp(self, "gate-reviews-")
+        (reviews / "effects.review.json").write_text(json.dumps({"round": 0, "verdict": "approve"}), "utf-8")
+        (reviews / "sec-s2-file-effects.review.json").write_text(json.dumps({"round": True, "verdict": "approve"}),
+                                                                   "utf-8")
+        code, report, out = _gate(repo, "--history", "--reviews", str(reviews), "--ref", "main")
+        self.assertEqual(code, 0, out)
+        rows = {row["batch"]: row for row in report["batches"]}  # type: ignore[union-attr]
+        self.assertEqual(rows["effects"]["rounds_source"], "assumed")
+        self.assertFalse(rows["effects"]["merged"])
+        self.assertTrue(rows["sec-s2-file-effects"]["merged"])
+        self.assertEqual(rows["sec-s2-file-effects"]["rounds_source"], "assumed")
+
+
+class BaseCheckTests(unittest.TestCase):
+    def test_an_uncertified_base_is_advised_and_fails_only_when_required(self):
+        repo = _repo(self)
+        code, report, out = _gate(repo, "--base", "base", "--checks", "base")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(_statuses(report)["base"], "advisory")
+        self.assertEqual(len(_all(report, "advisories", "base")), 1)
+        self.assertEqual(_gate(repo, "--base", "base", "--checks", "base", "--require-certified")[0], 1)
+
+
+class EntryFileTests(unittest.TestCase):
+    def test_a_batch_that_edits_a_shared_log_is_advised_and_fails_with_strict_logs(self):
+        repo = _repo(self)
+        with (repo / "docs/TESTLOG.md").open("a", encoding="utf-8") as log:
+            log.write("\n## two\n\n- second run\n")
+        code, report, out = _gate(repo, "--base", "base", "--checks", "logs")
+        self.assertEqual(code, 0, out)
+        [advice] = _all(report, "advisories", "logs")
+        self.assertIn("docs/log.d", str(advice["fix"]))
+        self.assertEqual(_gate(repo, "--base", "base", "--checks", "logs", "--strict-logs")[0], 1)
+        code, report, out = _gate(repo, "--base", "base", "--checks", "logs", "--strict-logs", "--integrator")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(report["advisories"], [])
+
+    def test_a_badly_named_entry_file_is_advised(self):
+        repo = _repo(self)
+        _write(repo, "docs/log.d/notes.md", "## x\n")
+        code, report, out = _gate(repo, "--base", "base", "--checks", "logs")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(_all(report, "advisories", "logs")), 1)
+
+    def test_an_entry_file_from_the_base_never_changes(self):
+        repo = _repo(self)
+        _write(repo, "docs/log.d/2026-11-10-old.testlog.md", "## old\n\n- run\n")
+        _commit(repo, "docs: old entry")
+        _git(repo, "tag", "-f", "base")
+        _write(repo, "docs/log.d/2026-11-10-old.testlog.md", "## old\n\n- run, corrected\n")
+        code, report, out = _gate(repo, "--base", "base", "--checks", "append_only")
+        self.assertEqual(code, 1, out)
+        self.assertIn("new entry file", str(_violations(report, "append_only")[0]["fix"]))
+
+    def test_collect_is_the_integrators_and_appends_each_entry_once_in_its_own_commit(self):
+        repo = _repo(self)
+        _write(repo, "docs/log.d/2026-11-11-feature.testlog.md", "## 2026-11-11 — feature\n\n- ran it\n")
+        _write(repo, "docs/log.d/2026-11-11-feature.decisions.md", "## 2026-11-11 — feature\n\n- chose it\n")
+        _commit(repo, "docs: entries")
+        self.assertEqual(_gate(repo, "--collect")[0], 2)
+        code, report, out = _gate(repo, "--collect", "--integrator")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(report["collected"]), 2)  # type: ignore[arg-type]
+        log = (repo / "docs/TESTLOG.md").read_text(encoding="utf-8")
+        self.assertTrue(log.startswith("# Test log\n\n## one\n\n- first run\n"))
+        self.assertIn("<!-- collected from docs/log.d/2026-11-11-feature.testlog.md -->\n## 2026-11-11", log)
+        self.assertIn("chose it", (repo / "docs/DECISIONS.md").read_text(encoding="utf-8"))
+        self.assertEqual(_git(repo, "log", "-1", "--format=%s"), "docs(logs): collect 2 entries from docs/log.d")
+        self.assertEqual(_git(repo, "status", "--porcelain", "--untracked-files=no"), "")
+        code, report, out = _gate(repo, "--collect", "--integrator")
+        self.assertEqual((code, report["collected"]), (0, []), out)
+        code, _, out = _gate(repo, "--base", "base", "--checks", "append_only,logs,commits", "--integrator",
+                             "--strict-logs")
+        self.assertEqual(code, 0, out)
+
+
+def _batch(repo: Path, name: str, *, shared: bool) -> None:
+    """A batch branch from main with its own code file and its log entry: in an entry file, or appended to the
+    shared TESTLOG (the old way)."""
+    _git(repo, "checkout", "-q", "-b", f"fix/{name}", "main")
+    _write(repo, f"src/{name}.py", f"NAME = {name!r}\n")
+    if shared:
+        with (repo / "docs/TESTLOG.md").open("a", encoding="utf-8") as log:
+            log.write(f"\n## {name}\n\n- ran {name}\n")
+    else:
+        _write(repo, f"docs/log.d/2026-11-11-{name}.testlog.md", f"## {name}\n\n- ran {name}\n")
+    _commit(repo, f"feat: {name}")
+
+
+def _integrate(case: unittest.TestCase, *, shared: bool) -> tuple[Path, str]:
+    """Two batches merged into integrate (the second after the first), logs collected when they are entry files;
+    the first batch's merge commit."""
+    repo = _repo(case)
+    for name in ("batch-a", "batch-b"):
+        _batch(repo, name, shared=shared)
+    _git(repo, "checkout", "-q", "-b", "integrate", "main")
+    _git(repo, "merge", "-q", "--no-ff", "-m", "Merge branch 'fix/batch-a' into integrate", "fix/batch-a")
+    first = _git(repo, "rev-parse", "HEAD")
+    _git(repo, "merge", "-q", "--no-ff", "-m", "Merge branch 'fix/batch-b' into integrate", "fix/batch-b",
+         check=False)
+    if not shared:
+        case.assertEqual(_git(repo, "diff", "--name-only", "--diff-filter=U"), "", "entry files never conflict")
+    if shared and _git(repo, "diff", "--name-only", "--diff-filter=U"):
+        # Both appended at the end: the integrator keeps both entries, as the S2 integration did.
+        _write(repo, "docs/TESTLOG.md", "# Test log\n\n## one\n\n- first run\n\n## batch-a\n\n- ran batch-a\n"
+               "\n## batch-b\n\n- ran batch-b\n")
+        _git(repo, "add", "docs/TESTLOG.md")
+        _git(repo, "commit", "-q", "--no-edit")
+    if not shared:
+        code, _, out = _gate(repo, "--collect", "--integrator")
+        case.assertEqual(code, 0, out)
+    return repo, first
+
+
+class EntryFileRevertTests(unittest.TestCase):
+    def test_a_batch_merge_with_entry_files_reverts_cleanly_after_a_later_batch_and_the_collection(self):
+        repo, first = _integrate(self, shared=False)
+        done = subprocess.run(["git", "-C", str(repo), "revert", "--no-edit", "-m", "1", first], capture_output=True,
+                              text=True, check=False, env=GIT_ENV)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertFalse((repo / "src/batch-a.py").exists())
+        self.assertTrue((repo / "src/batch-b.py").exists())
+        self.assertIn("ran batch-a", (repo / "docs/TESTLOG.md").read_text(encoding="utf-8"),
+                      "the collected record stays; the revert removes the batch, not the history of it")
+
+    def test_the_same_batches_appending_to_the_shared_log_do_not_revert_cleanly(self):
+        repo, first = _integrate(self, shared=True)
+        done = subprocess.run(["git", "-C", str(repo), "revert", "--no-edit", "-m", "1", first], capture_output=True,
+                              text=True, check=False, env=GIT_ENV)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("docs/TESTLOG.md", done.stdout + done.stderr)
+        subprocess.run(["git", "-C", str(repo), "revert", "--abort"], capture_output=True, check=False, env=GIT_ENV)
+
+    def test_history_measures_the_difference(self):
+        reviews = _temp(self, "gate-reviews-")
+        for name in ("batch-a", "batch-b"):
+            (reviews / f"{name}.review.json").write_text(json.dumps({"round": 1, "verdict": "approve"}), "utf-8")
+        for shared, clean in ((False, True), (True, False)):
+            with self.subTest(shared=shared):
+                repo, _ = _integrate(self, shared=shared)
+                code, report, out = _gate(repo, "--history", "--reviews", str(reviews), "--ref", "integrate")
+                self.assertEqual(code, 0, out)
+                rows = {row["batch"]: row for row in report["batches"]}  # type: ignore[union-attr]
+                self.assertEqual(rows["batch-a"]["revert_clean"], clean)
 
 
 if __name__ == "__main__":

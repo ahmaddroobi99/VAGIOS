@@ -1,0 +1,268 @@
+"""What the development gate (voice_os.devgate) reads from git: three states of the repository and the lines a branch
+added, read so that no content can pass for a header.
+
+A state is HEAD, the index or the working tree (RevTree, IndexTree, WorkTree). The gate judges each, because the
+rule is "commit only on exit 0" and what a commit takes is the index, while HEAD already holds the branch's earlier
+commits. The added lines are those of every commit of the branch, of the index and of the working tree, and the
+lines of each commit message (scan). A patch is parsed by its hunk counts (``@@ -a,b +c,d @@``): a content line that
+starts with "++ " shows as "+++ ..." and would read as a file header in a parser that looks only at prefixes.
+"""
+
+from __future__ import annotations
+
+import re
+import subprocess
+from dataclasses import dataclass, field
+from pathlib import Path
+
+UNTRACKED_LIMIT = 2_000_000
+# Settings a user's git configuration could change that the parser relies on.
+_CONFIG = ("-c", "core.quotePath=false", "-c", "color.ui=never", "-c", "diff.noprefix=false",
+           "-c", "diff.mnemonicPrefix=false")
+_PATCH = ("-p", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--src-prefix=a/",
+          "--dst-prefix=b/")
+
+
+class GateError(Exception):
+    """git could not answer: a usage error in main (a base that is not a commit), a check failure inside a check."""
+
+
+def run_git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[bytes]:
+    done = subprocess.run(["git", "-C", str(repo), *_CONFIG, *args], capture_output=True, check=False)
+    if check and done.returncode != 0:
+        raise GateError(f"git {' '.join(args)}: {done.stderr.decode('utf-8', 'replace').strip()}")
+    return done
+
+
+def git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+    done = run_git(repo, *args, check=check)
+    return subprocess.CompletedProcess(done.args, done.returncode, done.stdout.decode("utf-8", "replace"),
+                                       done.stderr.decode("utf-8", "replace"))
+
+
+def out(repo: Path, *args: str) -> str:
+    return git(repo, *args).stdout.strip()
+
+
+def commit_of(repo: Path, ref: str) -> str:
+    done = git(repo, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", check=False)
+    if done.returncode != 0:
+        raise GateError(f"{ref} is not a commit in {repo}")
+    return done.stdout.strip()
+
+
+def _names(raw: bytes) -> list[str]:
+    return [name.decode("utf-8", "replace") for name in raw.split(b"\0") if name]
+
+
+class Tree:
+    """One state of the repository: read a file's bytes (None when it is not there) and list the files under a
+    folder."""
+
+    name = ""
+
+    def __init__(self, repo: Path) -> None:
+        self.repo = repo
+
+    def read(self, path: str) -> bytes | None:
+        raise NotImplementedError
+
+    def list(self, folder: str) -> list[str]:
+        raise NotImplementedError
+
+
+class RevTree(Tree):
+    def __init__(self, repo: Path, rev: str, name: str) -> None:
+        super().__init__(repo)
+        self.rev = rev
+        self.name = name
+
+    def read(self, path: str) -> bytes | None:
+        done = run_git(self.repo, "cat-file", "blob", f"{self.rev}:{path}", check=False)
+        return done.stdout if done.returncode == 0 else None
+
+    def list(self, folder: str) -> list[str]:
+        return _names(run_git(self.repo, "ls-tree", "-r", "-z", "--name-only", self.rev, "--", folder).stdout)
+
+
+class IndexTree(Tree):
+    name = "index"
+
+    def read(self, path: str) -> bytes | None:
+        done = run_git(self.repo, "cat-file", "blob", f":{path}", check=False)
+        return done.stdout if done.returncode == 0 else None
+
+    def list(self, folder: str) -> list[str]:
+        return _names(run_git(self.repo, "ls-files", "-z", "--", folder).stdout)
+
+
+class WorkTree(Tree):
+    name = "working tree"
+
+    def read(self, path: str) -> bytes | None:
+        file = self.repo / path
+        if file.is_symlink() or not file.is_file():
+            return None
+        return file.read_bytes()
+
+    def list(self, folder: str) -> list[str]:
+        listed = _names(run_git(self.repo, "ls-files", "-z", "-c", "-o", "--exclude-standard", "--", folder).stdout)
+        return sorted({name for name in listed if (self.repo / name).is_file() and not (self.repo / name).is_symlink()})
+
+
+def states(repo: Path) -> list[Tree]:
+    """HEAD, the index and the working tree."""
+    return [RevTree(repo, "HEAD", "HEAD"), IndexTree(repo), WorkTree(repo)]
+
+
+@dataclass(frozen=True)
+class Added:
+    path: str
+    line: int
+    text: str
+    source: str  # "commit abc1234", "index", "working tree", "message of abc1234"
+
+
+@dataclass
+class Scan:
+    lines: list[Added] = field(default_factory=list)
+    skipped: list[str] = field(default_factory=list)  # binary or unreadable files, with where they were
+
+
+_HUNK = re.compile(r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+
+
+_ESCAPES = {ord("n"): 10, ord("t"): 9, ord('"'): 34, ord("\\"): 92, ord("a"): 7, ord("b"): 8, ord("f"): 12,
+            ord("r"): 13, ord("v"): 11}
+
+
+def _unquote(text: str) -> str:
+    """A path git C-quoted (core.quotePath=false still quotes a tab, a newline, a quote or a backslash)."""
+    data = text.encode("utf-8")
+    raw = bytearray()
+    index = 0
+    while index < len(data):
+        if data[index] == 92 and index + 1 < len(data):
+            following = data[index + 1]
+            if 48 <= following <= 55:
+                raw.append(int(data[index + 1:index + 4], 8))
+                index += 4
+                continue
+            raw.append(_ESCAPES.get(following, following))
+            index += 2
+            continue
+        raw.append(data[index])
+        index += 1
+    return raw.decode("utf-8", "replace")
+
+
+def _path(header: str) -> str | None:
+    """The path of a "+++ b/path" header (None for /dev/null), C-quoted or not."""
+    name = header[4:]
+    if name.startswith('"') and name.endswith('"'):
+        name = _unquote(name[1:-1])
+    if name == "/dev/null":
+        return None
+    return name[2:] if name.startswith("b/") else name
+
+
+def parse_patch(text: str, source: str, scan: Scan) -> None:
+    """Add the added lines of a patch (git diff -p -U0, or git log -p with a NUL and the commit before each commit's
+    patch) to ``scan``. A hunk's lines are taken by its counts, so no content line is read as a header."""
+    lines = text.split("\n")
+    index = 0
+    where = source
+    path: str | None = None
+    while index < len(lines):
+        line = lines[index]
+        index += 1
+        if line.startswith("\0"):
+            where = f"commit {line[1:8]}"
+            path = None
+        elif line.startswith("diff --git "):
+            path = None
+        elif line.startswith("+++ "):
+            path = _path(line)
+        elif line.startswith("Binary files ") or line.startswith("GIT binary patch"):
+            scan.skipped.append(f"{line} ({where})")
+        elif (hunk := _HUNK.match(line)) is not None:
+            old = int(hunk.group(1)) if hunk.group(1) is not None else 1
+            new = int(hunk.group(3)) if hunk.group(3) is not None else 1
+            number = int(hunk.group(2))
+            while (old > 0 or new > 0) and index < len(lines):
+                body = lines[index]
+                index += 1
+                if body.startswith("\\"):
+                    continue
+                if body.startswith("+"):
+                    if path is not None:
+                        scan.lines.append(Added(path, number, body[1:], where))
+                    number += 1
+                    new -= 1
+                elif body.startswith("-"):
+                    old -= 1
+                else:
+                    number += 1
+                    old -= 1
+                    new -= 1
+
+
+def _untracked(repo: Path, found: Scan) -> None:
+    for name in _names(run_git(repo, "ls-files", "-z", "--others", "--exclude-standard").stdout):
+        file = repo / name
+        if file.is_symlink() or not file.is_file():
+            continue
+        if file.stat().st_size > UNTRACKED_LIMIT:
+            found.skipped.append(f"{name} (untracked, over {UNTRACKED_LIMIT} bytes)")
+            continue
+        data = file.read_bytes()
+        if b"\0" in data:
+            found.skipped.append(f"{name} (untracked, binary)")
+            continue
+        text = data.decode("utf-8", "replace")
+        found.lines.extend(Added(name, number, line, "working tree")
+                           for number, line in enumerate(text.splitlines(), start=1))
+
+
+def _messages(repo: Path, base: str, message_file: Path | None, found: Scan) -> None:
+    for commit in out(repo, "rev-list", f"{base}..HEAD").split():
+        message = out(repo, "log", "-1", "--format=%B", commit)
+        found.lines.extend(Added("(commit message)", number, line, f"message of {commit[:7]}")
+                           for number, line in enumerate(message.splitlines(), start=1))
+    if message_file is not None:
+        text = message_file.read_text(encoding="utf-8", errors="replace")
+        found.lines.extend(Added(str(message_file), number, line, "pending message")
+                           for number, line in enumerate(text.splitlines(), start=1))
+
+
+def _has_head(repo: Path) -> bool:
+    return git(repo, "rev-parse", "--verify", "--quiet", "HEAD", check=False).returncode == 0
+
+
+def scan(repo: Path, base: str, message_file: Path | None) -> Scan:
+    """Every line the branch ever added, for what must never enter the history (a key): in each non-merge commit of
+    base..HEAD, in the index, in the working tree (untracked files whole), and in each commit message and the pending
+    one. A merge's own resolution is covered by the content views (net_scan), not here."""
+    found = Scan()
+    log = git(repo, "log", *_PATCH, "--no-merges", "--format=%x00%H", f"{base}..HEAD").stdout
+    parse_patch(log, "commit", found)
+    if _has_head(repo):
+        parse_patch(git(repo, "diff", "--cached", *_PATCH, "HEAD", "--").stdout, "index", found)
+    parse_patch(git(repo, "diff", *_PATCH, "--").stdout, "working tree", found)
+    _untracked(repo, found)
+    _messages(repo, base, message_file, found)
+    return found
+
+
+def net_scan(repo: Path, base: str, message_file: Path | None) -> Scan:
+    """The lines HEAD, the index and the working tree each have that the base does not, and the commit messages: for
+    what must not be claimed in the repository as it is (a step marked settled). A line added and later removed
+    again on the branch is not a claim."""
+    found = Scan()
+    if _has_head(repo):
+        parse_patch(git(repo, "diff", *_PATCH, base, "HEAD", "--").stdout, "HEAD", found)
+    parse_patch(git(repo, "diff", "--cached", *_PATCH, base, "--").stdout, "index", found)
+    parse_patch(git(repo, "diff", *_PATCH, base, "--").stdout, "working tree", found)
+    _untracked(repo, found)
+    _messages(repo, base, message_file, found)
+    return found
