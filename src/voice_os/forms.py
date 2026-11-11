@@ -760,6 +760,8 @@ def inspect_active(command_line: Any, desktop: Any = None) -> Snapshot:
         except Exception:
             continue
         _collect(node, pyatspi, fields, buttons, unlabeled_box)
+        if _hidden_page(node, pyatspi):
+            continue
         for index in range(min(count, 40)):
             try:
                 stack.append(node.getChildAtIndex(index))
@@ -807,6 +809,16 @@ def _front_window(app: Any, title: str, program: str, pyatspi: Any) -> Any:
                        "touched it. Close the others and ask again.")
     window = f"{program} window" if program else "window of this program"
     raise FormNote(f"I cannot tell which {window} is in front, so I have not touched its form.")
+
+
+def _hidden_page(node: Any, pyatspi: Any) -> bool:
+    """``node`` is a page not showing, a browser's tab behind the one in front: nothing in it is read, filled or
+    pressed, whatever its own fields and buttons say of themselves. A page that cannot be read counts as hidden."""
+    pages = {getattr(pyatspi, name) for name in ("ROLE_DOCUMENT_WEB", "ROLE_DOCUMENT_FRAME") if hasattr(pyatspi, name)}
+    try:
+        return node.getRole() in pages and not node.getState().contains(pyatspi.STATE_SHOWING)
+    except Exception:
+        return True
 
 
 def _focused(desktop: Any) -> tuple[int, str, str] | None:

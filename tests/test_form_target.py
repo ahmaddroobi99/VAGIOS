@@ -205,6 +205,7 @@ def _bus(*apps):
     """pyatspi as voice_os.forms uses it: its roles and states, and a desktop of ``apps``."""
     return SimpleNamespace(
         ROLE_FRAME="frame", ROLE_DIALOG="dialog", ROLE_WINDOW="window", ROLE_PUSH_BUTTON="push button",
+        ROLE_DOCUMENT_WEB="document web",
         ROLE_TEXT="text", ROLE_ENTRY="entry", ROLE_PASSWORD_TEXT="password text", STATE_SHOWING="showing",
         STATE_ACTIVE="active", STATE_EDITABLE="editable", STATE_REQUIRED="required",
         STATE_INVALID_ENTRY="invalid entry", Registry=SimpleNamespace(getDesktop=lambda _index: list(apps)),
@@ -349,3 +350,30 @@ def test_a_second_submit_button_shown_after_the_ask_cannot_spend_the_approval():
     assert presses == []
     assert said == "The form changed. Ask to submit again so I can check the new form. I have not submitted it."
 
+
+def _tabs(events, *, behind_says_showing):
+    """Firefox's window in front, FORM, with two tabs: the one in front, and one behind it (last, so a walk meets its
+    form first) whose page is not showing. ``behind_says_showing``: its fields and buttons still say they show."""
+    def page(name, showing):
+        inside = {"editable", "required", "showing"} if showing or behind_says_showing else {"editable", "required"}
+        button = ("showing",) if showing or behind_says_showing else ()
+        return _Node("document web", name, ("showing",) if showing else (), [
+            _Node("entry", "First name", inside, events=events, window=name),
+            _Node("entry", "Email", inside, events=events, window=name),
+            _Node("push button", "Submit", button, events=events, window=name),
+        ])
+
+    return _Node("frame", FORM, {"showing", "active"}, [page("tab in front", True), page("tab behind", False)])
+
+
+@pytest.mark.parametrize("behind_says_showing", [True, False])
+def test_approve_submit_presses_the_button_of_the_tab_in_front_not_one_of_a_tab_behind(monkeypatch,
+                                                                                         behind_says_showing):
+    events = []
+    session = bus_session(monkeypatch, _tabs(events, behind_says_showing=behind_says_showing))
+
+    session.handle("submit")
+    session.confirm_submit()
+
+    # Before this fix, when the tab behind's controls say they show: [("tab behind", "Submit", "pressed")].
+    assert events == [("tab in front", "Submit", "pressed")]

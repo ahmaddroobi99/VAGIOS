@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.test_form_target import FORM, OTHER, _window, bus_session
+from tests.test_form_target import FORM, OTHER, _tabs, _window, bus_session
 from voice_os.audit import AuditLog
 from voice_os.forms import Button, Field, FormSession, Snapshot
 
@@ -199,3 +199,15 @@ def test_approve_fill_writes_into_the_window_in_front_not_into_another_window_of
 
     # Before this fix: [("Checkout — Mozilla Firefox", "First name", "Ada")], written into the other window.
     assert events == [(FORM, "First name", "Ada")]
+
+
+@pytest.mark.parametrize("behind_says_showing", [True, False])
+def test_approve_fill_writes_into_the_tab_in_front_not_into_a_tab_behind(monkeypatch, behind_says_showing):
+    events = []
+    session = bus_session(monkeypatch, _tabs(events, behind_says_showing=behind_says_showing))
+
+    session.handle(FILL)
+    session.approve_fill()
+
+    # Before this fix, when the tab behind's fields say they show: [("tab behind", "First name", "Ada")].
+    assert events == [("tab in front", "First name", "Ada")]
