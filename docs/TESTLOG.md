@@ -2990,3 +2990,24 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9`.
 - `--history --ref 2983a55`: 16 review files (this batch's round-1 review is one), 15 approved, 6 assumed, mean
   rounds 2.0, mean β^N 0.763, 10 merges: 0 merge commits revert cleanly, 7 only in shared docs. Table:
   `…/ps2-dev-gate.round1.history.md`.
+
+## 2026-11-11 — ps2-dev-gate review round 2
+
+- Fail-before: the 10 new test classes on cb94a21 (`flock … pytest -q -p no:cacheprovider tests/test_gate.py -k
+  "MergeResolution or BinarySecret or …"`): **26 failed, 8 passed, 5 subtests passed in 9.52s**. The passes are
+  controls (the attribute case untracked, a log.d entry stays immutable, exempt step wordings, the refusals of
+  `--committed` that argparse already rejected). Output: `state/backups/program/s2-2026-11-11/ps2-dev-gate.round2-before.txt`.
+- Each commit's staged tree was checked out alone into a scratch folder and tested there: `tests/test_gate.py` 69,
+  76, 78, 79, 83 passed (68a670e, 2cd659c, 901ea94, 62c8751, de05742); ruff and `mypy --strict` on devgate, devgit,
+  devlogs clean each time. PASS.
+- `flock /home/ahmad/Desktop/OS/state/pytest.lock /home/ahmad/Desktop/OS/.venv/bin/python -m pytest -q -p
+  no:cacheprovider tests/test_gate.py tests/test_size_budget.py tests/test_secret_withholding.py`: **108 passed, 236
+  subtests passed in 39.42s**. PASS.
+- `flock … mypy --strict src`: Success, 126 source files. `ruff check src tests scripts`: clean.
+  `scripts/capability_catalog.py --check`: up to date. PASS.
+- `scripts/gate.py --base eefa1f0 --message-file <msg>` before each of the six commits: exit 0, advisories base
+  (eefa1f0 uncertified) and logs (this branch appends to DECISIONS/TESTLOG). The gate flagged one draft comment
+  before the first commit (a step example and a compound mark word in devgate.py); reworded. `scripts/gate.py
+  --base eefa1f0 --committed` at de05742: exit 0, the same advisories.
+- No gate-test-* folder left by these runs (TMPDIR in the session scratchpad: 0). The 33 left in /tmp by the round-2
+  review's own probe remain.

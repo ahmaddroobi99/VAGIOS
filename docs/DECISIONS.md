@@ -2899,3 +2899,41 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9` (24ad410 + the reviewe
   interpreter.
 - This branch still appends to DECISIONS/TESTLOG as instructed: the gate reports that as 2 advisories.
 - **Not done:** the gate does not guard pyproject.toml tool settings (documented in §4).
+
+## 2026-11-11 — ps2-dev-gate review round 2
+
+Review: state/backups/program/s2-2026-11-11/ps2-dev-gate.review.json (round 2, request_changes; 2 must, 8 should).
+
+- **Merge resolutions (must 1):** `check_secrets` scans the history (non-merge commits, index, working tree,
+  untracked, messages) and also `net_scan` (HEAD, index and working tree against the base). A key added in a merge
+  commit's own resolution is in HEAD's content, so it fails with the default base and with `--base`. Alternative:
+  `git log --diff-merges=dense-combined`; not taken, because the `@@@` hunk form needs a second parser, and the
+  content view already exists. The content view adds no false finding: with an older `--base`, main's commits after
+  it are already in the history scan.
+- **status.d (must 2):** `docs/status.d/` is exempt from append_only. A batch overwrites its own status file (a
+  rework branch cut from main too), and the integrator removes it when folding it into STATUS.md. `docs/log.d`
+  entries on the base stay immutable for everyone. Rewording the row instead was rejected: an immutable status
+  file can never be updated by a rework or cleaned up.
+- **AGENTS.md proposal (must 2):** PS2_WORKFLOW §6 now lists every edit: §1 step 1, §1 step 5, the §2 rows and its
+  resume sentence, §5's first rule, §7's second rule. AGENTS.md is not changed; the main session applies it after
+  approval of this round.
+- **Binary files:** every patch is read with `--text`, and untracked files with a NUL byte are scanned. A file over 2
+  MB in any state is left out of every patch (a pathspec exclude) and is an advisory naming it, because `--text`
+  overrides `core.bigFileThreshold` (checked: a 3 MB random file was diffed in full).
+- **Advice:** a new `Check.advice` list is advisory in every mode (large files, an entry named for another batch), so
+  `--strict-logs` does not turn a rework branch's other name into a failure.
+- **Collect markers:** an entry counts as collected only when a whole line of the target is its marker. A
+  marker-shaped line inside an entry is escaped (`&lt;!--`) when appended, rather than refused: refusing would block
+  the integrator forever on an entry that is already on main and immutable.
+- **Step window:** the three-word negation window stops at , ; : . ! ? a bracket, an en/em dash or a spaced hyphen. A
+  hyphen inside a word is not a clause end (the step's own hyphen). Remaining misses are listed in §4.
+- **Entry names:** the date must be a real date (datetime). The batch part is compared with the branch name's last
+  part; a mismatch is advice, skipped with `--integrator`.
+- **--committed:** judges HEAD alone and fails on HEAD violations, for reviewers and integrators. Tool checks fail
+  under it unless the index and working tree match HEAD, since they can only read the working tree;
+  `--message-file` and `--fix` are refused with it. The default stays the pre-commit mode: a HEAD-only violation
+  that the index fixes is a warning. The `git commit -a` / `-- <paths>` caveat is in §4.
+- **Smaller:** `devgit._path` drops git's trailing tab; `certification()` also reads the base's
+  `docs/log.d/*.testlog.md`; `--collect` exits 2 with a message on non-UTF-8 input; the mic check judges commit
+  messages with every state.
+- This branch still appends to DECISIONS/TESTLOG, as before: the gate reports it as the logs advisory.
