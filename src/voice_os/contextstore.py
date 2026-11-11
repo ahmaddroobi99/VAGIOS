@@ -37,12 +37,13 @@ import re
 import sqlite3
 import time
 import urllib.parse
+from datetime import datetime, timezone
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from voice_os.paths import open_private, set_aside, write_private
+from voice_os.paths import open_private, prune_set_aside, set_aside, set_aside_copies, write_private
 
 if TYPE_CHECKING:
     from voice_os.files import ApprovedRoot
@@ -557,6 +558,8 @@ class ContextStore:
         self._partial: set[tuple[str, str]] = set()
         # The forgets that wait are in forgets_path.
         self.forgets_kept = False
+        # How many files of damaged copies set aside the last forget_all deleted (said by "forget the context").
+        self.copies_removed = 0
         # What is remembered, and what expired, by scope (scope_of): ``entries`` and ``expired`` are the current
         # scope's, the one the session's notes hold (enter).
         self._scoped: dict[str, dict[str, Entry]] = {}
@@ -620,6 +623,18 @@ class ContextStore:
         """state/context-forgets.json beside the file: the forgets the file refused, by scope and item name only."""
         return None if self.path is None else self.path.with_name(f"{self.path.stem}-forgets.json")
 
+    def _moment(self) -> datetime:
+        return datetime.fromtimestamp(self.clock(), timezone.utc)
+
+    def _copied(self) -> list[Path]:
+        """The files whose damaged copies voice_os.paths.set_aside keeps beside them: the memory file and the forgets
+        file."""
+        return [] if self.path is None or self.forgets_path is None else [self.path, self.forgets_path]
+
+    def set_aside_left(self) -> list[Path]:
+        """The damaged copies of the memory file and the forgets file still on disk."""
+        return [copy for copied in self._copied() for copy in set_aside_copies(copied)]
+
     def _tell(self, problem: str) -> None:
         """One more thing to say once at start (problem): each is kept, none replaces another."""
         self.problem = f"{self.problem} {problem}" if self.problem else problem
@@ -634,7 +649,7 @@ class ContextStore:
         found = _read_forgets(where)
         if found is None:
             with contextlib.suppress(OSError):
-                set_aside(where)
+                set_aside(where, self._moment())
             self._tell(f"I could not read {where.name}, so I set it aside: something you asked me to forget may "
                        "still be remembered. Say forget the context to be sure.")
             return
@@ -667,6 +682,9 @@ class ContextStore:
 
     def _open(self) -> None:
         if self.path is not None:
+            # Copies of a damaged file set aside earlier are kept SET_ASIDE_SECONDS, as long as what they held.
+            for copied in self._copied():
+                prune_set_aside(copied, now=self.clock())
             # Made 600 before SQLite opens it (SQLite would make it 644); its journal takes the same mode.
             os.close(open_private(self.path, os.O_WRONLY))
             self._load_forgets()
@@ -691,7 +709,7 @@ class ContextStore:
             if self.path is None:
                 raise
             self._let_go_held()
-            aside = set_aside(self.path)
+            aside = set_aside(self.path, self._moment())
             self._tell(f"I could not read what I remembered in {self.path.name}, so I set the file aside as "
                        f"{aside.name} and started with nothing remembered.")
             os.close(open_private(self.path, os.O_WRONLY))
@@ -1170,6 +1188,8 @@ class ContextStore:
             gone.clear()
         self._expired_paths.clear()
         self._apply_scopes([(ALL, [], [ALL])])
+        # The copies of a damaged memory file set aside hold remembered items too: they go with the rest.
+        self.copies_removed = sum(prune_set_aside(copied, keep=0) for copied in self._copied())
         return said
 
     def remembered_only(self, name: str, notes: dict[str, Any]) -> bool:
@@ -1210,7 +1230,7 @@ class ContextStore:
         except (sqlite3.Error, OSError) as error:
             self.failed = f"{type(error).__name__}: {error}"[:200]
             return False
-        return count == 0 and not self.waiting() and not any(self._scoped.values())
+        return count == 0 and not self.waiting() and not any(self._scoped.values()) and not self.set_aside_left()
 
     def run_only(self) -> bool:
         """True when nothing is kept on disk: the command line's memory, or the window's when its file could not be

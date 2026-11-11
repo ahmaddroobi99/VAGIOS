@@ -57,7 +57,7 @@ from datetime import date, datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 from typing import Any
 
-from voice_os.paths import set_aside, write_private
+from voice_os.paths import prune_set_aside, set_aside, write_private
 
 SAY, RUN = "say", "run"
 ONCE, AFTER, DAILY, WEEKDAYS, EVENT = "once", "after", "daily", "weekdays", "event"
@@ -665,6 +665,8 @@ class ScheduleBook:
         self.clock = clock
         self.problem = ""
         self.lock = threading.RLock()
+        # Copies of a damaged file set aside earlier are kept for paths.SET_ASIDE_SECONDS.
+        prune_set_aside(path)
         self.items, self.last_id, why = _load(path)
         if why:
             try:

@@ -42,7 +42,7 @@ from types import MappingProxyType
 from typing import Any
 
 from voice_os.contracts import ActionSpec, Outcome
-from voice_os.paths import open_private, private_dir, set_aside
+from voice_os.paths import open_private, private_dir, prune_set_aside, set_aside
 from voice_os.recovery import FAILURES
 from voice_os.snapshot import KEEP_CHARS, ContextSnapshot
 
@@ -173,6 +173,8 @@ class TaskStore:
         # Said once by the actor: the file could not be read, so it was set aside and an empty one started.
         self.problem = ""
         if path is not None:
+            # Copies of a damaged file set aside earlier are kept for paths.SET_ASIDE_SECONDS.
+            prune_set_aside(path)
             # Made 600 before SQLite opens it (SQLite would make it 644); its journal takes the same mode.
             os.close(open_private(path, os.O_WRONLY))
         try:

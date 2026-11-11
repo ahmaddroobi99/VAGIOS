@@ -604,6 +604,8 @@ def run_forget_context(_arguments: dict[str, str], ctx: Any) -> str:
             "remembered")
     if memory is not None:
         memory.forget_all(ctx.notes)
+        if getattr(memory, "copies_removed", 0):
+            what += ", and the damaged copies of the memory file I had set aside"
         refused = memory.not_removed(one=False)
         if refused:
             # Not verified (no DONE_NOTE): the file still holds them until a write-through succeeds.

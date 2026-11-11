@@ -536,6 +536,47 @@ class DamageTests(Base):
         # What the file held before it was deleted is not written back.
         self.assertNotIn(b"old.txt", self.raw())
 
+    def _garbage(self) -> None:
+        self.state.mkdir(mode=0o700, exist_ok=True)
+        self.path.write_bytes(os.urandom(4096))
+
+    def copies(self) -> list[str]:
+        return sorted(path.name for path in self.state.iterdir() if ".corrupt-" in path.name)
+
+    def test_a_copy_set_aside_is_kept_as_long_as_what_it_held_and_then_deleted(self):
+        """S3 2026-11-11 memory/corrupt-copies-kept-forever: a set-aside copy of the memory file stayed for ever."""
+        self._garbage()
+        self.store()
+        self.assertEqual(len(self.copies()), 1)
+        self.clock.now += RETENTION_SECONDS - 1
+        self.store()
+        self.assertEqual(len(self.copies()), 1)
+        self.clock.now += 1
+        self.store()
+        self.assertEqual(self.copies(), [])
+
+    def test_forget_the_context_deletes_the_set_aside_copies_says_so_and_is_verified(self):
+        self._garbage()
+        store = self.store()
+        (self.state / "context-forgets.json.corrupt-20261101T000000Z").write_text("{}", encoding="utf-8")
+        self.assertEqual(len(self.copies()), 2)
+        ctx = SimpleNamespace(notes={}, memory=store)
+        said = run_forget_context({}, ctx)
+        self.assertIn("and the damaged copies of the memory file I had set aside", said)
+        self.assertEqual(self.copies(), [])
+        self.assertEqual(verify_forget_context({}, ctx, said)[0], True)
+        # With none left, nothing about them is said.
+        self.assertNotIn("set aside", run_forget_context({}, SimpleNamespace(notes={}, memory=self.store())))
+
+    def test_a_copy_that_could_not_be_deleted_fails_the_check_of_forget_the_context(self):
+        self._garbage()
+        store = self.store()
+        ctx = SimpleNamespace(notes={}, memory=store)
+        with mock.patch("voice_os.paths.Path.unlink", side_effect=PermissionError("read-only")):
+            said = run_forget_context({}, ctx)
+        self.assertEqual(len(self.copies()), 1)
+        self.assertEqual(verify_forget_context({}, ctx, said), (False, said))
+
     def test_an_error_reading_rows_sets_the_file_aside_instead_of_stopping_the_start(self):
         self.store().sync({OPENED_FILE: "/home/a/Documents/notes.txt"})
         with mock.patch.object(ContextStore, "_take", side_effect=RuntimeError("unexpected")):

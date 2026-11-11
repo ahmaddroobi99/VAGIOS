@@ -9,6 +9,7 @@ helpers never change what they did not create.
 import contextlib
 import os
 import tempfile
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -80,31 +81,94 @@ def write_private(path: Path, text: str) -> None:
     _sync_folder(path.parent)
 
 
+# How long a state file set aside (set_aside) is kept for a look, and how many copies of one file at most: a copy of
+# private context is not kept longer than what it held would have been (voice_os.contextstore.RETENTION_SECONDS).
+SET_ASIDE_SECONDS = 7 * 24 * 3600.0
+SET_ASIDE_KEEP = 3
+_SIDE_FILES = ("-journal", "-wal", "-shm")
+
+
 def set_aside(path: Path, now: datetime | None = None) -> Path:
     """Move a state file that cannot be read out of the way, kept for a look later: ``<name>.corrupt-<UTC time>``,
     mode 600, with SQLite's journal files beside it (``-journal``, ``-wal``, ``-shm``) moved under the same new name,
-    so a database made again at ``path`` never meets the old file's journal. Returns the new path."""
-    stamp = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    so a database made again at ``path`` never meets the old file's journal. Returns the new path.
+
+    The copy's modification time becomes ``now`` (the time it was set aside, which prune_set_aside counts its age
+    from), and the copies of ``path`` older than SET_ASIDE_SECONDS, or beyond the SET_ASIDE_KEEP newest, are deleted."""
+    moment = now or datetime.now(timezone.utc)
+    stamp = moment.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     target = path.with_name(f"{path.name}.corrupt-{stamp}")
     number = 1
     while target.exists() or target.is_symlink():
         number += 1
         target = path.with_name(f"{path.name}.corrupt-{stamp}-{number}")
     os.rename(path, target)
-    _private_file(target)
-    for suffix in ("-journal", "-wal", "-shm"):
+    _private_file(target, moment.timestamp())
+    for suffix in _SIDE_FILES:
         side = path.with_name(path.name + suffix)
         if side.exists() or side.is_symlink():
             moved = target.with_name(target.name + suffix)
             os.rename(side, moved)
-            _private_file(moved)
+            _private_file(moved, moment.timestamp())
+    prune_set_aside(path, now=moment.timestamp())
     return target
 
 
-def _private_file(path: Path) -> None:
-    """Mode 600 for a file this module just renamed; a link is left alone (chmod would change what it points at)."""
+def set_aside_copies(path: Path) -> list[Path]:
+    """The copies of ``path`` set_aside made that are still there (journal files beside them included)."""
+    prefix = f"{path.name}.corrupt-"
+    try:
+        return sorted(entry for entry in path.parent.iterdir() if entry.name.startswith(prefix))
+    except OSError:
+        return []
+
+
+def prune_set_aside(path: Path, *, now: float | None = None, max_age: float = SET_ASIDE_SECONDS,
+                    keep: int = SET_ASIDE_KEEP) -> int:
+    """Delete the copies of ``path`` set_aside made that are ``max_age`` seconds old or older (by their modification
+    time, the time they were set aside), and all but the ``keep`` newest; a copy's journal files go with it. A copy
+    that cannot be deleted stays. ``keep`` 0 deletes every copy ("forget the context"). How many files went."""
+    moment = time.time() if now is None else now
+    groups: dict[str, list[Path]] = {}
+    for copy in set_aside_copies(path):
+        name = copy.name
+        for suffix in _SIDE_FILES:
+            name = name.removesuffix(suffix)
+        groups.setdefault(name, []).append(copy)
+
+    def changed(name: str) -> float:
+        try:
+            return os.lstat(path.with_name(name)).st_mtime
+        except OSError:
+            return max((_mtime(copy) for copy in groups[name]), default=0.0)
+
+    newest = sorted(groups, key=lambda name: (changed(name), name), reverse=True)
+    removed = 0
+    for index, name in enumerate(newest):
+        if index < keep and moment - changed(name) < max_age:
+            continue
+        for copy in groups[name]:
+            try:
+                copy.unlink()
+            except OSError:
+                continue
+            removed += 1
+    return removed
+
+
+def _mtime(path: Path) -> float:
+    try:
+        return os.lstat(path).st_mtime
+    except OSError:
+        return 0.0
+
+
+def _private_file(path: Path, moment: float) -> None:
+    """Mode 600, and ``moment`` as its modification time, for a file this module just renamed; a link is left alone
+    (chmod would change what it points at)."""
     if not path.is_symlink():
         os.chmod(path, 0o600)
+        os.utime(path, (moment, moment))
 
 
 def _sync_folder(folder: Path) -> None:
