@@ -15,6 +15,8 @@ independent review; acceptance gate**.
 
 ## Resume here
 
+- **sec-s2-addon-install-hardening, 2026-11-11:** on `fix/sec-s2-addon-install-hardening` (base `24ad410`), reworked after review, pending re-review; not merged or pushed. The install prompt is clicked only when its heading is "Add <the approved add-on>?", on its OCR-read Add; the page's address is read before Add to Firefox; allowed_page refuses backslash/whitespace/userinfo/port URLs; a profile must be `state/firefox-<name>`. Live prompt click MANUAL-PENDING. Record: `state/backups/program/s2-2026-11-11/sec-s2-addon-install-hardening.md`.
+
 - **screen-capture-private (F14), 2026-11-11 00:20 MST:** on `fix/screen-capture-private` (base `8eff52d`), pending review; not merged or pushed. No OCR read keeps a window picture on disk any more: `Screen.words` deletes its screenshot as soon as it is read, the add-on installer finds its buttons in the same picture held in memory (`Screen.shot`), and its failure pictures are gone. Record: `state/backups/program/overnight-2026-11-11/screen-capture-private.md`. Old `state/debug/*.png` files stay until Ahmad deletes them.
 
 - **p8-benchmark (Phase 8 M8.5), 2026-11-11 00:30 MST:** built on `feat/p8-benchmark` (worktree

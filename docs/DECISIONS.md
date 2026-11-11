@@ -2041,3 +2041,38 @@ Reviewer verdict `changes_requested` (state/backups/program/overnight-2026-11-11
   must stop recovery. The per-task count is not persisted: after a restart a resumed task may use 3 again. Page
   failed and browser not running get one try (2 s), not the network's three. App relaunch/reacquire, replan by
   class and the auth-wall class are not built.
+
+## 2026-11-11 — sec-s2-addon-install-hardening: the Firefox add-on install path
+
+Branch `fix/sec-s2-addon-install-hardening` from `24ad410`; not merged or pushed. All four items reproduced on an
+export of 24ad410 (`tests/test_addon_prompt.py`, first version: 28 failed, 4 passed there). Reworked after the
+independent review (`state/backups/program/s2-2026-11-11/sec-s2-addon-install-hardening.review.json`); the first
+version is kept as branch `backup/sec-s2-addon-install-hardening-r1` (3e4eb6e).
+
+- **The install prompt is checked before any click** (s2-addon-prompt-clicked-by-geometry). Before, `_settle` clicked
+  an Add/Cancel pair or the rightmost Photon-blue box on the page itself whenever no prompt was found (up to 3 times),
+  and `_click_prompt` fell back to the rightmost blue button; nothing checked which add-on the prompt was for. Now a
+  click happens only in a prompt window of the throwaway profile (`_find_prompt`, unchanged) whose heading is
+  "Add <exactly the add-on's name>?" (`names_addon`: the line starts with Add, the name's words follow, the last ends
+  with "?"; a heading wrapped onto the next OCR line counts; a permission line that ends with the name does not),
+  and only on its OCR-read "Add" right of "Cancel" (`_confirm_add`). The geometric pick `screen.choose_confirm_button`
+  is removed (AGENTS.md §6). Cost: if OCR cannot read the white-on-blue Add, the install stops with "<name> was not
+  installed." and nothing is clicked; whether OCR reads it on the real prompt is MANUAL-PENDING.
+- **The page's final address is read before Add to Firefox** (review). The title was the only proof the window still
+  showed the listing. `_require_amo_address` reads the address bar (`pagecontrol.read_address`: Ctrl+L, Ctrl+Insert
+  only while the throwaway window is in front, the clipboard put back) before the page button is pressed, in
+  `_download` and in `_settle`'s second press; an address that fails `allowed_page`, or none, stops the install with
+  a sentence saying why. Alternative kept out: the bridge add-on, which the throwaway profile does not have.
+- **allowed_page reads a URL as Firefox does** (s3-allowed-page-url-parse-mismatch). It refused only a wrong scheme or
+  hostname as urlparse saw it, so `https://evil.example\@addons.mozilla.org/x` (Firefox's host: evil.example) and a URL
+  followed by a newline and another address passed. Now the URL must be printable ASCII with no backslash or
+  whitespace, scheme https, and netloc exactly `addons.mozilla.org` (no userinfo, port or trailing dot).
+- **safe_profile is an allowlist** (s3-safe-profile-denylist). It refused only two daily roots and one profile name,
+  so `~/.config/mozilla/firefox/abc.default-release` or a Flatpak profile was accepted. Now the resolved folder must
+  be named `firefox-<something>` directly inside `extension.PROFILE_ROOT` (= `state/`), so `state/backups` and
+  `state/debug` are refused too (review); a link to a folder outside is refused. `is_daily_firefox_pid` uses the same
+  predicate. A refused folder outside the daily roots hears "I will only install into a throwaway Firefox profile: a
+  folder named firefox- something in the state folder." (`profile_refusal`), and `--profile`'s help says so.
+- **The old voice engine takes "approve submit"** for any tier-3 step (the broker still checks the phrase against the
+  tier), and its reminders, `finish_install`'s included, name the word the waiting step needs.
+- Nothing here edits a browser profile, force-installs, or touches signing; tests use fakes and temporary folders.
