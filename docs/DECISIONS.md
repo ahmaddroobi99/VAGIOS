@@ -1536,3 +1536,33 @@ answered in 0.56 s. Pro with `max_tokens` 20 returned content `None` (a reasonin
   route lines and `providers local`. docs/AUTONOMY.md says this.
 - **Not done:** no live call from this branch (fake transports only). The 8,000 / 16,000 token and 120 s figures
   are reasoned, not measured. Whether pro's code changes are better than flash's is untested (MANUAL-PENDING).
+
+## 2026-11-10 — DeepSeek routes: review rework (`feat/deepseek-routes`)
+
+The independent review (`deepseek.review.json`) found one major and two minor issues.
+
+- **Major, fixed: one ask has a total deadline and honours Stop.** The worst case on the change route was pro
+  120 s, then its reasoning retry 120 s, then flash and gpt-4o at 40 s each. That is more than `propose_change`'s
+  170 s step limit. After "That timed out.", the daemon worker went on sending the prompt to providers, and Stop
+  could not reach it. Now `ModelChain.within(seconds, cancel)` gives one ask a `Budget` (a deadline on the chain's
+  clock and the step's token). `llm.within_step(model, ctx, capability)` derives it from the capability's
+  `timeout_s` less `STEP_RESERVE` (15 s) and from `ctx.cancel`. That is the step's own token (`Runtime._once`),
+  which Stop and the time limit both cancel. `propose_change`, `propose_fix` and `propose_tests` use it.
+  Rules:
+  - The budget's token is checked before every model and every request, including the reasoning retry, and raises
+    `Cancelled`.
+  - No model or request starts with less than `MIN_REQUEST_SECONDS` (5 s) left. Each request's socket timeout is
+    cut to the time left.
+  - The reasoning retry is sent only when one more ordinary request (`CLOUD_TIMEOUT`, 40 s) would still fit after
+    it, so a failed pro still leaves time for flash.
+  - Known limits: urllib's timeout applies to each socket operation, so a server that sends bytes slowly could
+    hold a request past it. A non-streamed reply sends nothing until it is done, so in practice the cut timeout
+    holds. A started local model is not cut short. Explanations and plans (`codehelp`, autopilot) are not bounded
+    here: their worst case did not change with this branch.
+- **Minor, fixed: pro is the last cloud provider on the `providers` line** (config/agent.txt, the AgentSettings
+  default and the PROVIDERS order). A request with no route (`ptt._answer`, rewrite) reaches pro only after every
+  other cloud provider, the free models included. Rejected: leaving pro off the line. That would need an exception
+  to "a route only reorders or narrows the providers line", the rule that keeps a route from reaching a provider
+  Ahmad removed.
+- **Minor, fixed: per-model no-credit skip.** A model that answered 402 is skipped for 600 s while the provider's
+  next model answers. When every model refused, the provider is skipped too, as before.

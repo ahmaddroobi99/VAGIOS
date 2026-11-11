@@ -2092,3 +2092,23 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
   1092, unchanged.
 - **MANUAL-PENDING:** no live OpenRouter call from this branch. The lead's 2026-11-10 smoke calls (flash "ready"
   in 0.56 s; pro content None at max_tokens 20) are the only live evidence.
+
+## 2026-11-10 — DeepSeek routes review rework (`feat/deepseek-routes`, 23:30–23:52 MST)
+
+- **`8d0d6e2`**: 7 new tests in `tests/test_deepseek_routes.py`:
+  - `DeadlineTests`: slow pro and its retry within 160, 300 and 100 s; Stop between models; Stop before the
+    reasoning retry; propose_change bounded by its 170 s limit; the step token reaches the chain through
+    `within_step`.
+  - `CreditTests`: per-model 402 skip; pro last for unrouted requests.
+
+  Fail before: on `e7d3a75` (the worktree before the rework), 10 failed, 12 passed, 5 subtests passed. On the
+  export of `f50a5fd`, 19 failed, 3 passed (the earlier tests included). All 18 pass after.
+- **Observed numbers (fake clock):** with 160 s, pro waited 120 s and flash 40 s, with no retry. With 300 s, pro
+  waited 120 + 120 s and flash 40 s. With 100 s, pro waited 100 s, and neither flash nor the local model was asked
+  ("no time was left"). In propose_change, pro waited 120 s and flash 35 s, and the clock stayed at or under 155 s.
+- **Targeted run** under the lock, same 21 files as before. The first run (23:43:15–23:44:57) gave **1 failed, 345
+  passed, 1670 subtests**. Only its summary line was kept, so the failing test is not known. Each half of the files
+  run separately passed (202 and 144). Two more full runs passed: 23:48:08–23:48:51 and 23:48:57–23:49:40, **346
+  passed, 1670 subtests passed** each. The one failure did not recur and is unidentified.
+- **Static checks:** `mypy --strict src`: no issues in 118 source files. `ruff check src tests scripts`: all checks
+  passed, after a `zip(..., strict=False)` fix folded into `8d0d6e2`. `ptt.py` 1987, `autopilot.py` 1092, unchanged.

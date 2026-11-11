@@ -45,7 +45,7 @@ Autopilot needs a model that can plan. It tries these in the order set in `confi
 | Provider | Key name | Where |
 |---|---|---|
 | OpenRouter: `deepseek/deepseek-v4.1-flash` first (paid, needs account credit; about $0.05/M tokens in, $0.57/M out on 2026-11-10), then `openai/gpt-4o` | `OPENROUTER_API_KEY` | https://openrouter.ai/keys |
-| OpenRouter `openrouter-pro`: `deepseek/deepseek-v4-pro` (paid, a reasoning model, about $0.96/M in, $1.91/M out), for code changes only | `OPENROUTER_API_KEY` | same key; there is no separate DeepSeek key |
+| OpenRouter `openrouter-pro`: `deepseek/deepseek-v4-pro` (paid, a reasoning model, about $0.96/M in, $1.91/M out). First on the `change` route; on the `providers` line it is the last cloud provider, so a request with no route reaches it only after every other cloud provider has failed | `OPENROUTER_API_KEY` | same key; there is no separate DeepSeek key |
 | Groq: `openai/gpt-oss-120b` (free, fast; the Llama models are gone) | `GROQ_API_KEY` | https://console.groq.com/keys |
 | Google Gemini: `gemini-3.5-flash`, then `gemini-flash-lite-latest`, `gemini-3.8-flash` (free; 2.5 flash is closed to new keys; 503 "high demand" hands over to the next) | `GEMINI_API_KEY` | https://aistudio.google.com/apikey |
 | Developers Digest: default model (kimi-k2.6 on 2026-11-01), 1–3 credits a request, 20 requests per 5 minutes | `DEVDIGEST_API_KEY` | https://www.developersdigest.tech/docs/api |
@@ -63,7 +63,7 @@ mkdir -p ~/.config/voice-os && touch ~/.config/voice-os/.env && chmod 600 ~/.con
 echo 'GROQ_API_KEY=paste-your-key-here' >> ~/.config/voice-os/.env
 ```
 
-If one provider is rate-limited or offline, the next is used. If every model of a provider answers "no credit", that provider is skipped for 10 minutes.
+If one provider is rate-limited or offline, the next is used. A model that answers "no credit" is skipped for 10 minutes, and the provider's next model is asked straight away. If every model of a provider answers "no credit", that provider is skipped too.
 
 ### Which model answers which request (2026-11-10)
 
@@ -75,7 +75,7 @@ If one provider is rate-limited or offline, the next is used. If every model of 
 | `code`: explain a file, explain test failures | OpenRouter DeepSeek v4.1 flash (then GPT-4o) | Groq, Gemini, Developers Digest, local |
 | `change`: propose a code change, propose a fix, write tests | OpenRouter DeepSeek v4 pro | DeepSeek v4.1 flash (then GPT-4o), Groq, Gemini, Developers Digest, local |
 
-Flash is fast and cheap, which matters for plans you wait on. Pro reasons before answering, so it is slower (it may take up to 120 s) and costs more. It is used only for code changes, because a diff you review and apply benefits from the extra reasoning. A request with no `change` line uses the `code` line. A reasoning model can use its whole token budget on thinking and return no answer: DeepSeek v4 pro did that with 20 tokens. So pro gets 8,000 tokens. A reply that is empty, has reasoning and was cut at the limit is asked once more with twice the room (up to 16,000 tokens). The reasoning text is never used as the answer. A model that still gives none hands over to the next one. `model status` names the model of each route, for example "Routes: plan OpenRouter deepseek/deepseek-v4.1-flash; …". Tested with fake transports only (`tests/test_deepseek_routes.py`). Not yet seen in a running Voice OS (MANUAL-PENDING). Model names change, so edit `config/cloud-models.txt` when a provider retires one. The default names were current when written but were **not checked live** from the build machine.
+Flash is fast and cheap, which matters for plans you wait on. Pro reasons before answering, so it is slower (one request may take up to 120 s) and costs more. It is asked first only for code changes, because a diff you review and apply benefits from the extra reasoning. A request with no route (an ordinary question, a rewrite) follows the `providers` line, where pro comes last of the cloud providers. A request with no `change` line uses the `code` line. A reasoning model can use its whole token budget on thinking and return no answer: DeepSeek v4 pro did that with 20 tokens. So pro gets 8,000 tokens. A reply that is empty, has reasoning and was cut at the limit is asked once more with twice the room (up to 16,000 tokens). The reasoning text is never used as the answer. A model that still gives none hands over to the next one. **One code change has a total time limit:** its step's time limit (`propose_change` 170 s, `propose_fix` and `propose_tests` 320 s) less 15 s. No request starts with less than 5 s left, and each request waits at most the time left. The reasoning retry is sent only if one more 40 s request would still fit after it. Stop, or the step's time limit, ends the chain before the next model or retry is asked. Known limit: a request already waiting on the network runs until its own timeout, which is never longer than the time left. A local model at the end of the chain is not cut short once it has started. `model status` names the model of each route, for example "Routes: plan OpenRouter deepseek/deepseek-v4.1-flash; …". Tested with fake transports only (`tests/test_deepseek_routes.py`). Not yet seen in a running Voice OS (MANUAL-PENDING). Model names change, so edit `config/cloud-models.txt` when a provider retires one. The default names were current when written but were **not checked live** from the build machine.
 
 Check it: `./voice-os run "autopilot what windows are open"`.
 
@@ -100,7 +100,7 @@ The switches:
 | `cloud_command_output` | `yes` | Scrubbed output of allowlisted commands, so the model can read test failures. |
 | `cloud_screen_text` | `no` | OCR text of the front window on every round. Turn on for a more "screen-aware" agent if you accept that whatever is on screen is sent. |
 | `cloud_choice_text` | `no` | The options "choose for me" picks from: extension and theme names and descriptions, folder names and what they hold. Off: only your words about what you like are sent, and the options are matched on this computer. On: the model also reads the options and can use what it knows about them. |
-| `providers` | `openrouter openrouter-pro groq gemini devdigest cerebras openrouter-free` | Order to try; remove any you do not want; `local` keeps everything on this computer. |
+| `providers` | `openrouter groq gemini devdigest cerebras openrouter-free openrouter-pro` | Order to try; remove any you do not want; `local` keeps everything on this computer. |
 | `cloud_files` | `yes` | Project files (explanations, code changes, new tests) may go to the cloud model. |
 
 Anything shaped like an API key or `password: …` is replaced with `[withheld]` before a prompt is sent. Lines like that in command output are withheld too.

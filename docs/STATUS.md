@@ -82,5 +82,7 @@ microphone driving, new external APIs, or deletion of user content.
   old providers, with the local model last. DeepSeek v4 pro (`openrouter-pro`) answers code changes, fixes and new
   tests first (new purpose `change`). Reasoning-only replies are retried once with more room and never used as
   answers. Labels name the model. DECISIONS and TESTLOG 2026-11-10; who sees what: docs/AUTONOMY.md.
+- Review rework: one code-change ask is bounded by its step's time limit less 15 s and by Stop (`within_step`).
+  Pro is the last cloud provider on the providers line. A model without credit is skipped for 10 minutes.
 - [ ] Live check (MANUAL-PENDING): `./voice-os check` names "OpenRouter deepseek/deepseek-v4.1-flash", and one
   autopilot goal and one "propose a change" answer from DeepSeek (`state/logs/model-usage.jsonl`).
