@@ -2863,3 +2863,18 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9` (24ad410 + the reviewe
   its address (the summary is still saved, without it). The text shapes the finding named were already refused at
   2983a55 by the shared `files.SECRET_SHAPE` through `llm.scrub`; a test keeps them. Docs now say "known shapes"
   (memory/sanitizer-blocklist-gaps).
+
+## 2026-11-11 — sec-s3-memory-durability-retention review round 1
+
+- **Task and schedule copies are never deleted by age.** Those stores have no time limit, so a damaged copy is the
+  only copy of the user's tasks or reminders. `set_aside`/`prune_set_aside` keep the newest `SET_ASIDE_KEEP` (3) by
+  default; only the memory and forgets copies are also deleted after `SET_ASIDE_SECONDS`. The task and schedule notices
+  end "I keep the last 3 such copies." This replaces the earlier entry's "7 days, 3 per file" for those two stores.
+- **A damaged memory file set aside while a forget waited is deleted, not kept**: the copy holds what the person asked
+  to forget and a damaged file cannot be edited. The notice says so.
+- **Only damage sets the memory file aside**: sqlite3.DatabaseError (not OperationalError) and the row-shape errors
+  (ValueError, TypeError, KeyError, AttributeError). An OSError from `open_private` or while reading (EMFILE, EACCES,
+  ENOSPC), and any other error, leave the file as it is and remember for this session only, as a locked file does.
+- **"forget the context" with a copy left** names it and is not marked done; it no longer says "Forgotten".
+- **Output cap wording**: checked every 0.5 s, so a fast writer can pass 16 MB briefly before it is stopped and its file
+  cut; a bound on what is kept, not on what is written meanwhile.

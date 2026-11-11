@@ -2941,3 +2941,14 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9`.
   **1033 passed, 2669 subtests, 167.12 s**. PASS.
 - `mypy --strict src`: Success, 123 files. ruff (src tests scripts): clean. capability_catalog --check: up to date.
   ptt.py 1945 lines, autopilot.py 1092 (unchanged).
+
+## 2026-11-11 09:03 MST — sec-s3-memory-durability-retention review round 1
+
+- Fail-before on 4f0af71 (under the lock): test_contextstore and test_private_state, the new and extended cases:
+  **5 failed** (the reply was "Forgotten: …" with a copy left; the Kalman copy was kept, notice "so I set the file
+  aside as context.sqlite3.corrupt-…"; an OSError at start set the good file aside; task copies 90 days old deleted
+  (`[] != ['tasks.sqlite3.corrupt-20260102T000000Z', …]`); task notice lacked "I keep the last 3 such copies.").
+- After: the same 43+5 targeted files: **1036 passed, 2671 subtests, 167.71 s**. PASS. The Kalman probe: copy deleted,
+  no file in the state folder holds b"Kalman".
+- `mypy --strict src`: Success, 123 files. ruff (src tests scripts): clean. scripts/gate.py: not on this base.
+  ptt.py 1945, autopilot.py 1092 (unchanged).

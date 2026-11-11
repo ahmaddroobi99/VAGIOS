@@ -39,7 +39,8 @@ can reach the session bus, is unverified (docs/phase7/agents.md).
 
 A job is data on disk (state/agentjobs/<id>/: job.json, request.txt, stdout.txt, stderr.txt, answer.txt; files 600,
 folders 700), kept JOB_KEEP_SECONDS after it ended, and only the JOB_KEEP newest (Board.prune, as Voice OS starts); a
-job that prints more than MAX_OUTPUT_BYTES to either output file is stopped and failed, and the file cut to that. The agent runs in its own process group, watched by a background thread with a time limit, so the reply
+job that prints more than MAX_OUTPUT_BYTES to either output file is stopped within about half a second and failed,
+and the file cut to that. The agent runs in its own process group, watched by a background thread with a time limit, so the reply
 comes at once. Its answer counts only with exit code 0 and a non-empty answer (Claude's JSON ``result`` without its
 error flag; Codex's --output-last-message file); anything else is failed, with a short scrubbed reason. "cancel the
 codex job" and Stop end the process group (SIGTERM, then SIGKILL after GRACE_SECONDS), a Stop that lands while a job
@@ -88,8 +89,9 @@ TEST_CHARS = 6000
 ANSWER_CHARS = 6000
 REQUEST_CHARS = 400
 OUTPUT_BYTES = 4_000_000
-# The most a job may print to stdout.txt or stderr.txt (seen by its watcher every WATCH_SECONDS): a job past it is
-# stopped and failed, and the files are cut to it, so a job never fills the disk with what it prints.
+# The most a job may print to stdout.txt or stderr.txt. Its watcher looks every WATCH_SECONDS, so a fast writer can
+# pass it for up to about half a second (plus the stop's grace time) before it is stopped and failed; the files are
+# then cut to it. A bound on what is kept, not on what is written meanwhile.
 MAX_OUTPUT_BYTES = 16_000_000
 WATCH_SECONDS = 0.5
 # How long a finished job's folder (its request, output and answer) is kept, and how many at most: older ones, and all

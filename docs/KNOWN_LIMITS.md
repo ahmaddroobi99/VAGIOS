@@ -104,7 +104,7 @@ No slice covered these, or a slice covered only part.
 | DEV-011, PLN-011 | missing / partial | No worktree per coding-agent task, no conflict detection, no merge gate. Approval leases and the test-fix loop exist. |
 | DEV-013 | partial | [TRACEABILITY.md](TRACEABILITY.md) maps the requirement IDs to code and tests at `663e4fa`. Nothing keeps it current; it is updated by hand. |
 | PLN-012 | partial | No machine-readable execution report with plan revisions, costs and open risks. |
-| MEM-006 | partial | Tasks can be forgotten, but there is no export, and `state/audit.jsonl` is never rotated (only the model-usage log rotates, at 512 KB). Set-aside copies of damaged state files are kept 7 days (3 at most) and agent job folders 30 days (50 at most); the retention table is in `docs/architecture/security.md`. |
+| MEM-006 | partial | Tasks can be forgotten, but there is no export, and `state/audit.jsonl` is never rotated (only the model-usage log rotates, at 512 KB). Set-aside copies of a damaged memory file are kept 7 days (3 at most), of the task history and schedules the newest 3 whatever their age, and agent job folders 30 days (50 at most); the retention table is in `docs/architecture/security.md`. |
 | UI-005 | missing | The orb cannot be dragged. A window scale factor above 1 is not handled. More than one monitor was not tried. |
 
 **Non-functional (the requirements give these no priority)**
