@@ -1086,5 +1086,26 @@ class LogEntryCertificationTests(unittest.TestCase):
         self.assertEqual(certification["run_at"], run_at)
 
 
+
+# Review round 3 (state/backups/program/s2-2026-11-11/ps2-dev-gate.review.json, round 3): each test below passed
+# wrongly on 2de2685.
+
+
+class MergeThenRemovedSecretTests(unittest.TestCase):
+    def test_a_key_added_in_a_merge_resolution_and_removed_later_is_reported(self):
+        repo = _repo(self)
+        _merge_main_with(repo, "f.txt", f"OPENAI_API_KEY={OPENAI}\n")
+        _write(repo, "f.txt", "nothing here\n")
+        _commit(repo, "chore: drop the key")
+        for args in ((), ("--base", "base")):
+            with self.subTest(base=args or "default"):
+                code, report, out = _gate(repo, *args, "--checks", "secrets")
+                self.assertEqual(code, 1, out)
+                [found] = _violations(report, "secrets")
+                self.assertEqual(found["path"], "f.txt")
+                self.assertIn("rewritten", str(found["fix"]))
+                self.assertNotIn(OPENAI, out)
+
+
 if __name__ == "__main__":
     unittest.main()

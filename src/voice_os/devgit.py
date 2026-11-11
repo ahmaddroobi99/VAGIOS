@@ -260,6 +260,7 @@ def large_files(repo: Path, base: str, committed: bool) -> dict[str, str]:
     blobs: list[tuple[str, str, str]] = []
     if _has_head(repo):
         log = run_git(repo, "log", "--no-merges", "--format=", *_RAW, f"{base}..HEAD").stdout
+        log += run_git(repo, "log", "--merges", "-m", "--format=", *_RAW, f"{base}..HEAD").stdout
         blobs += [(blob, path, "a commit") for blob, path in _raw_blobs(log)]
         blobs += [(blob, path, "HEAD") for blob, path in _raw_blobs(run_git(repo, "diff", *_RAW, base, "HEAD").stdout)]
     if not committed:
@@ -281,6 +282,17 @@ def large_files(repo: Path, base: str, committed: bool) -> dict[str, str]:
     return large
 
 
+def _merge_patches(repo: Path, base: str, rest: list[str]) -> str:
+    """What each merge commit of base..HEAD changed against git's own merge of its parents (--remerge-diff, git
+    2.36): its resolution, as an ordinary patch. With an older git, the merge against its first parent, a superset
+    (it also holds what the merge brought in)."""
+    common = ("log", *_PATCH, "--merges", "--format=%x00%H", f"{base}..HEAD")
+    done = git(repo, *common[:1], "--remerge-diff", *common[1:], *rest, check=False)
+    if done.returncode == 0:
+        return done.stdout
+    return git(repo, *common[:1], "--diff-merges=first-parent", *common[1:], *rest).stdout
+
+
 def _excluding(paths: dict[str, str]) -> list[str]:
     return ["--", *(f":(exclude,literal){path}" for path in paths)]
 
@@ -288,14 +300,15 @@ def _excluding(paths: dict[str, str]) -> list[str]:
 def scan(repo: Path, base: str, message_file: Path | None, *, committed: bool = False) -> Scan:
     """Every line the branch ever added, for what must never enter the history (a key): in each non-merge commit of
     base..HEAD, in the index, in the working tree (untracked files whole), and in each commit message and the pending
-    one. A merge's own resolution is not in the log (--no-merges): the caller adds net_scan, whose HEAD view has it.
-    ``committed``: the commits and their messages only."""
+    one, and each merge commit's own resolution (_merge_patches), so a key a merge added and a later commit removed
+    still counts. ``committed``: the commits and their messages only."""
     found = Scan()
     found.skipped.update(large_files(repo, base, committed))
     rest = _excluding(found.skipped)
     if _has_head(repo):
         log = git(repo, "log", *_PATCH, "--no-merges", "--format=%x00%H", f"{base}..HEAD", *rest).stdout
         parse_patch(log, "commit", found)
+        parse_patch(_merge_patches(repo, base, rest), "commit", found)
     if not committed:
         if _has_head(repo):
             parse_patch(git(repo, "diff", "--cached", *_PATCH, "HEAD", *rest).stdout, "index", found)
