@@ -1906,3 +1906,27 @@ Review verdict: approve with minor findings (`state/backups/program/overnight-20
   p8's `plan_problem`. In the step loop `hooks.begins` is called before the run, `hooks.ran` in its `finally`, then
   p8's `_checkpoint` before the dry-run branch; after an approval the approved run's seconds go to `ran` and p8's
   checkpoint follows.
+
+## 2026-11-11 — No window picture is kept on disk (F14, screen-capture-private) (2026-11-11 00:20 MST)
+
+- **Problem.** After the S0 fix, `Screen.words` still saved each window it read to `state/debug/latest.png`, kept
+  until the next read, and the add-on installer read that file again for its white-on-blue buttons. Page reads by
+  OCR, summaries, results lists and result picks, GitHub repository picks, dictation's label click and the
+  installer all went through it. The installer also kept a timestamped picture of its window on each failure
+  (`screen.save_debug`: `<time>-open-failed.png`, `-search-failed`, `-download-failed`, `-settle-failed`). Nobody
+  turned either on; both left a picture of the screen behind (AGENTS.md: no covert recording).
+- **Decision.** `Screen.words` reads like `words_private`: a temporary file deleted in a `finally` as soon as it is
+  read; `words_private` now just calls it. New `Screen.shot(wid)` returns a `Shot` — the words and the PNG bytes in
+  memory — and the installer finds its blue buttons and the page height from those bytes (`Shot.buttons`,
+  `Shot.height`; `find_photon_buttons` takes a path or bytes). What is read is unchanged: the same capture, the same
+  OCR pass, the same button scan of the same picture, and the scan still runs only when the words found no button.
+  `save_debug` is removed; a failure is noted in `state/debug/install.log` ("search failed"), as the installer's
+  clicks already are (coordinates, never words).
+- **Kept on purpose.** `tests/live_flow.py` saves `state/debug/sheet-failed.png` when its own test spreadsheet does
+  not take a sheet click: a developer script run explicitly by hand on a page it opened, not part of Voice OS.
+  `Desktop.thumbnail` takes a 32×32 grey picture into memory, never a file.
+- **One small change in what happens.** If a capture fails, the reader now sees an empty picture; before, the
+  installer could read a stale `latest.png` from an earlier window.
+- **Logs.** No screenshot reaches a log. OCR text does reach `state/audit.jsonl` (secret-scrubbed) through the spoken
+  outcome of capabilities not marked private: a result pick's title, a repository's owner/name. Page reads,
+  summaries and screen descriptions are private and log only lengths. Listed in KNOWN_LIMITS 2.9, not changed here.

@@ -15,6 +15,8 @@ independent review; acceptance gate**.
 
 ## Resume here
 
+- **screen-capture-private (F14), 2026-11-11 00:20 MST:** on `fix/screen-capture-private` (base `8eff52d`), pending review; not merged or pushed. No OCR read keeps a window picture on disk any more: `Screen.words` deletes its screenshot as soon as it is read, the add-on installer finds its buttons in the same picture held in memory (`Screen.shot`), and its failure pictures are gone. Record: `state/backups/program/overnight-2026-11-11/screen-capture-private.md`. Old `state/debug/*.png` files stay until Ahmad deletes them.
+
 - **p11-long-horizon (Phase 11), 2026-11-10 23:40 MST:** built on `feat/p11-long-horizon` (worktree
   `.claude/worktrees/p11-long-horizon`, base `f50a5fd`), pending review; not merged or pushed. Long tasks with a
   step and time budget (`voice_os/longtask.py`), a checkpoint after each verified step (`tasks.sqlite3` tables
