@@ -219,6 +219,9 @@ class ClickTests(unittest.TestCase):
         class Words:
             def words(self, _wid):
                 return [
+                    Word("Add", 40, 40, 32, 22, 90, (1, 1, 0), origin_x=718, origin_y=131),
+                    Word("uBlock", 80, 40, 60, 22, 90, (1, 1, 0), origin_x=718, origin_y=131),
+                    Word("Origin?", 150, 40, 60, 22, 90, (1, 1, 0), origin_x=718, origin_y=131),
                     Word("Cancel", 300, 390, 50, 26, 90, (1, 1, 1), origin_x=718, origin_y=131),
                     Word("Add", 380, 390, 32, 26, 90, (1, 1, 1), origin_x=718, origin_y=131),
                 ]
@@ -235,7 +238,7 @@ class ClickTests(unittest.TestCase):
         extension.DEBUG = Path(folder.name)
         try:
             installer = ExtensionInstaller(desk, Words(), lambda _text: None, profile=safe_profile(None))
-            self.assertTrue(installer._click_prompt(5))
+            self.assertTrue(installer._click_prompt(5, listed()))
         finally:
             extension.DEBUG = original_debug
             folder.cleanup()

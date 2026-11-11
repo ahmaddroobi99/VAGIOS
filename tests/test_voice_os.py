@@ -16,7 +16,6 @@ from voice_os.parse import parse, strip_wake
 from voice_os.screen import (
     Word,
     best_name_hit,
-    choose_confirm_button,
     choose_page_add_button,
     find_photon_buttons,
     find_phrase,
@@ -180,7 +179,7 @@ class ScreenTests(unittest.TestCase):
         self.assertLess(hit.top, 320)
         self.assertGreater(hit.width, 300)
 
-    def test_prompt_add_is_the_filled_button_not_the_link(self):
+    def test_a_prompt_link_is_not_a_filled_button(self):
         from PIL import Image
 
         image = Image.new("RGB", (535, 446), (56, 56, 60))
@@ -191,11 +190,11 @@ class ScreenTests(unittest.TestCase):
                 image.putpixel((x, y), (53, 132, 228))
         path = Path(tempfile.mkdtemp()) / "prompt.png"
         image.save(path)
+        # Only the filled button is found; the prompt's Add is clicked by its OCR-read word (extension._click_prompt).
         buttons = find_photon_buttons(path)
-        hit = choose_confirm_button(buttons)
-        self.assertIsNotNone(hit)
-        self.assertGreater(hit.left, 400)
-        self.assertGreater(hit.top, 360)
+        self.assertEqual(len(buttons), 1)
+        self.assertGreater(buttons[0].left, 400)
+        self.assertGreater(buttons[0].top, 360)
 
     def test_confirm_add_is_the_button_beside_cancel(self):
         words = [

@@ -19,7 +19,6 @@ from voice_os.screen import (
     Screen,
     Shot,
     Word,
-    choose_confirm_button,
     choose_page_add_button,
     find_phrase,
     find_phrases,
@@ -185,6 +184,13 @@ class ExtensionInstaller:
         raise ActionError(f"Could not find the download for {addon.name}.")
 
     def _settle(self, addon: Addon) -> None:
+        """Click Add on the install prompt that names this add-on, then wait for extensions.json to show it.
+
+        Only the prompt is clicked: a window of the throwaway profile (_find_prompt) whose heading names the approved
+        add-on, on its OCR-read Add beside Cancel (_click_prompt). Nothing on the page is clicked as a confirmation,
+        and no blue shape is clicked by its place. With no prompt in sight, the page's Add to Firefox is pressed
+        once more, only while the window is still that add-on's page.
+        """
         self.speaker(f"Finishing setup for {addon.name}.")
         assert self.wid is not None
         deadline = time.time() + 40
@@ -199,21 +205,14 @@ class ExtensionInstaller:
                 return
             # The install prompt is its own small window. It is not drawn inside the page.
             prompt = self._find_prompt()
-            if prompt is not None and clicked_confirm < 3 and self._click_prompt(prompt):
-                clicked_confirm += 1
-                time.sleep(1.2)
-                continue
-            shot = self._look()
-            confirm = _confirm_add(shot.words) or choose_confirm_button(shot.buttons())
-            if confirm is not None and clicked_confirm < 3:
-                self._note(f"confirm click {confirm.left},{confirm.top} {confirm.width}x{confirm.height}")
-                self.desktop.click_word(self.wid, confirm)
-                clicked_confirm += 1
-                time.sleep(1.2)
-                continue
-            if clicked_page < 1 and time.time() >= page_wait_until:
+            if prompt is not None:
+                if clicked_confirm < 3 and self._click_prompt(prompt, addon):
+                    clicked_confirm += 1
+                    time.sleep(1.2)
+                    continue
+            elif clicked_page < 1 and time.time() >= page_wait_until:
                 clicked_page += 1
-                if self._click_add_button():
+                if self._on_addon_page(addon) and self._click_add_button():
                     page_wait_until = time.time() + 3
                     time.sleep(1.2)
                     continue
@@ -223,6 +222,11 @@ class ExtensionInstaller:
             return
         self._note("settle failed")
         raise ActionError(f"{addon.name} was not installed.")
+
+    def _on_addon_page(self, addon: Addon) -> bool:
+        assert self.wid is not None
+        title = _fold(self.desktop.title(self.wid))
+        return "search results" not in title and _fold(addon.name) in title and "extension" in title
 
     def _dismiss_done(self) -> None:
         words = self._read()
@@ -249,14 +253,16 @@ class ExtensionInstaller:
                 return wid
         return None
 
-    def _click_prompt(self, wid: int) -> bool:
+    def _click_prompt(self, wid: int, addon: Addon) -> bool:
+        """Click the prompt's Add, only when its words name ``addon`` and OCR read an Add right of Cancel."""
         # The install prompt is an override-redirect window. A window-relative click misses it.
         self._check()
         shot = self.screen.shot(wid)
+        if not names_addon(shot.words, addon.name):
+            self._note(f"prompt {wid} did not name the approved add-on")
+            return False
         confirm = _confirm_add(shot.words)
         if confirm is None:
-            confirm = choose_confirm_button(shot.buttons())
-        if confirm is None or confirm.text.lower() == "cancel":
             self._note(f"prompt {wid} had no Add button")
             return False
         # xwininfo's origin was 0,0 for this prompt, so a "screen" click landed on the page.
@@ -525,6 +531,30 @@ def _query(name: str) -> str:
     from urllib.parse import quote_plus
 
     return quote_plus(name)
+
+
+def names_addon(words: list[Word], name: str) -> bool:
+    """True when a line of the prompt names this add-on and no longer one: "Add uBlock Origin?" for uBlock Origin,
+    not "Add uBlock Origin Lite?". The name's words must end the line or end with a question mark."""
+    wanted = [_bare(part) for part in name.split() if _bare(part)]
+    if not wanted:
+        return False
+    lines: dict[tuple[int, int, int], list[Word]] = {}
+    for word in words:
+        if word.conf >= 30 and _bare(word.text):
+            lines.setdefault(word.line, []).append(word)
+    for line_words in lines.values():
+        ordered = sorted(line_words, key=lambda item: item.left)
+        bare = [_bare(item.text) for item in ordered]
+        for start in range(len(bare) - len(wanted) + 1):
+            end = start + len(wanted)
+            if bare[start:end] == wanted and (end == len(bare) or ordered[end - 1].text.rstrip().endswith("?")):
+                return True
+    return False
+
+
+def _bare(text: str) -> str:
+    return "".join(ch for ch in text.casefold() if ch.isalnum())
 
 
 def _confirm_add(words: list[Word]) -> Word | None:
