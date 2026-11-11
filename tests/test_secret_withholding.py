@@ -1,0 +1,171 @@
+"""Secrets stay out of what leaves this computer and out of what is read aloud.
+
+s0-cloud-secret-filter-misses-quoted-and-pem: voice_os.files._withhold (every project file, page and screen text a
+model is shown) and voice_os.llm.scrub (every cloud prompt) use one pattern, which knows a labelled value however it
+is quoted, a whole private key block, a password inside an address and the usual token prefixes; files.is_secret
+knows the key, token and password-store names that voice_os.fileplan protects.
+
+Every secret here is made up, and the token-shaped ones are put together from parts so no whole token sits in the
+source (as in tests/test_injection.py).
+"""
+
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path, PurePosixPath
+from types import SimpleNamespace
+
+from tests.test_autonomy import GROQ, _opener
+from voice_os import fileplan
+from voice_os.cancel import CancelToken
+from voice_os.codehelp import run_explain_file
+from voice_os.files import ApprovedRoot, FileLibrary, _withhold, is_secret
+from voice_os.llm import CloudModel, scrub
+
+GITHUB = "ghp_" + "a1B2c3D4e5F6" * 3
+# Each line, and what of it must not get through.
+LINES = {
+    "quoted JSON api key": ('"api_key": "abc123",', ("abc123",)),
+    "quoted JSON password": ('"password": "hunter2"', ("hunter2",)),
+    "quoted JSON client secret": ('  "client_secret": "zzzzqqqq",', ("zzzzqqqq",)),
+    "quoted dict token": ("{'token': 'tok_abcdefgh'}", ("tok_abcdefgh",)),
+    "quoted value with spaces": ('password = "correct horse battery"', ("horse battery",)),
+    "AWS secret key variable": ("AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMI", ("wJalrXUtnFEMI",)),
+    "passwd": ("passwd = hunter2", ("hunter2",)),
+    "private key value": ('private_key = "MIIEvQIBADAN"', ("MIIEvQIBADAN",)),
+    "secret key value": ("secret_key: 'django-insecure-abcdef'", ("django-insecure-abcdef",)),
+    "password in an address": ("DATABASE = postgres://user:pa55@db.example/x", ("pa55",)),
+    "Slack bot token": ("xoxb-" + "1234-abcdefgh", ("abcdefgh",)),
+    "Slack app token": ("app: " + "xapp-" + "1-A0123456789-abcdef", ("A0123456789-abcdef",)),
+    "Google API key": ("key AIza" + "SyA0invented" + "inventedinvented00", ("inventedinvented00",)),
+    "Google OAuth token": ("ya29." + "a0AfH6SMinventedinvented", ("a0AfH6SMinventedinvented",)),
+    "GitHub token": (f"remote uses {GITHUB}", (GITHUB,)),
+    "GitHub app token": ("ghs_" + "Z9y8X7w6V5u4" * 3, ("Z9y8X7w6V5u4",)),
+    "GitLab token": ("glpat-" + "abcdefghij0123456789", ("abcdefghij0123456789",)),
+    "Stripe live key": ("sk_live_" + "51Habcdefghijklmnop", ("51Habcdefghijklmnop",)),
+    "Stripe restricted key": ("rk_live_" + "51Habcdefghijklmnop", ("51Habcdefghijklmnop",)),
+    "Hugging Face token": ("hf_" + "abcdefghijklmnopqrstuvwxyzABCDEFGH", ("abcdefghijklmnopqrstuvwxyzABCDEFGH",)),
+    "npm token": ("npm_" + "abcdefghijklmnopqrstuvwxyz0123456789", ("abcdefghijklmnopqrstuvwxyz0123456789",)),
+    "AWS temporary key id": ("ASIA" + "IOSFODNN7EXAMPLE", ("IOSFODNN7EXAMPLE",)),
+    "JSON web token": ("eyJ" + "hbGciOiJIUzI1NiJ9" + ".eyJ" + "zdWIiOiIxMjM0NTY3ODkwIn0" + ".dozjgNryP4J3jVmNHl0w5N",
+                       ("zdWIiOiIxMjM0NTY3ODkwIn0",)),
+}
+PRIVATE_KEY = (
+    "-----BEGIN OPENSSH PRIVATE KEY-----",
+    "b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ",
+    "QyNTUxOQAAACBzZWNyZXQtbm90LXJlYWwtc2VjcmV0",
+    "-----END OPENSSH PRIVATE KEY-----",
+)
+# Ordinary lines that pass both filters as they are.
+PLAIN = (
+    "def add(a, b):",
+    "    tokens = line.split()",
+    "max_tokens: int = 2000",
+    '"key": "ctrl+s",',
+    '"name": "demo",',
+    "Run the installer once.",
+    "models/vosk-model-small-en-us-0.15",
+    "https://github.com/ahmad/voice-os.git",
+    "Forgot your password? Reset it from the sign-in page.",
+)
+
+
+class SharedPatternTests(unittest.TestCase):
+    """files._withhold and llm.scrub catch the same shapes: whatever reaches a model through either is clean."""
+
+    def test_each_shape_is_withheld_counted_and_scrubbed(self):
+        for name, (line, leaks) in LINES.items():
+            with self.subTest(shape=name):
+                text = f"first plain line\n{line}\nlast plain line"
+                shown, withheld = _withhold(text)
+                self.assertEqual(withheld, 1, shown)
+                self.assertEqual(shown.splitlines()[0], "first plain line")
+                self.assertEqual(shown.splitlines()[-1], "last plain line")
+                for leak in leaks:
+                    self.assertNotIn(leak, scrub(shown))
+                    # A path that skips _withhold is covered by the cloud model's own scrub.
+                    self.assertNotIn(leak, scrub(text))
+                self.assertIn("last plain line", scrub(text))
+
+    def test_every_line_of_a_private_key_block_is_withheld(self):
+        text = "\n".join(("config = 1", *PRIVATE_KEY, "end = 2"))
+        shown, withheld = _withhold(text)
+        self.assertEqual(withheld, len(PRIVATE_KEY))
+        for line in PRIVATE_KEY:
+            self.assertNotIn(line, scrub(shown))
+            self.assertNotIn(line, scrub(text))
+        self.assertEqual(shown.splitlines()[0], "config = 1")
+        self.assertEqual(shown.splitlines()[-1], "end = 2")
+        # Cut before its end line (the first lines of a file), the block is withheld to the end.
+        shown, withheld = _withhold("\n".join(("config = 1", *PRIVATE_KEY[:3])))
+        self.assertEqual((withheld, shown.splitlines()[0]), (3, "config = 1"))
+        pgp = "-----BEGIN PGP PRIVATE KEY BLOCK-----\nlQOYBF0invented\n-----END PGP PRIVATE KEY BLOCK-----"
+        self.assertEqual(_withhold(pgp)[1], 3)
+        self.assertNotIn("lQOYBF0invented", scrub(pgp))
+
+    def test_ordinary_lines_pass_both_filters_unchanged(self):
+        text = "\n".join(PLAIN)
+        self.assertEqual(_withhold(text), (text, 0))
+        self.assertEqual(scrub(text), text)
+
+
+class ExplainFileTests(unittest.TestCase):
+    """'explain the file config.json' (tier 0) with cloud_files yes: what the provider receives."""
+
+    def test_a_quoted_credential_in_a_project_file_never_reaches_the_provider(self):
+        root = Path(tempfile.mkdtemp())
+        (root / "config.json").write_text(
+            json.dumps({"name": "demo", "api_key": "abc123", "password": "hunter2", "retries": 3}, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        seen: list = []
+        reply = {"model": "llama", "choices": [{"message": {"content": "It holds the demo settings."},
+                                                 "finish_reason": "stop"}]}
+        model = CloudModel(GROQ, environ={"GROQ_API_KEY": "gsk_test"}, opener=_opener(reply, seen=seen))
+        ctx = SimpleNamespace(files=FileLibrary((ApprovedRoot("demo", root),)), notes={}, cancel=CancelToken(),
+                              desktop=None, local_model=model)
+        said = run_explain_file({"project": "demo", "file": "config.json"}, ctx)
+        self.assertEqual(said, "About config.json. It holds the demo settings.")
+        sent = json.loads(seen[0].data.decode("utf-8"))["messages"][-1]["content"]
+        for leak in ("abc123", "hunter2"):
+            self.assertNotIn(leak, sent)
+        # The model is told, truly, that lines were replaced, and the rest of the file is there.
+        self.assertIn("2 lines that may hold secrets were replaced", sent)
+        self.assertIn('"retries": 3', sent)
+
+
+SECRET_NAMES = (
+    "id_rsa", "id_ed25519", "id_ecdsa", "id_ed25519_sk", "token.json", "token.txt", "github_token", "kubeconfig",
+    "service-account.json", "vault.kdbx", "notes.gpg", "work.ovpn", "server.ppk", "server.pem", "passwd",
+    "my-passwords.txt",
+)
+SECRET_PATHS = ("secrets/db.txt", "credentials/app.json", "keys/notes.txt", "src/wallet/seed.txt")
+PLAIN_NAMES = ("README.md", "app.py", "config.json", "tokenizer.py", "test_step_tokens.py", "keyboard.py",
+               "id.txt", "docs/keys.md", "id_rsa.pub")
+
+
+class SecretNameTests(unittest.TestCase):
+    """One name predicate: files.is_secret refuses what voice_os.fileplan protects, and the names below."""
+
+    def test_key_token_and_password_store_files_are_secret(self):
+        for name in (*SECRET_NAMES, *SECRET_PATHS, ".env", ".env.local", ".ssh/config"):
+            with self.subTest(name=name):
+                self.assertTrue(is_secret(Path(name)))
+        for name in PLAIN_NAMES:
+            with self.subTest(name=name):
+                self.assertFalse(is_secret(Path(name)))
+
+    def test_file_plans_and_file_reads_agree(self):
+        home = Path(tempfile.mkdtemp())
+        checks = fileplan._Checks(home, ())
+        for name in (*SECRET_NAMES, *SECRET_PATHS, *PLAIN_NAMES):
+            relative = PurePosixPath("Documents", name)
+            with self.subTest(name=name):
+                protected = fileplan.protection(checks, relative) == fileplan.SECRET
+                self.assertEqual(protected, is_secret(Path(*relative.parts)))
+
+
+if __name__ == "__main__":
+    unittest.main()

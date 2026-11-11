@@ -1362,3 +1362,29 @@ Details, alternatives and measurements per area: `docs/phase7/browser.md`, `docs
   would then ask for approve, including ordinary article links, which changes the OCR path's behaviour beyond
   this rework. Roadmap task 2 step 6 scopes the rule to "through the Bridge". Recorded as a known limit in
   `docs/PHASE8_M8_1_ACCEPTANCE.md` and STATUS, for Ahmad's decision at the gate.
+
+
+## 2026-11-10 — One secret-text and one secret-name predicate (`fix/sec-s0-cloud-secret-withholding`)
+
+- **Decision:** `voice_os.files.SECRET_SHAPE` is the one pattern for text shaped like a secret. `files._withhold`
+  replaces every line it (or the older `_SECRET_TEXT`, a secret's name before ":" or "=") finds in, and every line
+  of a private key block from its BEGIN line to its END line (or to the end of the text); `llm.scrub`, applied to
+  every cloud prompt, cuts the same spans. Before, `_withhold` knew only `name:`/`name=` with the name right before
+  the separator, so `"api_key": "abc123"` in a JSON file reached the cloud chain through "explain the file".
+- **Coverage:** a labelled value whatever its quoting, prefix or short ending (`"password": "…"`,
+  `client_secret = '…'`, `'token' => '…'`, `<password>…`, `AWS_SECRET_ACCESS_KEY=…`, `passwd`, `passphrase`,
+  `pwd`, `private_key`, `session_id`); whole PEM/OpenSSH/PGP private key blocks; a password in an address
+  (`postgres://user:pass@`); a bearer token; a JWT; cookie headers; token prefixes `sk-` (not inside a word such as
+  `vosk-model`), `gsk_`, `AIza`, `ya29.`, `gh[oprsu]_`, `github_pat_`, `AKIA`, `ASIA`, `xox[abeprs]-`, `xapp-`,
+  `glpat-` and the other GitLab prefixes, `sk_/rk_live_/test_`, `hf_`, `npm_`, `pypi-AgE`, SendGrid `SG.`,
+  DigitalOcean `do[opr]_v1_`, Shopify `shp…_`. A quoted name needs a quoted value, so code such as
+  `"Authorization": f"Bearer {key}"` is kept. `assistant.prompt_for`'s "lines that may hold a secret replaced"
+  stays true, because the lines it counts are those `_withhold` replaced.
+- **Names:** `files.secret_name` is the one name test, used by `is_secret` and by `fileplan._secretish`: `.env*`,
+  `kubeconfig*`, `.netrc`, `.pgpass`, `.npmrc`, `.pypirc`, browser login stores, `id_*` but not `*.pub`,
+  `token.*`, `*_token`/`*-token`, names with password, passwd, secret, credential or service-account, and the
+  key, certificate, password-store, encrypted and VPN suffixes (`.pem .key .p12 .pfx .kdbx .kdb .gpg .asc .age
+  .ovpn .jks .keystore .ppk .p8 .wallet .keytab .token`). `is_secret` also refuses any file inside a folder named
+  keys, keyring(s), wallet(s), secrets, credentials, .ssh, .gnupg, .password-store, .aws, .kube or .docker.
+- **Known limit:** a secret with no label and no known prefix (a bare random string) is not recognised; a line
+  such as `token = tokens[0]` in code is withheld (as before).
