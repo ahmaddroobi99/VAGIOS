@@ -12,6 +12,11 @@ checks the item's words and raises its tier for send, delete and the like;
 this module never presses Enter, so it cannot choose an item by itself.
 Every key goes through xdotool with --clearmodifiers, and Stop releases
 every modifier (Desktop.release_modifiers), so no Alt or Ctrl is left held.
+Only a program's own window gets a key: in a dialog Alt and a letter press
+one of its buttons (Mousepad's "Save changes?" has _Don't Save, Alt+D; VS
+Code's native message boxes &&Replace, &&Terminate, &&Save), so nothing is
+pressed while the window in use is a dialog, a modal window, or one whose
+type cannot be read.
 """
 
 from __future__ import annotations
@@ -47,6 +52,21 @@ def _popups(desktop: Any, wid: int) -> list[int]:
         return []
 
 
+def _window_type(desktop: Any, wid: int) -> str:
+    """"normal" for a program's own window, "dialog" for a dialog or a modal window, "" when it cannot be read."""
+    try:
+        kind = str(desktop.window_kind(wid) or "")
+    except Exception:
+        return ""
+    try:
+        modal = "modal" in set(desktop.window_state(wid))
+    except Exception:
+        modal = False
+    if kind == "dialog" or modal:
+        return "dialog"
+    return kind if kind == "normal" else ""
+
+
 def _shapes(desktop: Any, windows: list[int]) -> list[tuple[int, Any]]:
     shapes = []
     for window in windows:
@@ -66,6 +86,12 @@ def run_menu_key(arguments: dict[str, str], ctx: Any) -> str:
         return "I cannot see a window with menus."
     if target.kind == "terminal":
         return "I will not press keys in the terminal."
+    kind = _window_type(desktop, target.wid)
+    if kind == "dialog":
+        return (f"A dialog of {target.label} is open, so I pressed no key: in a dialog Alt and a letter press one of "
+                "its buttons. Answer the dialog yourself first.")
+    if kind != "normal":
+        return f"I cannot tell whether that {target.label} window is a dialog, so I pressed no key."
     table = MNEMONICS.get(target.label)
     if table is None:
         return f"I do not know the menu keys of {target.label}. Say click and the menu's name instead."

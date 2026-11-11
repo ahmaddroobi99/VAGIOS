@@ -8,8 +8,9 @@ Three kinds of command:
   20 times), and what its check can honestly see afterwards.
 - "press <keys>": spoken key names to one xdotool combination ("press control shift p", "press f five", "press
   escape", "hit enter"). Enter, and Space without Ctrl, Alt or Super (both press the button that has the keyboard),
-  are tier 3 and never repeated; Delete, Backspace, close, quit, save, cut, undo, redo and Alt with a letter (a
-  dialog's button) are tier 2; logging out, xkill, text consoles and the display settings are never pressed, and
+  Delete (it deletes what is selected) and Alt with a letter (a dialog's button) are tier 3; Backspace, close, quit,
+  save, cut, undo and redo are tier 2; only tier 1 keys repeat. Delete is never pressed in a file manager or a mail
+  program. Logging out, xkill, text consoles and the display settings are never pressed, and
   neither is a letter, digit or punctuation key without Ctrl, Alt or Super, nor a paste key: they would write into
   a field nobody checked, and writing is dictation's, which proves the field first (voice_os.dictation).
 - The pointer: "move the mouse to the top left", "move the mouse down three", "click here", "double click", "right
@@ -25,7 +26,8 @@ in front closes the menu it has open), and nothing is pressed unless it is in fr
 zoom, tabs, scrolling, copy (Ctrl+Shift+C) and shortcuts the window manager itself takes, except closing the window;
 never Enter, Ctrl+C, Ctrl+D or any typing. VS Code may have its terminal panel holding the keyboard without Voice OS
 seeing it, so "press" never sends VS Code Ctrl+C, Ctrl+D or Ctrl+Backslash, nor Ctrl+O or Alt+A (Enter to the shell there), nor
-the keys that run the project's code (F5, Ctrl+Shift+B). Run dialogs (xfrun4) are never opened by a key. A click always lands where the pointer already is,
+the keys that run the project's code (F5, Ctrl+Shift+B), nor Enter or Space: they run or press whatever has the
+keyboard (a quick pick's command, a commit, the terminal's line), which no approval could name. Run dialogs (xfrun4) are never opened by a key. A click always lands where the pointer already is,
 and only when the pointer is over that window or a menu it has open; it never answers a robot check.
 
 The key combinations are the ones bound on this machine, read on 2026-11-01:
@@ -499,7 +501,13 @@ PASTES = "I paste only while dictation is on, so I can check it. Say start dicta
 _CHANGES = frozenset({"ctrl+w", "ctrl+shift+w", "ctrl+q", "ctrl+shift+q", "alt+F4", "ctrl+F4", "ctrl+s",
                       "ctrl+shift+s", "ctrl+x", "ctrl+z", "ctrl+shift+z", "ctrl+y", "ctrl+alt+l", "super+l"})
 _ENTER = frozenset({"Return", "KP_Enter", "ISO_Enter"})
-_ERASE = frozenset({"Delete", "KP_Delete", "BackSpace"})
+# Delete, with any modifier: in a list it deletes what is selected (Shift+Delete for good), not a character.
+_DELETE = frozenset({"Delete", "KP_Delete"})
+# Ctrl+M is Return (^M) and Ctrl+J a newline (^J) to a terminal, so a terminal on a page (xterm.js) runs the line
+# typed there, as with Enter. VS Code's terminal panel never gets them: both are in its default
+# terminal.integrated.commandsToSkipShell (Toggle Tab Key Moves Focus, Toggle Panel; read from the installed 1.143.1
+# workbench bundle on 2026-11-10), so there they are VS Code's own commands ("toggle the panel" is Ctrl+J).
+_ENTER_CHORDS = frozenset({"ctrl+m", "ctrl+j"})
 
 
 def never_reason(combo: str) -> str:
@@ -525,21 +533,23 @@ def never_reason(combo: str) -> str:
 
 
 def press_tier(combo: str) -> int:
-    """4 never; 3 for Enter, and Space without Ctrl, Alt or Super, since both press the button that has the keyboard
-    (a focused Send is sent by either); 2 for keys that erase, close, quit, save, cut, undo or lock, and for Alt
-    with a letter without Ctrl or Super, which presses a dialog's button by its underlined letter (VS Code's
-    "Don't Save" is Alt+N); else 1."""
+    """4 never; 3 for Enter (Ctrl+M and Ctrl+J are Enter to a terminal), and Space without Ctrl, Alt or Super, since
+    both press the button that has the keyboard (a focused Send is sent by either), for Delete with any modifier, which deletes the selected files or messages
+    (Shift+Delete for good), and for Alt with a letter without Ctrl or Super, which presses a dialog's button by its
+    underlined letter (VS Code's "Don't Save" is Alt+N; a page's access key is Alt+Shift and its letter in Firefox);
+    2 for Backspace and keys that close, quit, save, cut, undo or lock; else 1."""
     if never_reason(combo):
         return 4
     tier = 1
     for chord in canonical(combo).split():
         *mods, key = chord.split("+")
         held = set(mods)
-        if key in _ENTER or (key == "space" and not held & _COMMAND_MODS):
+        if (key in _ENTER or (key == "space" and not held & _COMMAND_MODS) or key in _DELETE
+                or chord in _ENTER_CHORDS):
             tier = max(tier, 3)
-        elif key in _ERASE or chord in _CHANGES:
-            tier = max(tier, 2)
         elif "alt" in held and not held & {"ctrl", "super"} and key.isalpha() and len(key) == 1:
+            tier = max(tier, 3)
+        elif key == "BackSpace" or chord in _CHANGES:
             tier = max(tier, 2)
     return tier
 
@@ -549,6 +559,23 @@ def press_tier(combo: str) -> int:
 TERMINAL_KEYS = frozenset({"ctrl+shift+c", "shift+Prior", "shift+Next", "ctrl+plus", "ctrl+minus", "ctrl+0",
                            "ctrl+shift+t", "ctrl+Next", "ctrl+Prior", "F11"})
 _THUNAR_NEVER = "In the file manager Delete moves files to the trash or deletes them, so I never press it."
+_MAIL_NEVER = ("In the mail program Delete moves the selected messages to the trash or deletes them, so I never "
+               "press it.")
+# Where Delete deletes what is selected, never text: file managers, and mail programs (Thunderbird 159's main window
+# binds Delete and Shift+Delete to deleting messages and Backspace to nothing, read from its omni.ja on 2026-11-08).
+# By the WM_CLASS word an "other" window is labelled with (voice_os.dictation.classify): "org.gnome.nautilus", "caja",
+# or a snap's "thunderbird_thunderbird".
+_FILE_MANAGERS = frozenset({"thunar", "nautilus", "caja", "nemo", "pcmanfm", "pcmanfm-qt", "dolphin", "konqueror",
+                            "spacefm", "doublecmd"})
+_MAIL_PROGRAMS = frozenset({"thunderbird", "betterbird", "evolution", "geary", "claws-mail", "kmail", "kmail2",
+                            "sylpheed", "mailspring", "balsa"})
+
+
+def _program(label: str, names: frozenset[str]) -> bool:
+    """True when a window's label is one of these programs' WM_CLASS words ("org.kde.dolphin", "nemo", a snap's
+    "thunderbird_thunderbird")."""
+    word = label.casefold()
+    return any(word == name or word.endswith(f".{name}") or word.startswith(f"{name}_") for name in names)
 # VS Code passes these to a program running in its terminal panel whenever that panel has the keyboard, which
 # nothing shows here (VS Code shows no focus to accessibility unless started with --force-renderer-accessibility,
 # and it is not, 2026-11-02): Ctrl+C interrupts the program, Ctrl+D ends the shell, Ctrl+\ quits the program.
@@ -562,13 +589,25 @@ _CODE_ENTERS = frozenset({"ctrl+o", "alt+a", "alt+shift+a"})
 # And these run the project's code (debug, run, restart, the build task): code runs only after approve, as for
 # "run the tests".
 _CODE_RUNS = frozenset({"F5", "ctrl+F5", "ctrl+shift+F5", "ctrl+shift+b"})
+# Enter, with any modifier, runs whatever has the keyboard: the command a quick pick shows (choose.py never runs one),
+# a commit in source control (Ctrl+Enter), a notebook cell (Shift+Enter, Ctrl+Enter: the Jupyter extension), the line
+# typed in the terminal panel. Space presses the focused button (Commit, Sync Changes). None of that shows here, so
+# an approval could only name the key, never what it runs: they are not pressed in VS Code at all.
+_CODE_ENTER = ("In VS Code {keys} would run whatever has the keyboard: a command in a quick pick, a commit in source "
+               "control or the line typed in its terminal panel, and I cannot see which part has it, so I do not press "
+               "it. Press it yourself.")
+_CODE_SPACE = ("In VS Code {keys} would press the button that has the keyboard, such as Commit or Sync Changes, and I "
+               "cannot see which one that is, so I do not press it. Press it yourself.")
 
 
-def _never_here(combo: str, context: str) -> str:
-    """Why the keys are never pressed in this place, or ""."""
+def _never_here(combo: str, context: str, label: str = "") -> str:
+    """Why the keys are never pressed in this place, or "". ``label`` is the window's (voice_os.dictation.Target): in a
+    file manager or a mail program Delete deletes what is selected."""
+    files = context == THUNAR or _program(label, _FILE_MANAGERS)
+    mail = _program(label, _MAIL_PROGRAMS)
     for chord in canonical(combo).split():
-        if context == THUNAR and chord.split("+")[-1] in {"Delete", "KP_Delete"}:
-            return _THUNAR_NEVER
+        if (files or mail) and chord.split("+")[-1] in _DELETE:
+            return _THUNAR_NEVER if files else _MAIL_NEVER
         if context == THUNAR and chord in {"ctrl+z", "ctrl+shift+z", "ctrl+y"}:
             return _UNDO_IN_FILES
         if context == VSCODE and chord in _CODE_SIGNALS:
@@ -580,6 +619,11 @@ def _never_here(combo: str, context: str) -> str:
         if context == VSCODE and chord in _CODE_RUNS:
             return (f"In VS Code {spoken_combo(chord)} runs the project's code, which I do only after you approve "
                     "it: say run the tests.")
+        *mods, key = chord.split("+")
+        if context == VSCODE and key in _ENTER:
+            return _CODE_ENTER.format(keys=spoken_combo(chord))
+        if context == VSCODE and key == "space" and not set(mods) & _COMMAND_MODS:
+            return _CODE_SPACE.format(keys=spoken_combo(chord))
     return ""
 
 
@@ -604,8 +648,10 @@ def pressed_keys(phrase: str) -> Match:
         return f"I never press {spoken_combo(combo)}: {never_reason(combo)}."
     if not 1 <= times <= MAX_TIMES:
         return f"I press a key at most {MAX_TIMES} times."
-    if tier >= 3 and times > 1:
-        return f"I press {spoken_combo(combo)} only once at a time, and only after you say approve submit."
+    if tier >= 2 and times > 1:
+        # One approval is for one press: twenty Backspaces or Ctrl+Ws are not one change.
+        word = "approve submit" if tier >= 3 else "approve"
+        return f"I press {spoken_combo(combo)} only once at a time, and only after you say {word}."
     return "press_keys", {"keys": combo, "times": str(times), **unbound()}
 
 
@@ -622,6 +668,22 @@ _CYCLE_ONLY = frozenset({"up_key", "down_key", "left_key", "right_key", "cancel_
 _DANGEROUS = re.compile(r"\b(?:xfce4-session-logout|xkill|shutdown|reboot|poweroff|halt|systemctl|loginctl|pkexec|"
                         r"sudo|gksu|xfce4-settings-manager|xfce4-display-settings|xfrun4|xfce4-appfinder|gmrun|"
                         r"dmenu_run|rofi|krunner|xfce4-taskmanager|gnome-system-monitor)\b")
+# The only commands a desktop shortcut may start when its keys are pressed: the desktop's own launchers, menus and
+# screenshots (this machine's xfconf, 2026-11-10). Any other command, a script of one's own included, may do anything
+# its name does not say, so its keys are never pressed. xfwm4's own actions are named "<what>_key".
+_DESKTOP_COMMANDS = frozenset({
+    "xfce4-popup-whiskermenu", "xfce4-screenshooter -f", "xfce4-screenshooter -w", "xfce4-screenshooter -r",
+    "xflock4", "xfce4-find-cursor", "xfce4-clipman-history", "exo-open --launch WebBrowser",
+    "exo-open --launch FileManager", "exo-open --launch TerminalEmulator", "exo-open --launch MailReader"})
+_XFWM_ACTION = re.compile(r"[a-z0-9_]+_key")
+
+
+def _unknown_command(value: str) -> bool:
+    """True when a shortcut starts a command that is not one of the desktop's own (_DESKTOP_COMMANDS)."""
+    return bool(value) and _XFWM_ACTION.fullmatch(value) is None and " ".join(value.split()) not in _DESKTOP_COMMANDS
+
+
+_OWN_COMMAND = "I never press {keys} here: it is bound to a command of its own, which may do anything."
 # The window manager's own action that ends every program in a terminal: closing its window.
 _CLOSES = "close_window_key"
 _SHORTCUTS_SECONDS = 60.0
@@ -1032,6 +1094,8 @@ def run_key_action(arguments: dict[str, str], ctx: Any) -> str:
         danger = _DANGEROUS.search(bound.get(combo, ""))
         if danger:
             return f"I never press {spoken_combo(combo)} here: it is bound to {danger.group(0)}."
+        if _unknown_command(bound.get(combo, "")):
+            return _OWN_COMMAND.format(keys=spoken_combo(combo))
         return _press(ctx, target, combo, times, action.check, action.does, desktop_keys=True)
     elsewhere = moved(arguments, ctx.desktop, None if target is None else target.wid, "pressed nothing")
     if elsewhere:
@@ -1076,11 +1140,20 @@ def run_press_keys(arguments: dict[str, str], ctx: Any) -> str:
     if target is None:
         return "I cannot see a window to press keys in."
     context = context_of(target)
-    never = _never_here(combo, context)
+    never = _never_here(combo, context, target.label)
     if never:
         return never
     if context == FIREFOX and robot_check(target.title):
         return "This page is a robot check, which I do not answer, so I pressed nothing."
+    if context == VSCODE:
+        # A key keybindings.json binds may run anything there (git.push), whatever press_tier says of its keys.
+        rebound = code_rebound()
+        if rebound is None:
+            return "I cannot read VS Code's keybindings.json, so I do not know what its keys do there. Nothing was pressed."
+        changed_here = combo if combo in rebound else next((chord for chord in combo.split() if chord in rebound), "")
+        if changed_here:
+            return (f"Your VS Code keybindings.json changes {spoken_combo(changed_here)}, so I do not know what it "
+                    "does there. Nothing was pressed.")
     bound = shortcuts()
     if not bound:
         # Unread, any key may start a run dialog, the task manager or a logout here (Alt+F2, Super+R,
@@ -1092,6 +1165,9 @@ def run_press_keys(arguments: dict[str, str], ctx: Any) -> str:
         if danger:
             # Only the program is said: a command line bound to a key may hold anything (it goes to the audit log).
             return f"I never press {spoken_combo(chord)} here: it is bound to {danger.group(0)}."
+        if _unknown_command(bound.get(chord, "")):
+            # Not even the program is said: a script's path or arguments may hold anything.
+            return _OWN_COMMAND.format(keys=spoken_combo(chord))
     desktop_keys = all(_taken_by_desktop(chord, bound) for chord in combo.split())
     if context == TERMINAL:
         if any(bound.get(chord) == _CLOSES for chord in combo.split()):
@@ -1279,10 +1355,11 @@ def run_click_pointer(arguments: dict[str, str], ctx: Any) -> str:
     """Click where the pointer is. The words under it, and the accessible name of the control there, are read first
     and decide whether the click is allowed.
 
-    The step's tier is known before the click: "click here" is tier 1 and clicks only a plain readable word;
-    "click anyway" and double clicks are tier 2 and were approved. None of them clicks a control whose words or
-    accessible name send, pay or delete (tier 3): that is "click send", which asks for approve submit. Nothing
-    here raises a tier.
+    The step's tier is known before the click: "click here" is tier 1 and clicks only a plain readable word (one
+    with a letter); double clicks are tier 2, were approved, and need words or an accessible name; "click anyway"
+    is tier 3, since what nothing names may be an icon-only Send, Delete or Sync button, and waits for approve
+    submit. None of them clicks a control whose words or accessible name send, pay or delete: that is "click
+    send", which asks for approve submit. Nothing here raises a tier.
     A robot check is never answered. The file manager opens what is clicked (single-click is on here: xfconf
     thunar /misc-single-click, 2026-11-02), so a launcher, script or program is never clicked there, and neither
     is anything without a readable name under the pointer (an icon, whose name is drawn beside it).
@@ -1335,9 +1412,14 @@ def run_click_pointer(arguments: dict[str, str], ctx: Any) -> str:
             # On an icon the name is drawn beside or under it, not under the pointer: it could be a launcher.
             return ("In the file manager a click opens what it is on, and no name is under the pointer to show what "
                     "that is, so I did not click. Point at its name, then say click here.")
-        if not words and button == "left" and mode == "word":
+        # A read without letters (a count or badge on an icon: "2", "+") names nothing the control does.
+        readable = bool(re.search(r"[A-Za-z]", words))
+        if not readable and button == "left" and mode == "word":
             return ("Nothing readable is under the pointer, so I did not click. Say click anyway, and I will ask "
-                    "you to approve it.")
+                    "for approve submit.")
+        if not readable and not named and button == "double":
+            return ("Nothing readable is under the pointer, so I did not double-click. Say click anyway, and I will "
+                    "ask for approve submit.")
         if _pointer(desktop) != here:
             return "The pointer moved, so I did not click."
     if under == target.wid and not _bring_to_front(desktop, target):
@@ -1602,7 +1684,7 @@ def _valid_press(arguments: dict[str, str]) -> bool:
             or not _number(times)):
         return False
     tier = press_tier(combo)
-    return tier < 4 and (tier < 3 or times == "1")
+    return tier < 4 and (tier < 2 or times == "1")
 
 
 def _action_tier(arguments: dict[str, str]) -> int:
@@ -1616,12 +1698,15 @@ def _press_tier(arguments: dict[str, str]) -> int:
 
 
 def _click_tier(arguments: dict[str, str]) -> int:
-    """1 for a click on a plain word under the pointer or a right click, 2 for "click anyway" and double clicks,
-    4 for any other button (a middle click pastes the selection: MIDDLE)."""
+    """1 for a click on a plain word under the pointer or a right click, 2 for double clicks, 3 for "click anyway"
+    (nothing names what it presses: it may be an icon-only Send or Delete), 4 for any other button (a middle click
+    pastes the selection: MIDDLE)."""
     button, mode = arguments.get("button", ""), arguments.get("mode", "")
     if button == "right" or (button == "left" and mode == "word"):
         return 1
-    return 2 if button in _BUTTONS else 4
+    if button not in _BUTTONS:
+        return 4
+    return 3 if button == "left" else 2
 
 
 def _action_goal(arguments: dict[str, str]) -> str:
@@ -1666,6 +1751,16 @@ def bind_window(arguments: dict[str, str], ctx: Any) -> str:
     return ""
 
 
+def bind_press(arguments: dict[str, str], ctx: Any) -> str:
+    """bind_window, then keys that are never pressed in the window it named are refused now, before an approval is
+    asked for them (run_press_keys checks again before it presses anything)."""
+    bind_window(arguments, ctx)
+    target = window_in_use(ctx.desktop)
+    if target is None or arguments.get("wid") != str(target.wid):
+        return ""
+    return _never_here(arguments.get("keys", ""), context_of(target), target.label)
+
+
 PACK = Pack(
     name="keys and pointer",
     capabilities=(
@@ -1698,7 +1793,7 @@ PACK = Pack(
             timeout_s=15.0,
             idempotent=False,
             tier_of=_press_tier,
-            bind=bind_window,
+            bind=bind_press,
             verify_level="delivered",
             method="keys",
             target_kind="window",

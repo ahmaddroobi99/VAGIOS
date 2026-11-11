@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 
 from voice_os import keyactions
-from voice_os.a11y import Control
+from voice_os.a11y import Control, Item, ItemList
 from voice_os.appcatalog import SYSTEM
 from voice_os.audit import AuditLog
 from voice_os.cancel import CancelToken
@@ -24,6 +24,7 @@ from voice_os.keyactions import (
     BY_NAME, CATALOG, accel_combo, can_do, canonical, clamp, combo_for, match, parse_keys, parse_shortcuts,
     place_point, press_tier, spoken_combo, takes, word_under,
 )
+from voice_os.options import is_quick_pick
 from voice_os.parse import command_phrases, parse
 from voice_os.ptt import Actor
 from voice_os.registry import CAPABILITIES, tier_for, validate
@@ -439,15 +440,15 @@ class TierTests(unittest.TestCase):
 
     def test_tiers_are_computed_from_the_keys(self):
         cases = {
-            "press enter": 3, "press control enter": 3, "press shift enter": 3, "press the delete key": 2,
+            "press enter": 3, "press control enter": 3, "press shift enter": 3, "press the delete key": 3,
             "press back space": 2, "press control w": 2, "press control q": 2, "press alt f four": 2,
-            "press control s": 2, "press control x": 2, "press control z": 2, "press alt n": 2,
-            "press alt shift d": 2, "press alt three": 1, "press control alt t": 1,
+            "press control s": 2, "press control x": 2, "press control z": 2, "press alt n": 3,
+            "press alt shift d": 3, "press alt three": 1, "press control alt t": 1,
             "press control y": 2, "press control shift p": 1, "press escape": 1, "press f five": 1,
             "press space": 3, "press shift space": 3, "press control space": 1, "press tab": 1,
             "save the file": 2, "undo": 2, "redo": 2, "delete the line": 2, "format the document": 2,
             "comment the line": 2, "lock the screen": 2, "focus explorer": 1, "zoom in": 1, "go to tab three": 1,
-            "click here": 1, "right click": 1, "click anyway": 2, "double click": 2,
+            "click here": 1, "right click": 1, "click anyway": 3, "double click": 2,
             "move the mouse to the centre": 1, "scroll left": 1, "what can i do here": 0,
         }
         for phrase, tier in cases.items():
@@ -486,7 +487,9 @@ class TierTests(unittest.TestCase):
                         # shortcuts are the window manager's (Ctrl+F4 is workspace four, pressed only while xfconf
                         # binds it so); closing an editor is tier 1 since VS Code and Mousepad ask before closing
                         # unsaved work.
-                        if action.name != "close_editor" and not action.bound:
+                        # VS Code's panel key, Ctrl+J, is a newline to a terminal, but VS Code keeps it from its
+                        # terminal panel (commandsToSkipShell), so there it only toggles the panel.
+                        if action.name not in {"close_editor", "panel"} and not action.bound:
                             self.assertGreaterEqual(action.tier, press_tier(combo))
         self.assertEqual(spoken_combo("ctrl+shift+e"), "Ctrl+Shift+E")
         self.assertEqual(spoken_combo("ctrl+k ctrl+h"), "Ctrl+K Ctrl+H")
@@ -688,14 +691,13 @@ class FileManagerTests(Shortcuts):
     def test_delete_undo_and_redo_are_never_pressed_in_the_file_manager(self):
         desk, _wid = _desk(FILES, "Downloads - File Manager")
         actor = _actor(desk)
-        actor.accept("press the delete key")
-        self.assertEqual(actor.accept("approve"), keyactions._THUNAR_NEVER)
-        actor.accept("press shift delete")
-        self.assertEqual(actor.accept("approve"), keyactions._THUNAR_NEVER)
+        # Keys "press" never sends here are refused at once, before any approval is asked.
+        self.assertEqual(actor.accept("press the delete key"), keyactions._THUNAR_NEVER)
+        self.assertEqual(actor.accept("press shift delete"), keyactions._THUNAR_NEVER)
         actor.accept("undo")
         self.assertEqual(actor.accept("approve"), keyactions._UNDO_IN_FILES)
-        actor.accept("press control z")
-        self.assertEqual(actor.accept("approve"), keyactions._UNDO_IN_FILES)
+        self.assertEqual(actor.accept("press control z"), keyactions._UNDO_IN_FILES)
+        self.assertEqual(actor.accept("approve"), "There is nothing to approve.")
         self.assertEqual(desk.keys, [])
 
     def test_file_manager_actions(self):
@@ -832,6 +834,32 @@ class DangerousBindingTests(Shortcuts):
         self.assertEqual(desk.keys, [])
 
 
+class CustomCommandBindingTests(Shortcuts):
+    # s3-xfconf-bound-command-denylist. A desktop shortcut may start any script; only the window manager's own
+    # actions and the desktop's known launchers are pressed, whatever else a script's name says.
+    listing = (SHORTCUTS + "/commands/custom/<Super>F9                 /home/ahmad/bin/deploy.sh --push prod\n"
+               "/commands/custom/<Primary><Alt>g           git -C /home/ahmad/Desktop/OS push\n"
+               "/commands/custom/<Super>e                  exo-open --launch FileManager\n")
+
+    def test_a_key_bound_to_a_command_that_is_not_the_desktops_own_is_never_pressed(self):
+        desk, _wid = _desk(FIREFOX, "Chat — Mozilla Firefox")
+        actor = _actor(desk)
+        for phrase, keys in (("press super f nine", "Super+F9"), ("press control alt g", "Ctrl+Alt+G")):
+            with self.subTest(phrase=phrase):
+                said = actor.accept(phrase)
+                if said.startswith("Say approve"):
+                    said = actor.accept("approve submit" if said.startswith("Say approve submit") else "approve")
+                self.assertEqual(said, f"I never press {keys} here: it is bound to a command of its own, which may do "
+                                       "anything.")
+        self.assertEqual(desk.keys, [])
+        records = json.dumps(list(actor.runtime.audit.records))
+        self.assertNotIn("deploy", records)
+        self.assertNotIn("push", records)
+        # The desktop's own launchers and the window manager's actions are pressed as before.
+        self.assertEqual(actor.accept("press super e"), "Pressed Super+E in Firefox.")
+        self.assertEqual(actor.accept("press control f two"), "Pressed Ctrl+F2 in Firefox.")
+        self.assertEqual([keys for _wid, keys in desk.keys], ["super+e", "ctrl+F2"])
+
 class CodeTests(Shortcuts):
     def test_keys_a_program_in_the_terminal_panel_would_take_are_not_pressed_in_vs_code(self):
         desk, _wid = _desk()
@@ -852,11 +880,12 @@ class CodeTests(Shortcuts):
         self.assertEqual(actor.accept("press control o"),
                          "In VS Code Ctrl+O would run the line typed in its terminal panel, as Enter does, and I "
                          "cannot see which part has the keyboard, so I do not press it.")
-        # Alt keys reach that shell as well, and zsh binds Alt+A (and Alt+Shift+A) to accept-and-hold.
+        # Alt keys reach that shell as well, and zsh binds Alt+A (and Alt+Shift+A) to accept-and-hold. They are
+        # refused at once, before the approve submit an Alt letter would otherwise ask for.
         for phrase, keys in (("press alt a", "Alt+A"), ("press alt shift a", "Alt+Shift+A")):
             with self.subTest(phrase=phrase):
-                actor.accept(phrase)
-                self.assertTrue(actor.accept("approve").startswith(f"In VS Code {keys} would run the line typed"))
+                self.assertTrue(actor.accept(phrase).startswith(f"In VS Code {keys} would run the line typed"))
+                self.assertEqual(actor.accept("approve submit"), "There is nothing to approve.")
         self.assertEqual((desk.keys, desk.activated), ([], []))
         firefox, page = _desk(FIREFOX, "Docs — Mozilla Firefox")
         self.assertEqual(_actor(firefox).accept("press control o"), "Pressed Ctrl+O in Firefox.")
@@ -900,9 +929,26 @@ class CodeTests(Shortcuts):
         self.assertTrue(actor.accept("toggle the terminal").startswith(
             "Your VS Code keybindings.json changes Ctrl+Backtick"))
         self.assertEqual(actor.accept("show the problems"), "Pressed Ctrl+Shift+M in VS Code: problems.")
-        # Keys said by name are the person's own choice.
-        self.assertEqual(actor.accept("press control shift e"), "Pressed Ctrl+Shift+E in VS Code.")
-        self.assertEqual(desk.keys, [(wid, "ctrl+shift+m"), (wid, "ctrl+shift+e")])
+        # Keys said by name are refused too: what the file binds them to is not read (s3-press-keys-ignores-vscode-bindings).
+        self.assertEqual(actor.accept("press control shift e"), "Your VS Code keybindings.json changes Ctrl+Shift+E, "
+                                                                "so I do not know what it does there. Nothing was "
+                                                                "pressed.")
+        self.assertEqual(desk.keys, [(wid, "ctrl+shift+m")])
+
+    def test_a_key_the_keybindings_file_binds_is_not_pressed_by_name(self):
+        # s3-press-keys-ignores-vscode-bindings. Ctrl+Alt+P bound to git.push would push at tier 1.
+        keyactions.CODE_KEYBINDINGS.write_text(
+            '[\n  { "key": "ctrl+alt+p", "command": "git.push" }\n]\n', encoding="utf-8")
+        desk, wid = _desk()
+        actor = _actor(desk)
+        self.assertEqual(actor.accept("press control alt p"), "Your VS Code keybindings.json changes Ctrl+Alt+P, so I "
+                                                              "do not know what it does there. Nothing was pressed.")
+        self.assertEqual(desk.keys, [])
+        # Keys it does not name are pressed as before, and the same keys elsewhere.
+        self.assertEqual(actor.accept("press control shift p"), "Pressed Ctrl+Shift+P in VS Code.")
+        firefox, page = _desk(FIREFOX, "Docs — Mozilla Firefox")
+        self.assertEqual(_actor(firefox).accept("press control alt p"), "Pressed Ctrl+Alt+P in Firefox.")
+        self.assertEqual((desk.keys, firefox.keys), ([(wid, "ctrl+shift+p")], [(page, "ctrl+alt+p")]))
 
     def test_the_same_keys_are_pressed_elsewhere(self):
         desk, wid = _desk(FIREFOX, "Docs — Mozilla Firefox")
@@ -977,7 +1023,7 @@ class ClickTests(Shortcuts):
                 desk, _wid, actor = self._click_desk([_word("Send", 100, 200)])
                 said = actor.accept(phrase)
                 if said.startswith("Say approve"):
-                    said = actor.accept("approve")
+                    said = actor.accept("approve submit" if said.startswith("Say approve submit") else "approve")
                 self.assertEqual(said, "The pointer is on send. Say click send; I will ask for approve submit.")
                 self.assertEqual(desk.buttons, [])
 
@@ -1008,7 +1054,7 @@ class ClickTests(Shortcuts):
                 actor = _actor(desk, screen=screen)
                 said = actor.accept(phrase)
                 if said.startswith("Say approve"):
-                    said = actor.accept("approve")
+                    said = actor.accept("approve submit" if said.startswith("Say approve submit") else "approve")
                 spoken = name.lower()
                 self.assertEqual(said, f"The pointer is on {spoken}. Say click {spoken}; I will ask for approve submit.")
                 self.assertEqual(desk.buttons, [])
@@ -1018,8 +1064,8 @@ class ClickTests(Shortcuts):
         desk.under, desk.here = wid, (130, 210)
         desk.on_click = lambda button: desk.set_title(wid, "Search — Mozilla Firefox")
         actor = _actor(desk, screen=NamedScreen([], [Control("push button", "Search", 110, 195, 40, 30)]))
-        self.assertTrue(actor.accept("click anyway").startswith("Say approve"))
-        self.assertEqual(actor.accept("approve"), "Clicked at the pointer in Firefox.")
+        self.assertTrue(actor.accept("click anyway").startswith("Say approve submit"))
+        self.assertEqual(actor.accept("approve submit"), "Clicked at the pointer in Firefox.")
         self.assertEqual(desk.buttons, [(1, 1, (130, 210))])
 
     def test_a_menu_item_is_judged_by_its_own_words_not_the_control_beneath_the_menu(self):
@@ -1036,7 +1082,8 @@ class ClickTests(Shortcuts):
         desk.under, desk.here = wid, (130, 210)
         actor = _actor(desk, screen=NamedScreen([], [Control("check box", "I'm not a robot", 110, 195, 40, 30)]))
         actor.accept("click anyway")
-        self.assertEqual(actor.accept("approve"), "That is a robot check, which I do not answer, so I did not click.")
+        self.assertEqual(actor.accept("approve submit"),
+                         "That is a robot check, which I do not answer, so I did not click.")
         self.assertEqual(desk.buttons, [])
 
     def test_a_robot_check_is_never_clicked(self):
@@ -1047,7 +1094,7 @@ class ClickTests(Shortcuts):
                 desk, _wid, actor = self._click_desk(words)
                 said = actor.accept(phrase)
                 if said.startswith("Say approve"):
-                    said = actor.accept("approve")
+                    said = actor.accept("approve submit" if said.startswith("Say approve submit") else "approve")
                 self.assertEqual(said, "That is a robot check, which I do not answer, so I did not click.")
                 self.assertEqual(desk.buttons, [])
 
@@ -1079,7 +1126,7 @@ class ClickTests(Shortcuts):
                 actor = _actor(desk, screen=ControlScreen([_word("Handy.desktop", 100, 260, width=120)]))
                 said = actor.accept(phrase)
                 if said.startswith("Say approve"):
-                    said = actor.accept("approve")
+                    said = actor.accept("approve submit" if said.startswith("Say approve submit") else "approve")
                 self.assertEqual(said, "In the file manager a click opens what it is on, and no name is under the "
                                        "pointer to show what that is, so I did not click. Point at its name, then "
                                        "say click here.")
@@ -1104,14 +1151,47 @@ class ClickTests(Shortcuts):
     def test_nothing_readable_needs_click_anyway_and_an_approval(self):
         desk, wid, actor = self._click_desk([_word("Elsewhere", 600, 600)])
         self.assertEqual(actor.accept("click here"), "Nothing readable is under the pointer, so I did not click. "
-                                                     "Say click anyway, and I will ask you to approve it.")
+                                                     "Say click anyway, and I will ask for approve submit.")
         self.assertEqual(desk.buttons, [])
         self.assertEqual(actor.accept("click anyway"),
-                         "Say approve to click where the pointer is in the window titled Results — Mozilla Firefox, "
-                         "though nothing readable is there.")
+                         "Say approve submit to click where the pointer is in the window titled Results — Mozilla "
+                         "Firefox, though nothing readable is there.")
         desk.on_click = lambda button: desk.set_title(wid, "Changed — Mozilla Firefox")
-        self.assertEqual(actor.accept("approve"), "Clicked at the pointer in Firefox.")
+        self.assertEqual(actor.accept("approve submit"), "Clicked at the pointer in Firefox.")
         self.assertEqual(desk.buttons, [(1, 1, (130, 210))])
+
+    def test_a_control_nothing_names_waits_for_approve_submit(self):
+        # s1-click-anyway-unnamed-control. An icon-only Send, Delete or Sync button that neither the screen nor the
+        # accessibility tree names reads as nothing, so a plain "approve" must not press it.
+        desk, wid = _desk(FIREFOX, "Chat — Mozilla Firefox")
+        desk.under, desk.here = wid, (130, 210)
+        desk.on_click = lambda button: desk.set_title(wid, "Sent — Mozilla Firefox")
+        actor = _actor(desk, screen=NamedScreen([], []))
+        self.assertEqual(actor.accept("click anyway"),
+                         "Say approve submit to click where the pointer is in the window titled Chat — Mozilla "
+                         "Firefox, though nothing readable is there.")
+        self.assertEqual(actor.accept("approve"), "Say approve submit.")
+        self.assertEqual(desk.buttons, [])
+        self.assertEqual(actor.accept("approve submit"), "Clicked at the pointer in Firefox.")
+        self.assertEqual(desk.buttons, [(1, 1, (130, 210))])
+        # A double click on it is refused: nothing says what it opens or sends.
+        desk.buttons.clear()
+        said = actor.accept("double click")
+        if said.startswith("Say approve"):
+            said = actor.accept("approve")
+        self.assertEqual(said, "Nothing readable is under the pointer, so I did not double-click. Say click anyway, "
+                               "and I will ask for approve submit.")
+        self.assertEqual(desk.buttons, [])
+
+    def test_a_read_without_letters_is_nothing_readable(self):
+        # A message count or badge ("2", "+") drawn on an icon button names nothing it does.
+        for text in ("2", "+", "12"):
+            with self.subTest(text=text):
+                desk, _wid, actor = self._click_desk([_word(text, 100, 200)])
+                self.assertEqual(actor.accept("click here"), "Nothing readable is under the pointer, so I did not "
+                                                             "click. Say click anyway, and I will ask for approve "
+                                                             "submit.")
+                self.assertEqual(desk.buttons, [])
 
     def test_no_click_when_the_pointer_is_over_another_window_or_a_terminal(self):
         desk, _wid, actor = self._click_desk([_word("Open", 100, 200)])
@@ -1300,6 +1380,145 @@ def keyactions_motion():
 
     return MotionSettings(animate=False)
 
+
+# Security batch sec-s1-keys-and-menu-tiers (2026-11-08). Each class names the finding it reproduces, through what is
+# said and what reaches the fake desktop, so it also runs against the code before the fixes.
+
+
+class DeleteAndMnemonicTests(Shortcuts):
+    """s1-delete-and-alt-letter-tier-2. Delete deletes what is selected (Shift+Delete for good) and Alt with a letter
+    presses a dialog's button by its underlined letter ("Don't Save", Send, a wiki's Save page): both wait for approve
+    submit. Delete is never pressed in a file manager or a mail program, and a key above tier 1 is pressed once."""
+
+    def test_delete_and_alt_with_a_letter_wait_for_approve_submit(self):
+        for combo in ("Delete", "shift+Delete", "ctrl+Delete", "ctrl+shift+Delete", "alt+s", "alt+d", "alt+shift+s"):
+            with self.subTest(combo=combo):
+                self.assertEqual(press_tier(combo), 3)
+        # Backspace still erases at tier 2; Alt with a digit or an arrow is still a tab or a folder step.
+        self.assertEqual((press_tier("BackSpace"), press_tier("alt+3"), press_tier("alt+Up")), (2, 1, 1))
+
+    def test_a_dialog_button_pressed_by_its_letter_is_not_pressed_on_approve(self):
+        title = "Compose: Re: the invoice — Mozilla Firefox"
+        desk, wid = _desk(FIREFOX, title)
+        actor = _actor(desk)
+        asked = actor.accept("press alt s")
+        approved = actor.accept("approve")
+        self.assertEqual(desk.keys, [])
+        self.assertEqual((asked, approved),
+                         (f"Say approve submit to press Alt+S in the window titled {title}.", "Say approve submit."))
+        self.assertEqual(actor.accept("approve submit"), "Pressed Alt+S in Firefox.")
+        self.assertEqual(desk.keys, [(wid, "alt+s")])
+
+    def test_delete_is_never_pressed_in_a_file_manager_or_a_mail_program(self):
+        files = "In the file manager Delete moves files to the trash or deletes them, so I never press it."
+        mail = ("In the mail program Delete moves the selected messages to the trash or deletes them, so I never "
+                "press it.")
+        places = (("org.gnome.Nautilus org.gnome.Nautilus", "Downloads", files), ("caja Caja", "Downloads", files),
+                  ("pcmanfm Pcmanfm", "Downloads", files), ("dolphin org.kde.dolphin", "Downloads — Dolphin", files),
+                  ("nemo Nemo", "Downloads", files),
+                  ("Mail thunderbird_thunderbird", "Inbox - Mozilla Thunderbird", mail),
+                  ("evolution Evolution", "Inbox - Evolution", mail), ("geary org.gnome.Geary", "Inbox", mail))
+        for cls, title, refusal in places:
+            for phrase in ("press shift delete", "press the delete key", "press control delete"):
+                with self.subTest(cls=cls, phrase=phrase):
+                    desk, _wid = _desk(cls, title)
+                    actor = _actor(desk)
+                    said = actor.accept(phrase)
+                    for word in ("approve", "approve submit"):
+                        if said.startswith("Say approve"):
+                            said = actor.accept(word)
+                    self.assertEqual(desk.keys, [])
+                    self.assertEqual(said, refusal)
+
+    def test_a_key_above_tier_one_is_pressed_once_at_a_time(self):
+        # One approval used to press Backspace (in a mail program, a delete key) up to 20 times.
+        desk, _wid = _desk(FIREFOX, "Inbox — Mozilla Firefox")
+        actor = _actor(desk)
+        said = actor.accept("press back space five times")
+        if said.startswith("Say approve"):
+            said = actor.accept("approve")
+        self.assertEqual(desk.keys, [])
+        self.assertEqual(said, "I press Backspace only once at a time, and only after you say approve.")
+        self.assertEqual(parse("press back space five times").text,
+                         "I press Backspace only once at a time, and only after you say approve.")
+        self.assertEqual(parse("press the delete key twenty times").text,
+                         "I press Delete only once at a time, and only after you say approve submit.")
+        self.assertIsNotNone(validate(CAPABILITIES["press_keys"], {"keys": "BackSpace", "times": "5", **UNBOUND_WINDOW}))
+        self.assertEqual(parse("press tab three times").extra["times"], "3")
+
+
+class ListScreen(ControlScreen):
+    """No words on the screen; the lists the window shows, as accessibility reads them (voice_os.options)."""
+
+    def __init__(self, lists):
+        super().__init__([])
+        self.lists = lists
+
+    def accessible_lists(self, wid, wait=2.0):
+        return list(self.lists)
+
+
+class CodeEnterTests(Shortcuts):
+    """s1-vscode-return-approval-not-bound-to-pending-item. In VS Code Enter runs whatever has the keyboard: the
+    command a quick pick shows, a commit in source control, the line typed in its terminal panel. Voice OS cannot name
+    which, so no "press Enter in VS Code" approval is asked or spent (voice_os.choose refuses a quick pick's items)."""
+
+    def test_enter_is_not_pressed_in_vs_code_while_a_quick_pick_shows_git_push(self):
+        push = Item("list item", "Git: Push", 300, 40, 600, 22, selected=True)
+        picker = ItemList("list box", "Type the name of a command to run.", 300, 0, 600, 300, (push,), focused=True)
+        self.assertTrue(is_quick_pick(picker, "code"))
+        desk, _wid = _desk()
+        actor = _actor(desk, screen=ListScreen([picker]))
+        said = actor.accept("press enter")
+        if said.startswith("Say approve submit"):
+            said = actor.accept("approve submit")
+        self.assertEqual(desk.keys, [])
+        self.assertEqual(said, "In VS Code Enter would run whatever has the keyboard: a command in a quick pick, a "
+                               "commit in source control or the line typed in its terminal panel, and I cannot see "
+                               "which part has it, so I do not press it. Press it yourself.")
+        self.assertEqual(actor.accept("approve submit"), "There is nothing to approve.")
+
+    def test_no_enter_or_space_is_pressed_in_vs_code_and_firefox_still_gets_them(self):
+        # Ctrl+Enter commits in source control and runs a Jupyter cell; Space presses a focused Commit button.
+        desk, _wid = _desk()
+        actor = _actor(desk)
+        for phrase, keys in (("press control enter", "Ctrl+Enter"), ("press shift enter", "Shift+Enter"),
+                             ("press space", "Space")):
+            with self.subTest(phrase=phrase):
+                said = actor.accept(phrase)
+                if said.startswith("Say approve submit"):
+                    said = actor.accept("approve submit")
+                self.assertTrue(said.startswith(f"In VS Code {keys} would "), said)
+        self.assertEqual(desk.keys, [])
+        firefox, page = _desk(FIREFOX, "Chat — Mozilla Firefox")
+        actor = _actor(firefox)
+        self.assertEqual(actor.accept("press enter"), "Say approve submit to press Enter in the window titled Chat — "
+                                                      "Mozilla Firefox.")
+        self.assertEqual(actor.accept("approve submit"), "Pressed Enter in Firefox.")
+        self.assertEqual(firefox.keys, [(page, "Return")])
+
+    def test_ctrl_m_and_ctrl_j_are_enter_and_wait_for_approve_submit(self):
+        # s2-ctrl-m-enter-synonym-tier-1. A terminal reads Ctrl+M as Return (^M) and Ctrl+J as a newline (^J), so a
+        # terminal on a page runs the line typed there. VS Code keeps both from its terminal panel (its default
+        # commandsToSkipShell), so "toggle the panel" (Ctrl+J) stays tier 1 there.
+        for combo in ("ctrl+m", "ctrl+j"):
+            with self.subTest(combo=combo):
+                self.assertEqual(keyactions.press_tier(combo), 3)
+        firefox, page = _desk(FIREFOX, "Shell — Mozilla Firefox")
+        actor = _actor(firefox)
+        for phrase, keys in (("press control m", "Ctrl+M"), ("press control j", "Ctrl+J")):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(actor.accept(phrase), f"Say approve submit to press {keys} in the window titled "
+                                                       "Shell — Mozilla Firefox.")
+                self.assertEqual(actor.accept("approve"), "Say approve submit.")
+                self.assertEqual(actor.accept("reject"), "Rejected.")
+        self.assertEqual(firefox.keys, [])
+        self.assertEqual(actor.accept("press control m"), "Say approve submit to press Ctrl+M in the window titled "
+                                                          "Shell — Mozilla Firefox.")
+        self.assertEqual(actor.accept("approve submit"), "Pressed Ctrl+M in Firefox.")
+        self.assertEqual(firefox.keys, [(page, "ctrl+m")])
+        command = parse("toggle the panel")
+        self.assertEqual(tier_for(command.name, command.extra, CAPABILITIES), 1)
 
 if __name__ == "__main__":
     unittest.main()
