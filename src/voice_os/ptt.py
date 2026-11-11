@@ -566,7 +566,7 @@ class Actor:
                 return self._say(f"{answer} Autopilot ended. {self.autopilot.refused()}".strip())
             # An autopilot plan that waited on this question goes on with its next steps.
             return self._resume_autopilot(self._say(said))
-        if (text in _APPROVE or text == "approve submit") and self.runtime.pending:
+        if text in _APPROVE and self.runtime.pending:
             before = self._approving(self.runtime.ticket)
             said = self._say(self.runtime.approve(text))
             if "GitHub is open." in said:

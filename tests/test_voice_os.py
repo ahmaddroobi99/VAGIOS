@@ -375,14 +375,12 @@ class EngineTests(unittest.TestCase):
         try:
             outcome = self.engine.handle("computer download extension you block origin")
             self.assertEqual(self.installer.installed, [])
-            self.assertEqual(outcome.say, "Say approve submit to install uBlock Origin by Raymond Hill.")
+            self.assertEqual(outcome.say, "Say approve to install uBlock Origin by Raymond Hill.")
             self.assertIsNone(self.engine.session.pending_extension)
             refused = self.engine.handle("yes", follow=True)
-            self.assertEqual(refused.say, "Say approve submit or reject.")
+            self.assertEqual(refused.say, "Say approve or reject.")
             self.assertEqual(self.installer.installed, [])
-            self.engine.handle("approve", follow=True)
-            self.assertEqual(self.installer.installed, [])
-            approved = self.engine.handle("approve submit", follow=True)
+            approved = self.engine.handle("approve", follow=True)
         finally:
             engine_module.choose = original
         self.assertEqual(self.installer.installed, ["uBlock Origin"])

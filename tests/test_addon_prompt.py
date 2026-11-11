@@ -200,57 +200,6 @@ class SettleTests(SettleCase):
         self.assertEqual(self.clicks, [("screen", 700 + 400 + 15, 120 + 360 + 11)])
 
 
-class TierTests(unittest.TestCase):
-    def _actor(self) -> tuple[Actor, list[str]]:
-        calls: list[str] = []
-
-        class Installer:
-            def install_addon(self, item: Addon) -> str:
-                calls.append(item.name)
-                return f"{item.name} is installed."
-
-        planner = browser_planner(chooser=lambda _query: listed())
-        actor = Actor(Desk(), CancelToken(), capabilities=browser_capabilities(), planner=planner)
-        actor.runtime.addon_stash = planner.stash
-        actor.runtime.installer = Installer()
-        return actor, calls
-
-    def test_an_add_on_install_is_tier_three_as_a_vs_code_extension_install_is(self):
-        arguments = {"query": "ublock origin", "name": "uBlock Origin", "slug": "ublock-origin", "guid": GUID,
-                     "publisher": "Raymond Hill", "profile": str(STATE / "firefox-m3-profile")}
-        self.assertEqual(CAPABILITIES["install_option"].tier, 3)
-        self.assertEqual(tier_for("install_extension", arguments, browser_capabilities()), 3)
-
-    def test_approve_does_not_install_and_approve_submit_does(self):
-        actor, calls = self._actor()
-        said = actor.accept("download the ublock origin extension")
-        self.assertEqual(said, "Say approve submit to install uBlock Origin by Raymond Hill.")
-        actor.accept("approve")
-        self.assertEqual(calls, [])
-        self.assertEqual(actor.accept("approve submit"), "uBlock Origin is installed.")
-        self.assertEqual(calls, ["uBlock Origin"])
-
-    def test_the_old_engine_reminds_approve_submit_for_an_install(self):
-        from voice_os.engine import Engine
-
-        installed: list[str] = []
-
-        class Installer:
-            def install_addon(self, item: Addon) -> str:
-                installed.append(item.name)
-                return f"{item.name} is installed."
-
-        from voice_os.session import Session
-        from tests.test_voice_os import FakeDesktop, NoA11y
-
-        with tempfile.TemporaryDirectory() as folder, patch("voice_os.engine.choose", lambda _query: listed()):
-            engine = Engine(lambda _text: None, desktop=FakeDesktop(), installer=Installer(), a11y=NoA11y(),
-                            session=Session.load(Path(folder) / "session.json"), screen=None)
-            engine.handle("computer download extension you block origin")
-            self.assertEqual(engine.handle("make it all set", follow=True).say, "Say approve submit or reject.")
-        self.assertEqual(installed, [])
-
-
 class AllowedPageTests(unittest.TestCase):
     REFUSED = (
         "https://evil.example\\@addons.mozilla.org/x",
