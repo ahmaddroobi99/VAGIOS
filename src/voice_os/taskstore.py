@@ -43,6 +43,7 @@ from typing import Any
 
 from voice_os.contracts import ActionSpec, Outcome
 from voice_os.paths import open_private, private_dir, set_aside
+from voice_os.recovery import FAILURES
 from voice_os.snapshot import KEEP_CHARS, ContextSnapshot
 
 SCHEMA = 4
@@ -92,27 +93,31 @@ class StepCheckpoint:
     """A step after it ran: its outcome (voice_os.contracts.Outcome, from its audit records), whether it was
     verified, its evidence (the records' evidence codes, as the audit log keeps them: a private capability's are
     lengths only) and what it produced (voice_os.snapshot.ContextSnapshot.produced: the window kind, plain title, id
-    and address it left). Never the spoken reply, page text or dictated words."""
+    and address it left). Never the spoken reply, page text or dictated words. ``failure``: the failure class of a
+    step that did not succeed (voice_os.recovery.FAILURES, Phase 8 M8.3), "" for one that did or for a checkpoint
+    written before classes were kept; it is a name from that fixed set, never words the step said."""
 
     outcome: str
     verified: bool
     evidence: str = ""
     produced: Mapping[str, str] = field(default_factory=dict)
     at: float = 0.0
+    failure: str = ""
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "produced", MappingProxyType(dict(self.produced)))
 
     @staticmethod
     def of(outcome: Outcome, verified: bool, evidence: Iterable[str], after: ContextSnapshot | None,
-           at: float | None = None) -> StepCheckpoint:
+           at: float | None = None, failure: str = "") -> StepCheckpoint:
         said = "; ".join(item for item in evidence if item)
         return StepCheckpoint(outcome.value, verified, said[:KEEP_CHARS], after.produced() if after else {},
-                              time.time() if at is None else at)
+                              time.time() if at is None else at, failure)
 
     def to_json(self) -> dict[str, Any]:
-        return {"outcome": self.outcome, "verified": self.verified, "evidence": self.evidence,
+        kept = {"outcome": self.outcome, "verified": self.verified, "evidence": self.evidence,
                 "produced": dict(self.produced), "at": self.at}
+        return {**kept, "failure": self.failure} if self.failure else kept
 
     @staticmethod
     def from_json(raw: Any) -> StepCheckpoint | None:
@@ -125,8 +130,11 @@ class StepCheckpoint:
                 or not all(isinstance(key, str) and isinstance(value, str) for key, value in produced.items())
                 or not isinstance(raw.get("at"), (int, float))):
             return None
+        # A class this Voice OS does not know (a changed row, a newer version) is not said.
+        failure = raw.get("failure", "")
         return StepCheckpoint(raw["outcome"], raw["verified"], raw["evidence"][:KEEP_CHARS],
-                              {key: value[:KEEP_CHARS] for key, value in produced.items()}, float(raw["at"]))
+                              {key: value[:KEEP_CHARS] for key, value in produced.items()}, float(raw["at"]),
+                              failure if isinstance(failure, str) and failure in FAILURES else "")
 
 
 @dataclass
