@@ -2927,3 +2927,10 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9` (24ad410 + the reviewe
   fetch by hand. Harmless keys (core.autocrlf, lfs.*) are refused as well: the list is kept short on purpose. The
   user's own config is not limited. Every fetch also gets http.saveCookies=false and http.cookieFile="", so the
   user's own cookie jar is never written. This replaces the round 3 name-shape rule.
+
+## 2026-11-11 — sec-s3-process-and-git-hardening, after review round 4
+
+- **No transport helper on a fetch.** A project remote `fd::0,1` hung a tier-1 fetch until its 900 s limit. A
+  project `remote.<name>.url` of the form `<transport>::` is refused before git starts, naming the transport, and
+  every fetch gets protocol.fd.allow=never and protocol.ext.allow=never (so a user's own url.insteadOf cannot
+  reach them either).

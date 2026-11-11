@@ -3001,3 +3001,13 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9`.
   procctl.py back to tier 2 with no "approve submit"; test_procctl, test_task_approvals, test_bound_targets,
   test_capability_contract: **124 passed, 598 subtests**; catalog up to date. The temporary worktree and branch
   were removed.
+
+## 2026-11-11 09:31 MST — sec-s3-process-and-git-hardening, fd:: transport
+
+- Before (at 8fba748, new test test_a_remote_through_a_transport_helper_is_refused_at_once, under the lock): the
+  fetch of remote fd::0,1 hung. ps showed "git fetch origin" still running after 146 s (limit 900 s); I stopped
+  my own test run, and no test process was left.
+- After: test_commands, test_procctl, test_task_approvals, test_bound_targets, test_capability_contract,
+  test_autonomy, test_injection: **222 passed, 867 subtests**. fd::, ext:: and testgit:: remotes are refused in
+  under 2 s, naming the transport. mypy --strict src: Success, 124 files. ruff: clean. capability_catalog
+  --check: up to date.
