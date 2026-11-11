@@ -327,11 +327,11 @@ def run_explain_architecture(arguments: dict[str, str], ctx: Any) -> str:
     computer; on a cloud route the files go to that provider, after "approve" (tier 2, voice_os.registry.ROUTED)."""
     from voice_os.llm import routed
 
-    return _explain(
-        arguments, ctx, routed(getattr(ctx, "local_model", None), arguments), "The local model is not connected.",
-        _LOCAL_BUNDLE,
-        "Or say ask claude to explain the architecture.",
-    )
+    model, changed = routed(getattr(ctx, "local_model", None), arguments)
+    if changed:
+        return changed
+    return _explain(arguments, ctx, model, "The local model is not connected.", _LOCAL_BUNDLE,
+                    "Or say ask claude to explain the architecture.")
 
 
 def run_explain_with_claude(arguments: dict[str, str], ctx: Any) -> str:

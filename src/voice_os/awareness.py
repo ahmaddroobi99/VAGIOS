@@ -126,7 +126,10 @@ def run_describe_screen(arguments: dict[str, str], ctx: Any) -> str:
     from voice_os.report import load_settings
 
     # The local models of the chain only, unless cloud_screen_text allows the cloud route that was approved.
-    model = routed(getattr(ctx, "local_model", None), arguments, cloud_allowed=load_settings().cloud_screen_text)
+    model, changed = routed(getattr(ctx, "local_model", None), arguments,
+                            cloud_allowed=load_settings().cloud_screen_text)
+    if changed:
+        return changed
     if model is None:
         return "The local model is not connected."
     problem: str = model.ready()

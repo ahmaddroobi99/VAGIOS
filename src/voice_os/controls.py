@@ -1048,7 +1048,7 @@ def goal_line(capability: str, arguments: dict[str, str]) -> str:
         what = "the words on the screen" if capability == DESCRIBE_SCREEN else "project files"
         spoken = {key: value for key, value in arguments.items() if key != "route"}
         doing = _lowered(goal_line(capability, spoken)).replace(" with the local model", "")
-        return f"send {what} to {route}, a cloud model, to {doing}"
+        return f"send {what} to {route_phrase(route)}, to {doing}"
     if capability == SCREEN:
         return "Say what is on the screen."
     if capability == DESCRIBE_SCREEN:
@@ -1206,6 +1206,16 @@ def goal_line(capability: str, arguments: dict[str, str]) -> str:
     if packed is not None and packed.goal is not None:
         return packed.goal(arguments)
     return browsing.get(capability, "Run a control.")
+
+
+def route_phrase(route: str) -> str:
+    """Every cloud model a bound route (voice_os.llm.route_label) may reach, in order: "A, a cloud model" or "A, or
+    if it fails B, or if that fails C, cloud models"."""
+    names = route.split(", ")
+    if len(names) == 1:
+        return f"{names[0]}, a cloud model"
+    later = "".join(f", or if that fails {name}" for name in names[2:])
+    return f"{names[0]}, or if it fails {names[1]}{later}, cloud models"
 
 
 def _lowered(goal: str) -> str:

@@ -755,43 +755,76 @@ def files_model(chain: Any) -> Any:
 
 
 # The bound "route" of a capability that sends project files or screen words to a model (voice_os.registry ROUTED):
-# LOCAL, or the label of the cloud model that would answer, which the approval question names.
+# LOCAL_ROUTE, or the names of every cloud model the run may reach, in the order they are asked, joined by
+# ROUTE_SEPARATOR; the approval question names them all (voice_os.controls.route_phrase).
 LOCAL_ROUTE = "local"
+ROUTE_SEPARATOR = ", "
+ROUTE_CHANGED = "The cloud models changed since I asked, so I sent nothing. Say it again."
 _LABEL_CHARACTERS = re.compile(r"[^A-Za-z0-9 ./:_-]")
+
+
+def route_name(model: Any) -> str:
+    """A model's label as a route names it: no separator or other character a step argument may not hold."""
+    label = _LABEL_CHARACTERS.sub("", str(getattr(model, "label", ""))).strip()[:80]
+    return label if label and label != LOCAL_ROUTE else "a cloud model"
+
+
+def _members(model: Any, purpose: str) -> tuple[Any, list[Any]]:
+    chain = for_purpose(model, purpose) if purpose else model
+    return chain, chain.models if isinstance(chain, ModelChain) else [chain] if chain is not None else []
 
 
 def local_only(model: Any) -> Any:
     """``model`` without its cloud providers: the local models of a chain (None when it has none), the model
     itself when it runs here, None for a cloud model."""
+    return _kept(model, ())
+
+
+def _kept(model: Any, names: Sequence[str]) -> Any:
+    """``model`` with only its local models and the cloud models ``names`` names, in its own order."""
     if isinstance(model, ModelChain):
-        kept = [member for member in model.models if not is_cloud(member)]
+        kept = [member for member in model.models if not is_cloud(member) or route_name(member) in names]
         return ModelChain(kept, model.purpose, clock=model.clock, budget=model.budget) if kept else None
-    return None if model is None or is_cloud(model) else model
+    if model is None or (is_cloud(model) and route_name(model) not in names):
+        return None
+    return model
 
 
 def route_label(model: Any, purpose: str = "", cloud_allowed: bool = True) -> str:
-    """Where a request of ``purpose`` would go now: LOCAL_ROUTE when the first ready model of that route runs on
-    this computer (or none is ready, or ``cloud_allowed`` is False), else that cloud model's label. Computed in code
-    from the configured chain, never from a model's answer."""
-    chain = for_purpose(model, purpose) if purpose else model
-    members = chain.models if isinstance(chain, ModelChain) else [chain] if chain is not None else []
+    """Where a request of ``purpose`` may go now: LOCAL_ROUTE when the first ready model of that route runs on
+    this computer (or none is ready, or ``cloud_allowed`` is False), else every ready cloud model of the route, in
+    order (a failing one falls through to the next). Computed in code from the configured chain, never from a
+    model's answer."""
+    _chain, members = _members(model, purpose)
     first = next((member for member in members if not member.ready()), None)
     if not cloud_allowed or first is None or not is_cloud(first):
         return LOCAL_ROUTE
-    label = _LABEL_CHARACTERS.sub("", str(getattr(first, "label", ""))).strip()[:80]
-    return label if label and label != LOCAL_ROUTE else "a cloud model"
+    names = [route_name(member) for member in members if is_cloud(member) and not member.ready()]
+    return ROUTE_SEPARATOR.join(dict.fromkeys(names))
 
 
-def routed(model: Any, arguments: Mapping[str, str], purpose: str = "", cloud_allowed: bool = True) -> Any:
-    """The model a routed capability asks: the chain's ``purpose`` route, kept to its local models when the step's
-    bound route is local (what was approved, or asked at all, was "on this computer") or ``cloud_allowed`` is
-    False. A step run without the runtime's binder (a direct call) has no route and keeps the chain."""
-    chain = for_purpose(model, purpose) if purpose else model
-    if not cloud_allowed or arguments.get("route") == LOCAL_ROUTE:
-        return local_only(chain)
-    return chain
+def model_words(arguments: Mapping[str, str]) -> str:
+    """How a reply names the model a routed step asked: "the local model" only on a local route."""
+    return "the local model" if arguments.get("route") == LOCAL_ROUTE else "a language model"
 
 
-__all__ = ["LOCAL_ROUTE", "PROVIDERS", "Budget", "CloudModel", "ModelChain", "Provider", "agent_chain", "default_chain",
-           "files_model", "for_purpose", "local_only", "purpose_word", "record_usage", "route_label", "routed", "scrub",
-           "speakable", "usage_summary", "within_step"]
+def routed(model: Any, arguments: Mapping[str, str], purpose: str = "", cloud_allowed: bool = True) -> tuple[Any, str]:
+    """The model a routed capability asks, or None and what to say. The step's bound route decides: local keeps
+    the chain's local models only (what was asked, if anything, was "on this computer"), as ``cloud_allowed``
+    False does; a cloud route is computed again first, and when it is not the one approved nothing is sent
+    (ROUTE_CHANGED); else the chain keeps only the cloud models the question named, and its local models. A step run
+    without the runtime's binder (a direct call) has no route and keeps the chain."""
+    chain, _members_now = _members(model, purpose)
+    route = arguments.get("route")
+    if route is None:
+        return (chain if cloud_allowed else local_only(chain)), ""
+    if not cloud_allowed or route == LOCAL_ROUTE:
+        return local_only(chain), ""
+    if route_label(model, purpose, cloud_allowed) != route:
+        return None, ROUTE_CHANGED
+    return _kept(chain, route.split(ROUTE_SEPARATOR)), ""
+
+
+__all__ = ["LOCAL_ROUTE", "PROVIDERS", "ROUTE_CHANGED", "ROUTE_SEPARATOR", "Budget", "CloudModel", "ModelChain",
+           "Provider", "agent_chain", "default_chain", "files_model", "for_purpose", "local_only", "purpose_word",
+           "model_words", "record_usage", "route_label", "route_name", "routed", "scrub", "speakable", "usage_summary", "within_step"]

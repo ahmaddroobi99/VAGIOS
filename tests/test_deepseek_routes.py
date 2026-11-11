@@ -267,9 +267,11 @@ class DeadlineTests(unittest.TestCase):
         pro, flash = Slow(now, _thinking(), _thinking()), Slow(now, _reply(_fenced(NEW)))
         chain = self._chain(now, pro, flash, Scripted("unused"))
         actor = _actor(self.desk, files=self.actor.runtime.files, local_model=chain)
-        # A cloud route is approved first (test_cloud_route); the step's time limit starts when it runs.
+        # A cloud route is approved first, naming every cloud model it may reach (test_cloud_route): flash answers
+        # below, after pro times out, so it is named too. The step's time limit starts when it runs.
         asked = actor.accept("propose a change to add a docstring to total")
-        self.assertTrue(asked.startswith(f"Say approve to send project files to OpenRouter {PRO}"), asked)
+        self.assertTrue(asked.startswith(f"Say approve to send project files to OpenRouter {PRO}, or if it fails "
+                                         f"OpenRouter {FLASH}, cloud models, to propose a code change"), asked)
         self.assertEqual(pro.seen, [])
         said = actor.accept("approve")
         self.assertTrue(said.startswith("Proposed change to app.py"), said)

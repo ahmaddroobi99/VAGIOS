@@ -26,7 +26,7 @@ from voice_os.copying import paste_text
 from voice_os.forms import FormSession
 from voice_os.orchestrator import Hooks, Orchestrator
 from voice_os.planning import looks_like_task, plan_request
-from voice_os.rewrite import GRAMMAR_ONLY, INSTRUCTIONS as REWRITES, rewrite_model, rewriter
+from voice_os.rewrite import GRAMMAR_ONLY, INSTRUCTIONS as REWRITES, offer, rewrite_model, rewriter, unavailable
 from voice_os.taskstore import TaskStore
 from voice_os.runtime import Runtime, send_task, submit_task
 from voice_os.apps import resolve_app
@@ -527,13 +527,13 @@ class Actor:
         if text in REWRITES and not self.field.drafting:
             if self.runtime.pending or self.forms.pending is not None:
                 return self._say("Say approve or reject the current action first.")
-            model = rewrite_model(self.runtime.local_model)
+            model, route = rewrite_model(self.runtime.local_model)
             if model is None or str(model.ready() or ""):
                 if text in GRAMMAR_ONLY:
                     return self._logged(self.writer.propose_revision())
-                why = str(model.ready()) if model is not None else "no local model is set up."
-                return self._say(f"Rewriting needs a local language model provider: {why} Offline cleanup is available: say proofread that.")
-            return self._logged(self.writer.propose_revision(rewrite=rewriter(model, text)))
+                return self._say(unavailable(model, route))
+            return offer(route, lambda: self._logged(self.writer.propose_revision(
+                rewrite=rewriter(self.runtime.local_model, text, route))), self._ask_confirm, text)
         echo = self.runtime.pending and self.runtime.pending_mode == "echo"
         if text == "approve submit" and self.forms.submit_pid and not echo:
             # A form's submit or fill may be a step of a task: marked running first, and the task goes on after it.
@@ -1058,16 +1058,16 @@ class Actor:
         model = self.runtime.local_model
         problem = "no local model is set up." if model is None else str(model.ready() or "")
         if problem:
-            return f"No command does that, and answering questions needs the local model: {problem}"
+            return f"No command does that, and answering questions needs a language model: {problem}"
         answer = model.ask(question, system=ANSWER_SYSTEM)
         failed = str(getattr(answer, "problem", "") or "")
         text = "" if failed else speakable(str(getattr(answer, "text", "")))
         self.runtime.audit.append({
             "capability": "answer_question", "arguments": {}, "tier": 0, "approval": "not_required",
             "outcome": f"Answered in {len(text)} characters." if text else (failed or "No answer."),
-            "verified": bool(text), "evidence": str(getattr(answer, "model", "") or "local model"),
+            "verified": bool(text), "evidence": str(getattr(answer, "model", "") or "the model"),
         })
-        return text or f"The local model could not answer: {failed or 'it gave no answer'}"
+        return text or f"The model could not answer: {failed or 'it gave no answer'}"
 
     def halt(self) -> None:
         """Spoken stop and the Stop button: end dictation, drop every waiting approval, cancel the step."""

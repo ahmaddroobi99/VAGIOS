@@ -146,11 +146,13 @@ def run_explain_failures(arguments: dict[str, str], ctx: Any) -> str:
         log_text = Path(run.log).read_text(encoding="utf-8", errors="replace")
     except OSError:
         return "I could not read the last test output. Run the tests again."
-    from voice_os.llm import routed
+    from voice_os.llm import model_words, routed
 
     reasons = failure_lines(log_text)
     # The chain's "code" route; its local models alone unless a cloud route was approved (registry.ROUTED).
-    model: Any = routed(getattr(ctx, "local_model", None), arguments, "code")
+    model, changed = routed(getattr(ctx, "local_model", None), arguments, "code")
+    if changed:
+        return changed
     problem = str(model.ready() or "") if model is not None else "no local model is set up."
     if problem:
         errors = [line.removeprefix("E").strip() for line in reasons if line.startswith("E")]
@@ -158,7 +160,7 @@ def run_explain_failures(arguments: dict[str, str], ctx: Any) -> str:
         ctx.notes["explained"] = "failure lines"
         count = len(run.failed) or "Some"
         return (f"{count} tests failed in {run.project}. The output says: {first or 'nothing I can read'}. "
-                f"For an explanation I need the local model: {problem}")
+                f"For an explanation I need {model_words(arguments)}: {problem}")
     root = ctx.files.named(run.project)
     shown: list[str] = []
     total = 0
@@ -309,12 +311,14 @@ def run_explain_file(arguments: dict[str, str], ctx: Any) -> str:
     relative = str(path.relative_to(root.path))
     if is_secret(path):
         return f"{relative} looks like a secret file, so I will not read it."
-    from voice_os.llm import routed
+    from voice_os.llm import model_words, routed
 
-    model: Any = routed(getattr(ctx, "local_model", None), arguments, "code")
+    model, changed = routed(getattr(ctx, "local_model", None), arguments, "code")
+    if changed:
+        return changed
     problem = str(model.ready() or "") if model is not None else "no local model is set up."
     if problem:
-        return f"Explaining a file needs the local model: {problem}"
+        return f"Explaining a file needs {model_words(arguments)}: {problem}"
     try:
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeError):

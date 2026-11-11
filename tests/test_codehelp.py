@@ -210,7 +210,7 @@ class AnswerTests(unittest.TestCase):
     def test_without_a_model_it_says_why(self):
         actor = _actor()
         self.assertEqual(actor.accept("how does a kalman filter work"),
-                         "No command does that, and answering questions needs the local model: no local model is set up.")
+                         "No command does that, and answering questions needs a language model: no local model is set up.")
 
 
 NEW_TEST = "```python\nfrom calc.ops import add\n\n\ndef test_add_twice():\n    assert add(2, 2) == 0\n```\n"

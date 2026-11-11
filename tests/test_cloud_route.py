@@ -26,6 +26,7 @@ from voice_os.registry import CAPABILITIES, tier_for
 from voice_os.report import AgentSettings
 
 FLASH = "OpenRouter deepseek/deepseek-v4.1-flash"
+GROQ = "Groq llama-3.3-70b"
 
 
 class Local(FakeAssistant):
@@ -38,6 +39,18 @@ class Cloud(FakeAssistant):
 
     label = FLASH
     cloud = True
+
+
+class Groq(Cloud):
+    label = GROQ
+
+
+class Failing(Cloud):
+    """A provider that is ready but fails when asked (a rate limit, a timeout)."""
+
+    def ask(self, prompt: str, system: str = "", **options: int) -> Answer:
+        self.prompts.append(prompt)
+        return Answer(problem="429 too many requests")
 
 
 def _answer(text: str, model: str) -> Answer:
@@ -150,13 +163,17 @@ class ProjectFileTests(unittest.TestCase):
         self.assertEqual(said, "About calc/ops.py. It adds two numbers.")
         self.assertEqual(cloud.prompts, [])
 
-    def test_explain_failures_and_code_changes_on_a_cloud_route_are_tier_2(self):
-        for name, arguments in (("explain_failures", {}), ("propose_fix", {"project": "this"}),
-                                ("propose_tests", {"project": "this", "file": "this", "what": "the adder"}),
-                                ("explain_architecture", {"project": "this"})):
+    def test_a_local_route_keeps_each_base_tier_and_a_cloud_route_is_tier_2(self):
+        for name, arguments, base in (
+                ("explain_failures", {}, 0), ("explain_file", {"project": "this", "file": "this"}, 0),
+                ("propose_fix", {"project": "this"}, 1), ("explain_architecture", {"project": "this"}, 1),
+                ("propose_tests", {"project": "this", "file": "this", "what": "the adder"}, 1),
+                ("propose_change", {"project": "this", "file": "this", "instruction": "add a docstring"}, 1),
+                ("describe_screen", {}, 1)):
             with self.subTest(name=name):
-                self.assertLessEqual(tier_for(name, {**arguments, "route": "local"}, CAPABILITIES) or 0, 1)
+                self.assertEqual(tier_for(name, {**arguments, "route": "local"}, CAPABILITIES), base)
                 self.assertEqual(tier_for(name, {**arguments, "route": FLASH}, CAPABILITIES), 2)
+                self.assertEqual(tier_for(name, {**arguments, "route": f"{FLASH}, {GROQ}"}, CAPABILITIES), 2)
 
     def test_a_proposed_change_asks_first_and_the_cloud_gets_the_file_after_approve(self):
         patch_tests.PatchTests.setUp(self)  # type: ignore[arg-type]
@@ -197,6 +214,124 @@ class ProjectFileTests(unittest.TestCase):
                                f"files to {FLASH}, a cloud model, to propose a fix for the failing tests, across the "
                                "files they point to.")
         self.assertEqual(cloud.prompts, [])
+
+
+class NamedProvidersTests(unittest.TestCase):
+    """The question names every cloud model the run may reach; the run keeps to them, or sends nothing."""
+
+    _fix_actor = ProjectFileTests._fix_actor
+
+    def _chain_actor(self, *models: object) -> object:
+        fix_tests.FixTests.setUp(self)  # type: ignore[arg-type]
+        return _actor(self.desk, files=self.actor.runtime.files,  # type: ignore[attr-defined]
+                      local_model=ModelChain(list(models)))  # type: ignore[arg-type]
+
+    def test_a_failing_first_provider_falls_through_only_to_a_named_one(self):
+        flash, groq, local = Failing(), Groq(answer=_answer("It adds two numbers.", "groq")), Local()
+        actor = self._chain_actor(flash, groq, local)
+        asked = actor.accept("explain this file")  # type: ignore[attr-defined]
+        self.assertEqual(asked, f"Say approve to send project files to {FLASH}, or if it fails {GROQ}, cloud models, "
+                                "to explain the file open in VS Code.")
+        self.assertEqual(actor.accept("approve"), "About calc/ops.py. It adds two numbers.")  # type: ignore[attr-defined]
+        self.assertEqual((len(flash.prompts), len(groq.prompts), local.prompts), (1, 1, []))
+
+    def test_a_key_removed_between_the_question_and_approve_sends_nothing(self):
+        flash, groq, local = Cloud(), Groq(), Local()
+        actor = self._chain_actor(flash, groq, local)
+        actor.accept("explain this file")  # type: ignore[attr-defined]
+        flash.key = ""
+        said = actor.accept("approve")  # type: ignore[attr-defined]
+        self.assertEqual(said, "The cloud models changed since I asked, so I sent nothing. Say it again.")
+        self.assertEqual((flash.prompts, groq.prompts, local.prompts), ([], [], []))
+
+    def test_a_provider_that_became_ready_after_the_question_gets_nothing(self):
+        flash, groq, local = Failing(), Groq(key=""), Local()
+        actor = self._chain_actor(flash, groq, local)
+        self.assertIn(f"to {FLASH}, a cloud model,", actor.accept("explain this file"))  # type: ignore[attr-defined]
+        groq.key = "set"
+        said = actor.accept("approve")  # type: ignore[attr-defined]
+        self.assertEqual(said, "The cloud models changed since I asked, so I sent nothing. Say it again.")
+        self.assertEqual((flash.prompts, groq.prompts, local.prompts), ([], [], []))
+
+    def test_the_run_keeps_only_the_named_cloud_models_and_the_local_ones(self):
+        from voice_os.llm import routed
+
+        flash, groq, local = Cloud(), Groq(), Local()
+        chain = ModelChain([flash, groq, local])
+        kept, changed = routed(chain, {"route": f"{FLASH}, {GROQ}"})
+        self.assertEqual((kept.models, changed), ([flash, groq, local], ""))
+        groq.key = ""
+        self.assertEqual(routed(chain, {"route": f"{FLASH}, {GROQ}"}),
+                         (None, "The cloud models changed since I asked, so I sent nothing. Say it again."))
+
+
+class ScheduledRouteTests(unittest.TestCase):
+    """A schedule of a routed command says, when it is made, that it will ask; a changed route is refused by name."""
+
+    def _box(self, cloud: Cloud) -> object:
+        from tests.test_schedules import Scheduled
+
+        fix_tests.FixTests.setUp(self)  # type: ignore[arg-type]
+        return Scheduled(desk=self.desk, files=self.actor.runtime.files,  # type: ignore[attr-defined]
+                         local_model=ModelChain([cloud, Local(answer=_answer("Local words.", "qwen3"))]))
+
+    def test_the_preview_says_it_will_ask_and_the_fire_asks_naming_the_provider(self):
+        cloud = Cloud(answer=_answer("It adds two numbers.", "deepseek"))
+        box = self._box(cloud)
+        self.assertEqual(box.say("at nine pm explain this file"),  # type: ignore[attr-defined]
+                         "At 9:00 PM today, I would run: explain this file. It will ask you to say approve each time, "
+                         "before it runs. Schedules run only while Voice OS runs. Say approve to schedule it, or "
+                         "reject.")
+        box.say("approve")  # type: ignore[attr-defined]
+        box.wall.move(hours=6, minutes=28)  # type: ignore[attr-defined]
+        heard = " ".join(box.tick())  # type: ignore[attr-defined]
+        self.assertIn(f"Say approve to send project files to {FLASH}, a cloud model, to explain the file open in VS "
+                      "Code.", heard)
+        self.assertEqual(cloud.prompts, [])
+
+    def test_a_fire_on_a_changed_route_is_refused_with_where_it_would_go(self):
+        cloud = Cloud(answer=_answer("unused", "deepseek"))
+        box = self._box(cloud)
+        box.say("at nine pm explain this file", "approve")  # type: ignore[attr-defined]
+        cloud.key = ""
+        box.wall.move(hours=6, minutes=28)  # type: ignore[attr-defined]
+        heard = " ".join(box.tick())  # type: ignore[attr-defined]
+        self.assertIn("Where it would send its files changed since you scheduled it (now: the local model), so I did "
+                      "not run it. Schedule it again.", heard)
+        self.assertEqual(cloud.prompts, [])
+
+
+class HonestWordsTests(unittest.TestCase):
+    def test_a_rewrite_with_screen_text_on_asks_first_naming_the_providers(self):
+        cloud = Cloud(answer=_answer("Hello NASA. I work here.", "deepseek"))
+        desk, wid, actor = editor_setup(local_model=ModelChain([cloud, Groq(), Local()]))
+        with _settings(cloud_screen_text=True):
+            asked = actor.accept("make it shorter")
+            self.assertEqual(asked, f"Say approve to send the draft to {FLASH}, or if it fails {GROQ}, cloud models, "
+                                    "to make it shorter, or reject.")
+            self.assertEqual(cloud.prompts, [])
+            preview = actor.accept("approve")
+        self.assertEqual(preview, "Revision preview: Hello NASA. I work here. Say approve within 15 seconds, or reject.")
+        self.assertIn("hello  NASA . i work here", cloud.prompts[0])
+        self.assertEqual(desk.body[wid], "hello  NASA . i work here")
+
+    def test_a_free_question_that_a_cloud_model_fails_does_not_blame_a_local_model(self):
+        actor = _actor(local_model=ModelChain([Failing()]))
+        said = actor.accept("how does a kalman filter work")
+        self.assertEqual(said, "The model could not answer: 429 too many requests")
+
+    def test_a_local_route_says_local_and_a_cloud_route_that_lost_its_key_sends_nothing(self):
+        from voice_os.codehelp import run_explain_file
+
+        fix_tests.FixTests.setUp(self)  # type: ignore[arg-type]
+        self.actor.runtime.local_model = ModelChain([Cloud(key="")])  # type: ignore[attr-defined]
+        said = run_explain_file({"project": "this", "file": "this", "route": "local"}, self.actor.runtime)  # type: ignore[attr-defined]
+        self.assertEqual(said, "Explaining a file needs the local model: no local model is set up.")
+        groq = Groq(answer=Answer(problem="unused"))
+        groq.key = ""
+        self.actor.runtime.local_model = ModelChain([groq])  # type: ignore[attr-defined]
+        said = run_explain_file({"project": "this", "file": "this", "route": GROQ}, self.actor.runtime)  # type: ignore[attr-defined]
+        self.assertEqual(said, "The cloud models changed since I asked, so I sent nothing. Say it again.")
 
 
 if __name__ == "__main__":
