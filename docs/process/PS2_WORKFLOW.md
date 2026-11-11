@@ -1,41 +1,51 @@
 # The development gate: PS2 applied to the agents' workflow
 
-`scripts/gate.py` (logic in `src/voice_os/devgate.py`, tests in `tests/test_gate.py`) is a check every agent runs in
-its own loop **before each commit**. It is modelled on PS2: Yun, Li, Azizan (MIT), "Provably Safe, Yet Scalable RL"
-(https://azizanlab.github.io/PS2-RL/). This page says how the paper maps onto the workflow, how to use the gate, and
-what it does and does not guarantee.
+`scripts/gate.py` is a check every agent runs in its own loop **before each commit**. The logic is in
+`src/voice_os/devgate.py`, `devgit.py` and `devlogs.py`, and the tests are in `tests/test_gate.py`. The gate is
+modelled on PS2: Yun, Li, Azizan (MIT), "Provably Safe, Yet Scalable RL" (https://azizanlab.github.io/PS2-RL/).
+
+This page covers:
+
+- how the paper maps onto the workflow;
+- how to use the gate;
+- what it does and does not guarantee;
+- the per-batch entry files that keep a batch revertible on a later main.
 
 ## 1. The mapping
 
 | PS2 (theory) | The workflow (this repository) |
 |---|---|
-| Safe set S: constraints that hold at every step | The repository invariants the gate checks (section 2). |
-| Certified base set B: small, provably invariant, with a base controller | `main` at a green full-suite run (the TESTLOG entry with "0 failed"). `--base <ref>` names it; the default is `git merge-base HEAD origin/main`, the branch's fork point. The JSON's `base_certification` says whether docs/TESTLOG.md records such a run at the base, or at an earlier commit that differs from it only under `docs/`. |
-| Backup (safe-arrival) policy: returns any state to B | `git revert` of the branch's own (first-parent) commits, newest first, onto the branch head. The `revert` check does every revert on trees (`git merge-tree --merge-base=C <tree> C^1`, no working tree) and proves the result is the base's tree: the "tier-2 proof" pattern (docs/TESTLOG.md, sec-s2-addon-install-hardening), for the whole branch. |
-| Implicit control-invariant set from forward-simulating the backup policy | The gate does not list every good repository state. It simulates the way back (the revert chain) from the state in hand. |
-| Control-invariant layer (CIL): `argmin ‖u − π(x)‖² s.t. u ∈ K(x)` | The gate. The agent's change is the raw action. The gate names each violated constraint with the smallest fix ("append your entry instead of editing line N", "add `x` to a category", "ptt.py is N lines; budget M"). `--fix` applies only the fixes that cannot weaken a constraint. |
-| The policy is trained through the layer, not only filtered afterwards (the post-hoc ablation is 41–45 % worse) | Each agent runs the gate in its own loop before each commit, not only the integrator at merge time. A violation found at integration costs a review round and a rework commit. |
-| Safety for any network weights (Thm 4.3) | The gate does not depend on trusting the agent: it judges the repository, not the agent's account of it. This holds only for the constraints the gate encodes (section 4). |
-| Value of safe arrival β^N; recoverability measured honestly (84 %, not 100 %) | `scripts/gate.py --history`: review rounds to approval N per batch, β^N, and whether each batch's merge reverts onto main, from the review files and git, with assumed numbers marked (section 5). |
+| Safe set S: the constraints that hold at every step | The repository invariants the gate checks (section 2). They are judged in HEAD, in the index and in the working tree, and over every line the branch added. |
+| Certified base set B: small, provably invariant, with a base controller | `main` at a green whole-suite run. `--base <ref>` names it. The default is the newer of `merge-base HEAD origin/main` and `merge-base HEAD main`, and the gate refuses (exit 2) when the two have diverged. The `base` check reports whether docs/TESTLOG.md records such a run there. |
+| Thm 4.3 needs the start state inside the certified set | The `base` check states that precondition. It is **advisory by default** and fails only with `--require-certified`. Today eefa1f0 (main after PR #28) has no recorded green whole-suite run, so on such a base the gate's "guarantee" has an unmet precondition, and the gate says so. |
+| Backup (safe-arrival) policy: returns any state to B | `git revert` of the branch's own (first-parent) commits, newest first, onto the branch head. The `revert` check does each revert on trees (`git merge-tree --merge-base=C <tree> C^1`, with no working tree) and proves the result is the base's tree: the "tier-2 proof" pattern for the whole branch. For one batch's merge on a later main, see section 6. |
+| Implicit control-invariant set, from forward-simulating the backup policy | The gate does not list every good repository state. It simulates the way back (the revert chain) from the state in hand. |
+| Control-invariant layer (CIL): `argmin ‖u − π(x)‖² s.t. u ∈ K(x)` | **An analogy, not a projection.** The gate computes no nearest admissible change. It names each violated constraint with the smallest fix it knows ("append your entry instead of editing line N", "add `x` to a category", "ptt.py is N lines; budget M"). `--fix` applies only the fixes that cannot weaken a constraint. |
+| The policy is trained through the layer, not only filtered afterwards (the post-hoc ablation is 41–45 % worse) | Each agent runs the gate in its own loop before each commit, not only the integrator at merge time. A violation found at integration costs a review round. |
+| Safety for any network weights (Thm 4.3) | The gate does not depend on trusting the agent: it judges the repository, not the agent's account of it. This holds only for the constraints it encodes, and only from a certified base (section 4). |
+| Value of safe arrival β^N; recoverability measured honestly (84 %, not 100 %) | `scripts/gate.py --history`, also an analogy. In the paper N counts control steps until the state is back in B. Here N counts review rounds until a reviewer approved (section 5). |
 
 ## 2. The constraints (S)
 
 | Check | Constraint | Minimal fix it names | `--fix` |
 |---|---|---|---|
-| `mypy` | `mypy --strict src` has no error (under the shared lock) | the file and line of each error | never |
-| `ruff` | `ruff check src tests scripts` is clean | each finding; the fixable ones are marked | `ruff check --fix` (safe fixes only) |
-| `catalog` | `scripts/capability_catalog.py --check` | regenerate docs/CAPABILITIES.md | regenerates it |
-| `size` | ptt.py and autopilot.py are at most min(the budget in `tests/test_size_budget.py`, their size at the base): 1945 and 1092 today (the test still allows 1987 and 1159) | "ptt.py is N lines; budget M": move code out | never |
-| `append_only` | docs/DECISIONS.md and docs/TESTLOG.md start with the base's text, line for line | the first line edited, removed or inserted above: restore it and append | never |
-| `categories` | every `tests/test_*.py` is in exactly one category of `scripts/test_report.py` | the name to add and the categories to choose from | never |
-| `secrets` | no added line holds a value shaped like a key: the provider-prefix, private-key, JSON-web-token and bearer forms of `voice_os.files.SECRET_SHAPE` (the S0 predicate), not its "name = value" forms | remove it; a fixture builds it at run time | never |
-| `commits` | every non-merge commit of the branch ends with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` (`--trailer` to change; `--message-file` judges the message about to be committed) | amend or reword | never |
-| `mic` | no MIC-06..MIC-12 step is marked settled by an added line (a mark word, and no "pending", "not", "only", "remains" … on the line) | write MANUAL-PENDING | never |
+| `base` | the base has a recorded green whole-suite run in docs/TESTLOG.md, at it or at a first-parent commit before it that differs only under `docs/` (advisory unless `--require-certified`) | run and record it, or judge against a certified base | never |
+| `mypy` | `mypy --strict src` has no error (under the shared lock; judged on the working tree) | the file and line of each error | never |
+| `ruff` | `ruff check src tests scripts` is clean (working tree) | each finding; the fixable ones are marked | `ruff check --fix` (safe fixes only) |
+| `catalog` | `scripts/capability_catalog.py --check` (working tree); a script the base has must still be there | regenerate docs/CAPABILITIES.md | regenerates it |
+| `size` | every file named in the base's or the current `BUDGET` of `tests/test_size_budget.py` is at most the least of the base's BUDGET, the current BUDGET and its size at the base: 1945 for ptt.py and 1092 for autopilot.py today (main's test still allows 1987 and 1159). Deleting the test, dropping a name, a value that is not a number, or deleting a budgeted file is a violation. | "ptt.py is N lines; budget M": move code out | never |
+| `append_only` | docs/DECISIONS.md and docs/TESTLOG.md start with the base's text, byte for byte and line endings included, in HEAD, the index and the working tree; an entry file the base has (docs/log.d, docs/status.d) is unchanged | the first line edited, removed, inserted above or re-ended, and in which state | never |
+| `categories` | every `tests/**/test_*.py` is in exactly one category of `scripts/test_report.py`. A test file below a subfolder can never be categorized (test_report names it by the folder). A category name with no test file is stale. | the name to add, the categories to choose from, or the stale name | never |
+| `secrets` | no line the branch added holds a value shaped like a key, anywhere on the line: `voice_os.files.KEY_SHAPE`, the provider prefixes, private key blocks, JSON web tokens and bearer values of the S0 predicate `SECRET_SHAPE`. This covers values inside `NAME=value`, `"api_key": "…"`, `Authorization: Bearer …` and `user:key@host`. Every non-merge commit of `base..HEAD`, the index, the working tree, untracked files and every commit message are scanned. A key added and later removed still counts. | remove it, rotate it; if it is in a commit or a message, rewrite that history | never |
+| `commits` | every non-merge commit of the branch ends with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` (`--trailer` changes it; `--message-file` judges the message about to be committed) | amend or reword | never |
+| `mic` | a microphone step from 6 to 12 is never marked settled by a line that HEAD, the index or the working tree adds, or by a commit message | write MANUAL-PENDING | never |
 | `revert` | the backup policy above: the branch reverts cleanly to the base | split the commit, or judge against the fork point | never |
-| `targeted` (with `--targeted`) | pytest passes on the test files that import a changed module, or were changed (under `flock …/state/pytest.lock`) | the failing tests | never |
+| `logs` | a branch that is not the integrator's edits none of docs/DECISIONS.md, docs/TESTLOG.md, docs/STATUS.md and writes entry files by the name pattern (section 6). **Advisory by default**; `--strict-logs` makes it fail; `--integrator` allows the edits. | the entry file to write instead | never |
+| `targeted` (with `--targeted`) | pytest passes on the test files that import a changed module or were changed (under `flock …/state/pytest.lock`) | the failing tests | never |
 
-"Added" means in the working tree (committed or not, and untracked files) and not at the base: what is already on
-main is not judged again.
+A patch is read by its hunk counts, so an added line that begins with "++ " is content, not a header. The `secrets`
+detail lists binary and large files the scan skipped. When the working tree differs from the index, the report warns
+that mypy, ruff, the catalog and pytest judged the working tree.
 
 ## 3. How agents use it
 
@@ -45,70 +55,132 @@ main is not judged again.
 /home/ahmad/Desktop/OS/.venv/bin/python scripts/gate.py --fix                # mechanical fixes, then judged again
 /home/ahmad/Desktop/OS/.venv/bin/python scripts/gate.py --message-file MSG   # with the message you will commit
 /home/ahmad/Desktop/OS/.venv/bin/python scripts/gate.py --base 2983a55 --json
+/home/ahmad/Desktop/OS/.venv/bin/python scripts/gate.py --integrator --collect   # integrator only (section 6)
 ```
 
-- Run it from the worktree. Exit 0: no check that ran found a violation. Exit 1: violations, each printed with its
-  fix (`--json`: `violations[]` with `check`, `path`, `line`, `message`, `fix`). Exit 2: a usage error (unknown check,
-  a base that is not a commit). A check that cannot run fails: the gate fails closed.
+- **Exit codes.** Exit 0: no check that ran found a violation. Advisories (`base`, `logs`) are printed as ADVISE and
+  listed in `advisories[]`, and they do not fail. Exit 1: violations, each printed with its fix (`--json`:
+  `violations[]` with `check`, `path`, `line`, `message`, `fix`). Exit 2: a usage error (unknown check, a base that
+  is not a commit, diverged main and origin/main, `--collect` without `--integrator`).
+- **It fails closed.** A check that crashes or cannot run fails with the reason in the JSON, and the other checks
+  still run.
 - `--checks a,b` runs a subset. The others are listed as "not run", which is not a pass.
-- Do not run the gate inside a command that already holds the test lock: its mypy and pytest take the same lock and
-  would wait for it (`flock -w 1800`). `--lock` names another lock (the tests use one per temporary repository).
-- About 15 s without `--targeted` on this repository, most of it mypy.
-- A violation is fixed in the change, not in the gate: the gate has no option that drops or loosens a constraint,
-  and `--fix` never edits an append-only file, a budget, a category list or a message.
+- **The lock.** Do not run the gate inside a command that already holds the test lock: its mypy and pytest take the
+  same lock and would wait for it (`flock -w 1800`). `--lock` names another lock; the tests use one per temporary
+  repository.
+- **Fix the change, not the gate.** The gate has no option that drops or loosens a constraint. `--fix` never edits a
+  log, a budget, a category list or a message.
 
 ## 4. What it guarantees, and what it does not
 
-Like the paper's theorem, the guarantee covers only the constraints encoded.
+Like the paper's theorem, the guarantee covers only the constraints encoded, and only from a certified base.
 
-- **Guaranteed, when the gate exits 0:** each check in section 2 that ran holds for the working tree against the
-  named base, and the branch's commits revert to the base.
+- **Guaranteed, when the gate exits 0:** each check in section 2 that ran holds against the named base, in HEAD, the
+  index and the working tree (the tool checks: in the working tree), and the branch's commits revert to the base.
 - **Not guaranteed:**
-  - the code is correct. A logic bug, a wrong test, a missing test or a security hole that passes mypy, ruff and the
-    targeted tests passes the gate.
-  - The base is green. That is a TESTLOG record, which the gate reports but does not re-run (it never runs the whole
-    suite).
-  - Secrets in other shapes. A password in a "name = value" line is caught only by the cloud filter, not here: that
-    form matches ordinary code (39 lines of the 9466 the S2 diff added, mostly `token = CancelToken()`). The key
-    shapes matched 2 lines there, both test fixtures.
-  - The MIC rule is a heuristic over single lines. A mark beside a step on a line that also says "pending" is not
-    caught, and a sentence about the rule that uses "passed" without a negation is.
-  - The `revert` check proves a whole branch reverts onto its own head. Reverting one merged batch on a later main is
-    a different question; `--history` measures it (section 5) and it often conflicts.
-- **Reviewers are still needed.** The gate removes the mechanical rework rounds. It does not judge whether the change
-  is right.
+  - **Correctness.** A logic bug, a wrong test, a missing test or a security hole that passes mypy, ruff and the
+    targeted tests passes the gate. Reviewers are still needed.
+  - **A green base.** The `base` check reports a TESTLOG record, and it is advisory unless `--require-certified`. The
+    gate never runs the whole suite.
+  - **Secrets in other shapes.** A password with no key shape (`password = "hunter2"`) is caught by the cloud filter,
+    not here. That named form matches ordinary code: 39 of the 9466 lines the S2 diff added, mostly
+    `token = CancelToken()`. Key-shaped fixtures are reported; build them at run time.
+  - **A merge's own resolution lines.** They are judged in HEAD's content, not by the history scan of secrets.
+  - **The tool configuration.** A change to `pyproject.toml` that loosens ruff's rules or mypy's per-module
+    overrides is not checked. The gate passes `--strict` itself, but an `ignore_errors` override would hide errors.
+  - **Ways around the `mic` heuristic.** It is a single-line heuristic, and it knows only its own marks: passed,
+    passes, PASS, green, verified, done, ok, complete(d), confirmed, accepted, signed off, ✓ ✔ ✅ ☑. A mark is
+    excused only by a negation (not, never, no, until, unless, pending …) among the three words before it, or
+    before every step on the line. Known misses:
+    - a mark on another line than the step (a table split over lines);
+    - a step written without its number;
+    - a mark word it does not know ("works", "fine").
+
+    Known false findings: a sentence about the rule itself, which the gate reported in its own first wording.
+  - **Reverting one merged batch onto a later main.** The `revert` check proves only that a branch reverts onto its
+    own head. Section 5 measures the merge-commit case, and section 6 is the fix for it.
 
 ## 5. The safe-arrival metric
 
 `scripts/gate.py --history [--reviews DIR] [--ref REF] [--beta 0.9] [--json]` reads
-`state/backups/program/s2-2026-11-11/*.review.json` (the main checkout's) and git:
+`state/backups/program/s2-2026-11-11/*.review.json` (the main checkout's) and git.
 
-- **N:** the review rounds until the verdict was "approve", from the file's `round`. A file with no `round` is counted
-  as N = 1 and marked `assumed`: the file keeps only the last review.
+- **N:** the review rounds until the verdict was "approve", from the file's `round`, an integer of at least 1. A file
+  with no valid `round` counts as N = 1 and is marked `assumed`, because the file keeps only the last review.
 - **β^N:** the arrival score (fewer rounds is better). A batch not approved scores 0.
-- **Recoverability:** whether the batch's merge into `integrate/…` reverts cleanly (`git revert -m 1`) onto REF, and
-  whether its only conflicts are in docs/DECISIONS.md, docs/TESTLOG.md and docs/STATUS.md (every batch writes to
-  them).
+- **Merge commit reverts onto REF:** whether the merge of the batch's own branch reverts cleanly onto REF
+  (`git revert -m 1`), and whether its only conflicts are in docs/DECISIONS.md, docs/TESTLOG.md and docs/STATUS.md.
+  The branch name's last part must equal the batch name. This is **not** the paper's recoverability, which is the
+  share of states that reach B. Each conflict can be resolved by hand, and each branch reverts to its own base.
 
-The run on 2026-11-11 against 2983a55, with the review files as they were then: 15 batches, 14 approved, 6 rounds
-assumed. Mean rounds to approve 1.86. Mean β^N over all batches 0.770 (β = 0.9). 10 merges found (agent-jobs-lifecycle
-and approvals-and-audit reached main inside a later batch's merge; the S3 batches are not merged). **0 of 10 merges
-revert cleanly onto 2983a55**, and 7 of 10 conflict only in the shared docs. The other three also conflict in
-`scripts/test_report.py`, `src/voice_os/runtime.py`, `src/voice_os/ptt.py` and `docs/USER_GUIDE.md`, where a later
-batch edited the same lines. The full table is in docs/TESTLOG.md (2026-11-11, ps2-dev-gate). Each batch's own branch
-does revert to its base (the `revert` check). Reverting one batch after others have landed does not.
+The run on 2026-11-11 against 2983a55, with the review files as they were then:
 
-## 6. Later: the same idea in Layla's runtime (a proposal, not implemented)
+- 15 batches, 14 approved, 6 with N assumed.
+- Mean rounds to approve 1.86; mean β^N over all batches 0.770 (β = 0.9).
+- 10 merges found. agent-jobs-lifecycle and approvals-and-audit reached main inside a later batch's merge, and the
+  S3 batches are not merged.
+- **0 of 10 merge commits revert cleanly onto 2983a55, and 7 of the 10 conflict only in the shared docs.** Even the
+  newest, fa61ecc, conflicts, because the docs commit after it touched TESTLOG and STATUS. That points to the shared
+  logs as the cause. The other three also conflict in `scripts/test_report.py`, `runtime.py`, `ptt.py` and
+  `docs/USER_GUIDE.md`.
+
+## 6. Per-batch entry files: the change that makes batch merges revertible
+
+The 0-of-10 result above is a workflow problem, not a code problem: every batch appended to the same two logs and
+rewrote the same status page. The fix (voice_os.devlogs) is that a batch adds only files of its own:
+
+- `docs/log.d/<YYYY-MM-DD>-<batch>.decisions.md` and `docs/log.d/<YYYY-MM-DD>-<batch>.testlog.md`: each one or more
+  `## ` entries, written exactly as they would be appended;
+- `docs/status.d/<batch>.md`: the batch's status.
+
+The rules:
+
+- An entry file the base has never changes. A correction is a new entry file that says what it corrects. This is
+  enforced, in `append_only`.
+- A branch that is not the integrator's does not edit docs/DECISIONS.md, docs/TESTLOG.md or docs/STATUS.md. This is
+  the `logs` check: advisory now, enforcing with `--strict-logs`, allowed with `--integrator`.
+- The integrator runs `scripts/gate.py --integrator --collect` on the integration branch after the merges:
+  - it appends each committed `docs/log.d` entry not yet collected to DECISIONS.md or TESTLOG.md, under a marker line
+    `<!-- collected from docs/log.d/<file> -->`;
+  - it commits those two files in a commit of their own;
+  - a second run collects nothing.
+
+  The integrator edits STATUS.md from `docs/status.d` in its own commit.
+
+Proof, in `tests/test_gate.py` (`EntryFileRevertTests`):
+
+- Two batches with entry files are merged one after the other into an integration branch, and the logs are
+  collected. `git revert -m 1` of the first batch's merge then applies cleanly. It removes that batch's code and
+  entry files, and the collected record stays.
+- The same two batches appending to TESTLOG conflict when merged, and after the integrator joins them, the revert
+  conflicts in docs/TESTLOG.md.
+- `--history` reports the first as clean and the second as a conflict.
+
+### Proposed AGENTS.md §2 wording (for Ahmad's approval; AGENTS.md is not changed)
+
+Replace the three rows for STATUS, DECISIONS and TESTLOG in the §2 table with:
+
+> | `docs/status.d/<batch>.md` | The batch's milestone, checklist, blockers, next step, measured resource use | One file per batch; overwrite while the batch is open; the integrator folds it into `docs/STATUS.md` (under 80 lines) after the merge |
+> | `docs/log.d/<YYYY-MM-DD>-<batch>.decisions.md` | Decision, alternatives, reason, evidence, date | New file per batch; never edit a file that is on main (a correction is a new file); the integrator appends it to `docs/DECISIONS.md` with `scripts/gate.py --integrator --collect` |
+> | `docs/log.d/<YYYY-MM-DD>-<batch>.testlog.md` | Command run, real output summary, PASS / FAIL / MANUAL-PENDING | As for decisions, into `docs/TESTLOG.md` |
+> | `docs/STATUS.md`, `docs/DECISIONS.md`, `docs/TESTLOG.md` | The collected state and logs | Edited only by the integrator, in commits of their own; DECISIONS and TESTLOG stay append only |
+
+and add under the table: "A batch branch never edits docs/STATUS.md, docs/DECISIONS.md or docs/TESTLOG.md, so its
+merge can be reverted on a later main (`scripts/gate.py --strict-logs` checks it)."
+
+When Ahmad approves, `--strict-logs` becomes the agents' default and the integrator passes `--integrator`.
+
+## 7. Later: the same idea in Layla's runtime (a proposal, not implemented)
 
 The runtime already has the pieces PS2 needs:
 
-- **Projection of an action onto the admissible set:** the approval broker (`voice_os.approvals`) and the code-computed
-  risk tier. A planned step would be projected to the nearest admissible step, not refused: a tier-3 send becomes
-  "draft it and ask", a write outside the allowed folders becomes the same write into a scratch folder, and the reply
-  says what changed.
-- **Backup policy:** the file journal (`voice_os.filejournal`, write-ahead, undo after a restart) and the patch undo.
-  The certified base B is "every journalled batch finished or undone". A step would be admissible only if its undo is
-  journalled first, which makes the step reversible by construction.
-- **Arrival metric:** steps from a stopped task back to B (undo length), recorded per task like β^N above.
+- **Projection of an action onto the admissible set:** the approval broker (`voice_os.approvals`) and the
+  code-computed risk tier. A planned step would be projected to the nearest admissible step instead of being
+  refused, and the reply would say what changed. For example, a tier-3 send becomes "draft it and ask", and a write
+  outside the allowed folders becomes the same write into a scratch folder.
+- **Backup policy:** the file journal (`voice_os.filejournal`: write-ahead, undo after a restart) and the patch
+  undo. The certified base B would be "every journalled batch finished or undone". A step would be admissible only
+  if its undo is journalled first, which makes every step reversible by construction.
+- **Arrival metric:** the steps from a stopped task back to B (the undo length), recorded per task like β^N above.
 
 Not built. It would change what Voice OS does on Ahmad's machine, so it needs his decision and its own brief first.
