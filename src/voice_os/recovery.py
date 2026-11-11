@@ -8,8 +8,8 @@ allowed to run, it was stopped, or its check found the effect missing. The class
 
 A few classes pass by themselves: a network that comes back, a page that loads on the next try, a browser that an
 open step starts again. For those, the orchestrator tries the failed step once more after a short wait (WAITS: the
-wait before each try, and their number is the class's whole budget), at most MAX_RECOVERIES times in one run of a
-task. Only a step that FAILED (its own check found the effect absent, so it did not happen) is tried again, and only
+wait before each try, and their number is the class's whole budget), at most MAX_RECOVERIES times in one task
+(within one session). Only a step that FAILED (its own check found the effect absent, so it did not happen) is tried again, and only
 an idempotent step of tier 0 or 1; never one that may have happened (UNKNOWN), was refused, or was stopped. The try
 again is the same stored ActionSpec through the same path, with its own checks. The budget can only stop work: it
 never approves anything, and when it is used up the step is reported failed with its class. The wait ends at once
@@ -44,8 +44,10 @@ FAILURES = {
     CHECK_FAILED: "its check found the effect missing",
 }
 # The seconds to wait before each try again, by class; how many there are is the class's retry budget.
-WAITS: dict[str, tuple[float, ...]] = {NETWORK_DOWN: (2.0, 4.0), PAGE_FAILED: (2.0,), BROWSER_DOWN: (2.0,)}
-# Tries again in one run of a task, whatever their classes.
+# The network's are REQ-P8-004.6's backoff of 2, 4 and 8 seconds.
+WAITS: dict[str, tuple[float, ...]] = {NETWORK_DOWN: (2.0, 4.0, 8.0), PAGE_FAILED: (2.0,), BROWSER_DOWN: (2.0,)}
+# Tries again in one task, whatever their classes, kept with the task across its continuations in one session (after
+# an approval or a resume; voice_os.orchestrator.Orchestrator.recovered).
 MAX_RECOVERIES = 3
 # Steps that start Firefox themselves when it is not running (voice_os.sites.open_https): only these are tried again
 # when the browser was not running; any other step would meet the same closed browser.

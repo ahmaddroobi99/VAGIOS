@@ -72,12 +72,14 @@ class LongRequest:
 @dataclass(frozen=True)
 class Resumption:
     """How a stored task goes on: the step it runs from, the step a restart cut off that is not run again (-1 for
-    none) and whether a check found it had happened, and what is said about it."""
+    none) and whether a check found it had happened, and what is said about it. ``mark``: the state the step left
+    out gets ("skipped" for a resume; "verified" for a retry whose check found its effect, REQ-P8-003.5)."""
 
     start: int
     skip: int
     found: bool
     lines: tuple[str, ...]
+    mark: str = "skipped"
 
 
 def understand(text: str) -> LongRequest | str | None:
@@ -352,7 +354,7 @@ class LongTasks:
         total = len(task.steps)
         if plan.skip >= 0:
             # Not run again: found done by its check, or left to the person, who checked it and said approve.
-            store.mark_step(task, plan.skip, "skipped")
+            store.mark_step(task, plan.skip, plan.mark)
             if plan.found:
                 spec = task.specs[plan.skip] if plan.skip < len(task.specs) else None
                 store.confirm(task.task_id, Confirmation(plan.skip, spec.capability if spec else "",

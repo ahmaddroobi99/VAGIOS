@@ -150,6 +150,9 @@ class Orchestrator:
         self.clock = clock
         # What a recovery's wait sleeps with (voice_os.recovery.wait); tests pass one that does not sleep.
         self.sleep = sleep
+        # Tries again of failed steps, by task id, across the runs of one task in this session (an approval or a resume
+        # goes on in a new run): voice_os.recovery.MAX_RECOVERIES is a task's, not a run's.
+        self.recovered: dict[str, int] = {}
         # The task waiting for an approval of one of its steps; continued or ended by the actor.
         self.waiting_task: StoredTask | None = None
         self.waiting_index = 0
@@ -256,8 +259,8 @@ class Orchestrator:
         done: list[str] = []
         previewed = False
         began = self.clock()
-        # Tries again of failed steps in this run (voice_os.recovery.MAX_RECOVERIES).
-        used = 0
+        # Tries again of failed steps this task made already (voice_os.recovery.MAX_RECOVERIES).
+        used = self.recovered.get(task.task_id, 0)
         self.waiting_task, self.waiting_request = None, None
         for index in range(start, total):
             step = steps[index]
@@ -300,6 +303,7 @@ class Orchestrator:
                 if not recovery.wait(pause, self.hooks.cancelled, self.sleep):
                     break
                 tried, used = tried + 1, used + 1
+                self.recovered[task.task_id] = used
                 said, records, result = self._attempt(task, index, f"Step {index + 1} of {total} again: {step}.")
             if records and all(record.get("evidence") == "dry run" for record in records):
                 # A dry run previews every step and runs none of them.
