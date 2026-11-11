@@ -45,6 +45,54 @@ _APPROVAL_SECONDS = 15.0
 _RETRYABLE = ("did not take focus.", "did not open.")
 
 
+class StepNotes(dict[str, Any]):
+    """The runtime's notes. A step's worker whose own token was cancelled (its time limit ran out, or Stop) can no
+    longer change them: it keeps running until it next checks its token, and what it would write then belongs to no
+    step whose write-through still comes (ContextStore.after), so a later step could carry it into another project's
+    memory. Such a write raises Cancelled instead, as the worker's next token check would."""
+
+    def __init__(self, revoked: Callable[[], bool]) -> None:
+        super().__init__()
+        self._revoked = revoked
+
+    def _check(self) -> None:
+        if self._revoked():
+            raise Cancelled()
+
+    def __setitem__(self, key: str, value: Any) -> None:
+        self._check()
+        super().__setitem__(key, value)
+
+    def __delitem__(self, key: str) -> None:
+        self._check()
+        super().__delitem__(key)
+
+    def __ior__(self, other: Any) -> StepNotes:  # type: ignore[override,misc]
+        self._check()
+        super().update(other)
+        return self
+
+    def pop(self, key: str, *default: Any) -> Any:
+        self._check()
+        return super().pop(key, *default)
+
+    def popitem(self) -> tuple[str, Any]:
+        self._check()
+        return super().popitem()
+
+    def setdefault(self, key: str, default: Any = None) -> Any:
+        self._check()
+        return super().setdefault(key, default)
+
+    def update(self, *args: Any, **kwargs: Any) -> None:
+        self._check()
+        super().update(*args, **kwargs)
+
+    def clear(self) -> None:
+        self._check()
+        super().clear()
+
+
 class Runtime:
     def __init__(
         self,
@@ -74,7 +122,8 @@ class Runtime:
         self.screen = screen
         self.system = system
         # What a capability's run leaves for its own verify, such as a page picture.
-        self.notes: dict[str, Any] = {}
+        # A timed-out or stopped step's worker cannot change them any more (StepNotes).
+        self.notes: dict[str, Any] = StepNotes(self._step_revoked)
         # The notes that still mean something after a restart, written through after every step
         # (voice_os.contextstore): on disk for the window, in memory otherwise.
         self.memory = memory if memory is not None else ContextStore(None)
@@ -128,6 +177,11 @@ class Runtime:
         # The stored spec of the task step about to run (hold): command() runs it, never plans its words again.
         self.held: ActionSpec | None = None
         self.on_prepared: Callable[[ActionSpec], None] | None = None
+
+    def _step_revoked(self) -> bool:
+        """On a step's worker thread, whether that step's own token was cancelled; never elsewhere."""
+        token = getattr(getattr(self, "_step", None), "cancel", None)
+        return isinstance(token, CancelToken) and token.cancelled
 
     @property
     def cancel(self) -> CancelToken:

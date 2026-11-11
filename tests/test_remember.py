@@ -536,6 +536,42 @@ class ProjectScopeTests(MemoryTestCase):
         self.assertEqual(memory.stored(scope="two")["place"][1], {"place": {"folder": str(self.home / "Documents")}})
         self.assertEqual(memory.stored(scope="one")["place"][1], {"place": {"folder": str(self.home / "Downloads")}})
 
+    def test_a_timed_out_steps_late_write_never_lands_in_the_next_project(self):
+        # Found in the second review of the port: a step that timed out kept running on its worker and wrote the file
+        # it opened into the notes after its write-through; the next step that brought another project into use
+        # carried that write into the other project's scope.
+        import threading
+
+        late = self.home / "Downloads" / "Resume_2026.pdf"
+        written = threading.Event()
+
+        def slow(arguments: Any, ctx: Any) -> str:
+            time.sleep(1.0)  # past the time limit and the runtime's 0.4 s wait for the worker
+            try:
+                ctx.notes[OPENED_FILE] = str(late)
+            finally:
+                written.set()
+            return "Done."
+
+        def switch(arguments: Any, ctx: Any) -> str:
+            ctx.notes["project"] = "two"
+            return "Opened two."
+
+        memory = ContextStore(self.state / "context.sqlite3", roots=lambda: ())
+        capabilities = {**CAPABILITIES,
+                        "recall_context": replace(CAPABILITIES["recall_context"], run=slow, timeout_s=0.2),
+                        "clear_task_context": replace(CAPABILITIES["clear_task_context"], run=switch,
+                                                      verify=lambda arguments, ctx, said: (True, "switched"))}
+        runtime = Runtime(ClickDesk(), CancelToken(), memory=memory, capabilities=capabilities)
+        runtime.home = self.home
+        runtime.notes["project"] = "one"
+        self.assertEqual(runtime.command("what do you remember"), "That timed out.")
+        self.assertTrue(written.wait(5))
+        self.assertEqual(runtime.command("clear this task context"), "Opened two.")
+        self.assertEqual(self.rows(), [])
+        self.assertNotIn(b"Resume_2026", self.raw())
+        self.assertNotIn(OPENED_FILE, runtime.notes)
+
     def test_a_folder_correction_is_remembered_with_the_step_that_made_it(self):
         # Found in review of 887215c: the correction wrote its row itself, before the step's own write-through, so the
         # row kept no capability, task or verification.
