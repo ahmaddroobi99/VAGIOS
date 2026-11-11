@@ -600,11 +600,27 @@ def run_forget_context(_arguments: dict[str, str], ctx: Any) -> str:
     for key in (NOTE, CHOICE, "likes", "choice_why", "results", "options_said"):
         ctx.notes.pop(key, None)
     memory = getattr(ctx, "memory", None)
+    what = ("the folder, file, options and likes I was keeping for this task, and the pages, summaries and files I "
+            "remembered")
     if memory is not None:
         memory.forget_all(ctx.notes)
+        refused = memory.not_removed(one=False)
+        if refused:
+            # Not verified (no DONE_NOTE): the file still holds them until a write-through succeeds.
+            return f"I forgot {what} {refused} The log of past actions is kept."
     ctx.notes[DONE_NOTE] = "context cleared"
-    return ("Forgotten: the folder, file, options and likes I was keeping for this task, and the pages, summaries "
-            "and files I remembered. The log of past actions is kept.")
+    return f"Forgotten: {what}. The log of past actions is kept."
+
+
+def verify_forget_context(arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
+    """Done, and the memory file holds no row (read from the file, ContextStore.holds_nothing)."""
+    done, evidence = verify_done(arguments, ctx, said)
+    memory = getattr(ctx, "memory", None)
+    if not done or memory is None:
+        return done, evidence
+    if not memory.holds_nothing():
+        return False, said
+    return True, "nothing remembered in the session or the file"
 
 
 def claim(phrase: str, ctx: Any) -> tuple[str, dict[str, str]] | None:
@@ -768,7 +784,7 @@ PACK = Pack(
             tier=0,
             arguments=frozenset(),
             run=run_forget_context,
-            verify=verify_done,
+            verify=verify_forget_context,
             valid=lambda arguments: not arguments,
             goal=lambda _arguments: "Forget the task's context.",
             timeout_s=5.0,

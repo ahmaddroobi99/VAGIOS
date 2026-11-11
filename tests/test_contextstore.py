@@ -13,8 +13,12 @@ import stat
 import statistics
 import tempfile
 import time
+import contextlib
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Iterator
+from unittest import mock
 
 from tests.test_fileagent import _home
 from tests.test_m1 import Desk
@@ -23,6 +27,7 @@ from voice_os.cancel import CancelToken
 from voice_os.contextstore import (
     OPENED_FILE, OPENED_PAGE, RETENTION_SECONDS, ContextStore, clean_link, clean_path, clean_text, opened_page,
 )
+from voice_os.fileagent import run_forget_context, verify_forget_context
 from voice_os.options import place
 from voice_os.ptt import Actor
 
@@ -656,6 +661,122 @@ class CostTests(Base):
         # Bounds far above what was measured (docs/phase7/memory.md), so a slow disk does not fail the test.
         self.assertLess(self.changed_ms, 100.0)
         self.assertLess(self.unchanged_ms, 5.0)
+
+
+@contextlib.contextmanager
+def _locked(path: Path) -> Iterator[None]:
+    """Another connection holds the file exclusively, and the store waits 0.2 s instead of 5 s before it gives up."""
+    real = sqlite3.connect
+
+    def connect(target: object, timeout: float = 5.0, **kwargs: object) -> sqlite3.Connection:
+        return real(target, timeout=0.2, **kwargs)  # type: ignore[arg-type]
+
+    holder = sqlite3.connect(path, isolation_level=None)
+    holder.execute("BEGIN EXCLUSIVE")
+    try:
+        with mock.patch("voice_os.contextstore.sqlite3.connect", connect):
+            yield
+    finally:
+        holder.rollback()
+        holder.close()
+
+
+class WriteFailureTests(Base):
+    """A write or a forget the file refused (S2 2026-11-11, memory/failed-write-not-retried-forget-claims-success): it
+    is tried again with the next step's write-through, and no reply says "Forgotten" while the rows are still there."""
+
+    PAGE = {"title": "Kalman filter - Wikipedia", "url": WIKI}
+
+    def test_a_write_the_file_refused_is_written_by_the_next_sync(self):
+        notes: dict[str, object] = {OPENED_PAGE: dict(self.PAGE)}
+        store = self.store()
+        with _locked(self.path):
+            store.sync(notes)
+        self.assertIn("database is locked", store.failed)
+        self.assertEqual(store.stored(), {})
+        # Nothing changed in the session since: the next step's write-through still writes it.
+        store.sync(notes)
+        self.assertEqual((store.failed, list(store.stored())), ("", ["page"]))
+        self.assertEqual(self.store().restore({}), 1)
+
+    def test_a_forget_the_file_refused_is_done_by_the_next_sync(self):
+        notes: dict[str, object] = {OPENED_PAGE: dict(self.PAGE), OPENED_FILE: "/home/a/Documents/notes.txt"}
+        store = self.store()
+        store.sync(notes)
+        with _locked(self.path):
+            store.forget(["page"], notes)
+        self.assertIn("page", store.stored())
+        store.sync(notes)
+        self.assertEqual(list(store.stored()), ["file"])
+        self.assertNotIn(b"Kalman filter - Wikipedia", self.raw())
+        with _locked(self.path):
+            store.forget_all(notes)
+        self.assertIn("file", store.stored())
+        store.sync(notes)
+        self.assertEqual((store.failed, store.stored()), ("", {}))
+
+    def test_forget_the_context_under_a_lock_says_the_file_kept_it_and_is_not_verified(self):
+        notes: dict[str, object] = {OPENED_PAGE: dict(self.PAGE)}
+        store = self.store()
+        store.sync(notes)
+        ctx = SimpleNamespace(notes=notes, memory=store)
+        with _locked(self.path):
+            said = run_forget_context({}, ctx)
+            verified, _detail = verify_forget_context({}, ctx, said)
+        self.assertIn("page", store.stored())
+        self.assertFalse(said.startswith("Forgotten"), said)
+        self.assertIn("could not remove them from context.sqlite3", said)
+        self.assertIn("database is locked", said)
+        self.assertFalse(verified)
+        # The next step's write-through finishes the forget.
+        store.sync(notes)
+        self.assertEqual(store.stored(), {})
+
+    def test_changes_the_file_refuses_are_merged_to_one_per_item(self):
+        # Review should-fix 3: twenty refused syncs wait as one write, not twenty.
+        notes: dict[str, object] = {}
+        store = self.store()
+        with _locked(self.path):
+            for number in range(20):
+                notes[OPENED_FILE] = f"/home/a/Documents/notes-{number}.txt"
+                store.sync(notes)
+            self.assertEqual(store.waiting(), 1)
+        store.sync(notes)
+        self.assertEqual((store.waiting(), store.stored()["file"][1]), (0, {OPENED_FILE: "/home/a/Documents/notes-19.txt"}))
+
+    def test_a_refused_forget_is_done_at_the_next_start_after_a_crash(self):
+        # Review should-fix 3: the forget is kept in a private file (keys only) and made before the file is read.
+        notes: dict[str, object] = {OPENED_PAGE: dict(self.PAGE), OPENED_FILE: "/home/a/Documents/notes.txt"}
+        self.store().sync(notes)
+        store = self.store()
+        store.restore(notes)
+        forgets = self.path.with_name("context-forgets.json")
+        with _locked(self.path):
+            said = run_forget_context({}, SimpleNamespace(notes=notes, memory=store))
+            self.assertEqual(_mode(forgets), 0o600)
+            kept = forgets.read_text()
+        self.assertNotIn("Kalman", kept)
+        self.assertNotIn("notes.txt", kept)
+        self.assertIn("I will remove them after your next command, or when I start again.", said)
+        self.assertNotIn("may come back", said)
+        # The window is killed before the next command: the next start makes the forget first.
+        del store
+        again: dict[str, object] = {}
+        self.assertEqual(self.store().restore(again), 0)
+        self.assertEqual((again, forgets.exists()), ({}, False))
+        self.assertNotIn(b"Kalman filter - Wikipedia", self.raw())
+
+    def test_forget_the_context_is_verified_from_the_file_itself(self):
+        notes: dict[str, object] = {OPENED_PAGE: dict(self.PAGE)}
+        store = self.store()
+        store.sync(notes)
+        ctx = SimpleNamespace(notes=notes, memory=store)
+        said = run_forget_context({}, ctx)
+        self.assertEqual(verify_forget_context({}, ctx, said), (True, "nothing remembered in the session or the file"))
+        # A row the file still holds (another scope's, written behind the store's back) fails the check.
+        with sqlite3.connect(self.path) as db:
+            db.execute("INSERT INTO items VALUES ('two', 'page', '', '{}', 0, 0, 9e12, '', '', '', 0)")
+        self.assertFalse(verify_forget_context({}, ctx, said)[0])
 
 
 if __name__ == "__main__":

@@ -259,6 +259,10 @@ def run_forget_last(_arguments: dict[str, str], ctx: Any) -> str:
     else:
         # With it, the same file or folder wherever another item names it ("also …", voice_os.contextstore).
         said = memory.forget([newest.item], ctx.notes)
+    refused = memory.not_removed(one=True)
+    if refused:
+        # Not verified: the file still holds it until a write-through succeeds.
+        return f"I forgot {'; '.join(said)} {refused} {KEPT_LOG}"
     ctx.notes[DONE_NOTE] = newest.item + (PART if newest.item in memory.entries else "")
     return f"Forgotten: {'; '.join(said)}. {KEPT_LOG}"
 
@@ -299,6 +303,9 @@ def run_clear_task(_arguments: dict[str, str], ctx: Any) -> str:
     if not entries:
         return "I remember nothing about this task, so there is nothing to clear."
     said = memory.forget([entry.item for entry in entries], ctx.notes)
+    refused = memory.not_removed(one=False)
+    if refused:
+        return f"I cleared what I remembered for this task: {'; '.join(said)} {refused} {KEPT_LOG}"
     ctx.notes[DONE_NOTE] = ",".join(entry.item for entry in entries)
     return f"Cleared what I remembered for this task: {'; '.join(said)}. {KEPT_LOG}"
 
@@ -320,6 +327,9 @@ def run_forget_project(_arguments: dict[str, str], ctx: Any) -> str:
         return "I do not know which project is current, so nothing was forgotten."
     scope = memory.scope_of(ctx.notes)
     said = memory.forget_scope(scope, ctx.notes)
+    refused = memory.not_removed(one=False)
+    if refused:
+        return f"I forgot for this project {'; '.join(said) or 'what I remembered'} {refused} {KEPT_LOG}"
     ctx.notes[DONE_NOTE] = scope
     if not said:
         return "I remember nothing for this project, so there is nothing to forget."
