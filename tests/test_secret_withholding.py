@@ -17,8 +17,12 @@ import unittest
 from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
 
+import httpx2
+
+from tests.test_assistant import _message, _transport_client
 from tests.test_autonomy import GROQ, _opener
 from voice_os import fileplan
+from voice_os.assistant import Assistant, run_explain_with_claude
 from voice_os.cancel import CancelToken
 from voice_os.codehelp import run_explain_file
 from voice_os.files import ApprovedRoot, FileLibrary, _withhold, is_secret, read_report, search_report
@@ -198,6 +202,107 @@ class ReadAndSearchTests(unittest.TestCase):
         self.assertEqual(search_report(self.library, "demo", "restart")[1], "1 files: notes.txt")
         # The note put in place of a withheld line is not searched either.
         self.assertEqual(search_report(self.library, "demo", "withheld")[1], "0 files")
+
+
+# A secret whose value is on the lines after its name: (layout, the value that must not get through, how many lines
+# are withheld). The line after each block is "last plain line", which stays.
+NEXT_LINE = {
+    "parenthesised (Black)": ('SECRET_KEY = (\n    "django-insecure-parenKEYvalue0123456789"\n)', "parenKEYvalue", 3),
+    "parenthesised lower case": ('secret_key = (\n    "lowerPARENvalue012"\n)', "lowerPARENvalue", 3),
+    "backslash continuation": ('password = \\\n    "contPASSvalue"', "contPASSvalue", 2),
+    "YAML literal block": ("password: |\n  blockPASSvalue\n  second part", "blockPASSvalue", 3),
+    "YAML folded block": ("token: >-\n  foldTOKENvalue", "foldTOKENvalue", 2),
+    "JSON value on the next line": ('  "password":\n      "nextLINEpw",', "nextLINEpw", 2),
+    "dict value on the next line": ('  "config": {"token":\n     "pkgNEXTline"}', "pkgNEXTline", 2),
+    "keyword argument": ('connect(host="db",\n        password=\n            "kwargPASSvalue")', "kwargPASSvalue", 2),
+    "triple-quoted": ('PRIVATE_KEY = """\nMIIEvQtripleQUOTED\n"""', "tripleQUOTED", 3),
+}
+# Code whose next lines are not a secret's value.
+NOT_A_VALUE = (
+    "if token:\n    send(token)\nlast plain line",
+    "def check(password):\n    return len(password) > 8\nlast plain line",
+    "tokens = (\n    line.split()\n)\nlast plain line",
+)
+
+
+class NextLineValueTests(unittest.TestCase):
+    """A name with no value of its own: the lines that hold its value are withheld with it, and counted."""
+
+    def test_the_value_lines_are_withheld_and_counted(self):
+        for name, (block, leak, lines) in NEXT_LINE.items():
+            with self.subTest(layout=name):
+                text = f"first plain line\n{block}\nlast plain line"
+                shown, withheld = _withhold(text)
+                self.assertNotIn(leak, shown)
+                self.assertEqual(withheld, lines, shown)
+                self.assertEqual(shown.splitlines()[-1], "last plain line")
+                # A path that skips _withhold is covered by scrub on its own.
+                self.assertNotIn(leak, scrub(text))
+                self.assertIn("last plain line", scrub(text))
+
+    def test_code_after_a_name_is_kept(self):
+        for text in NOT_A_VALUE:
+            with self.subTest(text=text.splitlines()[0]):
+                shown, _withheld = _withhold(text)
+                self.assertEqual(shown.splitlines()[1:], text.splitlines()[1:])
+                self.assertEqual(scrub(text), text)
+
+    def test_explain_file_on_the_cloud_chain_sends_no_next_line_value(self):
+        root = Path(tempfile.mkdtemp())
+        (root / "settings.py").write_text(
+            "\n".join(block for block, _leak, _lines in NEXT_LINE.values()) + "\nDEBUG = True\n", encoding="utf-8")
+        seen: list = []
+        reply = {"model": "llama", "choices": [{"message": {"content": "Settings."}, "finish_reason": "stop"}]}
+        model = CloudModel(GROQ, environ={"GROQ_API_KEY": "gsk_test"}, opener=_opener(reply, seen=seen))
+        ctx = SimpleNamespace(files=FileLibrary((ApprovedRoot("demo", root),)), notes={}, cancel=CancelToken(),
+                              desktop=None, local_model=model)
+        self.assertEqual(run_explain_file({"project": "demo", "file": "settings.py"}, ctx), "About settings.py. Settings.")
+        sent = json.loads(seen[0].data.decode("utf-8"))["messages"][-1]["content"]
+        for _block, leak, _lines in NEXT_LINE.values():
+            self.assertNotIn(leak, sent)
+        total = sum(lines for _block, _leak, lines in NEXT_LINE.values())
+        self.assertIn(f"{total} lines that may hold secrets were replaced", sent)
+        self.assertIn("DEBUG = True", sent)
+
+
+class ClaudePathTests(unittest.TestCase):
+    """'explain this project with Claude' (assistant.Assistant.ask, after approve): what the API receives."""
+
+    def _sent(self, ask) -> dict:
+        seen: dict = {}
+
+        def handler(request):
+            seen["body"] = json.loads(request.content)
+            return httpx2.Response(200, json=_message())
+
+        ask(Assistant({"ANTHROPIC_API_KEY": "test-key"}, _transport_client(handler)))
+        return seen["body"]
+
+    def test_the_prompt_and_system_text_are_scrubbed(self):
+        body = self._sent(lambda claude: claude.ask(f"Explain: password: hunter2 and {GITHUB}",
+                                                    system=f"Be brief. token = sysTOKENvalue {GITHUB}"))
+        sent = body["messages"][0]["content"] + json.dumps(body["system"])
+        for leak in ("hunter2", GITHUB, "sysTOKENvalue"):
+            self.assertNotIn(leak, sent)
+        self.assertIn("Explain:", body["messages"][0]["content"])
+
+    def test_a_project_bundle_sends_no_secret_value(self):
+        root = Path(tempfile.mkdtemp())
+        (root / "README.md").write_text("# Demo\n\nexport GITHUB_TOKEN=envTOKENval\n", encoding="utf-8")
+        (root / "settings.py").write_text(
+            'DB = {\n    "password":\n        "nextLINEpw",\n}\nAPI_KEY = (\n    "parenKEYvalue"\n)\n', encoding="utf-8")
+        (root / "package.json").write_text('{\n  "name": "x",\n  "config": {"token":\n     "pkgNEXTline"}\n}\n',
+                                           encoding="utf-8")
+        leaks = ("envTOKENval", "nextLINEpw", "parenKEYvalue", "pkgNEXTline")
+
+        def explain(claude):
+            ctx = SimpleNamespace(files=FileLibrary((ApprovedRoot("demo", root),)), notes={}, cancel=CancelToken(),
+                                  desktop=None, assistant=claude)
+            run_explain_with_claude({"project": "demo"}, ctx)
+
+        sent = self._sent(explain)["messages"][0]["content"]
+        for leak in leaks:
+            self.assertNotIn(leak, sent)
 
 
 # Source and documents with such words in their names, and credential files that keep their protection.

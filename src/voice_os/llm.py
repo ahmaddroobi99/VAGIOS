@@ -51,7 +51,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from voice_os.assistant import KEY_FILE, Answer, key_from_file, speakable
-from voice_os.files import SECRET_SHAPE
+from voice_os.files import scrub_text
 from voice_os.paths import ROOT, STATE
 from voice_os.report import PURPOSES
 
@@ -123,11 +123,12 @@ def purpose_word(purpose: str) -> str:
 def scrub(text: str) -> str:
     """``text`` with anything shaped like a key or password replaced; applied to every cloud prompt.
 
-    The shapes are voice_os.files.SECRET_SHAPE, the one pattern voice_os.files._withhold withholds lines by, so a
-    line a model is told was withheld and a span cut here are found the same way; a command output line that holds
-    one is withheld too (voice_os.commands), and voice_os.contextstore never keeps text this would change.
+    This is voice_os.files.scrub_text: the shapes are voice_os.files.SECRET_SHAPE, the one pattern
+    voice_os.files._withhold withholds lines by, so a line a model is told was withheld and a span cut here are found
+    the same way; a command output line that holds one is withheld too (voice_os.commands), and
+    voice_os.contextstore never keeps text this would change.
     """
-    return SECRET_SHAPE.sub("[withheld]", text)
+    return scrub_text(text)
 
 
 def record_usage(path: Path | None, entry: dict[str, Any]) -> None:

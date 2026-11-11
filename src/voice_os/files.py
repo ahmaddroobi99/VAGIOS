@@ -73,16 +73,17 @@ _SECRET_TEXT = re.compile(
     re.IGNORECASE,
 )
 # One pattern for text shaped like a secret. files._withhold withholds every line it finds in (each line of a
-# project file, page or screen a model is shown), voice_os.llm.scrub cuts it from every cloud prompt, and the
-# filters built on them (voice_os.commands, voice_os.contextstore) refuse it; so a path that skips _withhold is still
-# covered at the cloud. What it covers, and why, is in docs/DECISIONS.md (2026-11-08, sec-s0-cloud-secret-withholding).
+# project file, page or screen a model is shown), scrub_text cuts it from every cloud prompt (voice_os.llm.scrub for
+# the cloud chain, voice_os.assistant.Assistant.ask for Claude), and the filters built on them (voice_os.commands,
+# voice_os.contextstore) refuse it. What it covers, and why, is in docs/DECISIONS.md (2026-11-10,
+# sec-s0-cloud-secret-withholding).
 _LABEL = (
     r"(?:api|access|secret|private|account|signing|encryption|master|client|auth)[_ -]?key|secret|token|password"
     r"|passwd|passphrase|pwd|authorization|session[_ -]?(?:id|key|token)"
 )
 _LABEL_END = r"(?:[_.-]?(?:hash|value|b64|base64|v?\d+))?"
 _QUOTED = r"""[bBrRuU]{0,2}(?:"[^"\n]*"?|'[^'\n]*'?)"""
-_SEPARATOR = r"\s*(?:=>|:=|[:=])\s*"
+_SEPARATOR = r"[ \t]*(?:=>|:=|[:=])[ \t]*"
 SECRET_SHAPE = re.compile(
     # A private key block, to its end line, or to the end of the text when that is missing.
     r"(?s:-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\Z))"
@@ -98,7 +99,7 @@ SECRET_SHAPE = re.compile(
     r"|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*"
     r"|[A-Za-z][A-Za-z0-9+.-]*://[^\s/@]*:[^\s/@]*@"
     # A variable named for a secret, with its value ("AWS_SECRET_ACCESS_KEY=…"), and a cookie header to its line's end.
-    r"|\b[A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD|COOKIE|CREDENTIALS?)[A-Z0-9_]*\s*=\s*\S+"
+    r"|\b[A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD|COOKIE|CREDENTIALS?)[A-Z0-9_]*[ \t]*=[ \t]*\S+"
     r"|(?i:\b(?:set-)?cookie\s*:[^\n]*)"
     # A named secret with its value, however it is written: password: …, client_secret = '…', "api_key": "…",
     # 'token' => '…', <password>…; the name may have a prefix (client_, AWS_SECRET_ACCESS_) and a short ending
@@ -108,6 +109,14 @@ SECRET_SHAPE = re.compile(
     rf"|(?i:<(?:{_LABEL}){_LABEL_END}>[^<\n]+)"
     # A bearer token alone.
     r"|(?i:\bbearer\s+[A-Za-z0-9._~+/=-]{12,})"
+)
+# A named secret whose value is on the lines after it (_value_lines): nothing after the separator, or only an opening
+# bracket, a backslash, a YAML block indicator or an opening quote ('SECRET_KEY = (', 'password: |', '"token":').
+_OPEN_LABEL = re.compile(
+    rf"^(?:.*[{{\[(,][ \t]*)?[ \t]*(?:[\"']?[\w.$-]*?(?:{_LABEL}){_LABEL_END}[\"']?"
+    r"|[\w.]*?(?-i:\b[A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD|CREDENTIALS?)[A-Z0-9_]*))"
+    r"[ \t]*(?:=>|:=|[:=])[ \t]*(?P<open>[(\[{]|\\|[|>][-+0-9]*|\"\"\"|'''|[\"'])?[ \t]*(?:#.*|//.*)?$",
+    re.IGNORECASE,
 )
 # The first and last lines of a private key block: _withhold withholds every line from one to the other.
 _KEY_BEGIN = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----")
@@ -376,15 +385,72 @@ def secret_line(text: str) -> bool:
     return SECRET_SHAPE.search(text) is not None or _SECRET_TEXT.search(text) is not None
 
 
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip())
+
+
+def _value_lines(lines: list[str]) -> set[int]:
+    """The indexes of the lines that hold the value of a name _OPEN_LABEL finds with no value on its own line: to the
+    bracket that closes the opening one, the end of a backslash continuation, the closing quote, or, for a YAML block
+    or an empty value, while the lines are indented deeper than the name's."""
+    found: set[int] = set()
+    index = 0
+    while index < len(lines):
+        named = _OPEN_LABEL.match(lines[index])
+        if named is None:
+            index += 1
+            continue
+        opener, indent, after = named["open"] or "", _indent(lines[index]), index + 1
+        if opener and opener in "([{":
+            depth = 1
+            while after < len(lines) and depth > 0:
+                line = lines[after]
+                depth += sum(line.count(mark) for mark in "([{") - sum(line.count(mark) for mark in ")]}")
+                found.add(after)
+                after += 1
+        elif opener == "\\":
+            while after < len(lines):
+                found.add(after)
+                after += 1
+                if not lines[after - 1].rstrip().endswith("\\"):
+                    break
+        elif opener and opener[0] in "\"'":
+            while after < len(lines):
+                found.add(after)
+                after += 1
+                if opener in lines[after - 1]:
+                    break
+        else:
+            block = opener[:1] in ("|", ">")
+            while after < len(lines) and ((block and not lines[after].strip())
+                                          or (lines[after].strip() and _indent(lines[after]) > indent)):
+                found.add(after)
+                after += 1
+        index = after
+    return found
+
+
+def scrub_text(text: str) -> str:
+    """``text`` with anything shaped like a key or password replaced by "[withheld]", and the lines that hold a named
+    secret's value (_value_lines) too; applied to every cloud prompt."""
+    lines = text.split("\n")
+    for index in _value_lines(lines):
+        lines[index] = "[withheld]"
+    return SECRET_SHAPE.sub("[withheld]", "\n".join(lines))
+
+
 def _withhold(text: str, mark: str = WITHHELD) -> tuple[str, int]:
     """The text with every line that may hold a secret replaced by ``mark``, and how many were: each line secret_line
-    flags, and every line of a private key block, from its first line to its last (or to the end of the text)."""
+    flags, the lines that hold a named secret's value when its name has none on its own line (_value_lines), and
+    every line of a private key block, from its first line to its last (or to the end of the text)."""
     lines = text.splitlines()
+    values = _value_lines(lines)
     count = 0
     inside = False
     for index, line in enumerate(lines):
         begin = _KEY_BEGIN.search(line)
-        if begin is not None or inside or secret_line(line):
+        if (begin is not None or inside or index in values or secret_line(line)
+                or _OPEN_LABEL.match(line) is not None):
             lines[index] = mark
             count += 1
         if begin is not None:

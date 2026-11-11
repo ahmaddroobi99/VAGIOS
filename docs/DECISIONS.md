@@ -1388,3 +1388,15 @@ Details, alternatives and measurements per area: `docs/phase7/browser.md`, `docs
   keys, keyring(s), wallet(s), secrets, credentials, .ssh, .gnupg, .password-store, .aws, .kube or .docker.
 - **Known limit:** a secret with no label and no known prefix (a bare random string) is not recognised; a line
   such as `token = tokens[0]` in code is withheld (as before).
+- **Rework after review (values on the next line):** a named secret with no value on its own line (nothing after
+  the separator, or only `(`, `[`, `{`, `\`, a YAML `|`/`>` indicator or an opening quote) has its value lines
+  withheld too, and counted: to the closing bracket, the end of the backslash continuation, the closing quote, or,
+  for a YAML block or an empty value, while the lines are indented deeper than the name (`SECRET_KEY = (` in Black
+  layout, `"password":` then the value, `password: |`). `files.scrub_text` (what `llm.scrub` is) does the same for a
+  cloud prompt, and `assistant.Assistant.ask` now scrubs its prompt and system text as `CloudModel.ask` does. The
+  separators no longer match across a line break, so `if token:` keeps the lines under it.
+- **Rework after review (names):** source code and documents (`.py .ts .js .go .rs .java .c .sh .md` and similar)
+  are exempt from the `id_*`, `token`, `kubeconfig`, `passwd` and service-account name rules, and from the folder
+  rule for folders that are not hidden, so `token.py`, `id_generator.py` and `keys/__init__.py` are read. Names with
+  password, secret or credential stay secret whatever the suffix, as on 58b3d70. `fileplan` uses `strict=True` and
+  protects the same names as before.

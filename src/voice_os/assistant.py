@@ -21,7 +21,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from voice_os.files import WITHHELD, Bundle, project_bundle
+from voice_os.files import WITHHELD, Bundle, project_bundle, scrub_text
 from voice_os.models import METRICS, Choice, Fetch, ModelManager, available_mib, http_fetch
 from voice_os.projects import resolve
 from voice_os.paths import ROOT
@@ -123,8 +123,9 @@ class Assistant:
                 betas=[FALLBACK_BETA],
                 fallbacks="default",
                 output_config={"effort": EFFORT},
-                system=system,
-                messages=[{"role": "user", "content": prompt}],
+                # Text shaped like a secret is cut here too, as voice_os.llm.CloudModel.ask cuts it for the cloud chain.
+                system=scrub_text(system),
+                messages=[{"role": "user", "content": scrub_text(prompt)}],
             )
         except anthropic.AuthenticationError:
             return Answer(problem="The Claude API refused the key in ANTHROPIC_API_KEY.")
