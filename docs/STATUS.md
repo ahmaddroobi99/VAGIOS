@@ -66,3 +66,10 @@ Keep the branch for review while main's overlapping work is reconciled, then com
 the running app, the proposed worktree launch is `PYTHONPATH=src /home/ahmad/Desktop/OS/.venv/bin/python -m
 voice_os`, from the worktree. Limits retained: no installs or downloads, sudo, new services, live desktop or
 microphone driving, new external APIs, or deletion of user content.
+
+## 2026-11-10 — Phase 8 context and project memory port (`feat/p8-context-memory`)
+
+- Worktree `/home/ahmad/Desktop/OS/.claude/worktrees/p8-context-memory`, branch `feat/p8-context-memory` from
+  `b90df9b`: Codex's 887215c ported file by file, its reviewed defects fixed test-first (DECISIONS 2026-11-10).
+  Not merged or pushed; it needs an independent review, then Ahmad's word. Schema 2 is one-way: back up
+  `state/context.sqlite3` before running it. Results: TESTLOG 2026-11-10.

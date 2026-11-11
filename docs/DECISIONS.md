@@ -1362,3 +1362,46 @@ Details, alternatives and measurements per area: `docs/phase7/browser.md`, `docs
   would then ask for approve, including ordinary article links, which changes the OCR path's behaviour beyond
   this rework. Roadmap task 2 step 6 scopes the rule to "through the Bridge". Recorded as a known limit in
   `docs/PHASE8_M8_1_ACCEPTANCE.md` and STATUS, for Ahmad's decision at the gate.
+
+
+## 2026-11-10 — Phase 8 context and project memory: Codex's 887215c ported onto the combined branch (`feat/p8-context-memory`)
+
+Written 2026-11-10 21:3x MST. The port began 2026-11-08 (about 21:30 MST, commits `3b336ed`–`e601283`), stopped
+at the usage limit, and was finished on 2026-11-10 (`fd8d9d4` onward). Plan: the three reviews of 887215c and the
+merge plan in main `state/backups/program/p8-context-memory-review.md`. Base `b90df9b` (integrate/aios-all with
+M8.1 part 2).
+
+- **Decision: approval authority stays with M8.1 part 2.** What a step acts on is `contracts.TargetRef(kind, name,
+  window_id, identity)`, bound by `targets.locate` before approval and checked again by `targets.changed` inside the
+  worker just before `Capability.run`; the grant binds ActionSpec format 4's digest. Codex's rich `TargetRef` with
+  `fingerprint()` and `matches(ctx)` is not taken: its `matches()` reported a match when it could not see the
+  target (window id None, and always for file, job, folder and app targets) and its identity had no pid.
+  `PHASE8_ARCHITECTURE.md` §10.1 and step 7 and REQ-P8-001.7 now say so.
+- **Decision: `DesktopContext` is observation only.** Codex's target becomes the data-only `ObservedTarget`;
+  `observe_context(...) -> DesktopContext` is new and `observe() -> Observation` is unchanged for its callers
+  (887215c changed its return type: mypy --strict gave 25 errors). Focus and selection are reported as None with
+  source "none" (not read here), a tab exists only for a browser window, the Bridge address is kept as
+  `pagecontrol.source_link` keeps one, and a bad tab id is None. `Runtime._context_for_step` is dropped: it ran
+  before the worker, outside the step's time limit and Stop, and nothing read its result. Codex's
+  `registry._target_kind_for`/`_method_for` are dropped (their methods are not in `METHODS`); `packs.PackCapability`
+  stays the alias of `contracts.Capability`, with no defaults.
+- **Decision: scoped memory keeps Codex's design** (schema 2, `(scope, item)` keys, schema 1 migration,
+  provenance columns, "forget this project", "that is wrong", folder corrections, the weekday in recall), with the
+  reviewed defects fixed test-first, one commit each: a project switch copied the first project's items into the
+  second (`78da90e`, `ContextStore.enter`: the notes lose the scope they leave and get the new scope's items, loaded
+  as at start); nothing came back under a project after a restart (the same); the migration read the real file
+  library (`4876fe0`, roots injected); the grammar had the unspeakable words `<name>` and `no,` (`f4856a4`); the
+  spoken correction without a comma did not match (`59acf14`); a correction's row lost its provenance (`2cc6484`);
+  a correction kept the old folder's file as the file in use (`fd8d9d4`). The Phase 7 ForgetTests assertions
+  Codex's edit had moved stay in their test.
+- **Schema 2 is one-way.** Older code sets a version 2 file aside ("unknown schema 2") and starts with nothing
+  remembered. Tests use temporary folders; the real `state/context.sqlite3` was never opened or migrated. Back it
+  up before running this branch, and do not switch the running Voice OS between branches.
+- **Limits, for Ahmad.** Only project scopes are isolated: every session without a project shares
+  `session:legacy`. An item changed in the notes outside a runtime step (none found in ptt, runtime, autopilot,
+  engine or panel) and not yet written when the project changes is carried into the new project, as an item
+  opened by the step that brought the project into use is meant to be. "Forget that" removes the item from the
+  current scope only; the same path remembered under another project stays there. "That is wrong" is a generic
+  phrase that forgets the newest item at tier 0 (its reply names what was forgotten).
+- **History.** Codex's own runs on 887215c (1752 passed without models/, ruff clean) were unreviewed, and mypy was
+  not run there.
