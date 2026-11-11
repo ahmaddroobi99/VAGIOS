@@ -47,3 +47,22 @@ schema reading today's files (proposed). Proposed ones get no code until Ahmad a
 - `recall`: `record_completed` (the same rule: `verified is True` and not `dry_run`).
 - `ptt.py`, `autopilot.py` not touched (1,945 / 1,092 lines).
 - New test file categorised as `integration` in `scripts/test_report.py` (its conformance class runs integration tests).
+
+## 2026-11-11 13:29 — Review round 1 (gios-phase-b.review.json, request_changes): transition tables corrected
+
+- **Must:** `interrupted → completed` and `failed → completed` added: `LongTasks.go_on` stores a resumed task
+  completed when `plan_resume` skipped its last step (`longtask.py:162`, `:166`, `:362-364`). `waiting_approval →
+  completed` was already allowed (runtime `awaiting_confirmation → verified`, and the same `go_on`).
+- **Should:** every allowed move now names a line that makes it (module comments, EXECUTION_STATE_MACHINE §3);
+  moves with no writer at `5f3afbf` removed (task: created → failed/blocked, ready → paused, recovering →
+  paused/waiting_approval/interrupted, paused → recovering/waiting_approval/interrupted, interrupted → ready/failed,
+  failed → ready; step: ready → failed, failed → skipped). Kept with a cited writer: created → cancelled (drop,
+  `autopilot.py:276-277`), failed → interrupted (`orchestrator.py:278-285` on a resumed run).
+- The "every live state may be interrupted" invariant is narrowed to the stored open statuses (`taskstore.OPEN`),
+  which is what `interrupt_open` does; the autopilot never interrupts.
+- Finding 7 added: a resume can store `completed` over a step that "may have happened" and was left to the person.
+- Conformance run: test_supervise included except `test_the_retry_cap_is_kept_with_the_task_across_its_continuations`.
+- Vocabulary checks use `ast` (every `.status`/`.state` assignment including conditional branches in the named
+  modules, every `.move(…, "<status>")` in voice_os, `_mark`/`mark_step`/`Resumption` marks) instead of regexes.
+- Step `ready → completed` kept, cited to `orchestrator.after_approval` (`:423`), with the note that production marks
+  the step running first (`ptt.py:556`, `:1177`).

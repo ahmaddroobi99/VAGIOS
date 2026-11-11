@@ -20,3 +20,14 @@ targeted files only. The first column gives the tree each run used, anchored to 
 | same working tree | `wc -l src/voice_os/ptt.py src/voice_os/autopilot.py` | 1945, 1092 (untouched) | PASS |
 
 Not run: the whole suite (memory; by instruction), live checks (MANUAL-PENDING as before; this unit changes no reply).
+
+## Review round 1 (tree anchored to git commit times)
+
+| Tree (git) | Command | Result | Verdict |
+|---|---|---|---|
+| `fb7aff6` + new tests (committed `b95668e`, 13:26:32) | `pytest -q -p no:cacheprovider tests/test_lifecycle_states.py` | 4 failed, 24 passed: ResumeToTheEndTests (subtests interrupted, failed: `('task', interrupted/failed, completed)` refused), `test_moves_no_code_makes_are_refused`, `test_a_resume_with_nothing_left_completes_the_task`; the widened conformance run (with test_supervise minus one test) and the ast vocabulary checks passed | FAIL (expected, test-first) |
+| `b95668e` + table fix (committed `05bffd8`, 13:29:28) | `pytest -q -p no:cacheprovider tests/test_lifecycle_states.py` | 26 passed, 24 subtests passed in 25.38s | PASS |
+| same | `pytest -q -p no:cacheprovider --collect-only` over the six conformance modules | 180 collected (179 run by the conformance test) | PASS (measurement) |
+| same | `pytest -q -p no:cacheprovider --durations=3 tests/test_lifecycle_states.py` | ConformanceTests 22.62 s | PASS (measurement) |
+| same | `pytest -q -p no:cacheprovider tests/test_lifecycle_states.py tests/test_recall.py tests/test_audit_log.py tests/test_longtask.py tests/test_orchestrator.py tests/test_supervise.py tests/test_resume.py tests/test_size_budget.py tests/test_private_state.py tests/test_task_approvals.py` | 155 passed, 53 subtests passed in 28.56s | PASS |
+| `7d7aae0` | `mypy --strict src`; `ruff check src tests scripts`; `scripts/capability_catalog.py --check`; `wc -l ptt.py autopilot.py` | no issues in 125 files; all checks passed; up to date; 1945 / 1092 | PASS |
