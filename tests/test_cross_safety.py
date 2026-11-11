@@ -12,6 +12,7 @@ from pathlib import Path
 
 from tests.test_cancel_safety import Launcher, Processes, running
 from tests import test_keyactions
+from tests.test_form_submit import Page
 from tests.test_keyactions import FIREFOX, MOUSEPAD, TERMINAL, _actor
 from tests.test_m1 import Desk
 from tests.test_send_verification import BusyDesk, StalledScreen, _agent, _chat
@@ -121,6 +122,32 @@ class UnverifiedSubmissionTests(unittest.TestCase):
                 sends = [item for item in actor.runtime.audit.records if item.get("capability") == "send_message"]
                 self.assertEqual([classify(item) for item in sends], [Outcome.WAITING, Outcome.UNKNOWN])
                 self.assertNotIn("Sent.", [item.get("outcome") for item in actor.runtime.audit.records])
+
+    def test_c_an_unverified_form_submit_is_unconfirmed_and_nothing_presses_the_button_again(self):
+        # A web form's submit button (voice_os.forms), on a page that shows nothing after the press.
+        page = Page()
+        actor = page.actor()
+        self.assertIn("approve submit", actor.accept("submit the form"))
+        self.assertEqual(actor.accept("approve"), "Say approve submit.")
+        self.assertEqual(page.presses, [])
+        said = actor.accept("approve submit")
+        self.assertTrue(said.startswith("Pressed the submit button, but I cannot confirm the form was sent."), said)
+        record = actor.runtime.audit.records[-1]
+        self.assertEqual((record["capability"], record["verified"], record["tier"]), ("submit_form", False, 3))
+        self.assertIs(classify(record), Outcome.UNKNOWN)
+        self.assertIs(result_from_records([record], said).outcome, Outcome.UNKNOWN)
+        # The same approval again, a plain approve, then stop: the button is never pressed again.
+        for phrase in ("approve submit", "approve", "stop"):
+            actor.accept(phrase)
+        # A new submit the form waits for its own approve submit, as the first did, and presses nothing meanwhile.
+        actor.use_cancel(CancelToken())
+        self.assertEqual(actor.accept("submit the form"),
+                         "Say approve submit to submit the form. I have not submitted it.")
+        actor.accept("reject")
+        self.assertEqual(page.presses, [True])
+        submits = [item for item in actor.runtime.audit.records if item.get("capability") == "submit_form"]
+        self.assertEqual([classify(item) for item in submits], [Outcome.WAITING, Outcome.UNKNOWN, Outcome.WAITING])
+        self.assertFalse(any(item.get("verified") for item in submits))
 
 
 class TargetsAcrossApprovalSaveAndTerminals(test_keyactions.Shortcuts):

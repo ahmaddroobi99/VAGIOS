@@ -4,7 +4,10 @@ After "run the tests" fails in an approved project, "propose a fix for the
 failing tests" gathers the files the failures name: the failing test files
 (shown to the model, never changed) and the project's own source files in
 their tracebacks or imported by those tests (at most MAX_EDITABLE, none
-secret, none outside the project or in a skipped folder). The local model
+secret, none outside the project or in a skipped folder). A file the tests
+run as their configuration (conftest.py, setup.py:
+voice_os.devtools.is_runner_file) is shown like a test, never changed:
+applying the fix runs the tests, and the output naming it is untrusted. The local model
 answers with SEARCH/REPLACE edit blocks (the edit-block format of the aider
 project, Gauthier 2023): each SEARCH text must occur exactly once in a file
 that was offered for editing, and anything else refuses the whole proposal.
@@ -22,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from voice_os import patchfiles
+from voice_os.devtools import is_runner_file
 from voice_os.files import SKIP_DIRS, _withhold, is_secret
 from voice_os.patches import Edit, save_changeset
 
@@ -86,9 +90,10 @@ def _imported(root: Path, test_text: str) -> list[str]:
 
 
 def failing_files(root: Path, log_text: str) -> tuple[list[str], list[str]]:
-    """(source files that may change, test files shown as context), named by the test output."""
+    """(source files that may change, test files then test setup files shown as context), named by the test output."""
     sources: list[str] = []
     tests: list[str] = []
+    setup: list[str] = []
     for line in log_text.splitlines():
         line = line.strip()
         for pattern in (_NODE, *_TRACE):
@@ -98,7 +103,7 @@ def failing_files(root: Path, log_text: str) -> tuple[list[str], list[str]]:
             raw = Path(found.group("path"))
             relative = _inside(root, raw if raw.is_absolute() else root / raw)
             if relative:
-                bucket = tests if is_test_file(relative) else sources
+                bucket = tests if is_test_file(relative) else setup if is_runner_file(relative) else sources
                 if relative not in bucket:
                     bucket.append(relative)
     for test in list(tests):
@@ -107,9 +112,9 @@ def failing_files(root: Path, log_text: str) -> tuple[list[str], list[str]]:
         except (OSError, UnicodeError):
             continue
         for relative in _imported(root, text):
-            if not is_test_file(relative) and relative not in sources:
+            if not is_test_file(relative) and not is_runner_file(relative) and relative not in sources:
                 sources.append(relative)
-    return sources[:MAX_EDITABLE], tests[:MAX_CONTEXT]
+    return sources[:MAX_EDITABLE], [*tests, *setup][:MAX_CONTEXT]
 
 
 def failure_lines(log_text: str) -> list[str]:
@@ -161,6 +166,10 @@ def run_propose_fix(arguments: dict[str, str], ctx: Any) -> str:
         return "I could not read the last test output. Run the tests again."
     sources, tests = failing_files(root.path, log_text)
     if not sources:
+        setup = [relative for relative in tests if is_runner_file(relative)]
+        if setup:
+            return (f"The failures point to {', '.join(setup)}, part of how the project is built and tested, which I "
+                    "will not have the model change. Fix it by hand, then say run the tests.")
         return "The failures name no project source file I may change, so I cannot propose a fix."
     edits: dict[str, tuple[str, patchfiles.Snapshot]] = {}
     shown: dict[str, str] = {}

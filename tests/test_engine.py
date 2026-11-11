@@ -265,7 +265,7 @@ class CheckAndLimitsTests(unittest.TestCase):
         runs = Runs()
         said = Autopilot(model, runs.hooks()).start(goal)
         self.assertIn("only 1 of 3 pages were summarized", model.prompts[2])
-        self.assertIn("writes new text with a model", model.prompts[3])
+        self.assertIn("no registered capability", model.prompts[3])
         self.assertEqual(runs.calls[-1], ["open the second result", "summarize this page", "open the third result",
                                           "summarize this page", "save the summary to a text file called robot notes two"])
         self.assertTrue(said.endswith("checked: 3 parts, 9 steps."), said)
@@ -329,11 +329,12 @@ class CheckAndLimitsTests(unittest.TestCase):
         self.assertEqual(Autopilot(only, Runs().hooks()).start("build a website"),
                          "I cannot do that: I cannot do: build a website (no command writes or serves a website).")
 
-    def test_the_fix_job_is_a_step_a_copied_pattern_is_not_and_a_decision_that_is_a_command_runs_as_one(self):
+    def test_unregistered_fix_jobs_and_copied_patterns_are_refused_but_registered_decisions_run(self):
         from voice_os.autopilot import check_step
 
         fixed = check_step({"do": "fix the failing tests"}, lambda text: plan(text, FileLibrary(())))
-        self.assertEqual((fixed.tier, fixed.capability), (2, "fix_loop"))
+        self.assertIsInstance(fixed, str)
+        self.assertIn("no registered capability", fixed)
         model = Scripted(_plan(["open my repository"], {"part": 1, "do": "find my name repository"}),
                          _plan(["open my repository"], {"part": 1, "decide": "go to my repositories"}))
         runs = Runs()

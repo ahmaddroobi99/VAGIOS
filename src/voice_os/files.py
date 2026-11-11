@@ -52,11 +52,96 @@ _FIND = re.compile(r"^(?:find|search)(?:\s+files)?(?:\s+for)?\s+(.+)$")
 _READ = re.compile(r"^(?:read|summarize)\s+(?:the\s+)?(?:file|document)\s+(.+)$")
 _PLAN = re.compile(r"^plan\s+(?:a\s+)?change(?:\s+to\s+(.+))?$")
 _IN_ROOT = re.compile(r"^(?P<body>.+?)\s+in\s+(?:the\s+)?(?P<root>.+)$")
-_SECRET_NAME = re.compile(r"password|secret|credential", re.IGNORECASE)
+# Names of files that hold keys, passwords or tokens (secret_name; voice_os.fileplan protects the same names).
+_SECRET_WORDS = re.compile(r"password|secret|credential", re.IGNORECASE)
+# Names that hold a secret unless the file is source code or a document (token.py, id_generator.py, passwd.c).
+_SECRET_DATA_WORDS = re.compile(r"passwd|service[_-]?account", re.IGNORECASE)
+_CODE_SUFFIXES = (".py", ".pyi", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".go", ".rs", ".java", ".kt", ".kts",
+                  ".scala", ".c", ".h", ".cc", ".cpp", ".hpp", ".cs", ".rb", ".php", ".swift", ".sh", ".bash", ".zsh",
+                  ".lua", ".pl", ".ex", ".exs", ".dart", ".vue", ".svelte", ".html", ".css", ".md", ".rst", ".adoc")
+_SECRET_FILES = frozenset({".netrc", ".pgpass", ".npmrc", ".pypirc", "cookies.sqlite", "logins.json", "logins.db",
+                           "key3.db", "key4.db", "cert9.db"})
+SECRET_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".kdbx", ".kdb", ".gpg", ".asc", ".age", ".ovpn", ".jks",
+                   ".keystore", ".ppk", ".p8", ".wallet", ".keytab", ".token")
+# Folders whose files are all secret, wherever they are (is_secret); a source file or document in one that is not
+# hidden (keys/__init__.py, app/credentials/views.py) is not.
+SECRET_FOLDERS = frozenset({"keys", "keyring", "keyrings", "wallet", "wallets", "secrets", "credentials", ".ssh",
+                            ".gnupg", ".password-store", ".aws", ".kube", ".docker"})
+# A secret's name before ":" or "=", with or without a value: a line that has one is withheld (_withhold).
 _SECRET_TEXT = re.compile(
     r"(api[_-]?key|password|secret|token|authorization)\s*[:=]",
     re.IGNORECASE,
 )
+# One pattern for text shaped like a secret. files._withhold withholds every line it finds in (each line of a
+# project file, page or screen a model is shown), scrub_text cuts it from every cloud prompt (voice_os.llm.scrub for
+# the cloud chain, voice_os.assistant.Assistant.ask for Claude), and the filters built on them (voice_os.commands,
+# voice_os.contextstore) refuse it. What it covers, and why, is in docs/DECISIONS.md (2026-11-10,
+# sec-s0-cloud-secret-withholding).
+_LABEL = (
+    r"(?:api|access|secret|private|account|signing|encryption|master|client|auth)[_ -]?key|secret|token|password"
+    r"|passwd|passphrase|pwd|authorization|session[_ -]?(?:id|key|token)"
+)
+_LABEL_END = r"(?:[_.-]?(?:hash|value|b64|base64|id|v?\d+))?"
+# A quoted value, and a value that is not quoted (to the next space). Both stop before a private key block's first
+# line, so the block rule cuts all of the block (PRIVATE_KEY="-----BEGIN ...).
+_QUOTED = r"""[bBrRuU]{0,2}(?:"(?:(?!-----BEGIN)[^"\n])*"?|'(?:(?!-----BEGIN)[^'\n])*'?)"""
+_BARE = r"(?:(?!-----BEGIN)\S)+"
+_SEPARATOR = r"[ \t]*(?:=>|:=|[:=])[ \t]*"
+# A plural name (api_keys, passwords, secrets, tokens). Its value counts only when quoted, a list or map with a quoted
+# item, or a plain word after ":" (YAML) that is not a type name, so "tokens = line.split()" and "input_tokens: int"
+# stay.
+_PLURAL = rf"(?:{_LABEL})s{_LABEL_END}"
+_TYPES = r"(?:int|str|float|bool|bytes|list|dict|tuple|set|frozenset|object|Any|None|Optional|Sequence|Mapping)\b"
+SECRET_SHAPE = re.compile(
+    # A private key block, to its end line, or to the end of the text when that is missing.
+    r"(?s:-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\Z))"
+    # Keys and tokens by their prefixes: OpenAI and Anthropic (not inside a word such as vosk-model), Groq, Google,
+    # GitHub, AWS, Slack, GitLab, Stripe, Hugging Face, npm, PyPI, SendGrid, DigitalOcean, Shopify.
+    r"|(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{8,}|gsk_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{30,}|\bya29\.[A-Za-z0-9_-]{20,}"
+    r"|gh[oprsu]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|\bASIA[0-9A-Z]{16}\b"
+    r"|xox[abeprs][.-][A-Za-z0-9.-]{10,}|\bxapp-[A-Za-z0-9-]{10,}|\bgl(?:pat|ptt|dt|rt)-[A-Za-z0-9_-]{16,}"
+    r"|\b[rs]k_(?:live|test)_[A-Za-z0-9]{16,}|\bhf_[A-Za-z0-9]{30,}|\bnpm_[A-Za-z0-9]{30,}"
+    r"|\bpypi-AgE[A-Za-z0-9_-]{16,}|\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}|\bdo[opr]_v1_[A-Za-z0-9]{32,}"
+    r"|\bshp(?:at|ca|pa|ss)_[A-Za-z0-9]{32,}"
+    # A JSON web token, and a user name with a password inside an address ("git remote -v" can show one).
+    r"|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*"
+    r"|[A-Za-z][A-Za-z0-9+.-]*://[^\s/@]*:[^\s/@]*@"
+    # A variable named for a secret, with its value ("AWS_SECRET_ACCESS_KEY=…"), and a cookie header to its line's end.
+    r"|\b(?:[A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD|COOKIE|CREDENTIALS?)|TOKEN|SECRET|PASSWORD|PASSWD|PWD|CREDENTIALS?)S?(?:_[A-Z0-9_]*)?\b"
+    rf"[ \t]*=[ \t]*{_BARE}"
+    r"|(?i:\b(?:set-)?cookie\s*:[^\n]*)"
+    # A named secret with its value, however it is written: password: …, client_secret = '…', "api_key": "…",
+    # 'token' => '…', <password>…; the name may have a prefix (client_, AWS_SECRET_ACCESS_) and a short ending
+    # (_hash, _v2). A quoted name needs a quoted value, so code such as "Authorization": f"Bearer {key}" stays.
+    rf"|(?i:(?:{_LABEL}){_LABEL_END}{_SEPARATOR}(?:(?:bearer|basic)\s+)?(?:{_QUOTED}|{_BARE}))"
+    rf"|(?i:(?:{_LABEL}){_LABEL_END}[\"']{_SEPARATOR}{_QUOTED})"
+    rf"|(?i:<(?:{_LABEL}){_LABEL_END}>[^<\n]+)"
+    # The same names in the plural, with the stricter values above.
+    rf"|(?i:{_PLURAL}[\"']?{_SEPARATOR}(?:{_QUOTED}|[\[{{(][ \t]*[\"'][^\n]*))"
+    rf"|(?i:{_PLURAL}[ \t]*:[ \t]+(?!{_TYPES})[^\s()\[\]{{}}=,;#\"']+(?=[ \t]*(?:#[^\n]*)?(?:\r?\n|\Z)))"
+    # A docker registry login ("auth": base64 of user:password).
+    r"|(?i:[\"']auth[\"'][ \t]*:[ \t]*[\"'][A-Za-z0-9+/=]{8,}[\"'])"
+    # A bearer token alone.
+    r"|(?i:\bbearer\s+[A-Za-z0-9._~+/=-]{12,})"
+)
+# A named secret whose value is on the lines after it (_value_lines): nothing after the separator, or only an opening
+# bracket, a backslash, a YAML block indicator or an opening quote ('SECRET_KEY = (', 'password: |', '"token":'), or
+# a triple quote whose string goes on past the line. A plural name opens one only after ":" with a list, a map or a
+# YAML block ('"passwords": [', 'tokens:'), or as an upper-case variable ('SECRETS = {').
+_OPEN_LABEL = re.compile(
+    rf"^(?:.*[{{\[(,][ \t]*)?[ \t]*(?:(?:[\"']?[\w.$-]*?(?:{_LABEL}){_LABEL_END}[\"']?"
+    r"|[\w.]*?(?-i:\b(?:[A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD|CREDENTIALS?)|TOKEN|SECRET|PASSWORD|PASSWD|PWD|CREDENTIALS?)S?(?:_[A-Z0-9_]*)?\b))"
+    r"[ \t]*(?:=>|:=|[:=])[ \t]*(?:(?P<open>[(\[{]|\\|[|>][-+0-9]*|[\"'])"
+    r"|(?P<triple>\"\"\"|''')(?:(?!\"\"\"|''')[^\r\n])*)?"
+    rf"|[\"']?[\w.$-]*?{_PLURAL}[\"']?[ \t]*:[ \t]*(?P<plural>[\[{{]|[|>][-+0-9]*)?)"
+    r"[ \t]*(?:#[^\r\n]*|//[^\r\n]*)?\r?$",
+    re.IGNORECASE,
+)
+# A matched name and value (_harmless): what is before the first separator, and what is after it.
+_NAME_VALUE = re.compile(r"^(?P<name>[^:=<>]*?)[\"']?[ \t]*(?:=>|:=|[:=])[ \t]*(?P<value>.*)$", re.DOTALL)
+# The first and last lines of a private key block: _withhold withholds every line from one to the other.
+_KEY_BEGIN = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----")
+_KEY_END = re.compile(r"-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----")
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,40}")
 _SCAN_LIMIT = 4000
 _TEXT_LIMIT = 64 * 1024
@@ -268,7 +353,7 @@ def read_report(library: FileLibrary, root_name: str, relative: str) -> tuple[st
         return f"{display} is not a text file. I did not read it.", display
     count = len(text.splitlines())
     quote = _excerpt(display, text)
-    if quote and _SECRET_TEXT.search(quote):
+    if quote and secret_line(quote):
         return f"{display}, {count} lines. It contains a secret-looking line, which I will not read.", display
     if not quote:
         return f"{display}, {count} lines. It has no text.", display
@@ -313,19 +398,139 @@ _SOURCE = frozenset({".py", ".ts", ".js", ".go", ".rs", ".java", ".sh"})
 _HEAD_LINES = 40
 _TREE_LIMIT = 400
 BUNDLE_LIMIT = 90_000
-# Key shapes that need no "key =" in front of them.
-_KEY_SHAPE = re.compile(r"\b(?:sk-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16})")
 WITHHELD = "[a line that may hold a secret was withheld]"
 
 
-def _withhold(text: str) -> tuple[str, int]:
-    """The text with every line that may hold a secret replaced, and how many were."""
+# The words a label is made of, and the words of a name that say it holds a secret (_harmless).
+_LABEL_WORDS = frozenset({"password", "passwd", "passphrase", "pwd", "secret", "token", "tokens", "key", "auth"})
+_STRONG_WORDS = frozenset({"password", "passwords", "passwd", "passphrase", "pwd", "secret", "secrets", "token",
+                           "tokens", "api", "access", "private", "signing", "encryption", "master", "client", "auth",
+                           "authorization", "session", "credential", "credentials", "cookie"})
+
+
+def _harmless(found: str) -> bool:
+    """A SECRET_SHAPE match that is not a secret: a token count of up to seven digits (FIX_CONTEXT_TOKENS = 6144), a
+    value that is its own label word ("password": "Password", a form's label), or a value that is one of its name's
+    words when no word of the name says secret (UI_KEY = "ui"; DB_PASSWORD = "db" is not harmless)."""
+    parts = _NAME_VALUE.match(found)
+    if parts is None:
+        return False
+    words = [word for word in re.split(r"[^a-z0-9]+", parts["name"].casefold()) if word]
+    value = parts["value"].strip().rstrip(",;").strip().strip("\"'").strip().casefold()
+    if re.fullmatch(r"\d[\d_]*", value):
+        return "tokens" in words and len(value) <= 7
+    if not value or value not in words:
+        return False
+    return value in _LABEL_WORDS or not any(word in _STRONG_WORDS for word in words)
+
+
+# Every shape SECRET_SHAPE, _SECRET_TEXT and _OPEN_LABEL know has one of these in it, case folded: a line with none
+# is not searched (the patterns cost about a millisecond a kilobyte; most lines have none of these).
+_NEEDLES = ("-----begin", "sk-", "gsk_", "aiza", "ya29.", "gho_", "ghp_", "ghr_", "ghs_", "ghu_", "github_pat_", "akia",
+            "asia", "xox", "xapp-", "glpat-", "glptt-", "gldt-", "glrt-", "k_live_", "k_test_", "hf_", "npm_",
+            "pypi-age", "sg.", "_v1_", "shp", "eyj", "://", "key", "token", "secret", "passw", "pwd", "cookie",
+            "credential", "passphrase", "auth", "session", "bearer")
+
+
+def _may_hold(text: str) -> bool:
+    low = text.casefold()
+    return any(needle in low for needle in _NEEDLES)
+
+
+def secret_line(text: str) -> bool:
+    """True when ``text`` may hold a secret: a shape SECRET_SHAPE knows (not a _harmless one), or a secret's name
+    before ":" or "="."""
+    return _may_hold(text) and (any(not _harmless(found.group()) for found in SECRET_SHAPE.finditer(text))
+                                or _SECRET_TEXT.search(text) is not None)
+
+
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip())
+
+
+def _deeper(line: str, indent: int) -> bool:
+    """A line under a name at ``indent``: indented deeper, or a YAML list item at the same indent."""
+    return _indent(line) > indent or (_indent(line) == indent and line.lstrip().startswith("- "))
+
+
+def _value_lines(lines: list[str]) -> set[int]:
+    """The indexes of the lines that hold the value of a name _OPEN_LABEL finds with no value on its own line: to the
+    bracket that closes the opening one, the end of a backslash continuation (comment lines in it included), the
+    closing quote, or, for a YAML block or an empty value, while the lines are indented deeper than the name's (or are
+    YAML list items at its indent), blank lines included when the value goes on after them."""
+    found: set[int] = set()
+    index = 0
+    while index < len(lines):
+        named = _OPEN_LABEL.match(lines[index]) if _may_hold(lines[index]) else None
+        if named is None:
+            index += 1
+            continue
+        opener = named["open"] or named["triple"] or named["plural"] or ""
+        indent, after = _indent(lines[index]), index + 1
+        if opener and opener in "([{":
+            depth = 1
+            while after < len(lines) and depth > 0:
+                line = lines[after]
+                depth += sum(line.count(mark) for mark in "([{") - sum(line.count(mark) for mark in ")]}")
+                found.add(after)
+                after += 1
+        elif opener == "\\":
+            while after < len(lines):
+                found.add(after)
+                after += 1
+                line = lines[after - 1].strip()
+                if not (line.endswith("\\") or line.startswith(("#", "//")) or not line):
+                    break
+        elif opener and opener[0] in "\"'":
+            while after < len(lines):
+                found.add(after)
+                after += 1
+                if opener in lines[after - 1]:
+                    break
+        else:
+            while after < len(lines):
+                ahead = after
+                while ahead < len(lines) and not lines[ahead].strip():
+                    ahead += 1
+                if ahead == len(lines) or not _deeper(lines[ahead], indent):
+                    break
+                found.update(range(after, ahead + 1))
+                after = ahead + 1
+        index = after
+    return found
+
+
+def scrub_text(text: str) -> str:
+    """``text`` with anything shaped like a key or password replaced by "[withheld]", and the lines that hold a named
+    secret's value (_value_lines) too; applied to every cloud prompt. It finds what _withhold finds, so a line a model
+    is shown is never cut differently by the two."""
+    if not _may_hold(text):
+        return text
+    lines = text.split("\n")
+    for index in _value_lines(lines):
+        lines[index] = "[withheld]\r" if lines[index].endswith("\r") else "[withheld]"
+    return SECRET_SHAPE.sub(lambda found: found.group() if _harmless(found.group()) else "[withheld]",
+                            "\n".join(lines))
+
+
+def _withhold(text: str, mark: str = WITHHELD) -> tuple[str, int]:
+    """The text with every line that may hold a secret replaced by ``mark``, and how many were: each line secret_line
+    flags, the lines that hold a named secret's value when its name has none on its own line (_value_lines), and
+    every line of a private key block, from its first line to its last (or to the end of the text)."""
     lines = text.splitlines()
+    values = _value_lines(lines)
     count = 0
+    inside = False
     for index, line in enumerate(lines):
-        if _SECRET_TEXT.search(line) or _KEY_SHAPE.search(line):
-            lines[index] = WITHHELD
+        begin = _KEY_BEGIN.search(line)
+        if (begin is not None or inside or index in values or secret_line(line)
+                or (_may_hold(line) and _OPEN_LABEL.match(line) is not None)):
+            lines[index] = mark
             count += 1
+        if begin is not None:
+            inside = True
+        if inside and _KEY_END.search(line, begin.end() if begin is not None else 0):
+            inside = False
     return "\n".join(lines), count
 
 
@@ -416,15 +621,37 @@ def project_bundle(
     return Bundle(root.name, tuple(tree), tuple(files), tuple(heads), skipped, left_out, head_lines)
 
 
-def is_secret(path: Path) -> bool:
-    name = path.name.lower()
-    if name.startswith(".env") or name in {".netrc", "id_rsa", "id_dsa"}:
+def secret_name(name: str, *, strict: bool = False) -> bool:
+    """A file or folder name that looks like it holds a key, password or token: the one name test of is_secret and
+    of voice_os.fileplan (which protects such files from moves and renames). Private keys (id_* but not .pub),
+    tokens (token.json, github_token), kubeconfig, service accounts, key, certificate, password-store, encrypted
+    and VPN files, browser login stores, .env files, and names with password, passwd, secret or credential in them.
+    Source code and documents (token.py, id_generator.py, passwd.c, service_account.py) are not secret by the id_,
+    token, kubeconfig, passwd and service-account rules unless ``strict`` (voice_os.fileplan) is set."""
+    low = name.casefold()
+    stem = low.split(".", 1)[0]
+    if (low.startswith(".env") or low.endswith(".env") or low in _SECRET_FILES or low.endswith(SECRET_SUFFIXES)
+            or _SECRET_WORDS.search(low) is not None):
         return True
-    if name in {"cookies.sqlite", "logins.json", "logins.db", "key4.db", "cert9.db"}:
-        return True
-    if path.suffix.lower() in {".pem", ".key", ".p12", ".pfx"}:
-        return True
-    return _SECRET_NAME.search(name) is not None
+    if not strict and low.endswith(_CODE_SUFFIXES):
+        return False
+    return (
+        low.startswith("kubeconfig")
+        or (low.startswith("id_") and not low.endswith(".pub"))
+        or stem == "token"
+        or stem.endswith(("_token", "-token"))
+        or _SECRET_DATA_WORDS.search(low) is not None
+    )
+
+
+def is_secret(path: Path, *, strict: bool = False) -> bool:
+    """A file Voice OS never reads, lists, searches or sends: its name looks secret (secret_name), or it is inside a
+    folder that holds keys or passwords (SECRET_FOLDERS), unless it is source code or a document in a folder that is
+    not hidden. ``strict`` (voice_os.fileplan) makes no exception for source code."""
+    code = (not strict and path.name.casefold().endswith(_CODE_SUFFIXES)
+            and not secret_name(path.name, strict=True))
+    return secret_name(path.name, strict=strict) or any(
+        part.casefold() in SECRET_FOLDERS and (part.startswith(".") or not code) for part in path.parts[:-1])
 
 
 def _allow_root(base: Path, raw: str) -> Path | None:
@@ -597,7 +824,11 @@ def _matches(path: Path, relative: str, tokens: list[str]) -> bool:
     text = _safe_text_from_file(path)
     if text is None:
         return False
-    hay = hay + "\n" + text.lower()
+    if not all(token in hay + "\n" + text.lower() for token in tokens):
+        return False
+    # Lines that may hold a secret are left out, so a search never confirms which file holds a given token. (Only
+    # for a file that matches as it is: withholding every file searched is too slow for a whole tree.)
+    hay = hay + "\n" + _withhold(text, "")[0].lower()
     return all(token in hay for token in tokens)
 
 

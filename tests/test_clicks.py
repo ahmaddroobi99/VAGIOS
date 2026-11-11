@@ -172,11 +172,12 @@ class ClickTests(unittest.TestCase):
         menu = 900
         words = [_word("Document", 10, 5, 1)]
         desk, wid, actor = _setup(words)
-        actor.runtime.screen.popup_words = {menu: [_word("Export", 8, 6, 1), _word("Copy", 70, 6, 1)]}
+        # (An export writes data out, so "Export" is tier 3 since s1-click-label-wordlist-gaps; "Print" is ordinary.)
+        actor.runtime.screen.popup_words = {menu: [_word("Print", 8, 6, 1), _word("Copy", 70, 6, 1)]}
         desk.open_popups = [menu]
         desk.active = wid
-        desk.on_click = lambda x, y: desk.windows[wid].update(title="Export - Mousepad")
-        self.assertEqual(actor.accept("click export copy"), "Clicked export copy in Mousepad.")
+        desk.on_click = lambda x, y: desk.windows[wid].update(title="Print - Mousepad")
+        self.assertEqual(actor.accept("click print copy"), "Clicked print copy in Mousepad.")
         self.assertEqual(desk.clicked_in, [menu])
         # The window was already in front, so it was not activated again (that could close the menu).
         self.assertEqual(desk.activations, 0)

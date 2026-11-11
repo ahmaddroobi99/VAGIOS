@@ -361,6 +361,15 @@ class PageDesk(Desk):
     def stacking(self):
         return [self.wid, self.panel]
 
+    def wm_class(self, wid):
+        return self._get(wid)["cls"]
+
+    def window_kind(self, wid):
+        return "normal"
+
+    def viewable(self, wid):
+        return True
+
     def activate(self, wid):
         if wid == getattr(self, "wid", None) and not getattr(self, "focusable", True):
             return

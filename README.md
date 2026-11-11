@@ -11,7 +11,17 @@ More to read:
 - [docs/TRACEABILITY.md](docs/TRACEABILITY.md): each requirement, the code that meets it, and its test.
 - [docs/KNOWN_LIMITS.md](docs/KNOWN_LIMITS.md): what is missing, what is limited, and what was never tried live.
 
-**Where this work stands (2026-11-02).** The orb, numbers, keys and the pointer, “where am I”, “did you mean”, sites and apps by name, programs, computer questions, results lists and crash-safe plans were built in eight parallel slices and merged into the local branch `integrate/voice-to-action` (663e4fa). They are not on `main`, nothing is pushed, and landing waits for your approval. At 663e4fa: pytest 1216 passed, 7 failed, 3282 subtests; mypy clean (98 files); Ruff clean. The 7 failures are phrase meanings that two slices set differently; they are being reconciled. For comparison, `main` at 1ed2498: pytest 756 passed, 228 subtests; mypy clean (85 files); Ruff clean. A live test build of 663e4fa was started for you on 2026-11-02 at 20:04, and its results are not in yet. Every live, microphone, browser and human check of the new work is MANUAL-PENDING.
+**Where this work stands (2026-11-08).** M8.1 part 2 passed automated verification on `feat/p8-contract` in the existing
+`p8-contract` worktree. It unifies capability contracts and binds approvals to observed targets and prepared
+steps. Results, remaining work and live acceptance are recorded in [docs/STATUS.md](docs/STATUS.md) and
+[docs/TESTLOG.md](docs/TESTLOG.md). This branch has not replaced the running application. Live browser,
+microphone and desktop acceptance remains MANUAL-PENDING.
+
+An approval now covers the prepared command, its target and its preview. If the window, tab, process, file,
+repository or proposed summary content changes, ask for the command again to review a fresh approval.
+Installer and archive result links require `approve submit`. Multi-step plans refuse actor-only commands
+(such as form fill/submit and the fix loop) before any step runs; these remain available as separate spoken
+commands. Older stored action-spec formats are refused and require a fresh plan.
 
 ## Run
 
@@ -116,7 +126,7 @@ Each open is planned, permission-checked, verified against the active window, an
 
 `./voice-os run --dry-run "download the ublock origin extension"` names the extension and does not open Firefox.
 
-`./voice-os listen` is the earlier open-microphone mode. Say "computer", then the request. A download in that mode also waits for "approve". The approve has to be heard by the same process. A later `./voice-os run approve` does not continue an install from a process that has already exited.
+`./voice-os listen` is the earlier open-microphone mode. Say "computer", then the request. A download in that mode also waits for "approve". The approve has to be heard by the same process. A later `./voice-os run approve` does not continue an install from a process that has already exited. Its writing (“start writing”) has no approval step, so it never presses Enter, which can send or submit: “new line”, “new paragraph”, and words that contain them are refused, and nothing is typed. For line breaks, use dictation in the Voice OS window, which checks the field first; sending there waits for “approve submit”. It does not write into a terminal, and `./voice-os --read-only listen` types nothing.
 
 ## Video, sound, and the page
 
@@ -480,7 +490,7 @@ resume the task              a task, or a plan's failed round, from the task sto
 
 An autopilot plan that can go on is kept in `state/autopilot.json` (mode 600). The file is written whole: a new file is written and synced, then renamed over the old one, so a crash never leaves half a file. It is written before each round of steps runs, with those steps marked as started, and again after their outcome. The task store (`state/tasks.sqlite3`) records each step before and after it runs. After a crash or a kill, `continue the plan` looks each started step up. A step that was checked counts as done. A step that failed stays failed, and the steps that need it are skipped. A step that never started runs. A step that started with no recorded outcome may have happened: it runs again by itself only when it only reads (tier 0), and Voice OS says so first. Any other such step stops the plan with a question, for example: “Plan: … 1 of 3 steps are done. Step 2, open my documents folder, was running when it stopped and may have happened; check it first. Say approve to continue from step 2, or reject.”
 
-A plan that ended (done, failed, stopped, or a dry run) is removed and never continued: `continue the plan` then answers “There is no paused plan.” When a plan's last round ended at a failed step, its reply ends with “Say resume the task to try again.”, and `resume the task` offers that round. A new plan with steps replaces the old one; a goal that cannot be planned leaves it alone. `continue the plan` while a step waits for `approve` answers “Say approve or reject the current action first.” The command line (`./voice-os run`, `scripts/live_session.py`) keeps tasks in memory only, so after a crash there every started step of the cut-off round counts as one that may have happened.
+A plan that ended (done, failed, stopped, or a dry run) is removed and never continued: `continue the plan` then answers “There is no paused plan.” When a plan's last round ended at a failed step, its reply ends with “Say resume the task to try again.”, and `resume the task` offers that round. A new plan with steps replaces the old one; a goal that cannot be planned leaves it alone. `continue the plan` while a step waits for `approve` answers “Say approve or reject the current action first.” The command line (`./voice-os run`, `scripts/live_session.py`) keeps tasks and plans in memory only, for as long as it runs. It never runs, rewrites or removes the plan the window keeps in `state/autopilot.json`: while there is one, `continue the plan` on the command line answers “The unfinished plan belongs to the Voice OS window. Say continue the plan there; the command line does not run or change it.”
 
 When a plan does not finish, the final reply names the parts not done and why, then only the groups that happened, in this order: “Done and checked: 1 of 3 steps.” “Failed: …” “Not confirmed, so it may have happened: …” “Blocked, not approved: …” “Blocked, no command can do part 2.” “Skipped, because it needs a step that failed: …” “Not run: …”. Each group names at most three steps, then “and N more”. A plan that is all done says only “Every part of the request was carried out and checked: 2 parts, 2 steps.” Rejecting a plan step's approval ends the plan with the same account, for example “Rejected. Autopilot ended. Done and checked: 1 of 2 steps. Blocked, not approved: close this window.” `stop` keeps it short (“Stopped. Autopilot ended.”). An approved click that changed nothing visible is reported as not confirmed, never as failed, and is never repeated by itself. All of this has tests with a fake desktop (`tests/test_engine.py`, `tests/test_orchestrator.py`); the crash and restart on the real desktop is MANUAL-PENDING.
 
@@ -681,6 +691,11 @@ job-specific tailoring and browser resume upload are not implemented.
 
 ## Configure, disable, update, and uninstall
 
+- M8.1 setup: no new packages, models, services or settings are required. Run from this checkout with
+  `./voice-os` after integration, only after the existing instance has been closed by its owner. The isolated
+  worktree uses the main checkout's single environment: `PYTHONPATH=src /home/ahmad/Desktop/OS/.venv/bin/python -m voice_os`.
+  Use the existing controls below
+  to configure, stop or uninstall; this change adds no separate installation.
 - Configuration: approved file roots are in `config/approved-roots.txt`; speech
   model paths are in `src/voice_os/paths.py`. Use `./voice-os --read-only` to
   prohibit writes and launches. The model providers, their order and the routes

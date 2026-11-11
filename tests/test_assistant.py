@@ -93,9 +93,10 @@ class ExplainTests(unittest.TestCase):
         self.assertIn("1 line that may hold a secret replaced by [a line that may hold a secret was withheld]", prompt)
         record = actor.runtime.audit.records[-1]
         self.assertTrue(record["verified"])
-        # The answer is spoken, not kept: the log has its length and the token counts.
+        # The answer is spoken, not kept. explain_with_claude is private, so its record keeps only lengths
+        # (REQ-P8-001.9): the token counts are no longer logged either (DECISIONS, 2026-11-08 review rework).
         self.assertNotIn("Lesson Builder", record["outcome"])
-        self.assertIn("900 in, 40 out tokens", record["evidence"])
+        self.assertEqual(record["evidence"], "Private evidence: 90 characters.")
 
     def test_reject_sends_nothing(self):
         actor, fake = _explainer()
@@ -105,8 +106,9 @@ class ExplainTests(unittest.TestCase):
 
     def test_unknown_project_or_missing_key_sends_nothing(self):
         actor, fake = _explainer()
-        actor.accept("ask claude to explain the architecture of the moon base")
-        self.assertIn("moon base is not an approved project", actor.accept("approve"))
+        said = actor.accept("ask claude to explain the architecture of the moon base")
+        self.assertIn("moon base is not an approved project", said)
+        self.assertEqual(actor.accept("approve"), "There is nothing to approve.")
         self.assertEqual(fake.prompts, [])
         self.assertFalse(actor.runtime.audit.records[-1]["verified"])
         actor, fake = _explainer(FakeAssistant(key=""))

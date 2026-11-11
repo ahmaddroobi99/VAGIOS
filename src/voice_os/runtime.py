@@ -5,7 +5,9 @@ from __future__ import annotations
 import threading
 import time
 import uuid
+import hashlib
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -15,7 +17,7 @@ from voice_os.approvals import EXPIRED, GONE, PHRASE, Broker, Request
 from voice_os.audit import AuditLog
 from voice_os.commands import RUN_COMMAND, parse_line, spoken_line
 from voice_os.contextstore import ContextStore
-from voice_os.contracts import APPROVALS, STALE_SPEC, ActionSpec, target_of
+from voice_os.contracts import APPROVALS, STALE_SPEC, ActionSpec, expected, target_for
 from voice_os.report import PHRASES as REPORT_PHRASES
 from voice_os.cancel import CancelToken, Cancelled
 from voice_os.files import CONFIG, FileIntent, FileLibrary, interpret, load_library
@@ -41,6 +43,54 @@ from voice_os.text import normalize
 
 _APPROVAL_SECONDS = 15.0
 _RETRYABLE = ("did not take focus.", "did not open.")
+
+
+class StepNotes(dict[str, Any]):
+    """The runtime's notes. A step's worker whose own token was cancelled (its time limit ran out, or Stop) can no
+    longer change them: it keeps running until it next checks its token, and what it would write then belongs to no
+    step whose write-through still comes (ContextStore.after), so a later step could carry it into another project's
+    memory. Such a write raises Cancelled instead, as the worker's next token check would."""
+
+    def __init__(self, revoked: Callable[[], bool]) -> None:
+        super().__init__()
+        self._revoked = revoked
+
+    def _check(self) -> None:
+        if self._revoked():
+            raise Cancelled()
+
+    def __setitem__(self, key: str, value: Any) -> None:
+        self._check()
+        super().__setitem__(key, value)
+
+    def __delitem__(self, key: str) -> None:
+        self._check()
+        super().__delitem__(key)
+
+    def __ior__(self, other: Any) -> StepNotes:  # type: ignore[override,misc]
+        self._check()
+        super().update(other)
+        return self
+
+    def pop(self, key: str, *default: Any) -> Any:
+        self._check()
+        return super().pop(key, *default)
+
+    def popitem(self) -> tuple[str, Any]:
+        self._check()
+        return super().popitem()
+
+    def setdefault(self, key: str, default: Any = None) -> Any:
+        self._check()
+        return super().setdefault(key, default)
+
+    def update(self, *args: Any, **kwargs: Any) -> None:
+        self._check()
+        super().update(*args, **kwargs)
+
+    def clear(self) -> None:
+        self._check()
+        super().clear()
 
 
 class Runtime:
@@ -72,7 +122,8 @@ class Runtime:
         self.screen = screen
         self.system = system
         # What a capability's run leaves for its own verify, such as a page picture.
-        self.notes: dict[str, Any] = {}
+        # A timed-out or stopped step's worker cannot change them any more (StepNotes).
+        self.notes: dict[str, Any] = StepNotes(self._step_revoked)
         # The notes that still mean something after a restart, written through after every step
         # (voice_os.contextstore): on disk for the window, in memory otherwise.
         self.memory = memory if memory is not None else ContextStore(None)
@@ -125,6 +176,12 @@ class Runtime:
         self.ticket: Request | None = None
         # The stored spec of the task step about to run (hold): command() runs it, never plans its words again.
         self.held: ActionSpec | None = None
+        self.on_prepared: Callable[[ActionSpec], None] | None = None
+
+    def _step_revoked(self) -> bool:
+        """On a step's worker thread, whether that step's own token was cancelled; never elsewhere."""
+        token = getattr(getattr(self, "_step", None), "cancel", None)
+        return isinstance(token, CancelToken) and token.cancelled
 
     @property
     def cancel(self) -> CancelToken:
@@ -200,6 +257,10 @@ class Runtime:
         tier = tier_for(spec.capability, dict(spec.arguments), self.capabilities)
         if tier != spec.tier:
             return f"That step was planned at tier {spec.tier} and is tier {tier} now, so I will not run it as planned."
+        if ((spec.idempotent, spec.retry_limit, spec.timeout_s, spec.verify_level, spec.method, spec.target.kind)
+                != (capability.idempotent, capability.retry_limit, capability.timeout_s, capability.verify_level,
+                    capability.method, capability.target_kind)):
+            return "That step's execution contract changed, so I will not run it as planned."
         return ""
 
     def hold(self, spec: ActionSpec | None) -> None:
@@ -207,6 +268,8 @@ class Runtime:
         self.held = spec
 
     def command(self, text: str) -> str:
+        # The notes hold the remembered items of the project in use, and of no other (ContextStore.enter).
+        self.memory.enter(self.notes)
         held, self.held = self.held, None
         if held is not None and _words_of(held.phrase) == _words_of(text):
             return self.run_spec(held, text)
@@ -238,17 +301,29 @@ class Runtime:
         voice_os.contracts.STALE_SPEC). Then, as any step: a pack that what the screen shows now says the words are
         meant for takes them (_claimed: earlier steps change the screen, so this is asked only now), the target is
         bound (_bind), and the permission check, approval, run, verification and audit follow (execute)."""
+        self.memory.enter(self.notes)
         task = Task(id=uuid.uuid4().hex[:12], goal=spec.goal, risk=spec.tier, action_id=spec.action_id, steps=[
             Step(id=f"{spec.capability}-1", capability=spec.capability, arguments=dict(spec.arguments),
                  expects=spec.expects, timeout_s=spec.timeout_s, retry_limit=spec.retry_limit,
                  idempotent=spec.idempotent, recovery="Stop and say what failed.",
-                 on_cancel="Kill the worker process group and do not start the next step.")])
+                 on_cancel="Kill the worker process group and do not start the next step.",
+                 target=spec.target if spec.target.identity else None,
+                 prepared=spec)])
         problem = self.spec_problem(spec)
         if problem:
             task.status = "blocked"
             self._log(task, task.steps[0], approval="rejected", outcome=problem, verified=False, evidence=STALE_SPEC)
             return problem
-        task = self._claimed(task, words or spec.phrase)
+        claimed = self._claimed(task, words or spec.phrase)
+        if claimed is not task and (spec.target.identity or spec.preview_digest):
+            said = "That target's command changed since it was prepared, so I did nothing. Say it again."
+            task.status = "blocked"
+            self._log(task, task.steps[0], approval="rejected", outcome=said, verified=False, evidence="target changed")
+            return said
+        task = claimed
+        if task.steps[0].prepared is None:
+            task.steps[0].prepared = replace(spec, target=target_for(
+                self.capabilities[task.steps[0].capability].target_kind, task.steps[0].arguments))
         # A pack's claim makes a new task; it is still this stored step, so its records name the same action.
         task.action_id = spec.action_id
         unbound = self._bind(task)
@@ -307,7 +382,7 @@ class Runtime:
                 if closing:
                     return closing
                 task.goal = controls.goal_line(step.capability, step.arguments)
-            packed = packs.capabilities().get(step.capability)
+            packed = self.capabilities.get(step.capability)
             if packed is not None and packed.bind is not None:
                 try:
                     problem = packed.bind(step.arguments, self)
@@ -339,7 +414,10 @@ class Runtime:
         else:
             # The tier is computed again now: a grant for tier 2 cannot run a step that has become tier 3.
             tier = tier_for(waiting.capability, waiting.arguments, self.capabilities)
-            problem = self.approvals.grant(self.ticket, normalize(text), waiting.capability, waiting.arguments, tier)
+            shown, ready = self._preview(waiting)
+            current = self._prepared_spec(task, waiting, tier, shown) if tier in APPROVALS and ready else None
+            problem = self.approvals.grant(self.ticket, normalize(text), waiting.capability,
+                                           {"spec_digest": current.digest() if current is not None else "changed"}, tier)
         if problem == EXPIRED:
             self._clear_pending()
             task.status = "expired"
@@ -414,8 +492,9 @@ class Runtime:
         problem = validate(capability, step.arguments)
         if problem is not None or tier >= 4:
             task.status = "blocked"
-            self._log(task, step, approval="rejected", outcome="I cannot do that.", verified=False, evidence=problem or "blocked")
-            return "I cannot do that."
+            said = "I cannot do that." if tier >= 4 else f"I cannot do that: {problem}."
+            self._log(task, step, approval="rejected", outcome=said, verified=False, evidence=problem or "blocked")
+            return said
         decision = gate(tier, read_only=self.read_only, dry_run=self.dry_run)
         if decision == "preview":
             task.status = "preview"
@@ -427,21 +506,37 @@ class Runtime:
             said = _blocked(task, step)
             self._log(task, step, approval="rejected", outcome=said, verified=False, evidence="read only" if self.read_only else "blocked")
             return said
+        if tier >= 1 and capability.target_kind in {"window", "tab", "file", "project", "job", "app", "folder"}:
+            target = step.target or capability.locate(step.arguments, self)
+            if isinstance(target, str):
+                task.status = "blocked"
+                self._log(task, step, approval="rejected", outcome=target, verified=False, evidence="target unavailable")
+                return target
+            step.target = target
+        shown, ready = self._preview(step) if decision in {"confirm", "confirm_echo"} else ("", True)
+        if not ready:
+            task.status = "failed"
+            self._log(task, step, approval="not_required", outcome=shown, verified=False, evidence="nothing to do")
+            return shown
+        prepared = self._prepared_spec(task, step, tier, shown)
+        if (step.prepared is not None and (step.prepared.target.identity or step.prepared.preview_digest)
+                and prepared.digest() != step.prepared.digest()):
+            said = "That prepared action or preview changed, so I did nothing. Say the command again."
+            task.status = "blocked"
+            self._log(task, step, approval="rejected", outcome=said, verified=False, evidence="target changed")
+            return said
+        step.prepared = prepared
+        if self.on_prepared is not None:
+            self.on_prepared(prepared)
         if decision == "confirm":
             # A job you approved as a whole (voice_os.autofix) may hold a lease for this tier-2 step in this project.
             leased = self.approvals.use_lease(step.capability, self._step_project(step), tier)
             if leased:
                 return self._run(task, step, f"lease {leased}")
         if decision in {"confirm", "confirm_echo"}:
-            shown, ready = self._preview(step)
-            if not ready:
-                # Nothing would be done ("save the summaries" with none gathered): no approval is asked for it.
-                task.status = "failed"
-                self._log(task, step, approval="not_required", outcome=shown, verified=False, evidence="nothing to do")
-                return shown
             # Asked first: a request that waited before is superseded and its owner forgets it.
             ticket = self.approvals.ask(
-                "runtime", capability=step.capability, arguments=step.arguments, tier=tier, summary=task.goal,
+                "runtime", capability=step.capability, arguments=_approval_arguments(step), tier=tier, summary=task.goal,
                 seconds=_APPROVAL_SECONDS, clock=self.clock, task_id=task.id, step_id=step.id, on_drop=self._dropped,
             )
             task.status = "awaiting_confirmation"
@@ -469,8 +564,15 @@ class Runtime:
         try:
             shown, ready = preview(step.arguments, self)
         except Exception:
-            return "", True
+            return "I could not prepare that preview, so I did nothing.", False
         return str(shown), bool(ready)
+
+    def _prepared_spec(self, task: Task, step: Step, tier: int, shown: str) -> ActionSpec:
+        capability = self.capabilities[step.capability]
+        spec = spec_from(replace(task, steps=[step]), "", tier, capability)
+        return replace(spec, action_id=task.action_id,
+                       phrase=step.prepared.phrase if step.prepared is not None else "",
+                       preview_digest=hashlib.sha256(shown.encode()).hexdigest() if shown else "")
 
     def _run(self, task: Task, step: Step, approval: str) -> str:
         before = self.memory.before(self.notes)
@@ -480,12 +582,15 @@ class Runtime:
             return said
         finally:
             # What the step left in the notes is remembered, stopped or not (voice_os.contextstore).
-            self.memory.after(step.capability, task.status == "verified", said, self.notes, before)
+            self.memory.after(step.capability, task.status == "verified", said, self.notes, before,
+                              audit_task_id=task.id, action_id=task.action_id)
 
     def _attempts(self, task: Task, step: Step, approval: str) -> str:
         capability = self.capabilities[step.capability]
         self.task_id = task.id
-        attempts = step.retry_limit + 1 if step.idempotent else 1
+        tier = tier_for(step.capability, step.arguments, self.capabilities)
+        repeatable = step.idempotent and capability.idempotent and tier is not None and tier <= 1
+        attempts = min(step.retry_limit, capability.retry_limit) + 1 if repeatable else 1
         said = "That did not finish."
         evidence = "not run"
         verified = False
@@ -499,12 +604,12 @@ class Runtime:
                     # When, and in which command, a repository was last seen on GitHub; "switch to vs code" uses both.
                     self.notes["repo_at"] = time.monotonic()
                     self.notes["repo_command"] = self.command_key
-                self._log(task, step, approval=approval, outcome=_kept(step, said), verified=True, evidence=evidence)
+                self._log(task, step, approval=approval, outcome=said, verified=True, evidence=evidence)
                 return said
             if not _can_retry(said) or attempt + 1 >= attempts:
                 break
-        task.status = "failed"
-        self._log(task, step, approval=approval, outcome=_kept(step, said), verified=False, evidence=evidence)
+        task.status = "blocked" if evidence == "target changed" else "failed"
+        self._log(task, step, approval=approval, outcome=said, verified=False, evidence=evidence)
         return said
 
     def _once(self, capability: Any, step: Step) -> tuple[str, bool, str]:
@@ -515,6 +620,18 @@ class Runtime:
         def work() -> None:
             self._step.cancel = token
             try:
+                if step.prepared is not None and (self.spec_problem(step.prepared)
+                                                  or dict(step.prepared.arguments) != step.arguments):
+                    box["target_changed"] = "That action's contract changed, so I did nothing. Say it again."
+                    return
+                if step.target is not None:
+                    from voice_os.targets import changed
+
+                    problem = changed(step.target, step.capability, step.arguments, self)
+                    if problem:
+                        box["target_changed"] = problem
+                        return
+                token.check()
                 box["said"] = capability.run(step.arguments, self)
             except Cancelled:
                 box["cancelled"] = True
@@ -533,14 +650,21 @@ class Runtime:
             raise Cancelled()
         if box.get("error"):
             return "That did not finish.", False, "error"
+        if box.get("target_changed"):
+            return str(box["target_changed"]), False, "target changed"
         said = str(box.get("said") or "")
         verified, evidence = capability.verify(step.arguments, self, said)
         return said, verified, evidence
 
     def _log(self, task: Task, step: Step | None, *, approval: str, outcome: str, verified: bool, evidence: str) -> None:
-        if step is not None and step.capability in _SPOKEN_ONLY and verified:
-            # Page and selection text is spoken, not kept: it may hold anything.
-            outcome = f"Read {len(outcome)} characters aloud."
+        capability = self.capabilities.get(step.capability) if step is not None else None
+        if capability is not None and capability.private:
+            from voice_os.contracts import private_evidence
+
+            # A failed read can contain the same private words as a successful one.
+            outcome = (f"Read {len(outcome)} characters aloud." if step is not None and step.capability in _SPOKEN_ONLY
+                       else f"Said {len(outcome)} characters; the words are not kept.")
+            evidence = private_evidence(evidence)
         self.audit.append(
             {
                 **({"action_id": task.action_id} if task.action_id else {}),
@@ -549,6 +673,7 @@ class Runtime:
                 "step_id": "" if step is None else step.id,
                 "capability": "" if step is None else step.capability,
                 "arguments": {} if step is None else step.arguments,
+                **({"target_identity": step.target.fingerprint()} if step is not None and step.target is not None else {}),
                 "tier": task.risk,
                 "approval": approval,
                 "outcome": outcome,
@@ -589,17 +714,19 @@ class Runtime:
 
 
 _REPOSITORY_STEPS = frozenset({controls.OWN_REPO, controls.FIND_REPO, controls.OPEN_REPO, controls.OPEN_README})
+
+
+def _approval_arguments(step: Step) -> dict[str, str]:
+    """Bind the grant to its observed identity without exposing observation data as capability arguments."""
+    assert step.prepared is not None
+    return {"spec_digest": step.prepared.digest()}
+
+
 _SPOKEN_ONLY = frozenset(
     {"read_page", "read_selection", "explain_architecture", "explain_with_claude", "screen_report", "describe_screen", "list_windows",
      "test_results", "show_change", "list_controls", "project_changes", "explain_failures", "summarize_page",
      "explain_file", "answer_question", "recent_downloads", "find_home_file"}
 )
-
-
-def _kept(step: Step, said: str) -> str:
-    """What the audit log keeps of a step's reply: all of it, or only its length when the reply says what the
-    screen shows (a private pack capability, voice_os.packs), checked or not. The evidence says what was read."""
-    return f"Said {len(said)} characters; the words are not kept." if packs.private(step.capability) else said
 
 
 def plan(text: str, library: FileLibrary | None = None, here: Callable[[], str] | None = None) -> Task | str | None:
@@ -732,8 +859,7 @@ def command_task(line: str, project: str = "this") -> Task | str:
     if isinstance(checked, str):
         return checked
     return _task(
-        # Read inside "Say approve to ...", so it stays lower case.
-        f"run {checked.shown()}",
+        checked.goal(),
         checked.tier,
         RUN_COMMAND,
         {"project": project, "line": checked.shown()},
@@ -802,17 +928,19 @@ def _intent_task(intent: FileIntent) -> Task | str:
 
 
 def spec_from(task: Task, phrase: str, tier: int, capability: Any) -> ActionSpec:
-    """The ActionSpec of a planned one-step task: its capability, checked arguments and the target they name, the
-    tier the registry gave (``tier``), the step's idempotence, retries and time limit as planned from the registry,
-    and the registered ``capability``'s own check, which verifies it."""
+    """The ActionSpec of a planned one-step task: its capability, checked arguments and the target they name, and the
+    tier the registry gave (``tier``); everything else from the registered ``capability``'s contract (REQ-P8-006.2):
+    idempotence, retries, time limit, how it acts, what is true afterwards, what it acts on and the check that
+    verifies it, with the best level that check can reach."""
     step = task.steps[0]
     verify = capability.verify
     return ActionSpec(
-        action_id="", capability=step.capability, arguments=dict(step.arguments), target=target_of(step.arguments),
-        tier=tier, approval=APPROVALS[tier], idempotent=step.idempotent, retry_limit=step.retry_limit,
-        timeout_s=float(step.timeout_s),
+        action_id="", capability=step.capability, arguments=dict(step.arguments),
+        target=step.target or target_for(capability.target_kind, step.arguments), tier=tier, approval=APPROVALS[tier],
+        idempotent=capability.idempotent, retry_limit=capability.retry_limit, timeout_s=float(capability.timeout_s),
         verification=f"{getattr(verify, '__module__', '')}.{getattr(verify, '__qualname__', '')}",
-        goal=task.goal, expects=step.expects, phrase=phrase,
+        verify_level=capability.verify_level, method=capability.method, goal=task.goal,
+        expects=expected(capability.expects, step.arguments), phrase=phrase,
     )
 
 

@@ -357,7 +357,7 @@ flowchart TD
 
 | # | Component | Lands in | Built from |
 |---|---|---|---|
-| 1 | `DesktopContext`, `TargetRef` and one `observe()` | `contracts.py` | `Observation` (kept as an alias), `dictation.window_in_use`, `bridge.snapshot`, `a11y.focused_field_in`, `projects.current_project`. The panel's 3 s poll caches it. |
+| 1 | `DesktopContext` with `ObservedTarget` and `observe_context()` (observation only); `TargetRef` with `targets.locate`/`changed` (approval) | `contracts.py`, `targets.py` | `observe()` and `Observation` kept unchanged for their callers, `dictation.window_in_use`, `bridge.snapshot`, `projects.current_project` (§10.1). |
 | 2 | `ActionSpec` and `AuditMeta` | `contracts.py` | `ActionRequest` (`contracts.py:52-58`) grows into it, and `task.Step` loses the fields nobody reads |
 | 3 | The capability contract | `registry.py` (`Capability`), `packs.py` | New fields (§10.3). `_spec` loses its defaults, and `PackCapability` folds in. |
 | 4 | Spec building and execution | `runtime.py` | `spec_for` generalises `_bind`, `_claimed` and `_begin_step`. `run_spec` reuses `_attempts` and `_once`. |
@@ -377,43 +377,66 @@ Phase 8.
 
 ### 10.1 Context and target
 
+As built (M8.1 part 2, then the port of Codex's 887215c; DECISIONS 2026-11-10): what a step acts on and what the
+desktop shows are two types. Approval authority is only `TargetRef`, bound by `targets.locate` and checked again by
+`targets.changed`; `DesktopContext` is observation only and authorizes nothing.
+
 ```python
 # contracts.py
 @dataclass(frozen=True)
-class TargetRef:
-    kind: str                      # "none" | "window" | "tab" | "file" | "folder" | "project" | "job" | "app"
+class TargetRef:                   # what a step acts on, by identity
+    kind: str                      # one of TARGET_KINDS: "window" | "tab" | "file" | "project" | "job" (BOUND_KINDS)
+                                   # | "folder" | "app" | "site" | "none"
+    name: str = ""                 # what the approval line names
+    window_id: int | None = None
+    identity: str = ""             # digest of the facts that make it this target (targets.py): for a window its id,
+                                   # class, plain title, pid and process start ticks, plus at tier 1+ the Bridge tab
+                                   # id, window and address; for a file its resolved path, device, inode, size and
+                                   # modification time (a folder: path, device, inode); for a job its id, pid and
+                                   # start ticks; for an app the exact process set with start times
+
+    def fingerprint(self) -> str: ...   # sha256 over kind, name, window id and identity; part of ActionSpec.digest()
+
+# targets.py: one locator per kind, reading the desktop and files fresh, never a cached context
+def locate(name: str, kind: str, arguments: Mapping[str, str], ctx: Any) -> TargetRef | str: ...
+    # before approval (Capability.locate); a target it cannot read is a refusal ("I could not check that target,
+    # so I did nothing"), never permission
+def changed(target: TargetRef, name: str, arguments: Mapping[str, str], ctx: Any) -> str: ...
+    # inside the worker, immediately before Capability.run: "" or "... changed since you asked, so I did nothing"
+
+@dataclass(frozen=True)
+class ObservedTarget:              # data only: no fingerprint, never compared with an approved target
+    kind: str                      # "window" | "tab"
+    name: str = ""
     window_id: int | None = None
     pid: int | None = None
     title: str = ""                # dictation.plain_title(): the unsaved mark removed
     geometry: tuple[int, int, int, int] | None = None
     app_kind: str = ""             # dictation.classify(): "terminal", "code", "browser", ...
-    url: str = ""                  # scheme, host and path only (pagecontrol.source_link); never query or fragment
-    tab_id: int | None = None      # Bridge tab id
-    path: str = ""                 # resolved absolute path inside an approved root
-    project_root: str = ""
-    job_id: str = ""
-    bound_from: str = ""           # action_id whose output fills this target when the step starts
-
-    def fingerprint(self) -> str: ...                      # sha256 of the identity fields that are set, sorted
-    def spoken(self) -> str: ...                           # what the approval line names
-    def matches(self, ctx: "DesktopContext") -> str: ...   # "" or why the target moved
+    url: str = ""                  # as pagecontrol.source_link keeps it
+    tab_id: int | None = None      # Bridge tab id; a bad one is None, never an error
 
 @dataclass(frozen=True)
-class DesktopContext:              # Observation = DesktopContext for old callers
+class DesktopContext:              # observation only
     captured_at: float             # time.monotonic()
-    window: TargetRef              # kind "window": id, pid, plain title, geometry, app_kind
-    tab: TargetRef | None          # from the Bridge when paired, else from the title (source "title")
-    focused: str | None            # AT-SPI "role:name"; None when unreadable (snap Firefox)
-    selection: str | None          # read only for a step whose preconditions include "selection"
-    project: str                   # approved project root or ""
-    task_id: str                   # plan or task id; an id per utterance for single commands, never ""
+    window: ObservedTarget
+    tab: ObservedTarget | None     # only for a browser window: from the Bridge when paired, else from the title
+    focused: str | None            # None, source "none": not read here (REQ-P8-001.3)
+    selection: str | None          # None, source "none": not read here
+    project: str
+    task_id: str
     sources: Mapping[str, str]     # field -> "window_manager" | "bridge" | "atspi" | "title" | "store" | "none"
 
     def fresh(self, now: float, max_age: float) -> bool: ...
 
-def observe(desktop: Any, *, bridge: Any = None, project: str = "", task_id: str = "",
-            focus: bool = False, selection: bool = False, clock: Callable[[], float] = time.monotonic) -> DesktopContext: ...
+def observe(desktop: Any, clock: Callable[[], float] = time.time) -> Observation: ...     # unchanged, for its callers
+def observe_context(desktop: Any, *, bridge: Any = None, project: str = "", task_id: str = "",
+                    clock: Callable[[], float] = time.monotonic) -> DesktopContext: ...
 ```
+
+The freshness rule (REQ-P8-001.4) applies only to consumers of `DesktopContext` that authorize nothing (the panel's
+poll, the Screen line, planner observations). A bound step at tier 1 or higher is re-observed by `targets.changed`
+before it runs.
 
 ### 10.2 The action specification
 
@@ -616,8 +639,10 @@ def route(text: str, view: TaskView, actor: "Actor") -> str | None: ...  # None:
 **For each step:**
 
 6. **Checkpoint.** The step is written as `running`, with its spec, before it starts (F2 is kept).
-7. **Observe.** A fresh `DesktopContext` is taken; the cached one is used only if it is no older than 1.5 s. Then
-   `target.matches(ctx)` and the preconditions run. A mismatch gives `TARGET_CHANGED`.
+7. **Observe.** Inside the worker, immediately before `Capability.run`, `targets.changed(target, ...)` locates the
+   target again from the desktop and files (never from a cached `DesktopContext`) and compares its fingerprint with
+   the bound `TargetRef`; then the preconditions run. A mismatch, or a target that cannot be read, refuses the step
+   ("... changed since you asked, so I did nothing").
 8. **Gate.** `tier_for` runs again and `policy.gate` decides.
    - Tier 2 or 3: `Broker.ask(spec)`, and the line names `target.spoken()`.
    - On "approve", the grant checks `spec.digest()`. Steps 7 and 8 then run again before acting.

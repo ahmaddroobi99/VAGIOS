@@ -6,6 +6,7 @@ and refused values are looked for in the raw bytes of the file, not only through
 
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 import stat
@@ -48,7 +49,8 @@ class Base(unittest.TestCase):
         self.clock = Clock()
 
     def store(self, task: str = "") -> ContextStore:
-        return ContextStore(self.path, clock=self.clock, task=lambda: task)
+        # No approved roots: a schema 1 file migrated here never reads this machine's config/approved-roots.txt.
+        return ContextStore(self.path, clock=self.clock, task=lambda: task, roots=lambda: ())
 
     def raw(self) -> bytes:
         """The file's bytes, with any journal beside it: nothing forgotten may be in either."""
@@ -93,7 +95,72 @@ class StoreTests(Base):
         self.store()
         self.assertEqual((_mode(self.state), _mode(self.path)), (0o700, 0o600))
         with sqlite3.connect(self.path) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 1)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
+
+    def test_schema_one_rows_migrate_to_scope_keys(self):
+        self.state.mkdir(mode=0o700)
+        with sqlite3.connect(self.path) as db:
+            db.execute("CREATE TABLE items (item TEXT PRIMARY KEY, task TEXT NOT NULL, value TEXT NOT NULL, "
+                       "created REAL NOT NULL, updated REAL NOT NULL, expires REAL NOT NULL)")
+            db.execute("INSERT INTO items VALUES ('page', '', '{\"opened_page\": {\"title\": \"Legacy page\", "
+                       "\"url\": \"https://example.org/legacy\"}}', "
+                       "1, ?, ?)", (self.clock.now, self.clock.now + 60))
+            db.execute("PRAGMA user_version = 1")
+        store = self.store()
+        self.assertEqual(store.restore({}), 1)
+        self.assertEqual(store.entries["page"].scope, "session:legacy")
+        with sqlite3.connect(self.path) as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
+            self.assertEqual(db.execute("SELECT scope, item FROM items").fetchone(), ("session:legacy", "page"))
+
+    def test_schema_one_rows_take_the_project_their_path_is_in_and_keep_it_after_a_restart(self):
+        # The approved roots are given, as the clock is: the migration never reads config/approved-roots.txt.
+        from voice_os.files import ApprovedRoot
+
+        sim = self.base / "Projects" / "Sim"
+        sim.mkdir(parents=True)
+        asked: list[str] = []
+
+        def roots() -> tuple[ApprovedRoot, ...]:
+            asked.append("roots")
+            return (ApprovedRoot("sim", sim),)
+
+        self.state.mkdir(mode=0o700)
+        with sqlite3.connect(self.path) as db:
+            db.execute("CREATE TABLE items (item TEXT PRIMARY KEY, task TEXT NOT NULL, value TEXT NOT NULL, "
+                       "created REAL NOT NULL, updated REAL NOT NULL, expires REAL NOT NULL)")
+            rows = [("file", json.dumps({OPENED_FILE: str(sim / "main.py")})),
+                    ("place", json.dumps({"place": {"folder": "/home/a/Documents"}})),
+                    ("page", json.dumps({OPENED_PAGE: {"title": "Kalman filter - Wikipedia", "url": WIKI}}))]
+            for item, value in rows:
+                db.execute("INSERT INTO items VALUES (?, 'plan-1', ?, 1, ?, ?)",
+                           (item, value, self.clock.now, self.clock.now + 60))
+            db.execute("PRAGMA user_version = 1")
+        store = ContextStore(self.path, clock=self.clock, roots=roots)
+        self.assertEqual(asked, ["roots"])
+        with sqlite3.connect(self.path) as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
+            self.assertEqual(sorted(db.execute("SELECT scope, item, task FROM items").fetchall()),
+                             [("session:legacy", "page", "plan-1"), ("session:legacy", "place", "plan-1"),
+                              ("sim", "file", "plan-1")])
+            self.assertEqual(db.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall(), [("items",)])
+        notes: dict[str, object] = {}
+        self.assertEqual(store.restore(notes), 2)
+        self.assertEqual(set(notes), {OPENED_PAGE, "place"})
+        # A restart reads the file as it is: nothing is migrated again, and each row keeps its scope.
+        again = ContextStore(self.path, clock=self.clock, roots=roots)
+        self.assertEqual(asked, ["roots"])
+        self.assertEqual([entry.item for entry in again.ordered(scope="sim")], ["file"])
+        self.assertEqual(again.stored(scope="sim"), {"file": ("plan-1", {OPENED_FILE: str(sim / "main.py")})})
+        self.assertEqual(sorted(again.stored(scope="session:legacy")), ["page", "place"])
+
+    def test_a_new_file_never_reads_the_approved_roots(self):
+        def roots() -> tuple[()]:
+            raise AssertionError("the approved roots were read")
+
+        store = ContextStore(self.path, clock=self.clock, roots=roots)
+        store.sync({OPENED_FILE: "/home/a/Documents/notes.txt"})
+        self.assertEqual(ContextStore(self.path, clock=self.clock, roots=roots).restore({}), 1)
 
     def test_an_item_written_through_comes_back_after_a_restart_in_its_shape(self):
         notes: dict[str, object] = {
@@ -125,6 +192,15 @@ class StoreTests(Base):
         self.assertEqual(again.sync(restored), 0)
         self.assertIn(b"kalman filter", self.raw())
         self.assertNotIn(b"the text", self.raw())
+
+    def test_action_and_verification_provenance_survive_a_restart(self):
+        notes: dict[str, object] = {OPENED_FILE: "/home/a/Documents/notes.txt"}
+        self.store().sync(notes, capability="open_file", action_id="action-1", audit_task_id="task-1",
+                          verified=True)
+
+        entry = self.store().entries["file"]
+        self.assertEqual((entry.capability, entry.action_id, entry.audit_task_id, entry.verified),
+                         ("open_file", "action-1", "task-1", True))
 
     def test_a_key_the_session_drops_is_deleted_from_the_file(self):
         notes: dict[str, object] = {"summary": "It explains the filter.", "summary_url": WIKI}
@@ -246,6 +322,100 @@ class ForgetTests(Base):
         self.assertEqual(store.current_task(), "plan-1")
 
 
+class ScopeTests(Base):
+    """Project scopes (REQ-P8-005.5): an item remembered while one project is in use is never offered, or written,
+    while another is. Found in review of 887215c: a switch wrote the old project's notes into the new scope."""
+
+    ALPHA = {"place": {"folder": "/home/a/alpha"}, OPENED_FILE: "/home/a/alpha/plan.txt",
+             OPENED_PAGE: {"title": "Alpha secret plan", "url": "https://alpha.example.org/plan"}}
+
+    def rows(self) -> list[tuple[str, str, str]]:
+        with sqlite3.connect(self.path) as db:
+            return sorted(db.execute("SELECT scope, item, value FROM items").fetchall())
+
+    def test_a_switch_from_one_project_to_another_copies_nothing_into_the_new_scope(self):
+        store = self.store()
+        notes: dict[str, object] = {"project": "alpha", **self.ALPHA}
+        self.assertEqual(store.sync(notes), 3)
+        # The step that brought project beta into use changed nothing else.
+        notes["project"] = "beta"
+        self.assertEqual(store.sync(notes), 0)
+        self.assertEqual(notes, {"project": "beta"})
+        self.assertEqual((store.ordered(), store.ordered(scope="beta"), store.stored(scope="beta")), ([], [], {}))
+        self.assertEqual({scope for scope, _item, _value in self.rows()}, {"alpha"})
+        # What beta's own steps leave is beta's alone.
+        notes["place"] = {"folder": "/home/a/beta"}
+        self.assertEqual(store.sync(notes), 1)
+        beta = [(item, value) for scope, item, value in self.rows() if scope == "beta"]
+        self.assertEqual(beta, [("place", json.dumps({"place": {"folder": "/home/a/beta"}}))])
+        self.assertEqual(sorted(store.stored(scope="alpha")), ["file", "page", "place"])
+
+    def test_an_item_the_switching_step_changed_is_the_new_projects(self):
+        store = self.store()
+        notes: dict[str, object] = {"project": "alpha", **self.ALPHA}
+        store.sync(notes)
+        # "open plan.txt in the beta project" opens a file of beta and brings beta into use in one step.
+        notes["project"] = "beta"
+        notes[OPENED_FILE] = "/home/a/beta/plan.txt"
+        self.assertEqual(store.sync(notes), 1)
+        self.assertEqual(notes, {"project": "beta", OPENED_FILE: "/home/a/beta/plan.txt"})
+        self.assertEqual(store.stored(scope="beta"), {"file": ("", {OPENED_FILE: "/home/a/beta/plan.txt"})})
+        self.assertEqual(store.stored(scope="alpha")["file"], ("", {OPENED_FILE: "/home/a/alpha/plan.txt"}))
+
+    def test_back_in_a_project_its_items_return_and_the_other_ones_leave(self):
+        store = self.store()
+        notes: dict[str, object] = {"project": "alpha", **self.ALPHA}
+        store.sync(notes)
+        notes["project"] = "beta"
+        store.sync(notes)
+        notes["place"] = {"folder": "/home/a/beta"}
+        store.sync(notes)
+        notes["project"] = "alpha"
+        store.enter(notes)
+        self.assertEqual(notes, {"project": "alpha", **self.ALPHA})
+        # Written in one step, they are said in the order they were written, the last first.
+        self.assertEqual([entry.item for entry in store.ordered()], ["file", "page", "place"])
+        self.assertEqual(store.sync(notes), 0)
+
+    def test_a_migrated_projects_items_come_back_after_a_restart_once_it_is_in_use(self):
+        from voice_os.files import ApprovedRoot
+
+        sim = self.base / "Projects" / "Sim"
+        sim.mkdir(parents=True)
+        self.state.mkdir(mode=0o700)
+        with sqlite3.connect(self.path) as db:
+            db.execute("CREATE TABLE items (item TEXT PRIMARY KEY, task TEXT NOT NULL, value TEXT NOT NULL, "
+                       "created REAL NOT NULL, updated REAL NOT NULL, expires REAL NOT NULL)")
+            for item, value in (("file", {OPENED_FILE: str(sim / "main.py")}), ("page", {OPENED_PAGE: self.ALPHA[OPENED_PAGE]})):
+                db.execute("INSERT INTO items VALUES (?, '', ?, 1, ?, ?)",
+                           (item, json.dumps(value), self.clock.now, self.clock.now + 60))
+            db.execute("PRAGMA user_version = 1")
+        ContextStore(self.path, clock=self.clock, roots=lambda: (ApprovedRoot("sim", sim),))
+        # The restart after the upgrade: the window restores before any project is in use.
+        again = ContextStore(self.path, clock=self.clock, roots=lambda: ())
+        notes: dict[str, object] = {}
+        self.assertEqual(again.restore(notes), 1)
+        self.assertEqual(notes, {OPENED_PAGE: self.ALPHA[OPENED_PAGE]})
+        notes["project"] = "sim"
+        again.enter(notes)
+        self.assertEqual(notes, {"project": "sim", OPENED_FILE: str(sim / "main.py")})
+        self.assertEqual([entry.item for entry in again.ordered()], ["file"])
+
+    def test_an_expired_item_is_named_only_in_its_own_project(self):
+        store = self.store()
+        notes: dict[str, object] = {"project": "alpha", OPENED_PAGE: self.ALPHA[OPENED_PAGE]}
+        store.sync(notes)
+        self.clock.now += RETENTION_SECONDS + 1
+        again = self.store()
+        self.assertEqual(again.expired, {})
+        later: dict[str, object] = {"project": "beta"}
+        again.enter(later)
+        self.assertEqual(again.expired, {})
+        later["project"] = "alpha"
+        again.enter(later)
+        self.assertEqual(again.expired, {"page": "the page Alpha secret plan, at alpha.example.org"})
+
+
 class ExpiryTests(Base):
     def test_items_older_than_the_retention_are_purged_on_load_and_named_as_expired(self):
         notes: dict[str, object] = {OPENED_PAGE: {"title": "Kalman filter - Wikipedia", "url": WIKI}}
@@ -291,9 +461,10 @@ class DamageTests(Base):
         self.assertIn("set the file aside", self.store().problem)
         store = self.store()
         with sqlite3.connect(self.path) as db:
-            db.execute("INSERT INTO items VALUES ('page', '', 'not json', 1, ?, ?)",
+            db.execute("INSERT INTO items VALUES ('session:legacy', 'page', '', 'not json', 1, ?, ?, '', '', '', 0)",
                        (self.clock.now, self.clock.now + 60))
-            db.execute("INSERT INTO items VALUES ('nonsense', '', '{}', 1, ?, ?)", (self.clock.now, self.clock.now + 60))
+            db.execute("INSERT INTO items VALUES ('session:legacy', 'nonsense', '', '{}', 1, ?, ?, '', '', '', 0)",
+                       (self.clock.now, self.clock.now + 60))
         store = self.store()
         self.assertEqual((store.entries, store.problem), ({}, ""))
         with sqlite3.connect(self.path) as db:

@@ -702,6 +702,8 @@ def _pick_fetched(arguments: dict[str, str], ctx: Any, found: list[Any]) -> str:
     if index > len(found):
         return f"The search has {len(found)} results. Say a number up to {len(found)}."
     chosen = found[index - 1]
+    if _destination_changed(arguments, str(chosen.url)):
+        return "That result's destination changed or needs approval. Say which result to open again."
     changed = _not_expected(arguments, chosen.title, index)
     if changed:
         return changed
@@ -786,6 +788,67 @@ def _not_expected(arguments: dict[str, str], title: str, index: int) -> str:
     return f"The results changed, so number {index} is no longer {_short(expected)}. Say read the results."
 
 
+_DOWNLOAD_SUFFIXES = frozenset({"deb", "rpm", "appimage", "exe", "msi", "msix", "dmg", "pkg", "zip", "7z",
+                                "rar", "tar", "gz", "bz2", "xz", "iso", "sh", "bat", "cmd", "ps1", "jar", "xpi", "crx"})
+
+
+def pick_tier(arguments: dict[str, str]) -> int:
+    """Installer/archive links require explicit submission approval (REQ-P8-006.2), from code and URL only."""
+    try:
+        path = urllib.parse.unquote(urllib.parse.urlsplit(arguments.get("destination", "")).path).casefold()
+    except ValueError:
+        return 3
+    return 3 if path.rsplit(".", 1)[-1] in _DOWNLOAD_SUFFIXES else 1
+
+
+def valid_pick(arguments: dict[str, object]) -> bool:
+    if arguments.get("index") not in {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "last"}:
+        return False
+    address = arguments.get("destination")
+    if address is None:
+        return True
+    if not isinstance(address, str):
+        return False
+    try:
+        url = urllib.parse.urlsplit(address)
+        return url.scheme in {"http", "https"} and bool(url.hostname) and not url.username and not url.password
+    except ValueError:
+        return False
+
+
+def bind_pick_result(arguments: dict[str, str], ctx: Any) -> str:
+    """Read an available Bridge destination before approval; never navigate or click during binding.
+
+    Without the Bridge the existing OCR path stays usable, but a later exact installer/archive link is refused by
+    run_pick_result unless this binder included that exact address in the approval's arguments.
+    """
+    if "destination" in arguments:
+        return ""
+    wid = target_browser(ctx.desktop)
+    if wid is None:
+        return ""
+    page = _bridge_snapshot(ctx, wid)
+    if page is None or "duckduckgo" not in str(getattr(page, "url", "")):
+        return ""
+    # The action may navigate back from an article to the search before reading results. Its settling and final
+    # click checks must observe that current page, never reuse this pre-approval observation.
+    if indistinct_results(page):
+        return ""
+    found = web_results_from(page)
+    raw = arguments.get("index", "")
+    index = len(found) if raw == "last" else int(raw) if raw.isdigit() else 0
+    if 1 <= index <= len(found) and pick_tier({"destination": found[index - 1].address}) >= 3:
+        arguments["destination"] = found[index - 1].address
+    return ""
+
+
+def _destination_changed(arguments: dict[str, str], actual: str) -> bool:
+    bound = arguments.get("destination")
+    if bound:
+        return bound != actual
+    return pick_tier({"destination": actual}) >= 3
+
+
 def run_pick_result(arguments: dict[str, str], ctx: Any) -> str:
     for stale in ("pick_address", "pick_check", "pick_title"):
         ctx.notes.pop(stale, None)
@@ -807,6 +870,8 @@ def run_pick_result(arguments: dict[str, str], ctx: Any) -> str:
         return f"I can see {_count(len(found), web)}. Say a number up to {len(found)}, or scroll down."
     index = _moved_to(arguments, found, index)
     chosen = found[index - 1]
+    if _destination_changed(arguments, chosen.address):
+        return "That result's destination changed or needs approval. Say which result to open again."
     changed = _not_expected(arguments, chosen.title, index)
     if changed:
         if scrolled:
@@ -826,6 +891,8 @@ def run_pick_result(arguments: dict[str, str], ctx: Any) -> str:
             return f"{_short(chosen.title)} is no longer on the page, so I did not click. Say read the results."
         ctx.cancel.check()
         chosen = current
+        if _destination_changed(arguments, chosen.address):
+            return "That result's destination changed or needs approval. Say which result to open again."
         desktop.click(*current.screen)
     else:
         desktop.click_word(wid, chosen.target)

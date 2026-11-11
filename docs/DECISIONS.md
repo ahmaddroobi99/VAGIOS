@@ -1301,3 +1301,197 @@ Details, alternatives and measurements per area: `docs/phase7/browser.md`, `docs
   own approve then, so no authority is carried forward. The creation-time check (`Runtime.spec_for`) still refuses
   phrases that cannot be scheduled. Revisit with REQ-P8-006 if Ahmad wants schedules to fail rather than re-plan when
   the meaning of their words changes.
+
+
+## 2026-11-08 — M8.1 part 2: one contract and prepared target identity (`feat/p8-contract`)
+
+- **Decision:** use one required-field `contracts.Capability`; preserve `registry.Capability` and
+  `packs.PackCapability` as aliases. Pack entries retain validation, tier, bind, preview and privacy callbacks.
+  Alternatives: copy into separate registry records or introduce another adapter. Reason: either loses fields
+  or creates a second authority. Every entry declares retry safety, target, method, verification and expectation.
+- **Decision:** add target-kind locators and retain finer capability binders. Bind process lifetimes, Bridge tab
+  IDs when available, filesystem identities, job IDs and exact submitted form fields before an approval.
+  Reobserve immediately before execution; refuse changed or unobservable targets. Exact named arguments still
+  use existing allowlists and capability checks. Alternatives: rely on window title/PID alone, or silently rebind.
+  Evidence: review reproduced six replacement/grant gaps; focused regression logs and final results are in TESTLOG.
+- **Decision:** persist the actual prepared ActionSpec before asking/running and grant only its digest, including
+  preview hash and target fingerprint. Contextual claims remain available only before a spec is bound. Summary
+  content has a separate identity hash so equal-word-count edits cannot spend an earlier approval. Format 3
+  rejects old stored specs instead of importing changed semantics into an old plan. No history is deleted.
+- **Decision:** refuse actor-only steps in autonomous plans until registered, as roadmap Task 2 explicitly permits.
+  Direct spoken form/fix commands retain their own approval handling. Alternative: turn each into a capability
+  in this slice; deferred because it expands behavior and state ownership beyond the current contract change.
+- **Decision:** installer/archive result destinations require tier 3. Private outcomes and evidence are sanitized
+  on failures as well as success. Structured fixed failure codes remain to preserve blocked/unknown outcomes.
+- **Decision:** complete this work in the existing isolated worktree. Main advanced from 4b3efc8 to b6d6c64 during
+  the session and has separate uncommitted observed-context edits in overlapping source/state files. Do not
+  overwrite, merge over or claim integration of that work. Integration and live acceptance remain a gate.
+- **Boundary:** no change to the separate Phase 7 form effect-verification worktree, no new verify timeout or
+  recovery engine (later Phase 8 tasks), and no live desktop/microphone acceptance claimed.
+
+
+## 2026-11-08 — M8.1 part 2 review rework: private audit evidence (`feat/p8-contract`)
+
+- **Decision:** keep the branch's privacy rule as written in REQ-P8-001.9 and roadmap task 2 ("a capability marked
+  `private` shall keep only lengths in every audit record, verified or not"). Such a record's evidence is either
+  one of the fixed outcome codes (`contracts.private_evidence`: "timeout", "target changed", "read-back
+  differed" and the like, kept so blocked and unknown outcomes are still classified) or the sentence
+  `Private evidence: N characters.`; its outcome is `Said N characters; the words are not kept.` or, for the
+  spoken-only reads, `Read N characters aloud.`
+- **Consequence, stated because the review found it unrecorded:** the audit log no longer keeps the evidence
+  text of verified private steps. That includes the Claude and local-model token counts of `explain_with_claude`,
+  `explain_architecture` and `describe_screen` (before: "<model> end_turn; 900 in, 40 out tokens; ..."), and
+  the control counts and sources of `list_controls` and `locate_control`. The tests that checked that text now
+  check its length. The local model's token counts are still kept in its metrics file (`models.ModelManager`),
+  and `llm.record_usage` keeps its providers' usage ledger. Claude's counts for `explain_with_claude`
+  (`assistant.py`) had no other record, so that call's token use is no longer logged anywhere.
+- **Alternative not taken here:** pass a strictly numeric usage line (model, stop reason, token counts) through
+  `private_evidence`. It would depart from REQ-P8-001.9's "only lengths". It is for Ahmad to decide whether
+  numeric usage metadata counts as private, at the M8.1 gate.
+
+
+## 2026-11-08 — M8.1 part 2 review rework: an installer result's tier 3 needs the Bridge (`feat/p8-contract`)
+
+- **Clarification of the earlier entry** ("installer/archive result destinations require tier 3"): it holds when
+  the Bridge reports the results page. `pagecontrol.bind_pick_result` binds the exact destination only from a
+  Bridge snapshot of a DuckDuckGo page. Without one, `pick_result` is tier 1 (`tier_for` gives 1 with no
+  destination). At run time `_destination_changed` refuses a screen-read address line ending in an installer
+  or archive extension. A line that does not show the extension is clicked at tier 1. Probe, 2026-11-08:
+  `pick_tier({'destination': 'downloads.example.org › releases'})` = 1, the same line ending `tool.deb` = 3.
+- **Alternative not taken:** treat an unreadable destination on a results page as tier 2. Every screen-read pick
+  would then ask for approve, including ordinary article links, which changes the OCR path's behaviour beyond
+  this rework. Roadmap task 2 step 6 scopes the rule to "through the Bridge". Recorded as a known limit in
+  `docs/PHASE8_M8_1_ACCEPTANCE.md` and STATUS, for Ahmad's decision at the gate.
+
+
+## 2026-11-10 — Phase 8 context and project memory: Codex's 887215c ported onto the combined branch (`feat/p8-context-memory`)
+
+Written 2026-11-10 21:3x MST. The port began 2026-11-08 (about 21:30 MST, commits `3b336ed`–`e601283`), stopped
+at the usage limit, and was finished on 2026-11-10 (`fd8d9d4` onward). Plan: the three reviews of 887215c and the
+merge plan in main `state/backups/program/p8-context-memory-review.md`. Base `b90df9b` (integrate/aios-all with
+M8.1 part 2).
+
+- **Decision: approval authority stays with M8.1 part 2.** What a step acts on is `contracts.TargetRef(kind, name,
+  window_id, identity)`, bound by `targets.locate` before approval and checked again by `targets.changed` inside the
+  worker just before `Capability.run`; the grant binds ActionSpec format 4's digest. Codex's rich `TargetRef` with
+  `fingerprint()` and `matches(ctx)` is not taken: its `matches()` reported a match when it could not see the
+  target (window id None, and always for file, job, folder and app targets) and its identity had no pid.
+  `PHASE8_ARCHITECTURE.md` §10.1 and step 7 and REQ-P8-001.7 now say so.
+- **Decision: `DesktopContext` is observation only.** Codex's target becomes the data-only `ObservedTarget`;
+  `observe_context(...) -> DesktopContext` is new and `observe() -> Observation` is unchanged for its callers
+  (887215c changed its return type: mypy --strict gave 25 errors). Focus and selection are reported as None with
+  source "none" (not read here), a tab exists only for a browser window, the Bridge address is kept as
+  `pagecontrol.source_link` keeps one, and a bad tab id is None. `Runtime._context_for_step` is dropped: it ran
+  before the worker, outside the step's time limit and Stop, and nothing read its result. Codex's
+  `registry._target_kind_for`/`_method_for` are dropped (their methods are not in `METHODS`); `packs.PackCapability`
+  stays the alias of `contracts.Capability`, with no defaults.
+- **Decision: scoped memory keeps Codex's design** (schema 2, `(scope, item)` keys, schema 1 migration,
+  provenance columns, "forget this project", "that is wrong", folder corrections, the weekday in recall), with the
+  reviewed defects fixed test-first, one commit each: a project switch copied the first project's items into the
+  second (`78da90e`, `ContextStore.enter`: the notes lose the scope they leave and get the new scope's items, loaded
+  as at start); nothing came back under a project after a restart (the same); the migration read the real file
+  library (`4876fe0`, roots injected); the grammar had the unspeakable words `<name>` and `no,` (`f4856a4`); the
+  spoken correction without a comma did not match (`59acf14`); a correction's row lost its provenance (`2cc6484`);
+  a correction kept the old folder's file as the file in use (`fd8d9d4`). The Phase 7 ForgetTests assertions
+  Codex's edit had moved stay in their test.
+- **Schema 2 is one-way.** Older code sets a version 2 file aside ("unknown schema 2") and starts with nothing
+  remembered. Tests use temporary folders; the real `state/context.sqlite3` was never opened or migrated. Back it
+  up before running this branch, and do not switch the running Voice OS between branches.
+- **Limits, for Ahmad.** Only project scopes are isolated: every session without a project shares
+  `session:legacy`. An item changed in the notes outside a runtime step (none found in ptt, runtime, autopilot,
+  engine or panel) and not yet written when the project changes is carried into the new project, as an item
+  opened by the step that brought the project into use is meant to be. "Forget that" removes the item from the
+  current scope only; the same path remembered under another project stays there. "That is wrong" is a generic
+  phrase that forgets the newest item at tier 0 (its reply names what was forgotten).
+- **History.** Codex's own runs on 887215c (1752 passed without models/, ruff clean) were unreviewed, and mypy was
+  not run there.
+
+
+## 2026-11-10 — Phase 8 context and memory port: second review rework (`feat/p8-context-memory`)
+
+Written 2026-11-10 21:56 MST, after the independent review in main `state/backups/program/p8-context-memory.review2.json`
+(changes requested). This corrects the "Limits, for Ahmad" of the 2026-11-10 entry above, which is left as written
+(append-only):
+
+- **Limit (c) was a real leak, now fixed (`957edfb`).** A step that times out keeps running on its worker until it
+  next checks its token, and could write the notes after the step's write-through; the next step that brought
+  another project into use then stored that write under the other project. **Decision:** `Runtime.notes` is a
+  `StepNotes` dict, and a change made on a step's worker after that step's own token was cancelled (time limit
+  or Stop) raises `Cancelled` instead, as the worker's next token check would. **Alternatives not taken:** writing
+  unsynced changes into the current scope before each step (a late write can still land during or after a later
+  step, in whatever project is in use then); having `enter()` write carried items into the old scope (breaks the
+  item opened by the step that brings a project into use). **Remaining edge:** a late worker that changes a value
+  inside a note in place (for example appending to a list it already holds) is not stopped; no such write after
+  a last token check is known.
+- **Limit (a) was a privacy regression, now fixed (`0a25e97`).** "Forget that" (and "that is wrong", which uses the
+  same `ContextStore.forget`) now takes the forgotten files and folders out of every project's remembered items,
+  in one transaction, as Phase 7's rule says (19115bf). **Decision:** "forget this project" (`forget_scope`) is
+  left as it is: it forgets one project's memory and does not touch another project's, even where both name the
+  same file.
+- **Kept as recorded:** (b) every session without a project shares `session:legacy` (b90df9b's behaviour);
+  (d) "that is wrong" is a generic tier-0 phrase that forgets only the newest remembered item and names it.
+- The migration tests now give empty approved roots (`93cc2ed`).
+
+## 2026-11-10 — One secret-text and one secret-name predicate (`fix/sec-s0-cloud-secret-withholding`)
+
+- **Decision:** `voice_os.files.SECRET_SHAPE` is the one pattern for text shaped like a secret. `files._withhold`
+  replaces every line it (or the older `_SECRET_TEXT`, a secret's name before ":" or "=") finds in, and every line
+  of a private key block from its BEGIN line to its END line (or to the end of the text); `llm.scrub`, applied to
+  every cloud prompt, cuts the same spans. Before, `_withhold` knew only `name:`/`name=` with the name right before
+  the separator, so `"api_key": "abc123"` in a JSON file reached the cloud chain through "explain the file".
+- **Coverage:** a labelled value whatever its quoting, prefix or short ending (`"password": "…"`,
+  `client_secret = '…'`, `'token' => '…'`, `<password>…`, `AWS_SECRET_ACCESS_KEY=…`, `passwd`, `passphrase`,
+  `pwd`, `private_key`, `session_id`); whole PEM/OpenSSH/PGP private key blocks; a password in an address
+  (`postgres://user:pass@`); a bearer token; a JWT; cookie headers; token prefixes `sk-` (not inside a word such as
+  `vosk-model`), `gsk_`, `AIza`, `ya29.`, `gh[oprsu]_`, `github_pat_`, `AKIA`, `ASIA`, `xox[abeprs]-`, `xapp-`,
+  `glpat-` and the other GitLab prefixes, `sk_/rk_live_/test_`, `hf_`, `npm_`, `pypi-AgE`, SendGrid `SG.`,
+  DigitalOcean `do[opr]_v1_`, Shopify `shp…_`. A quoted name needs a quoted value, so code such as
+  `"Authorization": f"Bearer {key}"` is kept. `assistant.prompt_for`'s "lines that may hold a secret replaced"
+  stays true, because the lines it counts are those `_withhold` replaced.
+- **Names:** `files.secret_name` is the one name test, used by `is_secret` and by `fileplan._secretish`: `.env*`,
+  `kubeconfig*`, `.netrc`, `.pgpass`, `.npmrc`, `.pypirc`, browser login stores, `id_*` but not `*.pub`,
+  `token.*`, `*_token`/`*-token`, names with password, passwd, secret, credential or service-account, and the
+  key, certificate, password-store, encrypted and VPN suffixes (`.pem .key .p12 .pfx .kdbx .kdb .gpg .asc .age
+  .ovpn .jks .keystore .ppk .p8 .wallet .keytab .token`). `is_secret` also refuses any file inside a folder named
+  keys, keyring(s), wallet(s), secrets, credentials, .ssh, .gnupg, .password-store, .aws, .kube or .docker.
+- **Known limit:** a secret with no label and no known prefix (a bare random string) is not recognised; a line
+  such as `token = tokens[0]` in code is withheld (as before).
+- **Rework after review (values on the next line):** a named secret with no value on its own line (nothing after
+  the separator, or only `(`, `[`, `{`, `\`, a YAML `|`/`>` indicator or an opening quote) has its value lines
+  withheld too, and counted: to the closing bracket, the end of the backslash continuation, the closing quote, or,
+  for a YAML block or an empty value, while the lines are indented deeper than the name (`SECRET_KEY = (` in Black
+  layout, `"password":` then the value, `password: |`). `files.scrub_text` (what `llm.scrub` is) does the same for a
+  cloud prompt, and `assistant.Assistant.ask` now scrubs its prompt and system text as `CloudModel.ask` does. The
+  separators no longer match across a line break, so `if token:` keeps the lines under it.
+- **Rework after review (names):** source code and documents (`.py .ts .js .go .rs .java .c .sh .md` and similar)
+  are exempt from the `id_*`, `token`, `kubeconfig`, `passwd` and service-account name rules, and from the folder
+  rule for folders that are not hidden, so `token.py`, `id_generator.py` and `keys/__init__.py` are read. Names with
+  password, secret or credential stay secret whatever the suffix, as on 58b3d70. `fileplan` uses `strict=True` and
+  protects the same names as before.
+- **Rework after review (labels):** docker's `"auth": "<base64>"` and `private_key_id` (an `_id` ending) are
+  caught. A match is not counted as a secret when its value is a plain number and its name has the word `tokens`
+  (`FIX_CONTEXT_TOKENS = 6144`, a token count), or when its value is one of its own name's words (`UI_KEY = "ui"`,
+  `"password": "Password"`, a form label); an upper-case name counts only when KEY, TOKEN and the like end a word
+  (`CODE_KEYBINDINGS` is not one). Over src/ of 58b3d70, `_withhold` refuses the same 37 of 118 files as before.
+  Known limits: a numeric value under any other name (`PASSWORD=123456`) is still withheld, as is a call or
+  identifier value (`NOTE_KEYS = frozenset(...)`, `TOKEN = os.environ.get("X", "default")`), because a call can
+  carry a literal default; a password equal to its own label (`"password": "password"`) is let through.
+- **Second review (plural names, last gaps):** plural names (`api_keys`, `passwords`, `secrets`, `tokens`) count
+  when their value is quoted, a list or map with a quoted item, a plain word after ":" that is not a type name
+  (`passwords: x`, not `input_tokens: int`), or a list, map or YAML block opened under them (`"passwords": [`,
+  `tokens:` then `- x`, `secrets:` then `db: x`, `SECRETS = {`); `tokens = line.split()` and a list comprehension
+  under `tokens = [` are kept. The value lines of an empty value go on past blank lines and include YAML list items
+  at the name's indent; a triple quote opening on the name's line, and comment lines inside a backslash
+  continuation, are followed to the value's end. `scrub_text` matches CRLF text, cuts a private key block that a
+  variable opens (`PRIVATE_KEY="-----BEGIN ...`), and now agrees with `_withhold`: a number under a `tokens` name is a
+  count only up to seven digits, and a value equal to a word of its name is harmless only when that word is the
+  label itself (`"password": "Password"`) or no word of the name says secret (`UI_KEY = "ui"`), so
+  `DB_PASSWORD = "db"` and `ADMIN_PASSWORD = "admin"` are cut. Upper-case names may now be the bare word
+  (`SECRETS`, `PASSWORD`), except a bare `KEY_` name (`KEY_LABELS`). Over src/ of 58b3d70 `_withhold` still refuses 37
+  of 118 files.
+- **Second review (names, speed, limits):** a name ending in `.env` is secret, and a source file in a secret folder
+  is read only when its own name matches no strict rule (`secrets/token.py` is refused, `secrets/settings.py` is
+  read). A line with none of the literals every pattern needs (`key`, `token`, `secret`, `passw`, `://`, `-----begin`,
+  the token prefixes, ...) is not searched; output is the same with and without that check over 351 files, and
+  `_withhold` over this repository's .py files went from 6.9 s to 1.5 s. Known limit: a plural name with an unquoted
+  value after `=` (`tokens = abc`) is not counted, so code such as `tokens = parts` is kept.

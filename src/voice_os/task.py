@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from voice_os.contracts import ActionSpec, TargetRef
 
 
 @dataclass
@@ -16,6 +17,8 @@ class Step:
     idempotent: bool
     recovery: str
     on_cancel: str
+    target: TargetRef | None = None
+    prepared: ActionSpec | None = None
 
 
 @dataclass

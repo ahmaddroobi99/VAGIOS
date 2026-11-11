@@ -60,9 +60,6 @@ _DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 _ODD = re.compile(r"[\x00-\x1f\x7f]")
 _DATE = re.compile(r"^(?P<y>(?:19|20)\d\d)[-_. ]?(?P<m>0[1-9]|1[0-2])[-_. ]?(?P<d>0[1-9]|[12]\d|3[01])(?![0-9])")
 _COMPOUND = (".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst")
-# Secret-looking files beyond voice_os.files.is_secret: private keys, password stores, encrypted files, wallets.
-_SECRET_SUFFIXES = (".kdbx", ".kdb", ".gpg", ".asc", ".age", ".ovpn", ".jks", ".keystore", ".ppk", ".p8", ".wallet")
-_SECRET_FOLDERS = frozenset({"keys", "keyring", "keyrings", "wallet", "wallets", "secrets", "credentials"})
 _SAID_KINDS = {"note": "notes", "document": "documents", "docs": "documents", "file": "files", "pdfs": "pdf",
                "all": "files", "all files": "files", "all the files": "files"}
 
@@ -279,12 +276,12 @@ def guarded_paths(journal: Path) -> tuple[Path, ...]:
     return ROOT.resolve(), journal.resolve()
 
 
-def _secretish(name: str) -> bool:
-    from voice_os.files import is_secret
+def _secretish(parts: tuple[str, ...]) -> bool:
+    """A secret-looking name anywhere on the way, or a file inside a secret folder: the name test and the folders of
+    voice_os.files.is_secret, which file reads and searches use too."""
+    from voice_os.files import is_secret, secret_name
 
-    low = name.casefold()
-    return (is_secret(Path(name)) or low.endswith(_SECRET_SUFFIXES)
-            or (low.startswith("id_") and not low.endswith(".pub")))
+    return any(secret_name(part, strict=True) for part in parts) or is_secret(Path(*parts), strict=True)
 
 
 def _in_project(checks: _Checks, folder: PurePosixPath) -> bool:
@@ -307,7 +304,7 @@ def protection(checks: _Checks, relative: PurePosixPath, *, folder: bool = False
         return HIDDEN
     if any(part in fileagent._SKIP for part in parts):
         return TOOL
-    if any(_secretish(part) for part in parts) or any(part.casefold() in _SECRET_FOLDERS for part in parts[:-1]):
+    if _secretish(parts):
         return SECRET
     if len(parts) == 2 and parts[0] == "Documents" and fnmatch.fnmatchcase(parts[1].casefold(), KEPT):
         return KEPT_FILE

@@ -6,6 +6,8 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from voice_os.amo import Addon, AddonLookupError, choose
 from voice_os.cancel import CancelToken
@@ -70,7 +72,7 @@ class MatchTests(unittest.TestCase):
 
 
 class ProfileTests(unittest.TestCase):
-    def test_daily_profile_and_pid_are_refused(self):
+    def test_daily_profile_is_refused(self):
         daily = Path.home() / "snap/firefox/common/.mozilla/firefox/fygc09xh.default"
         self.assertIsNone(safe_profile(str(daily)))
         self.assertIsNone(safe_profile(str(Path.home() / ".mozilla/firefox/fygc09xh.default")))
@@ -78,8 +80,6 @@ class ProfileTests(unittest.TestCase):
         self.assertIsNotNone(throwaway)
         self.assertTrue(str(throwaway).endswith("firefox-m3-profile"))
         self.assertNotIn("fygc09xh.default", str(throwaway))
-        self.assertTrue(is_daily_firefox_pid(301690))
-        self.assertFalse(is_daily_firefox_pid(1))
         command = launch_command(str(throwaway))
         self.assertEqual(command[:3], ["firefox", "--no-remote", "--profile"])
         self.assertNotIn("301690", " ".join(command))
@@ -139,6 +139,60 @@ class ProfileTests(unittest.TestCase):
         self.assertIn("--profile", argv)
         self.assertNotIn("fygc09xh.default", " ".join(argv))
         self.assertTrue(kwargs.get("start_new_session"))
+
+
+class ProcessIdentityTests(unittest.TestCase):
+    def test_current_daily_profile_processes_are_protected_regardless_of_pid(self):
+        daily = Path.home() / ".mozilla/firefox/new.default"
+        for command in (
+            ["/usr/bin/firefox", "--profile", str(daily)],
+            ["/usr/bin/firefox", f"--profile={daily}"],
+            ["/usr/bin/firefox", "-profile", str(daily)],
+            ["/usr/bin/firefox", "-P", "default"],
+            ["/usr/bin/firefox"],
+            ["/usr/bin/firefox", "file:///home/user/stage-desk/index.html"],
+        ):
+            with self.subTest(command=command), patch(
+                "voice_os.extension.Path.read_bytes", return_value=b"\0".join(part.encode() for part in command)
+            ):
+                self.assertTrue(is_daily_firefox_pid(424242))
+
+    def test_a_recycled_historical_pid_is_decided_from_its_current_process(self):
+        for command in (
+            b"/usr/bin/python3\0script.py\0",
+            b"/usr/bin/firefox\0--profile\0/tmp/voice-os-throwaway\0",
+            b"/usr/bin/firefox\0--profile=/tmp/voice-os-throwaway\0",
+        ):
+            with self.subTest(command=command), patch("voice_os.extension.Path.read_bytes", return_value=command):
+                self.assertFalse(is_daily_firefox_pid(301690))
+
+    def test_unreadable_empty_and_invalid_process_identity_are_protected(self):
+        with patch("voice_os.extension.Path.read_bytes", side_effect=PermissionError("unreadable")):
+            self.assertTrue(is_daily_firefox_pid(424242))
+        for command in (b"", b"\0", b"firefox\0--profile\0", b"firefox\0--profile=\0"):
+            with self.subTest(command=command), patch("voice_os.extension.Path.read_bytes", return_value=command):
+                self.assertTrue(is_daily_firefox_pid(424242))
+        self.assertTrue(is_daily_firefox_pid(0))
+
+    def test_cleanup_does_not_signal_a_process_whose_identity_cannot_be_read(self):
+        installer = ExtensionInstaller(Desk(), None, lambda _text: None)
+        installer.proc = SimpleNamespace(pid=424242, poll=lambda: None)
+        with patch("voice_os.extension.Path.read_bytes", side_effect=PermissionError("unreadable")), patch(
+            "voice_os.extension.os.getpgid", return_value=424242
+        ), patch("voice_os.extension.os.killpg") as kill:
+            installer._stop_ours()
+        kill.assert_not_called()
+
+    def test_a_prompt_cannot_be_selected_without_the_requested_profile_owner(self):
+        desk = Desk()
+        wid = desk.add("firefox", "Add extension", width=500, height=400)
+        desk.firefox_windows = lambda: [wid]
+        desk.pid = lambda _wid: 424242
+        installer = ExtensionInstaller(desk, None, lambda _text: None, profile="/tmp/voice-os-throwaway")
+        with patch("voice_os.extension._profile_pid", return_value=None), patch(
+            "voice_os.extension.Path.read_bytes", return_value=b"firefox\0--profile\0/tmp/voice-os-throwaway\0"
+        ):
+            self.assertIsNone(installer._find_prompt())
 
 
 class ClickTests(unittest.TestCase):
@@ -946,7 +1000,7 @@ class SiteFollowTests(unittest.TestCase):
         self.assertEqual(actor.accept("download"), "I will not download from YouTube.")
         self.assertEqual(actor.accept("download the you block origin extension"), "I did not catch that.")
         # A result pick is a capability now. Without a screen reader it says so and clicks nothing.
-        self.assertEqual(actor.accept("open the first video"), "I cannot read the page.")
+        self.assertEqual(actor.accept("open the first video"), "Firefox is not open.")
         found = actor.accept("find cancel token")
         self.assertNotIn("YouTube", found)
         self.assertEqual(len(spawned), before)
@@ -1504,7 +1558,7 @@ class MisheardFollowTests(unittest.TestCase):
         self.assertEqual(actor.accept("john nash movie"), "Searching YouTube videos for john nash movie.")
         before = len(spawned)
         # This actor has no screen reader or player, so it says so instead of searching the words.
-        self.assertEqual(actor.accept("run one of the videos"), "I cannot read the page.")
+        self.assertEqual(actor.accept("run one of the videos"), "Firefox is not open.")
         self.assertEqual(actor.accept("play the video"), "Media control is not connected.")
         self.assertEqual(len(spawned), before)
         self.assertEqual(actor.site_query, "john nash movie")

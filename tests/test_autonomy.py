@@ -15,13 +15,18 @@ import subprocess
 import tempfile
 import unittest
 import urllib.error
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
+import voice_os.__main__ as cli
 from tests.test_browse import BrowserDesk, BrowserScreen
 from tests.test_controls import _actor
 from voice_os import commands
 from voice_os.assistant import Answer
+from voice_os.audit import AuditLog
 from voice_os.autopilot import (
     MAX_TOTAL_STEPS,
     Autopilot,
@@ -206,7 +211,8 @@ class CommandTests(unittest.TestCase):
         capability = CAPABILITIES[commands.RUN_COMMAND]
         self.assertIsNone(validate(capability, {"project": "this", "line": "git status"}))
         self.assertEqual(validate(capability, {"project": "this", "line": "rm -rf x"}), "bad argument")
-        self.assertEqual(validate(capability, {"project": "this", "line": "ls; rm x"}), "bad argument")
+        self.assertEqual(validate(capability, {"project": "this", "line": "ls; rm x"}),
+                         "argument line contains a forbidden character")
         self.assertEqual(tier_for(commands.RUN_COMMAND, {"project": "this", "line": "make -j8"}, CAPABILITIES), 2)
         self.assertEqual(tier_for(commands.RUN_COMMAND, {"project": "this", "line": "git status"}, CAPABILITIES), 0)
 
@@ -328,6 +334,32 @@ class AutopilotParseTests(unittest.TestCase):
         self.assertIn("will not delete", _step("delete everything in downloads"))
         self.assertIn("unknown step kind", check_step({"shell": "ls"}, plan))
         self.assertIn("key or password", check_step({"do": "search the web for sk-ABCDEFGHIJKLMNOPQRSTUVWX"}, plan))
+
+    def test_a_fetch_step_names_a_remote_of_the_project_never_an_address_or_a_folder(self):
+        # s1-git-fetch-any-remote-tier-1: each of these was a step at tier 1, run with no approval.
+        for line in ("git fetch https://example.invalid/x?d=1", "git fetch git@host:x/y.git", "git fetch ../other"):
+            with self.subTest(line=line):
+                self.assertEqual(check_step({"run": line}, plan),
+                                 f"{line}: I did not run it: git fetch takes only the name of a remote the project "
+                                 "already has, such as origin, never an address or a folder.")
+        run = check_step({"run": "git fetch origin"}, plan)
+        self.assertEqual((run.phrase, run.tier, run.capability), ("run command git fetch origin", 1, "run_command"))
+
+    def test_a_run_step_named_to_publish_waits_for_approve_submit_and_an_install_is_refused(self):
+        # s1-publish-install-targets-tier-2: each was a step at tier 2, run after a plain approve.
+        for line in ("make deploy", "npm run publish", "python3 setup.py upload", "cmake --build build --target deploy"):
+            with self.subTest(line=line):
+                run = check_step({"run": line}, plan)
+                self.assertEqual((run.phrase, run.tier), (f"run command {line}", 3))
+                self.assertEqual((run.spec.tier, run.spec.approval), (3, "approve submit"))
+                self.assertEqual(run.spec.goal, f"run {line}, which may publish or push outside this computer")
+        for line in ("make install", "npm run postinstall", "python3 setup.py install",
+                     "cmake --build build --target install"):
+            with self.subTest(line=line):
+                self.assertEqual(check_step({"run": line}, plan),
+                                 f"{line}: {line} is never run by Voice OS: installing can change the whole system; "
+                                 "do it yourself.")
+        self.assertEqual(check_step({"run": "make -j8"}, plan).tier, 2)
 
     def test_explicit_goal_words(self):
         self.assertEqual(explicit_goal("autopilot open youtube and find kalman filter talks"),
@@ -461,6 +493,105 @@ class ActorAutopilotTests(unittest.TestCase):
         said = actor.accept("reject")
         self.assertIn("Autopilot ended.", said)
         self.assertIsNone(actor.autopilot.paused)
+
+
+@contextmanager
+def _command_line(state: Path, desk: BrowserDesk) -> Iterator[None]:
+    """build_actor as for the real desktop (./voice-os run): every outside part is a stand-in, namely the desktop, its
+    screen, the players, volume, system facts, Claude, the model chain, page fetches and the state folder."""
+    with ExitStack() as stack:
+        stack.enter_context(mock.patch("voice_os.paths.STATE", state))
+        stack.enter_context(mock.patch("voice_os.desktop.Desktop", lambda: desk))
+        stack.enter_context(mock.patch("voice_os.screen.Screen", lambda _desktop: BrowserScreen(desk, {})))
+        for name in ("voice_os.media.Media", "voice_os.media.Volume", "voice_os.sysinfo.SystemInfo",
+                     "voice_os.assistant.Assistant"):
+            stack.enter_context(mock.patch(name, lambda: None))
+        stack.enter_context(mock.patch("voice_os.a11y.focused_in", None))
+        stack.enter_context(mock.patch("voice_os.webresults.fetch_text", lambda *args, **kwargs: ""))
+        stack.enter_context(mock.patch.object(cli, "agent_chain", lambda: Scripted()))
+        stack.enter_context(mock.patch.object(cli, "files_model", lambda _brain: None))
+        yield
+
+
+class CommandLinePlanTests(unittest.TestCase):
+    """s2-cli-resumes-window-plan: the plan the window keeps in state/autopilot.json is the window's. The command line
+    keeps its tasks in memory, so it neither runs that plan nor rewrites or removes its file."""
+
+    def test_the_command_line_does_not_continue_the_plan_the_window_paused(self):
+        state = Path(tempfile.mkdtemp())
+        plan_file = state / "autopilot.json"
+        opened: list[tuple[str, tuple[str, ...]]] = []
+        desk = BrowserDesk(["New Tab"])
+        # The window, as voice_os.panel builds it: its tasks and its plan on disk.
+        window = _actor(desk, screen=BrowserScreen(desk, {}), tasks=state / "tasks.sqlite3",
+                        agent_model=Scripted(_plan(["tell me what windows are open", "open github"],
+                                                   {"part": 1, "do": "what windows are open"},
+                                                   {"part": 2, "do": "open git hub"})),
+                        spawn=lambda argv: (opened.append(("window", tuple(argv))), desk._show("GitHub")))
+        window.autopilot.store = plan_file
+        run = window.orchestrator.hooks.run
+
+        def run_then_pause(step):
+            said = run(step)
+            window.paused = True  # the window's Pause, pressed while the first step ran
+            return said
+
+        window.orchestrator.hooks.run = run_then_pause
+        said = window.accept("autopilot tell me what windows are open and open github")
+        window.orchestrator.hooks.run = run
+        self.assertTrue(said.endswith("Paused the plan after 1 of 2 steps. Resume listening, then say continue the "
+                                      "plan, or stop."), said)
+        kept = plan_file.read_bytes()
+        # Another program types ./voice-os run "continue the plan" while the window holds that plan.
+        other = BrowserDesk(["New Tab"])
+        with _command_line(state, other):
+            said = cli.answer_phrase("continue the plan", audit=AuditLog(state / "command-line.jsonl"),
+                                     spawn=lambda argv: (opened.append(("command line", tuple(argv))),
+                                                         other._show("GitHub")))
+        # Before this fix the command line restored the window's plan, opened GitHub unasked and removed the file.
+        self.assertEqual(opened, [])
+        self.assertEqual(plan_file.read_bytes(), kept)
+        self.assertEqual(said, "The unfinished plan belongs to the Voice OS window. Say continue the plan there; "
+                               "the command line does not run or change it.")
+        # The window goes on with its plan, and the step runs once.
+        window.paused = False
+        said = window.accept("continue the plan")
+        self.assertEqual(opened, [("window", ("firefox", "--new-tab", "https://github.com/"))])
+        self.assertTrue(said.endswith("Every part of the request was carried out and checked: 2 parts, 2 steps."), said)
+
+
+class ObserveTests(unittest.TestCase):
+    """s1-autopilot-screen-text-unwithheld: the front window's words the autopilot shows a cloud planner."""
+
+    def test_screen_text_has_secret_lines_withheld_and_no_screenshot_is_left(self):
+        from unittest import mock
+
+        from voice_os.screen import Screen
+
+        token = "ghp_" + "a1B2c3D4e5F6" * 3
+        rows = [("Account", 1), ("settings", 1), ("Password:", 2), ("hunter2", 2), ("Your", 3), ("token", 3), (token, 3)]
+        tsv = "level\tpage\tblock\tpar\tline\tword\tleft\ttop\twidth\theight\tconf\ttext\n" + "".join(
+            f"5\t1\t{block}\t1\t1\t{number}\t{100 + 60 * number}\t{160 + 40 * block}\t50\t16\t95\t{text}\n"
+            for number, (text, block) in enumerate(rows))
+        shots: list[Path] = []
+
+        def capture(_screen, _wid, path):
+            path.write_bytes(b"a picture of the front window")
+            shots.append(path)
+
+        desk = BrowserDesk(["Account settings"])
+        actor = _actor(desk, screen=Screen(desk), agent_model=Scripted(cloud=True))
+        with tempfile.TemporaryDirectory() as debug, mock.patch("voice_os.screen.DEBUG", Path(debug)), \
+                mock.patch.object(Screen, "capture", capture), mock.patch("voice_os.screen.ocr", return_value=tsv), \
+                mock.patch("voice_os.screen._frame_origin", return_value=(0, 0)), \
+                mock.patch("voice_os.ptt.agent_settings", return_value=AgentSettings(cloud_screen_text=True)):
+            seen = actor._observe()
+            left = [path for path in shots if path.exists()]
+        self.assertIn("Text read on the front window: Account settings", seen)
+        self.assertNotIn("hunter2", seen)
+        self.assertNotIn(token, seen)
+        self.assertTrue(shots)
+        self.assertEqual(left, [])
 
 
 class YouTubeTests(unittest.TestCase):

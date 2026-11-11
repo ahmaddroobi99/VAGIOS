@@ -118,6 +118,37 @@ class MenuTests(unittest.TestCase):
         actor.accept("stop")
         self.assertEqual(desk.released, 1)
 
+    def test_no_mnemonic_is_pressed_while_a_dialog_of_the_program_is_in_use(self):
+        # s1-menu-alt-letter-into-dialogs. In a dialog Alt and a letter press its buttons: Mousepad's "Save changes?"
+        # has _Don't Save (Alt+D); VS Code's native dialogs have &&Replace (Alt+R), &&Terminate and &&Trust Folder
+        # (Alt+T) and &&Save (Alt+S). The menu's letter must never reach one.
+        for cls, main_title, dialog_title, label, menu in (
+                ("mousepad org.xfce.mousepad", "notes.txt - Mousepad", "Save Changes", "Mousepad", "document"),
+                ("code code", "app.py - demo - Visual Studio Code", "Visual Studio Code", "VS Code", "run"),
+                ("code code", "app.py - demo - Visual Studio Code", "Visual Studio Code", "VS Code", "terminal"),
+                ("code code", "app.py - demo - Visual Studio Code", "Visual Studio Code", "VS Code", "selection")):
+            with self.subTest(cls=cls, menu=menu):
+                desk, main, actor = _setup(cls, main_title)
+                panel = desk.order[-1]
+                dialog = desk.add(cls, dialog_title, kind="dialog")
+                desk.order = [main, dialog, panel]
+                said = actor.accept(f"open the {menu} menu")
+                self.assertEqual(desk.keys, [])
+                self.assertEqual(said, f"A dialog of {label} is open, so I pressed no key: in a dialog Alt and a "
+                                       "letter press one of its buttons. Answer the dialog yourself first.")
+                self.assertFalse(actor.runtime.audit.records[-1]["verified"])
+                # Once the dialog is gone, the program's own window gets its menu key again.
+                desk.order = [main, panel]
+                self.assertTrue(actor.accept(f"open the {menu} menu").startswith(f"The {menu} menu is open."))
+                self.assertEqual(desk.keys, [f"alt+{menu[0]}"])
+
+    def test_no_mnemonic_is_pressed_when_the_window_type_cannot_be_read(self):
+        desk, main, actor = _setup("mousepad org.xfce.mousepad", "notes.txt - Mousepad")
+        desk.windows[main]["kind"] = ""
+        self.assertEqual(actor.accept("open the file menu"),
+                         "I cannot tell whether that Mousepad window is a dialog, so I pressed no key.")
+        self.assertEqual(desk.keys, [])
+
 
 if __name__ == "__main__":
     unittest.main()

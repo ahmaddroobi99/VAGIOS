@@ -1,31 +1,75 @@
 # Status
 
-**Updated:** 2026-11-08 14:45 MST. **Phase 7 automated closure** is integrated on `integrate/phase7-closure` (87cc695:
-1611 tests passed, 0 failed; mypy and ruff clean) and goes to `main` by pull request. **Phases 8 to 12** run
-autonomously by Ahmad's instruction ("finish … phase 8 to phase 12 without keep asking me things"; "approved for all"):
-plan and per-slice status in `docs/PROGRAM_PHASES_8_12.md`.
+Updated: 2026-11-09 03:38 UTC (2026-11-08 20:38 MST).
+Current milestone: **M8.1, bound steps and safe stop — part 2 automated implementation verified after the second
+independent review; acceptance gate**.
 
 ## Resume here
 
-- GitHub `main` a4bf428 = local `main` until the closure PR merges; Voice OS runs from the main checkout (pid 901632
-  since 2026-11-08 13:46, started from VS Code's terminal, so media checks want one restart from the menu).
-- Program slices: `p9-perception` in progress (worktree `.claude/worktrees/p9-perception`); next: `p8-bound-steps`
-  (M8.1), then M8.2–M8.5, `p10-agent-pipelines`, `p11-long-horizon`, `p12-proactive`.
-- Phase 8 design: `docs/PHASE8_ARCHITECTURE.md` (A + typed action specs), `PHASE8_REQUIREMENTS.md`,
-  `PHASE8_ROADMAP.md` (15 tasks, M8.1–M8.5), `AIOS_FUTURE_ROADMAP.md` (Phases 8–10+).
-- Records: `state/backups/2026-11-06-phase7/` (audits, verifications, fix records and reviews, test runs);
-  `state/backups/program/` (slice notes).
+- Worktree: `/home/ahmad/Desktop/OS/.claude/worktrees/p8-contract`, branch `feat/p8-contract`.
+- Second-review rework: commits `1643bfc` to `a88b307`, then one documentation commit. Dispositions of all 13
+  findings are in `PHASE8_M8_1_PROGRESS.md`. Earlier: source `679b436`, digest fix `ad661c1`, docs `dc5b83a`;
+  original main base `4b3efc8`.
+- Main is at `b6d6c64`, with separate uncommitted context and project-memory edits (Codex) in contracts, registry,
+  packs, runtime and the state documents. Preserve them. This branch is not merged or pushed. Do not overwrite
+  main's STATUS with this record. `contracts.SPEC_FORMAT` is now 4 here; reconcile it at integration.
+- Existing untracked `models` symlink is preserved and excluded from commits. Use the main checkout's `.venv`.
+  No application or service was started, restarted or signalled.
 
-## Pending for Ahmad (never marked passed by the agent)
+## Verified implementation
 
-1. Pair the Firefox Bridge (`./voice-os bridge on`, `./voice-os bridge pair`, load add-on 0.2.0), then P7-1–4 and
-   `.venv/bin/python scripts/browser_trials.py --live --yes-drive-my-desktop`.
-2. Microphone acceptance: `docs/PHASE7_MICROPHONE_ACCEPTANCE.md` (MIC-06 says the Stop button: a spoken "stop" is not
-   heard while a command runs, a Phase 8 item).
-3. One approved live coding-agent job.
-4. Old worktrees and branches, and the 1.8 GB of test material under `state/`: kept until he says otherwise.
+- [x] Roadmap Task 2: one required-field Capability contract; callbacks preserved; private records keep only
+  lengths, verified or not; argument refusal details; archive/installer tier 3 through the Bridge; actor-only
+  steps refused in plans; catalog regenerated and current.
+- [x] Roadmap Task 5: target-kind identity and revalidation; process lifetimes and exact app-process sets; Bridge
+  tabs; repository and file identities; form identity for submit **and fill**; editor workspace checks.
+- [x] Approval covers the prepared ActionSpec and preview digest. The digest covers the words (format 4).
+- [x] First review: six findings fixed. Second review: 13 findings handled, including both majors. The fill
+  approval is bound to the previewed form. Each bound kind has a test on the fault harness (`Faults.on_grant`,
+  `tests/test_target_faults.py`).
+- [ ] Live desktop, form, Firefox Bridge, microphone/Stop and coding-agent acceptance confirmed by Ahmad
+  (steps 1–7 in `PHASE8_M8_1_ACCEPTANCE.md`).
+- [ ] Integration reconciled with main's concurrent work. M8.1 is not accepted; do not enter M8.2.
 
-## Hard limits kept through the program
+## Evidence and measurements
 
-No installs or model downloads, no sudo, no new background service, no live desktop or microphone driving, no paid
-or new external API calls, no deleting user files, no force-push.
+- Full run at `a88b307`, under the lock: **1872 passed, 5561 subtests, 0 failed/errors/skips**, 188.44 s, with one
+  existing PyGI warning. 106 test files are in categories. Runner only: peak RSS 498524 KiB, CPU 26%, wall 3:10.51.
+- `mypy --strict src`: clean, 118 source files. `ruff check src tests scripts`: clean. Catalog check: up to date.
+  `ptt.py` is 1987 lines (its budget) and `autopilot.py` is 1092 lines, both unchanged.
+- Earlier full run at `679b436`: 1840 passed, 5549 subtests, 184.40 s. Headless planning probe from then (not
+  re-run): median 307.6 µs, RSS 39.4 MiB. Live app idle/peak RSS, CPU and spoken Stop latency: MANUAL-PENDING.
+- Commands and outputs: `docs/TESTLOG.md`. Raw logs: main `state/backups/program/p8-contract-rework/`.
+
+## Known limits (for Ahmad at the gate)
+
+- **Downloads without the Bridge.** Tier 3 for an installer or archive result needs the Bridge. On the
+  screen-read path, a link whose address line hides the extension is clicked at tier 1. The alternative, tier 2
+  for unreadable destinations, is in DECISIONS.
+- **Plans with actor-only steps.** A plan or autopilot goal with an actor-only step ("fix the failing tests",
+  "fill the form", "submit the form") is refused before anything runs. So the 2026-11-01 target sentence no longer
+  runs as one plan; the direct spoken commands still work. This capability loss lasts until the fix loop and
+  form steps are registered capabilities. Their in-plan crash tests were replaced; the generic "may have
+  happened" crash tests remain (`tests/test_engine.py`).
+- **Private audit records.** These keep only lengths (REQ-P8-001.9), so Claude's token counts for
+  `explain_with_claude` are no longer logged anywhere. Whether numeric usage metadata is private is Ahmad's call.
+- **Same-title tabs.** Without the Bridge, two Firefox tabs with the same title are not told apart (acceptance
+  step 2).
+- **Windows without a pid.** A window without `_NET_WM_PID` is refused for tier-1-or-higher steps (step 7).
+- Older stored specs (format below 4) need a fresh plan; history is retained. The separate Phase 7 form
+  effect-verification issue remains open. Binding protects only the observed form snapshot.
+
+## Gate / next step
+
+Keep the branch for review while main's overlapping work is reconciled, then complete the human checks in
+`docs/PHASE8_M8_1_ACCEPTANCE.md`. Await `approved` for the integration or live-test path. After the owner closes
+the running app, the proposed worktree launch is `PYTHONPATH=src /home/ahmad/Desktop/OS/.venv/bin/python -m
+voice_os`, from the worktree. Limits retained: no installs or downloads, sudo, new services, live desktop or
+microphone driving, new external APIs, or deletion of user content.
+
+## 2026-11-10 — Phase 8 context and project memory port (`feat/p8-context-memory`)
+
+- Worktree `/home/ahmad/Desktop/OS/.claude/worktrees/p8-context-memory`, branch `feat/p8-context-memory` from
+  `b90df9b`: Codex's 887215c ported file by file, its reviewed defects fixed test-first (DECISIONS 2026-11-10).
+  Not merged or pushed; it needs an independent review, then Ahmad's word. Schema 2 is one-way: back up
+  `state/context.sqlite3` before running it. Results: TESTLOG 2026-11-10.

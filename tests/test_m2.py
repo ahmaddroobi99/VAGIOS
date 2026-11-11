@@ -25,6 +25,10 @@ from voice_os.session import Session
 from voice_os.task import Step, Task
 from tests.test_m1 import Desk
 
+# The contract every capability states (voice_os.contracts); these fakes only stand in for one.
+FAKE_CONTRACT = {"verify_level": "self_reported", "method": "read", "target_kind": "none",
+                 "expects": "The fake step says what it did."}
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -82,8 +86,7 @@ class RuntimeTests(unittest.TestCase):
             return said == "Saved.", "saved"
 
         capability = Capability(
-            "save_note", 2, 2.0, 0, False, frozenset({"text"}), run, verify
-        )
+            "save_note", 2, 2.0, 0, False, frozenset({"text"}), run, verify, **FAKE_CONTRACT)
         now = {"t": 0.0}
         runtime = Runtime(
             Desk(),
@@ -111,8 +114,7 @@ class RuntimeTests(unittest.TestCase):
             False,
             frozenset({"text"}),
             lambda arguments, _ctx: calls.append(arguments) or "Saved.",
-            lambda _a, _c, said: (said == "Saved.", "saved"),
-        )
+            lambda _a, _c, said: (said == "Saved.", "saved"), **FAKE_CONTRACT)
         now = {"t": 0.0}
         runtime = Runtime(
             Desk(),
@@ -135,8 +137,7 @@ class RuntimeTests(unittest.TestCase):
             False,
             frozenset({"form"}),
             lambda arguments, _ctx: calls.append(arguments["form"]) or "Submitted.",
-            lambda _a, _c, said: (said == "Submitted.", "submitted"),
-        )
+            lambda _a, _c, said: (said == "Submitted.", "submitted"), **FAKE_CONTRACT)
         runtime = Runtime(Desk(), CancelToken(), capabilities={"submit_form": capability})
         said = runtime.execute(Task("send", "submit the form", 3, [step("submit_form", {"form": "job"})]))
         self.assertEqual(said, "Say approve submit to submit the form.")
@@ -155,8 +156,7 @@ class RuntimeTests(unittest.TestCase):
             False,
             frozenset({"text"}),
             lambda arguments, _ctx: calls.append(1) or "Saved.",
-            lambda _a, _c, said: (True, "saved"),
-        )
+            lambda _a, _c, said: (True, "saved"), **FAKE_CONTRACT)
         runtime = Runtime(Desk(), CancelToken(), capabilities={"save_note": capability})
         runtime.execute(Task("note", "save the note", 2, [step("save_note", {"text": "hello"})]))
         self.assertEqual(runtime.reject(), "Rejected.")
@@ -235,9 +235,9 @@ class RuntimeTests(unittest.TestCase):
                 ctx.cancel.check()
                 time.sleep(0.05)
 
-        capability = Capability("wait", 1, 0.15, 0, False, frozenset(), run, lambda *_: (False, "no"))
+        capability = Capability("wait", 1, 0.15, 0, False, frozenset(), run, lambda *_: (False, "no"), **FAKE_CONTRACT)
         later = Capability("later", 0, 2.0, 0, True, frozenset(), lambda *_: ran.append("later") or "Ran.",
-                           lambda *_: (True, "ran"))
+                           lambda *_: (True, "ran"), **FAKE_CONTRACT)
         runtime = Runtime(Desk(), CancelToken(), capabilities={"wait": capability, "later": later})
         started = time.monotonic()
         said = runtime.execute(Task("wait", "Wait.", 1, [step("wait", {}), step("later", {})]))

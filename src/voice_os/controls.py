@@ -1062,7 +1062,10 @@ def goal_line(capability: str, arguments: dict[str, str]) -> str:
         if not place and arguments.get("index", "").isdigit():
             place = {"1": "first ", "2": "second ", "3": "third ", "4": "fourth ", "5": "fifth "}[arguments["index"]]
         # Read inside "Say approve submit to ..." when the label sends or deletes, so it stays lower case.
-        return f"click the {place}{arguments.get('label', '')} control"
+        from voice_os.clicks import context_phrase
+
+        label = arguments.get("label", "")
+        return f"click the {place}{label} control{context_phrase(label, arguments.get('context', ''))}"
     if capability == OPEN_PROJECT:
         project = arguments.get("project", "this")
         return f"Open {'this project' if project == 'this' else project} in VS Code."
@@ -1190,7 +1193,7 @@ def goal_line(capability: str, arguments: dict[str, str]) -> str:
         name = arguments.get("name", "")
         return "Open the first repository." if name == "1" else f"Open the {name} repository."
     packed = packs.capabilities().get(capability)
-    if packed is not None:
+    if packed is not None and packed.goal is not None:
         return packed.goal(arguments)
     return browsing.get(capability, "Run a control.")
 

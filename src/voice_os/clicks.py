@@ -58,32 +58,206 @@ CONSEQUENTIAL = frozenset(
         "share", "subscribe", "unsubscribe", "donate", "reset", "empty", "trash", "agree", "accept",
         "allow", "authorize", "grant", "approve", "apply", "upload", "tweet", "reply", "download",
         "commit", "push", "sync", "comment", "fork", "replace", "overwrite",
+        # Money, bookings, credentials, accounts, visibility and the machine itself (s1-click-label-wordlist-gaps):
+        # a payment, a donation, a subscription or a sale; a booking; a revoked or deactivated credential or
+        # account; a release or a change of who can see something; signing up; wiping, formatting, restarting or
+        # shutting down; signing out (it can end unsaved work); an export writes the data out.
+        "payment", "donation", "subscription", "sell", "book", "reserve", "reservation", "revoke", "deactivate",
+        "unpublish", "release", "visibility", "register", "signup", "wipe", "format", "reboot", "restart",
+        "shutdown", "poweroff", "logout", "signout", "export",
     }
 )
 # Labels of several words that do the same although none of their words does alone: Firefox's "Save File" downloads,
 # an add-on page's "Add to Firefox" installs into this profile (a plain "save" or "add" stays an ordinary click), and
 # GitHub's "Create pull request" (draft or not), "Create repository" and "Create issue" publish (a plain "create" and
-# the "Pull requests" tab stay ordinary clicks).
+# the "Pull requests" tab stay ordinary clicks). "Check out", "sign up", "sign out", "log out", "shut down", "power
+# off" and "make public" are phrases because "check", "sign", "log", "shut", "power" and "make" are ordinary.
 CONSEQUENTIAL_PHRASES = frozenset({("save", "file"), ("add", "to", "firefox"), ("pull", "request"),
-                                   ("create", "repository"), ("create", "issue")})
+                                   ("create", "repository"), ("create", "issue"), ("check", "out"), ("sign", "up"),
+                                   ("sign", "out"), ("log", "out"), ("log", "off"), ("shut", "down"),
+                                   ("power", "off"), ("make", "public"), ("make", "private")})
+# A credential or an account is changed only with one of these words anywhere in the label: "Generate new token",
+# "Change password", "Close my account". A bare "My account", "Password" field or "Keyboard" stays ordinary.
+_CREDENTIALS = frozenset({"password", "passphrase", "passkey", "token", "key", "pin", "2fa"})
+_CREDENTIAL_ACTIONS = frozenset({"change", "new", "generate", "regenerate", "rotate", "update", "set", "create",
+                                 "add", "reset", "revoke", "remove", "delete", "disable", "enable"})
+_ACCOUNT_ACTIONS = frozenset({"close", "disable", "cancel", "terminate", "suspend", "deactivate", "delete",
+                              "remove"})
+CONSEQUENTIAL_PAIRS = ((_CREDENTIALS, _CREDENTIAL_ACTIONS), (frozenset({"account"}), _ACCOUNT_ACTIONS))
+# Lists that are opened, not acted on, whose names are plurals of the words above: Firefox's and the file manager's
+# "Downloads", GitHub's "Commits" and "Releases" tabs, a site's "Orders", "Posts" or "Comments". They stay ordinary,
+# as do the adjectives of a page's small print ("All rights reserved", "Registered", "Released").
+_LISTS = frozenset({"downloads", "uploads", "commits", "releases", "orders", "posts", "comments", "replies",
+                    "exports", "bookings", "reservations", "reserved", "registered", "released", "formatted"})
+
 # Keys are pressed, not clicked; Enter is never pressed by voice.
 KEY_LABELS = frozenset({"enter", "return", "escape", "tab", "space", "backspace"})
 PRONOUNS = frozenset({"it", "that", "this", "there", "here"})
 
 
+def _bases(token: str) -> list[str]:
+    """The token and the words it may be an inflection of: "deleting" delete, "sends" send, "applied" apply,
+    "submitted" submit. A list's name (_LISTS) is only itself."""
+    found = [token]
+    if token in _LISTS or len(token) < 4:
+        return found
+    for suffix, endings in (("ies", ("y",)), ("ied", ("y",)), ("ing", ("", "e")), ("ed", ("", "e")),
+                            ("es", ("", "e")), ("s", ("",))):
+        if token.endswith(suffix):
+            stem = token[: -len(suffix)]
+            found += [stem + ending for ending in endings]
+            if suffix in {"ing", "ed"} and len(stem) > 2 and stem[-1] == stem[-2]:
+                found.append(stem[:-1])
+    return found
+
+
+def _base(token: str) -> str:
+    """The consequential word a token is a form of, or the token itself."""
+    return next((base for base in _bases(token) if base in CONSEQUENTIAL), token)
+
+
+def _phrase_base(token: str) -> str:
+    """The word of a phrase or pair a token is a form of ("checking" check, "passwords" password), or the token."""
+    words = {word for phrase in CONSEQUENTIAL_PHRASES for word in phrase}
+    words |= {word for nouns, verbs in CONSEQUENTIAL_PAIRS for word in nouns | verbs}
+    return next((base for base in _bases(token) if base in words), token)
+
+
 def consequential(words: list[str]) -> set[str]:
-    """The words of a label, and its phrases of several words, that make clicking it consequential."""
-    found = set(CONSEQUENTIAL.intersection(words))
+    """The words of a label, and its phrases of several words, that make clicking it consequential, as they are
+    written in the label (a phrase or pair joined by spaces). Inflections count: "deleting", "sends"."""
+    tokens = [token for word in words for token in re.findall(r"[a-z0-9]+", word.casefold())]
+    found = {token for token in tokens if _base(token) in CONSEQUENTIAL}
+    bases = [_phrase_base(token) for token in tokens]
     for phrase in CONSEQUENTIAL_PHRASES:
         size = len(phrase)
-        if any(tuple(words[start : start + size]) == phrase for start in range(len(words) - size + 1)):
-            found.add(" ".join(phrase))
+        for start in range(len(bases) - size + 1):
+            if tuple(bases[start : start + size]) == phrase:
+                found.add(" ".join(tokens[start : start + size]))
+    for nouns, verbs in CONSEQUENTIAL_PAIRS:
+        noun = next((index for index, base in enumerate(bases) if base in nouns), None)
+        verb = next((index for index, base in enumerate(bases) if base in verbs), None)
+        if noun is not None and verb is not None:
+            found.add(" ".join(tokens[index] for index in sorted({verb, noun})))
     return found
 
 
 def tier_for_label(label: str) -> int:
     """1 for an ordinary control, 3 for one whose words send, pay, delete, install, publish, download, commit or push."""
     return 3 if consequential(label.split()) else 1
+
+
+# Labels that only agree to, or go on with, what the window around them asks (s1-confirm-label-not-escalated-by-
+# window): "Push 3 commits to origin/main?  Cancel  Continue". In a dialog such a label carries the consequential
+# words of the dialog's title and text, and is at least tier 2 there; in an ordinary window a label that only agrees
+# (AGREE) carries the window's words, as a web page's "Delete this repository?  OK" asks. The words are read by
+# code from the window (bind_click_context), never taken from a model, and they only ever raise the tier.
+AGREE = frozenset({"ok", "okay", "yes"})
+CONFIRM_LABELS = AGREE | frozenset({"continue", "proceed", "done", "next", "got it", "save", "confirm"})
+# How many of the window's consequential words a confirming label carries.
+CONTEXT_WORDS = 3
+# What voice_os.hints adds to a number's label in a dialog, so its tier is the dialog's.
+IN_DIALOG = "in a dialog"
+# Firefox's and Chromium's file chooser (their own dialog, or the desktop portal's): the file picked there is handed
+# to the web page, an upload, so nothing is clicked in it (s1-file-chooser-upload-tier-1).
+CHOOSER_REFUSAL = ("I do not click in a browser's file chooser: the file picked there goes to the web page. "
+                   "Pick it yourself, or say press escape.")
+_BROWSERS = ("firefox", "librewolf", "chromium", "chrome", "brave", "vivaldi", "opera", "epiphany")
+_CHOOSER_TITLE = re.compile(r"\b(?:file upload|upload|(?:open|choose|select) (?:a )?files?)\b")
+
+
+def _tokens(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9]+", text.casefold())
+
+
+def confirm_label(label: str) -> bool:
+    """True for a label that only agrees or goes on ("OK", "Continue", "Next", "Got it"), before any words a number's
+    label carries after "…"."""
+    return " ".join(_tokens(label.split("…")[0])) in CONFIRM_LABELS
+
+
+def in_order(tokens: list[str]) -> list[str]:
+    """The consequential words and phrases of ``tokens`` (consequential), in the order they first come."""
+
+    def first(item: str) -> int:
+        words = item.split()
+        # A pair ("new … token") need not be in a row: it comes where its first word does.
+        return next((start for start in range(len(tokens)) if tokens[start : start + len(words)] == words),
+                    next((start for start, token in enumerate(tokens) if token == words[0]), len(tokens)))
+
+    return sorted(consequential(tokens), key=first)
+
+
+def _window_kind(desktop: Any, wid: int) -> str:
+    try:
+        return str(desktop.window_kind(wid) or "")
+    except Exception:
+        return ""
+
+
+def browser_file_chooser(desktop: Any, wid: int, title: str) -> bool:
+    """True when the window is a browser's file chooser: a browser's dialog titled as one ("File Upload", "Open
+    File"), or the desktop portal's chooser for an upload."""
+    try:
+        classes = str(desktop.wm_class(wid) or "").casefold()
+    except Exception:
+        classes = ""
+    named = _CHOOSER_TITLE.search(" ".join(_tokens(title))) is not None
+    if "xdg-desktop-portal" in classes:
+        return "upload" in _tokens(title)
+    return named and _window_kind(desktop, wid) == "dialog" and any(name in classes for name in _BROWSERS)
+
+
+def observe_context(desktop: Any, screen: Any, wid: int, title: str, label: str) -> str:
+    """What the window says around a label, as code reads it: "dialog" or "window", and for a confirming label the
+    consequential words it carries ("dialog with push"). A window's text is read only for a confirming label."""
+    dialog = _window_kind(desktop, wid) == "dialog"
+    kind = "dialog" if dialog else "window"
+    if not confirm_label(label):
+        return kind
+    tokens: list[str] = []
+    if dialog:
+        tokens += _tokens(title)
+    if dialog or " ".join(_tokens(label)) in AGREE:
+        try:
+            tokens += [token for word in screen.control_words(wid) for token in _tokens(str(word.text))]
+        except Exception:
+            # Unread, a dialog's label is still tier 2; an ordinary window's stays as its words make it.
+            pass
+    carried = [item for item in in_order(tokens) if item not in consequential(label.split())][:CONTEXT_WORDS]
+    return f"{kind} with {', '.join(carried)}" if carried else kind
+
+
+def context_tier(label: str, context: str) -> int:
+    """The tier the window around a confirming label gives it: 3 when it carries consequential words, 2 in a dialog,
+    else 1. Any other label, or no observation: 1 (its own words decide, tier_for_label)."""
+    if not context or not confirm_label(label):
+        return 1
+    kind, _, carried = context.partition(" with ")
+    return 3 if carried else 2 if kind == "dialog" else 1
+
+
+def context_phrase(label: str, context: str) -> str:
+    """How an ask names the window that raised a confirming label's tier: " in a dialog that says push", or ""."""
+    if context_tier(label, context) <= 1:
+        return ""
+    kind, _, carried = context.partition(" with ")
+    return f" in a {kind}" + (f" that says {carried}" if carried else "")
+
+
+def bind_click_context(arguments: dict[str, str], ctx: Any) -> str:
+    """Before the tier and any approval: the window the click would land in is observed into ``context``, replacing
+    any given, so the approval covers that dialog; "" when bound, else what to say (a browser's file chooser)."""
+    arguments.pop("context", None)
+    target = window_in_use(ctx.desktop)
+    if target is None or target.kind == "terminal" or getattr(ctx, "screen", None) is None:
+        # run_click says why it cannot click.
+        return ""
+    if browser_file_chooser(ctx.desktop, target.wid, target.title):
+        return CHOOSER_REFUSAL
+    arguments["context"] = observe_context(ctx.desktop, ctx.screen, target.wid, target.title,
+                                           str(arguments.get("label", "")))
+    return ""
 
 
 def _plain(text: str) -> str:
@@ -324,6 +498,16 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
         return "I will not click in the terminal."
     if ctx.screen is None:
         return "I cannot read the screen."
+    if browser_file_chooser(desktop, target.wid, target.title):
+        return CHOOSER_REFUSAL
+    if confirm_label(label):
+        # The window is read again: a dialog that now asks more than the one this was asked and approved in.
+        bound = context_tier(label, arguments.get("context", ""))
+        now = context_tier(label, observe_context(desktop, ctx.screen, target.wid, target.title, label))
+        if now > bound:
+            asked = "approve submit" if now >= 3 else "approve"
+            return (f"The window around {label} in {target.label} asks more than before, so I did not click. "
+                    f"Say click {label} again; I will ask for {asked}.")
     active = desktop.active_window()
     if active is None or active.id != target.wid:
         # Activating a window that is already in front could close the menu it has open.

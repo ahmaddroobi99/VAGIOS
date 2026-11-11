@@ -305,7 +305,7 @@ class Actor:
             drafts=drafts,
             profile=profile,
             desktop=desktop,
-            approvals=self.approvals,
+            approvals=self.approvals, cancel=cancel,
         )
         # Tasks of several steps, on disk for the window (state/tasks.sqlite3), in memory otherwise.
         self.tasks = TaskStore(tasks)
@@ -337,7 +337,7 @@ class Actor:
             ),
             self.tasks,
         )
-        # The waiting task whose own step's request the words now being tried as approve are for (_approving).
+        self.runtime.on_prepared = self.orchestrator.prepared
         self.approving_task: Any = None
         # One spoken goal, observed and re-planned round by round (voice_os.autopilot).
         self.autopilot = Autopilot(
@@ -374,7 +374,7 @@ class Actor:
         self.cancel = cancel
         self.runtime.cancel = cancel
         self.writer.cancel = cancel
-        self.field.cancel = cancel
+        self.field.cancel = self.forms.cancel = cancel
 
     def accept(self, transcript: str | None, *, microphone_open: bool = True) -> str:
         with self.schedules.turn():
@@ -1004,13 +1004,13 @@ class Actor:
         return "\n".join(line for line in lines if line)
 
     def _screen_text(self) -> str:
-        from voice_os.browse import page_text
+        from voice_os.awareness import window_text
 
         try:
             target = window_in_use(self.desktop)
             if target is None:
                 return ""
-            text = page_text(self.runtime.screen.words(target.wid))
+            text = window_text(self.runtime.screen, target.wid)
         except Exception:
             return ""
         return f"Text read on the front window: {text[:2500]}" if text else ""
