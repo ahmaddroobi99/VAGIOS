@@ -629,10 +629,12 @@ _GREEN = re.compile(r"\d+ passed.*(?<!\d)0 failed")
 
 
 def certification(repo: Path, base: str) -> dict[str, object]:
-    """Whether docs/TESTLOG.md at the base has an entry that names the base (or an earlier first-parent commit that
-    differs from it only under docs/) and records a run with "0 failed" over no named test file (a whole-suite run,
-    not a targeted one)."""
-    log = _text(RevTree(repo, base, "base").read("docs/TESTLOG.md"))
+    """Whether docs/TESTLOG.md or a docs/log.d test log entry file at the base has an entry that names the base (or an
+    earlier first-parent commit that differs from it only under docs/) and records a run with "0 failed" over no
+    named test file (a whole-suite run, not a targeted one)."""
+    at_base = RevTree(repo, base, "base")
+    entries = [path for path in at_base.list(devlogs.LOG_DIR) if path.endswith(".testlog.md")]
+    log = "\n".join(_text(at_base.read(path)) for path in ["docs/TESTLOG.md", *entries])
     green = [(section, line) for section in re.split(r"(?m)^(?=## )", log) for line in section.splitlines()
              if _GREEN.search(line) and "tests/test_" not in line]
     for commit in out(repo, "rev-list", "--first-parent", "--max-count=20", base).split():
@@ -643,8 +645,8 @@ def certification(repo: Path, base: str) -> dict[str, object]:
         if all(not name or name.startswith("docs/") for name in changed):
             return {"certified": True, "run_at": commit[:7], "evidence": evidence[0].strip()[:200],
                     "docs_only_since": commit != base}
-    return {"certified": False, "note": "no TESTLOG entry with a whole-suite run with 0 failed at the base, or at a "
-            "first-parent commit within 20 that differs from it only under docs/"}
+    return {"certified": False, "note": "no TESTLOG or docs/log.d test log entry with a whole-suite run with 0 "
+            "failed at the base, or at a first-parent commit within 20 that differs from it only under docs/"}
 
 
 def check_base(options: Options, check: Check) -> None:

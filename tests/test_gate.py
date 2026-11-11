@@ -1034,5 +1034,22 @@ class PathTests(unittest.TestCase):
         self.assertEqual(_path('+++ "b/tab\\there"'), "tab\there")
 
 
+class LogEntryCertificationTests(unittest.TestCase):
+    def test_a_whole_suite_run_in_a_testlog_entry_file_at_the_base_certifies_it(self):
+        repo = _repo(self)
+        _git(repo, "checkout", "-q", "main")
+        run_at = _git(repo, "rev-parse", "--short=7", "HEAD")
+        _write(repo, "docs/log.d/2026-11-11-integrate.testlog.md",
+               f"## gate run at {run_at}\n\n- pytest -q: 12 passed, 0 failed, 0 errors.\n")
+        _commit(repo, "docs(testlog): the run")
+        _git(repo, "tag", "-f", "base")
+        _git(repo, "checkout", "-q", "feature")
+        _git(repo, "reset", "-q", "--hard", "base")
+        code, report, out = _gate(repo, "--base", "base", "--checks", "base", "--require-certified")
+        self.assertEqual(code, 0, out)
+        [certification] = [c["detail"] for c in report["checks"] if c["name"] == "base"]  # type: ignore[union-attr]
+        self.assertEqual(certification["run_at"], run_at)
+
+
 if __name__ == "__main__":
     unittest.main()
