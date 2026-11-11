@@ -73,3 +73,14 @@ microphone driving, new external APIs, or deletion of user content.
   `b90df9b`: Codex's 887215c ported file by file, its reviewed defects fixed test-first (DECISIONS 2026-11-10).
   Not merged or pushed; it needs an independent review, then Ahmad's word. Schema 2 is one-way: back up
   `state/context.sqlite3` before running it. Results: TESTLOG 2026-11-10.
+
+## 2026-11-10 — DeepSeek through OpenRouter (`feat/deepseek-routes`)
+
+- Worktree `/home/ahmad/Desktop/OS/.claude/worktrees/deepseek-routes`, branch `feat/deepseek-routes`, base `f50a5fd`.
+  Not merged or pushed.
+- DeepSeek v4.1 flash (OpenRouter) answers plans, checks, summaries and code first. GPT-4o is behind it, then the
+  old providers, with the local model last. DeepSeek v4 pro (`openrouter-pro`) answers code changes, fixes and new
+  tests first (new purpose `change`). Reasoning-only replies are retried once with more room and never used as
+  answers. Labels name the model. DECISIONS and TESTLOG 2026-11-10; who sees what: docs/AUTONOMY.md.
+- [ ] Live check (MANUAL-PENDING): `./voice-os check` names "OpenRouter deepseek/deepseek-v4.1-flash", and one
+  autopilot goal and one "propose a change" answer from DeepSeek (`state/logs/model-usage.jsonl`).

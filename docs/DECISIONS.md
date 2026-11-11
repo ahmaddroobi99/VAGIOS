@@ -1495,3 +1495,44 @@ Written 2026-11-10 21:56 MST, after the independent review in main `state/backup
   the token prefixes, ...) is not searched; output is the same with and without that check over 351 files, and
   `_withhold` over this repository's .py files went from 6.9 s to 1.5 s. Known limit: a plural name with an unquoted
   value after `=` (`tokens = abc`) is not counted, so code such as `tokens = parts` is kept.
+
+## 2026-11-10 — DeepSeek through OpenRouter (`feat/deepseek-routes`, base `f50a5fd`)
+
+Ahmad (2026-11-10 23:0x MST): use DeepSeek through OpenRouter. His `OPENROUTER_API_KEY` is the only key; there is no
+DeepSeek key. The lead observed OpenRouter's model list at 23:1x: `deepseek/deepseek-v4.1-flash` (1M context, about
+$0.05/M in, $0.57/M out) and `deepseek/deepseek-v4-pro` (about $0.96/M in, $1.91/M out). A one-word call to flash
+answered in 0.56 s. Pro with `max_tokens` 20 returned content `None` (a reasoning model).
+
+- **Decision:** `openrouter` asks `deepseek/deepseek-v4.1-flash` first, then `openai/gpt-4o` (config/cloud-models.txt
+  and the code default). It is first on the `plan`, `check`, `summary` and `code` routes. The providers each route
+  had before follow in their old order, and the local model stays last.
+- **Decision: v4 pro only for code changes.** Pro is a new provider, `openrouter-pro`, on the same key. It is first
+  on a new purpose, `change`, which covers `propose_change`, `propose_fix` and `propose_tests` (patches, fixes,
+  testgen). Those produce a diff that is reviewed, approved and tested before anything changes. Extra reasoning
+  pays there, and waiting up to two minutes is acceptable. Plans and checks are spoken interactions where latency
+  matters. A replan of a long goal is still one short JSON plan, so it stays on flash. Explanations stay on `code`
+  (flash). A chain with no `change` route uses its `code` route, so older agent.txt files keep their behaviour.
+  Rejected: pro first on `code`. The brief asks for flash first there, and explanations do not need reasoning.
+  Rejected: pro as gpt-4o's fallback. It would only be asked when flash fails.
+- **Decision: reasoning models.** A provider may name a reasoning effort (`Provider.reasoning`). Pro gets
+  `reasoning: {effort: medium}`, at least 8,000 tokens and a 120 s timeout instead of 40 s. For any model, a reply
+  with empty content, a non-empty `reasoning` (or `reasoning_content`) field and `finish_reason` `length` is asked
+  once more with twice the room, at least 8,000 and at most 16,000 tokens. If it is still empty, the problem is
+  "OpenRouter spent its whole answer on reasoning and gave none." and the chain moves on. **The reasoning text is never
+  used as the answer.** It is a draft: speaking it, or parsing a plan from it, would act on thinking the model did
+  not commit to. The first attempt is logged as `ok: false`, `problem: "reasoning only"`.
+- **Decision: no-credit skip.** A provider is skipped for 10 minutes when every one of its models answered 402.
+  Before, the skip applied only to a provider with no fallback models. With gpt-4o now behind flash, the old rule
+  would never have skipped OpenRouter.
+- **Decision: labels name the model.** `CloudModel.label` is "OpenRouter deepseek/deepseek-v4.1-flash". It shows in
+  `model status`, "Routes: …", `chain.label` and a plan's source line. `openrouter` and `openrouter-pro` share the
+  name OpenRouter, so without the model they could not be told apart. Spoken problems keep the provider name alone
+  ("OpenRouter is rate limited right now."), which keeps them short.
+- **Decision:** `scripts/plan_eval.py` counts `openrouter-pro` as paid, so it is asked only with `--paid`. Without
+  this change, a pro run would have spent money without `--paid` (the test failed before the fix).
+- **Privacy:** OpenRouter forwards a DeepSeek request to an upstream host that it picks (DeepSeek's API or another
+  host serving the model), and that host receives the whole prompt. What a prompt may hold is unchanged and still
+  set by `cloud_page_text`, `cloud_command_output`, `cloud_screen_text`, `cloud_choice_text` and `cloud_files`, the
+  route lines and `providers local`. docs/AUTONOMY.md says this.
+- **Not done:** no live call from this branch (fake transports only). The 8,000 / 16,000 token and 120 s figures
+  are reasoned, not measured. Whether pro's code changes are better than flash's is untested (MANUAL-PENDING).

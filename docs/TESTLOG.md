@@ -2066,3 +2066,29 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
 - **Static checks:** `mypy --strict src`: Success: no issues found in 118 source files. `ruff check src tests
   scripts`: All checks passed! `scripts/capability_catalog.py --check`: up to date. `ptt.py` 1987,
   `autopilot.py` 1092, unchanged.
+
+## 2026-11-10 — DeepSeek through OpenRouter (`feat/deepseek-routes`, base `f50a5fd`, 23:09–23:25 MST)
+
+- **`ac1dba5`**: `tests/test_deepseek_routes.py` (11 tests, fake transports only, no network) and one new subtest in
+  `tests/test_plan_eval.py` (`--providers openrouter-pro` needs `--paid`). On an export of `f50a5fd`
+  (`exports/deepseek-f50a5fd`, PYTHONPATH=export) under the lock: **11 failed, 13 passed**. The failing tests:
+  the shipped routes ask flash for plan/check/summary/code and pro for change; flash then gpt-4o then Groq on 402;
+  status names each route's model; a proposed change asks the change route, or the code route without one;
+  pro's body (reasoning effort medium, max_tokens ≥ 8000, timeout ≥ 120 s); content None plus reasoning asked again
+  with 8000 tokens and the reasoning never answered; a reasoning-only model falls through to the next one; the
+  plan_eval PAID subtest. Two tests passed before too, and they guard existing behaviour: an empty answer without
+  reasoning is not retried, and a provider with no credit is skipped. All pass in the worktree.
+- **Changed expectations (intended):** `test_autonomy` labels now name the model ("Google Gemini gemini-x",
+  "Groq openai/gpt-oss-120b"). `test_routes`: "Routes: plan Groq openai/gpt-oss-120b.". `test_autonomy`'s
+  usage test pins the paid model without its new gpt-4o fallback.
+- **Targeted run** (23:19:13–23:20:46) under the lock: test_autonomy, test_choose, test_deepseek_routes, test_fixes,
+  test_folderpick, test_injection, test_makefiles, test_patches, test_patch_safety, test_phase7_flow, test_plan_eval,
+  test_private_state, test_routes, test_scenario, test_secret_withholding, test_sourcelinks (every test importing
+  llm, report, patches, fixes or testgen), test_agentjobs, test_parse_golden, test_voice_regression (models/
+  present), test_m2, test_capability_contract: **339 passed, 1665 subtests passed in 49.28s**. There is no
+  `tests/test_report.py`; the report module's importers are in this list.
+- **Static checks:** `mypy --strict src`: Success: no issues found in 118 source files. `ruff check src tests
+  scripts`: All checks passed! No capability changed (catalog not regenerated). `ptt.py` 1987, `autopilot.py`
+  1092, unchanged.
+- **MANUAL-PENDING:** no live OpenRouter call from this branch. The lead's 2026-11-10 smoke calls (flash "ready"
+  in 0.56 s; pro content None at max_tokens 20) are the only live evidence.
