@@ -7,18 +7,32 @@ an allowlisted program and sub-command, every flag is one that rule lists, and
 every other word is a plain relative name inside the approved project
 (no ``/`` at the start, no ``..``, no ``~``, nothing that looks like a key
 file). There is no shell, so ``|``, ``;``, ``&&``, ``$( )`` and redirections
-cannot exist: those characters are refused before splitting.
+cannot exist: those characters are refused before splitting. Those checks see
+only words, so when a reading command (tier 0 or 1, git's aside) runs, every
+word that names something in the project is looked up: a link, or a path
+through one, is refused, since cat, head, grep, ls, code and the others follow
+it out of the project; grep searches folders with -r, which follows no link
+it finds (-R would), and rg is never given -L.
 
 Risk is the rule's, in code: reading (git status, grep, ls, df, nvidia-smi,
 ros2 topic list) is tier 0, opening a path in VS Code is tier 1, anything that
 builds, runs project code or changes the repository (pytest, make, cmake,
 colcon, cargo, git add/switch/stash) is tier 2 and waits for "approve".
+A build target or script is known here only by its name: a make target, an
+npm run script, a Python script or its words, or a cmake --target whose name
+says publish, push, deploy, release or upload is tier 3 and waits for
+"approve submit", and one whose name holds install is refused, since an
+install can change the whole system (sudo inside a Makefile would reach the
+real one). The list cannot see inside a Makefile, package.json or script: a
+target named build that pushes still runs at tier 2.
 Deleting, privileges, network fetch-and-run, commits and pushes are not on
-the list at all and are refused by name. Commands run in the approved
-project folder, in their own process group (Stop ends them), with a time
-limit and secret-looking environment variables removed. The full output goes
-to state/commands/ (mode 600); what is spoken or shown to a model is a short,
-scrubbed tail, treated as untrusted data.
+the list at all and are refused by name. ``git fetch`` reaches only a remote
+the project already has: its one word is a plain remote name (never an
+address or a folder), and ``git remote`` must list it when it runs. Commands
+run in the approved project folder, in their own process group (Stop ends
+them), with a time limit and secret-looking environment variables removed.
+The full output goes to state/commands/ (mode 600); what is spoken or shown
+to a model is a short, scrubbed tail, treated as untrusted data.
 
 Questions about this computer rather than a project (uname -r, uptime -p,
 ip -brief address, ss -tuln, ps with a fixed column list, lscpu, lsblk,
@@ -45,6 +59,7 @@ from pathlib import Path
 from typing import Any
 
 from voice_os.devtools import _environment
+from voice_os.files import ApprovedRoot
 from voice_os.paths import STATE, open_private, private_dir
 from voice_os.projects import resolve
 
@@ -56,6 +71,7 @@ SPOKEN_LINES = 4
 OBSERVED_CHARS = 2400
 MAX_LINE = 200
 MAX_WORDS = 16
+REMOTES_SECONDS = 5.0
 
 _FORBIDDEN_MARKS = ("|", ";", "&", "$", "`", ">", "<", "\n", "\\", "(", ")", "{", "}", "'", '"')
 _OPERAND = re.compile(r"^[A-Za-z0-9_.:=,+@%*?\[\]-][A-Za-z0-9_./:=,+@%*?\[\]-]*$")
@@ -82,6 +98,16 @@ NEVER = frozenset(
     }
 )
 NEVER_GIT = frozenset({"push", "commit", "reset", "clean", "rebase", "merge", "rm", "gc", "filter-branch", "config"})
+# A remote's name as git fetch takes it: no ":", "/", "@", "?", "=" or "%" (an address) and no leading "." (a folder).
+_FETCH = ("git", "fetch")
+_REMOTE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}")
+# Rules whose words name what runs: every word (None), or only the word after a flag (cmake's --target).
+_NAMED_RUNS: dict[tuple[str, ...], str | None] = {("make",): None, ("npm", "run"): None, ("python3",): None,
+                                                  ("python",): None, ("cmake",): "--target"}
+# A name holding one of these may publish beyond this computer: tier 3. One holding "install" is refused.
+_PUBLISHES = ("publish", "push", "deploy", "release", "upload")
+# Flags left off because they follow links out of the project, and the flag that does not.
+_LINK_FLAGS = {("grep", "-R"): "-r"}
 
 
 @dataclass(frozen=True)
@@ -138,8 +164,8 @@ RULES: tuple[Rule, ...] = (
     _rule("tail", 0, "-n -[0-9]*", 3),
     _rule("cat", 0, "-n", 2),
     # -I skips binary files; with no folder named, -r searches the working folder (an --exclude-dir=.* glob would
-    # also exclude a "." given on the line, so voice_os.clispeak names none).
-    _rule("grep", 0, "-r -R -n -i -I -l -c -w -rn -rni -ri -in -nr -E -F -v --include=* --exclude=* --exclude-dir=* "
+    # also exclude a "." given on the line, so voice_os.clispeak names none). No -R: it follows every link it finds.
+    _rule("grep", 0, "-r -n -i -I -l -c -w -rn -rni -ri -in -nr -E -F -v --include=* --exclude=* --exclude-dir=* "
                      "-A -B -C -m", 4),
     _rule("rg", 0, "-n -i -l -c -w -F -t -g --type=* --glob=* -A -B -C -m", 4),
     # -not only negates a test, as in -not -path */.* (no -exec, -delete, -fprint or -prune).
@@ -192,6 +218,7 @@ RULES: tuple[Rule, ...] = (
     _rule("docker images", 0),
     # Tier 1: opens a window; reversible.
     _rule("code", 1, "-r -n -g", 2),
+    # Only from a remote the project has: a plain name (_REMOTE), listed by git remote when it runs (_remote_problem).
     _rule("git fetch", 1, "--all --prune", 1, paths=False),
     # Tier 2: runs project code, builds, or changes the working tree. Waits for approve.
     _rule("python3 -m pytest", 2, "-q -x -v -k -s --lf --ff -m --maxfail=*", 3),
@@ -222,15 +249,23 @@ RULES: tuple[Rule, ...] = (
 
 @dataclass(frozen=True)
 class CommandLine:
+    """A checked line; ``publishes`` is the target or script name that says it may publish (tier 3), else ""."""
+
     argv: tuple[str, ...]
     rule: Rule
+    publishes: str = ""
 
     @property
     def tier(self) -> int:
-        return self.rule.tier
+        return max(self.rule.tier, 3) if self.publishes else self.rule.tier
 
     def shown(self) -> str:
         return " ".join(self.argv)
+
+    def goal(self) -> str:
+        """What the step does, read inside "Say approve to ...", so it stays lower case."""
+        said = f"run {self.shown()}"
+        return f"{said}, which may publish or push outside this computer" if self.publishes else said
 
 
 def _match(words: list[str]) -> Rule | None:
@@ -243,12 +278,43 @@ def _match(words: list[str]) -> Rule | None:
     return best
 
 
+def _named_effect(words: list[str], rule: Rule) -> tuple[str, str]:
+    """("install" or "publish", the word) when a target or script name says so; ("", "") otherwise."""
+    if rule.prefix not in _NAMED_RUNS:
+        return "", ""
+    after = _NAMED_RUNS[rule.prefix]
+    rest = words[len(rule.prefix):]
+    if after is None:
+        names = [word for word in rest if not word.startswith("-")]
+    else:
+        names = [word for before, word in zip(rest, rest[1:], strict=False) if before == after]
+    for kind, found in (("install", ("install",)), ("publish", _PUBLISHES)):
+        for word in names:
+            if any(name in word.casefold() for name in found):
+                return kind, word
+    return "", ""
+
+
 def _operand_problem(token: str, rule: Rule) -> str:
+    if rule.prefix == _FETCH and not _REMOTE.fullmatch(token):
+        return ("git fetch takes only the name of a remote the project already has, such as origin, never an address "
+                "or a folder")
     if not _OPERAND.match(token):
         return f"{token} is not a plain name"
-    if rule.paths and (token.startswith(("/", "~")) or ".." in token.split("/")):
+    # git's <revision>:<path> names a file after its first ":" (git show HEAD:.env), VS Code's -g <file>:<line>
+    # before it: the path part gets every check the whole word gets.
+    places = (token, token.partition(":")[2]) if rule.prefix[0] == "git" and ":" in token else (token,)
+    return _place_problem(token, rule, places)
+
+
+def _place_problem(token: str, rule: Rule, places: tuple[str, ...]) -> str:
+    """Why ``token`` is refused when any of ``places`` (the word, or the parts of it naming a path) leads outside
+    the project or names a secret file ("" when none does). A NAME=value word (make PREFIX=/usr, a script's
+    out=~/x) and a -DNAME=value flag (cmake, colcon) name a path after their first "=", so that part is checked too."""
+    places = (*places, *(word.partition("=")[2] for word in places if "=" in word))
+    if rule.paths and any(place.startswith(("/", "~")) or ".." in place.split("/") for place in places):
         return f"{token} points outside the project"
-    if _SECRET_NAME.search(token):
+    if any(_SECRET_NAME.search(part) for place in (token, *places) for part in (place, *place.split(":"))):
         return f"{token} looks like a secret file"
     return ""
 
@@ -276,11 +342,22 @@ def parse_line(line: str) -> CommandLine | str:
     rule = _match(words)
     if rule is None:
         return f"{' '.join(words[:2])} is not on the command allowlist."
+    effect, named = _named_effect(words, rule)
+    if effect == "install":
+        return f"{' '.join(words)} is never run by Voice OS: installing can change the whole system; do it yourself."
     operands = 0
     for token in words[len(rule.prefix):]:
         if token.startswith("-"):
             if not rule.allows_flag(token):
+                instead = _LINK_FLAGS.get((rule.prefix[0], token))
+                if instead:
+                    return (f"{rule.prefix[0]} {token} follows links out of the project; say {rule.prefix[0]} "
+                            f"{instead}, which does not.")
                 return f"The flag {token} is not allowed for {' '.join(rule.prefix)}."
+            # cmake -DCMAKE_INSTALL_PREFIX=/usr: the define's value is a word like any other.
+            problem = _place_problem(token, rule, (token[2:],)) if token.startswith("-D") and "=" in token else ""
+            if problem:
+                return f"I did not run it: {problem}."
             continue
         problem = _operand_problem(token, rule)
         if problem:
@@ -292,7 +369,7 @@ def parse_line(line: str) -> CommandLine | str:
         script = next((word for word in words[1:] if not word.startswith("-")), "")
         if not script.endswith(".py"):
             return "Python runs only a .py file from the project."
-    return CommandLine(tuple(words), rule)
+    return CommandLine(tuple(words), rule, named if effect == "publish" else "")
 
 
 def tier_of(line: str) -> int:
@@ -378,6 +455,55 @@ def _argv(command: CommandLine, root: Path | None) -> list[str]:
     return argv
 
 
+def _remote_problem(command: CommandLine, root: ApprovedRoot) -> str:
+    """Why git fetch with a name is refused now: the name is none of the remotes ``git remote`` lists in the project
+    ("" when it is one, or when no name was given). git reads a word that names no remote as a folder or an address
+    (``git fetch other`` fetches from ./other), so the project's own remotes are read when the command runs."""
+    named = [word for word in command.argv[len(command.rule.prefix):] if not word.startswith("-")]
+    if command.rule.prefix != _FETCH or not named:
+        return ""
+    try:
+        listed = subprocess.run(["git", "remote"], cwd=root.path, env=_command_environment(), stdin=subprocess.DEVNULL,
+                                capture_output=True, text=True, timeout=REMOTES_SECONDS, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return f"I could not list the remotes of {root.name}, so I did not fetch."
+    remotes = listed.stdout.split() if listed.returncode == 0 else []
+    if named[0] in remotes:
+        return ""
+    have = ", ".join(remotes) or "none"
+    return (f"I did not run it: {named[0]} is not a remote of {root.name} (its remotes: {have}), and git fetch "
+            "takes only a remote the project already has.")
+
+
+def _link_problem(command: CommandLine, root: ApprovedRoot) -> str:
+    """Why a reading command is refused when it runs: a word names a link in the project, or a path through one, or
+    leads outside it ("" when none does). cat, head, grep, ls, code and the other readers (tier 0 and 1) follow a link
+    given to them, so a cloned project's notes -> ~/.ssh/... would be read out (voice_os.clispeak never follows one
+    either). git reads a link as the text it holds and refuses a path beyond one, so its words are not looked up;
+    a tier-2 command runs the project's own code, which can read anything, and is left to its approval."""
+    rule = command.rule
+    if not rule.paths or rule.tier > 1 or rule.prefix[0] == "git":
+        return ""
+    top = root.path.resolve()
+    for word in command.argv[len(rule.prefix):]:
+        if word.startswith("-"):
+            continue
+        # code -g <file>:<line> opens the file before the ":".
+        for name in dict.fromkeys((word, word.partition(":")[0])):
+            path = root.path
+            for part in Path(name).parts:
+                path = path / part
+                if path.is_symlink():
+                    return (f"I did not run it: {word} is a link or goes through one, and I read only files inside "
+                            f"{root.name}, never through a link.")
+                if not path.exists():
+                    break
+            else:
+                if not path.resolve().is_relative_to(top):
+                    return f"I did not run it: {word} is outside {root.name}."
+    return ""
+
+
 def run_command(arguments: dict[str, str], ctx: Any) -> str:
     checked = parse_line(arguments["line"])
     if isinstance(checked, str):
@@ -390,6 +516,9 @@ def run_command(arguments: dict[str, str], ctx: Any) -> str:
         return problem
     folder = root.path if root is not None else Path(getattr(ctx, "home", None) or Path.home())
     ctx.cancel.check()
+    problem = (_remote_problem(checked, root) or _link_problem(checked, root)) if root is not None else ""
+    if problem:
+        return problem
     private_dir(LOGS)
     started = time.monotonic()
     limit = READ_SECONDS if checked.tier == 0 else WORK_SECONDS
