@@ -2028,3 +2028,23 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
   commit 679b436". The earlier line is left as written, because this file is append-only (AGENTS.md §2).
 - **MANUAL-PENDING:** every step of `docs/PHASE8_M8_1_ACCEPTANCE.md` (now 1–7) and the live resource checks.
   Nothing here confirms GUI, microphone, real browser or Bridge behaviour.
+
+## 2026-11-10 — Phase 8 context and project memory port (`feat/p8-context-memory`, base `b90df9b`)
+
+- **Earlier commits** `3b336ed`–`e601283` (2026-11-08): per-file results in their commit bodies (fail-before lines
+  quoted there); main `state/backups/program/p8-context-memory.md`.
+- **`fd8d9d4`** (a folder correction drops the old folder's file): `tests/test_remember.py` 28 passed, 14 subtests.
+  Fail before (`e601283`): "Tuples differ: (…/Documents, PosixPath('…/Downloads/Resume_2026.pdf')) != (…/Documents,
+  None)"; on an export of `b90df9b`: "'I did not catch that.' != 'I will use Documents as the folder in use.'"
+- **`84d9ef5`** (merge plan test f, two tests): `tests/test_remember.py` 30 passed, 14 subtests. Pass on `fd8d9d4`
+  with no code change. On the `b90df9b` export both fail: "'I did not catch that.' != 'I will use Documents as the
+  folder in use.'" and "'Documents' not found in 'I remember, newest first: the folder Downloads in use. …'"
+- **Static checks** (21:30). `mypy --strict src` under the lock: **Success: no issues found in 118 source files**.
+  `ruff check src tests scripts`: **All checks passed!** `scripts/capability_catalog.py --check`:
+  `docs/CAPABILITIES.md is up to date`. `wc -l`: `ptt.py` 1987, `autopilot.py` 1092, unchanged.
+- **Full suite at `6ff8869`**, models/ present: `flock …/pytest.lock …/python -m pytest -q -p no:cacheprovider`, started
+  21:31:55, ended 21:35:02: **1902 passed, 1 warning, 5585 subtests passed in 177.23s**, exit 0. **PASS.**
+- **Probe** (no pytest): a file opened in project one and in project two, then "forget that" in two: rows left
+  `[('one', 'file'), ('one', 'place'), ('two', 'place')]`, so the path stays under one (recorded as a limit).
+- **MANUAL-PENDING:** nothing here was run against the live desktop, microphone, Bridge or the real
+  `state/context.sqlite3`.
