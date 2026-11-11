@@ -1023,6 +1023,29 @@ class GroupLeftoverTests(Fixture):
         self.assertEqual(self.actor.accept("what did codex say"),
                          f"Codex answered about Robotics-Sim: {ANSWER} The full answer is in {job.output}.")
 
+    def test_a_cancel_while_the_leftovers_end_keeps_the_answer(self):
+        """The job's first process answered and exited; while what it left is being ended (a child that ignores
+        SIGTERM holds the cleanup for the grace time), the job is already done: a cancel then finds nothing running,
+        and the answer is kept."""
+        with mock.patch.object(agentjobs, "GRACE_SECONDS", 1.0):
+            self.configure("codex", mode="leave")
+            self.assertTrue(self.ask_and_approve().startswith("Started Codex on Robotics-Sim"))
+            self.assertTrue(_wait(lambda: (self.fakes / "codex-child").is_file()))
+            child = int((self.fakes / "codex-child").read_text())
+            self.addCleanup(_kill, child)
+            record = self.record("codex")
+            assert record is not None
+            self.assertTrue(_wait(lambda: _gone(record["pid"]), 5))
+            time.sleep(0.2)
+            self.assertFalse(_gone(child), "the cleanup was already over: the race is not tested")
+            said = self.actor.accept("cancel the codex job")
+            self.assertTrue(_wait(lambda: _gone(child), 5), "what the job left in its group outlives it")
+        self.assertEqual(said, "No Codex job is running. The last one, on Robotics-Sim, is done.")
+        job = self.finished()
+        self.assertEqual((job.state, job.exit_code), ("done", 0))
+        self.assertEqual(self.actor.accept("what did codex say"),
+                         f"Codex answered about Robotics-Sim: {ANSWER} The full answer is in {job.output}.")
+
     def test_what_an_adopted_job_leaves_when_its_first_process_ends_is_ended(self):
         jobs = self.folder / "left-behind"
         with mock.patch.object(agentjobs, "GRACE_SECONDS", 0.3):
@@ -1123,6 +1146,31 @@ class SaveFailureTests(Fixture):
         self.assertEqual(self.actor.accept("what did codex say"),
                          "Codex could not finish on Robotics-Sim: Voice OS could not keep its record (No space left on "
                          "device), so I stopped it.")
+
+    def test_a_record_that_cannot_be_written_at_all_is_said_in_one_line_and_the_watcher_ends_cleanly(self):
+        """The disk stays full: the watcher's last save fails too. It says so in one line on stderr, with no
+        traceback, and the job is still let go of (failed, nothing running)."""
+        import contextlib
+        import io
+
+        self.configure("codex", mode="sleep")
+        asked = self.actor.accept("ask codex to inspect my robotics repository and explain the failing tests")
+        self.assertTrue(asked.startswith("Say approve submit"), asked)
+        uncaught: list[BaseException | None] = []
+        errors = io.StringIO()
+        with (mock.patch.object(Board, "save", side_effect=OSError(28, "No space left on device")),
+              mock.patch.object(threading, "excepthook", lambda hook: uncaught.append(hook.exc_value)),
+              contextlib.redirect_stderr(errors)):
+            said = self.actor.accept("approve submit")
+            self.assertTrue(_wait(lambda: self.board.running() == [] and not any(
+                thread.name.startswith("agent-job-") for thread in threading.enumerate()), 10))
+        self.assertEqual(said, "I could not keep a record of the Codex job, so I stopped it: No space left on device.")
+        self.assertEqual(uncaught, [])
+        lines = errors.getvalue().splitlines()
+        self.assertEqual(len(lines), 1, errors.getvalue())
+        self.assertRegex(lines[0], r"^agentjobs: could not save job \S+-codex-\S+: \[Errno 28\] No space left on "
+                                   r"device$")
+        self.assertNotIn("Traceback", errors.getvalue())
 
 
 class PrivateStateTests(Fixture):

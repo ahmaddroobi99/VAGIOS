@@ -60,6 +60,7 @@ import re
 import shutil
 import signal
 import subprocess
+import sys
 import threading
 import time
 import unicodedata
@@ -896,11 +897,11 @@ class Board:
         self._finish(job, None, False)
 
     def _finish(self, job: Job, code: int | None, timed_out: bool) -> None:
-        """The job's first process has ended (or no longer is the job's): what it left running in its group (a command
-        its agent ran) is ended while the group is still the job's own (_own_group), so nothing of the job outlives
-        its record where no Stop would reach it; then its state, answer and error are made final."""
-        if job.pid > 1 and not _gone(job.pid) and self._own_group(job):
-            self._end_group(job.pid, None, job)
+        """The job's first process has ended (or no longer is the job's): its state, answer and error are made final
+        and it is let go of first, so a cancel or Stop from then on finds it ended and cannot turn an answer into a
+        cancel; then what it left running in its group (a command its agent ran) is ended while the group is still the
+        job's own (_own_group), so nothing of the job outlives its record. A record that cannot be written is said in
+        one line (this runs in the watcher thread, where an error would end it with a traceback)."""
         folder = self.folder / job.id
         with self._lock:
             pending = job.state == RUNNING and not timed_out
@@ -913,7 +914,12 @@ class Board:
                 job.output = str(folder / "answer.txt")
             job.ended = job.ended or time.time()
             self._live.pop(job.id, None)
-        self.save(job)
+        try:
+            self.save(job)
+        except OSError as error:
+            print(f"agentjobs: could not save job {job.id}: {error}", file=sys.stderr, flush=True)
+        if job.pid > 1 and not _gone(job.pid) and self._own_group(job):
+            self._end_group(job.pid, None, job)
 
     # Stop.
     def _end_group(self, pgid: int, grace: float | None = None, job: Job | None = None) -> None:
