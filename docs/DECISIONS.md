@@ -2071,3 +2071,27 @@ first.
   `--cd` and one `--output-last-message` for Codex; `Board.start` refuses a job folder outside the home folder (the
   board's `home`, from the context, or Path.home()), one holding Voice OS's state, or a Codex `--cd` other than the
   job's folder (Claude Code's folder is its working folder, the job's).
+
+## 2026-11-11 — sec-s2-agent-jobs-lifecycle review rework (06:20 MST)
+
+Review `state/backups/program/s2-2026-11-11/sec-s2-agent-jobs-lifecycle.review.json` (request_changes).
+
+- **A pipeline's first step after Stop (must).** `Pipelines.begin(pipe, ctx, cancel)` reads the request's token
+  under its lock once the pipeline is in `_live`; cancelled, the pipeline ends cancelled ("you said stop") and no step
+  starts; `run_pipeline` then raises Cancelled, so "Stopped." is said. Every interleaving is covered: Stop marks the
+  token before `agentpipes.stop_all` takes the same lock to mark the pipelines on the board, and a step starts only
+  under that lock. No token is passed to later steps (their context's token can be a later utterance's).
+- **Codex's answer file.** Codex writes `--output-last-message` itself, outside its sandbox: `Board.start` wants it
+  to be `<jobs>/<id>/answer.txt`. A relative job folder is refused.
+- **Not a read boundary, said.** The Codex plan line now says its read-only sandbox can also read files outside the
+  folder (MAY), and docs/phase7/agents.md and USER_GUIDE say the folder refusal does not stop a steered agent reading
+  `state/` by absolute path or a symlink. A real boundary (a sandbox profile denying state/, or moving state/ out of
+  the checkout) is not built here.
+- **Never signal a process Voice OS did not start.** `same_process` needs a recorded start time (a job file with
+  ticks 0 is not adopted); `Board.cancel` checks an adopted job's identity under the lock and settles one whose
+  process ended instead of signalling it; `_end_group` re-checks before SIGTERM and before SIGKILL for adopted jobs,
+  the time limit included. Trade-off: when the adopted job's first process ends on SIGTERM, what remains of its
+  group gets no SIGKILL, since its members can no longer be told to be the job's.
+- **Look-alikes.** U+300A/B (and the vertical forms that fold to them), U+02C2/3, U+29FC/D and U+1438/1433 are
+  escaped too. Optional item 3: the window test now asserts the adoption comes before any background thread (the
+  model load starts hands-free) and before the main loop, still by reading `Panel.run`'s source (no GTK).

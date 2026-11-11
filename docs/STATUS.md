@@ -19,7 +19,10 @@ independent review; acceptance gate**.
   `.claude/worktrees/s2-agent-jobs-lifecycle`, base `24ad410`), pending review; not merged or pushed. No agent job
   reads a folder holding Voice OS's own `state/` (the `voice-os` root is refused, saying why); Stop reaches jobs a
   killed Voice OS left running (adopted at window start) and a job starting across a Stop; quoted test output and
-  answers keep no angle bracket; `Board.start` checks the job's folder. DECISIONS and TESTLOG 2026-11-11.
+  answers keep no angle bracket; `Board.start` checks the job's folder. Review rework 06:20 MST: a Stop as a
+  pipeline begins starts no step, Codex's answer file is checked, adopted jobs are signalled only while their pid is
+  theirs, and the plan says Codex's sandbox can read outside the folder (no read boundary). DECISIONS and TESTLOG
+  2026-11-11.
 
 - **screen-capture-private (F14), 2026-11-11 00:20 MST:** on `fix/screen-capture-private` (base `8eff52d`), pending review; not merged or pushed. No OCR read keeps a window picture on disk any more: `Screen.words` deletes its screenshot as soon as it is read, the add-on installer finds its buttons in the same picture held in memory (`Screen.shot`), and its failure pictures are gone. Record: `state/backups/program/overnight-2026-11-11/screen-capture-private.md`. Old `state/debug/*.png` files stay until Ahmad deletes them.
 

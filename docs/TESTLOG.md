@@ -2422,3 +2422,17 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
   test_autonomy, test_controls, test_packs, test_layla, test_dictation, test_orb, test_handsfree): **421 passed,
   1123 subtests, in 76.98 s**. `mypy --strict src`: Success, 123 files. ruff: clean. Catalog: up to date.
   ptt.py 1964, autopilot.py 1092 (unchanged).
+
+## 2026-11-11 06:20 MST — sec-s2-agent-jobs-lifecycle review rework, on e96d3f9
+
+- New tests: test_agentpipes StopRaceTests (Stop as the pipeline begins), test_agentjobs ProcessIdentityTests (2:
+  reused pid of an adopted job; job file with no start time), LastCheckTests (2: Codex answer file; relative
+  folder), QuotedDataTests (5 more look-alikes), and the five Codex plan expectations.
+- Before, on e96d3f9 under the lock: 13 failed (subtests included), 1 passed. The pipeline test: "Stopped." said and
+  a codex job still running on the board; the reused pid was signalled (cancel returned 0.01 s); the ticks-0 job was
+  adopted; `~/.bashrc` as --output-last-message and a relative folder started; U+300A/B, U+02C2/3, U+29FC/D,
+  U+1438/1433 kept. Plan wording: 5 failed on the old MAY text.
+- After, under the lock: test_agentjobs, test_agentpipes, test_bound_targets, test_target_faults, test_size_budget,
+  test_parse_golden, test_voice_regression, test_m2, test_browse, test_approvals, test_autonomy, test_controls,
+  test_packs, test_layla, test_dictation, test_orb, test_handsfree: **427 passed, 1135 subtests, in 62.63 s**.
+  `mypy --strict src`: Success, 123 files. ruff: clean. Catalog: up to date.
