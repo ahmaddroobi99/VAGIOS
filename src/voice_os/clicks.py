@@ -249,10 +249,15 @@ def context_phrase(label: str, context: str) -> str:
     return f" in a {kind}" + (f" that says {carried}" if carried else "")
 
 
+# Where run-together page words part: "deleteAccount", "DeleteAccount", "HTMLForm", "delete2".
+_WORD_BREAK = re.compile(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|(?<=[A-Za-z])(?=[0-9])|(?<=[0-9])(?=[A-Za-z])")
+
+
 def page_items(text: str) -> list[str]:
-    """The consequential words and phrases of page text about a control, in order, without one that a longer one
-    holds ("delete" beside "account delete")."""
-    items = in_order(_tokens(text))
+    """The consequential words and phrases of page text about a control (its words, a link's or form's path), in
+    order, without one that a longer one holds ("delete" beside "account delete"). Run-together words are parted
+    first, so "/deleteAccount" says "delete account"."""
+    items = in_order(_tokens(_WORD_BREAK.sub(" ", text)))
     return [item for item in items
             if not any(other != item and set(item.split()) <= set(other.split()) for other in items)]
 

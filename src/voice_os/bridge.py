@@ -43,6 +43,8 @@ MAX_ELEMENTS = 400
 MAX_NAME = 200
 # A control's dialog or form: its name and the path the form sends to.
 MAX_CONTEXT = 400
+# What a control shows: 200 characters, then each further word once, up to 200 more (content.js shownOf).
+MAX_SHOWN = 420
 MAX_TEXT = 2000
 POLL_SECONDS = 20.0
 # The add-on counts as connected while it has asked for work this recently.
@@ -207,7 +209,7 @@ def parse_snapshot(data: Any) -> Snapshot | str:
         if not isinstance(href, str) or len(href) > MAX_TEXT or (href and (
                 not href.startswith(("https://", "http://")) or any(mark in href for mark in "?# \t\n"))):
             return "a link in the report had a destination that is not a plain web address"
-        shown, around = _text(item.get("text", ""), MAX_NAME), _text(item.get("context", ""), MAX_CONTEXT)
+        shown, around = _text(item.get("text", ""), MAX_SHOWN), _text(item.get("context", ""), MAX_CONTEXT)
         if shown is None or around is None:
             return "a control in the report had words or a dialog that were not text, or too long"
         if width <= 0 or height <= 0:

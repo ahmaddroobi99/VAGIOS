@@ -222,7 +222,7 @@ class PageNamedControlTests(unittest.TestCase):
         decoy = parse_snapshot(DECOY)
         assert not isinstance(decoy, str), decoy
         self.assertEqual(decoy.elements[0].text, "Place order")
-        for broken in ({"text": 5}, {"text": "x" * 201}, {"context": ["dialog"]}, {"context": "x" * 401}):
+        for broken in ({"text": 5}, {"text": "x" * 421}, {"context": ["dialog"]}, {"context": "x" * 401}):
             with self.subTest(broken=str(broken)[:30]):
                 self.assertIsInstance(parse_snapshot({**PAGE, "elements": [{**DECOY["elements"][0], **broken}]}),
                                       str)
@@ -271,6 +271,21 @@ class PageNamedControlTests(unittest.TestCase):
         self.assertEqual(said, "The page also labels learn more order now, so I did not click. Say click learn more "
                                "again; I will ask for approve submit.")
         self.assertEqual(self.desk.clicks, [])
+
+    def test_a_run_together_path_names_its_effect(self):
+        # Review: /deleteAccount and /DeleteAccount are "delete account".
+        addon = self._connect({"snapshot": None})
+        for path in ("deleteAccount", "DeleteAccount", "account.delete2"):
+            with self.subTest(path=path):
+                addon.pages["snapshot"] = {**PAGE, "elements": [{**DELETE_LINK["elements"][0], "name": "Close",
+                                                                 "context": "", "href": f"https://x.test/{path}"}]}
+                actor = _actor(self.desk, screen=self.screen)
+                said = actor.accept("click close")
+                self.assertTrue(said.startswith("Say approve submit to click the close control, which the page also "
+                                                "labels "), said)
+                self.assertIn("delete", said)
+                self.assertEqual(actor.accept("reject"), "Rejected.")
+                self.assertEqual(self.desk.clicks, [])
 
     def test_an_ordinary_control_with_plain_text_and_link_stays_tier_one(self):
         page = {**PAGE, "elements": [
