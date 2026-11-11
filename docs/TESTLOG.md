@@ -2441,3 +2441,12 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
 - After, in the worktree under the lock, the same 31 files as before plus test_contracts (32): **834 passed, 2031
   subtests, 1 warning** (PyGIDeprecationWarning in test_orb, unrelated) in 57.83 s. `mypy --strict src`: Success, 123
   files. `ruff check src tests scripts`: All checks passed. Catalog: up to date.
+
+## 2026-11-11 07:15 MST — sec-s2-perception-verification round-2 should-fixes
+
+- Before, on the 24ad410 copy: `tests/test_perception.py tests/test_clicks.py -k "split_across or
+  confirming_labels"`: **4 failed, 1 passed** (the three split-phrase subtests and the clicks Stop test). Output:
+  `state/backups/program/s2-2026-11-11/sec-s2-perception-verification.round2-before.txt`.
+- After, in the worktree under the lock, the same 32 files: **836 passed, 2034 subtests, 1 warning** (test_orb
+  PyGIDeprecationWarning, unrelated) in 61.38 s. `mypy --strict src`: Success, 123 files. ruff: All checks passed.
+  ptt.py 1964, autopilot.py 1092.

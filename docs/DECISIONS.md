@@ -2099,3 +2099,18 @@ Review verdict request_changes (state/backups/program/s2-2026-11-11/sec-s2-perce
 - **A reader without the cancel parameter fails loudly:** `word_elements` re-raises TypeError instead of treating
   it as no words; called without a token, an old reader is read as before.
 - test_perception_paths: `unittest.main` moved below the new classes.
+
+## 2026-11-11 — sec-s2-perception-verification round-2 should-fixes (2026-11-11 07:15 MST)
+
+- **Risky phrases split across OCR runs are judged together** (`perception._joined_on_controls`). The OCR runs on
+  one leaf-sized named control (leaf_sized around their union) are joined in reading order; when together they add
+  a word or phrase that sends, pays or deletes (`clicks.consequential`: "check out", "sign up", "close account")
+  that the control's name does not say, they become one OCR phrase that is never the control's label, so "where is
+  check out" finds it at tier 3. Large elements (cards, panels) are not joined: their phrases stay apart. The
+  risky-word test in `same_place` now runs before the IoU test, so a tight box no longer hides it.
+- **The last two OCR reads in clicks.py take the token:** `observe_context(..., cancel)` (the confirm-label
+  window read, at bind time with the runtime's token and again in run_click) and `_shown(..., cancel)` re-raise
+  Cancelled. A Stop during the bind-time read ends with "I could not check that, so I did nothing." (the runtime's
+  binder rule); nothing is asked or clicked. ptt.py unchanged (1964).
+- Noted, not changed: the risky-word comparison is by surface form, so "Deleting" with OCR "Delete" keeps an extra
+  element (conservative).
