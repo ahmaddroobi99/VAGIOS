@@ -541,6 +541,43 @@ class LateCancelTests(PipelineFixture):
         self.assertIsNone(self.record("claude"))
 
 
+class EarlierAnswerTests(PipelineFixture):
+    def test_a_later_step_whose_earlier_answer_is_gone_does_not_start(self):
+        """Step 1's answer is emptied or removed after step 1 answered and before step 2 starts: step 2 would review
+        nothing, so it does not start and the pipeline fails there, saying why."""
+        real = agentjobs.checked
+        for how in ("emptied", "removed"):
+            with self.subTest(how):
+                self.forget_records()
+                entered, release = threading.Event(), threading.Event()
+
+                def held(arguments, ctx, entered=entered, release=release):
+                    if arguments["agent"] == "claude" and threading.current_thread().name.startswith("agent-pipeline-"):
+                        entered.set()
+                        release.wait(10)
+                    return real(arguments, ctx)
+
+                with mock.patch.object(agentjobs, "checked", held):
+                    self.approve()
+                    self.assertTrue(entered.wait(10))
+                    codex = self.board.latest("codex")
+                    assert codex is not None
+                    answer = self.folder / "jobs" / codex.id / "answer.txt"
+                    if how == "emptied":
+                        answer.write_text(" \n", encoding="utf-8")
+                    else:
+                        answer.unlink()
+                    release.set()
+                    saved = self.settled()
+                time.sleep(0.3)
+                self.assertIsNone(self.record("claude"))
+                self.assertEqual((saved["state"], [step["state"] for step in saved["steps"]]),
+                                 ("failed", ["done", "failed"]))
+                self.assertEqual(self.actor.accept("what did the pipeline find"),
+                                 "The pipeline on Robotics-Sim stopped at step 2 of 2, Claude Code: the answer of step "
+                                 "1, Codex, is empty or gone, so I started nothing.")
+
+
 class RestartTests(PipelineFixture):
     def _left(self, jobs: Path, first: str, second: str, job_state: str = "running", job_error: str = "") -> str:
         """A pipeline a Voice OS left running on disk: step 1's job (its process gone) and step 2."""

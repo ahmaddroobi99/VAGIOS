@@ -302,6 +302,11 @@ class Pipelines:
             if pipe.state != RUNNING:
                 return None
             problem = ready if isinstance(ready, str) else ""
+            # The words approved say this step is given the answers before it: with one emptied or removed since its
+            # step answered, it would be given nothing to work on, so it does not start.
+            lost = next(((number, label) for number, label, answer in earlier if not answer.strip()), None)
+            if not problem and lost is not None:
+                problem = f"the answer of step {lost[0]}, {lost[1]}, is empty or gone, so I started nothing"
             busy = self.jobs.running(stage.agent)
             if not problem and busy:
                 problem = f"{stage.label} was busy with another job, on {busy[0].name}, so I started nothing"
