@@ -2048,3 +2048,21 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
   `[('one', 'file'), ('one', 'place'), ('two', 'place')]`, so the path stays under one (recorded as a limit).
 - **MANUAL-PENDING:** nothing here was run against the live desktop, microphone, Bridge or the real
   `state/context.sqlite3`.
+
+## 2026-11-10 — p8-context-memory second review rework (2026-11-10 21:56 MST)
+
+- **`957edfb`** (StepNotes): `ProjectScopeTests.test_a_timed_out_steps_late_write_never_lands_in_the_next_project`.
+  Failed before (`1561f2c`): "Lists differ: [('two', 'file')] != []". Passes after. The reviewer's
+  `test_probe_enter.py` against the worktree: "step1: That timed out." / "step2: Opened two." / "rows: []", 1 passed.
+- **`0a25e97`** (forget in every scope): `ProjectScopeTests.test_forget_that_forgets_the_file_in_every_project_that_remembers_it`.
+  Failed before (`957edfb`): "b'Resume_2026' unexpectedly found in b'SQLite format 3…'". Passes after. The
+  reviewer's `probe_forget.py`: "path still in raw file: False", "two's notes after forget in one: {'project': 'two'}".
+- **`93cc2ed`**: `tests/test_contextstore.py` 33 passed, 26 subtests (test-only change, no fail-before).
+- **Targeted run** (21:55:38–21:56:13) under the lock: test_contextstore, test_remember, test_contracts, test_recall,
+  test_m2, test_parse_golden, test_voice_regression (models/ present), test_capability_contract, test_engine,
+  test_cancel_safety, test_faults, test_target_faults, test_bound_targets, test_task_approvals, test_autonomy,
+  test_prepared_specs: **313 passed, 851 subtests passed in 34.57s**. No new full run here (the coordinator runs it
+  on the combined branch).
+- **Static checks:** `mypy --strict src`: Success: no issues found in 118 source files. `ruff check src tests
+  scripts`: All checks passed! `scripts/capability_catalog.py --check`: up to date. `ptt.py` 1987,
+  `autopilot.py` 1092, unchanged.

@@ -1405,3 +1405,29 @@ M8.1 part 2).
   phrase that forgets the newest item at tier 0 (its reply names what was forgotten).
 - **History.** Codex's own runs on 887215c (1752 passed without models/, ruff clean) were unreviewed, and mypy was
   not run there.
+
+
+## 2026-11-10 — Phase 8 context and memory port: second review rework (`feat/p8-context-memory`)
+
+Written 2026-11-10 21:56 MST, after the independent review in main `state/backups/program/p8-context-memory.review2.json`
+(changes requested). This corrects the "Limits, for Ahmad" of the 2026-11-10 entry above, which is left as written
+(append-only):
+
+- **Limit (c) was a real leak, now fixed (`957edfb`).** A step that times out keeps running on its worker until it
+  next checks its token, and could write the notes after the step's write-through; the next step that brought
+  another project into use then stored that write under the other project. **Decision:** `Runtime.notes` is a
+  `StepNotes` dict, and a change made on a step's worker after that step's own token was cancelled (time limit
+  or Stop) raises `Cancelled` instead, as the worker's next token check would. **Alternatives not taken:** writing
+  unsynced changes into the current scope before each step (a late write can still land during or after a later
+  step, in whatever project is in use then); having `enter()` write carried items into the old scope (breaks the
+  item opened by the step that brings a project into use). **Remaining edge:** a late worker that changes a value
+  inside a note in place (for example appending to a list it already holds) is not stopped; no such write after
+  a last token check is known.
+- **Limit (a) was a privacy regression, now fixed (`0a25e97`).** "Forget that" (and "that is wrong", which uses the
+  same `ContextStore.forget`) now takes the forgotten files and folders out of every project's remembered items,
+  in one transaction, as Phase 7's rule says (19115bf). **Decision:** "forget this project" (`forget_scope`) is
+  left as it is: it forgets one project's memory and does not touch another project's, even where both name the
+  same file.
+- **Kept as recorded:** (b) every session without a project shares `session:legacy` (b90df9b's behaviour);
+  (d) "that is wrong" is a generic tier-0 phrase that forgets only the newest remembered item and names it.
+- The migration tests now give empty approved roots (`93cc2ed`).
