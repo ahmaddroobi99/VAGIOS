@@ -912,6 +912,93 @@ class BinarySecretTests(unittest.TestCase):
                 self.assertTrue(any(found["path"] == "large.txt" for found in _advice(report, "secrets")), out)
 
 
+class StatusFileTests(unittest.TestCase):
+    def test_a_batch_may_overwrite_or_remove_its_status_file_from_the_base(self):
+        repo = _repo(self)
+        _write(repo, "docs/status.d/feature.md", "# feature\n\n- open\n")
+        _commit(repo, "docs(status): feature")
+        _git(repo, "tag", "-f", "base")
+        _write(repo, "docs/status.d/feature.md", "# feature\n\n- in review\n")
+        code, report, out = _gate(repo, "--base", "base", "--checks", "append_only,logs", "--strict-logs")
+        self.assertEqual(code, 0, out)
+        _commit(repo, "docs(status): in review")
+        (repo / "docs/status.d/feature.md").unlink()
+        code, report, out = _gate(repo, "--base", "base", "--checks", "append_only,logs", "--strict-logs",
+                                  "--integrator")
+        self.assertEqual(code, 0, out)
+
+    def test_a_log_entry_from_the_base_stays_immutable(self):
+        repo = _repo(self)
+        _write(repo, "docs/log.d/2026-11-10-feature.decisions.md", "## old\n\n- chose\n")
+        _commit(repo, "docs: old entry")
+        _git(repo, "tag", "-f", "base")
+        (repo / "docs/log.d/2026-11-10-feature.decisions.md").unlink()
+        self.assertEqual(_gate(repo, "--base", "base", "--checks", "append_only", "--integrator")[0], 1)
+
+
+class CollectRoundTwoTests(unittest.TestCase):
+    def test_an_entry_that_quotes_another_entrys_marker_does_not_hide_it(self):
+        repo = _repo(self)
+        quoted = "<!-- collected from docs/log.d/2026-11-11-z.testlog.md -->"
+        _write(repo, "docs/log.d/2026-11-11-a.testlog.md", f"## a\n\n{quoted}\n- a quotes it\n")
+        _write(repo, "docs/log.d/2026-11-11-z.testlog.md", "## z\n\n- z ran\n")
+        _commit(repo, "docs: entries")
+        code, report, out = _gate(repo, "--collect", "--integrator")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(len(report["collected"]), 2, out)  # type: ignore[arg-type]
+        log = (repo / "docs/TESTLOG.md").read_text(encoding="utf-8")
+        self.assertIn("- z ran", log)
+        self.assertEqual(log.splitlines().count(quoted), 1, log)
+        code, report, out = _gate(repo, "--collect", "--integrator")
+        self.assertEqual((code, report["collected"]), (0, []), out)
+
+    def test_a_marker_named_inside_a_sentence_does_not_count(self):
+        repo = _repo(self)
+        _write(repo, "docs/log.d/2026-11-11-a.testlog.md",
+               "## a\n\n- the marker <!-- collected from docs/log.d/2026-11-11-z.testlog.md --> is written\n")
+        _write(repo, "docs/log.d/2026-11-11-z.testlog.md", "## z\n\n- z ran\n")
+        _commit(repo, "docs: entries")
+        code, report, out = _gate(repo, "--collect", "--integrator")
+        self.assertEqual(code, 0, out)
+        self.assertIn("- z ran", (repo / "docs/TESTLOG.md").read_text(encoding="utf-8"))
+
+    def test_an_entry_that_is_not_utf8_is_a_usage_error_with_a_message(self):
+        repo = _repo(self)
+        (repo / "docs/log.d").mkdir(parents=True)
+        (repo / "docs/log.d/2026-11-11-feature.testlog.md").write_bytes(b"## x\n\n- \xff\n")
+        _commit(repo, "docs: entry")
+        code, _, out = _gate(repo, "--collect", "--integrator")
+        self.assertEqual(code, 2, out)
+        self.assertIn("UTF-8", out)
+        self.assertNotIn("Traceback", out)
+
+
+class EntryNameRoundTwoTests(unittest.TestCase):
+    def test_an_entry_file_with_an_impossible_date_is_advised(self):
+        for name in ("2026-99-99-feature.testlog.md", "2026-02-30-feature.decisions.md"):
+            with self.subTest(name=name):
+                repo = _repo(self)
+                _write(repo, f"docs/log.d/{name}", "## x\n")
+                code, report, out = _gate(repo, "--base", "base", "--checks", "logs")
+                self.assertEqual(code, 0, out)
+                [advice] = _advice(report, "logs")
+                self.assertIn("date", str(advice["message"]))
+                self.assertEqual(_gate(repo, "--base", "base", "--checks", "logs", "--strict-logs")[0], 1)
+
+    def test_an_entry_file_named_for_another_batch_is_advised(self):
+        repo = _repo(self)
+        _write(repo, "docs/log.d/2026-11-11-other.testlog.md", "## x\n")
+        _write(repo, "docs/status.d/other.md", "# other\n")
+        code, report, out = _gate(repo, "--base", "base", "--checks", "logs", "--strict-logs")
+        self.assertEqual(code, 0, out)
+        advice = _advice(report, "logs")
+        self.assertEqual({found["path"] for found in advice},
+                         {"docs/log.d/2026-11-11-other.testlog.md", "docs/status.d/other.md"}, out)
+        self.assertTrue(all("feature" in str(found["message"]) for found in advice), out)
+        code, report, out = _gate(repo, "--base", "base", "--checks", "logs", "--strict-logs", "--integrator")
+        self.assertEqual((code, report["advisories"]), (0, []), out)
+
+
 class PathTests(unittest.TestCase):
     def test_a_path_with_a_space_is_reported_without_gits_trailing_tab(self):
         repo = _repo(self)

@@ -311,7 +311,8 @@ def _first_difference(old: list[bytes], new: list[bytes]) -> int | None:
 
 def check_append_only(options: Options, base: Tree, trees: list[Tree], check: Check) -> None:
     """docs/DECISIONS.md and docs/TESTLOG.md keep the base's text line for line, byte for byte, in HEAD, the index
-    and the working tree; and an entry file the base has (docs/log.d, docs/status.d) is unchanged."""
+    and the working tree; and a docs/log.d entry file the base has is unchanged (a docs/status.d file is its batch's
+    to overwrite)."""
     found: dict[tuple[str, int, str], list[str]] = {}
     for path in APPEND_ONLY:
         before = base.read(path)
@@ -545,9 +546,15 @@ def check_revert(options: Options, check: Check) -> None:
 def check_logs(options: Options, base: Tree, trees: list[Tree], check: Check) -> None:
     """Per-batch entry files (voice_os.devlogs): a branch that is not the integrator's does not edit
     docs/DECISIONS.md, docs/TESTLOG.md or docs/STATUS.md, and names its entry files by the pattern. Advisory unless
-    --strict-logs, until AGENTS.md §2 says so (docs/process/PS2_WORKFLOW.md §6)."""
-    for finding in devlogs.findings(base, trees, integrator=options.integrator):
-        check.add(Violation("logs", finding.message, finding.fix, finding.path))
+    --strict-logs, until AGENTS.md §2 says so (docs/process/PS2_WORKFLOW.md §6). An entry file named for another batch
+    than the branch's last name part is advice in every mode."""
+    branch = git(options.repo, "symbolic-ref", "--short", "-q", "HEAD", check=False).stdout.strip()
+    for finding in devlogs.findings(base, trees, integrator=options.integrator, branch=branch.rsplit("/", 1)[-1]):
+        violation = Violation("logs", finding.message, finding.fix, finding.path)
+        if finding.advice:
+            check.advice.append(violation)
+        else:
+            check.add(violation)
     check.detail["mode"] = "strict" if options.strict_logs else "advisory"
     check.detail["integrator"] = options.integrator
 
