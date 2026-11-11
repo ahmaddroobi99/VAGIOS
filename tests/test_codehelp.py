@@ -194,6 +194,31 @@ class RepositoryConfigTests(unittest.TestCase):
         self.assertEqual(said, "I did not run git in demo: its git configuration puts the working tree outside the "
                                "project (core.worktree), and I read only inside it.")
         self.assertNotIn("SECRET-OUTSIDE", said)
+        # The same folder named relative to the git folder (demo/.git/../../outside) is outside too.
+        subprocess.run(["git", "-C", str(root), "config", "core.worktree", "../../outside"], check=True)
+        self.assertEqual(_git(root, "diff"), (-1, said))
+
+    def test_a_submodule_checkout_is_read_and_not_refused(self):
+        # A submodule's git folder is the superproject's .git/modules/<name>, whose config has the relative
+        # core.worktree ../../../sub: it is the project itself, counted from that folder.
+        base = Path(tempfile.mkdtemp())
+        lib = base / "lib"
+        git = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "protocol.file.allow=always"]
+        subprocess.run(["git", "init", "-q", "-b", "main", str(lib)], check=True)
+        (lib / "a.py").write_text("a = 1\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(lib), *git, "add", "a.py"], check=True)
+        subprocess.run(["git", "-C", str(lib), *git, "commit", "-q", "-m", "lib"], check=True)
+        top = base / "top"
+        subprocess.run(["git", "init", "-q", "-b", "main", str(top)], check=True)
+        subprocess.run(["git", "-C", str(top), *git, "submodule", "add", "-q", str(lib), "sub"], check=True,
+                       capture_output=True)
+        sub = top / "sub"
+        worktree = subprocess.run(["git", "-C", str(sub), "config", "core.worktree"], capture_output=True,
+                                  text=True).stdout.strip()
+        self.assertEqual(worktree, "../../../sub")
+        (sub / "a.py").write_text("a = 2\n", encoding="utf-8")
+        code, status = _git(sub, "status", "--porcelain=v1")
+        self.assertEqual((code, status.split()), (0, ["M", "a.py"]))
 
     def test_status_and_diff_run_no_command_the_repository_config_names(self):
         root, marks = hostile_repository(Path(tempfile.mkdtemp()))

@@ -12,7 +12,7 @@ signature program through format.pretty %G?, and a filter driver named "a=b").
   first "=", so a driver named "a=b" would escape it.
 - The config is read first (``git config --list``, which runs nothing). If it cannot be read in time (an included
   file that never ends), git is not run: the read fails closed and says why. A core.worktree that is not the
-  project itself is refused too, so git never reads files outside the approved project.
+  project itself (a relative one counted from the real git folder) is refused too, so git never reads files outside the approved project.
 - diff, log, show and blame get --no-textconv (and --no-ext-diff where git takes it); diff and status skip
   submodules, whose own config is not checked.
 - The environment loses every inherited GIT_ variable (GIT_DIR, GIT_EXTERNAL_DIFF, GIT_CONFIG_PARAMETERS could
@@ -76,11 +76,21 @@ def _config(root: Path, env: Mapping[str, str]) -> list[tuple[str, str]] | None:
     return entries
 
 
-def _outside(root: Path, value: str) -> bool:
-    """A configured core.worktree that is not the project folder (a relative one counts from the .git folder)."""
+def _outside(root: Path, value: str, env: Mapping[str, str]) -> bool:
+    """A configured core.worktree that is not the project folder. A relative one counts from the real git folder
+    (``git rev-parse --absolute-git-dir``): a submodule's is the superproject's .git/modules/<name>, whose
+    core.worktree ../../../<name> is the submodule itself. Not knowing the git folder counts as outside."""
     place = Path(value).expanduser()
     if not place.is_absolute():
-        place = root / ".git" / place
+        try:
+            found = subprocess.run(["git", "-C", str(root), "rev-parse", "--absolute-git-dir"], capture_output=True,
+                                   timeout=CONFIG_SECONDS, env=dict(env), stdin=subprocess.DEVNULL, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            return True
+        folder = found.stdout.decode("utf-8", errors="replace").strip()
+        if found.returncode != 0 or not folder:
+            return True
+        place = Path(folder) / place
     try:
         return place.resolve() != root.resolve()
     except OSError:
@@ -94,7 +104,7 @@ def prepare(root: Path, arguments: Sequence[str], base: Mapping[str, str]) -> Pr
     if entries is None:
         return (f"I did not run git in {root.name}: its git configuration could not be read in time, so I cannot be "
                 "sure that nothing it names would run.")
-    if any(name == "core.worktree" and _outside(root, value) for name, value in entries):
+    if any(name == "core.worktree" and _outside(root, value, env) for name, value in entries):
         return (f"I did not run git in {root.name}: its git configuration puts the working tree outside the project "
                 "(core.worktree), and I read only inside it.")
     drivers = sorted({name.rpartition(".")[0] for name, _value in entries
