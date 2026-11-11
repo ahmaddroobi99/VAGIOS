@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -25,29 +26,35 @@ class AuditLog:
             self._load_last(path)
         # Every record appended or loaded so far, including ones dropped from memory.
         self.count = len(self.records)
+        # A timed-out step's worker can append from its own thread while a request appends from another.
+        self._lock = threading.Lock()
 
     def mark(self) -> int:
         """A position to pass to since() later."""
         return self.count
 
     def since(self, mark: int) -> list[dict[str, Any]]:
-        """Records appended after mark (as many as are still in memory)."""
-        new = self.count - mark
-        return self.records[-new:] if new > 0 else []
+        """Records appended after mark (as many as are still in memory), without the rows a worker wrote late for
+        an earlier step that timed out ("late", voice_os.runtime.Runtime._late): they are not this request's."""
+        with self._lock:
+            new = self.count - mark
+            items = self.records[-new:] if new > 0 else []
+        return [item for item in items if not item.get("late")]
 
     def append(self, record: dict[str, Any]) -> dict[str, Any]:
         payload = {"ts": _now(), **record}
         if self.source:
             payload.setdefault("source", self.source)
         clean: dict[str, Any] = redact(payload)
-        self.records.append(clean)
-        self.count += 1
-        if len(self.records) > KEEP:
-            # A long session must not grow without bound.
-            del self.records[: len(self.records) - KEEP // 2]
-        if self.path is not None:
-            # Mode 600 when the log is new: it holds what was asked and done.
-            append_private(self.path, json.dumps(clean, ensure_ascii=True) + "\n")
+        with self._lock:
+            self.records.append(clean)
+            self.count += 1
+            if len(self.records) > KEEP:
+                # A long session must not grow without bound.
+                del self.records[: len(self.records) - KEEP // 2]
+            if self.path is not None:
+                # Mode 600 when the log is new: it holds what was asked and done.
+                append_private(self.path, json.dumps(clean, ensure_ascii=True) + "\n")
         return clean
 
     def last_failure(self) -> str:

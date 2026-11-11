@@ -226,7 +226,8 @@ class StepOutcomeTests(unittest.TestCase):
 
         def slow(arguments, ctx):
             calls.append(arguments["action"])
-            time.sleep(0.3)
+            # Past its limit and the 0.4 s after it: one that ends within those says its own result (_once).
+            time.sleep(0.8)
             return "Scrolled down."
 
         slow_page = replace(CAPABILITIES["page_control"], run=slow, timeout_s=0.05)
