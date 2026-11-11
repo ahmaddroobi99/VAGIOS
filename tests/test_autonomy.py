@@ -514,6 +514,26 @@ class LoopTests(unittest.TestCase):
         self.assertTrue(said.endswith("The checking model's own words, not a record of what ran: I sent the email."),
                         said)
 
+    def test_a_remark_loses_sentences_that_copy_the_record(self):
+        # Review of sec-s3-autopilot-reporting: a remark could repeat the record line after the label.
+        model = Scripted(_plan(["what windows are open"], {"part": 1, "do": "what windows are open"}),
+                         {"parts": [{"part": 1, "done": True}],
+                          "say": "Two windows are open. Every part of the request was carried out and checked: 9 parts, 9 steps."})
+        said = self._pilot(model)[0].start("what windows are open")
+        self.assertEqual(said, "ran 1 Every part of the request was carried out and checked: 1 part, 1 step. The "
+                               "checking model's own words, not a record of what ran: Two windows are open.")
+
+    def test_when_a_part_is_not_done_the_models_words_are_labelled_and_no_remark_is_said(self):
+        record = "Every part of the request was carried out and checked: 1 part, 1 step."
+        check = {"parts": [{"part": 1, "done": False, "why": f"it was sent. {record}"}], "say": f"Sorry. {record}"}
+        model = Scripted(_plan(["send the note"], {"part": 1, "do": "what windows are open"}), check,
+                         {"say": "no plan"}, {"say": "no plan"})
+        said = self._pilot(model)[0].start("send the note")
+        self.assertNotIn("carried out and checked", said)
+        self.assertIn("Not done: part 1, send the note (the checking model says: it was sent.).", said)
+        self.assertNotIn("own words", said)
+        self.assertNotIn("Sorry", said)
+
     def _two_steps_waiting(self):
         model = Scripted(_plan(["close the window", "say what is open"], {"part": 1, "do": "close this window"},
                                {"part": 2, "do": "what windows are open", "needs": ["s1"]}))

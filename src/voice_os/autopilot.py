@@ -65,6 +65,7 @@ from voice_os.taskplan import (
     PlanStep,
     TaskPlan,
     build_plan,
+    checker_words,
     depends_on,
     goal_problems,
     parse_json,
@@ -862,8 +863,8 @@ class Autopilot:
                 continue
             number = item.get("part")
             if isinstance(number, int) and not isinstance(number, bool) and 1 <= number <= len(plan.parts):
-                judged[number] = (item["done"], " ".join(str(item.get("why") or "").split())[:200])
-        say = " ".join(scrub(str(data.get("say") or "")).split())[:600]
+                judged[number] = (item["done"], checker_words(str(item.get("why") or ""), 200, "the checking model says: "))
+        say = checker_words(scrub(str(data.get("say") or "")), 600)
         return judged, say
 
     def _repeats(self, session: Session, step: PlanStep) -> bool:
@@ -981,7 +982,7 @@ class Autopilot:
                                + (["Say resume the task to try again."] if self._retryable(session) else []))
         # A tail that already begins with the last reply replaces it; otherwise both are said.
         head = tail if tail and last and tail.startswith(last) else " ".join(text for text in (last, tail) if text)
-        remark = f"The checking model's own words, not a record of what ran: {answer}" if answer else ""
+        remark = f"The checking model's own words, not a record of what ran: {answer}" if answer and not missing else ""
         return " ".join(text for text in (head, closing, remark) if text)
 
     def _retryable(self, session: Session) -> bool:

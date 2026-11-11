@@ -318,7 +318,7 @@ class CheckAndLimitsTests(unittest.TestCase):
                          {"parts": [{"part": 1, "done": False, "why": "the folder was only opened"}]},
                          {"say": "no plan"}, {"say": "no plan"})
         said = Autopilot(model, Runs().hooks()).start("organize my downloads folder")
-        self.assertIn("Not done: part 1, organize my downloads folder (the folder was only opened).", said)
+        self.assertIn("Not done: part 1, organize my downloads folder (the checking model says: the folder was only opened).", said)
 
     def test_parts_no_command_can_do_are_said_and_never_faked(self):
         model = Scripted({"parts": ["open firefox", "complete this form"],
