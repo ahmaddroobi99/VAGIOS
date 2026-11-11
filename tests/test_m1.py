@@ -258,7 +258,7 @@ class ActorTests(unittest.TestCase):
             return None
 
         actor = Actor(desk, CancelToken(), spawn=spawn)
-        self.assertEqual(actor.accept("pause listening"), "Paused.")
+        self.assertEqual(actor.accept("pause listening"), "Paused. Say Layla, resume to go on.")
         self.assertEqual(
             actor.accept("open mousepad"),
             "Layla is paused. Say resume listening.",

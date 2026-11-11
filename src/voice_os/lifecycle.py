@@ -217,19 +217,23 @@ def take_request(path: Path) -> bool:
     return True
 
 
-def raise_window(title: str = "Voice OS") -> bool:
-    """Bring the running window forward. The title must match exactly."""
+def raise_window(title: str = "") -> bool:
+    """Bring the running window forward. The title must match exactly; without one, her name ("Layla") is tried
+    first, then "Voice OS", the title before 2026-11-10."""
+    titles = [title] if title else ["Layla", "Voice OS"]
     try:
-        found = subprocess.run(
-            ["xdotool", "search", "--name", f"^{title}$"], capture_output=True, text=True, timeout=3, check=False
-        )
-        ids = found.stdout.split()
-        if not ids:
-            return False
-        done = subprocess.run(["xdotool", "windowactivate", ids[0]], capture_output=True, timeout=3, check=False)
+        for name in titles:
+            found = subprocess.run(
+                ["xdotool", "search", "--name", f"^{name}$"], capture_output=True, text=True, timeout=3, check=False
+            )
+            ids = found.stdout.split()
+            if ids:
+                done = subprocess.run(["xdotool", "windowactivate", ids[0]], capture_output=True, timeout=3,
+                                      check=False)
+                return done.returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False
-    return done.returncode == 0
+    return False
 
 
 def quiet_output(log: Path, limit: int = 1_000_000) -> None:

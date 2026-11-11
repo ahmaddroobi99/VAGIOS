@@ -445,7 +445,7 @@ class Actor:
         if text in _PAUSE:
             self.paused = True
             self.phase = "paused"
-            return self._say("Paused.")
+            return self._say("Paused. Say Layla, resume to go on.")
         if (text in _FIELD_RESUME or (text == "resume" and self.field.paused)) and not (
             self.writer.drafting or self.page.drafting
         ) and (self.field.drafting or self.field.last_target is not None):

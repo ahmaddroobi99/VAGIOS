@@ -76,6 +76,7 @@ TITLES = {
 }
 # A question waits in the same place as an approval (voice_os.ptt.Actor.about_line: "I asked: …").
 QUESTION_TITLE = "Waiting for your answer"
+PAUSED_LISTENING = "Paused · say “Layla, resume”"
 # The circle pulses only in these; at rest the orb is still and costs no drawing.
 ANIMATED = frozenset({"Listening", "Speaking", "Working"})
 
@@ -242,7 +243,8 @@ class OrbModel:
         recent = bool(replied) and now - self.reply_at <= REPLY_SECONDS
         question = replied.endswith("?") and now - self.reply_at <= QUESTION_SECONDS
         said = f"“{heard}”" if heard else ""
-        resting = TITLES.get(self.state, self.state)
+        # Paused in hands-free still listens for "Layla, resume", and the orb says so.
+        resting = PAUSED_LISTENING if self.state == "Paused" and self.microphone else TITLES.get(self.state, self.state)
         if self.approval_text:
             asked = self.approval_text.startswith("I asked:")
             title, body, expanded = QUESTION_TITLE if asked else TITLES["Approval"], self.approval_text, True

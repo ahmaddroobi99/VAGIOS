@@ -697,6 +697,16 @@ def page_grammar() -> str:
     return json.dumps([*_in_model(_page_phrases()), "[unk]"])
 
 
+# Paused in hands-free, the microphone listens only for these (voice_os.handsfree, voice_os.panel).
+PAUSED_PHRASES = ("layla resume", "layla resume listening", "hey layla resume", "hey layla resume listening",
+                  "resume layla", "stop", "stop layla", "layla stop", "cancel")
+
+
+def paused_grammar() -> str:
+    """The whole grammar while paused: her name with resume, and the stop words; any other sound is unknown."""
+    return json.dumps([*PAUSED_PHRASES, "[unk]"])
+
+
 @lru_cache(maxsize=1)
 def _command_set() -> frozenset[str]:
     return frozenset(command_phrases())

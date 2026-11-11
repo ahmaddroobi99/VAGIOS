@@ -4,14 +4,20 @@ It is on unless you turned it off (the window's switch, settings.json, or
 "Layla, hands free off"); the window and the orb say the microphone is on. A
 command must start with her name: "Layla", "hey Layla", "hi Layla", "hello
 Layla", "ok Layla"; the older names "AIOS", "hey AIOS" and "computer" still
-work. For FOLLOW_SECONDS after the reply to an addressed command the next words
-need no name, so "Layla, open YouTube" then "search for robotics" works. After that a conversation goes on for CONVERSATION_SECONDS of
-quiet: commands, sentences of commands and autopilot goals need no name, each one
-renewing it, while other speech is ignored; "that's all" ends it at once.
-Without the name, only these act: stop words, the words of a waiting
-approval or VS Code question, "resume listening" while paused, and dictation
-while it is on (dictated words are typed into the proven field, as with the
-button). Listening pauses while Voice OS speaks and while the button is held.
+work. For FOLLOW_SECONDS after the reply to an addressed command the next
+words need no name, so "Layla, open YouTube" then "search for robotics" works.
+After that a conversation goes on for CONVERSATION_SECONDS of quiet: commands,
+sentences of commands and autopilot goals need no name, each one renewing it,
+while other speech is ignored; "that's all" ends it at once. Without the name,
+only these act: stop words, the words of a waiting approval or VS Code
+question, and dictation while it is on (dictated words are typed into the
+proven field, as with the button). Listening pauses while Voice OS speaks and
+while the button is held.
+
+Paused ("Layla, pause listening") still listens, with the lamp and orb saying
+so, but only for "Layla, resume" (or "resume, Layla") and the stop words; the
+window decodes with a grammar of just those, and every other word is dropped:
+not acted on, not shown, not kept.
 """
 
 from __future__ import annotations
@@ -37,8 +43,11 @@ _STOP = frozenset({"stop", "cancel", "cancel everything", "stop listening", "sto
 # Heard for "AIOS" and never the first word of an ordinary sentence, so one of them is enough.
 _DISTINCT = frozenset({"ios", "aios"})
 # A question for the local model: "Layla, what is a kalman filter".
-_ASKS = re.compile(r"^(?:what|why|how|who|when|where|which|is|are|can|could|should|does|did|do|will|would|tell me|"
-                   r"explain|define|describe|please)\b")
+# Only explicit asks: "layla is my sister" and "layla can come tomorrow" are sentences about someone called Layla.
+_ASKS = re.compile(r"^(?:what|why|how|tell me|explain|define|describe)\b")
+# While paused, only her name with one of these resumes (a television saying "resume" does not).
+_RESUME = frozenset({"resume", "resume listening"})
+_RESUME_AFTER = frozenset({"resume layla", "resume listening layla"})
 _ANSWERS = frozenset({"approve", "approve step", "approve submit", "reject", "reject step", "yes", "no", "yeah", "nope"})
 
 
@@ -57,7 +66,7 @@ def addressed(heard: str) -> tuple[str, bool]:
     """
     text = " ".join(normalize(heard).replace("[unk]", " ").split())
     rest, woke = strip_wake(text)
-    if woke and rest and text.split()[0] == "layla" and not _for_her(rest):
+    if woke and rest and text.split()[0] in {"layla", "i"} and not _for_her(rest):
         # Her bare name before words that are no command, question or answer is a sentence: Ryan's "lay it on the
         # table" was heard as "layla on the toggle" (synthetic, 2026-11-10). "hey Layla" and the others still count.
         return text, False
@@ -160,6 +169,11 @@ class Gate:
     def admit(self, heard: str, actor: Any) -> str | None:
         self.renew = False
         rest, woke = addressed(heard)
+        if actor.paused:
+            # Paused: only a stop, or her name with resume ("Layla, resume"), is taken; nothing else is.
+            if rest in _STOP or (woke and rest in _RESUME):
+                return rest
+            return "resume" if rest in _RESUME_AFTER else None
         if woke:
             self.follow_until = self.clock() + FOLLOW_SECONDS
             self.talk_until = self.clock() + CONVERSATION_SECONDS
@@ -171,8 +185,6 @@ class Gate:
             return None
         if text in _STOP:
             return text
-        if actor.paused:
-            return text if "resume" in text.split() else None
         if actor.field.drafting or actor.writer.drafting or actor.page.drafting:
             return text
         waiting = (
@@ -255,7 +267,8 @@ class HandsFree:
         heard = self.decode(audio)
         text = self.gate.admit(heard, self.actor)
         if text is None:
-            if heard.strip():
+            # While paused nothing that was not "Layla, resume" is shown either: it is dropped here, unkept.
+            if heard.strip() and not self.actor.paused:
                 self.ignored(heard)
             return "ignored"
         self.act(text)

@@ -61,7 +61,14 @@ from voice_os.orb import (
     window_xid,
     work_area,
 )
-from voice_os.parse import command_grammar, is_command_phrase, is_page_command, page_grammar
+from voice_os.parse import (
+    PAUSED_PHRASES,
+    command_grammar,
+    is_command_phrase,
+    is_page_command,
+    page_grammar,
+    paused_grammar,
+)
 from voice_os.paths import AUDIT, COMMAND_MODEL, ROOT, STATE
 from voice_os.ptt import Actor
 from voice_os.screen import Screen
@@ -146,6 +153,8 @@ def _clip(text: str, limit: int = 160) -> str:
 NEAR_TIE = 1.0
 MEMORY_SECONDS = 60
 SCREEN_SECONDS = 3
+# Paused in hands-free: the lamp and orb say what still listens (AGENTS.md: the indicator is always visible).
+PAUSED_LINE = "Paused: listening only for “Layla, resume”. Nothing else is heard or kept. The microphone is on."
 # After Voice OS speaks, hands-free waits this long so it does not hear its own last word.
 ECHO_SECONDS = 0.6
 
@@ -210,6 +219,9 @@ def decode_hold(transcriber: Any, audio: bytes, mode: str, log: Callable[[str], 
     """
     if not audio:
         return ""
+    if mode == "paused":
+        # Paused: one pass with the tiny grammar and nothing logged; only a whole phrase of it counts.
+        return _whole(_readings(transcriber, audio, paused_grammar()), PAUSED_PHRASES.__contains__) or ""
     if mode == "commands":
         readings = _readings(transcriber, audio, command_grammar())
         whole = _whole(readings, is_command_phrase)
@@ -872,7 +884,8 @@ class Panel:
         self.actor.paused = True
         self.actor.phase = "paused"
         self.pause.set_label("Resume")
-        self._show("Paused", "Paused. The microphone is off.")
+        listening = self.hands_free is not None and self.hands_free.running
+        self._show("Paused", PAUSED_LINE if listening else "Paused. The microphone is off.")
         self._apply_board()
 
     def _begin(self) -> None:
@@ -1076,7 +1089,7 @@ class Panel:
         """The lamp and line when nothing is happening."""
         if self.hands_free is not None and self.hands_free.running:
             if self.actor.paused:
-                return "Paused", "Paused: the microphone is off. Click Resume to listen again."
+                return "Paused", PAUSED_LINE
             if self.actor.runtime.pending is not None or self.actor.forms.pending is not None:
                 return "Approval", f"Waiting for you: {self.actor.about_line()} Say approve or reject. The microphone is on."
             hint = self.actor.resume_hint()
@@ -1145,8 +1158,7 @@ class Panel:
             and not self.holding
             and not self.speaking
             and not self.collect_draft
-            # Paused means the microphone is off, hands-free or not.
-            and not self.actor.paused
+            # Paused still listens, only for "Layla, resume" and stop (_decode_mode, handsfree.Gate).
             and time.monotonic() >= self._quiet_until
         )
 
@@ -1159,6 +1171,8 @@ class Panel:
             or self.actor.addon_wait
             or self.actor.session
         )
+        if self.actor.paused:
+            return "paused"
         return "free" if busy else ("page" if self.actor.site_mode else "commands")
 
     def _hands_free_act(self, text: str) -> None:
@@ -1227,6 +1241,8 @@ class Panel:
         GLib.idle_add(self._apply_board)
 
     def _apply_board(self) -> bool:
+        # A spoken pause or resume changes the button too.
+        self.pause.set_label("Resume" if self.actor.paused else "Pause")
         plan, approval, last = self.actor.board_lines()
         shown = plan if plan.lower().startswith("plan:") else f"Plan: {plan}"
         self.plan_line.set_text(_clip(shown))

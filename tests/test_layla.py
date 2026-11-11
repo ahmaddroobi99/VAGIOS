@@ -257,11 +257,139 @@ class HandsFreeAnswersTests(unittest.TestCase):
         self.assertEqual(replies[0], ("stop", "Stopped."))
         self.assertEqual(replies[1], ("stop layla", "Stopped."))
         self.assertEqual(replies[2], ("open firefox", "(ignored)"))
-        self.assertEqual(replies[3], ("pause listening", "Paused."))
-        self.assertEqual(replies[4], ("open firefox", "(ignored)"))
-        self.assertEqual(replies[5], ("resume listening", "Listening resumed."))
+        self.assertEqual(replies[3], ("pause listening", PAUSED_SAID))
+        # While paused nothing else is acted on, and it is not even shown as heard.
+        self.assertEqual(replies[4], ("resume listening", "Listening resumed."))
+        self.assertEqual(len(replies), 5)
         self.assertFalse(actor.paused)
         self.assertEqual(desk.keys, [])
+
+
+PAUSED_SAID = "Paused. Say Layla, resume to go on."
+
+
+class PausedListeningTests(unittest.TestCase):
+    """Paused in hands-free: the microphone listens only for "Layla, resume" (and stop), shown on the lamp and orb;
+    everything else is dropped unshown and unkept (Ahmad's no-mouse goal, review of 2026-11-10)."""
+
+    def setUp(self):
+        desk, _page = _desk()
+        self.actor = _actor(desk)
+        self.gate = Gate(Clock())
+
+    def test_the_gate_takes_only_her_name_with_resume_or_a_stop(self):
+        self.actor.paused = True
+        # A television saying "resume" no longer unpauses her.
+        for heard in ("resume", "resume listening", "open firefox", "layla open firefox", "and resume the video",
+                      "layla what time is it", "approve"):
+            with self.subTest(heard=heard):
+                self.assertIsNone(self.gate.admit(heard, self.actor))
+        self.assertEqual(self.gate.admit("layla resume", self.actor), "resume")
+        self.assertEqual(self.gate.admit("hey layla resume listening", self.actor), "resume listening")
+        self.assertEqual(self.gate.admit("resume layla", self.actor), "resume")
+        self.assertEqual(self.gate.admit("stop", self.actor), "stop")
+        self.assertEqual(self.gate.admit("layla stop", self.actor), "stop")
+
+    def test_the_loop_keeps_listening_and_drops_other_words_unshown(self):
+        self.actor.paused = True
+        acted: list[str] = []
+        shown: list[str] = []
+        heard = ["open firefox", "my password is hunter2", "layla resume"]
+        loop = HandsFree(record=lambda _keep_going: bytes(MIN_AUDIO_BYTES), decode=lambda _audio: heard.pop(0),
+                         act=acted.append, ignored=shown.append, ready=lambda: True, actor=self.actor,
+                         gate=self.gate)
+        self.assertEqual([loop.once(), loop.once(), loop.once()], ["ignored", "ignored", "acted"])
+        self.assertEqual(acted, ["resume"])
+        self.assertEqual(shown, [])
+
+    def test_the_window_listens_while_paused_with_a_tiny_grammar_and_says_so(self):
+        from voice_os.panel import Panel, decode_hold, paused_grammar
+
+        fake = mock.Mock(hands_free_on=True, _closed=False, _worker_alive=False, holding=False, speaking=False,
+                         collect_draft=False, _quiet_until=0.0)
+        fake.actor.paused = True
+        self.assertTrue(Panel._hands_free_ready(fake))
+        self.assertEqual(Panel._decode_mode(fake), "paused")
+        grammar = json.loads(paused_grammar())
+        self.assertIn("layla resume", grammar)
+        self.assertIn("stop", grammar)
+        self.assertLessEqual(len(grammar), 16)
+
+        class Ears:
+            def __init__(self, reading: str) -> None:
+                self.reading = reading
+                self.grammars: list[str | None] = []
+
+            def choices(self, _audio: bytes, grammar: str | None, count: int = 5) -> list[tuple[str, float]]:
+                self.grammars.append(grammar)
+                return [(self.reading, 1.0)]
+
+            def transcribe(self, _audio: bytes, grammar: str | None = None) -> str:
+                raise AssertionError("no free pass while paused")
+
+        ears = Ears("layla resume")
+        self.assertEqual(decode_hold(ears, b"x", "paused"), "layla resume")
+        self.assertEqual(ears.grammars, [paused_grammar()])
+        self.assertEqual(decode_hold(Ears("stop [unk]"), b"x", "paused"), "")
+        fake.hands_free.running = True
+        fake.memory_note = ""
+        state, line = Panel._resting(fake)
+        self.assertEqual(state, "Paused")
+        self.assertIn("listening only for “Layla, resume”", line)
+        self.assertTrue(line.endswith("The microphone is on."))
+
+    def test_the_orb_says_paused_and_listening_for_resume(self):
+        from voice_os.orb import OrbModel
+
+        model = OrbModel()
+        model.show("Paused", "Paused: listening only for “Layla, resume”. Nothing else is heard or kept. "
+                             "The microphone is on.")
+        self.assertTrue(model.microphone)
+        self.assertEqual(model.view().title, "Paused · say “Layla, resume”")
+        model.show("Paused", "Paused. The microphone is off.")
+        self.assertFalse(model.microphone)
+        self.assertEqual(model.view().title, "Paused · microphone off")
+
+    def test_a_voice_pause_and_resume_need_no_click(self):
+        replies, _desk_, actor = HandsFreeAnswersTests()._run(["layla pause listening", "resume", "open firefox",
+                                                               "layla resume"])
+        self.assertEqual(replies, [("pause listening", PAUSED_SAID), ("resume", "Listening resumed.")])
+        self.assertFalse(actor.paused)
+
+
+class NarrowWakeTests(unittest.TestCase):
+    def test_her_bare_name_in_a_sentence_about_someone_called_layla_does_not_wake(self):
+        for heard in ("layla is my sister", "layla can be annoying", "layla will be here soon", "layla did you see that",
+                      "layla can come tomorrow", "layla who is that", "layla please", "i layla went home",
+                      "i layla blah blah"):
+            with self.subTest(heard=heard):
+                self.assertFalse(addressed(heard)[1])
+
+    def test_her_bare_name_before_a_command_or_an_explicit_question_wakes(self):
+        self.assertEqual(addressed("layla what time is it"), ("what time is it", True))
+        self.assertEqual(addressed("layla how far along are you"), ("how far along are you", True))
+        self.assertEqual(addressed("layla tell me a joke"), ("tell me a joke", True))
+        self.assertEqual(addressed("i layla open firefox"), ("open firefox", True))
+        self.assertEqual(addressed("i layla"), ("", True))
+        # The greeting forms still count at once, as "hey AIOS" did.
+        self.assertEqual(addressed("hey layla is it raining"), ("is it raining", True))
+
+
+class RaiseWindowTests(unittest.TestCase):
+    def test_the_running_window_is_raised_by_her_name_first_then_the_old_title(self):
+        from voice_os.lifecycle import raise_window
+
+        searched: list[str] = []
+
+        def run(argv, **_kwargs):
+            if argv[1] == "search":
+                searched.append(argv[-1])
+                return mock.Mock(stdout="42\n" if argv[-1] == "^Voice OS$" else "", returncode=0)
+            return mock.Mock(stdout="", returncode=0)
+
+        with mock.patch("voice_os.lifecycle.subprocess.run", side_effect=run):
+            self.assertTrue(raise_window())
+        self.assertEqual(searched, ["^Layla$", "^Voice OS$"])
 
 
 if __name__ == "__main__":
