@@ -200,5 +200,36 @@ class ReadAndSearchTests(unittest.TestCase):
         self.assertEqual(search_report(self.library, "demo", "withheld")[1], "0 files")
 
 
+# Source and documents with such words in their names, and credential files that keep their protection.
+SOURCE_NAMES = ("id_generator.py", "id_utils.ts", "token.py", "src/token.rs", "refresh_token.py", "jwt-token.ts",
+                "service_account.py", "passwd.c", "keys/__init__.py", "app/credentials/views.py", "docs/token.md")
+CREDENTIAL_NAMES = ("id_ed25519", "token.json", "token.txt", "service-account.json", ".pgpass", "keys/server.pem",
+                    "keys/notes.txt", "credentials/app.json", "github_token")
+
+
+class SourceNameTests(unittest.TestCase):
+    def test_source_files_named_for_tokens_or_keys_are_read(self):
+        for name in SOURCE_NAMES:
+            with self.subTest(name=name):
+                self.assertFalse(is_secret(Path(name)))
+        for name in CREDENTIAL_NAMES:
+            with self.subTest(name=name):
+                self.assertTrue(is_secret(Path(name)))
+
+    def test_a_source_file_named_for_a_token_is_explained(self):
+        root = Path(tempfile.mkdtemp())
+        (root / "token.py").write_text('"""Token counting for prompts."""\n\ndef count(text):\n    return len(text)\n',
+                                       encoding="utf-8")
+        said, _evidence = read_report(FileLibrary((ApprovedRoot("demo", root),)), "demo", "token.py")
+        self.assertEqual(said, "token.py, 4 lines. It says: Token counting for prompts.")
+
+    def test_file_plans_still_protect_every_name_reads_refuse(self):
+        home = Path(tempfile.mkdtemp())
+        checks = fileplan._Checks(home, ())
+        for name in (*CREDENTIAL_NAMES, *SECRET_NAMES, *SECRET_PATHS):
+            with self.subTest(name=name):
+                self.assertIn(fileplan.protection(checks, PurePosixPath("Documents", name)), (fileplan.SECRET, fileplan.HIDDEN))
+
+
 if __name__ == "__main__":
     unittest.main()

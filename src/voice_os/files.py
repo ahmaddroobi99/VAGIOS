@@ -53,12 +53,18 @@ _READ = re.compile(r"^(?:read|summarize)\s+(?:the\s+)?(?:file|document)\s+(.+)$"
 _PLAN = re.compile(r"^plan\s+(?:a\s+)?change(?:\s+to\s+(.+))?$")
 _IN_ROOT = re.compile(r"^(?P<body>.+?)\s+in\s+(?:the\s+)?(?P<root>.+)$")
 # Names of files that hold keys, passwords or tokens (secret_name; voice_os.fileplan protects the same names).
-_SECRET_WORDS = re.compile(r"password|passwd|secret|credential|service[_-]?account", re.IGNORECASE)
+_SECRET_WORDS = re.compile(r"password|secret|credential", re.IGNORECASE)
+# Names that hold a secret unless the file is source code or a document (token.py, id_generator.py, passwd.c).
+_SECRET_DATA_WORDS = re.compile(r"passwd|service[_-]?account", re.IGNORECASE)
+_CODE_SUFFIXES = (".py", ".pyi", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".go", ".rs", ".java", ".kt", ".kts",
+                  ".scala", ".c", ".h", ".cc", ".cpp", ".hpp", ".cs", ".rb", ".php", ".swift", ".sh", ".bash", ".zsh",
+                  ".lua", ".pl", ".ex", ".exs", ".dart", ".vue", ".svelte", ".html", ".css", ".md", ".rst", ".adoc")
 _SECRET_FILES = frozenset({".netrc", ".pgpass", ".npmrc", ".pypirc", "cookies.sqlite", "logins.json", "logins.db",
                            "key3.db", "key4.db", "cert9.db"})
 SECRET_SUFFIXES = (".pem", ".key", ".p12", ".pfx", ".kdbx", ".kdb", ".gpg", ".asc", ".age", ".ovpn", ".jks",
                    ".keystore", ".ppk", ".p8", ".wallet", ".keytab", ".token")
-# Folders whose files are all secret, wherever they are (is_secret).
+# Folders whose files are all secret, wherever they are (is_secret); a source file or document in one that is not
+# hidden (keys/__init__.py, app/credentials/views.py) is not.
 SECRET_FOLDERS = frozenset({"keys", "keyring", "keyrings", "wallet", "wallets", "secrets", "credentials", ".ssh",
                             ".gnupg", ".password-store", ".aws", ".kube", ".docker"})
 # A secret's name before ":" or "=", with or without a value: a line that has one is withheld (_withhold).
@@ -475,28 +481,36 @@ def project_bundle(
     return Bundle(root.name, tuple(tree), tuple(files), tuple(heads), skipped, left_out, head_lines)
 
 
-def secret_name(name: str) -> bool:
+def secret_name(name: str, *, strict: bool = False) -> bool:
     """A file or folder name that looks like it holds a key, password or token: the one name test of is_secret and
     of voice_os.fileplan (which protects such files from moves and renames). Private keys (id_* but not .pub),
     tokens (token.json, github_token), kubeconfig, service accounts, key, certificate, password-store, encrypted
-    and VPN files, browser login stores, .env files, and names with password, passwd, secret or credential in them."""
+    and VPN files, browser login stores, .env files, and names with password, passwd, secret or credential in them.
+    Source code and documents (token.py, id_generator.py, passwd.c, service_account.py) are not secret by the id_,
+    token, kubeconfig, passwd and service-account rules unless ``strict`` (voice_os.fileplan) is set."""
     low = name.casefold()
     stem = low.split(".", 1)[0]
+    if (low.startswith(".env") or low in _SECRET_FILES or low.endswith(SECRET_SUFFIXES)
+            or _SECRET_WORDS.search(low) is not None):
+        return True
+    if not strict and low.endswith(_CODE_SUFFIXES):
+        return False
     return (
-        low.startswith((".env", "kubeconfig"))
-        or low in _SECRET_FILES
-        or low.endswith(SECRET_SUFFIXES)
+        low.startswith("kubeconfig")
         or (low.startswith("id_") and not low.endswith(".pub"))
         or stem == "token"
         or stem.endswith(("_token", "-token"))
-        or _SECRET_WORDS.search(low) is not None
+        or _SECRET_DATA_WORDS.search(low) is not None
     )
 
 
-def is_secret(path: Path) -> bool:
+def is_secret(path: Path, *, strict: bool = False) -> bool:
     """A file Voice OS never reads, lists, searches or sends: its name looks secret (secret_name), or it is inside a
-    folder that holds keys or passwords (SECRET_FOLDERS)."""
-    return secret_name(path.name) or any(part.casefold() in SECRET_FOLDERS for part in path.parts[:-1])
+    folder that holds keys or passwords (SECRET_FOLDERS), unless it is source code or a document in a folder that is
+    not hidden. ``strict`` (voice_os.fileplan) makes no exception for source code."""
+    code = not strict and path.name.casefold().endswith(_CODE_SUFFIXES)
+    return secret_name(path.name, strict=strict) or any(
+        part.casefold() in SECRET_FOLDERS and (part.startswith(".") or not code) for part in path.parts[:-1])
 
 
 def _allow_root(base: Path, raw: str) -> Path | None:

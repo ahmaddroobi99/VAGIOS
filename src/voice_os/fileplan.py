@@ -281,7 +281,7 @@ def _secretish(parts: tuple[str, ...]) -> bool:
     voice_os.files.is_secret, which file reads and searches use too."""
     from voice_os.files import is_secret, secret_name
 
-    return any(secret_name(part) for part in parts) or is_secret(Path(*parts))
+    return any(secret_name(part, strict=True) for part in parts) or is_secret(Path(*parts), strict=True)
 
 
 def _in_project(checks: _Checks, folder: PurePosixPath) -> bool:
