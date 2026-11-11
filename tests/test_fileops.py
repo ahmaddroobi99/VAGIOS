@@ -307,6 +307,23 @@ class OrganizeTests(FileOpsCase):
         self.assertTrue(said.startswith("I would move 3 files into Documents/Robotics"), said)
         self.assertFalse((self.home / "Documents" / "Robotics").exists())
 
+    def test_topic_words_match_whole_words_only(self):
+        ai = _touch(self.home / "Desktop" / "ai notes.txt")
+        _touch(self.home / "Desktop" / "email draft.txt")
+        _touch(self.home / "Desktop" / "maintenance plan.md")
+        _touch(self.home / "Desktop" / "across the board.txt")
+        _touch(self.home / "Documents" / "robots.txt")
+        self.remember()
+        said = self.say("organize my ai notes")
+        self.assertTrue(said.startswith("Say approve to move 1 file into"), said)
+        self.assertEqual([operation.source for operation in self.waiting_plan().moves()],
+                         [str(ai.relative_to(self.home))])
+        self.say("reject")
+        self.assertIn("I found no", self.say("organize my ros notes"))
+        # A plural s still matches: "robot" finds robots.txt.
+        said = self.say("organize my robot notes")
+        self.assertTrue(said.startswith("Say approve to move 1 file into"), said)
+
 
 class CollisionTests(FileOpsCase):
     def test_collisions_are_skipped_for_the_whole_batch_and_nothing_is_written_over(self):
