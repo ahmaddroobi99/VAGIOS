@@ -21,6 +21,14 @@ is not failed, and the task is left interrupted, so "resume the task" (or a
 plan's "continue the plan") goes on from it. A step that may have happened
 unconfirmed is never repeated. Limits: MAX_STEPS steps, MAX_SECONDS in all,
 and no command more than MAX_REPEATS times in one task.
+
+Plan validation (Phase 8 M8.2, plan_problem) refuses the whole task before
+anything runs when a step needs a step that does not come after it ran (a
+dependency on itself, a later step or none), states a permission its tier
+does not give, or declares no verification (no check, no level, no expected
+outcome). After each step ran, its checkpoint (voice_os.taskstore
+.StepCheckpoint: outcome, evidence and what it produced, read from
+Hooks.observed) is written to the task store.
 """
 
 from __future__ import annotations
@@ -32,8 +40,9 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from voice_os.contracts import ActionSpec, Outcome, result_from_records
-from voice_os.taskstore import StoredTask, TaskStore
+from voice_os.contracts import APPROVALS, VERIFY_LEVELS, ActionResult, ActionSpec, Outcome, result_from_records
+from voice_os.snapshot import ContextSnapshot
+from voice_os.taskstore import StepCheckpoint, StoredTask, TaskStore
 
 MAX_STEPS = 10
 MAX_SECONDS = 300.0
@@ -69,6 +78,8 @@ class Hooks:
     # The stored spec of the step about to run, then None once it ran: the runtime runs that spec instead of planning
     # the step's words again (voice_os.runtime.Runtime.hold).
     hand: Callable[[ActionSpec | None], None] = lambda _spec: None
+    # The desktop after a step ran (voice_os.runtime.Runtime.observed), for its checkpoint; None when not read.
+    observed: Callable[[], ContextSnapshot | None] = lambda: None
 
 
 def check_limits(steps: list[str]) -> str:
@@ -78,6 +89,33 @@ def check_limits(steps: list[str]) -> str:
     repeated = [step for step, count in Counter(steps).items() if count > MAX_REPEATS]
     if repeated:
         return f"The task repeats {repeated[0]} more than {MAX_REPEATS} times, so I did not start it."
+    return ""
+
+
+def plan_problem(steps: Sequence[str], specs: Sequence[ActionSpec | None],
+                 needs: Sequence[Sequence[int]] = ()) -> str:
+    """Why a plan may not start, as a sentence naming the step, or "". Nothing runs here.
+
+    Dependencies: ``needs[i]`` are the step numbers (from 1) step i+1 needs; each must come before it, so a plan
+    whose needs point at itself, a later step or no step (and so any cycle) is refused. Permissions: a step's
+    approval is the one its tier gives (contracts.APPROVALS); the tier itself is the registry's (Hooks.spec and
+    Hooks.stale). Verification: a step with a spec names the check that verifies it, the level that check reaches
+    and what is true afterwards. A step with no spec (the actor's own phrase) is checked when it runs."""
+    for number, step in enumerate(steps, 1):
+        needed = needs[number - 1] if number <= len(needs) else ()
+        late = [need for need in needed if not (isinstance(need, int) and 1 <= need < number)]
+        if late:
+            return (f"Step {number}, {step}: it needs step {late[0]}, which does not come before it. "
+                    "I did not start the task, so nothing ran.")
+        spec = specs[number - 1] if number <= len(specs) else None
+        if spec is None:
+            continue
+        if spec.tier not in APPROVALS or spec.approval != APPROVALS[spec.tier]:
+            return (f"Step {number}, {step}: its permission does not match its tier. "
+                    "I did not start the task, so nothing ran.")
+        if not spec.verification.strip() or spec.verify_level not in VERIFY_LEVELS or not spec.expects.strip():
+            return (f"Step {number}, {step}: it declares no way to verify it. "
+                    "I did not start the task, so nothing ran.")
     return ""
 
 
@@ -95,8 +133,8 @@ class Orchestrator:
         # The task whose steps run now (run), so what a step leaves to remember belongs to it (voice_os.contextstore).
         self.running: StoredTask | None = None
 
-    def validate(self, steps: list[str], first: int = 0, given: Sequence[ActionSpec | None] = ()
-                 ) -> tuple[list[int], list[ActionSpec | None], str]:
+    def validate(self, steps: list[str], first: int = 0, given: Sequence[ActionSpec | None] = (),
+                 needs: Sequence[Sequence[int]] = ()) -> tuple[list[int], list[ActionSpec | None], str]:
         """Every step's tier and ActionSpec, and why the task may not start ("" when it may). Nothing runs here.
 
         From step ``first`` on, a step with a spec ``given`` keeps it, checked against the registry again; any other
@@ -122,15 +160,18 @@ class Orchestrator:
                 return tiers, specs, f"Step {number}, {step}: {problem} I did not start the task, so nothing ran."
             tiers.append(tier)
             specs.append(spec)
-        return tiers, specs, ""
+        # The steps already done (before ``first``) are not judged again.
+        later = [None] * first + specs[first:]
+        return tiers, specs, plan_problem(steps, later, needs)
 
     def start(self, goal: str, steps: list[str], tiers: list[int] | None = None, source: str = "sentence",
-              task_id: str = "", specs: Sequence[ActionSpec | None] = ()) -> str:
-        """Plan, store and run a task. ``specs``: the steps' ActionSpecs when a checked plan made them already."""
+              task_id: str = "", specs: Sequence[ActionSpec | None] = (), needs: Sequence[Sequence[int]] = ()) -> str:
+        """Plan, store and run a task. ``specs``: the steps' ActionSpecs when a checked plan made them already;
+        ``needs``: for each step, the numbers of the steps it needs (plan_problem checks they come before it)."""
         refused = check_limits(steps)
         if refused:
             return refused
-        checked, made, refused = self.validate(steps, given=specs)
+        checked, made, refused = self.validate(steps, given=specs, needs=needs)
         if refused:
             return refused
         task_id = task_id or uuid.uuid4().hex[:12]
@@ -203,13 +244,14 @@ class Orchestrator:
             finally:
                 self.hooks.hand(None)
             self.store.move(task, "verifying")
+            result = result_from_records(records, said)
+            self._checkpoint(task, index, result)
             if records and all(record.get("evidence") == "dry run" for record in records):
                 # A dry run previews every step and runs none of them.
                 self._mark(task, index, "skipped")
                 done.append(said)
                 previewed = True
                 continue
-            result = result_from_records(records, said)
             if records and result.outcome is Outcome.UNKNOWN:
                 # A timeout also trips the stop token; this was not the person saying stop. Left "running": unknown.
                 self.store.move(task, "failed", self.hooks.screen())
@@ -253,6 +295,14 @@ class Orchestrator:
             return f"Done, the last {total - start} of {total} steps. " + " ".join(done)
         return f"Done, {total} steps. " + " ".join(done)
 
+    def _checkpoint(self, task: StoredTask, index: int, result: ActionResult) -> None:
+        """The step's checkpoint after it ran: its outcome, evidence and the desktop it left (Hooks.observed)."""
+        try:
+            after = self.hooks.observed()
+        except Exception:
+            after = None
+        self.store.checkpoint(task, index, StepCheckpoint.of(result.outcome, result.done, result.evidence, after))
+
     def _mark(self, task: StoredTask, index: int, state: str) -> None:
         """A step's state: in the task store first, then to whoever shows the task's progress (Hooks.marked)."""
         self.store.mark_step(task, index, state)
@@ -283,6 +333,7 @@ class Orchestrator:
             return ""
         self.waiting_task, self.waiting_request = None, None
         result = result_from_records(records, said)
+        self._checkpoint(task, index, result)
         if result.outcome is Outcome.SUCCEEDED:
             self._mark(task, index, "verified")
             if index + 1 >= len(task.steps):

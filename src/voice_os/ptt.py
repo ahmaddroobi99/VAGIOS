@@ -331,7 +331,7 @@ class Actor:
                 # Each step planned once into an ActionSpec, stored, rechecked on resume and run from it.
                 spec=self.runtime.spec_for, stale=self.runtime.spec_problem, hand=self.runtime.hold,
                 asked=lambda: self.approvals.current,
-                paused=lambda: self.paused,
+                paused=lambda: self.paused, observed=self.runtime.observed,
                 # A plan's checklist, the orb and "what are you doing" follow the step in hand (Autopilot.track).
                 marked=lambda task, index, state: self.autopilot.track(task.task_id, index, state),
             ),
