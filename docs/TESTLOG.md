@@ -2408,3 +2408,23 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
   **327 passed, 274 subtests, 0 skipped, in 33.94s**. The 47 files importing orchestrator, taskstore, longtask, ptt
   or parse: **1174 passed, 3986 subtests in 69.40s**. `mypy --strict src`: Success, 123 files. ruff: clean.
   Catalog: up to date. ptt.py 1964, autopilot.py 1092.
+
+## 2026-11-11 06:03 MST — sec-s2-file-effects (`fix/sec-s2-file-effects`, base `24ad410`)
+
+- Reproduced first: the reverify probes (state/backups/2026-11-06-phase7/reverify/safety--*.test.py) on the export
+  of 24ad410: **8 failed, 2 passed** (dry-run and read-only wrote `plan-<id>.txt`; "ai" gathered email/maintenance;
+  "ros" matched "across"; stop said "Stopped." with 1 file moved; summary cut to 20001 characters while said whole;
+  name -2; the content swap is refused on the base, so that probe fails only for lack of a file).
+- Fail-before, the new and changed tests copied onto the base export (PYTHONPATH=<export>/src:<export>, under the
+  lock): **13 failed, 2 passed** (passing: the dry-run recovery regression test and the re-proposal guard test).
+  Failures: placeholder (organize, homefiles), the two link-race tests ("Moved report.pdf ..." with the newer file
+  lost), dry-run state, whole words, stop in a batch and in an undo ("Stopped."), the summary cut, the two undo
+  deletion tests, the same-second report and the report link. Output:
+  `state/backups/program/s2-2026-11-11/sec-s2-file-effects.fail-before.txt`.
+- Pass-after in the worktree, the same selection: **15 passed**.
+- Targeted run, under the lock: the listed files (test_homefiles, test_organize, test_fileops, test_makefiles,
+  test_patches, test_private_state, test_bound_targets, test_target_faults), test_parse_golden,
+  test_voice_regression, test_m2 and every test file importing a changed module (62 files, list in
+  `sec-s2-file-effects.files.txt`): **1316 passed, 3199 subtests, 1 warning, 112.53 s**. PASS.
+- `mypy --strict src`: Success, 123 files. ruff (src tests scripts): clean. `scripts/capability_catalog.py --check`:
+  up to date. ptt.py and autopilot.py unchanged.

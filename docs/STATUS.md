@@ -15,6 +15,8 @@ independent review; acceptance gate**.
 
 ## Resume here
 
+- **sec-s2-file-effects, 2026-11-11 06:05 MST:** on `fix/sec-s2-file-effects` (base `24ad410`), pending review; not merged or pushed. A download beside its `.part` is never "newest"; move_download/move_back use renameat2 NOREPLACE after an identity check; topic words are whole words; dry runs write no file-plan state; Stop part way says how many files stay done; undoing a change that made a file is tier 3 and names the deletion; a cut summary file says so; save_report is O_EXCL. Record: `state/backups/program/s2-2026-11-11/sec-s2-file-effects.md`.
+
 - **screen-capture-private (F14), 2026-11-11 00:20 MST:** on `fix/screen-capture-private` (base `8eff52d`), pending review; not merged or pushed. No OCR read keeps a window picture on disk any more: `Screen.words` deletes its screenshot as soon as it is read, the add-on installer finds its buttons in the same picture held in memory (`Screen.shot`), and its failure pictures are gone. Record: `state/backups/program/overnight-2026-11-11/screen-capture-private.md`. Old `state/debug/*.png` files stay until Ahmad deletes them.
 
 - **p8-benchmark (Phase 8 M8.5), 2026-11-11 00:30 MST:** built on `feat/p8-benchmark` (worktree

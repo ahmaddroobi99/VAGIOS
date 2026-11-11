@@ -2041,3 +2041,41 @@ Reviewer verdict `changes_requested` (state/backups/program/overnight-2026-11-11
   must stop recovery. The per-task count is not persisted: after a restart a resumed task may use 3 again. Page
   failed and browser not running get one try (2 s), not the network's three. App relaunch/reacquire, replan by
   class and the auth-wall class are not built.
+
+## 2026-11-11 — sec-s2-file-effects: what file steps really do and say (`fix/sec-s2-file-effects`, base `24ad410`)
+
+- **A file beside its `.part` is still downloading.** `homefiles.recent_downloads` (and so `organize.newest_download`)
+  leaves out a name with a `.part`, `.crdownload`, `.partial` or `.download` sibling, as `fileplan._downloading`
+  already did; `run_move_download` refuses such a name at run time ("is still downloading"). Alternative: only the
+  run-time refusal; rejected, since "newest" would still bind to the placeholder and refuse a request that has a
+  finished answer.
+- **`move_download`/`move_back` move with `filejournal.move_noreplace`.** Through O_NOFOLLOW folder descriptors,
+  after checking that the file at the old name still has the identity (device, inode, size, mtime) stat'ed just
+  before; a different file found at the new name afterwards gets its old name back ("changed just before the move,
+  so I moved nothing"). The hard link then unlink removed a file saved over the approved name in between.
+  The approval's own identity binding (targets._file, p8-contract) is unchanged and still checked first.
+- **Topic words are whole words**, a plural s either way ("robot" finds "robots", "notes" finds "note"). Behaviour
+  change: a run-together name ("RoboticsIdeas.txt") no longer matches "robotics".
+- **Dry run and read-only write no Voice OS state for file plans**: no plan list, and `_recover` does nothing (a
+  cut-off batch is resolved by the next real session). The preview then names no list file.
+- **Stop part way through a batch says what stays done.** `filejournal.execute`/`execute_undo` return an outcome
+  marked stopped (the journal line is unchanged); `fileops.run_plan`/`run_undo` raise `Cancelled` carrying "Stopped
+  after N of M files. ... say put everything back ...", and `Runtime._stopped` says and logs that instead of
+  "Stopped.". The RAN note is not written after Stop: runtime.StepNotes refuses a stopped step's writes by design,
+  and "put everything back" finds the batch by its journal. Alternative: set RAN through the notes' base dict;
+  rejected, it would undo the StepNotes guarantee.
+- **Undoing a change that made a file is a delete, tier 3.** `patches.bind_undo_change` puts the files it would
+  delete in a bound `removes` argument; `undo_tier` makes it tier 3 ("approve submit"), the ask says "undo the
+  change, which deletes X, the new file it made", and `run_undo_change` refuses unless `removes` is exactly what it
+  would delete. An autofix lease (tier 2 only) never covers it. Behaviour change for "propose tests" users: the undo
+  now needs "approve submit". For Ahmad's review (AGENTS.md §6: no delete without tier 3).
+- **A summary file cut at 20,000 characters says so** in the preview ("only its first 20000 characters, about N
+  words, are kept") and the reply ("Only its first 20000 characters were kept."). Alternative: refuse; rejected, the
+  file is still useful and the person hears the cut before approving. Not changed: when the name is taken at
+  approve time the file gets the next number and the reply names it (the preview says nothing is overwritten).
+- **`save_report` opens `report-<second>.md` with O_EXCL|O_NOFOLLOW** (mode 600) and takes `-2`, `-3`, ... on a
+  collision, so a second report in the same second, or a link at that name, never replaces or redirects anything.
+- **Not reproduced / already fixed in the base:** the summary content swap between preview and approve is refused by
+  the p8-contract digest (reverify probe: no file written); a dry-run "what did you do with my files" over a cut-off
+  journal did not change the journal on the base either (kept as a regression test); a new proposal while apply
+  waits is refused by the Actor ("Say approve or reject.") and approve writes the change asked about (test added).
