@@ -1550,3 +1550,30 @@ like a normal desktop app that is always ready, without "microphone on / off".
   `HandsFree` loop. Pause by voice closes the microphone (unchanged: paused means not listening), so resuming takes
   a click on the orb or Resume. No autostart entry was added; one already exists (see USER_GUIDE pending gate).
 - **Budgets.** `ptt.py` stays 1987 lines: the voice phrase sets moved to `voice_os.layla`.
+
+## 2026-11-10 — Layla review rework: paused still listens for "Layla, resume"; a narrower bare-name wake (`feat/layla`)
+
+The independent review (approve with changes, two majors) found that a voice pause needed a click to undo, and
+that a bare "Layla" before is/can/will/who/please woke her ("layla is my sister").
+
+- **Paused listens, visibly, for one thing.** `panel._hands_free_ready` no longer stops recording while paused;
+  `_decode_mode` returns "paused", and `decode_hold` then makes one pass with `parse.paused_grammar()` (9 phrases:
+  "layla resume", "hey layla resume listening", "resume layla", "stop", "stop layla", "layla stop", "cancel" …,
+  plus "[unk]"), takes only a whole phrase, and logs nothing. `Gate.admit` while paused admits only a stop word or a
+  wake plus "resume"/"resume listening" (or "resume layla"): a plain "resume" from a television no longer unpauses,
+  which it did before (any text containing "resume"). `HandsFree.once` does not show dropped words while paused.
+  The lamp stays "Paused" (orange) with the line "Paused: listening only for “Layla, resume”. Nothing else is
+  heard or kept. The microphone is on.", so the orb counts the microphone as on and titles itself
+  "Paused · say “Layla, resume”"; with hands-free off it still says "microphone off". The spoken reply is "Paused.
+  Say Layla, resume to go on." The Pause button's label follows a spoken pause or resume. The microphone is closed
+  completely by "Layla, hands free off" or a click on the orb.
+- **Bare-name questions.** `handsfree._ASKS` is now what, why, how, tell me, explain, define, describe (commands,
+  goals, stops and answers as before). The same guard now covers the "i layla" reading. The greeting forms ("hey
+  Layla, is it raining") still wake at once, as "hey AIOS" did.
+- **`lifecycle.raise_window()`** tries "^Layla$" first, then "^Voice OS$".
+- **Measured** (offline Piper Ryan, Amy, Lessac × 4 runs, paused grammar plus the paused Gate, `paused.py` in the
+  evidence folder): the five resume and stop phrases were heard and admitted 60 of 60; nine other utterances
+  ("resume", "resume listening", "resume the video", "see you later", "the weather is nice", "my password is hunter
+  two", "layla is my sister", "open firefox", "later") were heard as nothing and admitted 0 of 108. The command and
+  page grammars did not change; the earlier readings re-scored with the narrower guard still wake 131 of 132 and
+  false-wake 0 of 120.

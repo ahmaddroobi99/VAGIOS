@@ -2099,3 +2099,17 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
   `scripts/capability_catalog.py --check`: up to date (no capability changed). `ptt.py` 1987, `autopilot.py` 1092.
 - **Not tried live:** her voice, her name at the microphone, the window title and the spoken hands-free switch are
   MANUAL-PENDING (no desktop, microphone or Voice OS process was used).
+
+## 2026-11-10 — Layla review rework (`feat/layla`, on `fd55f49`)
+
+- **New tests in `tests/test_layla.py`:** `PausedListeningTests` (5), `NarrowWakeTests` (2), `RaiseWindowTests`
+  (1), and the pause test of `HandsFreeAnswersTests` now expects the paused words to be dropped. On `fd55f49`:
+  pytest "21 failed, 18 passed" for the file (counting subtests). Passing in the worktree afterwards.
+- **Tightened, not weakened:** `test_handsfree.GateTests.test_paused_hears_only_resume` now expects an unnamed
+  "resume listening" to be refused and "a i o s resume listening" taken. The reply "Paused." became "Paused. Say
+  Layla, resume to go on." in test_m1, test_m3 and test_controls.
+- **Offline measurement:** see DECISIONS (60/60 resume and stop phrases admitted while paused, 0/108 other
+  utterances; re-scored wake 131/132, false wake 0/120).
+- **Targeted run** under the lock (23:55–23:57 MST), the same 49 files plus test_approvals, models present:
+  **1228 passed, 4178 subtests, 1 warning (PyGI)** in 95.47 s. `mypy --strict src`: no issues in 119 files. ruff:
+  clean. Catalog check: up to date. `ptt.py` 1987, `autopilot.py` 1092.

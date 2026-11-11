@@ -55,12 +55,17 @@ The choice is saved at once, so from then on she listens whenever she runs, and 
 **Her name.** `Layla`, `hey Layla`, `hi Layla`, `hello Layla`, `okay Layla` and `ok Layla` address her: "Layla,
 open Firefox", "hey Layla, what can I say". The older names still work: `AIOS`, `hey AIOS`, `computer`,
 `hey desktop`. Her bare name counts only before a command, a question, an answer or a stop, so "Layla on the
-toggle" (how the model once heard "lay it on the table") is ignored; `later`, `lay`, `louder` and `well` never
+toggle" (how the model once heard "lay it on the table") and "Layla is my sister" are ignored (her bare name
+wakes before a question only when it starts with what, why, how, tell me, explain, define or describe); `later`, `lay`, `louder` and `well` never
 count. `stop` and `stop Layla` stop her. `who are you` gets "I'm Layla…".
 
 **Hands-free answers, without the details window.** While she waits for you, `approve`, `approve submit` and
-`reject` need no name. `stop` always works. `Layla, pause listening` closes the microphone: then click the orb (or
-Resume) to listen again, because a paused Layla does not listen at all.
+`reject` need no name. `stop` always works. `Layla, pause listening` pauses her without a click to come back:
+the microphone stays on, the lamp is orange and the orb says "Paused · say “Layla, resume”", and she listens only
+for `Layla, resume` (or `resume, Layla`) and the stop words. Everything else said while paused is dropped: not
+acted on, not shown, not kept, and a plain "resume" (from a video, say) does not unpause her. To close the
+microphone completely, say `Layla, hands free off` or click the orb; then a click (or holding Space) is needed to
+talk to her again.
 
 **Her voice** is the Piper voice Amy (`en_US-amy-medium`, female). `ryan voice` switches to Ryan, and
 `Layla, use your own voice` (or `female voice`, `amy voice`) switches back. Without Piper she speaks with espeak's
