@@ -307,6 +307,37 @@ class OrganizeTests(FileOpsCase):
         self.assertTrue(said.startswith("I would move 3 files into Documents/Robotics"), said)
         self.assertFalse((self.home / "Documents" / "Robotics").exists())
 
+    def test_dry_run_and_read_only_write_no_state(self):
+        self.robotics()
+        self.remember()
+        for flags in ({"dry_run": True}, {"read_only": True}):
+            actor = _actor(Desk(), **flags)
+            actor.runtime.home = self.home
+            actor.runtime.fileops_dir = self.state
+            said = actor.accept("organize my robotics notes")
+            self.assertNotIn(str(self.state), said, flags)
+            self.assertNotIn("The full list is in", said, flags)
+            actor.accept("what did you do with my files")
+            found = sorted(path.name for path in self.state.rglob("*")) if self.state.exists() else []
+            self.assertEqual(found, [], f"{flags} wrote Voice OS state")
+
+    def test_dry_run_does_not_resolve_a_cut_off_batch(self):
+        self.robotics()
+        self.remember()
+        self.say("organize my robotics notes")
+        plan = self.waiting_plan()
+        journal = filejournal.Journal.create(self.state, plan)
+        journal.write({"event": "intent", "index": 0})
+        journal.close()
+        before = journal.path.read_bytes()
+        names = sorted(path.name for path in self.state.rglob("*"))
+        actor = _actor(Desk(), dry_run=True)
+        actor.runtime.home = self.home
+        actor.runtime.fileops_dir = self.state
+        said = actor.accept("organize my robotics notes")
+        self.assertNotIn("cut off", said)
+        self.assertEqual(journal.path.read_bytes(), before, "a dry run wrote the recovery into the journal")
+        self.assertEqual(sorted(path.name for path in self.state.rglob("*")), names, "a dry run wrote Voice OS state")
     def test_topic_words_match_whole_words_only(self):
         ai = _touch(self.home / "Desktop" / "ai notes.txt")
         _touch(self.home / "Desktop" / "email draft.txt")

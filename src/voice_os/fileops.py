@@ -160,11 +160,17 @@ def _cut_off_line(cut: list[filejournal.Batch]) -> str:
             f"were done.{earlier}")
 
 
+def _looking_only(ctx: Any) -> bool:
+    """A dry run or a read-only session: plans are said, and nothing is written, not even a plan's list."""
+    return bool(getattr(ctx, "dry_run", False) or getattr(ctx, "read_only", False))
+
+
 def _recover(ctx: Any) -> str:
     """Resolve any batch a crash cut off (voice_os.filejournal.recover); what to say about it, "" for nothing. A batch
     is resolved once, so it is said once. While another Voice OS process runs a batch, nothing is looked at."""
     folder = journal_dir(ctx)
-    if not folder.is_dir():
+    if not folder.is_dir() or _looking_only(ctx):
+        # A dry run or read-only session changes nothing, Voice OS's own journal included.
         return ""
     with filejournal.locked(folder) as held:
         if not held:
@@ -190,19 +196,24 @@ def _offer(plan: Plan | str, arguments: dict[str, str], ctx: Any, asked: str, no
     approve, else what to say."""
     if isinstance(plan, str):
         return f"{note} {plan}".strip()
-    listing = journal_dir(ctx) / f"plan-{plan.plan_id}.txt"
-    try:
-        write_private(listing, fileplan.listing(plan, asked))
-    except (OSError, UnicodeError):
-        return "I could not write the plan's list, so I changed nothing."
-    shown = _shown_path(listing)
+    # Where the full list is, said after the plan; nothing is said or written in a dry run or read-only session.
+    shown = ""
+    if not _looking_only(ctx):
+        listing = journal_dir(ctx) / f"plan-{plan.plan_id}.txt"
+        try:
+            write_private(listing, fileplan.listing(plan, asked))
+        except (OSError, UnicodeError):
+            return "I could not write the plan's list, so I changed nothing."
+        shown = _shown_path(listing)
     if not any(operation.kind in {"move", "rename", "unfolder"} for operation in plan.operations):
         left = fileplan.skipped_line(plan.skipped)
         if plan.action == "undo":
-            return f"{note} Nothing can be put back. {left} The list is in {shown}.".replace("skipped:", "staying:").strip()
+            where = f" The list is in {shown}." if shown else ""
+            return f"{note} Nothing can be put back. {left}{where}".replace("skipped:", "staying:").strip()
         nothing = "Every file already has a consistent name." if plan.unchanged and not left else "There is nothing to change."
-        return f"{note} {nothing} {left} The full list is in {shown}.".replace("  ", " ").strip()
-    preview = f"{fileplan.summary(plan)}{' ' + note if note else ''} The full list is in {shown}"
+        where = f" The full list is in {shown}." if shown else ""
+        return f"{note} {nothing} {left}{where}".replace("  ", " ").strip()
+    preview = f"{fileplan.summary(plan)}{' ' + note if note else ''}{f' The full list is in {shown}' if shown else ''}"
     _remember_preview(plan.plan_id, preview)
     ctx.notes.setdefault(PLANS, {})[plan.plan_id] = (plan, _clock(ctx))
     arguments["plan"], arguments["digest"] = plan.plan_id, plan.digest()
