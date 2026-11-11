@@ -789,6 +789,31 @@ class DownloadRestartTests(unittest.TestCase):
         (later.downloads / "next.zip").write_bytes(b"x")
         self.assertEqual(later.tick() + later.tick(), [])
 
+    def test_at_start_a_file_still_being_written_waits_for_the_watch_and_many_names_are_capped(self):
+        # Review should-fix 4.
+        folder = Path(tempfile.mkdtemp())
+        first = Scheduled(folder)
+        first.say("when my download finishes tell me", "approve")
+        growing = first.downloads / "big.iso"
+        growing.write_bytes(b"x")
+        later = Scheduled(folder, moment=SUNDAY + timedelta(hours=2))
+        self.assertEqual(later.tick(), [])
+        self.assertTrue(_book(folder)[0]["enabled"])
+        growing.write_bytes(b"x" * 10)
+        self.assertEqual(later.tick(), [])
+        self.assertEqual(later.tick(), ["Your download finished: big.iso."])
+        # Many finished while off: the first three are named, then how many more.
+        folder = Path(tempfile.mkdtemp())
+        first = Scheduled(folder)
+        first.say("when my download finishes tell me", "approve")
+        for name in ("a.pdf", "b.pdf", "c.pdf", "d.pdf", "e.pdf"):
+            path = first.downloads / name
+            path.write_bytes(b"x")
+            os.utime(path, (SUNDAY.timestamp() + 3600,) * 2)
+        later = Scheduled(folder, moment=SUNDAY + timedelta(hours=2))
+        self.assertEqual(later.tick(), ["While Voice OS was off, your downloads finished: a.pdf, b.pdf, c.pdf and 2 "
+                                        "more."])
+
     def test_a_trigger_still_waiting_after_a_restart_names_the_next_download(self):
         # s3-p12-test-gaps: a restart with a live trigger.
         folder = Path(tempfile.mkdtemp())

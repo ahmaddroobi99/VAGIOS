@@ -50,6 +50,7 @@ import json
 import re
 import sys
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timedelta, timezone, tzinfo
@@ -74,6 +75,10 @@ MAX_AHEAD = timedelta(days=7)
 GRACE_SECONDS = 600.0
 # How often the window checks the schedules and polls Downloads while a trigger waits.
 TICK_SECONDS = 5.0
+# At start, a file in Downloads changed this recently may still be written: the watch decides when it is finished.
+SETTLED_SECONDS = 2 * TICK_SECONDS
+# At most this many names said at once; then how many more.
+MAX_NAMES = 3
 PARTIAL = (".part", ".crdownload", ".download", ".partial")
 # Words that answer a question or stop Voice OS: a schedule never says them for you.
 ANSWERS = frozenset({"approve", "approve step", "approve submit", "reject", "reject step", "yes", "yeah", "yep", "no",
@@ -789,7 +794,7 @@ class Scheduler:
         self.watch = DownloadWatch(downloads)
         self.finished: list[str] = []
         self.report = " ".join(line for line in (self._missed_at_start(), self._arrived_at_start()) if line)
-        if self._triggers():
+        if self._triggers() and not self.watch.watching:
             self.watch.begin()
 
     def _triggers(self) -> list[Schedule]:
@@ -811,23 +816,29 @@ class Scheduler:
         return f"While Voice OS was off, these did not run and will not run late: {'; '.join(parts)}."
 
     def _arrived_at_start(self) -> str:
-        """Downloads that finished while Voice OS was off with a trigger set (modified after the trigger was made, and
-        finished by the same rules as a poll's): named once at start, and the trigger is then done, as when one finishes
-        while it runs. A download still under way waits for the watch."""
+        """Downloads that finished while Voice OS was off with a trigger set: modified after the trigger was made, no
+        partial file beside them, and unchanged for ``SETTLED_SECONDS`` (the poll's "size did not change" rule, read
+        from the file's own time). Named once at start, and the trigger is then done, as when one finishes while it
+        runs. A file changed more recently may still be written: the watch, begun after this, takes it as new."""
         triggers = self._triggers()
         moments = [moment for item in triggers if (moment := _moment(item.created_at)) is not None]
         if not moments:
             return ""
-        since = min(moments).timestamp()
-        names = sorted(name for name, (_size, modified) in self.watch._entries().items() if modified > since)
+        since, settled = min(moments).timestamp(), time.time() - SETTLED_SECONDS
+        entries = self.watch._entries()
+        names = sorted(name for name, (_size, modified) in entries.items() if since < modified <= settled)
         if not names:
+            self.watch.begin()
+            for name, (_size, modified) in entries.items():
+                if modified > max(since, settled):
+                    self.watch.known.pop(name, None)
             return ""
         now = _iso(self.clock.now())
         with self.book.lock:
             for trigger in triggers:
                 trigger.enabled, trigger.last_run = False, now
         self.book.save()
-        return f"While Voice OS was off, your download finished: {', '.join(names)}."
+        return f"While Voice OS was off, {said_names(names)}."
 
     def _skip(self, schedule: Schedule, first: datetime, now: datetime) -> str:
         """Move a schedule past runs that did not happen; what to say about them."""
@@ -925,6 +936,12 @@ class Scheduler:
             if not self._triggers():
                 self.watch.watching = False
                 self.finished = []
+
+
+def said_names(names: list[str]) -> str:
+    """"your download finished: a.pdf", "your downloads finished: a, b, c and 2 more" (at most ``MAX_NAMES``)."""
+    shown = ", ".join(names[:MAX_NAMES]) + (f" and {len(names) - MAX_NAMES} more" if len(names) > MAX_NAMES else "")
+    return f"your download{'s' if len(names) > 1 else ''} finished: {shown}"
 
 
 def matching(scheduler: Scheduler, words: str) -> list[Schedule]:
