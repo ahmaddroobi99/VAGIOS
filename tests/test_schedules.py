@@ -715,6 +715,14 @@ class ConcurrencyTests(unittest.TestCase):
         self.assertEqual(seen, [("maximize firefox", True, True)])
         self.assertIn(box.desk.code, box.desk.stacking())
         self.assertFalse(window._worker_alive)
+        # Quit uses up nothing else that was due: the next start reports it missed (review should-fix 3).
+        kept = {item["id"]: item for item in _book(box.folder)}
+        self.assertEqual((kept["2"]["enabled"], kept["2"]["outcome"]), (True, ""))
+        self.assertNotIn("stopped", [row["outcome"] for row in _fired(box)])
+        later = Scheduled(box.folder, windows=True, moment=SUNDAY.replace(hour=21, minute=5))
+        self.assertEqual(later.tick(), ["While Voice OS was off, these did not run and will not run late: run: close vs "
+                                        "code, today at 9:01 PM."])
+        self.assertIn(later.desk.code, later.desk.stacking())
 
 
 class ParserTests(unittest.TestCase):

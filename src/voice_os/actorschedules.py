@@ -102,14 +102,15 @@ class ActorSchedules:
                     or actor.field.drafting or actor.field.awaiting_confirmation or actor.writer.drafting
                     or actor.page.drafting)
 
-    def tick(self, ready: Callable[[], bool] = lambda: True) -> None:
+    def tick(self, ready: Callable[[], bool] = lambda: True, closing: Callable[[], bool] = lambda: False) -> None:
         """One check of the schedules (Actor.tick_schedules), from the window's schedule thread or a test.
 
         What is due is said or run on this thread only when Voice OS is free (``_free``) and ``ready()`` agrees: the
         window's own check that no command of its runs and nothing is being recorded or said. Otherwise it waits for a
         later check, and past schedules.GRACE_SECONDS it is reported missed, never run late. A reminder is said
         (Actor.notify); a command runs through the runtime as if said now, and a step of tier 2 or more asks for its
-        own approve, which only you can give."""
+        own approve, which only you can give. ``closing``: whether the window is ending (Quit): what was still due is
+        then left for the next start's report of missed runs."""
         scheduler = self.scheduler
         if scheduler is None or not self._tick_lock.acquire(blocking=False):
             return
@@ -134,8 +135,10 @@ class ActorSchedules:
             token = actor.cancel
             for index, schedule in enumerate(due.run):
                 if token.cancelled:
-                    # Stop or Quit came during a run before it: the rest of this check ends too, said and not run.
-                    self._stopped(scheduler, due.run[index:])
+                    # Stop or Quit came during a run before it: the rest of this check ends too. After Stop they are
+                    # said and moved on; on Quit nobody may hear it, so they stay due and the next start reports them.
+                    if not closing():
+                        self._stopped(scheduler, due.run[index:])
                     break
                 if not self._claim():
                     # A run before it left a question; the rest wait for a later check.

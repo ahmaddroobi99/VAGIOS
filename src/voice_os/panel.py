@@ -1353,7 +1353,7 @@ class Panel:
             return True
 
         try:
-            self.actor.tick_schedules(ready=claim)
+            self.actor.tick_schedules(ready=claim, closing=self._schedule_stop.is_set)
         finally:
             if claimed:
                 self._worker_alive = False
