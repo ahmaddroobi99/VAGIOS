@@ -591,7 +591,7 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
     for popup in desktop.popups(target.wid):
         ctx.cancel.check()
         bounds[popup] = desktop.geometry(popup)
-        places.extend(_found(popup, ctx.screen.control_words(popup), label))
+        places.extend(_found(popup, ctx.screen.control_words(popup, cancel=ctx.cancel), label))
     ctx.cancel.check()
     if not places:
         # A field by what it is ("search box"): text fields only, before any control that just says the words.
@@ -603,7 +603,7 @@ def run_click(arguments: dict[str, str], ctx: Any) -> str:
         via = "accessibility"
     if not places:
         via = "screen words"
-        places = _found(target.wid, ctx.screen.control_words(target.wid), label)
+        places = _found(target.wid, ctx.screen.control_words(target.wid, cancel=ctx.cancel), label)
     ctx.cancel.check()
     if not places:
         return f"I cannot see {label} in {target.label}."

@@ -407,7 +407,7 @@ def run_show_hints(_arguments: dict[str, str], ctx: Any) -> str:
         return menu
     ctx.cancel.check()
     left, top, width, height = ctx.desktop.geometry(target.wid)
-    words = ctx.screen.control_words(target.wid)
+    words = ctx.screen.control_words(target.wid, cancel=ctx.cancel)
     ctx.cancel.check()
     text = page_text(words)
     if robot_page(target.title, words):
@@ -553,7 +553,7 @@ def run_click_hint(arguments: dict[str, str], ctx: Any) -> str:
     if overlay is not None:
         # The window is read again without the badges over it.
         overlay.hide()
-    words = ctx.screen.control_words(shown.wid)
+    words = ctx.screen.control_words(shown.wid, cancel=ctx.cancel)
     ctx.cancel.check()
     if robot_page(active.title, words):
         # A puzzle can open over the page without changing its title.

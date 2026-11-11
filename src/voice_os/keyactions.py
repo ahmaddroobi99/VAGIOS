@@ -1388,7 +1388,7 @@ def run_click_pointer(arguments: dict[str, str], ctx: Any) -> str:
     if button in {"left", "double"}:
         if ctx.screen is None:
             return "I cannot read the screen, so I did not click."
-        seen = list(ctx.screen.control_words(under))
+        seen = list(ctx.screen.control_words(under, cancel=ctx.cancel))
         ctx.cancel.check()
         word = word_under(seen, *here)
         words = control_text(seen, word) if word is not None else ""
