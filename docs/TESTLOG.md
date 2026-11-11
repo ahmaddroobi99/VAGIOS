@@ -2337,3 +2337,19 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
   press Enter there once. Say approve submit …'), also fails on a plain export of 9d4e8a9 (1 failed, 3 passed), so it
   comes from integrate/overnight, not from this merge. `mypy --strict src`: Success, 120 files. ruff: clean. Catalog:
   up to date.
+
+## 2026-11-11 — screen-capture-private (F14) (2026-11-11 00:20 MST)
+
+- Branch `fix/screen-capture-private`, base `8eff52d` (integrate/overnight). New
+  `tests/test_m3.py::NoScreenshotKeptTests` (3 tests; capture is faked with a real PNG holding a Photon-blue
+  button, OCR with a fixed TSV): reading a window leaves no picture; the installer clicks the blue button at
+  (420, 300) and leaves no picture; a failed search leaves no picture and notes "search failed" in install.log.
+- Fail before, on an export of 8eff52d under the lock: **3 failed** (left `debug/latest.png`, `debug/latest.png`,
+  `debug/<time>-search-failed.png`); the rest of test_m3 and test_autonomy passed there (102 passed).
+- After, under the lock: test_autonomy, test_controls, test_browse, test_clicks, test_context, test_m4, test_hints,
+  test_fileagent, test_m3, test_handsfree, test_voice_os, test_perception_paths, test_perception,
+  test_private_state, test_m5, test_keyactions, test_codehelp, test_parse_golden, test_voice_regression, test_m2:
+  **606 passed, 1259 subtests**. `mypy --strict src`: Success, 121 files. ruff: clean.
+- Test changes: test_m3's prompt-click fake screen gains `shot()`; test_autonomy's screen-awareness test patches
+  `voice_os.paths.DEBUG` (screen.py no longer imports it).
+- Not tried live (an add-on install in the throwaway profile).

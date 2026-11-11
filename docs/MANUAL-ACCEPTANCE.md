@@ -551,8 +551,8 @@ what each area had before.
     Result:
 
 89. **Ads are skipped.** When the DuckDuckGo results for an `open <name>` show an advertisement, the ad must never
-    be the result clicked. If it is, look at `state/debug/latest.png` (the last picture Voice OS read) and note how
-    the ad's address line reads: Voice OS skips a result only when that line reads Ad, Ads or Sponsored.
+    be the result clicked. If it is, note how the ad's address line reads on the screen (Voice OS keeps no
+    picture of what it read): Voice OS skips a result only when that line reads Ad, Ads or Sponsored.
 
     Result:
 

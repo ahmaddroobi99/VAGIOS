@@ -582,7 +582,7 @@ class ObserveTests(unittest.TestCase):
 
         desk = BrowserDesk(["Account settings"])
         actor = _actor(desk, screen=Screen(desk), agent_model=Scripted(cloud=True))
-        with tempfile.TemporaryDirectory() as debug, mock.patch("voice_os.screen.DEBUG", Path(debug)), \
+        with tempfile.TemporaryDirectory() as debug, mock.patch("voice_os.paths.DEBUG", Path(debug)), \
                 mock.patch.object(Screen, "capture", capture), mock.patch("voice_os.screen.ocr", return_value=tsv), \
                 mock.patch("voice_os.screen._frame_origin", return_value=(0, 0)), \
                 mock.patch("voice_os.ptt.agent_settings", return_value=AgentSettings(cloud_screen_text=True)):

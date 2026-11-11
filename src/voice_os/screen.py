@@ -2,17 +2,17 @@
 
 from __future__ import annotations
 
+import io
 import os
 import subprocess
 import tempfile
 import threading
-import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
 from voice_os.desktop import Desktop
-from voice_os.paths import DEBUG, private_dir
+from voice_os.paths import private_dir
 
 
 @dataclass
@@ -34,6 +34,30 @@ class Word:
     @property
     def cy(self) -> int:
         return self.origin_y + self.top + self.height // 2
+
+
+@dataclass(frozen=True)
+class Shot:
+    """What one screenshot of a window showed: its words, and the picture as PNG bytes held in memory (never a file
+    left on disk)."""
+
+    words: list[Word]
+    picture: bytes
+
+    def buttons(self) -> list[Word]:
+        """Filled Photon-blue rectangles in the picture, as find_photon_buttons finds them."""
+        return find_photon_buttons(self.picture)
+
+    def height(self, default: int = 820) -> int:
+        """The picture's height in pixels; ``default`` when there is no picture or it cannot be opened."""
+        if not self.picture:
+            return default
+        try:
+            from PIL import Image
+        except ImportError:
+            return default
+        with Image.open(io.BytesIO(self.picture)) as image:
+            return int(image.size[1])
 
 
 def find_phrase(words: list[Word], phrase: str) -> Word | None:
@@ -196,11 +220,27 @@ class Screen:
         return box.get("found")
 
     def words(self, wid: int) -> list[Word]:
-        path = DEBUG / "latest.png"
-        private_dir(path.parent)
-        self.capture(wid, path)
-        origin_x, origin_y = _frame_origin(wid)
-        return read_tsv(ocr(path), origin_x, origin_y)
+        """Words on the window from a screenshot that is deleted as soon as it is read."""
+        return self.shot(wid).words
+
+    def shot(self, wid: int) -> Shot:
+        """Words on the window and the picture they were read from, kept in memory only: the file is deleted as
+        soon as it is read. The add-on installer looks for its white-on-blue buttons, which OCR cannot read, in
+        that same picture."""
+        handle, name = tempfile.mkstemp(prefix="voice-os-screen-", suffix=".png")
+        os.close(handle)
+        path = Path(name)
+        try:
+            self.capture(wid, path)
+            origin_x, origin_y = _frame_origin(wid)
+            words = read_tsv(ocr(path), origin_x, origin_y)
+            try:
+                picture = path.read_bytes()
+            except OSError:
+                picture = b""
+            return Shot(words, picture)
+        finally:
+            path.unlink(missing_ok=True)
 
     def capture(self, wid: int, path: Path) -> None:
         private_dir(path.parent)
@@ -217,20 +257,8 @@ class Screen:
             return
 
     def words_private(self, wid: int) -> list[Word]:
-        """Words on the window from a screenshot that is deleted as soon as it is read.
-
-        For screen awareness, which looks at whatever you have open. The add-on
-        installer keeps using words(), whose latest.png it reads again.
-        """
-        handle, name = tempfile.mkstemp(prefix="voice-os-screen-", suffix=".png")
-        os.close(handle)
-        path = Path(name)
-        try:
-            self.capture(wid, path)
-            origin_x, origin_y = _frame_origin(wid)
-            return read_tsv(ocr(path), origin_x, origin_y)
-        finally:
-            path.unlink(missing_ok=True)
+        """The same as words(), whose screenshot is also deleted as soon as it is read (2026-11-11)."""
+        return self.words(wid)
 
     def control_words(self, wid: int, scale: int = 2) -> list[Word]:
         """Words on buttons and links: a grey picture at twice the size, read as sparse text, then scaled back.
@@ -426,12 +454,6 @@ def read_tsv(tsv: str, origin_x: int = 0, origin_y: int = 0) -> list[Word]:
     return words
 
 
-def save_debug(wid: int, screen: Screen, label: str) -> None:
-    stamp = time.strftime("%H%M%S")
-    path = DEBUG / f"{stamp}-{label}.png"
-    screen.capture(wid, path)
-
-
 def _is_photon_blue(red: int, green: int, blue: int) -> bool:
     """Filled Firefox blue, including the darker shade used while the pointer is on the button.
 
@@ -443,15 +465,21 @@ def _is_photon_blue(red: int, green: int, blue: int) -> bool:
     return red < 80 and 40 <= green <= 180 and 150 <= blue <= 255 and (blue - green) >= 40 and blue > red + 40
 
 
-def find_photon_buttons(path: Path) -> list[Word]:
-    """Filled Photon-blue rectangles in a window screenshot. Coordinates match that image."""
+def find_photon_buttons(picture: Path | bytes) -> list[Word]:
+    """Filled Photon-blue rectangles in a window screenshot (a file, or its PNG bytes). Coordinates match that
+    image."""
     try:
         from PIL import Image
     except ImportError:
         return []
-    if not path.exists():
-        return []
-    image = Image.open(path).convert("RGB")
+    if isinstance(picture, bytes):
+        if not picture:
+            return []
+        image = Image.open(io.BytesIO(picture)).convert("RGB")
+    else:
+        if not picture.exists():
+            return []
+        image = Image.open(picture).convert("RGB")
     width, height = image.size
     pixels = image.load()
     if pixels is None:
