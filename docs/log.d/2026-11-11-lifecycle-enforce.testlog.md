@@ -24,3 +24,15 @@ Trees anchored to git commit times (`git log --format=%cI`, UTC-7). `scripts/gat
 
 Not run: live checks (MANUAL-PENDING as before; no reply text changed). The scratch plugins are in the session
 scratchpad only.
+
+## Review round 1 should-fixes (lifecycle-enforce.review.json)
+
+| Tree (git) | Command | Result | Verdict |
+|---|---|---|---|
+| `a2243ca` (new test, before the fix) | `pytest -q -p no:cacheprovider tests/test_taskstore_transitions.py` | 6 failed subtests (`test_a_settled_task_keeps_its_number_of_steps`: completed/failed/cancelled × more/fewer, "TransitionRefused not raised"), 30 passed; `lifecycle-enforce.round2-before.txt` | FAIL (expected, test-first) |
+| `f68ee71` | same | 30 passed, 166 subtests passed | PASS |
+| `afe3502` (tests of existing behaviour; no code change, so they passed when written) | `pytest -q -p no:cacheprovider tests/test_task_approvals.py` | 32 passed, 11 subtests passed | PASS |
+| `0582fc4` + scratch `refusal_plugin.py` (wraps `TaskStore._refuse`) | the 30 modules + test_taskstore_transitions, test_recall, test_audit_log, ConformanceTests included | 695 passed, 613 subtests; refusals only from test_taskstore_transitions' deliberate cases (114 NOT_ALLOWED, 10 NOT_A_RESUME, 6 STEPS_CHANGED, 2 UNKNOWN, 1 STORED) and the two round-id tests (3 STORED each wherever test_task_approvals runs: itself, test_action_specs, the conformance run); none from `src/` behaviour in any other test | PASS |
+| `31add2d` | `mypy --strict src`; `ruff check src tests scripts`; `scripts/capability_catalog.py --check`; `wc -l ptt.py autopilot.py` | no issues in 125 files; all checks passed; up to date (exit 0); 1945 / 1092 | PASS |
+| `31add2d` | **full suite** `pytest -q -p no:cacheprovider --junitxml=…/junit-lifecycle-enforce-2.xml` (16:13:58–16:19:07) | **2565 passed, 1 warning (PyGIDeprecationWarning), 6720 subtests passed in 306.60s**; `fullrun-lifecycle-enforce-2.txt` | PASS |
+| same | `scripts/test_report.py …/junit-lifecycle-enforce-2.xml` | 123 files, 2565 passed, 0 failed, 0 errors; `categories-lifecycle-enforce-2.txt` | PASS |

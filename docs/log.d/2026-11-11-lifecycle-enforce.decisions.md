@@ -76,3 +76,48 @@ times of the change each entry records (`git log --format=%cI`, UTC-7). Specific
 ## No schema change
 
 `SCHEMA` stays 4; no migration (ADR-0009 not triggered). `ptt.py` 1945 and `autopilot.py` 1092 lines, untouched.
+
+## Review round 1 (lifecycle-enforce.review.json: approve, five should-fixes)
+
+### 2026-11-11 16:11 — What a person gets on a refusal, stated per path (corrects the 15:49 entry)
+
+- The 15:49 entry said a person "would hear" "That did not finish.". That is wrong for two of the three paths:
+  - push-to-talk button (`panel.py:965-967`): nothing is spoken; the idle line shows "That did not finish. The
+    microphone is off.";
+  - hands-free (`panel.py:1230-1231`): nothing is spoken or shown beyond the resting line;
+  - a schedule (`actorschedules.py:183-184`): recorded `FAILED` (`TransitionRefused`), and the window says
+    "Scheduled: <what>. That did not finish.".
+- No reply text changed, and no path the suite reaches makes a refused write. EXECUTION_STATE_MACHINE §7 has the table.
+
+### 2026-11-11 16:10 — Known limit: a round id already stored, with its recovery verified
+
+- `Autopilot.save` swallows an `OSError` (`autopilot.py:311-314`). After a failed save and a restart, the restored
+  plan's next round id can already be stored, and `create` refuses it (`STORED`).
+- **The review's premise was corrected by driving it.** The review expected the refusal at the same point every
+  time. In fact the refused round was counted and saved before it started (`autopilot.py:674-680`), so asking
+  "continue the plan" again (in the same session or after another restart) goes on with a new id. The step that never
+  ran then runs once, after its own approve.
+- Only when the plan file still cannot be written does each restart repeat the one refusal. "cancel the task" then
+  drops the plan and its file.
+- Side effect, unchanged behaviour: after that cancel, the stored round the plan lost count of stays `failed`, and
+  "resume the task" offers it on its own behind its approve.
+- Tests: `CancelTaskTests.test_a_round_id_already_stored_is_refused_once_and_the_plan_goes_on_when_asked_again` and
+  `test_a_round_id_already_stored_ends_with_cancel_the_task`. These test no code change, so they passed when written.
+- Skipping ids already stored is left to a later unit, because `autopilot.py` is at its budget.
+
+### 2026-11-11 16:08 — A settled task keeps its number of steps
+
+- **Decision:** a write to a row stored as `completed`, `failed` or `cancelled` that adds or drops steps is refused
+  (`STEPS_CHANGED`). A settled row's step states are compared one for one (`zip(strict=True)`).
+- An open row may still be written whole. This rule was not widened to open rows: no production path changes a
+  task's steps, and the review asked for settled rows.
+- What a same-state write still does not check (goal, step words, tiers, specs, checkpoints) is named in §7.
+- **Evidence:** test-first (`a2243ca` failed 6 subtests before `f68ee71`). A `_refuse` recorder over 30 modules
+  (695 tests) found no refusal from any test outside the deliberate ones in `test_taskstore_transitions` and the two
+  round-id tests. Those two are counted again where `test_action_specs` and the conformance run of
+  `test_lifecycle_states` re-run `test_task_approvals`.
+
+### 2026-11-11 16:08 — `CHANGED` labelled defensive
+
+- The rowcount branch is belt and braces under `BEGIN IMMEDIATE`. It is not tested behaviour; the review's mutation
+  removing it survived the tests. Both the code comment and §7 now say so.
