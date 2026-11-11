@@ -603,7 +603,7 @@ class Actor:
         if task_reply is not None:
             return self._say(task_reply)
         if self.runtime.pending:
-            return self._say("Say approve or reject.")
+            return self._say(self.schedules.waiting_line() or "Say approve or reject.")
         if self.field.drafting:
             return self._field_turn(text)
         if text in _PASTE:

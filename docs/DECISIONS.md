@@ -2431,3 +2431,48 @@ Review (state/backups/program/s2-2026-11-11/sec-s2-bridge-addon-snapshot.review.
   (`desktop.pid`); it is dropped when the X window is no longer in `desktop.stacking()` or another process owns the
   id (Firefox restarted), and a window not in the list is never bound. When the desktop cannot be read, nothing new
   is bound and an existing binding still holds.
+
+## 2026-11-11 — Schedules: one run at a time, Stop ends the check, parser, ids, trigger after restart (`fix/sec-s2-schedule-concurrency-parsing`)
+
+- **Claim (s2-schedule-claim-not-atomic).** Decision: `ActorSchedules._claim` checks `_free()` and takes the actor
+  for one run under the same Condition that `turn()` (Actor.accept) uses; words accepted on another thread while a
+  run is held wait for it (same-thread re-entry passes). The window's `_worker_alive` is tested and set under
+  `Panel._worker_lock` on the button, hands-free, draft and schedule paths (Panel.run untouched). Alternative: refuse
+  the words while a run is held ("busy") — rejected, it drops what was said. Reproduced on 24ad410: with
+  `scheduler.ran` held, `accept("close firefox")` finished inside the gap, then the scheduled run asked, and "approve"
+  closed VS Code. After: the words wait, then meet the scheduled run's waiting question ("Say approve or reject.") as
+  any words do; nothing of them runs beside it.
+- **Stop and Quit (s2-stop-does-not-end-the-tick).** Decision: the tick ends when the token held at its start is
+  cancelled; the schedules still due in it are moved on as missed ones are (`Scheduler.stopped`, a one-off is done,
+  a repeat goes to its next time), recorded `stopped` (new outcome; files without it still load) and said
+  ("Stopped, so these did not run: …"). Not run later in the same window: Stop meant stop. The window's claim gives
+  the run a fresh token it shares, and `_on_destroy` also cancels `actor.cancel`. A Stop before the check still does
+  not cancel what is planned (the token swap moved from `_fire` to the start of the check).
+- **Parser (s3-schedule-parser-hijacks-commands).** "in <amount> <unit> …" whose amount is no delay returns None
+  (the planner gets it); "remind me in …" without a delay still asks when.
+- **Ids (s3-schedule-ids-reused).** schedules.json keeps `last_id`; ids are `[1-9]\d{0,5}` and never reused (past
+  999999, the lowest free one). A file without `last_id` starts from its highest id.
+- **Trigger after restart (s3-download-trigger-after-restart).** Decision: report, not only document. At start, with a
+  trigger set, finished files (the poll's rules) modified after the trigger's `created_at` are named once ("While
+  Voice OS was off, your download finished: …") and the trigger is done. Alternative: say only that it was off —
+  rejected, it loses the name. Limit: a file whose mtime is later than the trigger but which was there before it
+  (touched) would be named.
+- **Tests (s3-p12-test-gaps).** America/Denver across 2026-11-01 and 2027-03-14, repeated daily and weekday runs, a
+  restart with a live trigger, and the thread test. The DST, repeat and live-trigger tests pass on 24ad410 too: they
+  cover claims that held, not defects.
+
+## 2026-11-11 — Schedules review rework: five should-fixes (`fix/sec-s2-schedule-concurrency-parsing`)
+
+Review: `state/backups/program/s2-2026-11-11/sec-s2-schedule-concurrency-parsing.review.json` (approve, 5 should-fix).
+- **Parser.** Only an "in … <unit>" whose amount starts with a word of no quantity (`_NO_QUANTITY`: the, this, that,
+  next, last, my, your, its, first, second, third) is a command; "a few", "a couple of", "two and a half", "some",
+  "zero" get ASK_WHEN again, as on 24ad410, and never reach the planner or autopilot.
+- **Which question.** While a schedule's question waits, other words get `ActorSchedules.waiting_line()`: "Schedule
+  N is waiting for your answer: <words>. <about_line>". Other waiting questions keep "Say approve or reject." (their
+  own reply came just before). ptt.py: one line changed, 1964 lines.
+- **Quit vs Stop.** `tick(closing=…)`, the window passes `_schedule_stop.is_set`: on Quit the rest of the check stay
+  due and the next start's missed report names them; Stop still says and moves them on (`stopped`).
+- **Download at start.** A file changed in the last `SETTLED_SECONDS` (10 s, two ticks; file mtime against wall time)
+  is not named at start: the watch begins with it unknown and names it once its size holds over two polls. Names
+  said are capped at `MAX_NAMES` (3), then "and N more".
+- **last_id.** An invalid value is ignored (the highest id kept is used), not a reason to set the file aside.

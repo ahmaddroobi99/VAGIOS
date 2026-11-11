@@ -2653,3 +2653,26 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
 - Targeted set (the 29 files of the 06:21 entry plus test_benchmark, test_observed, test_size_budget) → 562 passed,
   2279 subtests passed. ruff All checks passed; mypy --strict src no issues (123 files). PASS.
 - Live Firefox 0.2.2 (including ESR-era checkVisibility and a profile-manager title): MANUAL-PENDING.
+
+## 2026-11-11 — sec-s2-schedule-concurrency-parsing (06:27 MST)
+
+- Fail-before on an export of 24ad410 (`state/backups/program/s2-2026-11-11/exports/schedule-concurrency-base`, the
+  new tests/test_schedules.py copied in), under the lock: `pytest -q tests/test_schedules.py` — **9 failed (3
+  ConcurrencyTests, 4 ParserTests subtests, BookTests, DownloadRestartTests named-at-start), 34 passed**. Output:
+  `state/backups/program/s2-2026-11-11/sec-s2-schedule-concurrency-parsing.fail-before-final.txt`; the race probe
+  (approve closed VS Code, the scheduled step) in `…fail-before.txt`. PASS (fails as expected).
+- After, in the worktree under the lock: tests/test_schedules.py test_handsfree.py test_size_budget.py
+  test_parse_golden.py test_voice_regression.py test_m2.py test_action_specs.py test_approvals.py test_autofix.py
+  test_agentjobs.py test_autonomy.py test_browse.py test_controls.py test_layla.py test_orb.py test_packs.py:
+  **377 passed, 1129 subtests passed in 43.14s**. ConcurrencyTests 8 runs in a row: 3 passed each. `mypy --strict
+  src`: Success, 123 files. ruff: All checks passed. ptt.py 1964, autopilot.py 1092. PASS.
+
+## 2026-11-11 — sec-s2-schedule-concurrency-parsing review rework (06:46 MST)
+
+- Test-first on the branch head 788e246, under the lock: `pytest -q tests/test_schedules.py` with 4 new tests and 2
+  extended ones: all 5 should-fixes failed (generic "Say approve or reject."; schedule 2 `(False, 'stopped')` after
+  Quit; 5 SUBFAILED `None != ASK_WHEN`; 4 SUBFAILED file set aside on a bad last_id; a file still being written named
+  at start). Output: `state/backups/program/s2-2026-11-11/sec-s2-schedule-concurrency-parsing.rework-before.txt`.
+- After (0e7304b), same 16 files as the first run: **380 passed, 1138 subtests passed in 43.22s**; Concurrency and
+  DownloadRestart tests 5 runs in a row, 6 passed each. `mypy --strict src`: Success, 123 files. ruff: clean. ptt.py
+  1964, autopilot.py 1092. PASS.
