@@ -198,6 +198,15 @@ class ActorSchedules:
         # A question it asked is timed from when it has been said, as a reply's is (approvals.Broker.heard).
         actor.approvals.heard(asked)
 
+    def waiting_line(self) -> str:
+        """Said to other words while a schedule's question waits: which one (it came unasked), "" when none does."""
+        if self._asked is None:
+            return ""
+        schedule, question, _bound = self._asked
+        if question.state != "waiting" or question.expired() or self.actor.runtime.pending is None:
+            return ""
+        return f"Schedule {schedule.id} is waiting for your answer: {schedule.what}. {self.actor.about_line()}"
+
     def _settle(self) -> None:
         """What became of the question a schedule's run asked: approved (and what the step did), rejected, expired or
         dropped by Stop or a newer question. Written to the schedule file and the audit log; said when it did not run

@@ -644,7 +644,12 @@ class ConcurrencyTests(unittest.TestCase):
             speaker.join(5)
         # The words came after the scheduled run had asked, and said its question in full: they wait behind it as
         # behind any waiting question, and nothing of them ran beside it.
-        self.assertEqual(spoken, ["Say approve or reject."])
+        # The reply names the question that waits, which came unasked from a schedule (review should-fix 2).
+        [reply] = spoken
+        self.assertTrue(reply.startswith("Schedule 1 is waiting for your answer: close vs code. I am about to close"),
+                        reply)
+        self.assertIn("Visual Studio Code", reply)
+        self.assertTrue(reply.endswith("Say approve or reject."), reply)
         self.assertIn(box.desk.wid, box.desk.stacking())
         self.assertEqual(box.say("reject"), "Rejected.")
         self.assertEqual(box.say("close firefox"), "Say approve to close the window titled New Tab — Mozilla Firefox.")
