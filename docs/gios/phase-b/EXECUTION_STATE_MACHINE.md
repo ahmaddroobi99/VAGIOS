@@ -260,6 +260,94 @@ Implements (`lifecycle_states.py`, no `voice_os` import): `State`; `LIVE`, `RESU
 `COMMAND_TRANSITIONS`, `TASK_TRANSITIONS`, `STEP_TRANSITIONS`, `can_move`, `level_of`; `names(vocabulary, states)`; `record_completed(record)`.
 Adopted by `taskstore` (`STATUSES`, `OPEN`, `STEP_STATES`, the resumable statuses), `audit.last_failure`, `recall`.
 
-Leaves for later units, each separately approved: enforcing transitions in `TaskStore.move` (a refused write is a
-behaviour change); a V2 `previewed` status (schema 5); one rule for "done" shared by `classify` and `recall`
+Leaves for later units, each separately approved: enforcing transitions in `TaskStore.move` (done in unit 2, §7); a V2 `previewed` status (schema 5); one rule for "done" shared by `classify` and `recall`
 (§2.2.5); adopting the vocabulary in `runtime`, `orchestrator`, `autopilot`, `ptt` (budgets apply).
+
+## 7. What unit 2 enforces (branch `feat/lifecycle-enforce`, 2026-11-11)
+
+`voice_os.taskstore` checks **every write of a stored task** against this document's tables, through
+`lifecycle_states.level_of`: `STORED_TASK` → `TASK_TRANSITIONS` for the status, `STORED_STEP` → `STEP_TRANSITIONS` for
+each step's state. The table is deterministic data in `lifecycle_states`; the store adds no move of its own.
+
+| Write | Checked |
+|---|---|
+| `TaskStore.move` | the status, stored row → new |
+| `TaskStore.mark_step` | the step's state, stored row → new; and the status the caller's copy holds |
+| `TaskStore.checkpoint`, and the re-save `orchestrator.prepared` makes (`move(task, task.status)`) | the status and every step state the caller's copy holds, against the row |
+| `TaskStore.create` | refused when the id is already stored (it would reset the task to `created`); reason `STORED` |
+| `TaskStore.interrupt_open` (its SQL) | matches only `INTERRUPTIBLE`: the open statuses the task table lets become `interrupted`, derived from the table (equal to `OPEN` today, tested) |
+| `set_budget`, `confirm`, `forget`, trimming | no lifecycle state; unchanged, but written in the same kind of transaction |
+
+**Atomic.** Check and write are one SQLite transaction: `BEGIN IMMEDIATE` (the write lock is taken before the row is
+read), the stored `status` and `step_states` read, the move checked **from the stored row, never from the caller's
+copy**, then `UPDATE … WHERE id = ? AND status = ? AND step_states = ?` with the row count verified (1, or the reason
+`CHANGED`). The row-count check is **defensive only** (belt and braces): `BEGIN IMMEDIATE` already holds the write lock
+between the read and the `UPDATE`, so no test reaches `CHANGED` (the independent review's mutation removing the branch
+survived the tests); it is not tested behaviour. An in-process lock serialises the in-memory store's one shared connection. Tested with a second connection
+holding the file's lock while a move waits (the move then sees the other writer's `cancelled` and is refused), and
+with two connections and two threads racing `completed` against `cancelled` (15 rounds each: exactly one wins).
+
+**Resume edges.** A move out of `interrupted` or `failed` (`RESUME_FROM`), at the task or the step level, other than to
+`cancelled`, is allowed only inside `TaskStore.resuming(task_id)`, which `LongTasks.go_on` holds while it marks the
+skipped step, completes the task or runs it on (that is where "resume the task" and "retry the failed step" go after
+their approve, §3.2). Cancelling an interrupted or failed task needs no resume (`ptt` "cancel the task", a spent budget
+in `orchestrator.resumable`).
+
+**Idempotency.** Writing the state the row already has is **no move**: allowed from every state, settled ones
+included, and the row's other fields (screen, specs, checkpoints) are written as given (`prepared` relies on it). So
+a retried `move`, `mark_step` or `checkpoint` of the same values leaves the same row, and a stale copy repeating a
+move another copy already made is a no-op. `confirm` was already keyed by (task, step). What a same-state write does
+**not** check: the goal, the steps' words, tiers, specs and checkpoints are written as given. One structural rule is
+checked: a **settled** row (`completed`, `failed`, `cancelled`) keeps its number of steps (reason `STEPS_CHANGED`;
+its step states are compared one for one, `zip(strict=True)`), so steps cannot be appended to or dropped from a finished
+task. An open row may still be written whole (its new steps start pending and are checked when they move); no
+production path changes a task's steps, and the recorder runs show no refusal from `src/` with this rule.
+
+**Rejection.** A refused write writes nothing and leaves the caller's object as it was. It is logged on stderr as one
+line, as the stores log their errors (`taskstore: refused task <id>: <from> -> <to> (<level> level): <reason>`; ids
+and stored words only, never the goal), kept in `TaskStore.refusals` (last 20), and raised as
+`taskstore.TransitionRefused` (a `ValueError`, what `move` already raised for a word that is no status) carrying a
+frozen `taskstore.Refusal(task_id, level, from_state, to_state, reason, index)`. Reasons: `NOT_ALLOWED` (the table),
+`NOT_A_RESUME`, `UNKNOWN` (a stored word this Voice OS does not know), `CHANGED` (defensive only), `STORED`,
+`STEPS_CHANGED`. **No caller catches it**: the run stops at the refused write, so nothing more of that task runs
+(tested: a task cancelled by another writer while its step ran stops before its next step). No caller's reply text was
+changed. What a person gets on a refusal, by path (read from the code; no path the suite reaches makes a refused write):
+
+| Path | What the person gets |
+|---|---|
+| Push-to-talk button (`panel._worker`, `panel.py:965-967`) | nothing spoken; the window's idle line shows "That did not finish." (with "The microphone is off.") |
+| Hands-free (`panel._hands_free_act`, `panel.py:1230-1231`) | nothing spoken and nothing shown beyond the resting line; the exception is printed on stderr |
+| A schedule firing (`actorschedules.py:183-184`) | the schedule is recorded `FAILED` (`TransitionRefused`) and the window says "Scheduled: <what>. That did not finish." (schedules run single commands through `runtime`, which writes no stored task, so this is not expected to happen) |
+
+**Known limit: a round id already stored.** `Autopilot.save` swallows an `OSError` (`autopilot.py:311-314`, disk full
+or a permission error). If a round was stored after the last save that worked and Voice OS then restarts, the restored
+plan counts fewer rounds than the task store holds, and its next round's id (`<plan>-<n>`) is one already stored:
+`create` refuses it (`STORED`) instead of overwriting that round's row, its budget and its confirmations. Driven by
+`CancelTaskTests.test_a_round_id_already_stored_*` (`tests/test_task_approvals.py`):
+
+- the first "continue the plan" after that restart is refused, and nothing runs;
+- the refused round was counted and saved before it started (`autopilot.py:674-680`), so **saying "continue the plan"
+  again** (in the same session or after another restart) goes on with a new round id, and the step that never ran
+  runs then, once, after its own approve;
+- if the plan file still cannot be written, each restart repeats that one refusal; **"cancel the task"** drops the plan
+  and its file, and nothing of it runs. The stored round the plan lost count of stays `failed`, and "resume the task"
+  then offers it on its own behind its approve, as for any failed task (unchanged behaviour).
+
+Plan ids are `uuid4` and the limit needs a failed save followed by a restart. Making the round id skip ids already
+stored belongs to a later unit (`autopilot.py` is at its line budget).
+
+**Stored data.** No schema change. Rows in states the tables cannot move out of (`completed`, `cancelled`) or with a
+word this Voice OS does not know load, list, are offered or not by `resumable`, are forgotten and trimmed exactly as
+before; only a move out of them is refused. A row that is missing (forgotten while its task ran) is written again by
+the next write, as before: there is no stored state to move from. A damaged `step_states` list is not checked step by
+step.
+
+**Evidence.** Before the change a scratch recorder over 30 modules (651 tests) saw no refused move from `src/` and
+only test fixtures writing moves no code makes (created → running/failed/completed/awaiting_approval, completed →
+interrupted, completed → running in `test_the_retry_cap_is_kept_with_the_task_across_its_continuations`). Those fixtures
+now move by allowed paths; that one test now holds its task before step 3 ("pause the task") and continues it inside
+`resuming`, its assertions on the continuation unchanged; `ConformanceTests` leaves no test out. Commands and counts:
+`docs/log.d/2026-11-11-lifecycle-enforce.testlog.md`.
+
+Not enforced by unit 2: the command level (`Task.status`, in memory in `runtime`) and the autopilot's `Session.state`
+(in memory and `state/autopilot.json`, not the task store); both stay under the conformance recorder.

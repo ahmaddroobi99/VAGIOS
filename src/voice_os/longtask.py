@@ -352,14 +352,16 @@ class LongTasks:
         actor = self.actor
         store = actor.tasks
         total = len(task.steps)
-        if plan.skip >= 0:
-            # Not run again: found done by its check, or left to the person, who checked it and said approve.
-            store.mark_step(task, plan.skip, plan.mark)
-            if plan.found:
-                spec = task.specs[plan.skip] if plan.skip < len(task.specs) else None
-                store.confirm(task.task_id, Confirmation(plan.skip, spec.capability if spec else "",
-                                                          spec.digest() if spec else "", "found", self.wall()))
-        if plan.start >= total:
-            store.move(task, "completed", actor._screen_note())
-            return f"Done: {task.goal}. Nothing else was left to run."
-        return str(actor._orchestrated(lambda: actor.orchestrator.run(task, plan.start), task.steps, plan.start))
+        # The approved resume: only inside it may the task and its step leave interrupted or failed (TaskStore.resuming).
+        with store.resuming(task.task_id):
+            if plan.skip >= 0:
+                # Not run again: found done by its check, or left to the person, who checked it and said approve.
+                store.mark_step(task, plan.skip, plan.mark)
+                if plan.found:
+                    spec = task.specs[plan.skip] if plan.skip < len(task.specs) else None
+                    store.confirm(task.task_id, Confirmation(plan.skip, spec.capability if spec else "",
+                                                              spec.digest() if spec else "", "found", self.wall()))
+            if plan.start >= total:
+                store.move(task, "completed", actor._screen_note())
+                return f"Done: {task.goal}. Nothing else was left to run."
+            return str(actor._orchestrated(lambda: actor.orchestrator.run(task, plan.start), task.steps, plan.start))

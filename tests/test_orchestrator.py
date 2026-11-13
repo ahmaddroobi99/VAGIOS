@@ -144,6 +144,7 @@ class CrashTests(unittest.TestCase):
         path = Path(tempfile.mkdtemp()) / "tasks.sqlite3"
         store = TaskStore(path)
         task = store.create("abc123", "the demo", STEPS[:3], [1, 1, 1], "sentence")
+        store.move(task, "planned")
         store.move(task, "running")
         store.mark_step(task, 0, "verified")
         store.mark_step(task, 1, "verified")
@@ -160,6 +161,7 @@ class CrashTests(unittest.TestCase):
         store = TaskStore(path)
         task = store.create("abc123", "look around", ["open git hub", "what windows are open", "what windows are open"],
                             [1, 0, 0], "sentence")
+        store.move(task, "planned")
         store.move(task, "running")
         store.mark_step(task, 0, "verified")
         store.mark_step(task, 1, "running")
@@ -188,6 +190,7 @@ class CrashTests(unittest.TestCase):
         store = TaskStore(path)
         task = store.create("abc123", "look and close", ["what windows are open", "close this window",
                                                          "what windows are open"], [0, 2, 0], "sentence")
+        store.move(task, "planned")
         store.move(task, "running")
         store.mark_step(task, 0, "running")
         desk = WindowDesk()
@@ -307,13 +310,17 @@ class ValidationTests(unittest.TestCase):
     def test_an_autopilot_round_that_its_plan_went_on_past_is_not_resumed_on_its_own(self):
         store = TaskStore(Path(tempfile.mkdtemp()) / "tasks.sqlite3")
         older = store.create("old000000000", "list windows", ["what windows are open"], [0], "sentence")
+        store.move(older, "planned")
         store.move(older, "failed")
         first = store.create("a1b2c3d4e5f6-1", "plan", ["open you tube", "open my documents folder"], [1, 1], "autopilot")
         store.mark_step(first, 0, "failed")
+        store.move(first, "planned")
         store.move(first, "failed")
         # While it is the plan's last round, resuming it tries the failed step and what never ran after it.
         self.assertEqual(store.resumable(), first)
         later = store.create("a1b2c3d4e5f6-2", "plan", ["open my documents folder"], [1], "autopilot")
+        store.move(later, "planned")
+        store.move(later, "running")
         store.mark_step(later, 0, "verified")
         store.move(later, "completed")
         # The plan ran the folder step in round 2: round 1 is passed, and an older task of its own is found instead.
@@ -324,6 +331,7 @@ class ValidationTests(unittest.TestCase):
         self.assertEqual(store.resumable(), other)
         dashed = store.create("my-task-1", "typed", ["open you tube"], [1], "sentence")
         store.create("my-task-2", "typed", ["open you tube"], [1], "sentence")
+        store.move(dashed, "planned")
         store.move(dashed, "failed")
         self.assertEqual(store.resumable(), dashed)
 
@@ -331,6 +339,7 @@ class ValidationTests(unittest.TestCase):
         path = Path(tempfile.mkdtemp()) / "tasks.sqlite3"
         store = TaskStore(path)
         task = store.create("abc", "clean up", ["open git hub", "delete everything in downloads"], [1, 4], "sentence")
+        store.move(task, "planned")
         store.move(task, "running")
         store.mark_step(task, 0, "verified")
         _desk, actor = self._actor(path)

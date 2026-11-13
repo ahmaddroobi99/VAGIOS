@@ -10,7 +10,9 @@ The transition tables say which moves are allowed, at three levels: a planned co
 "verified" is its last step's, so a command of two steps goes on after it), a task (stored, or a goal plan) and a
 step. Every allowed move names a line of code that makes it; moves no code makes are not in them.
 tests/test_lifecycle_states.py records the moves the code makes while its tests run and fails on one the tables do
-not allow; nothing enforces the tables at run time yet. A move out of ``interrupted`` or ``failed`` is a resume: only
+not allow. voice_os.taskstore enforces the task and step tables on every write of a stored task (Phase C unit 2;
+EXECUTION_STATE_MACHINE.md section 7); the command table and the autopilot's in-memory states are checked by the
+recorder only. A move out of ``interrupted`` or ``failed`` is a resume: only
 "resume the task" or "retry the failed step" makes it, after its stored plan is checked again and approved
 (voice_os.orchestrator.Orchestrator.resumable).
 
