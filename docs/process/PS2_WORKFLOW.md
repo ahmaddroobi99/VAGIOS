@@ -64,7 +64,7 @@ report warns that mypy, ruff, the catalog and pytest judged the working tree.
   and they do not fail. Exit 1: violations, each printed with its fix (`--json`:
   `violations[]` with `check`, `path`, `line`, `message`, `fix`). Exit 2: a usage error (unknown check, a base that
   is not a commit, diverged main and origin/main, `--collect` without `--integrator` or with a file that is not
-  UTF-8, `--committed` with `--message-file` or `--fix`).
+  UTF-8, `--committed` with `--message-file` or `--fix`, `--strict-logs` with `--advisory-logs`).
 - **Before a commit, or on a committed branch.** By default the gate judges HEAD, the index and the working tree. A
   violation that only HEAD has, and that the index already fixes, is a warning ("commit the fix"), so the commit that
   fixes it is not refused. A reviewer or integrator passes `--committed`: HEAD alone is judged and such a violation

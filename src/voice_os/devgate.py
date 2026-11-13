@@ -1005,6 +1005,8 @@ def _emit(report: dict[str, object], as_json: bool, human: Callable[[dict[str, o
 def main(argv: list[str] | None = None) -> int:
     args = _arguments(argv)
     try:
+        if args.strict_logs and args.advisory_logs:  # before --history and --collect, which return early
+            raise GateError("--strict-logs and --advisory-logs contradict each other: pass one")
         repo = Path(out(args.repo or Path.cwd(), "rev-parse", "--show-toplevel"))
         if args.history:
             reviews = args.reviews or _main_checkout(repo) / REVIEWS
@@ -1016,8 +1018,6 @@ def main(argv: list[str] | None = None) -> int:
             _emit(devlogs.collect(repo, args.trailer), args.json, devlogs.print_collected)
             return 0
         checks = _selected(args.checks, args.targeted)
-        if args.strict_logs and args.advisory_logs:
-            raise GateError("--strict-logs and --advisory-logs contradict each other: pass one")
         if args.committed and (args.message_file is not None or args.fix):
             raise GateError("--committed judges HEAD alone: --message-file and --fix are for a commit still to be made")
         if args.base:

@@ -1283,5 +1283,44 @@ class StrictLogsDefaultTests(unittest.TestCase):
         self.assertEqual(_gate(repo, "--base", "base", "--checks", "logs")[0], 1)
 
 
+
+# Review round 5 (approved; nits). Each test below passed wrongly, or failed, on af3822a.
+
+
+class RoundFiveTests(unittest.TestCase):
+    def test_a_merge_of_main_whose_revert_does_not_reach_the_base_fails(self):
+        repo = _repo(self)
+        _git(repo, "checkout", "-q", "main")
+        _write(repo, "main.txt", "main\n")
+        _commit(repo, "feat: main")
+        _git(repo, "tag", "-f", "base")
+        _git(repo, "checkout", "-q", "-B", "feature", "base")
+        _write(repo, "feature.txt", "feature\n")
+        _commit(repo, "feat: feature")
+        # A merge of main whose second parent is older than the base: reverted against it, the walk arrives at that
+        # older tree, not the base's.
+        merge = _git(repo, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-p", "base^", "-m",
+                     f"Merge an older main into feature\n\n{TRAILER}\n")
+        _git(repo, "reset", "-q", "--hard", merge)
+        _write(repo, "later.txt", "later\n")
+        _commit(repo, "feat: later")
+        code, report, out = _gate(repo, "--base", "base", "--checks", "revert")
+        self.assertEqual(code, 1, out)
+        self.assertIn("does not give the base's tree", str(_violations(report, "revert")[0]["message"]))
+
+    def test_the_logs_flag_conflict_is_refused_before_collect_or_history(self):
+        repo = _repo(self)
+        _write(repo, "docs/log.d/2026-11-11-feature.testlog.md", "## feature\n\n- ran\n")
+        _commit(repo, "docs: entry")
+        head = _git(repo, "rev-parse", "HEAD")
+        code, _, out = _gate(repo, "--collect", "--integrator", "--strict-logs", "--advisory-logs")
+        self.assertEqual(code, 2, out)
+        self.assertIn("contradict", out)
+        self.assertEqual(_git(repo, "rev-parse", "HEAD"), head, "nothing collected")
+        reviews = _temp(self, "gate-reviews-")
+        code, _, out = _gate(repo, "--history", "--reviews", str(reviews), "--strict-logs", "--advisory-logs")
+        self.assertEqual(code, 2, out)
+
+
 if __name__ == "__main__":
     unittest.main()
