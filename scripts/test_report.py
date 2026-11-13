@@ -17,7 +17,7 @@ from pathlib import Path
 
 CATEGORIES = {
     "unit": """a11y_focus a11y_target_scope aios appcatalog choose cli_flags clicks clispeak context contracts controls copying draft extract folderpick hints homefiles m2 m6 makefiles memwatch menus models morning_setup orb packs perception plan_eval planning projectreport projects resultlist resume routes size_budget taskplan visualcheck voice_os windows""",
-    "integration": """action_specs benchmark engine fileagent gate longtask observed orchestrator perception_paths phase7_flow reliability scenario schedules supervise""",
+    "integration": """action_specs benchmark engine fileagent gate lifecycle_states longtask observed orchestrator perception_paths phase7_flow reliability scenario schedules supervise""",
     "speech": """dictation fuzzy handsfree layla m1 m4 parse_golden readiness voice_conditions voice_regression""",
     "browser": """addon_js addon_prompt bridge bridge_protocol bridge_results browse browser_trials m3 m5 pagedraft pageverify sourcelinks webcatalog webplace webresults""",
     "memory": """contextstore recall remember""",
