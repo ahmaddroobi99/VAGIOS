@@ -27,6 +27,16 @@ restart). They are made with CREATE TABLE IF NOT EXISTS whatever number the
 file has (a file of schema 2 or 3 gains them empty), hold no spoken replies,
 page text or dictated words, and go with their task when it is trimmed or
 forgotten; rows whose task is gone are deleted when the file opens.
+
+Every write of a stored task is checked against the lifecycle tables (voice_os.lifecycle_states: TASK_TRANSITIONS for
+its status, STEP_TRANSITIONS for each step's state, picked with level_of) in the transaction that writes it: BEGIN
+IMMEDIATE, the stored row read, the move checked from the row's own state (never the caller's copy), then UPDATE ...
+WHERE id = ? AND status = ? AND step_states = ? with its row count verified. A move out of interrupted or failed, other
+than to cancelled, is a resume and is allowed only inside ``resuming`` (voice_os.longtask.LongTasks.go_on). Writing
+the state a row already has is no move: allowed from every state, and the row's other fields are written as given. A
+refused write writes nothing, leaves the caller's object as it was, is logged on stderr ("taskstore: refused ...") and
+kept in ``refusals``, and raises TransitionRefused (a ValueError, as a status that is no status always raised); no
+caller catches it, so nothing more of that task runs (docs/gios/phase-b/EXECUTION_STATE_MACHINE.md section 7).
 """
 
 from __future__ import annotations
@@ -34,13 +44,18 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import sys
+import threading
 import time
-from collections.abc import Iterable, Mapping
+from collections import Counter
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
+from voice_os import lifecycle_states
 from voice_os.contracts import ActionSpec, Outcome
 from voice_os.paths import SET_ASIDE_KEEP, open_private, private_dir, prune_set_aside, set_aside
 from voice_os.recovery import FAILURES
@@ -48,19 +63,61 @@ from voice_os.snapshot import KEEP_CHARS, ContextSnapshot
 
 SCHEMA = 4
 
-# The task state machine. "interrupted" is set at start for tasks a crash or exit left open.
-STATUSES = (
-    "created", "planned", "awaiting_approval", "running", "verifying",
-    "completed", "failed", "cancelled", "interrupted",
-)
-OPEN = frozenset({"created", "planned", "awaiting_approval", "running", "verifying"})
+# The task state machine: the stored words of voice_os.lifecycle_states.STORED_TASK, unchanged on disk. "interrupted"
+# is set at start for tasks a crash or exit left open (the live ones, OPEN); RESUMABLE are those "resume the task" offers.
+STATUSES = tuple(lifecycle_states.STORED_TASK)
+OPEN = frozenset(lifecycle_states.names(lifecycle_states.STORED_TASK, lifecycle_states.LIVE))
+RESUMABLE = lifecycle_states.names(lifecycle_states.STORED_TASK, lifecycle_states.RESUMABLE)
 # Kept on disk; older finished tasks are deleted when a new one starts.
 KEEP_TASKS = 200
 # A step's own states: not started, started (may have happened), verified, failed, skipped.
-STEP_STATES = ("pending", "running", "verified", "failed", "skipped")
+STEP_STATES = tuple(lifecycle_states.STORED_STEP)
 # How a confirmation's step was confirmed: its own check passed when it ran, or, after a restart cut it off, a check of
 # its effect found it had happened (voice_os.longtask), so it was not run again.
 CONFIRMED = ("verified", "found")
+# The levels the task store's writes are checked at: its own vocabularies' (lifecycle_states.level_of).
+TASK_LEVEL = lifecycle_states.level_of(lifecycle_states.STORED_TASK)
+STEP_LEVEL = lifecycle_states.level_of(lifecycle_states.STORED_STEP)
+# What interrupt_open moves at start: the open statuses the task table lets become interrupted (all of OPEN today).
+INTERRUPTIBLE = frozenset(name for name in OPEN if lifecycle_states.can_move(
+    TASK_LEVEL, lifecycle_states.STORED_TASK[name], lifecycle_states.State.INTERRUPTED))
+# Why a write was refused (Refusal.reason): a fixed set, never words a task or a step said.
+NOT_ALLOWED = "the lifecycle table does not allow this move"
+NOT_A_RESUME = "only an approved resume moves a task or step out of interrupted or failed"
+UNKNOWN = "the stored state is not one this Voice OS knows"
+CHANGED = "the stored row changed while it was written"
+STORED = "a task with this id is already stored"
+STEPS_CHANGED = "a settled task's steps cannot change"
+# The stored statuses no move leaves but a resume out of failed (lifecycle_states.SETTLED): their steps are kept as
+# they are, one state a step.
+SETTLED = frozenset(lifecycle_states.names(lifecycle_states.STORED_TASK, lifecycle_states.SETTLED))
+# Refusals kept in memory (TaskStore.refusals), newest last.
+KEEP_REFUSALS = 20
+
+
+@dataclass(frozen=True)
+class Refusal:
+    """A write the task store refused: the task, the level (TASK_LEVEL or STEP_LEVEL), the stored word it would have
+    moved from and to, why (one of the reasons above) and, for a step, its index (-1 for the task itself)."""
+
+    task_id: str
+    level: lifecycle_states.Level
+    from_state: str
+    to_state: str
+    reason: str
+    index: int = -1
+
+    def line(self) -> str:
+        what = f"task {self.task_id}" if self.index < 0 else f"step {self.index + 1} of task {self.task_id}"
+        return f"refused {what}: {self.from_state} -> {self.to_state} ({self.level} level): {self.reason}"
+
+
+class TransitionRefused(ValueError):
+    """Raised for a refused write; ``refusal`` says which and why. Nothing was written."""
+
+    def __init__(self, refusal: Refusal) -> None:
+        super().__init__(refusal.line())
+        self.refusal = refusal
 
 
 @dataclass(frozen=True)
@@ -170,6 +227,12 @@ class TaskStore:
     def __init__(self, path: Path | None) -> None:
         self.path = path
         self._memory: sqlite3.Connection | None = None
+        # One write transaction at a time from this object (the in-memory store shares one connection).
+        self._lock = threading.RLock()
+        # Task ids a resume is going on with (resuming), with how many blocks hold each.
+        self._resumes: Counter[str] = Counter()
+        # The latest refused writes (Refusal), newest last; each was logged on stderr too.
+        self.refusals: list[Refusal] = []
         # Said once by the actor: the file could not be read, so it was set aside and an empty one started.
         self.problem = ""
         if path is not None:
@@ -243,44 +306,145 @@ class TaskStore:
         private_dir(self.path.parent)
         return sqlite3.connect(self.path, timeout=5)
 
-    def _save(self, task: StoredTask) -> None:
-        task.updated = time.time()
-        db = self._connect()
-        with db:
-            db.execute(
-                "INSERT OR REPLACE INTO tasks (id, goal, source, status, steps, step_states, tiers, created, updated, "
-                "screen, specs, results) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (task.task_id, task.goal, task.source, task.status, json.dumps(task.steps), json.dumps(task.step_states),
-                 json.dumps(task.tiers), task.created, task.updated, task.screen,
-                 json.dumps([None if spec is None else spec.to_json() for spec in task.specs]),
-                 json.dumps([None if result is None else result.to_json() for result in task.results])),
-            )
-        if self.path is not None:
-            db.close()
+    @contextmanager
+    def _transaction(self) -> Iterator[sqlite3.Connection]:
+        """One write transaction (BEGIN IMMEDIATE: the file's write lock is taken before anything is read, so what is
+        read and checked is what is written over); committed when the block ends, rolled back if it raises."""
+        with self._lock:
+            db = self._connect()
+            try:
+                db.execute("BEGIN IMMEDIATE")
+                try:
+                    yield db
+                except BaseException:
+                    db.rollback()
+                    raise
+                db.commit()
+            finally:
+                if self.path is not None:
+                    db.close()
+
+    @contextmanager
+    def resuming(self, task_id: str) -> Iterator[None]:
+        """While the block runs, task ``task_id`` may move out of interrupted or failed (lifecycle_states.RESUME_FROM):
+        "resume the task" or "retry the failed step" was approved after orchestrator.resumable checked it again."""
+        with self._lock:
+            self._resumes[task_id] += 1
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._resumes[task_id] -= 1
+                if self._resumes[task_id] <= 0:
+                    del self._resumes[task_id]
+
+    def _refuse(self, refusal: Refusal) -> TransitionRefused:
+        """Log and keep a refusal; the exception to raise. The line holds the task's id and stored words only."""
+        self.refusals = [*self.refusals, refusal][-KEEP_REFUSALS:]
+        print(f"taskstore: {refusal.line()}", file=sys.stderr, flush=True)
+        return TransitionRefused(refusal)
+
+    def _check(self, task_id: str, level: lifecycle_states.Level, before: str, after: str,
+               index: int = -1) -> Refusal | None:
+        """Why the stored word ``before`` may not become ``after`` at ``level``; None when it may (or is the same)."""
+        if before == after:
+            return None
+        table = lifecycle_states.STORED_TASK if level == TASK_LEVEL else lifecycle_states.STORED_STEP
+        if before not in table or after not in table:
+            return Refusal(task_id, level, before, after, UNKNOWN, index)
+        old, new = table[before], table[after]
+        if not lifecycle_states.can_move(level, old, new):
+            return Refusal(task_id, level, before, after, NOT_ALLOWED, index)
+        if (old in lifecycle_states.RESUME_FROM and new is not lifecycle_states.State.CANCELLED
+                and not self._resumes[task_id]):
+            return Refusal(task_id, level, before, after, NOT_A_RESUME, index)
+        return None
+
+    def _write_task(self, task: StoredTask, status: str | None = None, screen: str | None = None,
+                    step: tuple[int, str] | None = None, results: list[StepCheckpoint | None] | None = None) -> None:
+        """Write ``task`` with these changes, checked against its stored row in the same transaction. Only when it
+        is written is ``task`` changed; a refusal leaves it and the row as they were."""
+        status = task.status if status is None else status
+        states = list(task.step_states)
+        if step is not None:
+            states[step[0]] = step[1]
+        results = task.results if results is None else results
+        screen = task.screen if screen is None else screen
+        now = time.time()
+        values = (task.goal, task.source, status, json.dumps(task.steps), json.dumps(states), json.dumps(task.tiers),
+                  task.created, now, screen, json.dumps([None if spec is None else spec.to_json() for spec in task.specs]),
+                  json.dumps([None if result is None else result.to_json() for result in results]))
+        refusal = None
+        with self._transaction() as db:
+            row = db.execute("SELECT status, step_states FROM tasks WHERE id = ?", (task.task_id,)).fetchone()
+            if row is None:
+                # No stored row (forgotten while it ran): no state to move from, so it is stored again, as before.
+                db.execute("INSERT INTO tasks (goal, source, status, steps, step_states, tiers, created, updated, "
+                           "screen, specs, results, id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                           (*values, task.task_id))
+            else:
+                stored_status, stored_states = str(row[0]), str(row[1])
+                refusal = self._check(task.task_id, TASK_LEVEL, stored_status, status)
+                before = _states(stored_states)
+                settled = stored_status in SETTLED
+                if refusal is None and settled and len(before) != len(states):
+                    # Steps added to or dropped from a finished task: they could not be checked one for one.
+                    refusal = Refusal(task.task_id, TASK_LEVEL, stored_status, status, STEPS_CHANGED)
+                elif refusal is None:
+                    # One for one on a settled row (equal lengths, checked above); an open row's new steps start
+                    # pending and are checked when they move.
+                    for index, (old, new) in enumerate(zip(before, states, strict=settled)):
+                        refusal = refusal or self._check(task.task_id, STEP_LEVEL, old, new, index)
+                if refusal is None:
+                    cursor = db.execute(
+                        "UPDATE tasks SET goal = ?, source = ?, status = ?, steps = ?, step_states = ?, tiers = ?, "
+                        "created = ?, updated = ?, screen = ?, specs = ?, results = ? "
+                        "WHERE id = ? AND status = ? AND step_states = ?",
+                        (*values, task.task_id, stored_status, stored_states))
+                    if cursor.rowcount != 1:
+                        # Defensive only (belt and braces): BEGIN IMMEDIATE already holds the write lock between the
+                        # read above and this UPDATE, so no test can reach this branch.
+                        refusal = Refusal(task.task_id, TASK_LEVEL, stored_status, status, CHANGED)
+        if refusal is not None:
+            raise self._refuse(refusal)
+        task.status, task.step_states, task.results, task.screen, task.updated = status, states, results, screen, now
 
     def create(self, task_id: str, goal: str, steps: list[str], tiers: list[int], source: str,
                specs: list[ActionSpec | None] | None = None) -> StoredTask:
+        """A new task, stored as created. An id already stored is refused: replacing it would undo its history."""
         now = time.time()
         task = StoredTask(task_id, goal, source, "created", list(steps), ["pending"] * len(steps), list(tiers), now, now,
                           specs=list(specs) if specs is not None else [None] * len(steps),
                           results=[None] * len(steps))
-        self._save(task)
+        refusal = None
+        with self._transaction() as db:
+            row = db.execute("SELECT status FROM tasks WHERE id = ?", (task_id,)).fetchone()
+            if row is not None:
+                refusal = Refusal(task_id, TASK_LEVEL, str(row[0]), "created", STORED)
+            else:
+                db.execute(
+                    "INSERT INTO tasks (id, goal, source, status, steps, step_states, tiers, created, updated, screen, "
+                    "specs, results) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (task_id, goal, source, task.status, json.dumps(task.steps), json.dumps(task.step_states),
+                     json.dumps(task.tiers), now, now, task.screen,
+                     json.dumps([None if spec is None else spec.to_json() for spec in task.specs]),
+                     json.dumps([None] * len(steps))))
+        if refusal is not None:
+            raise self._refuse(refusal)
         self._trim()
         return task
 
     def move(self, task: StoredTask, status: str, screen: str | None = None) -> None:
+        """The task's status becomes ``status`` (checked against its stored row; TransitionRefused if not allowed)."""
         if status not in STATUSES:
             raise ValueError(status)
-        task.status = status
-        if screen is not None:
-            task.screen = screen
-        self._save(task)
+        self._write_task(task, status=status, screen=screen)
 
     def mark_step(self, task: StoredTask, index: int, state: str) -> None:
+        """Step ``index``'s state becomes ``state`` (checked against its stored row; TransitionRefused if not)."""
         if state not in STEP_STATES:
             raise ValueError(state)
-        task.step_states[index] = state
-        self._save(task)
+        self._write_task(task, step=(index, state))
 
     def set_budget(self, task_id: str, budget: Budget) -> None:
         self._write("INSERT OR REPLACE INTO budgets (task_id, steps, seconds, used_steps, used_seconds, stopped) "
@@ -311,11 +475,8 @@ class TaskStore:
         return [Confirmation(int(row[0]), str(row[1]), str(row[2]), str(row[3]), float(row[4])) for row in rows]
 
     def _write(self, sql: str, values: tuple[object, ...]) -> None:
-        db = self._connect()
-        with db:
+        with self._transaction() as db:
             db.execute(sql, values)
-        if self.path is not None:
-            db.close()
 
     def _one(self, sql: str, values: tuple[object, ...]) -> tuple[Any, ...] | None:
         db = self._connect()
@@ -327,11 +488,12 @@ class TaskStore:
         return None if row is None else tuple(row)
 
     def checkpoint(self, task: StoredTask, index: int, result: StepCheckpoint) -> None:
-        """Step ``index``'s checkpoint after it ran, written at once."""
-        if len(task.results) < len(task.steps):
-            task.results.extend([None] * (len(task.steps) - len(task.results)))
-        task.results[index] = result
-        self._save(task)
+        """Step ``index``'s checkpoint after it ran, written at once (with the task's state checked, as any write)."""
+        results = list(task.results)
+        if len(results) < len(task.steps):
+            results.extend([None] * (len(task.steps) - len(results)))
+        results[index] = result
+        self._write_task(task, results=results)
 
     def get(self, task_id: str) -> StoredTask | None:
         return next((task for task in self._rows("WHERE id = ?", (task_id,))), None)
@@ -345,7 +507,8 @@ class TaskStore:
         A round of an autopilot plan (id "<plan>-<n>") that a later round of the same plan came after is not one: the
         plan went on past it, tried it again or replanned it, so resuming it would run again what the plan ran since.
         """
-        for task in self._rows("WHERE status IN ('interrupted', 'failed', 'awaiting_approval') ORDER BY updated DESC LIMIT 10", ()):
+        marks = ", ".join("?" * len(RESUMABLE))
+        for task in self._rows(f"WHERE status IN ({marks}) ORDER BY updated DESC LIMIT 10", RESUMABLE):
             if task.next_index() < len(task.steps) and not self._passed(task):
                 return task
         return None
@@ -361,16 +524,16 @@ class TaskStore:
                    for other in later)
 
     def interrupt_open(self) -> int:
-        """At start: tasks left running or waiting by an exit or crash become interrupted. Returns how many."""
-        db = self._connect()
-        with db:
+        """At start: tasks left running or waiting by an exit or crash become interrupted. Returns how many. Only the
+        statuses the task table lets become interrupted are matched (INTERRUPTIBLE), in one statement: any other row,
+        settled or a word this Voice OS does not know, is left as it is."""
+        with self._transaction() as db:
             cursor = db.execute(
-                f"UPDATE tasks SET status = 'interrupted', updated = ? WHERE status IN ({', '.join('?' * len(OPEN))})",
-                (time.time(), *sorted(OPEN)),
+                f"UPDATE tasks SET status = 'interrupted', updated = ? "
+                f"WHERE status IN ({', '.join('?' * len(INTERRUPTIBLE))})",
+                (time.time(), *sorted(INTERRUPTIBLE)),
             )
             count = cursor.rowcount
-        if self.path is not None:
-            db.close()
         return int(count)
 
     def ids(self) -> list[str]:
@@ -385,16 +548,13 @@ class TaskStore:
         """Delete the stored tasks with these ids, with their budgets and confirmations and no other rows; a task stored
         since they were counted is kept. Returns how many were deleted. The audit log is separate and kept."""
         chosen = [(task_id,) for task_id in dict.fromkeys(ids)]
-        db = self._connect()
-        with db:
+        with self._transaction() as db:
             before = int(db.execute("SELECT COUNT(*) FROM tasks").fetchone()[0])
             db.executemany("DELETE FROM tasks WHERE id = ?", chosen)
             count = before - int(db.execute("SELECT COUNT(*) FROM tasks").fetchone()[0])
             # Only the chosen tasks' rows: one written for a task whose row is not there yet is not this forget's.
             db.executemany("DELETE FROM budgets WHERE task_id = ?", chosen)
             db.executemany("DELETE FROM confirmations WHERE task_id = ?", chosen)
-        if self.path is not None:
-            db.close()
         return count
 
     def count(self) -> int:
@@ -405,8 +565,7 @@ class TaskStore:
         return number
 
     def _trim(self) -> None:
-        db = self._connect()
-        with db:
+        with self._transaction() as db:
             db.execute(
                 "DELETE FROM tasks WHERE id NOT IN (SELECT id FROM tasks ORDER BY updated DESC LIMIT ?)",
                 (KEEP_TASKS,),
@@ -414,8 +573,6 @@ class TaskStore:
             # A trimmed task's budget and confirmations go with it.
             db.execute("DELETE FROM budgets WHERE task_id NOT IN (SELECT id FROM tasks)")
             db.execute("DELETE FROM confirmations WHERE task_id NOT IN (SELECT id FROM tasks)")
-        if self.path is not None:
-            db.close()
 
     def _rows(self, clause: str, values: tuple[object, ...]) -> list[StoredTask]:
         db = self._connect()
@@ -443,6 +600,15 @@ def forget_question(count: int) -> str:
     """What "forget my tasks" asks: deleting stored data is tier 3 (AGENTS.md section 6), so "approve submit"."""
     return (f"Say approve submit to delete {count} stored task{'s' if count != 1 else ''} from state/tasks.sqlite3. "
             "The audit log is kept.")
+
+
+def _states(raw: str) -> list[str]:
+    """A row's stored step states; a damaged list reads as none (each step's word is then not checked)."""
+    try:
+        stored = json.loads(raw or "[]")
+    except ValueError:
+        return []
+    return [str(item) for item in stored] if isinstance(stored, list) else []
 
 
 def _specs(raw: str | None, count: int) -> tuple[list[ActionSpec | None], str]:
