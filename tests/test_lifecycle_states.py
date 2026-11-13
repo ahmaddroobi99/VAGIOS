@@ -293,7 +293,7 @@ class AdoptionTests(unittest.TestCase):
             with self.subTest(status=status):
                 store = TaskStore(None)
                 task = store.create("t1", "goal", ["open firefox", "open git hub"], [0, 0], "sentence", [None, None])
-                store.move(task, status)
+                _walk(store, task, status)
                 found = store.resumable()
                 self.assertEqual(found is not None and found.task_id == "t1", offered)
 
@@ -327,6 +327,24 @@ class AdoptionTests(unittest.TestCase):
         self.assertEqual([lc.record_completed(item) for item in records], [True, False, False, False, False])
         now = datetime(2026, 11, 11, 12, 0, tzinfo=timezone.utc)
         self.assertEqual(recent_actions(records, now), ["at 10:00 AM, open firefox"])
+
+
+def _walk(store: Any, task: Any, status: str) -> None:
+    """Move a stored task to ``status`` by the shortest path of moves the task store allows (no resume edges), as
+    orchestrator.start does (created, then planned, then on): the store refuses any other (GIOS Phase C unit 2)."""
+    goal = lc.STORED_TASK[status]
+    paths = {lc.STORED_TASK[task.status]: [task.status]}
+    queue = [lc.STORED_TASK[task.status]]
+    while queue and goal not in paths:
+        here = queue.pop(0)
+        if here in lc.RESUME_FROM:
+            continue
+        for name, state in lc.STORED_TASK.items():
+            if state not in paths and lc.can_move("task", here, state):
+                paths[state] = [*paths[here], name]
+                queue.append(state)
+    for name in paths[goal][1:]:
+        store.move(task, name)
 
 
 class _Recorder:
@@ -410,7 +428,7 @@ class ResumeToTheEndTests(unittest.TestCase):
                 task = store.create("t1", "goal", ["open firefox", "close this window"], [0, 2], "long", [None, None])
                 store.mark_step(task, 0, "verified")
                 store.mark_step(task, 1, "running")
-                store.move(task, status)
+                _walk(store, task, status)
                 plan = plan_resume(task, None)
                 self.assertEqual((plan.start, plan.skip, plan.found), (2, 1, False))
                 recorder = _Recorder()
@@ -514,9 +532,9 @@ class ConformanceTests(unittest.TestCase):
 
     MODULES = ("tests.test_orchestrator", "tests.test_longtask", "tests.test_task_approvals", "tests.test_step_tokens",
                "tests.test_autonomy", "tests.test_supervise")
-    # Appends steps to a finished task and runs it directly (completed → running), which no production path does
-    # (EXECUTION_STATE_MACHINE §4); every other test of these modules counts.
-    LEFT_OUT = frozenset({"test_the_retry_cap_is_kept_with_the_task_across_its_continuations"})
+    # None since GIOS Phase C unit 2: test_the_retry_cap_is_kept_with_the_task_across_its_continuations appended
+    # steps to a finished task (completed → running), which the task store now refuses; it holds the task first.
+    LEFT_OUT: frozenset[str] = frozenset()
     # A command of two steps whose second one times out or is stopped after the first was verified (command level:
     # completed → failed, completed → cancelled).
     COMMANDS = ("tests.test_cancel_safety.TimeoutLeavesOpenedAppsRunning",
