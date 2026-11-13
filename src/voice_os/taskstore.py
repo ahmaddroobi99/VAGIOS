@@ -41,6 +41,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any
 
+from voice_os import lifecycle_states
 from voice_os.contracts import ActionSpec, Outcome
 from voice_os.paths import SET_ASIDE_KEEP, open_private, private_dir, prune_set_aside, set_aside
 from voice_os.recovery import FAILURES
@@ -48,16 +49,15 @@ from voice_os.snapshot import KEEP_CHARS, ContextSnapshot
 
 SCHEMA = 4
 
-# The task state machine. "interrupted" is set at start for tasks a crash or exit left open.
-STATUSES = (
-    "created", "planned", "awaiting_approval", "running", "verifying",
-    "completed", "failed", "cancelled", "interrupted",
-)
-OPEN = frozenset({"created", "planned", "awaiting_approval", "running", "verifying"})
+# The task state machine: the stored words of voice_os.lifecycle_states.STORED_TASK, unchanged on disk. "interrupted"
+# is set at start for tasks a crash or exit left open (the live ones, OPEN); RESUMABLE are those "resume the task" offers.
+STATUSES = tuple(lifecycle_states.STORED_TASK)
+OPEN = frozenset(lifecycle_states.names(lifecycle_states.STORED_TASK, lifecycle_states.LIVE))
+RESUMABLE = lifecycle_states.names(lifecycle_states.STORED_TASK, lifecycle_states.RESUMABLE)
 # Kept on disk; older finished tasks are deleted when a new one starts.
 KEEP_TASKS = 200
 # A step's own states: not started, started (may have happened), verified, failed, skipped.
-STEP_STATES = ("pending", "running", "verified", "failed", "skipped")
+STEP_STATES = tuple(lifecycle_states.STORED_STEP)
 # How a confirmation's step was confirmed: its own check passed when it ran, or, after a restart cut it off, a check of
 # its effect found it had happened (voice_os.longtask), so it was not run again.
 CONFIRMED = ("verified", "found")
@@ -345,7 +345,8 @@ class TaskStore:
         A round of an autopilot plan (id "<plan>-<n>") that a later round of the same plan came after is not one: the
         plan went on past it, tried it again or replanned it, so resuming it would run again what the plan ran since.
         """
-        for task in self._rows("WHERE status IN ('interrupted', 'failed', 'awaiting_approval') ORDER BY updated DESC LIMIT 10", ()):
+        marks = ", ".join("?" * len(RESUMABLE))
+        for task in self._rows(f"WHERE status IN ({marks}) ORDER BY updated DESC LIMIT 10", RESUMABLE):
             if task.next_index() < len(task.steps) and not self._passed(task):
                 return task
         return None
