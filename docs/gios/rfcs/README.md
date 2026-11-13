@@ -11,6 +11,8 @@ merged or pushed. Every claim about the code cites `file:line` at `6c1265a`. Wri
 | [RFC-02](RFC-02-trusted-untrusted-data-types.md) | ADR-0007 (Proposed) | external text is `Untrusted` with provenance; a model reads it only as `QuotedData` under one quoting rule; it acts only through the existing validators, now returning `Validated[T]`; only `Spoken` carries authority | Draft — design approved, implementation not approved |
 | [RFC-03](RFC-03-typed-versioned-configuration.md) | ADR-0008 (Proposed) | a schema-version-1 reader that returns exactly today's values from today's files and reports what it ignores; versions that only add; reversible migrations written only on command; keys as an unprintable `Secret`, never in `config/` | Draft — design approved, implementation not approved |
 
+Every open question of the three, with its recommendation and what changed since: [DECISIONS_NEEDED.md](DECISIONS_NEEDED.md).
+
 ADR statuses are unchanged (still Proposed); each of ADR-0006, 0007, 0008 gains only a "See" line.
 
 ## What every RFC keeps
