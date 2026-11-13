@@ -7,7 +7,7 @@ Besides its tier, what a step or question changes decides what read-only and dry
   previews every step, so it runs none of them.
 - A question of the actor's own (``Actor._ask_confirm``) is classed in ``ACTOR_QUESTIONS``. One whose approve changes
   something itself (``EFFECT``: stored tasks deleted, a schedule kept, a leased job, a stopped task's record moved
-  on) is refused in both modes before it is asked. One whose approve only hands steps to the runtime, whose gate
+  on, a draft sent to cloud models) is refused in both modes before it is asked. One whose approve only hands steps to the runtime, whose gate
   checks each of them (``DELEGATED``), is asked as before. A question not in the table is refused in both modes.
 """
 
@@ -29,8 +29,8 @@ ACTOR_QUESTIONS: dict[str, str] = {
     # Steps planned by a model, or a stopped plan's steps: each runs through Runtime.run_spec and its gate.
     "run_plan": DELEGATED,
     "resume_plan": DELEGATED,
-    # The cloud rewrite goes through the writer, which refuses in both modes (voice_os.rewrite).
-    "rewrite_draft": DELEGATED,
+    # The cloud rewrite: the writer would refuse in both modes (writing.Writer.propose_revision), so it is not asked.
+    "rewrite_draft": EFFECT,
 }
 
 

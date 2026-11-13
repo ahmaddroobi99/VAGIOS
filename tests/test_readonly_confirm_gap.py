@@ -92,6 +92,8 @@ class ActorQuestionBackstop(unittest.TestCase):
 
     def test_delegated_questions_are_still_asked_in_both_modes(self):
         # Their steps go through Runtime.run_spec, whose gate blocks or previews each one.
+        self.assertEqual(sorted(n for n, k in policy.ACTOR_QUESTIONS.items() if k == policy.DELEGATED),
+                         ["resume_plan", "run_plan"])
         for capability in sorted(n for n, k in policy.ACTOR_QUESTIONS.items() if k == policy.DELEGATED):
             for mode in ({"read_only": True}, {"dry_run": True}):
                 with self.subTest(capability=capability, mode=mode):
@@ -117,7 +119,10 @@ class ActorQuestionBackstop(unittest.TestCase):
                 named = re.search(r'"([a-z_]+)",\s*\{', text[call.end():call.end() + 400])
                 if named:
                     asked.add(named.group(1))
-        asked |= {"lease", "create_schedule"}  # named through a variable (autofix job, sched.CREATE.name)
+        # Named through a variable: the fix job's lease (ptt.Actor._offer_fix_loop) and sched.CREATE.name.
+        self.assertIn('"lease", {"job": "fix the failing tests"', (SOURCE / "ptt.py").read_text(encoding="utf-8"))
+        self.assertIn('CREATE = Action("create_schedule"', (SOURCE / "schedules.py").read_text(encoding="utf-8"))
+        asked |= {"lease", "create_schedule"}
         self.assertTrue({"forget_tasks", "resume_task", "run_plan", "resume_plan", "rewrite_draft"} <= asked, asked)
         self.assertEqual(asked - set(policy.ACTOR_QUESTIONS), set())
 
