@@ -583,6 +583,7 @@ PACK = Pack(
         ),
         PackCapability(
             name=FORGET_LAST,
+            stores=True,
             tier=0,
             arguments=frozenset(),
             run=run_forget_last,
@@ -601,6 +602,7 @@ PACK = Pack(
         ),
         PackCapability(
             name=CLEAR_TASK,
+            stores=True,
             tier=0,
             arguments=frozenset(),
             run=run_clear_task,
@@ -619,6 +621,7 @@ PACK = Pack(
         ),
         PackCapability(
             name=CORRECT_WRONG,
+            stores=True,
             tier=0,
             arguments=frozenset(),
             run=run_correct_wrong,
@@ -637,6 +640,7 @@ PACK = Pack(
         ),
         PackCapability(
             name=FORGET_PROJECT,
+            stores=True,
             tier=0,
             arguments=frozenset(),
             run=run_forget_project,
@@ -655,6 +659,7 @@ PACK = Pack(
         ),
         PackCapability(
             name=CORRECT_PLACE,
+            stores=True,
             tier=0,
             arguments=frozenset({"phrase"}),
             run=run_correct_place,

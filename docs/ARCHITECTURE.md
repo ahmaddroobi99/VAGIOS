@@ -356,7 +356,7 @@ Why this order: narrowest first, because the first match wins. The fixed phrase 
 
 | Tier | Meaning | `policy.gate` | Words that grant it | Capabilities with this base tier (of 102) | Examples (planned read-only) |
 |---|---|---|---|---|---|
-| 0 | Reads only | `allow`, also with `--read-only` | none needed | 39 | `where am i`, `what is my ip address`, `what windows are open`, `show numbers` |
+| 0 | Reads only | `allow`, also with `--read-only` (not a step that stores: `block`) | none needed | 39 | `where am i`, `what is my ip address`, `what windows are open`, `show numbers` |
 | 1 | Reversible, ordinary | `allow`; `block` with `--read-only` | none needed | 51 | `open reddit`, `open lichess`, `zoom in`, `click here`, `click save`, `scroll down five times` |
 | 2 | Changes something that matters | `confirm`: "Say approve to …" | `approve` or `approve step`, within 15 s | 10 | `close this window`, `quit mousepad`, `save the file`, `press the delete key`, `double click`, `move my newest download to my documents folder` |
 | 3 | Leaves the computer or is final | `confirm_echo`: "Say approve submit to …" | `approve submit` only, within 15 s | 2 (`send_message`, `submit_form`) | `click send`, `click download`, `click save file`, `click save and send`, `press enter`, `press space` |
@@ -369,8 +369,9 @@ How a tier is found:
 - `Runtime._bind` runs before the tier, so "click twelve" is tiered by the label number twelve showed, and the approval covers that one control at that place.
 - `Runtime.approve` computes the tier again when the words arrive: a grant for tier 2 cannot run a step that has become tier 3.
 - `--dry-run` previews any step below tier 4 (`preview`) and runs nothing.
+- A tier-0 capability that changes what Voice OS keeps says so (`Capability.stores`: the memory forgets and corrections, `forget that`, `that is wrong`, `clear this task context`, `forget the context`, `forget this project`, `use the <name> folder`). It needs no approval, but `--read-only` blocks it like a step above tier 0 (F1, 2026-11-13).
 - With `autonomy auto` in `config/agent.txt`, plan steps of tier 0–1 run without asking; tier 2 still waits for approve and tier 3 for approve submit.
-- The actor's own questions (resume a task, run a model's plan, the bounded `fix the failing tests` job) are tier 2 and wait 30 s; forget task history deletes stored data, so it is tier 3 (`approve submit`), bound to the ids of the tasks it counted (2026-11-11). A "Did you mean" question waits 20 s, never offers tier 3 or 4, and a tier-2 command it offers still waits for approve after "yes".
+- The actor's own questions (resume a task, run a model's plan, the bounded `fix the failing tests` job) are tier 2 and wait 30 s; forget task history deletes stored data, so it is tier 3 (`approve submit`), bound to the ids of the tasks it counted (2026-11-11). Each question is classed in `policy.ACTOR_QUESTIONS`: in `--read-only` and `--dry-run` a question whose approve acts by itself (forget task history, a new schedule, the fix job, resume a task) or one the table does not know is not asked, and a question whose approve only hands steps to the gate (a model's plan, continue a plan, a cloud rewrite) is asked as before (F1, 2026-11-13). A "Did you mean" question waits 20 s, never offers tier 3 or 4, and a tier-2 command it offers still waits for approve after "yes".
 
 ## 11. Permission and safety controls
 
@@ -387,7 +388,7 @@ flowchart TD
     G -->|"tier 2"| ASK["'Say approve to …'<br/>approvals.Broker: single use,<br/>expires, Stop drops all"]
     G -->|"tier 3: send, submit, pay, delete,<br/>download, install, Enter"| ECHO["'Say approve submit to …'"]
     G -->|"dry run"| PREVIEW["preview only, logged dry_run"]
-    G -->|"read-only mode, tier above 0"| BLOCK[blocked]
+    G -->|"read-only mode, tier above 0<br/>or a tier-0 step that stores"| BLOCK[blocked]
     ASK --> ALLOW
     ECHO --> ALLOW
     ALLOW --> CANCEL["cancel.CancelToken checked between and<br/>during steps, tracked subprocesses killed"]

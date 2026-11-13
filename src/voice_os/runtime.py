@@ -290,7 +290,7 @@ class Runtime:
             return "That is not a command I can run."
         if tier >= 4:
             return "That is never allowed."
-        if self.read_only and tier >= 1:
+        if self.read_only and (tier >= 1 or capability.stores):
             # Refused while the plan is made, so no earlier step of it runs first (policy.gate would block this one).
             return "I am in read-only mode, so I can only look and read."
         return spec_from(planned, phrase, tier, capability)
@@ -584,7 +584,7 @@ class Runtime:
                           evidence=f"scheduled {scheduled.capability} tier {scheduled.tier}, now {step.capability} "
                                    f"tier {tier}")
                 return said
-        decision = gate(tier, read_only=self.read_only, dry_run=self.dry_run)
+        decision = gate(tier, read_only=self.read_only, dry_run=self.dry_run, stores=capability.stores)
         if decision == "preview":
             task.status = "preview"
             said = _preview(task, step)

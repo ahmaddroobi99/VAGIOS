@@ -57,7 +57,7 @@ class MemoryTestCase(unittest.TestCase):
     def _restore(old: tuple[float, float, float]) -> None:
         pagecontrol.SETTLE_SECONDS, remember.OPEN_SECONDS, remember.SETTLE_SECONDS = old
 
-    def actor(self, model: Any = None) -> Actor:
+    def actor(self, model: Any = None, **mode: bool) -> Actor:
         """A new actor, as after a restart: a fresh Firefox showing the results, the same state folder and home."""
         desk = ClickDesk()
         screen = PageScreen(desk)
@@ -75,7 +75,7 @@ class MemoryTestCase(unittest.TestCase):
 
         actor = Actor(desk, CancelToken(), spawn=spawn, screen=screen, agent_model=model,
                       audit=AuditLog(self.state / "audit.jsonl"), tasks=self.state / "tasks.sqlite3",
-                      context=self.state / "context.sqlite3")
+                      context=self.state / "context.sqlite3", **mode)
         actor.runtime.home = self.home
         self.desk = desk
         self.screen = screen
