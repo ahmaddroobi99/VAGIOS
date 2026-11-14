@@ -34,6 +34,7 @@ from voice_os import schedules as sched
 from voice_os.cancel import CancelToken
 from voice_os.everyday import LIST_PHRASES as TIMER_LISTS, understood as everyday_phrase
 from voice_os.approvals import Request as Question
+from voice_os.policy import persists
 from voice_os.runtime import Unattended
 from voice_os.schedules import Clock, Request, Schedule, ScheduleBook, Scheduler
 
@@ -49,7 +50,9 @@ class ActorSchedules:
         self.actor = actor
         self.scheduler: Scheduler | None = None
         if path is not None:
-            self.scheduler = Scheduler(ScheduleBook(path, clock or Clock()), downloads or Path.home() / "Downloads")
+            keep = persists(read_only=actor.runtime.read_only, dry_run=actor.dry_run)
+            self.scheduler = Scheduler(ScheduleBook(path, clock or Clock(), persist=keep),
+                                       downloads or Path.home() / "Downloads")
         # Said by the actor once, before its first reply: the schedule file could not be read and was set aside.
         self.problem = self.scheduler.book.problem if self.scheduler is not None else ""
         # How many commands are in hand now (accept): a schedule waits while any is. ``_holder``: the thread whose
@@ -112,7 +115,8 @@ class ActorSchedules:
         own approve, which only you can give. ``closing``: whether the window is ending (Quit): what was still due is
         then left for the next start's report of missed runs."""
         scheduler = self.scheduler
-        if scheduler is None or not self._tick_lock.acquire(blocking=False):
+        # Read-only and dry-run mode run no schedule: one falling due is left for an ordinary session to report.
+        if scheduler is None or not scheduler.book.persist or not self._tick_lock.acquire(blocking=False):
             return
         try:
             self._settle()

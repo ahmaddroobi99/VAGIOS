@@ -219,8 +219,12 @@ def run_recall_context(arguments: dict[str, str], ctx: Any) -> str:
         kept = sum(1 for entry in entries if entry.item in on_disk)
         if kept:
             them = "them" if kept > 1 else "it"
-            lines.append(f"I keep {them} for {RETENTION_SAID}." if not memory.run_only()
-                         else f"I keep {them} for this run only, not in the memory file.")
+            if getattr(memory, "restricted", False):
+                # Read-only or dry run (voice_os.policy.persists): the memory file is read, never changed.
+                lines.append("This session changes no files, so the memory file is left as it is.")
+            else:
+                lines.append(f"I keep {them} for {RETENTION_SAID}." if not memory.run_only()
+                             else f"I keep {them} for this run only, not in the memory file.")
     else:
         lines = ["I remember nothing about this task." if about_task else "I remember nothing yet."]
     extra = _session_only(ctx.notes)

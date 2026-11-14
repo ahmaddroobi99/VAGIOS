@@ -19,21 +19,30 @@ file in the folder, byte for byte, before and after. Nothing touches the real de
 
 from __future__ import annotations
 
+import json
+import os
 import sqlite3
 import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tests.test_autonomy import Scripted, _plan
 from tests.test_browse import BrowserDesk, BrowserScreen
 from tests.test_controls import _actor
 from tests.test_remember import WIKI, MemoryTestCase
 from tests.test_schedules import Scheduled
+from voice_os import policy
+from voice_os.agentjobs import Board, Job
+from voice_os.assistant import LocalModel
+from voice_os.contextstore import ContextStore
+from voice_os.llm import PROVIDERS, CloudModel, ModelChain
+from voice_os.restricted import SessionOnlyPilot, quiet
 from voice_os.taskstore import TaskStore
 
 # The security audit trail, which the owner allows in both modes (voice_os.policy.AUDIT_SINKS).
-SINKS = {"audit.jsonl", "approvals.jsonl"}
+SINKS = set(policy.AUDIT_SINKS)
 MODES = ({"read_only": True}, {"dry_run": True})
 
 
@@ -74,19 +83,16 @@ class TaskHistoryTests(unittest.TestCase):
         actor._run_steps(["what windows are open", "what windows are open"], goal="look again")
         return actor, before, files(folder), path
 
-    @unittest.expectedFailure
     def test_a_multi_step_run_adds_no_task_record_in_read_only_mode(self):
         actor, before, after, path = self._session(read_only=True)
         self.assertEqual(changed(before, after), set())
         self.assertEqual(TaskStore(path).count(), 1)
 
-    @unittest.expectedFailure
     def test_a_multi_step_run_adds_no_task_record_in_a_dry_run(self):
         actor, before, after, path = self._session(dry_run=True)
         self.assertEqual(changed(before, after), set())
         self.assertEqual(TaskStore(path).count(), 1)
 
-    @unittest.expectedFailure
     def test_no_task_file_is_made_in_either_mode(self):
         for mode in MODES:
             with self.subTest(mode=mode):
@@ -96,7 +102,6 @@ class TaskHistoryTests(unittest.TestCase):
                 actor._run_steps(["what windows are open", "what windows are open"], goal="look twice")
                 self.assertEqual(files(folder), {})
 
-    @unittest.expectedFailure
     def test_the_start_marks_no_stored_task_interrupted_in_either_mode(self):
         for mode in MODES:
             with self.subTest(mode=mode):
@@ -128,7 +133,6 @@ class ContextMemoryTests(MemoryTestCase):
         self.assertIn(WIKI.encode(), self.raw())
         return files(self.state)
 
-    @unittest.expectedFailure
     def test_reading_the_results_records_nothing_in_read_only_mode(self):
         before = self._seeded()
         actor = self.actor(read_only=True)
@@ -146,7 +150,6 @@ class ContextMemoryTests(MemoryTestCase):
             db.execute("UPDATE items SET expires = ?", (time.time() - 60,))
         db.close()
 
-    @unittest.expectedFailure
     def test_an_expired_entry_is_not_deleted_from_the_file_in_either_mode(self):
         for mode in MODES:
             with self.subTest(mode=mode):
@@ -188,7 +191,6 @@ class AutopilotPlanTests(unittest.TestCase):
         said = actor.accept("autopilot tell me what windows are open and again")
         return said, state
 
-    @unittest.expectedFailure
     def test_read_only_mode_keeps_no_plan_file(self):
         said, state = self._paused(read_only=True)
         self.assertIn("Paused the plan after 1 of 2 steps", said)
@@ -210,7 +212,6 @@ class ScheduleFileTests(unittest.TestCase):
         self.assertEqual(box.say("approve"), "Scheduled. Schedule 1: remind you: stretch, today at 2:52 PM.")
         return box.folder
 
-    @unittest.expectedFailure
     def test_a_due_schedule_does_not_move_the_file_on_in_either_mode(self):
         for mode in MODES:
             with self.subTest(mode=mode):
@@ -221,7 +222,6 @@ class ScheduleFileTests(unittest.TestCase):
                 box.tick()
                 self.assertEqual(changed(before, files(folder)), set())
 
-    @unittest.expectedFailure
     def test_an_unreadable_schedule_file_is_left_as_it_is_in_either_mode(self):
         for mode in MODES:
             with self.subTest(mode=mode):
@@ -287,13 +287,11 @@ class WholeSessionTests(MemoryTestCase):
         actor.tick_schedules()
         return before, files(self.state)
 
-    @unittest.expectedFailure
     def test_a_read_only_session_changes_only_the_audit_sinks(self):
         before, after = self._session(read_only=True)
         self.assertEqual(changed(before, after), set())
         self.assertNotEqual(before.get("audit.jsonl"), after.get("audit.jsonl"))
 
-    @unittest.expectedFailure
     def test_a_dry_run_session_changes_only_the_audit_sinks(self):
         before, after = self._session(dry_run=True)
         self.assertEqual(changed(before, after), set())
@@ -303,6 +301,165 @@ class WholeSessionTests(MemoryTestCase):
         before, after = self._session()
         self.assertTrue({"tasks.sqlite3", "context.sqlite3", "schedules.json"} <= changed(before, after),
                         changed(before, after))
+
+
+class PolicyTests(unittest.TestCase):
+    def test_the_audit_sinks_are_named_and_only_ordinary_mode_persists(self):
+        self.assertEqual(policy.AUDIT_SINKS, ("audit.jsonl", "approvals.jsonl"))
+        self.assertTrue(policy.persists(read_only=False, dry_run=False))
+        for read_only, dry_run in ((True, False), (False, True), (True, True)):
+            self.assertFalse(policy.persists(read_only=read_only, dry_run=dry_run))
+        self.assertTrue(policy.keeps(object()))
+        self.assertFalse(policy.keeps(type("Ctx", (), {"read_only": True})()))
+        self.assertFalse(policy.keeps(type("Ctx", (), {"dry_run": True})()))
+
+    def test_a_restricted_actor_is_built_with_session_only_stores(self):
+        for mode in ({}, *MODES):
+            with self.subTest(mode=mode):
+                folder = Path(tempfile.mkdtemp())
+                actor = _actor(BrowserDesk(["GitHub"]), tasks=folder / "tasks.sqlite3",
+                               context=folder / "context.sqlite3", schedules=folder / "schedules.json", **mode)
+                restricted = bool(mode)
+                self.assertEqual(actor.persist, not restricted)
+                self.assertEqual(actor.tasks.path is None, restricted)
+                self.assertEqual((actor.memory.path is None, actor.memory.restricted), (restricted, restricted))
+                self.assertEqual(isinstance(actor.autopilot, SessionOnlyPilot), restricted)
+                self.assertEqual(actor.schedules.scheduler.book.persist, not restricted)
+                if restricted:
+                    self.assertEqual(files(folder), {})
+
+
+class SessionMemoryTests(MemoryTestCase):
+    """What a restricted session sees or does stays available in memory for the session."""
+
+    def test_the_session_still_holds_its_tasks_and_what_it_saw(self):
+        self.actor().accept("open the second result")
+        _seeded_tasks(self.state)
+        before = files(self.state)
+        actor = self.actor(read_only=True)
+        actor._run_steps(["what windows are open", "what windows are open"], goal="look again")
+        self.assertEqual(actor.tasks.count(), 2)
+        self.assertEqual(TaskStore(self.state / "tasks.sqlite3").count(), 1)
+        actor.accept("read the results")
+        self.assertIn("search", actor.memory.entries)
+        said = actor.accept("what do you remember")
+        self.assertIn("the page Kalman filter - Wikipedia", said)
+        self.assertIn("This session changes no files, so the memory file is left as it is.", said)
+        self.assertEqual(changed(before, files(self.state)), set())
+
+    def test_a_forget_that_waits_in_its_file_is_honoured_and_the_file_left(self):
+        self.actor().accept("open the second result")
+        (self.state / "context-forgets.json").write_text(json.dumps({"all": True, "scopes": [], "items": []}),
+                                                         encoding="utf-8")
+        before = files(self.state)
+        said = self.actor(read_only=True).accept("what do you remember")
+        self.assertTrue(said.startswith("I remember nothing yet."), said)
+        self.assertEqual(changed(before, files(self.state)), set())
+
+
+class DamagedFileTests(unittest.TestCase):
+    """A file a restricted session cannot read is left as it is (an ordinary one sets it aside)."""
+
+    def test_a_damaged_task_or_context_file_is_left_and_memory_starts_empty(self):
+        for name, make in (("tasks.sqlite3", lambda path: TaskStore(path, persist=False)),
+                           ("context.sqlite3", lambda path: ContextStore(path, persist=False))):
+            with self.subTest(name=name):
+                folder = Path(tempfile.mkdtemp())
+                (folder / name).write_bytes(b"not a database, but forty bytes or more of it")
+                before = files(folder)
+                store = make(folder / name)
+                self.assertIn("This session changes no files, so I left it as it is", store.problem)
+                self.assertEqual(files(folder), before)
+
+    def test_the_session_only_task_store_works_in_memory_and_makes_no_file(self):
+        folder = Path(tempfile.mkdtemp())
+        store = TaskStore(folder / "tasks.sqlite3", persist=False)
+        task = store.create("t1", "a goal", ["what windows are open"], [0], "spoken")
+        store.move(task, "planned")
+        self.assertEqual((store.count(), store.get("t1").status), (1, "planned"))
+        self.assertEqual(files(folder), {})
+
+
+class HelperTests(unittest.TestCase):
+    """Read-only operations trigger no persistence through telemetry, logs, settings or the agent jobs' folder."""
+
+    def test_quiet_turns_off_the_model_telemetry_of_a_chain(self):
+        folder = Path(tempfile.mkdtemp())
+        cloud = CloudModel(PROVIDERS[0], environ={}, usage=folder / "usage.jsonl")
+        local = LocalModel(metrics=folder / "models.jsonl")
+        chain = ModelChain([cloud, local], routes={"plan": [cloud, local]})
+        self.assertIs(quiet(chain), chain)
+        self.assertEqual((cloud.usage, local.manager.metrics), (None, None))
+        self.assertIsNone(quiet(None))
+
+    def test_a_restricted_actor_quiets_its_models_and_an_ordinary_one_does_not(self):
+        for mode, kept in (({}, True), ({"read_only": True}, False), ({"dry_run": True}, False)):
+            with self.subTest(mode=mode):
+                folder = Path(tempfile.mkdtemp())
+                cloud = CloudModel(PROVIDERS[0], environ={}, usage=folder / "usage.jsonl")
+                local = LocalModel(metrics=folder / "models.jsonl")
+                _actor(BrowserDesk(["GitHub"]), agent_model=ModelChain([cloud]), local_model=local, **mode)
+                self.assertEqual(cloud.usage is not None, kept)
+                self.assertEqual(local.manager.metrics is not None, kept)
+
+    def test_hands_free_said_in_a_restricted_session_saves_no_setting(self):
+        for mode in MODES:
+            with self.subTest(mode=mode):
+                folder = Path(tempfile.mkdtemp())
+                with mock.patch("voice_os.ptt.STATE", folder):
+                    actor = _actor(BrowserDesk(["GitHub"]), **mode)
+                said = actor.accept("hands free on")
+                self.assertIn("did not save the hands-free setting", said)
+                self.assertEqual(files(folder), {})
+
+    def test_a_tier_0_command_in_read_only_mode_keeps_no_log(self):
+        from tests.test_commands import _Project
+
+        class Case(_Project):
+            def runTest(self) -> None:
+                pass
+
+        case = Case()
+        case.setUp()
+        self.addCleanup(case.doCleanups)
+        (case.root / "notes.txt").write_text("hello", encoding="utf-8")
+        actor = _actor(files=case.library, read_only=True)
+        actor.runtime.notes["project"] = "demo"
+        said = actor.accept("run command ls")
+        self.assertIn("notes.txt", said)
+        self.assertEqual(case.logs(), [])
+        record = actor.runtime.audit.records[-1]
+        self.assertEqual((record["capability"], record["verified"]), ("run_command", True))
+        ordinary = _actor(files=case.library)
+        ordinary.runtime.notes["project"] = "demo"
+        ordinary.accept("run command ls")
+        self.assertEqual(len(case.logs()), 1)
+
+    def test_stop_in_the_read_only_voice_engine_saves_no_session_file(self):
+        from voice_os.dictate import Dictator
+        from voice_os.session import Session
+
+        for read_only, kept in ((True, False), (False, True)):
+            with self.subTest(read_only=read_only):
+                folder = Path(tempfile.mkdtemp())
+                session = Session(mode="dictation", path=folder / "session.json")
+                self.assertEqual(Dictator(None, None, None, session, read_only=read_only).stop(), "Stopped.")
+                self.assertEqual(session.mode, "idle")
+                self.assertEqual((folder / "session.json").exists(), kept)
+
+    def test_a_restricted_jobs_board_settles_and_prunes_nothing(self):
+        folder = Path(tempfile.mkdtemp())
+        jobs = folder / "jobs"
+        writer = Board(jobs, home=folder)
+        for job_id, state, days in (("old", "done", 40), ("left-running", "running", 1)):
+            writer.save(Job(job_id, "codex", "1", str(folder), "demo", "r", state=state))
+            stamp = time.time() - days * 24 * 3600
+            os.utime(jobs / job_id / "job.json", (stamp, stamp))
+        before = files(jobs)
+        board = Board(jobs, home=folder, persist=False)
+        self.assertEqual((board.recovered, board.pruned), (0, 0))
+        self.assertEqual(files(jobs), before)
+        self.assertEqual(sorted(path.name for path in jobs.iterdir()), ["left-running", "old"])
 
 
 if __name__ == "__main__":

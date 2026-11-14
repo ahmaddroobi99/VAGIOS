@@ -658,17 +658,25 @@ def _schedule(entry: Any) -> Schedule:
 
 
 class ScheduleBook:
-    """The schedules of state/schedules.json, kept in memory and written whole on every change."""
+    """The schedules of state/schedules.json, kept in memory and written whole on every change.
 
-    def __init__(self, path: Path, clock: Clock) -> None:
+    ``persist`` False (read-only and dry-run mode, voice_os.policy.persists): the file is read and never written, set
+    aside or pruned; a change (a schedule moved on at start) lives in memory for the session."""
+
+    def __init__(self, path: Path, clock: Clock, *, persist: bool = True) -> None:
         self.path = path
         self.clock = clock
+        self.persist = persist
         self.problem = ""
         self.lock = threading.RLock()
-        # Copies of a damaged file set aside earlier: the newest paths.SET_ASIDE_KEEP, whatever their age.
-        prune_set_aside(path)
+        if persist:
+            # Copies of a damaged file set aside earlier: the newest paths.SET_ASIDE_KEEP, whatever their age.
+            prune_set_aside(path)
         self.items, self.last_id, why = _load(path)
-        if why:
+        if why and not persist:
+            self.problem = (f"I could not read the schedules in {path.name} ({why}). This session changes no files, "
+                            "so I left it as it is and keep no schedules.")
+        elif why:
             try:
                 aside = set_aside(path)
             except OSError:
@@ -679,6 +687,8 @@ class ScheduleBook:
                                 f"{aside.name} and started with none. I keep the last {SET_ASIDE_KEEP} such copies.")
 
     def save(self) -> None:
+        if not self.persist:
+            return
         with self.lock:
             text = json.dumps({"format": FORMAT, "last_id": self.last_id,
                                "schedules": [asdict(item) for item in self.items]}, indent=1)

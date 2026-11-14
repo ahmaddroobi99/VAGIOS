@@ -153,7 +153,9 @@ class Dictator:
 
     def stop(self) -> str:
         self.session.mode = "idle"
-        self.session.save()
+        if not self.read_only:
+            # Read-only mode changes no file (voice_os.policy.persists): the mode is idle for this session only.
+            self.session.save()
         return "Stopped."
 
     def _ensure(self) -> str:

@@ -43,6 +43,7 @@ from voice_os.fileplan import Operation, Plan, Wanted
 from voice_os.options import KIND_HOMEFILE, OptionSet, place
 from voice_os.packs import Match, Pack, PackCapability
 from voice_os.paths import ROOT, STATE, write_private
+from voice_os.policy import keeps
 
 ORGANIZE = "organize_files"
 MOVE = "move_files"
@@ -163,7 +164,7 @@ def _cut_off_line(cut: list[filejournal.Batch]) -> str:
 
 def _looking_only(ctx: Any) -> bool:
     """A dry run or a read-only session: plans are said, and nothing is written, not even a plan's list."""
-    return bool(getattr(ctx, "dry_run", False) or getattr(ctx, "read_only", False))
+    return not keeps(ctx)
 
 
 def _recover(ctx: Any) -> str:

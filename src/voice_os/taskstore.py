@@ -58,6 +58,7 @@ from typing import Any
 from voice_os import lifecycle_states
 from voice_os.contracts import ActionSpec, Outcome
 from voice_os.paths import SET_ASIDE_KEEP, open_private, private_dir, prune_set_aside, set_aside
+from voice_os.sessiononly import session_copy
 from voice_os.recovery import FAILURES
 from voice_os.snapshot import KEEP_CHARS, ContextSnapshot
 
@@ -224,8 +225,12 @@ class StoredTask:
 
 
 class TaskStore:
-    def __init__(self, path: Path | None) -> None:
-        self.path = path
+    """``persist`` False (read-only and dry-run mode, voice_os.policy.persists): the file at ``path`` is read into
+    memory once (voice_os.sessiononly.session_copy) and never written, made, set aside or pruned; tasks then live in
+    memory for the session, as with no ``path``."""
+
+    def __init__(self, path: Path | None, *, persist: bool = True) -> None:
+        self.path = path if persist else None
         self._memory: sqlite3.Connection | None = None
         # One write transaction at a time from this object (the in-memory store shares one connection).
         self._lock = threading.RLock()
@@ -235,6 +240,12 @@ class TaskStore:
         self.refusals: list[Refusal] = []
         # Said once by the actor: the file could not be read, so it was set aside and an empty one started.
         self.problem = ""
+        if path is not None and not persist:
+            self._memory, why = session_copy(path)
+            if why:
+                self.problem = (f"I could not read my task history in {path.name} ({why}). This session changes no "
+                                "files, so I left it as it is and keep tasks in memory only.")
+        path = self.path
         if path is not None:
             # Copies of a damaged file set aside earlier: the newest paths.SET_ASIDE_KEEP, whatever their age.
             prune_set_aside(path)

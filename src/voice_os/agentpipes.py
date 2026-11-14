@@ -170,6 +170,9 @@ class Pipelines:
 
     # Disk.
     def save(self, pipe: Pipeline) -> None:
+        if not self.jobs.persist:
+            # Read-only and dry-run mode (voice_os.policy.persists): no pipeline record is written.
+            return
         with self._disk:
             with self._lock:
                 text = json.dumps(asdict(pipe), indent=1)

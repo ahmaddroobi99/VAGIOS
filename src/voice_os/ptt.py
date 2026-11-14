@@ -28,15 +28,15 @@ from voice_os.orchestrator import Hooks, Orchestrator
 from voice_os.planning import looks_like_task, plan_request
 from voice_os.rewrite import GRAMMAR_ONLY, INSTRUCTIONS as REWRITES, offer, rewrite_model, rewriter, unavailable
 from voice_os.taskstore import TaskStore
-from voice_os.policy import question_refusal
+from voice_os.policy import persists, question_refusal
+from voice_os.restricted import SessionOnlyPilot, quiet
 from voice_os.runtime import Runtime, send_task, submit_task
 from voice_os.apps import resolve_app
 from voice_os.appcatalog import NO_SUCH_APP
 from voice_os.agents import agent_named
 from voice_os.controls import control_command
 # _words: the name scripts and tests import; the gate reads speech with the same function (voice_os.handsfree).
-from voice_os.parse import agent_slip, parse, strip_aios
-from voice_os.parse import heard_words as _words
+from voice_os.parse import agent_slip, heard_words as _words, parse, strip_aios
 from voice_os.sites import SITES, PageDraft, has_text_field, help_speech, help_topic, site_followup
 from voice_os.layla import Switch, saved_switch, spoken_setting
 from voice_os.text import normalize
@@ -230,11 +230,11 @@ class Actor:
         downloads: Path | None = None,
     ) -> None:
         self.resume_draft = ResumeDraft(profile or STATE / "profile.json", STATE / "resume-drafts")
-        self.desktop = desktop
-        self.cancel = cancel
-        self.dry_run = dry_run
+        self.desktop, self.cancel = desktop, cancel
+        self.dry_run, self.persist = dry_run, persists(read_only=read_only, dry_run=dry_run)
         self.spawn = spawn
-        self.hands_free_switch: Switch = saved_switch(STATE / "settings.json")  # the window's own (voice_os.panel)
+        # The window sets its own (voice_os.panel). Read-only and dry-run mode save no setting.
+        self.hands_free_switch: Switch = saved_switch(STATE / "settings.json", persist=self.persist)
         self.paused = False
         self.site_mode = ""
         self.site_query = ""
@@ -272,7 +272,7 @@ class Actor:
         )
         # What still means something after a restart ("it", the page opened, the summary): on disk for the window
         # (state/context.sqlite3), in memory otherwise; tagged with the task of several steps in progress.
-        self.memory = ContextStore(context, task=self._context_task)
+        self.memory = ContextStore(context, task=self._context_task, persist=self.persist)
         self.runtime = Runtime(
             desktop,
             cancel,
@@ -293,10 +293,10 @@ class Actor:
         # The approved send step reaches the field through the runtime.
         self.runtime.dictation = self.field
         self.runtime.assistant = assistant
-        self.runtime.local_model = local_model
+        self.runtime.local_model = local_model if self.persist else quiet(local_model)
         # Autopilot plans and summaries: free cloud models then the local one (voice_os.llm). None: no autopilot,
         # and summaries use the local model.
-        self.runtime.agent_model = agent_model
+        self.runtime.agent_model = agent_model if self.persist else quiet(agent_model)
         self.forms = FormSession(
             self.runtime.audit,
             clock=clock or time.monotonic,
@@ -310,7 +310,7 @@ class Actor:
             approvals=self.approvals, cancel=cancel,
         )
         # Tasks of several steps, on disk for the window (state/tasks.sqlite3), in memory otherwise.
-        self.tasks = TaskStore(tasks)
+        self.tasks = TaskStore(tasks, persist=self.persist)
         self.interrupted_at_start = self.tasks.interrupt_open() if tasks is not None else 0
         self.memory.restore(self.runtime.notes)
         # Schedules and the download trigger, kept in a file and run by the window only (voice_os.actorschedules).
@@ -347,7 +347,7 @@ class Actor:
         self.long, self.supervisor = LongTasks(self), Supervisor(self)
         self.approving_task: Any = None
         # One spoken goal, observed and re-planned round by round (voice_os.autopilot).
-        self.autopilot = Autopilot(
+        self.autopilot = (Autopilot if self.persist else SessionOnlyPilot)(
             self.runtime.agent_model,
             AutopilotHooks(
                 plan=self._fixed_plan,

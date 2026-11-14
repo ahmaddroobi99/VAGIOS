@@ -45,6 +45,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from voice_os.paths import SET_ASIDE_SECONDS, open_private, prune_set_aside, set_aside, set_aside_copies, write_private
+from voice_os.sessiononly import session_copy
 
 if TYPE_CHECKING:
     from voice_os.files import ApprovedRoot
@@ -586,12 +587,20 @@ class ContextStore:
     """The task context, in ``path`` (state/context.sqlite3, for the window) or in memory (``path`` None).
 
     ``roots`` gives the approved project folders a schema 1 file's rows are assigned to when it is migrated (given in
-    tests, as the clock is); it is called once, and only then."""
+    tests, as the clock is); it is called once, and only then.
+
+    ``persist`` False (read-only and dry-run mode, voice_os.policy.persists): the file and its forgets file are read
+    once (voice_os.sessiononly.session_copy) and never written, made, set aside or pruned, so nothing seen is recorded
+    and no row is expired or evicted there; what is remembered then lives in memory for the session (``restricted``).
+    """
 
     def __init__(self, path: Path | None, *, clock: Callable[[], float] = time.time,
                  task: Callable[[], str] | None = None, retention: float = RETENTION_SECONDS,
-                 roots: Callable[[], Iterable[ApprovedRoot]] = approved_roots) -> None:
-        self.path = path
+                 roots: Callable[[], Iterable[ApprovedRoot]] = approved_roots, persist: bool = True) -> None:
+        self.path = path if persist else None
+        # Read-only or dry run with a file: the file is read into memory below and left as it is.
+        self.source = path
+        self.restricted = path is not None and not persist
         self.clock = clock
         self.roots = roots
         # The task in progress: the id of a task of several steps or an autopilot plan, "" for single commands.
@@ -635,6 +644,8 @@ class ContextStore:
         self._loaded: dict[tuple[str, str], str] = {}
         self._order = 0
         self._memory: sqlite3.Connection | None = None
+        if path is not None and not persist:
+            self._read_only_copy(path)
         self._open()
 
     # -- the file ---------------------------------------------------------------------------------------------------
@@ -756,9 +767,11 @@ class ContextStore:
         try:
             self._take_rows(self._read())
         except sqlite3.DatabaseError as error:
-            if self.path is None:
+            if self.path is None and not self.restricted:
                 raise
-            if isinstance(error, sqlite3.OperationalError):
+            if self.path is None:
+                self._unread(error)
+            elif isinstance(error, sqlite3.OperationalError):
                 # Locked, or not openable: that is not a damaged file.
                 self._session_only(error)
             else:
@@ -774,15 +787,39 @@ class ContextStore:
         except Exception as error:
             # Not damage SQLite reports (an OSError such as EMFILE, EACCES or ENOSPC, a ValueError, TypeError, KeyError
             # or AttributeError, an error in this code): the file is left as it is, as a locked one is.
-            if self.path is None:
+            if self.path is None and not self.restricted:
                 raise
-            self._session_only(error)
+            if self.path is None:
+                self._unread(error)
+            else:
+                self._session_only(error)
             self._take_rows(self._read())
         for scope, gone in self._expired.items():
             for item in [item for item in gone if self._forgotten_row(scope, item)]:
                 gone.pop(item)
         if self.waiting():
             self._apply_scopes([])
+
+    def _read_only_copy(self, path: Path) -> None:
+        """The file and the forgets that wait for it, read into memory without changing either (``restricted``)."""
+        self._memory, why = session_copy(path)
+        self._memory.execute("PRAGMA secure_delete=ON")
+        if why:
+            self._unread(why)
+        where = path.with_name(f"{path.stem}-forgets.json")
+        found = _read_forgets(where) if where.exists() else None
+        if found is not None:
+            self._clear_all, self._clear_scopes, self._forgets = found
+            self._pending = {key: None for key in self._forgets}
+
+    def _unread(self, why: object) -> None:
+        """Read-only or dry run: the file could not be read, so it is left as it is and memory starts empty."""
+        assert self.source is not None
+        self._tell(f"I could not read what I remembered in {self.source.name} ({why}). This session changes no "
+                   "files, so I left it as it is and remember in memory only.")
+        self._let_go_held()
+        self._memory = sqlite3.connect(":memory:", check_same_thread=False)
+        self._memory.execute("PRAGMA secure_delete=ON")
 
     def _session_only(self, error: BaseException) -> None:
         """The file could not be opened or read for a reason that is not damage: it is left as it is, and this session

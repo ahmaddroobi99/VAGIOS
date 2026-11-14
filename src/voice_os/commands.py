@@ -62,10 +62,13 @@ from voice_os.cancel import end_group
 from voice_os.devtools import _environment
 from voice_os.files import ApprovedRoot
 from voice_os.paths import STATE, open_private, private_dir
+from voice_os.policy import keeps
 from voice_os.projects import resolve
 
 RUN_COMMAND = "run_command"
 LOGS = STATE / "commands"
+# CommandRun.log of a run in a read-only session, which keeps no log file.
+NOT_KEPT = "not kept: this session changes no files"
 READ_SECONDS = 30.0
 WORK_SECONDS = 900.0
 SPOKEN_LINES = 4
@@ -619,12 +622,15 @@ def run_command(arguments: dict[str, str], ctx: Any) -> str:
     stamp = time.strftime("%Y%m%d-%H%M%S")
     name = root.name if root is not None else ""
     log = LOGS / f"{name or 'computer'}-{stamp}-{checked.argv[0]}.log"
-    # Made 600 when it is created (voice_os.paths), never readable by others for a moment before a chmod.
-    with os.fdopen(open_private(log, os.O_WRONLY | os.O_TRUNC), "w", encoding="utf-8") as handle:
-        handle.write(f"$ {checked.shown()}  (in {folder})\n{output}")
+    kept = NOT_KEPT
+    if keeps(ctx):
+        # Made 600 when it is created (voice_os.paths), never readable by others for a moment before a chmod. A
+        # read-only session keeps no log (voice_os.policy.persists): the output is said and held for the session.
+        with os.fdopen(open_private(log, os.O_WRONLY | os.O_TRUNC), "w", encoding="utf-8") as handle:
+            handle.write(f"$ {checked.shown()}  (in {folder})\n{output}")
+        kept = str(log)
     ctx.cancel.check()
-    run = CommandRun(name, checked.shown(), process.returncode, time.monotonic() - started, output, str(log),
-                     timed_out)
+    run = CommandRun(name, checked.shown(), process.returncode, time.monotonic() - started, output, kept, timed_out)
     ctx.notes["command"] = run
     if root is not None:
         ctx.notes["project"] = root.name
