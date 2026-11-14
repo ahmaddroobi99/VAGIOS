@@ -106,6 +106,17 @@ read-only mode).
   (recommended: no new grammar, and hands-free already needs her name for tier 3); (b) tier-3 phrases name the action
   ("approve delete", "approve submit"), which is a new grammar entry and a change to `approvals.PHRASES`.
 
+**Ahmad's provisional answers (2026-11-14), not yet final:**
+
+- **D1 → (a).** "Centralize audit writing behind one service or interface while preserving append-only audit
+  semantics." One write interface; the approvals trail and the audit log need not share one file. Audit records stay
+  append-only and cannot be changed by ordinary application actions.
+- **D2 → toward (b).** "Require action-specific approval descriptions for tier-3 operations": an approval must name
+  the operation and its target, not rest on the generic phrase "approve submit" alone. Still to settle before any code:
+  whether the *spoken words* must name the action (a grammar change to `approvals.PHRASES`), or whether the *question*
+  naming operation and target (as "Say approve submit to delete 1 stored task from state/tasks.sqlite3" already does)
+  is enough, plus a check that every tier-3 question names both.
+
 ## RFC-01 Unified Authorisation Gateway
 
 ### RFC-01 Q1: what `authgate` may import
