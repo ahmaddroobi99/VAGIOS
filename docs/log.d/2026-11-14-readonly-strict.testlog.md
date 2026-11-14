@@ -29,3 +29,9 @@ All runs under `flock /home/ahmad/Desktop/OS/state/pytest.lock`, with the shared
 - Not covered by an automated test: `panel._spoken_hands_free` and `panel._watch_memory` (GTK window). MANUAL-PENDING:
   1. `./voice-os panel --read-only` (or the window started read-only); 2. say "Layla, hands free on"; 3. check that
   state/settings.json and state/logs/memory.log did not change (after a minute).
+
+## Whole suite at 6e958a1
+
+- `pytest -q -p no:cacheprovider` (whole suite): `2707 passed, 1 warning, 6845 subtests passed in 356.56s (0:05:56)`,
+  exit 0. PASS. (An earlier whole-suite run before the commit used `-q -q`, which hides the summary line; it is not
+  counted.)
