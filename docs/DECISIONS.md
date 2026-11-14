@@ -3050,3 +3050,142 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9` (24ad410 + the reviewe
   project `remote.<name>.url` of the form `<transport>::` is refused before git starts, naming the transport, and
   every fetch gets protocol.fd.allow=never and protocol.ext.allow=never (so a user's own url.insteadOf cannot
   reach them either).
+
+## 2026-11-11 — ps2-dev-gate: a control-invariant layer for the agents' commits
+
+- **What:** `scripts/gate.py` (logic in `voice_os.devgate`, so `mypy --strict src` covers it), modelled on PS2 (Yun,
+  Li, Azizan, "Provably Safe, Yet Scalable RL"). Mapping, use and limits: docs/process/PS2_WORKFLOW.md. Every agent
+  runs it before each commit (AGENTS.md §4), not only the integrator: the paper's post-hoc-filter ablation.
+- **Base:** `--base`, by default `git merge-base HEAD origin/main`. Append-only, added lines (secrets, MIC) and the
+  revert chain are judged against it. Whether TESTLOG records a green whole-suite run at the base is reported as
+  information (`base_certification`), not re-run.
+- **Size budget = min(the test's BUDGET, the size at the base).** tests/test_size_budget.py on main still says 1987
+  and 1159. The brief's 1945 and 1092 are the sizes at 2983a55, and fix/sec-s3-autopilot-reporting (4e9a7b6) lowers
+  the test to them. The gate holds the line where the base left it and never above the test.
+- **Secrets: the key shapes of `files.SECRET_SHAPE`, not all of `scrub_text`.** On the S2 diff (24ad410..2983a55,
+  9466 added lines) `scrub_text` changes 39 lines, mostly `token = CancelToken()`. The matches with no name or
+  separator (provider prefixes, private key block, JSON web token, bearer) are 2 lines, both test fixtures. No new
+  regex list. A fixture builds a key-shaped value at run time. The gate flags the 17-character `sk-n...` fixture in
+  tests/test_cloud_route.py on fix/sec-s2-cloud-route-consent, and that flag is intended.
+- **Revert = the branch's first-parent commits, newest first, onto the head, on trees** (`git merge-tree
+  --merge-base=C <tree> C^1`). The result must be the base's tree. This is the tier-2 proof pattern for the whole
+  branch, with no worktree. Whether each commit reverts alone is information only: a later TESTLOG entry under an
+  earlier one makes the earlier one conflict, and that is allowed.
+- **MIC rule is a line heuristic:** MIC-06..MIC-12 (or a range over them), a pass word, and none of not / never /
+  pending / remains / only / … on the line. The gate's own first wording of its message tripped it, and was reworded.
+- **Merges are not judged for the trailer** (git writes their messages). They are counted in the detail.
+- **`--fix` applies only `ruff check --fix` (safe fixes) and the catalog regeneration, then judges again.** No option
+  drops or loosens a constraint. Checks not asked for are listed as "not run", not as passed. A check that cannot
+  run fails.
+- **History (β^N):** N comes from the review file's `round`. With no `round`, N = 1, marked `assumed`. Not approved
+  scores 0. A merge's revert onto the ref is measured with the same merge-tree revert. Numbers are in TESTLOG.
+- **Runtime proposal (approval projection, undo journal as backup) is documented only, not built:** it needs
+  Ahmad's decision.
+
+## 2026-11-11 — ps2-dev-gate review round 1 (request_changes)
+
+- **Secrets:** `files.KEY_SHAPE` (the private key block, provider prefixes, JSON web token and bearer parts, named
+  and reused by `SECRET_SHAPE` in the same order; compiled pattern unchanged) is searched anywhere on a line. A key
+  inside `NAME=value`, `"api_key": "…"`, `Authorization: Bearer …` or `user:key@host` is found. Every non-merge
+  commit of base..HEAD, the index, the working tree, untracked files and every commit message are scanned. A key
+  added and then removed still fails, and its fix says to rewrite that history.
+- **Parsing:** patches are read by hunk counts (`voice_os.devgit.parse_patch`), with fixed diff prefixes and
+  quote-path settings and no textconv.
+- **States:** append_only, size, categories, mic and logs judge the index and the working tree, because a commit
+  takes the index. A violation only HEAD has, which the index already fixes, is a warning; otherwise the gate would
+  refuse the commit that fixes it. Logs are compared byte for byte, so a line-ending rewrite fails.
+- **Removed inputs fail:** a deleted size test, a name dropped from BUDGET, a value that is not a number, a deleted
+  budgeted file, a deleted catalog script that the base had. Budget = min(base BUDGET, current BUDGET, size at base).
+- **Default base:** the newer of the fork points from origin/main and main. Exit 2 when neither descends from the
+  other.
+- **Step heuristic:** more marks, `MIC 7` and `MIC_7` forms. A negation counts only in the three words before the mark
+  or before every step. It is judged on the content HEAD, the index and the working tree add, and on commit
+  messages, not on lines later removed. The gate then found its own earlier wording in HEAD; 84bbc54 rewords it,
+  staged as its own commit so that each commit passes.
+- **Base check:** Thm 4.3's precondition (certified base) is the `base` check, advisory unless `--require-certified`.
+- **Entry files (new workflow):** docs/log.d/<date>-<batch>.{decisions,testlog}.md and docs/status.d/<batch>.md.
+  An entry file from the base never changes (enforced). The `logs` check (non-integrator edits of
+  DECISIONS/TESTLOG/STATUS, entry names) is advisory until Ahmad approves the AGENTS.md §2 wording proposed in
+  docs/process/PS2_WORKFLOW.md §6; `--strict-logs` enforces it and `--integrator` allows it.
+  `--integrator --collect` appends uncollected entries under a marker line in a commit of its own. AGENTS.md §2 is
+  unchanged.
+- **Should-fixes:** recursive tests/ scan, stale category names, crash-to-violation, round ≥ 1 or "assumed", exact
+  batch-branch match, the "merge-commit revert" naming, skipped files listed, tests clean up and run git without
+  the user's configuration (rerere was on and recorded a preimage in a test), AGENTS line with the absolute
+  interpreter.
+- This branch still appends to DECISIONS/TESTLOG as instructed: the gate reports that as 2 advisories.
+- **Not done:** the gate does not guard pyproject.toml tool settings (documented in §4).
+
+## 2026-11-11 — ps2-dev-gate review round 2
+
+Review: state/backups/program/s2-2026-11-11/ps2-dev-gate.review.json (round 2, request_changes; 2 must, 8 should).
+
+- **Merge resolutions (must 1):** `check_secrets` scans the history (non-merge commits, index, working tree,
+  untracked, messages) and also `net_scan` (HEAD, index and working tree against the base). A key added in a merge
+  commit's own resolution is in HEAD's content, so it fails with the default base and with `--base`. Alternative:
+  `git log --diff-merges=dense-combined`; not taken, because the `@@@` hunk form needs a second parser, and the
+  content view already exists. The content view adds no false finding: with an older `--base`, main's commits after
+  it are already in the history scan.
+- **status.d (must 2):** `docs/status.d/` is exempt from append_only. A batch overwrites its own status file (a
+  rework branch cut from main too), and the integrator removes it when folding it into STATUS.md. `docs/log.d`
+  entries on the base stay immutable for everyone. Rewording the row instead was rejected: an immutable status
+  file can never be updated by a rework or cleaned up.
+- **AGENTS.md proposal (must 2):** PS2_WORKFLOW §6 now lists every edit: §1 step 1, §1 step 5, the §2 rows and its
+  resume sentence, §5's first rule, §7's second rule. AGENTS.md is not changed; the main session applies it after
+  approval of this round.
+- **Binary files:** every patch is read with `--text`, and untracked files with a NUL byte are scanned. A file over 2
+  MB in any state is left out of every patch (a pathspec exclude) and is an advisory naming it, because `--text`
+  overrides `core.bigFileThreshold` (checked: a 3 MB random file was diffed in full).
+- **Advice:** a new `Check.advice` list is advisory in every mode (large files, an entry named for another batch), so
+  `--strict-logs` does not turn a rework branch's other name into a failure.
+- **Collect markers:** an entry counts as collected only when a whole line of the target is its marker. A
+  marker-shaped line inside an entry is escaped (`&lt;!--`) when appended, rather than refused: refusing would block
+  the integrator forever on an entry that is already on main and immutable.
+- **Step window:** the three-word negation window stops at , ; : . ! ? a bracket, an en/em dash or a spaced hyphen. A
+  hyphen inside a word is not a clause end (the step's own hyphen). Remaining misses are listed in §4.
+- **Entry names:** the date must be a real date (datetime). The batch part is compared with the branch name's last
+  part; a mismatch is advice, skipped with `--integrator`.
+- **--committed:** judges HEAD alone and fails on HEAD violations, for reviewers and integrators. Tool checks fail
+  under it unless the index and working tree match HEAD, since they can only read the working tree;
+  `--message-file` and `--fix` are refused with it. The default stays the pre-commit mode: a HEAD-only violation
+  that the index fixes is a warning. The `git commit -a` / `-- <paths>` caveat is in §4.
+- **Smaller:** `devgit._path` drops git's trailing tab; `certification()` also reads the base's
+  `docs/log.d/*.testlog.md`; `--collect` exits 2 with a message on non-UTF-8 input; the mic check judges commit
+  messages with every state.
+- This branch still appends to DECISIONS/TESTLOG, as before: the gate reports it as the logs advisory.
+
+## 2026-11-11 — ps2-dev-gate review round 3
+
+Review: state/backups/program/s2-2026-11-11/ps2-dev-gate.review.json (round 3, request_changes; 2 must, 5 should).
+
+- **Merge then removed (must 1):** scan() also reads `git log -p --remerge-diff --merges --text -U0 base..HEAD`
+  (git 2.36+; 2.53 here): each merge against git's automatic merge of its parents, an ordinary patch that
+  parse_patch reads, attributed to the merge commit. So a key added in a resolution and removed later fails. On an
+  older git the fallback is `--diff-merges=first-parent`, a superset. `--cc` was not used: its `@@@` hunks need a
+  second parser.
+- **--committed and untracked files (must 2):** untracked files that are not ignored count as not HEAD, so the tool
+  checks fail and name them. The temporary detached worktree was not used: it writes under .git/worktrees and needs
+  its own cleanup, and the review preferred the dirty check. Consequence: in a worktree holding an untracked,
+  unignored entry (here the `models` symlink) full `--committed` fails until it is ignored or removed; the git
+  checks are unaffected.
+- **Collect line definition:** the marker set uses `split("\n")`, the escape's own definition (re.MULTILINE's `^`
+  follows only "\n"), so no other separator can carry an unescaped marker.
+- **Another batch's status file:** changed or removed from the base by a branch of another name is advice in every
+  mode, none with `--integrator`, as for a log.d name.
+- **Large paths:** leaving out only the large blobs was not done (a pathspec cannot exclude one version of a path);
+  the advisory now says no version of the path was scanned.
+- **UTF-16:** named in §4 as not guaranteed, not decoded.
+- **PROMPTS.md:79 and docs/SPEC.md:889** still name docs/TESTLOG.md; left alone (M0.5-era), named in §6.
+
+## 2026-11-11 — ps2-dev-gate review round 4 (approved; should-fixes)
+
+- **Octopus merges:** git skips `--remerge-diff` for three or more parents (warning, exit 0). Those merges are read
+  with `--diff-merges=first-parent --min-parents=3`, a superset; two-parent merges keep `--remerge-diff`
+  (`--max-parents=2`). Chosen over combined diffs, which parse_patch does not read.
+- **Ignored files under --committed:** documented in §4, not checked: the tools read what git ignores, and judging
+  that exactly needs a fresh detached worktree of HEAD, which §4 names.
+- **CRLF logs:** the collect marker set drops a "\r" at a line's end, so a CRLF TESTLOG/DECISIONS keeps its markers;
+  the separator spoof tests stay green.
+- **Detached HEAD:** the batch is unknown, so every changed status file of the base is advised.
+- `.gitignore` `models/` -> `/models` (591028c, at the coordinator's request): the worktrees' `models` symlink is
+  ignored, so `--committed` passes in a worktree.
