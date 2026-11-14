@@ -3,7 +3,8 @@
 The budgets are their sizes on integrate/s2 at 2983a55 (1,945 and 1,092 lines). Phase 8 began with 1,987 and 1,159
 (a4bf428 and e1b9358); a budget is lowered to the file's size whenever it shrinks, so the slack cannot be spent later.
 Code either file gains must first move out of it (Phase 8 moved the plan-step check to voice_os.stepcheck and replaced
-the actor's step check with voice_os.runtime.Runtime.spec_for).
+the actor's step check with voice_os.runtime.Runtime.spec_for). F1 (2026-11-13) moved "forget my task history" to
+voice_os.longtask.LongTasks.offer_forget, so ptt.py's budget is 1,943.
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ import unittest
 from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parents[1] / "src" / "voice_os"
-BUDGET = {"ptt.py": 1945, "autopilot.py": 1092}
+BUDGET = {"ptt.py": 1943, "autopilot.py": 1092}
 
 
 class SizeBudgetTests(unittest.TestCase):

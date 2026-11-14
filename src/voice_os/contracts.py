@@ -239,6 +239,9 @@ class Capability:
     private: bool = False
     # Additional fields a binder may supply; the spoken/parser arguments remain unchanged.
     bound_arguments: frozenset[str] = frozenset()
+    # It changes what Voice OS keeps (a memory forgotten or corrected), so read-only mode blocks it even at tier 0
+    # (voice_os.policy.gate). A step above tier 0 is blocked there anyway.
+    stores: bool = field(default=False, kw_only=True)
 
     def __post_init__(self) -> None:
         problem = contract_problem(self.tier, self.retry_limit, self.idempotent, self.verify_level, self.method,

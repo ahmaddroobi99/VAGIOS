@@ -43,7 +43,7 @@ from voice_os.agent import is_step, split_steps
 from voice_os.controls import spoken_number
 from voice_os.makefiles import already_made
 from voice_os.parse import PROGRESS_PHRASES, strip_aios
-from voice_os.taskstore import Budget, Confirmation, StoredTask
+from voice_os.taskstore import Budget, Confirmation, StoredTask, forget_question
 
 MAX_LONG_STEPS = 30
 MAX_LONG_SECONDS = 8 * 3600
@@ -339,6 +339,21 @@ class LongTasks:
         lines.append(f"Say approve to continue from step {plan.start + 1}, or reject." if plan.start < total
                      else "Say approve to finish the task, or reject.")
         return self.ask_go_on(task, plan, " ".join(lines))
+
+    def offer_forget(self) -> str:
+        """"forget my task history": deleting stored data is tier 3, bound to the tasks counted now (a task stored later
+        is kept). Read-only and dry-run mode delete nothing and ask nothing (F1, 2026-11-13)."""
+        actor = self.actor
+        ids = actor.tasks.ids()
+        if not ids:
+            return "There is no stored task to forget."
+        kept = f"{len(ids)} stored task{'s' if len(ids) != 1 else ''}"
+        if actor.runtime.read_only:
+            return f"I am in read-only mode, so I kept the {kept}. Nothing was deleted."
+        if actor.dry_run:
+            return f"I would delete {kept}. This is a dry run, so nothing was deleted."
+        return str(actor._ask_confirm(forget_question(len(ids)), lambda: f"Deleted {actor.tasks.forget(ids)} stored tasks. "
+                                      "The audit log is kept.", "forget_tasks", {"tasks": ids}, tier=3))
 
     def ask_go_on(self, task: StoredTask, plan: Resumption, question: str) -> str:
         """Ask ``question`` (Actor._ask_confirm, tier 2); its approve goes on with ``task`` as ``plan`` says (go_on).
