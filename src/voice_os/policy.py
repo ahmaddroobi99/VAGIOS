@@ -21,8 +21,9 @@ from __future__ import annotations
 
 # The files a restricted session may still write, under state/: the audit log (voice_os.audit.AuditLog: one row per
 # step, blocked and previewed ones included) and the approvals trail (voice_os.approvals.Broker: each question asked
-# and how it ended). Authorised by the owner, 2026-11-14, as a separate audit sink; nothing else is written.
-AUDIT_SINKS = ("audit.jsonl", "approvals.jsonl")
+# and how it ended), which is moved to approvals.old.jsonl when it passes approvals.TRAIL_LIMIT. Authorised by the
+# owner, 2026-11-14, as a separate audit sink; nothing else is written.
+AUDIT_SINKS = ("audit.jsonl", "approvals.jsonl", "approvals.old.jsonl")
 
 
 def persists(*, read_only: bool, dry_run: bool) -> bool:

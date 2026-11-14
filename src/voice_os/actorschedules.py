@@ -115,8 +115,7 @@ class ActorSchedules:
         own approve, which only you can give. ``closing``: whether the window is ending (Quit): what was still due is
         then left for the next start's report of missed runs."""
         scheduler = self.scheduler
-        # Read-only and dry-run mode run no schedule: one falling due is left for an ordinary session to report.
-        if scheduler is None or not scheduler.book.persist or not self._tick_lock.acquire(blocking=False):
+        if scheduler is None or not self._tick_lock.acquire(blocking=False):
             return
         try:
             self._settle()
@@ -170,6 +169,12 @@ class ActorSchedules:
         actor = self.actor
         if schedule.action != sched.RUN:
             actor.notify(f"Reminder: {schedule.what}.")
+            return
+        if not self.scheduler or not self.scheduler.book.persist:
+            # Read-only or dry run (voice_os.policy.persists): a stored command is not run. Reminders, the report of
+            # missed runs and finished downloads are still said; the file is not moved on (ScheduleBook.save).
+            self._record(schedule, sched.REFUSED, "this session changes nothing")
+            actor.notify(actor._say(f"Scheduled: {schedule.what}. This session changes nothing, so it did not run."))
             return
         runtime = actor.runtime
         known = runtime.capabilities.get(schedule.capability)
@@ -270,6 +275,10 @@ class ActorSchedules:
         cancel = sched.cancel_request(text)
         if cancel is not None:
             return self._cancel(scheduler, *cancel)
+        if not scheduler.book.persist and everyday_phrase(text):
+            # Read-only or dry run: no schedule is kept, but "remind me in five minutes" is an in-memory reminder
+            # (voice_os.everyday), which writes nothing.
+            return None
         request = sched.understand(text, scheduler.clock)
         if request is None or isinstance(request, str):
             return request

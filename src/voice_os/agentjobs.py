@@ -720,7 +720,7 @@ class Board:
     """The jobs in one folder: those this Voice OS started (watched by a thread each) and those on disk.
 
     ``persist`` False (read-only and dry-run mode, voice_os.policy.persists): the folder is read only. No job left
-    running is settled, no old job's folder is pruned, and no job record is written."""
+    running is adopted or settled, no old job's folder is pruned, and no job record is written."""
 
     def __init__(self, folder: Path, proc: Path = Path("/proc"), home: Path | None = None, *,
                  persist: bool = True) -> None:
@@ -790,14 +790,15 @@ class Board:
         for job in self._on_disk():
             if job.state != RUNNING:
                 continue
+            if not self.persist:
+                # Read-only or dry run: a job left running is neither adopted (its watcher would write its answer,
+                # cut its output and stop it past its time limit) nor settled. Both are left for an ordinary session.
+                continue
             if same_process(self.proc, job):
                 with self._lock:
                     self._live[job.id] = (job, None)
                 threading.Thread(target=self._watch_adopted, args=(job,), daemon=True,
                                  name=f"agent-job-{job.id}").start()
-                continue
-            if not self.persist:
-                # Settling it writes its answer and its record: left for an ordinary session.
                 continue
             folder = self.folder / job.id
             if judge(job, folder, None)[0] == DONE:

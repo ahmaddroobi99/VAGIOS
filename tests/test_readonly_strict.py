@@ -348,7 +348,6 @@ class WholeSessionTests(CleanMemoryTestCase):
 
 
 class PolicyTests(unittest.TestCase):
-    @unittest.expectedFailure
     def test_the_audit_sinks_are_named_and_only_ordinary_mode_persists(self):
         # The approvals trail is moved to approvals.old.jsonl when it grows past approvals.TRAIL_LIMIT.
         self.assertEqual(policy.AUDIT_SINKS, ("audit.jsonl", "approvals.jsonl", "approvals.old.jsonl"))
@@ -512,7 +511,6 @@ class ReviewFollowUpTests(unittest.TestCase):
     """The review of 2026-11-14: a live job adopted, a WAL database's side files, and what a restricted session's
     schedule check still says."""
 
-    @unittest.expectedFailure
     def test_a_restricted_board_does_not_adopt_a_live_job(self):
         from tests.test_agentjobs import SLEEPER, _gone, _kill, _orphan
         from voice_os import agentjobs
@@ -553,7 +551,6 @@ class ReviewFollowUpTests(unittest.TestCase):
         self.addCleanup(writer.close)
         return path, writer
 
-    @unittest.expectedFailure
     def test_a_wal_database_is_copied_without_leaving_side_files(self):
         folder = temporary(self)
         path = folder / "tasks.sqlite3"
@@ -569,7 +566,6 @@ class ReviewFollowUpTests(unittest.TestCase):
         self.assertEqual((why, copy.execute("SELECT x FROM t").fetchall()), ("", [("kept",)]))
         self.assertEqual(files(folder), before)
 
-    @unittest.expectedFailure
     def test_a_wal_database_with_a_live_wal_file_is_read_whole_and_left_as_it_is(self):
         folder = temporary(self)
         path, _writer = self._wal(folder)
@@ -592,7 +588,6 @@ class RestrictedScheduleCheckTests(unittest.TestCase):
             box.say(phrase, "approve")
         return folder
 
-    @unittest.expectedFailure
     def test_a_due_reminder_is_said_once_and_the_file_not_moved_on(self):
         for mode in MODES:
             with self.subTest(mode=mode):
@@ -604,7 +599,6 @@ class RestrictedScheduleCheckTests(unittest.TestCase):
                 self.assertEqual(box.tick(), [])
                 self.assertEqual(changed(before, files(folder)), set())
 
-    @unittest.expectedFailure
     def test_the_start_report_of_missed_runs_is_said_and_the_file_not_moved_on(self):
         for mode in MODES:
             with self.subTest(mode=mode):
@@ -615,7 +609,6 @@ class RestrictedScheduleCheckTests(unittest.TestCase):
                                                 "run: maximize firefox, on Sunday at 9:00 PM."])
                 self.assertEqual(changed(before, files(folder)), set())
 
-    @unittest.expectedFailure
     def test_a_due_stored_command_is_not_run_and_said_so(self):
         for mode in MODES:
             with self.subTest(mode=mode):
@@ -630,7 +623,6 @@ class RestrictedScheduleCheckTests(unittest.TestCase):
                 self.assertEqual(box.tick(), [])
                 self.assertEqual(changed(before, files(folder)), set())
 
-    @unittest.expectedFailure
     def test_an_in_memory_reminder_still_works_in_a_window_session(self):
         for mode in MODES:
             with self.subTest(mode=mode):
