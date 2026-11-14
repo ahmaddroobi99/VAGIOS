@@ -24,3 +24,11 @@ deterministic synchronization, not longer sleeps, and without disabling it. A te
   step.
 - **Alternatives:** a longer wait or a retry loop on the record (timing, not ordering; forbidden by the brief); make
   `_mark` skip the save (a product change for a test problem; the save is what makes a cancel survive a crash).
+
+## 2026-11-14 — Review (independent, approve) and a noted pre-existing gap
+
+- Review of `4fa716d`: approve. Mutations of `_settle` (DONE not kept, True returned, no save) and of `_start` (step 2
+  runs) each fail the test, 3 runs each; the unmodified file passed 5 of 5.
+- Noted, not changed (pre-existing, low): if Voice OS dies between `_mark`'s save and `_settle`'s save, the record keeps
+  step 1 `cancelled` though its job record says done, since restart recovery (`agentpipes.py` around line 220) settles
+  only pipelines still running. For Ahmad to prioritise; out of scope for a test-only batch.
