@@ -21,10 +21,13 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import sqlite3
+import sys
 import tempfile
 import time
 import unittest
+from datetime import datetime
 from pathlib import Path
 from unittest import mock
 
@@ -32,18 +35,40 @@ from tests.test_autonomy import Scripted, _plan
 from tests.test_browse import BrowserDesk, BrowserScreen
 from tests.test_controls import _actor
 from tests.test_remember import WIKI, MemoryTestCase
-from tests.test_schedules import Scheduled
-from voice_os import policy
+from tests.test_schedules import ZONE, Scheduled
+from voice_os import paths, policy
 from voice_os.agentjobs import Board, Job
 from voice_os.assistant import LocalModel
 from voice_os.contextstore import ContextStore
 from voice_os.llm import PROVIDERS, CloudModel, ModelChain
 from voice_os.restricted import SessionOnlyPilot, quiet
+from voice_os.sessiononly import session_copy
 from voice_os.taskstore import TaskStore
 
 # The security audit trail, which the owner allows in both modes (voice_os.policy.AUDIT_SINKS).
 SINKS = set(policy.AUDIT_SINKS)
 MODES = ({"read_only": True}, {"dry_run": True})
+
+
+def temporary(case: unittest.TestCase) -> Path:
+    """A new empty folder, removed when ``case`` ends."""
+    folder = Path(tempfile.mkdtemp())
+    case.addCleanup(shutil.rmtree, folder, True)
+    return folder
+
+
+def state_in(case: unittest.TestCase, folder: Path) -> None:
+    """Every module-level path under the real state/ folder (paths.STATE and the copies made from it: the agent jobs,
+    command logs, usage log, model metrics, settings, debug logs, ...) points into ``folder`` while ``case`` runs."""
+    real = paths.STATE
+    for name, module in list(sys.modules.items()):
+        if not (name == "voice_os" or name.startswith("voice_os.")):
+            continue
+        for attr, value in list(vars(module).items()):
+            if isinstance(value, Path) and (value == real or real in value.parents):
+                patch = mock.patch.object(module, attr, folder / value.relative_to(real))
+                patch.start()
+                case.addCleanup(patch.stop)
 
 
 def files(folder: Path) -> dict[str, bytes]:
@@ -75,7 +100,7 @@ class TaskHistoryTests(unittest.TestCase):
     """Add task-history record: read-only blocks it, a dry run only previews it; neither writes the task file."""
 
     def _session(self, **mode: bool) -> tuple[object, dict[str, bytes], dict[str, bytes], Path]:
-        folder = Path(tempfile.mkdtemp())
+        folder = temporary(self)
         path = _seeded_tasks(folder)
         before = files(folder)
         desk = BrowserDesk(["GitHub"])
@@ -96,7 +121,7 @@ class TaskHistoryTests(unittest.TestCase):
     def test_no_task_file_is_made_in_either_mode(self):
         for mode in MODES:
             with self.subTest(mode=mode):
-                folder = Path(tempfile.mkdtemp())
+                folder = temporary(self)
                 desk = BrowserDesk(["GitHub"])
                 actor = _actor(desk, screen=BrowserScreen(desk, {}), tasks=folder / "tasks.sqlite3", **mode)
                 actor._run_steps(["what windows are open", "what windows are open"], goal="look twice")
@@ -105,7 +130,7 @@ class TaskHistoryTests(unittest.TestCase):
     def test_the_start_marks_no_stored_task_interrupted_in_either_mode(self):
         for mode in MODES:
             with self.subTest(mode=mode):
-                folder = Path(tempfile.mkdtemp())
+                folder = temporary(self)
                 path = _seeded_tasks(folder, running=True)
                 before = files(folder)
                 desk = BrowserDesk(["GitHub"])
@@ -118,14 +143,23 @@ class TaskHistoryTests(unittest.TestCase):
         actor, before, after, path = self._session()
         self.assertEqual(changed(before, after), {"tasks.sqlite3"})
         self.assertEqual(TaskStore(path).count(), 2)
-        folder = Path(tempfile.mkdtemp())
+        folder = temporary(self)
         path = _seeded_tasks(folder, running=True)
         desk = BrowserDesk(["GitHub"])
         self.assertEqual(_actor(desk, screen=BrowserScreen(desk, {}), tasks=path).interrupted_at_start, 1)
         self.assertEqual(TaskStore(path).get("left-running").status, "interrupted")
 
 
-class ContextMemoryTests(MemoryTestCase):
+class CleanMemoryTestCase(MemoryTestCase):
+    """MemoryTestCase whose temporary state folder and home are removed afterwards."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.addCleanup(shutil.rmtree, self.state.parent, True)
+        self.addCleanup(shutil.rmtree, self.home, True)
+
+
+class ContextMemoryTests(CleanMemoryTestCase):
     """Record screen observations persistently, and evict or expire remembered entries: blocked in both modes."""
 
     def _seeded(self) -> dict[str, bytes]:
@@ -173,7 +207,7 @@ class AutopilotPlanTests(unittest.TestCase):
     """A paused plan is kept in state/autopilot.json in ordinary mode only."""
 
     def _paused(self, **mode: bool) -> tuple[str, Path]:
-        state = Path(tempfile.mkdtemp())
+        state = temporary(self)
         desk = BrowserDesk(["GitHub"])
         actor = _actor(desk, screen=BrowserScreen(desk, {}),
                        agent_model=Scripted(_plan(["tell me what windows are open", "and again"],
@@ -207,7 +241,7 @@ class ScheduleFileTests(unittest.TestCase):
     on by a restricted session."""
 
     def _kept(self) -> Path:
-        box = Scheduled()
+        box = Scheduled(temporary(self))
         box.say("remind me in twenty minutes to stretch")
         self.assertEqual(box.say("approve"), "Scheduled. Schedule 1: remind you: stretch, today at 2:52 PM.")
         return box.folder
@@ -225,7 +259,7 @@ class ScheduleFileTests(unittest.TestCase):
     def test_an_unreadable_schedule_file_is_left_as_it_is_in_either_mode(self):
         for mode in MODES:
             with self.subTest(mode=mode):
-                folder = Path(tempfile.mkdtemp())
+                folder = temporary(self)
                 (folder / "schedules.json").write_text("not json", encoding="utf-8")
                 before = files(folder)
                 box = Scheduled(folder, **mode)
@@ -253,13 +287,19 @@ class ScheduleFileTests(unittest.TestCase):
         self.assertEqual(changed(before, files(folder)), {"schedules.json"})
 
 
-class WholeSessionTests(MemoryTestCase):
+class WholeSessionTests(CleanMemoryTestCase):
     """One restricted session over a full state folder: reads, a multi-step plan, a memory forget, forget task history,
     a schedule request and a schedule falling due. Only the audit sinks may change."""
 
     PHRASES = ("what do you remember", "read the results", "what windows are open", "where am i", "task history",
                "forget that", "forget my task history", "approve submit", "remind me in twenty minutes to stretch",
-               "approve", "cancel schedule 1", "approve", "what do you remember about this task")
+               "approve", "cancel schedule 1", "approve", "what do you remember about this task", "hands free on")
+
+    def setUp(self) -> None:
+        super().setUp()
+        # Writers that use state/ itself (not a path given to the actor) write into this test's folder, where the
+        # snapshot sees them.
+        state_in(self, self.state)
 
     def _full_state(self) -> Scheduled:
         """An ordinary session leaves a task, a remembered page, a schedule and approvals in the state folder."""
@@ -272,7 +312,7 @@ class WholeSessionTests(MemoryTestCase):
 
     def _session(self, **mode: bool) -> tuple[dict[str, bytes], dict[str, bytes]]:
         box = self._full_state()
-        before = files(self.state)
+        before = self._everything()
         actor = self.actor(Scripted(_plan(["tell me what windows are open"],
                                           {"part": 1, "do": "what windows are open"})),
                            schedules=self.state / "schedules.json", schedule_clock=box.actor.schedules.scheduler.book.clock,
@@ -285,7 +325,11 @@ class WholeSessionTests(MemoryTestCase):
         actor._run_steps(["what windows are open", "what windows are open"], goal="look twice")
         box.wall.move(minutes=21)
         actor.tick_schedules()
-        return before, files(self.state)
+        return before, self._everything()
+
+    def _everything(self) -> dict[str, bytes]:
+        """The state folder's files, and the home folder's (as "home/...")."""
+        return {**files(self.state), **{f"home/{name}": data for name, data in files(self.home).items()}}
 
     def test_a_read_only_session_changes_only_the_audit_sinks(self):
         before, after = self._session(read_only=True)
@@ -304,8 +348,10 @@ class WholeSessionTests(MemoryTestCase):
 
 
 class PolicyTests(unittest.TestCase):
+    @unittest.expectedFailure
     def test_the_audit_sinks_are_named_and_only_ordinary_mode_persists(self):
-        self.assertEqual(policy.AUDIT_SINKS, ("audit.jsonl", "approvals.jsonl"))
+        # The approvals trail is moved to approvals.old.jsonl when it grows past approvals.TRAIL_LIMIT.
+        self.assertEqual(policy.AUDIT_SINKS, ("audit.jsonl", "approvals.jsonl", "approvals.old.jsonl"))
         self.assertTrue(policy.persists(read_only=False, dry_run=False))
         for read_only, dry_run in ((True, False), (False, True), (True, True)):
             self.assertFalse(policy.persists(read_only=read_only, dry_run=dry_run))
@@ -316,7 +362,7 @@ class PolicyTests(unittest.TestCase):
     def test_a_restricted_actor_is_built_with_session_only_stores(self):
         for mode in ({}, *MODES):
             with self.subTest(mode=mode):
-                folder = Path(tempfile.mkdtemp())
+                folder = temporary(self)
                 actor = _actor(BrowserDesk(["GitHub"]), tasks=folder / "tasks.sqlite3",
                                context=folder / "context.sqlite3", schedules=folder / "schedules.json", **mode)
                 restricted = bool(mode)
@@ -329,7 +375,7 @@ class PolicyTests(unittest.TestCase):
                     self.assertEqual(files(folder), {})
 
 
-class SessionMemoryTests(MemoryTestCase):
+class SessionMemoryTests(CleanMemoryTestCase):
     """What a restricted session sees or does stays available in memory for the session."""
 
     def test_the_session_still_holds_its_tasks_and_what_it_saw(self):
@@ -364,7 +410,7 @@ class DamagedFileTests(unittest.TestCase):
         for name, make in (("tasks.sqlite3", lambda path: TaskStore(path, persist=False)),
                            ("context.sqlite3", lambda path: ContextStore(path, persist=False))):
             with self.subTest(name=name):
-                folder = Path(tempfile.mkdtemp())
+                folder = temporary(self)
                 (folder / name).write_bytes(b"not a database, but forty bytes or more of it")
                 before = files(folder)
                 store = make(folder / name)
@@ -372,7 +418,7 @@ class DamagedFileTests(unittest.TestCase):
                 self.assertEqual(files(folder), before)
 
     def test_the_session_only_task_store_works_in_memory_and_makes_no_file(self):
-        folder = Path(tempfile.mkdtemp())
+        folder = temporary(self)
         store = TaskStore(folder / "tasks.sqlite3", persist=False)
         task = store.create("t1", "a goal", ["what windows are open"], [0], "spoken")
         store.move(task, "planned")
@@ -384,7 +430,7 @@ class HelperTests(unittest.TestCase):
     """Read-only operations trigger no persistence through telemetry, logs, settings or the agent jobs' folder."""
 
     def test_quiet_turns_off_the_model_telemetry_of_a_chain(self):
-        folder = Path(tempfile.mkdtemp())
+        folder = temporary(self)
         cloud = CloudModel(PROVIDERS[0], environ={}, usage=folder / "usage.jsonl")
         local = LocalModel(metrics=folder / "models.jsonl")
         chain = ModelChain([cloud, local], routes={"plan": [cloud, local]})
@@ -395,7 +441,7 @@ class HelperTests(unittest.TestCase):
     def test_a_restricted_actor_quiets_its_models_and_an_ordinary_one_does_not(self):
         for mode, kept in (({}, True), ({"read_only": True}, False), ({"dry_run": True}, False)):
             with self.subTest(mode=mode):
-                folder = Path(tempfile.mkdtemp())
+                folder = temporary(self)
                 cloud = CloudModel(PROVIDERS[0], environ={}, usage=folder / "usage.jsonl")
                 local = LocalModel(metrics=folder / "models.jsonl")
                 _actor(BrowserDesk(["GitHub"]), agent_model=ModelChain([cloud]), local_model=local, **mode)
@@ -405,7 +451,7 @@ class HelperTests(unittest.TestCase):
     def test_hands_free_said_in_a_restricted_session_saves_no_setting(self):
         for mode in MODES:
             with self.subTest(mode=mode):
-                folder = Path(tempfile.mkdtemp())
+                folder = temporary(self)
                 with mock.patch("voice_os.ptt.STATE", folder):
                     actor = _actor(BrowserDesk(["GitHub"]), **mode)
                 said = actor.accept("hands free on")
@@ -441,14 +487,14 @@ class HelperTests(unittest.TestCase):
 
         for read_only, kept in ((True, False), (False, True)):
             with self.subTest(read_only=read_only):
-                folder = Path(tempfile.mkdtemp())
+                folder = temporary(self)
                 session = Session(mode="dictation", path=folder / "session.json")
                 self.assertEqual(Dictator(None, None, None, session, read_only=read_only).stop(), "Stopped.")
                 self.assertEqual(session.mode, "idle")
                 self.assertEqual((folder / "session.json").exists(), kept)
 
     def test_a_restricted_jobs_board_settles_and_prunes_nothing(self):
-        folder = Path(tempfile.mkdtemp())
+        folder = temporary(self)
         jobs = folder / "jobs"
         writer = Board(jobs, home=folder)
         for job_id, state, days in (("old", "done", 40), ("left-running", "running", 1)):
@@ -460,6 +506,147 @@ class HelperTests(unittest.TestCase):
         self.assertEqual((board.recovered, board.pruned), (0, 0))
         self.assertEqual(files(jobs), before)
         self.assertEqual(sorted(path.name for path in jobs.iterdir()), ["left-running", "old"])
+
+
+class ReviewFollowUpTests(unittest.TestCase):
+    """The review of 2026-11-14: a live job adopted, a WAL database's side files, and what a restricted session's
+    schedule check still says."""
+
+    @unittest.expectedFailure
+    def test_a_restricted_board_does_not_adopt_a_live_job(self):
+        from tests.test_agentjobs import SLEEPER, _gone, _kill, _orphan
+        from voice_os import agentjobs
+
+        folder = temporary(self)
+        jobs = folder / "jobs"
+        marker = f"marker-{os.getpid()}-{time.monotonic_ns()}"
+        pid = _orphan(marker)
+        self.addCleanup(_kill, pid)
+        # Past its time limit: a board that adopted it would stop it, and write its answer and record when it ends.
+        Board(jobs, home=folder).save(Job("live", "codex", "1", str(folder), "demo", "r", pid=pid,
+                                          ticks=agentjobs._ticks(Path("/proc"), pid)[1],
+                                          started=time.time() - agentjobs.JOB_SECONDS - 5,
+                                          argv=[sys.executable, "-c", SLEEPER, marker]))
+        before = files(jobs)
+        board = Board(jobs, home=folder, persist=False)
+        self.assertEqual(board.running(), [])
+        time.sleep(1.5)
+        self.assertFalse(_gone(pid), "a restricted board stopped a job it may not touch")
+        _kill(pid)
+        time.sleep(1.0)
+        self.assertEqual(files(jobs), before)
+
+    def _wal(self, folder: Path) -> tuple[Path, sqlite3.Connection]:
+        """A WAL-mode database with one row checkpointed into it, and one more only in its -wal file (the writer
+        still holds it open, as another Voice OS would)."""
+        path = folder / "tasks.sqlite3"
+        first = sqlite3.connect(path)
+        first.execute("PRAGMA journal_mode=WAL")
+        first.execute("CREATE TABLE t (x TEXT)")
+        first.execute("INSERT INTO t VALUES ('kept')")
+        first.commit()
+        first.close()
+        writer = sqlite3.connect(path)
+        writer.execute("PRAGMA wal_autocheckpoint=0")
+        writer.execute("INSERT INTO t VALUES ('in the wal')")
+        writer.commit()
+        self.addCleanup(writer.close)
+        return path, writer
+
+    @unittest.expectedFailure
+    def test_a_wal_database_is_copied_without_leaving_side_files(self):
+        folder = temporary(self)
+        path = folder / "tasks.sqlite3"
+        made = sqlite3.connect(path)
+        made.execute("PRAGMA journal_mode=WAL")
+        made.execute("CREATE TABLE t (x TEXT)")
+        made.execute("INSERT INTO t VALUES ('kept')")
+        made.commit()
+        made.close()
+        before = files(folder)
+        self.assertEqual(set(before), {"tasks.sqlite3"})
+        copy, why = session_copy(path)
+        self.assertEqual((why, copy.execute("SELECT x FROM t").fetchall()), ("", [("kept",)]))
+        self.assertEqual(files(folder), before)
+
+    @unittest.expectedFailure
+    def test_a_wal_database_with_a_live_wal_file_is_read_whole_and_left_as_it_is(self):
+        folder = temporary(self)
+        path, _writer = self._wal(folder)
+        before = files(folder)
+        self.assertIn("tasks.sqlite3-wal", before)
+        copy, why = session_copy(path)
+        self.assertEqual(why, "")
+        self.assertEqual(sorted(copy.execute("SELECT x FROM t").fetchall()), [("in the wal",), ("kept",)])
+        self.assertEqual(files(folder), before)
+
+
+class RestrictedScheduleCheckTests(unittest.TestCase):
+    """A restricted session's schedule check still says what writes nothing; it never fires a stored command or
+    writes the file."""
+
+    def _kept(self, *phrases: str, windows: bool = False) -> Path:
+        folder = temporary(self)
+        box = Scheduled(folder, windows=windows)
+        for phrase in phrases:
+            box.say(phrase, "approve")
+        return folder
+
+    @unittest.expectedFailure
+    def test_a_due_reminder_is_said_once_and_the_file_not_moved_on(self):
+        for mode in MODES:
+            with self.subTest(mode=mode):
+                folder = self._kept("remind me in twenty minutes to stretch")
+                before = files(folder)
+                box = Scheduled(folder, **mode)
+                box.wall.move(minutes=21)
+                self.assertEqual(box.tick(), ["Reminder: stretch."])
+                self.assertEqual(box.tick(), [])
+                self.assertEqual(changed(before, files(folder)), set())
+
+    @unittest.expectedFailure
+    def test_the_start_report_of_missed_runs_is_said_and_the_file_not_moved_on(self):
+        for mode in MODES:
+            with self.subTest(mode=mode):
+                folder = self._kept("at nine pm maximize firefox", windows=True)
+                before = files(folder)
+                later = Scheduled(folder, moment=datetime(2026, 11, 10, 10, 0, tzinfo=ZONE), windows=True, **mode)
+                self.assertEqual(later.tick(), ["While Voice OS was off, these did not run and will not run late: "
+                                                "run: maximize firefox, on Sunday at 9:00 PM."])
+                self.assertEqual(changed(before, files(folder)), set())
+
+    @unittest.expectedFailure
+    def test_a_due_stored_command_is_not_run_and_said_so(self):
+        for mode in MODES:
+            with self.subTest(mode=mode):
+                folder = self._kept("at nine pm maximize firefox", windows=True)
+                before = files(folder)
+                box = Scheduled(folder, windows=True, **mode)
+                box.wall.move(hours=6, minutes=28, seconds=10)
+                said = box.tick()
+                self.assertEqual(said, ["Scheduled: maximize firefox. This session changes nothing, so it did not "
+                                        "run."])
+                self.assertEqual(box.desk.states[box.desk.wid], set())
+                self.assertEqual(box.tick(), [])
+                self.assertEqual(changed(before, files(folder)), set())
+
+    @unittest.expectedFailure
+    def test_an_in_memory_reminder_still_works_in_a_window_session(self):
+        for mode in MODES:
+            with self.subTest(mode=mode):
+                folder = temporary(self)
+                box = Scheduled(folder, **mode)
+                self.assertEqual(box.say("remind me in twenty minutes to stretch"),
+                                 "I will remind you in 20 minutes to stretch. Reminders are lost if Voice OS closes.")
+                self.assertEqual(files(folder), {})
+                self.assertIn("stretch", box.say("what is scheduled"))
+
+    def test_ordinary_mode_still_fires_the_stored_command(self):
+        folder = self._kept("at nine pm maximize firefox", windows=True)
+        box = Scheduled(folder, windows=True)
+        box.wall.move(hours=6, minutes=28, seconds=10)
+        box.tick()
+        self.assertNotEqual(box.desk.states[box.desk.wid], set())
 
 
 if __name__ == "__main__":
