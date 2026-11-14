@@ -792,6 +792,7 @@ PACK = Pack(
         ),
         PackCapability(
             name="forget_context",
+            stores=True,
             tier=0,
             arguments=frozenset(),
             run=run_forget_context,

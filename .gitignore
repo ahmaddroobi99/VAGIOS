@@ -8,7 +8,7 @@ __pycache__/
 dist/
 build/
 *.pyc
-models/
+/models
 state/
 *.wav
 .pytest_cache/

@@ -3112,3 +3112,121 @@ Branch `fix/sec-s2-step-timeouts-and-stop` from `12acaa9`.
   integration 270, speech 241, browser 298, memory 113, safety 702, agents 237. PASS.
 - `mypy --strict src` (124 files), ruff, `scripts/capability_catalog.py --check`: clean. ptt.py 1945, autopilot.py 1092. PASS.
 - Live checks for these batches: MANUAL-PENDING (quit vs code with real terminals; reply order live).
+
+## 2026-11-11 — ps2-dev-gate (feat/ps2-dev-gate)
+
+- Fail-before: tests/test_gate.py with no gate, under the lock: **29 failed, 1 passed** (the passing one expects exit
+  2, which a missing script also gives). Output: `state/backups/program/s2-2026-11-11/ps2-dev-gate.fail-before.txt`.
+- `flock state/pytest.lock .venv/bin/python -m pytest -q -p no:cacheprovider tests/test_gate.py
+  tests/test_size_budget.py`: **31 passed, 2 subtests passed in 10.78s**. PASS.
+- `mypy --strict src/voice_os/devgate.py scripts/gate.py`: Success, 2 files. The gate's own mypy check
+  (`mypy --strict src`): Success, 124 files. ruff clean. PASS.
+- `scripts/gate.py --targeted` on this branch (base eefa1f0, head 527f046): exit 0. Every check passed: mypy 124
+  files, ruff, catalog, size (ptt.py 1945/1945, autopilot.py 1092/1092), append_only, categories (122 files),
+  secrets (1314 added lines), commits (4), mic, revert (4 commits, back to the base, 4 revert alone), targeted
+  (tests/test_gate.py: 30 passed). 31 s.
+- `scripts/gate.py --repo <temporary worktree of fix/sec-s3-autopilot-reporting at 541f9bf> --base 2983a55
+  --targeted --json`: exit 0, no violation. mypy 123 files, size 1945/1945 and 1092/1092 (the branch's test
+  budget equals the base), categories 121, secrets 278 added lines, commits 8, revert 8 back to the base (5 revert
+  alone), targeted 24 files: **485 passed, 1208 subtests in 68.70s**. base_certification: false (TESTLOG records
+  the green run at fa61ecc; 2983a55 is a later docs commit, more than the gate's docs-only lookback finds on the first
+  parent). The worktree was removed. JSON: `state/backups/program/s2-2026-11-11/ps2-dev-gate.s3-autopilot-reporting.json`.
+- Retro run on fix/sec-s2-cloud-route-consent (ceba054) against 24ad410, git checks only: exit 1, one violation:
+  secrets, tests/test_cloud_route.py:200 (`sk-n...`, 17 characters, a fixture). Worktree removed.
+- `scripts/gate.py --history --ref 2983a55` (review files as of this run): 15 batches, 14 approved, 6 with N
+  assumed (no `round`); mean rounds to approve 1.86; mean β^N over all 0.770 (β 0.9); 10 merges found; **0 of 10
+  merges revert cleanly onto 2983a55**; 7 of 10 conflict only in DECISIONS/TESTLOG/STATUS. The other three also
+  conflict in scripts/test_report.py (addon-install-hardening), src/voice_os/runtime.py (file-effects), and
+  src/voice_os/ptt.py, docs/USER_GUIDE.md and scripts/test_report.py (memory-write-and-forget). Table:
+  `state/backups/program/s2-2026-11-11/ps2-dev-gate.history.md` (.json alongside).
+- Before the docs commit, the gate (secrets) flagged this entry's DECISIONS draft, which quoted the S2 fixture key
+  verbatim (docs/DECISIONS.md:2852). The line was reworded, and the gate then passed.
+
+## 2026-11-11 — ps2-dev-gate: base certification, correction
+
+- This corrects the entry above. It said base_certification was false for 2983a55 "more than the lookback finds".
+  The real cause: the check read TESTLOG line by line, and an entry names its commit in the heading and gives its
+  counts on a later line. 5da4464 reads whole entries. Now `scripts/gate.py --base 2983a55 --checks size --json`
+  gives certified: true, run_at fa61ecc ("2434 passed, 0 failed, 0 errors, …"), docs only since. eefa1f0 (main
+  after PR #28) gives certified: false: no entry within 20 first-parent commits that differ from it only under
+  docs/.
+- Fail-before on a1742fa..36f7af4's devgate: the new BaseCertificationTests, **1 failed, 1 passed**. After:
+  `flock … pytest -q -p no:cacheprovider tests/test_gate.py`: **32 passed in 12.78s**. `scripts/gate.py --targeted`
+  before the commit: exit 0. PASS.
+
+## 2026-11-11 — ps2-dev-gate review round 1
+
+- Fail-before: the new tests copied into a temporary worktree of a8abe30, under the lock: **46 failed (with
+  subtests), 35 passed**. The new tests that passed there are controls (negated marks, the shared-log revert
+  conflict). The key-in-value, dropped-budget and history-difference tests fail as subtests. Output:
+  `state/backups/program/s2-2026-11-11/ps2-dev-gate.round1-before.txt`.
+- `SECRET_SHAPE` before/after: compiled pattern and flags identical to eefa1f0's. PASS.
+- `flock /home/ahmad/Desktop/OS/state/pytest.lock /home/ahmad/Desktop/OS/.venv/bin/python -m pytest -q -p
+  no:cacheprovider tests/test_gate.py tests/test_size_budget.py tests/test_secret_withholding.py`: **90 passed, 216
+  subtests in 32.82s**. tests/test_gate.py alone: 65 passed, 21 subtests. No /tmp/gate-* folder is left; the 404
+  left by earlier runs were removed. PASS.
+- `mypy --strict` on devgate, devgit, devlogs and scripts/gate.py: Success. The gate's own `mypy --strict src`:
+  126 files. ruff clean. PASS.
+- Before each commit, `scripts/gate.py --message-file …`; with `--targeted` before a0c42e4 (34 test files: **930
+  passed, 3329 subtests in 156 s**) and 8e21b82. Each exited 0, with advisories: base (eefa1f0 has no recorded
+  green whole-suite run) and logs (this branch appends to DECISIONS/TESTLOG).
+- fix/sec-s3-autopilot-reporting (541f9bf), temporary worktree, `--base 2983a55 --targeted --json`: exit 0. base
+  certified (fa61ecc, docs only since), mypy 123 files, secrets over 344 added lines, targeted **485 passed, 1208
+  subtests in 55.42s**. logs advises: it edits DECISIONS, TESTLOG and STATUS. JSON:
+  `…/ps2-dev-gate.round1.s3-autopilot-reporting.json`. Worktree removed.
+- fix/sec-s2-cloud-route-consent against 24ad410 (git checks): exit 1. secrets, in commit 2fe0d03,
+  tests/test_cloud_route.py:183 (the `sk-n...` fixture); logs advise on 3 files.
+- `--history --ref 2983a55`: 16 review files (this batch's round-1 review is one), 15 approved, 6 assumed, mean
+  rounds 2.0, mean β^N 0.763, 10 merges: 0 merge commits revert cleanly, 7 only in shared docs. Table:
+  `…/ps2-dev-gate.round1.history.md`.
+
+## 2026-11-11 — ps2-dev-gate review round 2
+
+- Fail-before: the 10 new test classes on cb94a21 (`flock … pytest -q -p no:cacheprovider tests/test_gate.py -k
+  "MergeResolution or BinarySecret or …"`): **26 failed, 8 passed, 5 subtests passed in 9.52s**. The passes are
+  controls (the attribute case untracked, a log.d entry stays immutable, exempt step wordings, the refusals of
+  `--committed` that argparse already rejected). Output: `state/backups/program/s2-2026-11-11/ps2-dev-gate.round2-before.txt`.
+- Each commit's staged tree was checked out alone into a scratch folder and tested there: `tests/test_gate.py` 69,
+  76, 78, 79, 83 passed (68a670e, 2cd659c, 901ea94, 62c8751, de05742); ruff and `mypy --strict` on devgate, devgit,
+  devlogs clean each time. PASS.
+- `flock /home/ahmad/Desktop/OS/state/pytest.lock /home/ahmad/Desktop/OS/.venv/bin/python -m pytest -q -p
+  no:cacheprovider tests/test_gate.py tests/test_size_budget.py tests/test_secret_withholding.py`: **108 passed, 236
+  subtests passed in 39.42s**. PASS.
+- `flock … mypy --strict src`: Success, 126 source files. `ruff check src tests scripts`: clean.
+  `scripts/capability_catalog.py --check`: up to date. PASS.
+- `scripts/gate.py --base eefa1f0 --message-file <msg>` before each of the six commits: exit 0, advisories base
+  (eefa1f0 uncertified) and logs (this branch appends to DECISIONS/TESTLOG). The gate flagged one draft comment
+  before the first commit (a step example and a compound mark word in devgate.py); reworded. `scripts/gate.py
+  --base eefa1f0 --committed` at de05742: exit 0, the same advisories.
+- No gate-test-* folder left by these runs (TMPDIR in the session scratchpad: 0). The 33 left in /tmp by the round-2
+  review's own probe remain.
+
+## 2026-11-11 — ps2-dev-gate review round 3
+
+- Fail-before: the 5 new test classes on 2de2685 (`flock … pytest -q -p no:cacheprovider tests/test_gate.py -k
+  "MergeThenRemoved or CommittedUntracked or CollectSeparator or StatusOwner or LargePathWording"`): **15 failed, 3
+  passed in 6.66s** (the 3 passes are the parent items of the three tests that failed only in subtests). Output:
+  `state/backups/program/s2-2026-11-11/ps2-dev-gate.round3-before.txt`.
+- Each commit's staged tree tested alone in a scratch checkout: tests/test_gate.py 84, 85, 86, 87, 88 passed
+  (411194f, 012d168, f206212, 07117f8, 73f3ed0); ruff and mypy --strict on the three modules clean. PASS.
+- `flock /home/ahmad/Desktop/OS/state/pytest.lock /home/ahmad/Desktop/OS/.venv/bin/python -m pytest -q -p
+  no:cacheprovider tests/test_gate.py tests/test_size_budget.py tests/test_secret_withholding.py`: **113 passed, 249
+  subtests passed in 46.07s**. PASS.
+- `flock … mypy --strict src`: Success, 126 source files. `ruff check src tests scripts`: clean. Catalog: up to date.
+- `scripts/gate.py --base eefa1f0 --message-file <msg>` before each commit: exit 0 (advisories base, logs).
+  `scripts/gate.py --base eefa1f0 --committed --checks base,size,append_only,categories,secrets,commits,mic,revert,logs`:
+  exit 0. Full `--committed` in this worktree: exit 1, mypy/ruff/catalog naming `models (untracked)`, the worktree's
+  untracked symlink, as designed.
+
+## 2026-11-11 — ps2-dev-gate review round 4
+
+- Fail-before on 591028c: `flock … pytest -q -p no:cacheprovider tests/test_gate.py -k "OctopusMerge or
+  CollectCrlf or DetachedStatus"`: **4 failed, 1 passed in 1.40s** (the pass is the octopus test's parent item).
+  Output: `state/backups/program/s2-2026-11-11/ps2-dev-gate.round4-before.txt`.
+- Each commit's tree tested alone: tests/test_gate.py 89, 90, 91 passed (684fad5, 87cafc5, aa1e4e1). The working
+  tree was kept equal to each commit, and `scripts/gate.py --base eefa1f0 --committed` exited 0 after each of
+  684fad5, 87cafc5, aa1e4e1 and ec50156 (advisories base, logs); `--message-file` runs before each also exited 0.
+- `flock /home/ahmad/Desktop/OS/state/pytest.lock /home/ahmad/Desktop/OS/.venv/bin/python -m pytest -q -p
+  no:cacheprovider tests/test_gate.py tests/test_size_budget.py tests/test_secret_withholding.py`: **116 passed, 251
+  subtests passed in 47.60s**. `flock … mypy --strict src`: 126 files, no issues. ruff clean. Catalog up to date.
+  PASS.

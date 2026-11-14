@@ -92,19 +92,35 @@ _SEPARATOR = r"[ \t]*(?:=>|:=|[:=])[ \t]*"
 # stay.
 _PLURAL = rf"(?:{_LABEL})s{_LABEL_END}"
 _TYPES = r"(?:int|str|float|bool|bytes|list|dict|tuple|set|frozenset|object|Any|None|Optional|Sequence|Mapping)\b"
-SECRET_SHAPE = re.compile(
+# The shapes of keys and tokens themselves, with no name before them: what the development gate looks for inside
+# any added line, including the value of a name (voice_os.devgate). SECRET_SHAPE is these and the named forms, in
+# the same order as before (the compiled pattern is unchanged).
+_PRIVATE_KEY_BLOCK = (
     # A private key block, to its end line, or to the end of the text when that is missing.
     r"(?s:-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\Z))"
+)
+_PREFIXED_KEYS = (
     # Keys and tokens by their prefixes: OpenAI and Anthropic (not inside a word such as vosk-model), Groq, Google,
     # GitHub, AWS, Slack, GitLab, Stripe, Hugging Face, npm, PyPI, SendGrid, DigitalOcean, Shopify.
-    r"|(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{8,}|gsk_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{30,}|\bya29\.[A-Za-z0-9_-]{20,}"
+    r"(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{8,}|gsk_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{30,}|\bya29\.[A-Za-z0-9_-]{20,}"
     r"|gh[oprsu]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|\bASIA[0-9A-Z]{16}\b"
     r"|xox[abeprs][.-][A-Za-z0-9.-]{10,}|\bxapp-[A-Za-z0-9-]{10,}|\bgl(?:pat|ptt|dt|rt)-[A-Za-z0-9_-]{16,}"
     r"|\b[rs]k_(?:live|test)_[A-Za-z0-9]{16,}|\bhf_[A-Za-z0-9]{30,}|\bnpm_[A-Za-z0-9]{30,}"
     r"|\bpypi-AgE[A-Za-z0-9_-]{16,}|\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}|\bdo[opr]_v1_[A-Za-z0-9]{32,}"
     r"|\bshp(?:at|ca|pa|ss)_[A-Za-z0-9]{32,}"
-    # A JSON web token, and a user name with a password inside an address ("git remote -v" can show one).
-    r"|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*"
+)
+_JSON_WEB_TOKEN = (
+    # A JSON web token.
+    r"eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*"
+)
+_BEARER = (
+    # A bearer token alone.
+    r"(?i:\bbearer\s+[A-Za-z0-9._~+/=-]{12,})"
+)
+KEY_SHAPE = re.compile("|".join((_PRIVATE_KEY_BLOCK, _PREFIXED_KEYS, _JSON_WEB_TOKEN, _BEARER)))
+SECRET_SHAPE = re.compile(
+    _PRIVATE_KEY_BLOCK + "|" + _PREFIXED_KEYS + "|" + _JSON_WEB_TOKEN + (
+    # A user name with a password inside an address ("git remote -v" can show one).
     r"|[A-Za-z][A-Za-z0-9+.-]*://[^\s/@]*:[^\s/@]*@"
     # A variable named for a secret, with its value ("AWS_SECRET_ACCESS_KEY=…"), and a cookie header to its line's end.
     r"|\b(?:[A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD|COOKIE|CREDENTIALS?)|TOKEN|SECRET|PASSWORD|PASSWD|PWD|CREDENTIALS?)S?(?:_[A-Z0-9_]*)?\b"
@@ -121,8 +137,7 @@ SECRET_SHAPE = re.compile(
     rf"|(?i:{_PLURAL}[ \t]*:[ \t]+(?!{_TYPES})[^\s()\[\]{{}}=,;#\"']+(?=[ \t]*(?:#[^\n]*)?(?:\r?\n|\Z)))"
     # A docker registry login ("auth": base64 of user:password).
     r"|(?i:[\"']auth[\"'][ \t]*:[ \t]*[\"'][A-Za-z0-9+/=]{8,}[\"'])"
-    # A bearer token alone.
-    r"|(?i:\bbearer\s+[A-Za-z0-9._~+/=-]{12,})"
+    ) + "|" + _BEARER
 )
 # A named secret whose value is on the lines after it (_value_lines): nothing after the separator, or only an opening
 # bracket, a backslash, a YAML block indicator or an opening quote ('SECRET_KEY = (', 'password: |', '"token":'), or

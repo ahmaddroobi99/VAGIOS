@@ -27,7 +27,8 @@ from voice_os.forms import FormSession
 from voice_os.orchestrator import Hooks, Orchestrator
 from voice_os.planning import looks_like_task, plan_request
 from voice_os.rewrite import GRAMMAR_ONLY, INSTRUCTIONS as REWRITES, offer, rewrite_model, rewriter, unavailable
-from voice_os.taskstore import TaskStore, forget_question
+from voice_os.taskstore import TaskStore
+from voice_os.policy import question_refusal
 from voice_os.runtime import Runtime, send_task, submit_task
 from voice_os.apps import resolve_app
 from voice_os.appcatalog import NO_SUCH_APP
@@ -1188,6 +1189,8 @@ class Actor:
 
     def _ask_confirm(self, question: str, action: Any, capability: str, arguments: dict[str, Any], tier: int = 2) -> str:
         """A question of the actor's own (tier 2, or ``tier``): its tier's words run ``action`` once, for these arguments."""
+        if refused := question_refusal(capability, read_only=self.runtime.read_only, dry_run=self.dry_run):
+            return refused  # not asked in read-only or dry-run mode when its approve acts by itself (voice_os.policy)
         ticket = self.approvals.ask(
             "actor", capability=capability, arguments=arguments, tier=tier, summary=question, seconds=CONFIRM_SECONDS,
             clock=time.monotonic, on_drop=self._confirm_dropped,
@@ -1241,12 +1244,7 @@ class Actor:
         if text in _FIX_LOOP:
             return self._offer_fix_loop()
         if text in _TASK_FORGET:
-            # Deleting stored data is tier 3, bound to the tasks counted now (a task stored later is kept).
-            ids = self.tasks.ids()
-            if not ids:
-                return "There is no stored task to forget."
-            return self._ask_confirm(forget_question(len(ids)), lambda: f"Deleted {self.tasks.forget(ids)} stored tasks. "
-                                     "The audit log is kept.", "forget_tasks", {"tasks": ids}, tier=3)
+            return self.long.offer_forget()
         return None
 
     def _cancel_task(self) -> str:

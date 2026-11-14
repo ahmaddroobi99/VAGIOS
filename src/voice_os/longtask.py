@@ -43,7 +43,7 @@ from voice_os.agent import is_step, split_steps
 from voice_os.controls import spoken_number
 from voice_os.makefiles import already_made
 from voice_os.parse import PROGRESS_PHRASES, strip_aios
-from voice_os.taskstore import Budget, Confirmation, StoredTask
+from voice_os.taskstore import Budget, Confirmation, StoredTask, forget_question
 
 MAX_LONG_STEPS = 30
 MAX_LONG_SECONDS = 8 * 3600
@@ -340,6 +340,21 @@ class LongTasks:
                      else "Say approve to finish the task, or reject.")
         return self.ask_go_on(task, plan, " ".join(lines))
 
+    def offer_forget(self) -> str:
+        """"forget my task history": deleting stored data is tier 3, bound to the tasks counted now (a task stored later
+        is kept). Read-only and dry-run mode delete nothing and ask nothing (F1, 2026-11-13)."""
+        actor = self.actor
+        ids = actor.tasks.ids()
+        if not ids:
+            return "There is no stored task to forget."
+        kept = f"{len(ids)} stored task{'s' if len(ids) != 1 else ''}"
+        if actor.runtime.read_only:
+            return f"I am in read-only mode, so I kept the {kept}. Nothing was deleted."
+        if actor.dry_run:
+            return f"I would delete {kept}. This is a dry run, so nothing was deleted."
+        return str(actor._ask_confirm(forget_question(len(ids)), lambda: f"Deleted {actor.tasks.forget(ids)} stored tasks. "
+                                      "The audit log is kept.", "forget_tasks", {"tasks": ids}, tier=3))
+
     def ask_go_on(self, task: StoredTask, plan: Resumption, question: str) -> str:
         """Ask ``question`` (Actor._ask_confirm, tier 2); its approve goes on with ``task`` as ``plan`` says (go_on).
         The approve is the question's own: a step of tier 2 or 3 still asks its approval when it runs."""
@@ -352,14 +367,16 @@ class LongTasks:
         actor = self.actor
         store = actor.tasks
         total = len(task.steps)
-        if plan.skip >= 0:
-            # Not run again: found done by its check, or left to the person, who checked it and said approve.
-            store.mark_step(task, plan.skip, plan.mark)
-            if plan.found:
-                spec = task.specs[plan.skip] if plan.skip < len(task.specs) else None
-                store.confirm(task.task_id, Confirmation(plan.skip, spec.capability if spec else "",
-                                                          spec.digest() if spec else "", "found", self.wall()))
-        if plan.start >= total:
-            store.move(task, "completed", actor._screen_note())
-            return f"Done: {task.goal}. Nothing else was left to run."
-        return str(actor._orchestrated(lambda: actor.orchestrator.run(task, plan.start), task.steps, plan.start))
+        # The approved resume: only inside it may the task and its step leave interrupted or failed (TaskStore.resuming).
+        with store.resuming(task.task_id):
+            if plan.skip >= 0:
+                # Not run again: found done by its check, or left to the person, who checked it and said approve.
+                store.mark_step(task, plan.skip, plan.mark)
+                if plan.found:
+                    spec = task.specs[plan.skip] if plan.skip < len(task.specs) else None
+                    store.confirm(task.task_id, Confirmation(plan.skip, spec.capability if spec else "",
+                                                              spec.digest() if spec else "", "found", self.wall()))
+            if plan.start >= total:
+                store.move(task, "completed", actor._screen_note())
+                return f"Done: {task.goal}. Nothing else was left to run."
+            return str(actor._orchestrated(lambda: actor.orchestrator.run(task, plan.start), task.steps, plan.start))

@@ -344,6 +344,8 @@ class ActorSchedules:
         cancelled until one is chosen by its number."""
         if self.actor.runtime.read_only:
             return "Read only mode will not cancel schedules."
+        if self.actor.dry_run:
+            return "This is a dry run, so I cancelled no schedule."
         now, clock = scheduler.clock.now(), scheduler.clock
         if how == "all":
             chosen = scheduler.book.enabled()
