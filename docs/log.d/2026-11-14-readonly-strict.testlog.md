@@ -35,3 +35,17 @@ All runs under `flock /home/ahmad/Desktop/OS/state/pytest.lock`, with the shared
 - `pytest -q -p no:cacheprovider` (whole suite): `2707 passed, 1 warning, 6845 subtests passed in 356.56s (0:05:56)`,
   exit 0. PASS. (An earlier whole-suite run before the commit used `-q -q`, which hides the summary line; it is not
   counted.)
+
+## Review follow-ups (76f7f22 failing tests, 1736855 fix)
+
+- Before the fix, `pytest tests/test_readonly_strict.py` without markers: 4 failed and 8 subtests failed (live job
+  adopted; -wal/-shm files left; approvals.old.jsonl not a sink; the restricted schedule check said nothing and the
+  in-memory reminder was refused). With the markers: `30 passed, 8 xfailed, 24 subtests passed in 0.92s`. FAIL (as
+  expected) before the fix.
+- After: `pytest -q -p no:cacheprovider tests/test_readonly_strict.py`: `38 passed, 32 subtests passed in 3.38s`.
+  PASS.
+- `pytest tests/test_schedules.py tests/test_readonly_strict.py tests/test_agentjobs.py tests/test_agentpipes.py
+  tests/test_contextstore.py tests/test_taskstore_transitions.py tests/test_readonly_confirm_gap.py
+  tests/test_approvals.py`: `312 passed, 1 warning, 1041 subtests passed in 55.94s`. PASS.
+- `scripts/gate.py --targeted` before each commit: OK, 1 advisory (base). PASS.
+- Whole suite at 1736855: `2715 passed, 1 warning, 6853 subtests passed in 385.43s (0:06:25)`, exit 0. PASS.
