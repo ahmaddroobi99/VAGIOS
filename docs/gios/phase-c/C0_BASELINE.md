@@ -138,7 +138,7 @@ They are `grep` counts (commands below the table); the tests count with the AST.
 | Audit records written outside `Runtime._log` | 9: `actorschedules.py:251, 328, 333, 396`, `ptt.py:619, 627, 1064, 1900`, `forms.py:699` | (3), minus `runtime.py:855` (in `_log`) and `audit.py` itself |
 | Capabilities of base tier ≥ 1 not verified by their effect | 24 (self_reported 15, delivered 9); of base tier ≥ 2: 5 (`explain_with_claude`, `install_option`, `start_agent_job`, `start_agent_pipeline`, `use_option`). With the 3 of base tier 0 whose tier comes from their arguments (`cli_answer`, `explain_failures`, `explain_file`, §2.4): 27 | the probe of §2 |
 | Actor questions outside the registry | 7 (§2.2) | the probe of §2 |
-| Mode checks outside `policy` (lexical and only approximate: it counts plumbing and calls of the central functions, and misses `elif`, e.g. `engine.py:83`) | 58 lines in 19 modules (66 with `policy.py`); the AST count of the C0.x tests is 48 conditions in 15 modules | (4) |
+| Mode checks outside `policy` (lexical and only approximate: it counts plumbing and calls of the central functions, and misses `elif`, e.g. `engine.py:83`) | 58 lines in 19 modules (66 with `policy.py`); the AST count of the C0.x tests is 48 statements in 15 modules (§4.1) | (4) |
 
 The commands, run from the repository root:
 
@@ -154,22 +154,42 @@ not re-pinned): the actor questions, form fill and the forms-path submit, draft 
 resume-draft save, the free question answer, the brainstorm "apply the notes" typing, schedule create and cancel
 records, and the prototype listen path's private broker (`engine.py`).
 
-### 4.1 Owning modules (the C0.x counts, PR #54)
+### 4.1 Owning modules
 
-Counted with the AST by `tests/test_c0_ratchets.py`, which pins each site by module and function; the per-function
-lists are its allowlists. Where it counts differently from the `grep` above it says why: it follows aliases, counts a
-mode read in any statement (not only conditions) but not same-name plumbing or a mode handed to a policy function,
-and treats a capability as acting also when it changes what Voice OS keeps or when `registry.tier_for` computes its
-tier itself.
+The counts are the ones the C0.x tests pin (PR #54). Sites in the code are counted with the AST and pinned by module
+and function; the capability row and the 7 actor questions are checked against the runtime's own tables
+(`installcap.browser_capabilities()`, `policy.ACTOR_QUESTIONS`). The test pins those capabilities by name; their
+split by module below is the module of each one's `run` function, from the command after the table.
 
-| Gap (directive's list) | Count | Owning modules (count) |
+| Gap | Count | Owning modules (count) |
 |---|---|---|
-| Actions outside the registry: places the actor asks its own questions | 8 sites, 7 questions | ptt 5, longtask 2, actorschedules 1 |
-| Actions outside the registry: parts built with a broker of their own | 2 | engine 2 (the prototype listen path) |
-| Duplicated mode enforcement: reads of the mode outside `voice_os.policy` | 48 | dictation 8, forms 8, writing 7, ptt 6, actorschedules 4, `__main__` 2, dictate 2, longtask 2, panel 2, runtime 2, agents 1, appcatalog 1, apps 1, engine 1, sites 1 |
-| Approval broker changed outside one gateway | 26 | ptt 9, forms 7, runtime 4, writing 3, actorschedules 1, engine 1, panel 1 |
-| Missing postcondition verification: acting capabilities without an effect check (by the module of their `run`) | 28 | choose 5, keyactions 4, assistant 2, codehelp 2, fileagent 2, folderpick 2, agentjobs 1, agentpipes 1, awareness 1, browse 1, clicks 1, clispeak 1, fixes 1, hints 1, menus 1, patches 1, testgen 1 |
-| Audit writes outside the canonical interface (`Runtime._log`) | 9 | actorschedules 4, ptt 4, forms 1 |
+| 1. Actions outside the registry: places the actor asks its own questions | 8 sites asking 7 questions | ptt 5 (one hands `_ask_confirm` on to `rewrite.offer`, which asks `rewrite_draft` in `rewrite.py`), longtask 2, actorschedules 1 |
+| 2. Duplicated mode enforcement: statements that read the mode outside `voice_os.policy` | 48 statements (54 reads; 6 read both flags) | dictation 8, forms 8, writing 7, ptt 6, actorschedules 4, `__main__` 2, dictate 2, longtask 2, panel 2, runtime 2, agents 1, appcatalog 1, apps 1, engine 1, sites 1 |
+| 3. Missing postcondition verification: acting capabilities without an effect check (by the module of their `run`) | 28 | choose 5, keyactions 4, assistant 2, codehelp 2, fileagent 2, folderpick 2, agentjobs 1, agentpipes 1, awareness 1, browse 1, clicks 1, clispeak 1, fixes 1, hints 1, menus 1, patches 1, testgen 1 |
+| 4. Audit writes outside the canonical interface (`Runtime._log`) | 9 | actorschedules 4, ptt 4, forms 1 |
+| Also measured, not one of the directive's four (gap analysis, central policy enforcement): calls that change the approval broker | 26 | ptt 9, forms 7, runtime 4, writing 3, actorschedules 1, engine 1, panel 1 |
+| Also measured: parts built with a broker of their own (registered actions, private broker; RFC-01 E6) | 2 | engine 2 (the prototype listen path) |
+
+How these relate to §4:
+
+- **Mode reads:** 58 lines in 19 modules by `grep` (4), 48 statements in 15 by the AST. The AST does not count 7 lines
+  that only pass a mode on under its own name (`__main__.py:82, 89, 195`, `actorschedules.py:53`, `ptt.py:234, 1192`,
+  `webplace.py:357`), 3 `keeps(ctx)` calls that read no mode themselves (`agentjobs.py:1115`, `commands.py:626`,
+  `fileops.py:167`) or the `"dry_run"` field of a stored record (`lifecycle_states.py:199`), and it counts `elif
+  dry_run:` (`engine.py:83`), which the `grep` misses: 58 − 11 + 1 = 48. All 48 are conditions today (44 `if` tests and
+  4 conditional expressions: `forms.py:326, 382`, `panel.py:1344`, `runtime.py:596`).
+- **Capabilities:** §4's 27 come from the §2 probe; the C0.x pin has 28. The only addition is `forget_context` (tier 0,
+  changes what Voice OS keeps, self_reported). Counting `registry.tier_for`'s own rules adds none today
+  (`click_control` is tier 1 already, `run_command` is effect-verified); it guards against a later downgrade.
+- **Broker calls (26) and audit writes (9)** are the same lines as `grep` (2) and (3) find. The AST rules that follow
+  aliases and `getattr`, and that count a mode read outside a condition, change no count today; they catch new code
+  that `grep` would miss (the 27 mutations in PR #54's test log).
+
+The module split of row 3, from the repository root on PR #54's tree:
+
+```sh
+PYTHONPATH=src .venv/bin/python -c "import sys; sys.path.insert(0, 'tests'); import test_c0_ratchets as t; from collections import Counter; caps = t.browser_capabilities(); print(Counter(caps[n].run.__module__ for n in t.NOT_EFFECT_VERIFIED))"
+```
 
 ## 5. What this baseline does not show
 
