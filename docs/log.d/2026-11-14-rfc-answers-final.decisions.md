@@ -13,5 +13,9 @@ Per-batch entry file (instead of editing docs/DECISIONS.md). Documentation only.
   RFC-03 Q3, Q4, Q5, Q6) stay open, and so does the question inside D2 the document already named: must the spoken
   words name the action (a grammar change to `approvals.PHRASES`), or is a question that names operation and target
   enough. No Phase C increment assumes an answer to any of them. RFC-01..03 stay Draft and ADR-0006..0008 Proposed.
+- **RFC-01 Q3's wording (Ahmad, 2026-11-14, asked after a review found it still marked pending):** F1's sentences
+  stand: "I am in read-only mode, so I changed nothing and did not ask." / "This is a dry run, so I changed nothing
+  and did not ask.", not the RFC's "Read only mode will not …" / "I would …". RFC-03 Q2's caveat (P7 read as
+  covering a permission value, not only actions) is settled by the same confirmation.
 - **Where:** `docs/gios/rfcs/DECISIONS_NEEDED.md`: the status paragraph, the four summary rows ("Confirmed (Ahmad,
   2026-11-14)"), the counts, the D1/D2 heading and the four per-question "Direction" lines.

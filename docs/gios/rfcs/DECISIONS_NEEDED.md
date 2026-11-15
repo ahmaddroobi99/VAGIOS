@@ -4,11 +4,11 @@ All open questions of RFC-01, RFC-02 and RFC-03 (each RFC's §10) in one place. 
 reference, the code that exists today, a recommended decision, its compatibility impact, its safety implications and
 the tests it needs. Each one is then checked against Ahmad's default architectural direction of 2026-11-14.
 
-**Status (2026-11-14, after #46 was merged):** Ahmad confirmed as final the four answers resolved by direction
-(RFC-01 Q2, Q3, Q6; RFC-03 Q2) and his answers D1 and D2 below. Everything else here is not approved. "Resolved by
-direction" means the seven principles, read as written, pick one answer. "Open — needs Ahmad" means the principles do not pick
-an answer, and the entry names the choice he must make. RFC-01, RFC-02 and RFC-03 stay **Draft**. ADR-0006, ADR-0007
-and ADR-0008 stay **Proposed** while the open questions remain.
+**Status (2026-11-14, after #46 was merged):** Ahmad confirmed as final the four answers resolved by direction (RFC-01
+Q2, Q3, Q6; RFC-03 Q2) and his answers D1 and D2 below. Everything else here is not approved. "Resolved by direction"
+means the seven principles, read as written, pick one answer. "Open — needs Ahmad" means the principles do not pick an
+answer, and the entry names the choice he must make. RFC-01, RFC-02 and RFC-03 stay **Draft**. ADR-0006, ADR-0007 and
+ADR-0008 stay **Proposed** while the open questions remain.
 
 All code references were read on `docs/gios-rfcs` at `0b5687a`, which includes `main`'s PR #49 (F1). The RFCs cite
 `6c1265a`, so some of their line numbers have moved. The references below are current.
@@ -34,9 +34,9 @@ All code references were read on `docs/gios-rfcs` at `0b5687a`, which includes `
 | RFC-03 Q5: symlink and owner checks on the key file (BC-3)? | Open | Key-file hardening is outside the seven principles. |
 | RFC-03 Q6: where config copy-asides go | Open | P6 requires a copy-aside but not its location. |
 
-**Counts:** 17 questions (16 distinct, since RFC-02 Q1 and RFC-03 Q1 are one question). **4 resolved by direction and confirmed by
-Ahmad on 2026-11-14** (RFC-01 Q2, Q3, Q6; RFC-03 Q2). **13 open** (12 distinct). Two further questions arose from the direction
-itself (D1 and D2, below); Ahmad's answers to both are final (2026-11-14).
+**Counts:** 17 questions (16 distinct, since RFC-02 Q1 and RFC-03 Q1 are one question). **4 resolved by direction and
+confirmed by Ahmad on 2026-11-14** (RFC-01 Q2, Q3, Q6; RFC-03 Q2). **13 open** (12 distinct). Two further questions
+arose from the direction itself (D1 and D2, below); Ahmad's answers to both are final (2026-11-14).
 
 ## The direction applied (Ahmad, 2026-11-14)
 
@@ -158,9 +158,9 @@ read-only mode).
   gateway per process (I-A4), Stop and revocation reach every grant.
 - **Required tests:** T4 extended to `Engine` (both runtimes hold the same gateway). The A10 ratchet (no private
   `Broker()` fallbacks). A listen-path approval writes one `approvals.jsonl` line.
-- **Direction:** **Resolved by direction; confirmed by Ahmad (2026-11-14).** Under P1, the read-only/dry-run/tier decision
-  for a capability cannot depend on the entry point. Under P5, approvals go through the one audit interface. Refusing
-  tier ≥ 1 would make a second policy for the same capabilities, and the private, trail-less broker fails P5.
+- **Direction:** **Resolved by direction; confirmed by Ahmad (2026-11-14).** Under P1, the read-only/dry-run/tier
+  decision for a capability cannot depend on the entry point. Under P5, approvals go through the one audit interface.
+  Refusing tier ≥ 1 would make a second policy for the same capabilities, and the private, trail-less broker fails P5.
 
 ### RFC-01 Q3: BC-1 and BC-2, read-only and dry-run for actor questions
 
@@ -189,8 +189,9 @@ read-only mode).
   per row of the gap table (read-only run, then compare `context.sqlite3`, `tasks.sqlite3` and the schedule file
   before and after).
 - **Direction:** **Resolved by direction; confirmed by Ahmad (2026-11-14)** by P1 (one contract, `policy.py`) and the
-  read-only decision. *Remaining confirmation:* that F1's words stand in place of the RFC's "Read only mode will not
-  …" / "I would …".
+  read-only decision. *Wording (Ahmad, 2026-11-14):* F1's sentences stand ("I am in read-only mode, so I changed
+  nothing and did not ask." / "This is a dry run, so I changed nothing and did not ask."), not the RFC's "Read only
+  mode will not …" / "I would …".
 
 ### RFC-01 Q4: scope of the effect guard's enforcement (BC-6)
 
@@ -366,8 +367,7 @@ The same question as RFC-02 Q1 (`parameters` → `secretshape`); see that entry.
   property tests still pass for valid inputs.
 - **Direction:** **Resolved by direction; confirmed by Ahmad (2026-11-14)** by P7. A consent value is the permission for
   an action (a cloud send). An unrecognised value leaves that permission unknown, so default deny. *Caveat:* this
-  extends P7 from unknown actions to an unknown permission value. If Ahmad reads P7 as covering only actions, this
-  question is open.
+  extends P7 from unknown actions to an unknown permission value; Ahmad confirmed that reading (2026-11-14).
 
 ### RFC-03 Q3: the three `True` cloud-consent defaults
 
@@ -445,12 +445,12 @@ The same question as RFC-02 Q1 (`parameters` → `secretshape`); see that entry.
   (`policy.py:20-34`) and `question_refusal` (`policy.py:52-58`). F1 also adds `Capability.stores`
   (`contracts.py:244`). RFC-01's `EffectKind` should take it over rather than add a second flag. See RFC-01 Q3 for the
   differences.
-- PR #45 (Phase B) is merged into `main`. This PR targets `main`.
+- PR #45 (Phase B) is merged into `main`, and so is this document's PR, #46 (2026-11-14).
 
 ## Suggested order of answering
 
-1. The four resolved-by-direction items (RFC-01 Q2, Q3, Q6; RFC-03 Q2): confirm or overrule.
-2. D1 and D2: they decide the shape of the audit interface and the tier-3 phrases before A2 starts.
+1. Done (Ahmad, 2026-11-14): the four resolved-by-direction items (RFC-01 Q2, Q3, Q6; RFC-03 Q2) are confirmed.
+2. Done (Ahmad, 2026-11-14): D1 and D2, apart from D2's open question about the spoken words.
 3. RFC-02 Q1 / RFC-03 Q1 (one answer), RFC-01 Q1, then Q4: these unblock the first Phase C units.
 4. RFC-03 Q5, Q6; RFC-02 Q5: small and independent.
 5. RFC-01 Q5; RFC-02 Q2–Q4; RFC-03 Q3, Q4: later, with measurements.
