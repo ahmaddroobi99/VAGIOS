@@ -22,3 +22,18 @@ the run and then deleted.
 - Whole suite at `103cba5` (on `d57e031`): **2717 passed, 0 failed**, 6853 subtests passed in 389.57 s (2,715 as on
   main plus the 2 new tests); the `TMPDIR` held **0** entries after the run. PASS. Output:
   `state/backups/program/phase-c/fullrun-103cba5.txt`, `verify-103cba5.txt` (main checkout, not tracked).
+
+## 2026-11-14 — after the review changes (`f0bcf9a` tests, `3d51984` fix, `28beb4a` docs)
+
+- `f0bcf9a` (stronger tests, conftest unchanged): `tests/test_session_temp.py` **2 failed, 3 passed**:
+  `test_a_run_folder_that_is_a_symlink_is_left_alone` (`AssertionError: 448 != 493`: the link's target was chmodded
+  from 0o755 to 0o700) and `test_a_run_folder_that_could_not_be_removed_is_said` (nothing said). FAIL, as intended;
+  the stronger test 2 and the restore test passed on the unchanged conftest.
+- `3d51984`: `tests/test_session_temp.py tests/test_patch_safety.py tests/test_fileops.py`: **79 passed, 26 subtests
+  passed** in 1.76 s; `TMPDIR` empty after. PASS. On this machine `os.chmod(folder, 0o700, follow_symlinks=False)`
+  changes a real folder and raises `NotImplementedError` ("follow_symlinks unavailable on this platform") for a link,
+  whose target stays as it was (checked in the scratchpad).
+- Whole suite at `28beb4a`: **2720 passed, 0 failed**, 6853 subtests passed in 374.80 s (2,715 plus the 5 tests of
+  `tests/test_session_temp.py`). The `TMPDIR` held one file of the caller's before the run and only that file after
+  it; no "tests/conftest.py:" line was printed. `ruff`, `mypy --strict src` clean; `scripts/gate.py --committed` OK
+  (1 advisory). PASS. Output: `state/backups/program/phase-c/fullrun-28beb4a.txt`, `verify-28beb4a.txt`.
