@@ -152,7 +152,8 @@ grep -rnE '(\bif\b|\band\b|\bor\b|\bnot\b|return).*\b(read_only|dry_run)\b|\bkee
 Acting paths outside the registry (from the Phase C gap analysis of 2026-11-13, re-read at this commit, line numbers
 not re-pinned): the actor questions, form fill and the forms-path submit, draft revision, field dictation typing,
 resume-draft save, the free question answer, the brainstorm "apply the notes" typing, schedule create and cancel
-records, and the prototype listen path's private broker (`engine.py`).
+records, and the prototype listen path's private broker (`engine.py`; its actions are in the runtime's table, so
+§4.1 counts it as a broker gap, not as an action outside the registry).
 
 ### 4.1 Owning modules
 
@@ -164,11 +165,11 @@ split by module below is the module of each one's `run` function, from the comma
 | Gap | Count | Owning modules (count) |
 |---|---|---|
 | 1. Actions outside the registry: places the actor asks its own questions | 8 sites asking 7 questions | ptt 5 (one hands `_ask_confirm` on to `rewrite.offer`, which asks `rewrite_draft` in `rewrite.py`), longtask 2, actorschedules 1 |
-| 2. Duplicated mode enforcement: statements that read the mode outside `voice_os.policy` | 48 statements (54 reads; 6 read both flags) | dictation 8, forms 8, writing 7, ptt 6, actorschedules 4, `__main__` 2, dictate 2, longtask 2, panel 2, runtime 2, agents 1, appcatalog 1, apps 1, engine 1, sites 1 |
+| 2. Duplicated mode enforcement: statements that read the mode outside `voice_os.policy` | 48 statements (54 reads; 6 read both flags: `forms.py:324, 380`, `ptt.py:654, 1356`, `writing.py:194, 272`) | dictation 8, forms 8, writing 7, ptt 6, actorschedules 4, `__main__` 2, dictate 2, longtask 2, panel 2, runtime 2, agents 1, appcatalog 1, apps 1, engine 1, sites 1 |
 | 3. Missing postcondition verification: acting capabilities without an effect check (by the module of their `run`) | 28 | choose 5, keyactions 4, assistant 2, codehelp 2, fileagent 2, folderpick 2, agentjobs 1, agentpipes 1, awareness 1, browse 1, clicks 1, clispeak 1, fixes 1, hints 1, menus 1, patches 1, testgen 1 |
 | 4. Audit writes outside the canonical interface (`Runtime._log`) | 9 | actorschedules 4, ptt 4, forms 1 |
 | Also measured, not one of the directive's four (gap analysis, central policy enforcement): calls that change the approval broker | 26 | ptt 9, forms 7, runtime 4, writing 3, actorschedules 1, engine 1, panel 1 |
-| Also measured: parts built with a broker of their own (registered actions, private broker; RFC-01 E6) | 2 | engine 2 (the prototype listen path) |
+| Also measured: parts built with a broker of their own (actions of the runtime's table, `installcap.browser_capabilities()`, with a private broker; RFC-01 E6) | 2 | engine 2 (the prototype listen path) |
 
 How these relate to §4:
 
@@ -181,11 +182,16 @@ How these relate to §4:
 - **Capabilities:** §4's 27 come from the §2 probe; the C0.x pin has 28. The only addition is `forget_context` (tier 0,
   changes what Voice OS keeps, self_reported). Counting `registry.tier_for`'s own rules adds none today
   (`click_control` is tier 1 already, `run_command` is effect-verified); it guards against a later downgrade.
-- **Broker calls (26) and audit writes (9)** are the same lines as `grep` (2) and (3) find. The AST rules that follow
-  aliases and `getattr`, and that count a mode read outside a condition, change no count today; they catch new code
-  that `grep` would miss (the 27 mutations in PR #54's test log).
+- **Broker calls (26) and audit writes (9)** are the same lines as `grep` (2) and (3) find (for (3), after §4's
+  exclusions). Following aliases, `getattr` on the broker and the audit log, and counting a mode read outside a
+  condition change no count today. The mode rule's `getattr` does: `appcatalog.py:515` reads the mode only through
+  `getattr` (a line `grep` (4) matches too). These rules catch new code the `grep` patterns would miss, such as the
+  mutations M12 (a broker change through an alias), M20 (the gate through an import alias), M15 (a mode read by
+  `match`) and M21 (a mode copied to a local first) in PR #54's test log, and M03 (an audit alias) when its line
+  lacks the word "audit".
 
-The module split of row 3, from the repository root on PR #54's tree:
+The module split of row 3, from the root of a checkout of PR #54's tree, with the project's Python (`.venv` exists
+only in the main checkout):
 
 ```sh
 PYTHONPATH=src .venv/bin/python -c "import sys; sys.path.insert(0, 'tests'); import test_c0_ratchets as t; from collections import Counter; caps = t.browser_capabilities(); print(Counter(caps[n].run.__module__ for n in t.NOT_EFFECT_VERIFIED))"
