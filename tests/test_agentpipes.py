@@ -518,26 +518,40 @@ class LateCancelTests(PipelineFixture):
         cancelled or measured, so no duration is said."""
         from voice_os import agentpipes
 
-        entered, release = threading.Event(), threading.Event()
+        entered, release, took = threading.Event(), threading.Event(), threading.Event()
+        going: list[bool] = []
         real = agentpipes.Pipelines._settle
 
         def held(pipes, pipe, index, job):
             if index == 0:
                 entered.set()
                 release.wait(10)
-            return real(pipes, pipe, index, job)
+            result = real(pipes, pipe, index, job)
+            if index == 0:
+                going.append(result)
+                took.set()
+            return result
 
         with mock.patch.object(agentpipes.Pipelines, "_settle", held):
+            before = set(threading.enumerate())
             self.approve()
             self.assertTrue(entered.wait(10))
+            runner = next(thread for thread in threading.enumerate()
+                          if thread.name.startswith("agent-pipeline-") and thread not in before)
             said = self.actor.accept("cancel the pipeline")
             release.set()
+            # The cancel saved the pipeline cancelled with step 1 cancelled; step 1 takes its answer (done) only in
+            # _settle, so the record is read once _settle has saved it, not as soon as it is no longer running.
+            self.assertTrue(took.wait(10))
+            runner.join(10)
+            self.assertFalse(runner.is_alive())
             saved = self.settled()
         self.assertEqual(said, "Cancelled the pipeline on Robotics-Sim; step 1 of 2, Codex, had already ended before "
                                "the cancel reached it. Step 2, Claude Code, was not run.")
         self.assertNotIn("seconds", self.actor.runtime.notes.get(agentpipes.CANCEL_NOTE, ""))
         self.assertEqual((saved["state"], [step["state"] for step in saved["steps"]]), ("cancelled", ["done", "skipped"]))
-        time.sleep(0.3)
+        # The pipeline's thread has ended after a settle that said not to go on: step 2 never started.
+        self.assertEqual(going, [False])
         self.assertIsNone(self.record("claude"))
 
 
