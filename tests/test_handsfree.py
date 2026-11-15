@@ -103,6 +103,28 @@ class GateTests(unittest.TestCase):
         desk, _firefox, _page = _desk()
         self.actor = _actor(desk)
 
+    def test_a_command_needs_no_name_and_talk_still_is_ignored(self):
+        """Commands are direct (Ahmad, 2026-11-14): with no name said and no conversation going, a command, a sentence
+        of them or an autopilot goal acts, and starts the follow-up window as a named one does. Talk that is no
+        command, a question for the model and the tier-3 words still need her name."""
+        for heard, admitted in (
+            ("open firefox", "open firefox"), ("scroll down", "scroll down"),
+            ("open firefox and go to git hub", "open firefox and go to git hub"),
+            ("autopilot play the second kalman filter video", "autopilot play the second kalman filter video"),
+            ("open reddit", "open reddit"), ("go to amazon", "go to amazon"),
+            ("search for robotics", "search for robotics"), ("hands free off", "hands free off"),
+            ("click send", "click send"),
+            ("so i told him the meeting moved", None), ("and i go to paris tomorrow", None),
+            ("and i go to amazon", None), ("lay it on the table", None), ("thank you", None),
+            ("what is a kalman filter", None), ("approve submit", None),
+        ):
+            with self.subTest(heard=heard):
+                self.assertEqual(Gate(self.clock).admit(heard, self.actor), admitted)
+        self.assertEqual(self.gate.admit("open you tube", self.actor), "open you tube")
+        self.gate.acted()
+        self.clock.now += FOLLOW_SECONDS - 1
+        self.assertEqual(self.gate.admit("robotics", self.actor), "robotics")
+
     def test_commands_need_the_name_then_follow_ups_do_not(self):
         self.assertIsNone(self.gate.admit("open firefox", self.actor))
         self.assertEqual(self.gate.admit("a i o s open you tube", self.actor), "open you tube")
