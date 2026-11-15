@@ -48,7 +48,9 @@ the details window and say:
 Layla, hands free on
 ```
 
-The choice is saved at once, so from then on she listens whenever she runs, and you only say her name.
+The choice is saved at once, so from then on she listens whenever she runs. Since 2026-11-14 you just say the command:
+no name is needed, and talk that is no command is ignored. Her name is still needed for a question to the model,
+to resume after a pause, and for `Layla, approve submit`.
 `Layla, hands free off` turns it off again. Other phrasings work too: `turn on hands free`, `go hands free`,
 `listen all the time`; `turn off hands free`, `stop hands free`.
 
@@ -599,8 +601,8 @@ Known limits:
 
 ### Nothing happens
 
-- In hands-free mode, start with "AIOS" or "computer". Words heard without the name show in the details window's
-  Heard line with "(not for me: no “AIOS”)".
+- In hands-free mode a command needs no name, but a question for the model does ("Layla, what is …"). Words that
+  were neither a command nor addressed show in the details window's Heard line as not for Voice OS.
 - Voice OS does not listen while it speaks, while a command runs, or while paused. Wait for the reply, then speak.
 - "Say approve or reject." means something waits. Answer it, or say `stop`.
 - "I did not catch that." means the words named no command. Try `what can I say`, `help with sites` (also video,

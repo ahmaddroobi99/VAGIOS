@@ -1,15 +1,16 @@
-"""Listening without a button. Speech is found by its loudness; it is acted on only when addressed.
+"""Listening without a button. Speech is found by its loudness; it is acted on when it is a command, or addressed.
 
 It is on unless you turned it off (the window's switch, settings.json, or
-"Layla, hands free off"); the window and the orb say the microphone is on. A
-command must start with her name: "Layla", "hey Layla", "hi Layla", "hello
-Layla", "ok Layla"; the older names "AIOS", "hey AIOS" and "computer" still
-work. For FOLLOW_SECONDS after the reply to an addressed command the next
-words need no name, so "Layla, open YouTube" then "search for robotics" works.
-After that a conversation goes on for CONVERSATION_SECONDS of quiet: commands,
-sentences of commands and autopilot goals need no name, each one renewing it,
-while other speech is ignored; "that's all" ends it at once. Without the name,
-only these act: stop words, the words of a waiting approval or VS Code
+"hands free off"); the window and the orb say the microphone is on. Commands
+are direct (Ahmad, 2026-11-14): a command, a sentence of commands or an
+autopilot goal acts without her name, judged as in the conversation mode it
+replaces, so a video or talk nearby that is no command still cannot act. Her
+name still addresses her ("Layla", "hey Layla", "hi Layla", "hello Layla",
+"ok Layla"; the older "AIOS", "hey AIOS" and "computer" still work), and a
+question for the model needs it ("Layla, what is a kalman filter"). For
+FOLLOW_SECONDS after the reply to a command the next words act even when they
+are no command, so "open YouTube" then "robotics" works; "that's all" closes
+that window. Without a command or her name, only these act: stop words, the words of a waiting approval or VS Code
 question, and dictation while it is on (dictated words are typed into the
 proven field, as with the button). "approve submit" is the exception: it
 grants tier 3 (send, submit, push, delete), so it needs her name ("Layla,
@@ -42,8 +43,8 @@ from voice_os.parse import (AIOS_SOUNDS, LAYLA_WAKES, WAKES, heard_words, is_com
 from voice_os.text import normalize
 
 FOLLOW_SECONDS = 8.0
-# Conversation mode (Ahmad, 2026-11-01): after "AIOS" and a command, more commands need no name until this much
-# quiet. Only command-shaped speech counts in it, so a video or a conversation nearby still cannot act.
+# Conversation mode (Ahmad, 2026-11-01) let commands go without the name until this much quiet. Since 2026-11-14
+# commands never need it (Gate.admit), so the conversation only times Gate.conversing and what "that's all" ends.
 CONVERSATION_SECONDS = 30.0
 # Said in a conversation, these end it at once: the name is needed again.
 _DONE = frozenset({"that's all", "that is all", "thats all", "we are done", "that will be all", "end the conversation"})
@@ -259,9 +260,9 @@ class Gate:
                 self.talk_until = self.clock() + CONVERSATION_SECONDS
                 self.renew = True
             return text
-        if self.clock() < self.talk_until and (is_command_phrase(text) or _is_goal(text)
-                                               or (_is_command(text) and not _sounds_then_a_name(text))):
-            # In the conversation, commands (or a sentence of them, or an autopilot goal) need no name.
+        if is_command_phrase(text) or _is_goal(text) or (_is_command(text) and not _sounds_then_a_name(text)):
+            # Commands are direct (Ahmad, 2026-11-14): a command, a sentence of them or an autopilot goal needs no
+            # name, in a conversation or not. Talk that is no command is still ignored.
             self.follow_until = self.clock() + FOLLOW_SECONDS
             self.talk_until = self.clock() + CONVERSATION_SECONDS
             self.renew = True

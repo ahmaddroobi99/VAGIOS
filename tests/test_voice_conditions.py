@@ -479,9 +479,10 @@ class WakeTests(unittest.TestCase):
         self.assertEqual((quiet["woke"], quiet["idle"], quiet["conversation"]), (False, None, None))
         named = vc.gate_turn("computer science is fun", self.actor)
         self.assertEqual((named["woke"], named["idle"]), (True, "science is fun"))
-        # In a conversation a command needs no name; an ordinary sentence still does.
+        # A command needs no name, in a conversation or not (since 2026-11-14; outside one it was ignored before);
+        # an ordinary sentence still is ignored.
         talk = vc.gate_turn("scroll down", self.actor)
-        self.assertEqual((talk["idle"], talk["conversation"]), (None, "scroll down"))
+        self.assertEqual((talk["idle"], talk["conversation"]), ("scroll down", "scroll down"))
 
     def test_the_listening_loop_decides_with_its_own_gate(self):
         audio = b"\0" * 20000

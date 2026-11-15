@@ -27,7 +27,7 @@ Sections 2, 3 and 12 are the component, sequence and deployment diagrams that se
 flowchart TD
     MIC[Microphone] --> LISTEN["listen.py<br/>arecord: loudness segments speech,<br/>or the held button bounds it"]
     LISTEN --> STT["panel.decode_hold + stt.py<br/>Vosk small model:<br/>grammar pass, then free pass"]
-    STT -->|"hands-free"| GATE["handsfree.Gate.admit<br/>acts only on addressed speech"]
+    STT -->|"hands-free"| GATE["handsfree.Gate.admit<br/>acts on commands and addressed speech"]
     STT -->|"button held"| ACTOR
     GATE --> ACTOR["ptt.Actor.accept<br/>stop, approve/reject, yes/no, dictation,<br/>help, reminders, site follow-ups"]
     TYPED["voice-os run 'phrase'"] --> ACTOR

@@ -143,7 +143,7 @@ def hands_free_wanted(settings: Mapping[str, object]) -> bool:
     """Listening without the button is the default; only a saved choice turns it off.
 
     You asked on 2026-10-31 to stop holding a button: Voice OS listens like a
-    voice assistant, and acts only on words that start with her name, “Layla”
+    voice assistant. Since 2026-11-14 it acts on commands said directly; other words need her name, “Layla”
     (or the older “AIOS” and “computer”). The microphone lamp stays red while it listens.
     """
     return bool(settings.get("hands_free", True))

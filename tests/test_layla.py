@@ -117,9 +117,10 @@ class IdentityTests(unittest.TestCase):
         entry = entry_text(Path("/home/ahmad/Desktop/OS/voice-os"), autostart=False)
         self.assertIn("\nName=Layla\n", entry)
         self.assertNotIn("Name=Voice OS", entry)
-        self.assertEqual(TITLES["Hands-free"], "Say “Layla” and a command")
+        self.assertEqual(TITLES["Hands-free"], "Say a command")
         self.assertIn("I'm Layla", intro_text(True))
-        self.assertIn("“Layla, open Firefox”", intro_text(True))
+        self.assertIn("“open Firefox”", intro_text(True))
+        self.assertIn("“Layla, what is a Kalman filter”", intro_text(True))
         self.assertIn("“Layla”", NOT_FOR_ME)
 
     def test_a_window_titled_with_the_old_name_is_still_skipped(self):
@@ -174,7 +175,7 @@ class HandsFreeSwitchTests(unittest.TestCase):
             actor = _actor(desk)
             actor.hands_free_switch = saved_switch(path)
             said = actor.accept("Layla, hands free on")
-            self.assertTrue(said.startswith("Hands-free is on. Say Layla, then what you want"), said)
+            self.assertTrue(said.startswith("Hands-free is on. Say what you want; no name is needed."), said)
             self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"hands_free": True, "ui": "orb"})
             self.assertTrue(actor.accept("turn off hands free").startswith("Hands-free is off."))
             self.assertFalse(json.loads(path.read_text(encoding="utf-8"))["hands_free"])
@@ -263,11 +264,12 @@ class HandsFreeAnswersTests(unittest.TestCase):
         self.assertEqual(page.enters, 1)
 
     def test_stop_and_pause_by_voice_and_other_talk_is_ignored(self):
-        replies, desk, actor = self._run(["stop", "stop layla", "open firefox", "layla pause listening",
-                                          "open firefox", "layla resume listening"])
+        replies, desk, actor = self._run(["stop", "stop layla", "so i told him the meeting moved",
+                                          "layla pause listening", "open firefox", "layla resume listening"])
         self.assertEqual(replies[0], ("stop", "Stopped."))
         self.assertEqual(replies[1], ("stop layla", "Stopped."))
-        self.assertEqual(replies[2], ("open firefox", "(ignored)"))
+        # Talk that is no command is ignored (since 2026-11-14 a command such as "open firefox" acts without the name).
+        self.assertEqual(replies[2], ("so i told him the meeting moved", "(ignored)"))
         self.assertEqual(replies[3], ("pause listening", PAUSED_SAID))
         # While paused nothing else is acted on, and it is not even shown as heard.
         self.assertEqual(replies[4], ("resume listening", "Listening resumed."))
