@@ -1,6 +1,7 @@
 # ADR-0008: A typed parameter schema that reads today's files unchanged
 
 - **Status:** Proposed
+- **See:** [RFC-03](../../rfcs/RFC-03-typed-versioned-configuration.md) (design approved 2026-11-11; implementation not approved)
 - **Context:** `report.load_settings` (`report.py:64-95`) and `motion.load_motion` (`motion.py:41`) parse the same
   `config/agent.txt`; unknown names and bad values silently keep defaults; there is no version, no report of what was
   ignored, and many limits are constants (`runtime.py:47`, `ptt.py:119`, `orchestrator.py:59-60`,

@@ -1,6 +1,7 @@
 # ADR-0007: One `QuotedData` type for untrusted text sent to a model
 
 - **Status:** Proposed
+- **See:** [RFC-02](../../rfcs/RFC-02-trusted-untrusted-data-types.md) (design approved 2026-11-11; implementation not approved)
 - **Context:** Untrusted text is quoted by several helpers with different rules: `autopilot._data`
   (`autopilot.py:164-169`: scrubbed, `</data>` defused, cut), `agentjobs._as_data`, `_quoted_tests`, `_quoted_answer`
   (`agentjobs.py:485-512`: tags withheld in any spelling, no angle bracket left), `supervise.quoted`
