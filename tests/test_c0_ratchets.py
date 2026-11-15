@@ -5,7 +5,9 @@ No behaviour is changed here. A table test fails when the behaviour it pins chan
 change was meant (and say so in the batch's decisions entry). A ratchet fails in both directions: a new site outside its
 allowlist fails (route it through the central place instead), and a site that is gone fails until it is taken off the
 allowlist, so the list stays exact and each Phase C increment lowers it for good. Sites are counted with the AST over
-src/voice_os/*.py, keyed "module:Class.function" (lambdas count in the function they are in), never by line number.
+every module of the voice_os package the tables import (subpackages too), keyed "module:Class.function" (lambdas and
+nested functions count in the function they are in, nested ones by their dotted name), never by line number. Local
+aliases (``log = runtime.audit``), getattr with a constant name and import aliases of voice_os.policy are followed.
 """
 
 from __future__ import annotations
@@ -13,20 +15,28 @@ from __future__ import annotations
 import ast
 import functools
 import unittest
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
 
 from voice_os import approvals, policy
-from voice_os.registry import CAPABILITIES
+from voice_os.commands import RUN_COMMAND
+from voice_os.contracts import Capability
+from voice_os.controls import CLICK
+from voice_os.installcap import browser_capabilities
 
-SRC = Path(__file__).resolve().parents[1] / "src" / "voice_os"
+# The package the tables import: the scans read the same tree.
+SRC = Path(policy.__file__).resolve().parent
 MODES = frozenset({"read_only", "dry_run"})
 # The central policy functions: a mode handed to one of them is that function's decision, not a check of its own.
 POLICY_API = frozenset({"gate", "question_refusal", "persists", "keeps"})
 # The Broker methods that change what waits for approval, or a lease.
 BROKER_CHANGES = frozenset({"ask", "grant", "reject", "cancel", "open_lease", "use_lease", "end_lease", "heard"})
+# Capabilities whose tier registry.tier_for computes from the arguments before it looks at tier_of.
+RAISED_BY_TIER_FOR = frozenset({CLICK, RUN_COMMAND})
+# Classes that make a broker of their own unless they are handed the actor's (approvals=, keyword-only).
+TAKE_A_BROKER = frozenset({"Runtime", "FormSession", "Writer"})
 
 # ------------------------------------------------------------------------------------------------ pinned at d57e031
 
@@ -69,7 +79,28 @@ BROKERS_MADE = {
     "writing:Writer.__init__": 1,
 }
 
-# Audit records: Runtime._log is the canonical writer; the others are written by hand (C0_BASELINE §4: 9).
+# Parts built without the actor's broker, so with one of their own: the prototype listen path (RFC-01 E6).
+PRIVATE_BROKERS = {
+    "engine:Engine._actions:Runtime": 1,
+    "engine:Engine._open_app:Runtime": 1,
+}
+
+# The actor's own questions: every place Actor._ask_confirm is called, with the question it asks (the third argument),
+# or handed on to ask later ("passed on": ptt hands it to rewrite.offer, which asks "rewrite_draft").
+QUESTION_SITES = {
+    "actorschedules:ActorSchedules._offer:sched.CREATE.name": 1,
+    "longtask:LongTasks.offer_forget:forget_tasks": 1,
+    "longtask:LongTasks.ask_go_on:resume_task": 1,
+    "ptt:Actor.__init__:resume_plan": 1,
+    "ptt:Actor._accept:passed on": 1,
+    "ptt:Actor._offer_fix_loop:lease": 1,
+    "ptt:Actor._model_plan:run_plan": 1,
+    "ptt:Actor._plan_confirm:run_plan": 1,
+}
+
+# Audit records: Runtime._log is the canonical writer; the others are written by hand (C0_BASELINE §4: 9). Counted:
+# .append on an audit log (an attribute or local named audit, a local bound to one, getattr(x, "audit")) and on its
+# .records (which skips the redaction and the file).
 AUDIT_LOG = "runtime:Runtime._log"
 AUDIT_BY_HAND = {
     "actorschedules:ActorSchedules._drop": 1,
@@ -81,9 +112,20 @@ AUDIT_BY_HAND = {
     "ptt:Actor._logged": 1,
 }
 
-# Conditions that read the read-only or dry-run flag themselves, outside voice_os.policy (48 in 15 modules). Not
-# counted: a mode handed to a POLICY_API function, plumbing (keyword arguments, attributes stored), and the "dry_run"
-# field of a stored record (lifecycle_states reads data, not the session's mode).
+# Where the audit file itself is named: the two places that open the AuditLog on it, its path, and the sinks list.
+AUDIT_FILE_NAMED = {
+    "__main__:<module>:paths.AUDIT": 1,
+    "panel:<module>:paths.AUDIT": 1,
+    "paths:<module>:'audit.jsonl'": 1,
+    "policy:<module>:'audit.jsonl'": 1,
+}
+
+# Statements that read the read-only or dry-run flag themselves, outside voice_os.policy (48 in 15 modules). Not
+# counted: a mode handed to a POLICY_API function, and plain plumbing: a mode passed on as the keyword of the same name,
+# stored in the attribute of the same name, or written as the record field of the same name. Some counted ones only
+# choose words (runtime.Runtime._begin_step, panel.Panel._insert_draft, forms.FormSession.approve_fill and
+# confirm_submit) or check the command line (__main__.main); lowering those needs a wording helper in voice_os.policy,
+# and __main__ is expected to stay.
 MODE_CHECKS = {
     "__main__:main": 2,
     "actorschedules:ActorSchedules._cancel": 2,
@@ -117,9 +159,11 @@ MODE_CHECKS = {
     "writing:Writer.scratch": 2,
 }
 
-# Capabilities that can act (base tier >= 1, or a tier computed from the arguments) but are not verified by their
-# effect: (base tier, verify_level). C0_BASELINE §4 counts the 24 of base tier >= 1; the 3 of base tier 0 are here
-# because their tier_of can raise them.
+# Capabilities of the runtime's table (installcap.browser_capabilities) that act but are not verified by their effect:
+# (base tier, verify_level). A capability acts when its base tier is at least 1, its tier is computed from the
+# arguments (tier_of, or registry.tier_for's own rule for CLICK and RUN_COMMAND), or it changes what Voice OS keeps
+# (stores). C0_BASELINE §4 counts the 24 of base tier >= 1; the 4 of base tier 0 are here because tier_of can raise
+# them or because they change what Voice OS keeps.
 NOT_EFFECT_VERIFIED = {
     "cli_answer": (0, "self_reported"),
     "click_control": (1, "delivered"),
@@ -131,6 +175,7 @@ NOT_EFFECT_VERIFIED = {
     "explain_file": (0, "self_reported"),
     "explain_with_claude": (2, "self_reported"),
     "find_on_page": (1, "self_reported"),
+    "forget_context": (0, "self_reported"),
     "install_option": (3, "self_reported"),
     "key_action": (1, "delivered"),
     "menu_key": (1, "delivered"),
@@ -150,7 +195,7 @@ NOT_EFFECT_VERIFIED = {
     "use_option": (2, "self_reported"),
 }
 
-# Actions that are asked about but are not registered capabilities (the actor's own questions).
+# Actions that are asked about but are not capabilities of the runtime's table (the actor's own questions).
 OUTSIDE_REGISTRY = frozenset(
     {"create_schedule", "forget_tasks", "lease", "resume_plan", "resume_task", "rewrite_draft", "run_plan"}
 )
@@ -167,84 +212,245 @@ def _walk(node: ast.AST, scope: tuple[str, ...] = ()) -> Iterator[tuple[tuple[st
 
 
 @functools.cache
+def _modules() -> tuple[tuple[str, ast.Module], ...]:
+    """Every module of the package, by its dotted name below voice_os, parsed once."""
+    return tuple((".".join(path.relative_to(SRC).with_suffix("").parts),
+                  ast.parse(path.read_text(encoding="utf-8"), filename=str(path)))
+                 for path in sorted(SRC.rglob("*.py")))
+
+
+@functools.cache
 def _nodes() -> tuple[tuple[str, str, ast.AST], ...]:
-    """Every node of src/voice_os/*.py as (module, "Class.function" or "<module>", node), parsed and walked once."""
-    found: list[tuple[str, str, ast.AST]] = []
-    for path in sorted(SRC.glob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        found.extend((path.stem, ".".join(scope) or "<module>", node) for scope, node in _walk(tree))
-    return tuple(found)
+    """Every node as (module, "Class.function" or "<module>", node), walked once."""
+    return tuple((module, ".".join(scope) or "<module>", node) for module, tree in _modules() for scope, node in _walk(tree))
 
 
-def _named(node: ast.AST, names: frozenset[str]) -> bool:
-    return (isinstance(node, ast.Name) and node.id in names) or (isinstance(node, ast.Attribute) and node.attr in names)
+@functools.cache
+def _called() -> frozenset[int]:
+    """The ids of the expressions that are called (a call's ``func``)."""
+    return frozenset(id(node.func) for _module, _scope, node in _nodes() if isinstance(node, ast.Call))
 
 
-def _reads_mode(node: ast.AST) -> bool:
-    """``node`` reads the session's mode itself (``x.read_only``, ``dry_run``, ``getattr(x, "dry_run", …)``), outside
-    any call to a central policy function."""
-    if isinstance(node, ast.Call) and _named(node.func, POLICY_API):
-        return False
-    if _named(node, MODES):
+@functools.cache
+def _policy_imports() -> dict[str, tuple[frozenset[str], dict[str, str]]]:
+    """Per module: the names bound to voice_os.policy, and the names bound to its functions (name: function)."""
+    found: dict[str, tuple[set[str], dict[str, str]]] = defaultdict(lambda: (set(), {}))
+    for module, _scope, node in _nodes():
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == "voice_os.policy" and alias.asname:
+                    found[module][0].add(alias.asname)
+        elif isinstance(node, ast.ImportFrom):
+            source = (node.module or "").removeprefix("voice_os").lstrip(".")
+            for alias in node.names:
+                if source == "" and alias.name == "policy":
+                    found[module][0].add(alias.asname or alias.name)
+                elif source == "policy":
+                    found[module][1][alias.asname or alias.name] = alias.name
+    return {module: (frozenset(names), functions) for module, (names, functions) in found.items()}
+
+
+def _getattr_of(node: ast.AST, names: frozenset[str]) -> bool:
+    """``node`` is getattr(x, "<one of names>", …)."""
+    return (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "getattr"
+            and len(node.args) >= 2 and isinstance(node.args[1], ast.Constant) and node.args[1].value in names)
+
+
+def _attribute_of(node: ast.AST, names: frozenset[str]) -> bool:
+    """``node`` is x.<one of names>, or getattr(x, "<one of names>", …)."""
+    return (isinstance(node, ast.Attribute) and node.attr in names) or _getattr_of(node, names)
+
+
+AUDIT, BROKER = frozenset({"audit"}), frozenset({"approvals", "broker"})
+
+
+@functools.cache
+def _aliases() -> dict[tuple[str, str, str], frozenset[str]]:
+    """Per (module, scope, "audit" or "broker"): the local names bound to an audit log or a broker there."""
+    found: dict[tuple[str, str, str], set[str]] = defaultdict(set)
+    for module, scope, node in _nodes():
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target, value = node.targets[0], node.value
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            target, value = node.target, node.value
+        else:
+            continue
+        if isinstance(target, ast.Name):
+            for kind, names in (("audit", AUDIT), ("broker", BROKER)):
+                if _attribute_of(value, names):
+                    found[(module, scope, kind)].add(target.id)
+    return {key: frozenset(names) for key, names in found.items()}
+
+
+def _is(kind: str, names: frozenset[str], node: ast.AST, module: str, scope: str) -> bool:
+    """``node`` is an audit log or a broker: x.audit, getattr(x, "audit"), a local named audit, or a local bound to one."""
+    if _attribute_of(node, names):
         return True
-    if (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "getattr"
-            and len(node.args) >= 2 and isinstance(node.args[1], ast.Constant) and node.args[1].value in MODES):
-        return True
-    return any(_reads_mode(child) for child in ast.iter_child_nodes(node))
+    return isinstance(node, ast.Name) and (node.id in names or node.id in _aliases().get((module, scope, kind), ()))
 
 
-def _conditions(node: ast.AST) -> Iterator[ast.expr]:
-    """The conditions ``node`` decides on: if/while/assert and conditional-expression tests, comprehension filters,
-    and a boolean expression returned or assigned."""
-    if isinstance(node, (ast.If, ast.IfExp, ast.While, ast.Assert)):
-        yield node.test
-    elif isinstance(node, ast.comprehension):
-        yield from node.ifs
-    elif isinstance(node, (ast.Return, ast.Assign, ast.AnnAssign)) and isinstance(
-        node.value, (ast.BoolOp, ast.UnaryOp, ast.Compare)
+def _policy_function(node: ast.AST, module: str) -> str | None:
+    """The voice_os.policy function ``node`` names in ``module`` (an imported name or policy.<name>), if any."""
+    names, functions = _policy_imports().get(module, (frozenset(), {}))
+    if isinstance(node, ast.Name):
+        return functions.get(node.id)
+    if isinstance(node, ast.Attribute) and (
+        (isinstance(node.value, ast.Name) and node.value.id in names)
+        or (isinstance(node.value, ast.Attribute) and node.value.attr == "policy")
     ):
-        yield node.value
+        return node.attr
+    return None
 
 
-def _count(found: Callable[[str, ast.AST], list[str]]) -> Counter[str]:
+def _count(found: Callable[[str, str, ast.AST], list[str]]) -> Counter[str]:
     """How many times ``found`` names something, keyed "module:Class.function" plus what it names."""
     counted: Counter[str] = Counter()
     for module, scope, node in _nodes():
-        for what in found(module, node):
+        for what in found(module, scope, node):
             counted[":".join(part for part in (module, scope, what) if part)] += 1
     return counted
 
 
-def _gate_calls(_module: str, node: ast.AST) -> list[str]:
-    if not isinstance(node, ast.Call):
-        return []
-    func = node.func
-    direct = isinstance(func, ast.Name) and func.id == "gate"
-    through = isinstance(func, ast.Attribute) and func.attr == "gate" and _named(func.value, frozenset({"policy"}))
-    return [""] if direct or through else []
+def _gate_calls(module: str, _scope: str, node: ast.AST) -> list[str]:
+    return [""] if isinstance(node, ast.Call) and _policy_function(node.func, module) == "gate" else []
 
 
-def _broker_calls(_module: str, node: ast.AST) -> list[str]:
+def _broker_calls(module: str, scope: str, node: ast.AST) -> list[str]:
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in BROKER_CHANGES:
-        if _named(node.func.value, frozenset({"approvals", "broker"})):
+        if _is("broker", BROKER, node.func.value, module, scope):
             return [node.func.attr]
     return []
 
 
-def _brokers_made(module: str, node: ast.AST) -> list[str]:
-    return [""] if module != "approvals" and isinstance(node, ast.Call) and _named(node.func, frozenset({"Broker"})) else []
+def _brokers_made(module: str, _scope: str, node: ast.AST) -> list[str]:
+    if module == "approvals" or not isinstance(node, ast.Call):
+        return []
+    func = node.func
+    return [""] if (isinstance(func, ast.Name) and func.id == "Broker") or (
+        isinstance(func, ast.Attribute) and func.attr == "Broker") else []
 
 
-def _audit_writes(module: str, node: ast.AST) -> list[str]:
+def _private_brokers(_module: str, _scope: str, node: ast.AST) -> list[str]:
+    if not isinstance(node, ast.Call):
+        return []
+    func = node.func
+    name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else ""
+    handed = any(keyword.arg in {"approvals", None} for keyword in node.keywords)
+    return [name] if name in TAKE_A_BROKER and not handed else []
+
+
+def _question_sites(_module: str, _scope: str, node: ast.AST) -> list[str]:
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "_ask_confirm":
+        asked = node.args[2] if len(node.args) >= 3 else next(
+            (keyword.value for keyword in node.keywords if keyword.arg == "capability"), None)
+        if isinstance(asked, ast.Constant) and isinstance(asked.value, str):
+            return [asked.value]
+        return [ast.unparse(asked) if asked is not None else "?"]
+    if (isinstance(node, ast.Attribute) and node.attr == "_ask_confirm" and isinstance(node.ctx, ast.Load)
+            and id(node) not in _called()):
+        return ["passed on"]
+    return []
+
+
+def _audit_writes(module: str, scope: str, node: ast.AST) -> list[str]:
     if module == "audit" or not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)):
         return []
-    return [""] if node.func.attr == "append" and _named(node.func.value, frozenset({"audit"})) else []
-
-
-def _mode_checks(module: str, node: ast.AST) -> list[str]:
-    if module == "policy":
+    if node.func.attr != "append":
         return []
-    return ["" for condition in _conditions(node) if _reads_mode(condition)]
+    receiver = node.func.value
+    if isinstance(receiver, ast.Attribute) and receiver.attr == "records":
+        receiver = receiver.value
+    return [""] if _is("audit", AUDIT, receiver, module, scope) else []
+
+
+def _audit_file_named(module: str, _scope: str, node: ast.AST) -> list[str]:
+    if isinstance(node, ast.ImportFrom) and (node.module or "").removeprefix("voice_os").lstrip(".") == "paths":
+        return ["paths.AUDIT" for alias in node.names if alias.name == "AUDIT"]
+    if isinstance(node, ast.Attribute) and node.attr == "AUDIT" and isinstance(node.value, ast.Name) and (
+            node.value.id == "paths"):
+        return ["paths.AUDIT"]
+    if (isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value.endswith("audit.jsonl")
+            and not any(character.isspace() for character in node.value)):
+        return ["'audit.jsonl'"]
+    return []
+
+
+def _mode_of(node: ast.AST) -> str | None:
+    """The mode ``node`` reads: x.read_only, dry_run, getattr(x, "dry_run", …)."""
+    if isinstance(node, ast.Name) and node.id in MODES and isinstance(node.ctx, ast.Load):
+        return node.id
+    if isinstance(node, ast.Attribute) and node.attr in MODES and isinstance(node.ctx, ast.Load):
+        return node.attr
+    if _getattr_of(node, MODES):
+        assert isinstance(node, ast.Call) and isinstance(node.args[1], ast.Constant)
+        return str(node.args[1].value)
+    return None
+
+
+def _header(statement: ast.stmt) -> list[ast.AST]:
+    """What ``statement`` itself evaluates: everything but the statements nested in it, which count on their own."""
+    parts: list[ast.AST] = []
+    for _field, value in ast.iter_fields(statement):
+        for item in value if isinstance(value, list) else [value]:
+            if isinstance(item, ast.stmt):
+                continue
+            if isinstance(item, ast.match_case):
+                parts.extend([item.guard] if item.guard is not None else [])
+            elif isinstance(item, ast.ExceptHandler):
+                parts.extend([item.type] if item.type is not None else [])
+            elif isinstance(item, ast.AST):
+                parts.append(item)
+    return parts
+
+
+def _plumbing(statement: ast.stmt, parts: list[ast.AST]) -> set[int]:
+    """The mode reads in ``statement``'s own ``parts`` that only carry a mode on under the same name: a keyword of that
+    name, an attribute of that name being set, a record field of that name."""
+    carried: set[int] = set()
+    for node in (node for part in parts for node in ast.walk(part)):
+        if isinstance(node, ast.keyword) and node.arg is not None and _mode_of(node.value) == node.arg:
+            carried.add(id(node.value))
+        elif isinstance(node, ast.Dict):
+            for key, value in zip(node.keys, node.values, strict=True):
+                if isinstance(key, ast.Constant) and key.value in MODES and _mode_of(value) == key.value:
+                    carried.add(id(value))
+    pairs: list[tuple[ast.AST, ast.AST]] = []
+    if isinstance(statement, ast.Assign):
+        for target in statement.targets:
+            if isinstance(target, ast.Tuple) and isinstance(statement.value, ast.Tuple) and len(target.elts) == len(
+                    statement.value.elts):
+                pairs.extend(zip(target.elts, statement.value.elts, strict=True))
+            else:
+                pairs.append((target, statement.value))
+    elif isinstance(statement, ast.AnnAssign) and statement.value is not None:
+        pairs.append((statement.target, statement.value))
+    for target, value in pairs:
+        if isinstance(target, ast.Attribute) and target.attr in MODES and _mode_of(value) == target.attr:
+            carried.add(id(value))
+    return carried
+
+
+def _reads_mode(node: ast.AST, module: str, carried: set[int]) -> bool:
+    """``node`` reads the session's mode itself, outside plumbing and outside a call of a central policy function."""
+    if isinstance(node, ast.Call) and _policy_function(node.func, module) in POLICY_API:
+        return False
+    if _mode_of(node) is not None and id(node) not in carried:
+        return True
+    return any(_reads_mode(child, module, carried) for child in ast.iter_child_nodes(node))
+
+
+def _mode_checks(module: str, _scope: str, node: ast.AST) -> list[str]:
+    if module == "policy" or not isinstance(node, ast.stmt):
+        return []
+    parts = _header(node)
+    carried = _plumbing(node, parts)
+    return [""] if any(_reads_mode(part, module, carried) for part in parts) else []
+
+
+def _acts(name: str, capability: Capability) -> bool:
+    """The capability can change something: base tier >= 1, a tier computed from the arguments, or it changes what
+    Voice OS keeps."""
+    return capability.tier >= 1 or capability.tier_of is not None or capability.stores or name in RAISED_BY_TIER_FOR
 
 
 # ------------------------------------------------------------------------------------------------------- the tests
@@ -320,7 +526,7 @@ class PolicyTableTests(unittest.TestCase):
 
 class ApprovalConstantTests(unittest.TestCase):
     """C0_BASELINE §2.3: the words, the lease's reach and the trail limit. The broker's rules (one request, spent once,
-    bound to the digest, expiry, supersede, Stop) are pinned in tests/test_approvals.py."""
+    bound to the digest, expiry, supersede, Stop) are pinned in tests/test_approvals.py and tests/test_autofix.py."""
 
     def test_the_words_that_grant_each_tier(self):
         self.assertEqual(approvals.PHRASES, {2: frozenset({"approve", "approve step"}),
@@ -346,19 +552,30 @@ class RatchetTests(unittest.TestCase):
         self.assertFalse(gone, f"{what} gone or fewer: {dict(gone)}; lower the allowlist in this file so it stays "
                                "exact")
 
+    def test_the_scan_reads_the_package_the_tables_import(self):
+        modules = {module for module, _tree in _modules()}
+        self.assertEqual(SRC, Path(approvals.__file__).resolve().parent)
+        self.assertTrue({"policy", "approvals", "registry", "runtime", "ptt"} <= modules, sorted(modules)[:5])
+
     def test_the_step_gate_is_called_only_where_it_is_today(self):
         self.assertRatchet(_count(_gate_calls), GATE_CALLERS, "call of policy.gate",
                            "a step reaches the gate through Runtime._begin_step")
 
     def test_the_approval_broker_is_changed_only_where_it_is_today(self):
-        found = _count(_broker_calls)
         self.assertEqual(sum(BROKER_CALLS.values()), 26)
-        self.assertRatchet(found, BROKER_CALLS, "change of the approval broker",
+        self.assertRatchet(_count(_broker_calls), BROKER_CALLS, "change of the approval broker",
                            "ask, grant, reject and leases go through an existing site until RFC-01's gateway")
 
     def test_brokers_are_made_only_where_they_are_today(self):
         self.assertRatchet(_count(_brokers_made), BROKERS_MADE, "Broker made",
                            "hand the actor's broker on instead of making another one")
+        self.assertRatchet(_count(_private_brokers), PRIVATE_BROKERS, "part built without the actor's broker",
+                           "pass approvals= the actor's broker")
+
+    def test_the_actor_asks_its_own_questions_only_where_it_does_today(self):
+        self.assertRatchet(_count(_question_sites), QUESTION_SITES, "actor question",
+                           "class it in policy.ACTOR_QUESTIONS and route it through an existing question, or register "
+                           "it as a capability")
 
     def test_audit_records_are_written_by_hand_only_where_they_are_today(self):
         found = _count(_audit_writes)
@@ -368,27 +585,39 @@ class RatchetTests(unittest.TestCase):
         self.assertRatchet(found, AUDIT_BY_HAND, "audit record written outside Runtime._log",
                            "write it through Runtime._log (D1: one audit-writing interface)")
 
-    def test_the_mode_is_checked_outside_the_policy_only_where_it_is_today(self):
-        found = _count(_mode_checks)
+    def test_the_audit_file_is_named_only_where_it_is_today(self):
+        self.assertRatchet(_count(_audit_file_named), AUDIT_FILE_NAMED, "place that names the audit file",
+                           "write audit records through the AuditLog the runtime holds")
+
+    def test_the_mode_is_read_outside_the_policy_only_where_it_is_today(self):
         self.assertEqual(sum(MODE_CHECKS.values()), 48)
-        self.assertRatchet(found, MODE_CHECKS, "read-only or dry-run check outside voice_os.policy",
+        self.assertRatchet(_count(_mode_checks), MODE_CHECKS, "read-only or dry-run decision outside voice_os.policy",
                            "decide it in voice_os.policy (gate, question_refusal, persists, keeps) and use that")
 
     def test_capabilities_that_act_without_an_effect_check_are_only_the_known_ones(self):
-        found = {name: (capability.tier, capability.verify_level) for name, capability in CAPABILITIES.items()
-                 if (capability.tier >= 1 or capability.tier_of is not None) and capability.verify_level != "effect"}
+        table = browser_capabilities()
+        found = {name: (capability.tier, capability.verify_level) for name, capability in table.items()
+                 if _acts(name, capability) and capability.verify_level != "effect"}
         added = {name: found[name] for name in found.keys() - NOT_EFFECT_VERIFIED.keys()}
         changed = {name: (NOT_EFFECT_VERIFIED[name], found[name]) for name in found.keys() & NOT_EFFECT_VERIFIED.keys()
                    if found[name] != NOT_EFFECT_VERIFIED[name]}
-        gone = sorted(NOT_EFFECT_VERIFIED.keys() - found.keys())
         self.assertFalse(added, f"new capabilities that act without an effect check: {added}; give them an effect "
                                 "check (verify_level 'effect')")
         self.assertFalse(changed, f"tier or check changed (was, now): {changed}; update the pin only if meant")
-        self.assertFalse(gone, f"no longer in the list: {gone}; lower NOT_EFFECT_VERIFIED so it stays exact")
+        for name in sorted(NOT_EFFECT_VERIFIED.keys() - found.keys()):
+            capability = table.get(name)
+            with self.subTest(name=name):
+                if capability is None:
+                    self.fail(f"{name} is no longer in the runtime's table: take it off NOT_EFFECT_VERIFIED")
+                elif capability.verify_level == "effect":
+                    self.fail(f"{name} is verified by its effect now: take it off NOT_EFFECT_VERIFIED")
+                else:
+                    self.fail(f"{name} no longer counts as acting (tier {capability.tier}, tier_of, stores): that may "
+                              "weaken its approval; take it off NOT_EFFECT_VERIFIED only if that was meant")
         self.assertEqual(sum(1 for tier, _level in NOT_EFFECT_VERIFIED.values() if tier >= 1), 24)
 
     def test_the_actions_asked_about_outside_the_registry_are_only_the_known_ones(self):
-        found = frozenset(policy.ACTOR_QUESTIONS) - frozenset(CAPABILITIES)
+        found = frozenset(policy.ACTOR_QUESTIONS) - frozenset(browser_capabilities())
         self.assertEqual(found, OUTSIDE_REGISTRY, "an actor question outside the registry was added or removed")
 
 
