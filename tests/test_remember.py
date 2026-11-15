@@ -77,6 +77,8 @@ class MemoryTestCase(unittest.TestCase):
                       audit=AuditLog(self.state / "audit.jsonl"), tasks=self.state / "tasks.sqlite3",
                       context=self.state / "context.sqlite3", **mode)
         actor.runtime.home = self.home
+        # File plans and their batch journal stay in this test's state folder, not the checkout's state/fileops.
+        actor.runtime.fileops_dir = self.state / "fileops"
         self.desk = desk
         self.screen = screen
         return actor
