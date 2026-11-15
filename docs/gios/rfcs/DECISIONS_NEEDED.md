@@ -4,10 +4,11 @@ All open questions of RFC-01, RFC-02 and RFC-03 (each RFC's §10) in one place. 
 reference, the code that exists today, a recommended decision, its compatibility impact, its safety implications and
 the tests it needs. Each one is then checked against Ahmad's default architectural direction of 2026-11-14.
 
-**Nothing here is approved.** "Resolved by direction (pending Ahmad's confirmation)" means the seven principles,
-read as written, pick one answer. Ahmad still has to confirm it. "Open — needs Ahmad" means the principles do not pick
+**Status (2026-11-14, after #46 was merged):** Ahmad confirmed as final the four answers resolved by direction
+(RFC-01 Q2, Q3, Q6; RFC-03 Q2) and his answers D1 and D2 below. Everything else here is not approved. "Resolved by
+direction" means the seven principles, read as written, pick one answer. "Open — needs Ahmad" means the principles do not pick
 an answer, and the entry names the choice he must make. RFC-01, RFC-02 and RFC-03 stay **Draft**. ADR-0006, ADR-0007
-and ADR-0008 stay **Proposed**. This PR (#46) stays unmerged until Ahmad answers.
+and ADR-0008 stay **Proposed** while the open questions remain.
 
 All code references were read on `docs/gios-rfcs` at `0b5687a`, which includes `main`'s PR #49 (F1). The RFCs cite
 `6c1265a`, so some of their line numbers have moved. The references below are current.
@@ -17,25 +18,25 @@ All code references were read on `docs/gios-rfcs` at `0b5687a`, which includes `
 | Question | Status | Reason |
 |---|---|---|
 | RFC-01 Q1: `authgate` imports `authz`, `approvals` and `paths`, or is the boundary a strict leaf? | Open | The principles require one boundary but say nothing about its module shape. |
-| RFC-01 Q2: the listen path gets the gateway, or refuses tier ≥ 1? | Resolved by direction | P1 and P5: one policy and one audit interface, whatever the entry point. Today the listen path has its own trail-less broker. |
-| RFC-01 Q3: BC-1/BC-2, read-only and dry-run for actor questions | Resolved by direction | P1 and the read-only decision. F1 already does this (`policy.py:52-58`). This is a ratification, with two wording differences. |
+| RFC-01 Q2: the listen path gets the gateway, or refuses tier ≥ 1? | Confirmed (Ahmad, 2026-11-14) | P1 and P5: one policy and one audit interface, whatever the entry point. Today the listen path has its own trail-less broker. |
+| RFC-01 Q3: BC-1/BC-2, read-only and dry-run for actor questions | Confirmed (Ahmad, 2026-11-14) | P1 and the read-only decision. F1 already does this (`policy.py:52-58`). This is a ratification, with two wording differences. |
 | RFC-01 Q4: effect-guard enforcement, keys/pointer/type first or all at once? | Open | P7 fixes the end state (enforce everywhere) but not the order of the steps. |
 | RFC-01 Q5: a spoken revocation phrase now, or only Stop and reject? | Open | This is a voice-interface choice that no principle covers. |
-| RFC-01 Q6: record blocked/previewed decisions in `approvals.jsonl` (BC-4)? | Resolved by direction | P5: every decision becomes a structured audit event. Which trail is "the one interface" is a new open question (D1). |
+| RFC-01 Q6: record blocked/previewed decisions in `approvals.jsonl` (BC-4)? | Confirmed (Ahmad, 2026-11-14) | P5: every decision becomes a structured audit event. Which trail is "the one interface" is a new open question (D1). |
 | RFC-02 Q1 (= RFC-03 Q1): pinned leaf → leaf imports, or merge the secret shapes? | Open | This is module structure (ADR-0005). The principles are silent. |
 | RFC-02 Q2: approve the prompt-byte changes (BC-1/BC-2), gated on `plan_eval`? | Open | This is about model quality and input quoting, not execution policy. `plan_eval` calls models. |
 | RFC-02 Q3: should a plan made from untrusted text lose `autonomy auto` for tier 1? | Open | Tier 1 is not destructive. No principle sets autonomy for tainted plans. |
 | RFC-02 Q4: persist provenance in memory rows (schema 3)? | Open | P6 governs how to migrate, not whether to. The read-only decision forbids running the migration in read-only mode. |
 | RFC-02 Q5: scrub local-model prompts (BC-4)? | Open | Secret withholding is outside the seven principles. |
-| RFC-03 Q2: use the private value on a bad consent value (BC-2)? | Resolved by direction | P7: an unrecognised consent value leaves the cloud send unpermitted, so deny. |
+| RFC-03 Q2: use the private value on a bad consent value (BC-2)? | Confirmed (Ahmad, 2026-11-14) | P7: an unrecognised consent value leaves the cloud send unpermitted, so deny. |
 | RFC-03 Q3: change any of the three `True` cloud-consent defaults? | Open | These are known, explicit defaults, not unknown actions. This is a product choice. |
 | RFC-03 Q4: the first real version-2 change (it brings the migration runner)? | Open | It depends on RFC-01 Q5. P6 governs the mechanism only. |
 | RFC-03 Q5: symlink and owner checks on the key file (BC-3)? | Open | Key-file hardening is outside the seven principles. |
 | RFC-03 Q6: where config copy-asides go | Open | P6 requires a copy-aside but not its location. |
 
-**Counts:** 17 questions (16 distinct, since RFC-02 Q1 and RFC-03 Q1 are one question). **4 resolved by direction**
-(RFC-01 Q2, Q3, Q6; RFC-03 Q2). **13 open** (12 distinct). Two further open questions arise from the direction
-itself (D1 and D2, below).
+**Counts:** 17 questions (16 distinct, since RFC-02 Q1 and RFC-03 Q1 are one question). **4 resolved by direction and confirmed by
+Ahmad on 2026-11-14** (RFC-01 Q2, Q3, Q6; RFC-03 Q2). **13 open** (12 distinct). Two further questions arose from the direction
+itself (D1 and D2, below); Ahmad's answers to both are final (2026-11-14).
 
 ## The direction applied (Ahmad, 2026-11-14)
 
@@ -106,13 +107,14 @@ read-only mode).
   (recommended: no new grammar, and hands-free already needs her name for tier 3); (b) tier-3 phrases name the action
   ("approve delete", "approve submit"), which is a new grammar entry and a change to `approvals.PHRASES`.
 
-**Ahmad's provisional answers (2026-11-14), not yet final:**
+**Ahmad's answers (2026-11-14), given provisionally and confirmed as final the same day:**
 
 - **D1 → (a).** "Centralize audit writing behind one service or interface while preserving append-only audit
   semantics." One write interface; the approvals trail and the audit log need not share one file. Audit records stay
   append-only and cannot be changed by ordinary application actions.
 - **D2 → toward (b).** "Require action-specific approval descriptions for tier-3 operations": an approval must name
-  the operation and its target, not rest on the generic phrase "approve submit" alone. Still to settle before any code:
+  the operation and its target, not rest on the generic phrase "approve submit" alone. Still open within D2, to settle
+  with Ahmad before any code:
   whether the *spoken words* must name the action (a grammar change to `approvals.PHRASES`), or whether the *question*
   naming operation and target (as "Say approve submit to delete 1 stored task from state/tasks.sqlite3" already does)
   is enough, plus a check that every tier-3 question names both.
@@ -156,7 +158,7 @@ read-only mode).
   gateway per process (I-A4), Stop and revocation reach every grant.
 - **Required tests:** T4 extended to `Engine` (both runtimes hold the same gateway). The A10 ratchet (no private
   `Broker()` fallbacks). A listen-path approval writes one `approvals.jsonl` line.
-- **Direction:** **Resolved by direction (pending Ahmad's confirmation).** Under P1, the read-only/dry-run/tier decision
+- **Direction:** **Resolved by direction; confirmed by Ahmad (2026-11-14).** Under P1, the read-only/dry-run/tier decision
   for a capability cannot depend on the entry point. Under P5, approvals go through the one audit interface. Refusing
   tier ≥ 1 would make a second policy for the same capabilities, and the private, trail-less broker fails P5.
 
@@ -186,7 +188,7 @@ read-only mode).
   is either `EFFECT` or `DELEGATED`, and that an unlisted pair is refused (P7). For the read-only decision, one test
   per row of the gap table (read-only run, then compare `context.sqlite3`, `tasks.sqlite3` and the schedule file
   before and after).
-- **Direction:** **Resolved by direction (pending Ahmad's confirmation)** by P1 (one contract, `policy.py`) and the
+- **Direction:** **Resolved by direction; confirmed by Ahmad (2026-11-14)** by P1 (one contract, `policy.py`) and the
   read-only decision. *Remaining confirmation:* that F1's words stand in place of the RFC's "Read only mode will not
   …" / "I would …".
 
@@ -249,7 +251,7 @@ read-only mode).
   private text.
 - **Required tests:** in read-only and dry-run modes, each owner's refusal writes exactly one line with the documented
   keys and no `arguments`/`summary`. The trail parses as JSON lines before and after the change.
-- **Direction:** **Resolved by direction (pending Ahmad's confirmation)** by P5. The new open question is which writer
+- **Direction:** **Resolved by direction; confirmed by Ahmad (2026-11-14)** by P5. The new open question is which writer
   is "the one interface": see D1.
 
 ## RFC-02 Trusted and Untrusted Data Types
@@ -362,7 +364,7 @@ The same question as RFC-02 Q1 (`parameters` → `secretshape`); see that entry.
 - **Safety:** a typo can no longer send more than the person meant.
 - **Required tests:** C8 (`cloud_page_text nope` → `False`, reported as `bad_value`, value not echoed). The C1/C2
   property tests still pass for valid inputs.
-- **Direction:** **Resolved by direction (pending Ahmad's confirmation)** by P7. A consent value is the permission for
+- **Direction:** **Resolved by direction; confirmed by Ahmad (2026-11-14)** by P7. A consent value is the permission for
   an action (a cloud send). An unrecognised value leaves that permission unknown, so default deny. *Caveat:* this
   extends P7 from unknown actions to an unknown permission value. If Ahmad reads P7 as covering only actions, this
   question is open.
