@@ -19,3 +19,15 @@ C0 baseline ("Allow, as named exceptions": document them next to the audit sinks
   records how it was settled.
 - **Alternatives:** a tuple constant in `policy.py` (code that nothing reads, against "no code change"); blocking the
   writes (Ahmad chose not to).
+
+## 2026-11-14 — Review (independent): request changes, taken; two more writes allowed by Ahmad
+
+- **Found by the review:** the window's error log `state/logs/panel.log` (`panel.py` `quiet_output` at window start
+  when not started from a terminal, plus start and stop lines) and `state/show-details.request` (a second launch
+  asking the first window to come forward) are written in restricted sessions too, and were not on the list. Asked,
+  Ahmad chose (2026-11-14): **allow both by name**. Added to the comment and to `ARCHITECTURE.md`.
+- **Corrected:** Firefox's debug logs are written only by `ExtensionInstaller`, which only the tier-3 add-on install
+  (`installcap`, and the prototype engine, with `DryInstaller` in a dry run) uses, so read-only (block) and dry run
+  (preview) never reach them; the text now says so. The autostart and launcher entries come from the first-run
+  question's answer, and settings are also saved by the Talk button, not only by Settings switches. The docstring's
+  session-only list now names the agent jobs board, as `ARCHITECTURE.md` does.

@@ -13,9 +13,9 @@ Besides its tier, what a step or question changes decides what read-only and dry
 Neither mode makes a persistent change to protected state (Ahmad, 2026-11-14): ``persists`` is False in both, and the
 stores built from it keep what changes in memory for the session only, never in their files: the task history
 (voice_os.taskstore.TaskStore), the context memory (voice_os.contextstore.ContextStore), the autopilot plan file
-(voice_os.restricted.SessionOnlyPilot) and the schedule file (voice_os.schedules.ScheduleBook). What they held is
-still read. The exceptions are ``AUDIT_SINKS``, the security audit trail, which both modes still write, and the
-writes outside voice commands named in the comment below it.
+(voice_os.restricted.SessionOnlyPilot), the schedule file (voice_os.schedules.ScheduleBook) and the agent jobs board
+(voice_os.agentjobs.Board). What they held is still read. The exceptions are ``AUDIT_SINKS``, the security audit
+trail, which both modes still write, and the writes outside voice commands named in the comment below it.
 """
 
 from __future__ import annotations
@@ -28,9 +28,14 @@ AUDIT_SINKS = ("audit.jsonl", "approvals.jsonl", "approvals.old.jsonl")
 
 # Also written in every mode, outside voice commands, allowed by the owner (2026-11-14) as named exceptions because
 # they keep the app working or are the person's own choice in the window, not a voice operation: the single-instance
-# lock written at window start (voice_os.lifecycle); autostart and launcher entries, and settings saved by the window's
-# Settings switch clicks; the bridge pairing token written at window start when the bridge is on; Firefox's debug
-# logs, state/debug/firefox.log and install.log.
+# lock written at window start (voice_os.lifecycle, state/panel.lock); the window's error log, state/logs/panel.log
+# (start and stop lines and errors, rotated at 1 MB; written when not started from a terminal); the request file a
+# second launch writes to bring the first window forward (state/show-details.request); autostart and launcher
+# entries from the answer to the first-run question, and settings saved by the window's own controls (its Settings
+# switches and the Talk button); the bridge pairing token written at window start when the bridge is on. Firefox's
+# debug logs (state/debug/firefox.log, install.log) are on the owner's list too, but only the tier-3 add-on install
+# writes them (voice_os.extension.ExtensionInstaller), which read-only blocks and a dry run previews, so a
+# restricted session never writes them.
 
 
 def persists(*, read_only: bool, dry_run: bool) -> bool:
