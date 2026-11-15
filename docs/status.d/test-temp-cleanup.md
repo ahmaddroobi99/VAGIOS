@@ -1,0 +1,8 @@
+# Batch test-temp-cleanup (fix/test-temp-cleanup)
+
+- Milestone: Phase C preparation, test infrastructure (Ahmad's answer of 2026-11-14: separate test-only PR).
+- Scope: `tests/conftest.py` (new), `tests/test_session_temp.py` (new, category unit), `scripts/test_report.py`
+  (category). No product code; no existing test changed.
+- Checklist: failing tests first [x]; fix [x]; focused runs [x]; full suite [ ]; independent review [ ]; merge (needs Ahmad) [ ].
+- Blockers: none.
+- Next: rebase on main once #50 and #51 are merged, full suite, review, push, PR.
