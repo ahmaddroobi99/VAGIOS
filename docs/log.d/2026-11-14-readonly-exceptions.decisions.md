@@ -29,5 +29,9 @@ C0 baseline ("Allow, as named exceptions": document them next to the audit sinks
 - **Corrected:** Firefox's debug logs are written only by `ExtensionInstaller`, which only the tier-3 add-on install
   (`installcap`, and the prototype engine, with `DryInstaller` in a dry run) uses, so read-only (block) and dry run
   (preview) never reach them; the text now says so. The autostart and launcher entries come from the first-run
-  question's answer, and settings are also saved by the Talk button, not only by Settings switches. The docstring's
+  question's answer or the Settings switch "Start Layla when I log in", and settings are also saved by the Talk
+  button, not only by Settings switches. The docstring's
   session-only list now names the agent jobs board, as `ARCHITECTURE.md` does.
+- **Re-check (independent):** the first follow-up named the installer's module path in the comment, which
+  `tests/test_m3.py`'s isolation test forbids in `policy.py`'s source (1 failed); the comment now names "the add-on
+  installer" instead, and the autostart wording includes the Settings switch.

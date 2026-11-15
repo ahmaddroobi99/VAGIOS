@@ -31,11 +31,11 @@ AUDIT_SINKS = ("audit.jsonl", "approvals.jsonl", "approvals.old.jsonl")
 # lock written at window start (voice_os.lifecycle, state/panel.lock); the window's error log, state/logs/panel.log
 # (start and stop lines and errors, rotated at 1 MB; written when not started from a terminal); the request file a
 # second launch writes to bring the first window forward (state/show-details.request); autostart and launcher
-# entries from the answer to the first-run question, and settings saved by the window's own controls (its Settings
-# switches and the Talk button); the bridge pairing token written at window start when the bridge is on. Firefox's
-# debug logs (state/debug/firefox.log, install.log) are on the owner's list too, but only the tier-3 add-on install
-# writes them (voice_os.extension.ExtensionInstaller), which read-only blocks and a dry run previews, so a
-# restricted session never writes them.
+# entries from the first-run question or the Settings switch "Start Layla when I log in", and settings saved by the
+# window's own controls (its Settings switches and the Talk button); the bridge pairing token written at window start
+# when the bridge is on. Firefox's debug logs (state/debug/firefox.log, install.log) are on the owner's list too, but
+# only the add-on installer writes them, through the tier-3 add-on install, which read-only blocks and a dry run
+# previews, so a restricted session never writes them.
 
 
 def persists(*, read_only: bool, dry_run: bool) -> bool:
