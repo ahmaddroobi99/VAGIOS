@@ -187,8 +187,8 @@ How these relate to §4:
   condition change no count today. The mode rule's `getattr` does: `appcatalog.py:515` reads the mode only through
   `getattr` (a line `grep` (4) matches too). These rules catch new code the `grep` patterns would miss, such as the
   mutations M12 (a broker change through an alias), M20 (the gate through an import alias), M15 (a mode read by
-  `match`) and M21 (a mode copied to a local first) in PR #54's test log, and M03 (an audit alias) when its line
-  lacks the word "audit".
+  `match`) and M21 (a mode copied to a local first), and M03 (an audit alias) when its line lacks the word "audit";
+  numbered as in `c0-ratchets-mutations-r2.txt`, the mutation record PR #54's test log cites.
 
 The module split of row 3, from the root of a checkout of PR #54's tree, with the project's Python (`.venv` exists
 only in the main checkout):
