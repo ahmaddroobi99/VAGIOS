@@ -154,6 +154,23 @@ not re-pinned): the actor questions, form fill and the forms-path submit, draft 
 resume-draft save, the free question answer, the brainstorm "apply the notes" typing, schedule create and cancel
 records, and the prototype listen path's private broker (`engine.py`).
 
+### 4.1 Owning modules (the C0.x counts, PR #54)
+
+Counted with the AST by `tests/test_c0_ratchets.py`, which pins each site by module and function; the per-function
+lists are its allowlists. Where it counts differently from the `grep` above it says why: it follows aliases, counts a
+mode read in any statement (not only conditions) but not same-name plumbing or a mode handed to a policy function,
+and treats a capability as acting also when it changes what Voice OS keeps or when `registry.tier_for` computes its
+tier itself.
+
+| Gap (directive's list) | Count | Owning modules (count) |
+|---|---|---|
+| Actions outside the registry: places the actor asks its own questions | 8 sites, 7 questions | ptt 5, longtask 2, actorschedules 1 |
+| Actions outside the registry: parts built with a broker of their own | 2 | engine 2 (the prototype listen path) |
+| Duplicated mode enforcement: reads of the mode outside `voice_os.policy` | 48 | dictation 8, forms 8, writing 7, ptt 6, actorschedules 4, `__main__` 2, dictate 2, longtask 2, panel 2, runtime 2, agents 1, appcatalog 1, apps 1, engine 1, sites 1 |
+| Approval broker changed outside one gateway | 26 | ptt 9, forms 7, runtime 4, writing 3, actorschedules 1, engine 1, panel 1 |
+| Missing postcondition verification: acting capabilities without an effect check (by the module of their `run`) | 28 | choose 5, keyactions 4, assistant 2, codehelp 2, fileagent 2, folderpick 2, agentjobs 1, agentpipes 1, awareness 1, browse 1, clicks 1, clispeak 1, fixes 1, hints 1, menus 1, patches 1, testgen 1 |
+| Audit writes outside the canonical interface (`Runtime._log`) | 9 | actorschedules 4, ptt 4, forms 1 |
+
 ## 5. What this baseline does not show
 
 - Nothing live: no microphone, no real Firefox or add-on, no two-hour run, no memory-growth measurement (D-8).
