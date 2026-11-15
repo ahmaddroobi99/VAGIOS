@@ -34,6 +34,7 @@ from voice_os import schedules as sched
 from voice_os.cancel import CancelToken
 from voice_os.everyday import LIST_PHRASES as TIMER_LISTS, understood as everyday_phrase
 from voice_os.approvals import Request as Question
+from voice_os.policy import persists
 from voice_os.runtime import Unattended
 from voice_os.schedules import Clock, Request, Schedule, ScheduleBook, Scheduler
 
@@ -49,7 +50,9 @@ class ActorSchedules:
         self.actor = actor
         self.scheduler: Scheduler | None = None
         if path is not None:
-            self.scheduler = Scheduler(ScheduleBook(path, clock or Clock()), downloads or Path.home() / "Downloads")
+            keep = persists(read_only=actor.runtime.read_only, dry_run=actor.dry_run)
+            self.scheduler = Scheduler(ScheduleBook(path, clock or Clock(), persist=keep),
+                                       downloads or Path.home() / "Downloads")
         # Said by the actor once, before its first reply: the schedule file could not be read and was set aside.
         self.problem = self.scheduler.book.problem if self.scheduler is not None else ""
         # How many commands are in hand now (accept): a schedule waits while any is. ``_holder``: the thread whose
@@ -167,6 +170,12 @@ class ActorSchedules:
         if schedule.action != sched.RUN:
             actor.notify(f"Reminder: {schedule.what}.")
             return
+        if not self.scheduler or not self.scheduler.book.persist:
+            # Read-only or dry run (voice_os.policy.persists): a stored command is not run. Reminders, the report of
+            # missed runs and finished downloads are still said; the file is not moved on (ScheduleBook.save).
+            self._record(schedule, sched.REFUSED, "this session changes nothing")
+            actor.notify(actor._say(f"Scheduled: {schedule.what}. This session changes nothing, so it did not run."))
+            return
         runtime = actor.runtime
         known = runtime.capabilities.get(schedule.capability)
         if known is None or known.method in sched.SCREEN_METHODS:
@@ -266,6 +275,10 @@ class ActorSchedules:
         cancel = sched.cancel_request(text)
         if cancel is not None:
             return self._cancel(scheduler, *cancel)
+        if not scheduler.book.persist and everyday_phrase(text):
+            # Read-only or dry run: no schedule is kept, but "remind me in five minutes" is an in-memory reminder
+            # (voice_os.everyday), which writes nothing.
+            return None
         request = sched.understand(text, scheduler.clock)
         if request is None or isinstance(request, str):
             return request

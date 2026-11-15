@@ -189,13 +189,17 @@ class CreateTests(unittest.TestCase):
 
     def test_dry_run_and_read_only_keep_nothing(self):
         dry = Scheduled(dry_run=True)
-        self.assertEqual(dry.say("remind me in twenty minutes to stretch"),
-                         "I would schedule this: at 2:52 PM today, in 20 minutes, I would remind you: stretch. "
-                         "Dry run keeps nothing.")
+        self.assertEqual(dry.say("every weekday at nine read my notes"),
+                         "I would schedule this: every weekday at 9:00 AM, starting tomorrow, I would remind you: read "
+                         "my notes. That is not a command I know, so it would only be said. Dry run keeps nothing.")
         locked = Scheduled(read_only=True)
-        self.assertEqual(locked.say("remind me in twenty minutes to stretch"),
+        self.assertEqual(locked.say("every weekday at nine read my notes"),
                          "Read only mode will not schedule anything.")
         for box in (dry, locked):
+            # A reminder in so many minutes is an in-memory one there (voice_os.everyday), which writes nothing
+            # (review of 2026-11-14, tests/test_readonly_strict.py).
+            self.assertEqual(box.say("remind me in twenty minutes to stretch"),
+                             "I will remind you in 20 minutes to stretch. Reminders are lost if Voice OS closes.")
             self.assertIsNone(box.actor.approvals.current)
             self.assertFalse((box.folder / "schedules.json").exists())
 

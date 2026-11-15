@@ -867,7 +867,9 @@ class Panel:
             return False
         try:
             item = sample(os.getpid())
-            record(STATE / "logs" / "memory.log", item)
+            if self.actor.persist:
+                # No telemetry is kept in read-only mode (voice_os.policy.persists); the hint still warns.
+                record(STATE / "logs" / "memory.log", item)
         except OSError:
             return True
         self.memory_note = f"Memory is low: {item.available_kib // 1024} MiB free. " if item.low else ""
@@ -1146,6 +1148,9 @@ class Panel:
         which opens or closes the microphone and changes the lamp (_toggle_hands_free)."""
         from gi.repository import GLib
 
+        if not self.actor.persist:
+            # Read-only mode (voice_os.policy.persists): a spoken setting is not saved.
+            return "This session changes no files, so I did not save the hands-free setting."
         settings = load_settings(self.settings_path)
         settings["hands_free"] = on
         save_settings(self.settings_path, settings)

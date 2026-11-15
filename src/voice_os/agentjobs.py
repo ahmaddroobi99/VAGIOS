@@ -75,6 +75,7 @@ from typing import Any
 from voice_os.cancel import CancelToken
 from voice_os.packs import Match, Pack, PackCapability
 from voice_os.paths import STATE, open_private, private_dir, write_private
+from voice_os.policy import keeps
 
 JOBS = STATE / "agentjobs"
 # An agent reading a repository takes minutes; a job past this is stopped and failed.
@@ -716,20 +717,27 @@ def _ended(code: int | None, said: str) -> str:
 
 
 class Board:
-    """The jobs in one folder: those this Voice OS started (watched by a thread each) and those on disk."""
+    """The jobs in one folder: those this Voice OS started (watched by a thread each) and those on disk.
 
-    def __init__(self, folder: Path, proc: Path = Path("/proc"), home: Path | None = None) -> None:
+    ``persist`` False (read-only and dry-run mode, voice_os.policy.persists): the folder is read only. No job left
+    running is adopted or settled, no old job's folder is pruned, and no job record is written."""
+
+    def __init__(self, folder: Path, proc: Path = Path("/proc"), home: Path | None = None, *,
+                 persist: bool = True) -> None:
         self.folder = folder
+        self.persist = persist
         self.proc = proc
         # The home folder every job's folder must be inside (Path.home() when None, read at each start).
         self.home = home
         self._lock = threading.Lock()
         self._live: dict[str, tuple[Job, subprocess.Popen[bytes] | None]] = {}
         self.recovered = self.recover()
-        self.pruned = self.prune()
+        self.pruned = self.prune() if persist else 0
 
     # Disk.
     def save(self, job: Job) -> None:
+        if not self.persist:
+            return
         with self._lock:
             text = json.dumps(asdict(job), indent=1)
         write_private(self.folder / job.id / "job.json", text)
@@ -781,6 +789,10 @@ class Board:
         settled = 0
         for job in self._on_disk():
             if job.state != RUNNING:
+                continue
+            if not self.persist:
+                # Read-only or dry run: a job left running is neither adopted (its watcher would write its answer,
+                # cut its output and stop it past its time limit) nor settled. Both are left for an ordinary session.
                 continue
             if same_process(self.proc, job):
                 with self._lock:
@@ -1100,7 +1112,7 @@ def board(ctx: Any) -> Board:
         found = getattr(ctx, "agent_jobs", None)
         if isinstance(found, Board):
             return found
-        made = Board(JOBS, Path(getattr(ctx, "proc", None) or "/proc"), _home(ctx))
+        made = Board(JOBS, Path(getattr(ctx, "proc", None) or "/proc"), _home(ctx), persist=keeps(ctx))
         ctx.agent_jobs = made
         return made
 

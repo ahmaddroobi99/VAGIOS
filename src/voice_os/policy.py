@@ -9,9 +9,31 @@ Besides its tier, what a step or question changes decides what read-only and dry
   something itself (``EFFECT``: stored tasks deleted, a schedule kept, a leased job, a stopped task's record moved
   on, a draft sent to cloud models) is refused in both modes before it is asked. One whose approve only hands steps to the runtime, whose gate
   checks each of them (``DELEGATED``), is asked as before. A question not in the table is refused in both modes.
+
+Neither mode makes a persistent change to protected state (Ahmad, 2026-11-14): ``persists`` is False in both, and the
+stores built from it keep what changes in memory for the session only, never in their files: the task history
+(voice_os.taskstore.TaskStore), the context memory (voice_os.contextstore.ContextStore), the autopilot plan file
+(voice_os.restricted.SessionOnlyPilot) and the schedule file (voice_os.schedules.ScheduleBook). What they held is
+still read. The one exception is ``AUDIT_SINKS``, the security audit trail, which both modes still write.
 """
 
 from __future__ import annotations
+
+# The files a restricted session may still write, under state/: the audit log (voice_os.audit.AuditLog: one row per
+# step, blocked and previewed ones included) and the approvals trail (voice_os.approvals.Broker: each question asked
+# and how it ended), which is moved to approvals.old.jsonl when it passes approvals.TRAIL_LIMIT. Authorised by the
+# owner, 2026-11-14, as a separate audit sink; nothing else is written.
+AUDIT_SINKS = ("audit.jsonl", "approvals.jsonl", "approvals.old.jsonl")
+
+
+def persists(*, read_only: bool, dry_run: bool) -> bool:
+    """Whether a session in this mode may change protected state on disk: ordinary mode only."""
+    return not (read_only or dry_run)
+
+
+def keeps(ctx: object) -> bool:
+    """``persists`` for the session behind ``ctx``: a Runtime, or the context a capability is given."""
+    return persists(read_only=bool(getattr(ctx, "read_only", False)), dry_run=bool(getattr(ctx, "dry_run", False)))
 
 # How an actor question's approve acts (ACTOR_QUESTIONS).
 EFFECT = "effect"

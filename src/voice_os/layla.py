@@ -41,10 +41,13 @@ OFF_SAID = "Hands-free is off. Hold Space or click Start listening to talk to me
 Switch = Callable[[bool], str]
 
 
-def saved_switch(path: Path) -> Switch:
-    """Hands-free without the window: the choice is saved in ``path`` and takes effect at the next start."""
+def saved_switch(path: Path, *, persist: bool = True) -> Switch:
+    """Hands-free without the window: the choice is saved in ``path`` and takes effect at the next start. ``persist``
+    False (read-only and dry-run mode, voice_os.policy.persists): nothing is saved, and the reply says so."""
 
     def switch(on: bool) -> str:
+        if not persist:
+            return "This session changes no files, so I did not save the hands-free setting."
         settings = load_settings(path)
         settings["hands_free"] = on
         save_settings(path, settings)
