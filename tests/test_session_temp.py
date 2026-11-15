@@ -6,6 +6,9 @@ On 2026-11-14 the folders that about 60 test files make with tempfile.mkdtemp() 
 
 from __future__ import annotations
 
+import contextlib
+import importlib.util
+import io
 import os
 import stat
 import subprocess
@@ -13,6 +16,10 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import ModuleType, SimpleNamespace
+from unittest import mock
+
+import pytest
 
 CONFTEST = Path(__file__).with_name("conftest.py")
 
@@ -33,10 +40,24 @@ def test_it_leaves_folders_and_files_behind():
     locked.mkdir()
     (locked / "inside.txt").write_text("left", encoding="utf-8")
     locked.chmod(0o500)
+    hidden = left / "hidden"
+    (hidden / "deeper").mkdir(parents=True)
+    (hidden / "deeper" / "inside.txt").write_text("left", encoding="utf-8")
+    (hidden / "deeper").chmod(0o500)
+    hidden.chmod(0o000)
     os.symlink(os.environ["OUTSIDE"], left / "link")
     handle, _name = tempfile.mkstemp()
     os.close(handle)
 '''
+
+
+def _hooks() -> ModuleType:
+    """A separate copy of tests/conftest.py, so its hooks can be called here without touching the one pytest loaded."""
+    spec = importlib.util.spec_from_file_location("session_temp_hooks", CONFTEST)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 class RunFolderTests(unittest.TestCase):
@@ -49,17 +70,20 @@ class RunFolderTests(unittest.TestCase):
         self.addCleanup(made.rmdir)
         self.assertEqual(made.parent, here)
 
-    def test_a_run_removes_what_its_tests_left_and_follows_no_symlink_out(self):
-        """A pytest run whose test leaves a folder (a file, a read-only subfolder with a file in it, a symlink to a
-        read-only folder outside) and a file leaves nothing in the temp folder it was given, once it ends; the folder
-        the symlink points at keeps its file and its mode."""
+    def test_a_run_removes_only_what_its_tests_left_and_follows_no_symlink_out(self):
+        """A pytest run whose test leaves a folder (a file, a read-only subfolder, an unreadable one, a symlink to a
+        writable folder outside) and a file leaves the temp folder it was given as it found it, once it ends: the
+        caller's own file stays, and the folder the symlink points at keeps its files and modes."""
         work = Path(tempfile.mkdtemp())
         base, outside, probe = work / "temp", work / "outside", work / "probe"
         for folder in (base, outside, probe):
             folder.mkdir()
+        (base / "keep-me.txt").write_text("the caller's", encoding="utf-8")
         (outside / "keep.txt").write_text("kept", encoding="utf-8")
-        outside.chmod(0o500)
-        self.addCleanup(outside.chmod, 0o700)
+        (outside / "sub").mkdir()
+        (outside / "sub" / "keep.txt").write_text("kept", encoding="utf-8")
+        (outside / "sub").chmod(0o750)
+        outside.chmod(0o755)
         (probe / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
         (probe / "conftest.py").write_text(CONFTEST.read_text(encoding="utf-8"), encoding="utf-8")
         (probe / "test_probe.py").write_text(PROBE, encoding="utf-8")
@@ -69,9 +93,60 @@ class RunFolderTests(unittest.TestCase):
                                str(probe)], cwd=probe, env=env, capture_output=True, text=True, timeout=120, check=False)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertIn("1 passed", done.stdout)
-        self.assertEqual(sorted(path.name for path in base.iterdir()), [])
-        self.assertEqual(stat.S_IMODE(outside.stat().st_mode), 0o500)
+        self.assertEqual(sorted(path.name for path in base.iterdir()), ["keep-me.txt"])
+        self.assertEqual(stat.S_IMODE(outside.stat().st_mode), 0o755)
+        self.assertEqual(stat.S_IMODE((outside / "sub").stat().st_mode), 0o750)
         self.assertEqual((outside / "keep.txt").read_text(encoding="utf-8"), "kept")
+        self.assertEqual((outside / "sub" / "keep.txt").read_text(encoding="utf-8"), "kept")
+
+    def test_a_run_puts_tmpdir_and_tempfile_back_when_it_ends(self):
+        """The hooks, called here on a copy: TMPDIR and tempfile point at a new run folder in between, and are as they
+        were afterwards, with that folder gone."""
+        hooks = _hooks()
+        config = SimpleNamespace(stash=pytest.Stash())
+        before = (os.environ.get("TMPDIR"), tempfile.tempdir)
+        hooks.pytest_configure(config)
+        try:
+            inner = Path(tempfile.gettempdir())
+            self.assertTrue(inner.name.startswith(hooks.PREFIX), inner)
+            self.assertEqual(os.environ.get("TMPDIR"), str(inner))
+            (Path(tempfile.mkdtemp()) / "left.txt").write_text("left", encoding="utf-8")
+        finally:
+            hooks.pytest_unconfigure(config)
+        self.assertEqual((os.environ.get("TMPDIR"), tempfile.tempdir), before)
+        self.assertFalse(os.path.lexists(inner))
+
+    def test_a_run_folder_that_is_a_symlink_is_left_alone(self):
+        """If the run folder's path is a symlink, it is not the folder the run made: nothing it points at is changed
+        or removed, and the run says so."""
+        hooks = _hooks()
+        work = Path(tempfile.mkdtemp())
+        real, link = work / "real", work / f"{hooks.PREFIX}link"
+        (real / "deeper").mkdir(parents=True)
+        (real / "deeper" / "keep.txt").write_text("kept", encoding="utf-8")
+        (real / "deeper").chmod(0o500)
+        self.addCleanup((real / "deeper").chmod, 0o700)
+        real.chmod(0o755)
+        link.symlink_to(real, target_is_directory=True)
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said):
+            hooks.remove(link)
+        self.assertEqual(stat.S_IMODE(real.stat().st_mode), 0o755)
+        self.assertEqual(stat.S_IMODE((real / "deeper").stat().st_mode), 0o500)
+        self.assertEqual((real / "deeper" / "keep.txt").read_text(encoding="utf-8"), "kept")
+        self.assertTrue(link.is_symlink())
+        self.assertIn("symlink", said.getvalue())
+
+    def test_a_run_folder_that_could_not_be_removed_is_said(self):
+        """A removal that leaves something (a process a test started still writing there) is said in one line, not
+        passed over in silence as the leftover folders were."""
+        hooks = _hooks()
+        folder = Path(tempfile.mkdtemp(prefix=hooks.PREFIX))
+        self.addCleanup(lambda: folder.exists() and folder.rmdir())
+        said = io.StringIO()
+        with mock.patch.object(hooks.shutil, "rmtree"), contextlib.redirect_stderr(said):
+            hooks.remove(folder)
+        self.assertIn(str(folder), said.getvalue())
 
 
 if __name__ == "__main__":
