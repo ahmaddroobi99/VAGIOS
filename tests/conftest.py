@@ -1,0 +1,76 @@
+"""Every temp folder and file the tests make through tempfile, or that the processes they start make under TMPDIR, goes
+under one folder per pytest run, removed when the run ends.
+
+About 60 test files make folders with tempfile.mkdtemp() and leave them, so each whole run left about 2,860 folders in
+the system temp folder; on 2026-11-14 they had used up every inode of the /tmp tmpfs, and tests and tools failed with
+"No space left on device" (tests/test_session_temp.py).
+
+pytest_configure makes one folder where tempfile would have put the tests' own (under the caller's TMPDIR, else /tmp: on
+the same filesystem and outside any git repository, which some tests rely on) and points tempfile, and TMPDIR, which the
+processes a test starts inherit, at it. pytest_unconfigure puts both back and removes that folder with everything in it.
+A run ended by Ctrl-C still removes it; a run ended by a signal pytest does not handle (SIGTERM, SIGHUP, SIGKILL) leaves
+its one folder behind.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import os
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+import pytest
+
+PREFIX = "voice-os-tests-"
+_RUN = pytest.StashKey[tuple[Path, str | None, str | None]]()
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    folder = Path(tempfile.mkdtemp(prefix=PREFIX))
+    config.stash[_RUN] = (folder, os.environ.get("TMPDIR"), tempfile.tempdir)
+    os.environ["TMPDIR"] = str(folder)
+    tempfile.tempdir = str(folder)
+
+
+def pytest_unconfigure(config: pytest.Config) -> None:
+    run = config.stash.get(_RUN, None)
+    if run is None:
+        return
+    folder, environ, before = run
+    if environ is None:
+        os.environ.pop("TMPDIR", None)
+    else:
+        os.environ["TMPDIR"] = environ
+    tempfile.tempdir = before
+    remove(folder)
+
+
+def remove(folder: Path) -> None:
+    """The run's folder and everything in it. A test may leave a folder read-only or unreadable, so each folder under it
+    is made its owner's to change before the removal, never through a symlink, since one may point at a real folder
+    outside (shutil.rmtree removes a link itself, not what it points at). A run folder whose path is a symlink is not
+    the folder this run made, so it is left alone; what could not be removed is said in one line."""
+    if os.path.islink(folder):
+        print(f"tests/conftest.py: {folder} is a symlink, not this run's temp folder; left as it is", file=sys.stderr)
+        return
+    _own(str(folder))
+    for root, folders, _files in os.walk(folder):
+        for name in folders:
+            _own(os.path.join(root, name))
+    shutil.rmtree(folder, ignore_errors=True)
+    if os.path.lexists(folder):
+        print(f"tests/conftest.py: could not remove all of {folder} (a process a test started may still write there)",
+              file=sys.stderr)
+
+
+def _own(path: str) -> None:
+    """Make the folder at ``path`` its owner's to change, without following a symlink."""
+    with contextlib.suppress(OSError):
+        try:
+            os.chmod(path, 0o700, follow_symlinks=False)
+        except NotImplementedError:
+            # No chmod that leaves links alone here (it raises this for a link, or everywhere): check, then change.
+            if not os.path.islink(path):
+                os.chmod(path, 0o700)
