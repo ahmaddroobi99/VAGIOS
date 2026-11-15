@@ -1,5 +1,7 @@
 # Phase C, C0 baseline: main at `d57e031`
 
+(`main` here is GitHub's, `origin/main`; the main checkout's local `main` ref was still `95c0a43` when this was written.)
+
 **What this is.** The record Ahmad asked for before any Phase C change ("Recommended Next Steps", 2026-11-14): the exact
 `main` commit, the gate and the whole suite there, the defects that already exist (listed apart from the results), and
 the policy and approval behaviour as the code has it now. Nothing here changes behaviour; it is the point later
@@ -16,14 +18,14 @@ acceptance item stays MANUAL-PENDING (§3).
 | Commit | `d57e031` "Merge pull request #51 from ahmaddroobi99/fix/latecancel-sync" (first parent `c40d1a1`, #50 merged on `95c0a43`) |
 | Tree | `7f8e2bb`, the same tree that was verified before the merges as a local merge of #50 and #51 (`0554a16`) |
 | Machine | Linux 7.0.0-43-generic, Python 3.14.4 (`.venv`), 2026-11-14 |
-| How | worktree `.claude/worktrees/c0-baseline` at `d57e031`; tests under `flock state/pytest.lock` with `TMPDIR` set to a fresh folder on the `/tmp` tmpfs outside the repository (§3, D-2), deleted after the run |
+| How | worktree `.claude/worktrees/c0-baseline` at `d57e031`; tests under `flock state/pytest.lock` with `TMPDIR` set to a fresh folder on the `/tmp` tmpfs outside the repository (§3, D-2), deleted after the run. The run also wrote a file-operation plan into the worktree's own `state/fileops/` (§3, D-10) |
 
 | Check | Command | Result (fact) |
 |---|---|---|
 | Lint | `ruff check src tests scripts` | All checks passed |
 | Types | `mypy --strict src` | Success: no issues found in 130 source files |
 | Catalog | `scripts/capability_catalog.py --check` | docs/CAPABILITIES.md is up to date |
-| Gate | `scripts/gate.py` (every check but pytest) | OK: no violation; PASS mypy, ruff, catalog, size, append_only, categories, secrets, commits, mic, revert, logs; 1 advisory: the base had no recorded green whole-suite run (this record is that run); `--committed`: OK, same advisory |
+| Gate | `scripts/gate.py` (every check but pytest) | OK: no violation. Base and head were both `d57e031`, so the six checks that judge a change (append_only, secrets, commits, mic, revert, logs) had nothing to judge; mypy, ruff, catalog, size and categories judged the tree and passed. 1 advisory: the base had no recorded green whole-suite run (this record is that run). `--committed`: OK (1 advisory) |
 | Whole suite | `python -m pytest -q -p no:cacheprovider --junitxml=…` | **2715 passed, 0 failed**, 0 errors, 0 skipped, 6853 subtests passed, 382.90 s; 1 warning (`PyGIDeprecationWarning: GLib.unix_signal_add_full is deprecated`, from `gi/overrides`, in `tests/test_approvals.py`); the run left 2,920 entries in its `TMPDIR` (D-1), deleted after |
 
 By category (`scripts/test_report.py` on the JUnit report of that run):
@@ -50,7 +52,7 @@ it changed nothing.
 
 ### 2.1 The step gate (`policy.gate`, `src/voice_os/policy.py`; one caller, `runtime.py:587`)
 
-| Base tier | Ordinary | `--read-only` | `--dry-run` | both |
+| Tier passed to `gate` (as `registry.tier_for` computes it) | Ordinary | `--read-only` | `--dry-run` | both |
 |---|---|---|---|---|
 | 0, `stores=False` | allow | allow | preview | preview |
 | 0, `stores=True` | allow | **block** | preview | preview |
@@ -65,7 +67,8 @@ it changed nothing.
   context. In both restricted modes the task store, context memory, autopilot plan file, schedule file and agent
   jobs board keep changes in memory for the session only (#50).
 - `policy.AUDIT_SINKS = ("audit.jsonl", "approvals.jsonl", "approvals.old.jsonl")`: the only files a restricted
-  session still writes, as the security audit trail (Ahmad, 2026-11-14).
+  session still writes on the paths a voice command takes, as the security audit trail (Ahmad, 2026-11-14). Process
+  start and the window's Settings clicks still write other files (§3, D-4).
 
 ### 2.2 The actor's own questions (`policy.ACTOR_QUESTIONS`, `policy.question_refusal`)
 
@@ -87,29 +90,36 @@ None of the 7 names is a registered capability (`registry.CAPABILITIES`).
   (`heard`). Stop cancels what waits and ends a lease.
 - Lease: only from a just-granted tier-2 `lease` request, only capabilities in `LEASABLE` (`apply_change`,
   `run_tests`, `undo_change`), one project, a bounded number of uses, until a deadline; never tier 3 or 4.
-- Trail: ids, capabilities, tiers and digests (no arguments) in `state/approvals.jsonl`, moved to
-  `approvals.old.jsonl` past `TRAIL_LIMIT` = 256,000 bytes.
+- Trail: ids, capabilities, tiers and digests (no arguments). The window's broker (`panel.py:345` to `ptt.py:253`)
+  keeps it in `state/approvals.jsonl`, moved to `approvals.old.jsonl` past `TRAIL_LIMIT` = 256,000 bytes; the CLI,
+  the prototype engine and a default `Broker()` keep it in memory only.
 
 ### 2.4 The registry (`registry.CAPABILITIES`)
 
 - 145 capabilities; base tier 0: 64, 1: 60, 2: 15, 3: 6.
 - `verify_level`: effect 76, self_reported 60, delivered 9. Of tier ≥ 1: effect 57, self_reported 15, delivered 9.
 - Method: read 47, subprocess 38, file 20, keys 15, model 10, click 7, atspi 4, speech 4.
-- 15 compute their tier from the arguments (`tier_of`), 6 have a `preview`, 43 are `private`.
+- 15 compute their tier from the arguments (`tier_of`), 6 have a `preview`, 43 are `private`. 13 of the 15 are not
+  verified by their effect, and several can reach tier 2 or more: the 7 on the cloud route are tier 2 there
+  (`registry.route_tier`: `describe_screen`, `explain_architecture`, `explain_failures`, `explain_file`,
+  `propose_change`, `propose_fix`, `propose_tests`); `open_option` is at least 2 for anything but a file, folder or
+  result (`choose._open_tier`); a pointer click reaches 3 (`keyactions._click_tier`); `cli_answer` takes its
+  command's tier (`clispeak._tier`). The counts by tier above are base tiers.
 
 ## 3. Defects that already exist (recorded apart from the results)
 
 | # | Defect | Evidence | State |
 |---|---|---|---|
-| D-1 | The tests leave every `tempfile.mkdtemp()` folder behind: ~2,900 entries per whole run; on 2026-11-14 the `/tmp` tmpfs had 1,048,574 of its 1,048,576 inodes used and held 204,693 top-level `tmpXXXXXXXX` folders; every one sampled held test fixtures | `df -i /tmp` that day; the leftover count of this run (§1) | fix in a separate test-only PR (`fix/test-temp-cleanup`), Ahmad's answer of 2026-11-14; not merged |
+| D-1 | Most `tempfile.mkdtemp()` folders the tests make are never removed (61 test files call it; a few remove theirs): 2,859 to 2,920 entries per whole run. On 2026-11-14, before that morning's reboot, the `/tmp` tmpfs had 1,048,574 of its 1,048,576 inodes in use and 204,693 top-level `tmpXXXXXXXX` folders; the five sampled held test fixtures | the leftover counts of the runs in §1 and the testlog (saved outputs); the inode and folder counts were read that morning and are recorded in `fix/test-temp-cleanup`'s decisions entry (the raw output was not saved, and the reboot cleared `/tmp`) | fixed by a separate test-only branch, `fix/test-temp-cleanup` (Ahmad's answer of 2026-11-14); not merged |
 | D-2 | Some tests need their temp folder outside a git repository and on tmpfs: with `TMPDIR` inside the repository (ext4), 6 tests fail (a git "demo" folder finds the outer repository; ext4 reuses a removed file's inode) | `docs/log.d/2026-11-14-latecancel-sync.testlog.md` | test-environment constraint; D-1's fix keeps the folder where tempfile would put it |
 | D-3 | A crash between the cancel's save and step 1's settle in `agentpipes` leaves step 1 `cancelled` on disk though its job answered (restart recovery settles only running pipelines) | independent review of #51; `docs/log.d/2026-11-14-latecancel-sync.decisions.md` | low; not fixed |
 | D-4 | Restricted sessions still write at process start or from Settings clicks: single-instance lock, autostart and launcher entries, `save_settings`, bridge pairing token, `state/debug/firefox.log` and `install.log` | `docs/log.d/2026-11-14-readonly-strict.decisions.md` ("for Ahmad's decision") | open decision |
-| D-5 | A read-only read of a WAL database copies it to a private temp folder; a SIGKILL during that read can leave the copy | same file, review follow-ups | low; not fixed |
+| D-5 | A read-only read of a WAL database copies it to a private temp folder; a SIGKILL during that read can leave the copy | PR #50's description ("Review notes, not blocking"); `sessiononly.py:35` uses `tempfile.TemporaryDirectory` as a context manager, whose cleanup a SIGKILL skips | low; not fixed |
 | D-6 | Two window-only paths of the restricted modes have no automated test: `panel._spoken_hands_free` and `panel._watch_memory` (GTK) | `docs/log.d/2026-11-14-readonly-strict.testlog.md` (with the manual steps) | MANUAL-PENDING |
-| D-7 | The earlyoom avoid list does not include the desktop session's processes, so a memory squeeze can still end the session (logout) independent of Voice OS | `docs/SECURITY_REVIEW.md` §4; `/etc/default/earlyoom` unchanged | needs sudo; Ahmad's separate approval of the exact commands; not applied |
+| D-7 | earlyoom's avoid list (`/etc/default/earlyoom`, last changed 2026-10-06) protects Xorg, xfwm4, xfce4-session, xfce4-panel, xfdesktop, lightdm, systemd and code, but not the session bus or the XFCE settings daemon: `docs/SECURITY_REVIEW.md` §4 proposes adding dbus-daemon, dbus-broker, xfconfd, xfsettingsd, pipewire and wireplumber "so memory pressure ends a browser tab before it ends the session" | `/etc/default/earlyoom` (read); `docs/SECURITY_REVIEW.md` §4 | needs sudo; Ahmad's separate approval of the exact commands; not applied |
 | D-8 | Live acceptance has not been run: MIC-06 to MIC-12, Bridge pairing with the real add-on, the two-hour run | `docs/ACCEPTANCE_REPORT.md`, `docs/HARDWARE_ACCEPTANCE_CHECKLIST.md`, `docs/PERFORMANCE_REPORT.md` | MANUAL-PENDING; Phase C is not complete without them |
 | D-9 | `ptt.py` (1,943 lines) and `autopilot.py` (1,092) are exactly at their budgets in `tests/test_size_budget.py` | `wc -l`; the budget test | any C increment that touches them must move code out first |
+| D-10 | A whole test run writes a file-operation plan, a batch journal and a lock into the checkout's own `state/fileops/`, outside `TMPDIR`: `MemoryTestCase.actor()` (`tests/test_remember.py`) gives the actor no `fileops_dir`, so `fileops.journal_dir` falls back to `STATE / "fileops"`. Every worktree run of 2026-11-14 left one (this run's at 17:29:36). The main checkout's live journal holds a test batch of 2026-11-13 17:20:22 ("move the pdf files into a folder called invoices", home `/tmp/tmpyq0qeptx`); as its newest batch, "put everything back" would refer to it (inference: not run) | `find state/fileops` in each checkout; the plan and batch files | not fixed; the live entries are left as they are (Ahmad's word needed to remove anything from his state folder) |
 
 Resolved since the last record: the flaky `test_agentpipes.py::LateCancelTests` (the test read the cancel's save before
 step 1's settle; #51, merged); "forget my task history" and the memory forgets in read-only and dry-run (#49); the
@@ -119,16 +129,25 @@ writes of read-only and dry-run sessions to protected state, including context-m
 ## 4. Inputs for the C0.x ratchet tests (facts, lexical counts on this tree)
 
 These are the numbers the C0.x tests will pin so that a later increment can lower them and nothing can raise them.
-They are `grep` counts; the tests will count with the AST.
+They are `grep` counts (commands below the table); the tests count with the AST.
 
 | What | Count | Command (from the repository root) |
 |---|---|---|
-| Callers of `policy.gate` | 1 (`runtime.py:587`) | `grep -rn '\bgate(' src/voice_os \| grep -v 'def gate('` |
-| Calls that change the approval broker | 26, in 7 modules: ptt 9, forms 7, runtime 4, writing 3, actorschedules 1, engine 1, panel 1 | `grep -rnE '\.(approvals\|broker)\.(ask\|grant\|reject\|cancel\|open_lease\|use_lease\|end_lease\|heard)\(' src/voice_os` |
-| Audit records written outside `Runtime._log` | 9: `actorschedules.py:251, 328, 333, 396`, `ptt.py:619, 627, 1064, 1900`, `forms.py:699` | `grep -rnE '\.append\(' src/voice_os \| grep -i audit` (minus `runtime.py:855` in `_log` and `audit.py` itself) |
-| Tier ≥ 1 capabilities not verified by their effect | 24 (self_reported 15, delivered 9); of tier ≥ 2: 5 (`explain_with_claude`, `install_option`, `start_agent_job`, `start_agent_pipeline`, `use_option`) | the probe of §2 |
+| Callers of `policy.gate` | 1 (`runtime.py:587`) | (1) |
+| Calls that change the approval broker | 26, in 7 modules: ptt 9, forms 7, runtime 4, writing 3, actorschedules 1, engine 1, panel 1 | (2) |
+| Audit records written outside `Runtime._log` | 9: `actorschedules.py:251, 328, 333, 396`, `ptt.py:619, 627, 1064, 1900`, `forms.py:699` | (3), minus `runtime.py:855` (in `_log`) and `audit.py` itself |
+| Capabilities of base tier ≥ 1 not verified by their effect | 24 (self_reported 15, delivered 9); of base tier ≥ 2: 5 (`explain_with_claude`, `install_option`, `start_agent_job`, `start_agent_pipeline`, `use_option`). With the 3 of base tier 0 whose tier comes from their arguments (`cli_answer`, `explain_failures`, `explain_file`, §2.4): 27 | the probe of §2 |
 | Actor questions outside the registry | 7 (§2.2) | the probe of §2 |
-| Mode checks outside `policy` (lexical, upper bound: includes the CLI flags in `__main__` and plumbing) | 58 lines in 19 modules (66 with `policy.py`) | `grep -rnE '(\bif\b\|\band\b\|\bor\b\|\bnot\b\|return).*\b(read_only\|dry_run)\b\|\bkeeps\(\|\bpersists\(' src/voice_os` |
+| Mode checks outside `policy` (lexical and only approximate: it counts plumbing and calls of the central functions, and misses `elif`, e.g. `engine.py:83`) | 58 lines in 19 modules (66 with `policy.py`); the AST count of the C0.x tests is 48 conditions in 15 modules | (4) |
+
+The commands, run from the repository root:
+
+```sh
+grep -rn '\bgate(' src/voice_os | grep -v 'def gate('                                                   # (1)
+grep -rnE '\.(approvals|broker)\.(ask|grant|reject|cancel|open_lease|use_lease|end_lease|heard)\(' src/voice_os   # (2)
+grep -rnE '\.append\(' src/voice_os | grep -i audit                                                     # (3)
+grep -rnE '(\bif\b|\band\b|\bor\b|\bnot\b|return).*\b(read_only|dry_run)\b|\bkeeps\(|\bpersists\(' src/voice_os  # (4)
+```
 
 Acting paths outside the registry (from the Phase C gap analysis of 2026-11-13, re-read at this commit, line numbers
 not re-pinned): the actor questions, form fill and the forms-path submit, draft revision, field dictation typing,
