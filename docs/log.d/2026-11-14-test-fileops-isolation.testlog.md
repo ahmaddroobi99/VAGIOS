@@ -1,7 +1,8 @@
 # Test log: the remember tests keep their file journal to themselves (branch fix/test-fileops-isolation, 2026-11-14)
 
-All runs under `flock /home/ahmad/Desktop/OS/state/pytest.lock` (except the per-test scan noted below) with `/home/ahmad/Desktop/OS/.venv/bin/python -m pytest
--q -p no:cacheprovider`, `TMPDIR` on the `/tmp` tmpfs outside the repository, deleted after.
+All runs under `flock /home/ahmad/Desktop/OS/state/pytest.lock` (except the per-test scan noted below) with
+`/home/ahmad/Desktop/OS/.venv/bin/python -m pytest -q -p no:cacheprovider`, `TMPDIR` on the `/tmp` tmpfs outside the
+repository, deleted after.
 
 ## 2026-11-14 — before and after the fix (on `d57e031`)
 
