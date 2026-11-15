@@ -4,8 +4,8 @@
 
 - `c9aed30` (#52 merged on `70c5423`) has tree `1e47800`, the tree of #52's head `8e9bf3a`, which was run in full in
   `.claude/worktrees/test-temp` under the lock with a fresh `TMPDIR` on the `/tmp` tmpfs outside the repository:
-  **2737 passed, 0 failed**, 6941 subtests passed in 397.99 s (2,732 plus the 5 of `tests/test_session_temp.py`); the
-  `TMPDIR` held 0 entries after the run. `ruff`, `mypy --strict src` clean; `scripts/gate.py --committed` OK
+  **2737 passed, 0 failed**, 6941 subtests passed in 397.99 s (2,732 plus the 5 tests #52 adds); the `TMPDIR`
+  held 0 entries after the run. `ruff`, `mypy --strict src` clean; `scripts/gate.py --committed` OK
   (1 advisory). PASS. Same tree, so this is the run at `c9aed30`. Output:
   `state/backups/program/phase-c/fullrun-8e9bf3a.txt`, `verify-8e9bf3a.txt`.
 
