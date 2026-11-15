@@ -367,7 +367,8 @@ The same question as RFC-02 Q1 (`parameters` → `secretshape`); see that entry.
   property tests still pass for valid inputs.
 - **Direction:** **Resolved by direction; confirmed by Ahmad (2026-11-14)** by P7. A consent value is the permission for
   an action (a cloud send). An unrecognised value leaves that permission unknown, so default deny. *Caveat:* this
-  extends P7 from unknown actions to an unknown permission value; Ahmad confirmed that reading (2026-11-14).
+  extends P7 from unknown actions to an unknown permission value; Ahmad's confirming this answer as final
+  (2026-11-14) settles it.
 
 ### RFC-03 Q3: the three `True` cloud-consent defaults
 

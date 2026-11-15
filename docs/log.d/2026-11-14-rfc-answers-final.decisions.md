@@ -16,6 +16,8 @@ Per-batch entry file (instead of editing docs/DECISIONS.md). Documentation only.
 - **RFC-01 Q3's wording (Ahmad, 2026-11-14, asked after a review found it still marked pending):** F1's sentences
   stand: "I am in read-only mode, so I changed nothing and did not ask." / "This is a dry run, so I changed nothing
   and did not ask.", not the RFC's "Read only mode will not …" / "I would …". RFC-03 Q2's caveat (P7 read as
-  covering a permission value, not only actions) is settled by the same confirmation.
+  covering a permission value, not only actions) is settled by his confirming RFC-03 Q2's answer as final ("Final:
+  the 4 and D1/D2"), not by the wording answer.
 - **Where:** `docs/gios/rfcs/DECISIONS_NEEDED.md`: the status paragraph, the four summary rows ("Confirmed (Ahmad,
-  2026-11-14)"), the counts, the D1/D2 heading and the four per-question "Direction" lines.
+  2026-11-14)"), the counts, the D1/D2 heading, the four per-question "Direction" lines, the "Suggested order of
+  answering" and the line about #46; `docs/gios/rfcs/README.md`: #46 is merged.
