@@ -1,6 +1,6 @@
 # Test log: the remember tests keep their file journal to themselves (branch fix/test-fileops-isolation, 2026-11-14)
 
-All runs under `flock /home/ahmad/Desktop/OS/state/pytest.lock` with `/home/ahmad/Desktop/OS/.venv/bin/python -m pytest
+All runs under `flock /home/ahmad/Desktop/OS/state/pytest.lock` (except the per-test scan noted below) with `/home/ahmad/Desktop/OS/.venv/bin/python -m pytest
 -q -p no:cacheprovider`, `TMPDIR` on the `/tmp` tmpfs outside the repository, deleted after.
 
 ## 2026-11-14 — before and after the fix (on `d57e031`)
@@ -17,7 +17,7 @@ All runs under `flock /home/ahmad/Desktop/OS/state/pytest.lock` with `/home/ahma
   `state/fileops` absent before the run and absent after it. `ruff`, `mypy --strict src` clean; `scripts/gate.py
   --committed` OK (1 advisory). PASS. Output: `state/backups/program/phase-c/fullrun-f7237b6.txt`, `verify-f7237b6.txt`.
 
-## 2026-11-14 19:45–19:52 MST — on main `70c5423` (`675346b`)
+## 2026-11-14 19:45–19:56 MST — on main `70c5423` (`675346b`)
 
 - Whole suite at `675346b` (`f7237b6`'s change merged with main `70c5423`): **2733 passed, 0 failed**, 6941 subtests
   passed in 380.24 s (2,732 plus 1); `state/fileops` absent before the run and absent after it. `ruff`, `mypy --strict
