@@ -35,3 +35,15 @@ All runs under `flock /home/ahmad/Desktop/OS/state/pytest.lock` with `/home/ahma
   the rule's own test holds 30 cases as subtests). `ruff`, `mypy --strict src` clean; `scripts/gate.py --committed`
   OK (1 advisory). The run left 0 entries in its `TMPDIR`. PASS. Output: `state/backups/program/phase-c/
   fullrun-3ce660d.txt`, `verify-direct-commands-r2.txt`.
+
+## 2026-11-15 — after review round 2 (`4ecb825`, on main `c9aed30`)
+
+- `handsfree.direct` over the 759 fixed phrases: 415 act without the name (was 449: 18 with a tier bound at run time,
+  3 recipes and 13 data changes now need it). Spot checks: "explain the architecture", "open it", "play the first
+  video", "find a dark theme", "forget that", "close this tab", "copy that", "summarize it", "discard the change" need
+  the name; "zoom in", "press escape", "open firefox", "scroll down", "pause the video" act.
+- Fifteen targeted files (the fourteen before plus `test_dictation`): **463 passed, 943 subtests passed** in 36.83 s.
+  PASS.
+- Whole suite at `4ecb825`: **2740 passed, 0 failed**, 6992 subtests passed in 389.23 s; `ruff`, `mypy --strict src`
+  clean; `scripts/gate.py --committed` OK (1 advisory); 0 entries left in the `TMPDIR`. PASS. Output:
+  `state/backups/program/phase-c/fullrun-4ecb825.txt`, `verify-direct-commands-r3.txt`.
