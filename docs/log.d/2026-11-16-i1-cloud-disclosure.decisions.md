@@ -34,3 +34,46 @@ Per-batch entry file (instead of editing docs/DECISIONS.md). Before the fix: a w
   only, so it merges onto `main` after #59 whichever way #59 is taken.
 - **Not done:** no production code; no PR opened (one opens after #59 merges, so its diff is this batch alone); no live
   check. I-4, I-5, I-9, I-3 and C1.1 not started.
+
+## 2026-11-16 — independent review of `99b8bcb` and the corrections
+
+A fresh agent reviewed the write-up and the tests, read only, against the code (verdict: request changes; the approach
+holds). I checked each finding against the code before acting on it; all held. One sentence of E2 was imprecise ("today
+they refuse a bound route"): my probe shows that today all six refuse a route as an unexpected argument, and that they
+refuse it through `valid` once given the proposed bound arguments.
+
+- **Errors, corrected:**
+  - E1. The page-changed test passed with or without page binding, because the new page had no words. It now has
+    words of its own, and the test asserts the refusal as well as no request.
+  - E2. The `valid` call is at `registry.py:169-170`, not 172-173. It returns there, so the route set-aside at
+    197-199 is never reached for the packs.
+  - E3. The read-only live check relied on the usage log, which read-only mode never writes (`restricted.quiet`). It
+    now uses the spoken refusal and the audit record.
+- **Weaknesses, corrected in the write-up:**
+  - R1 now names the autopilot's `_progress` replies, which reach the plan and check routes whatever the switches say
+    (W1).
+  - "choose for me" sends remembered likes the question did not name: the binder resolves them first (W2).
+  - §8 and §5 now cover:
+    - `spec_for` binding the six;
+    - the binder reading the handler's model and switch;
+    - the summary handler keeping its switch check first;
+    - `validate` on both paths;
+    - `summarize_it`'s binder order (W3).
+  - The C0.x ratchet gains four names; that is D7 (W4).
+  - Six compatibility effects were added (W5): summaries need Firefox in use; the folder steps can go stale; models
+    that pick for themselves drop out; the autopilot's plan preview does not announce the waits; "what did you do"
+    and the dry-run preview change wording.
+  - The data descriptions now cover the folder list's places and contents and the theme picker's full list (W6).
+  - Five tests were added or strengthened (W7): data kinds bound, "choose for me", "summarize it", `open_best`'s inner
+    pick after approve, and the switch-off guard through the actor with a real `CloudModel`.
+  - The two "did not leave this computer" replies stay, and why (W8).
+  - D3's options (b) and (c) are fully costed (W9).
+  - Notes taken: the "i like …" path, the hands-free sentence, the tab binding only for summaries, `openrouter-free`'s
+    named free models, and what one approval covers. D8 offers landing the tests as expected failures as a choice.
+- **The marker, tightened:**
+  - The review found that a bare `assert` inside Voice OS would also have counted as the expected failure (42 such
+    asserts in `src/`, one on this path, `runtime.py:910`).
+  - The marker now expects only `Gap`, the test classes' own `failureException`.
+  - A scratch test confirmed: a failed check of the test is the expected failure; a bare `assert` in the code, any
+    other error, a marked test that passes and an unmarked failure all fail the run.
+- **Not re-checked yet:** these corrections were not reviewed again at the time of this entry.

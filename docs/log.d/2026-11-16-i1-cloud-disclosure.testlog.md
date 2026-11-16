@@ -28,3 +28,54 @@ the repository; it held 0 entries after each run. Base `f9d8455`, whose `src/` a
   size, append_only, categories, secrets, commits, mic, revert, logs, targeted), no advisory. Against the default base
   `8fbc3bb` the same run is OK with advisories only: #59's own batch files count as this branch's until #59 merges.
   PASS.
+
+## 2026-11-16 — whole suite at `99b8bcb` (the write-up and the failing tests; no production code)
+
+- Whole suite at `99b8bcb`, a clean checkout of it, with `--junitxml`: **2746 passed, 0 failed**, 1 skipped, 13
+  xfailed, 7000 subtests passed in 385.33 s; 129 test files; exit 0; the `TMPDIR` held 0 entries after it. PASS.
+  Output: `state/backups/program/phase-c/i1-99b8bcb.txt`, `i1-99b8bcb.xml`.
+  - The 13 xfailed are this batch's expected failures (the gap of I-1, before the fix).
+  - The one skip is `test_voice_regression.py::VocabularyTests::test_every_grammar_word_is_in_the_small_models_vocabulary`
+    ("the small command model is not present"): this new worktree had no `models/`. The worktree of the Stage 0 run had
+    `models` linked to the main checkout's (git-ignored). With the same link here, `tests/test_voice_regression.py`:
+    10 passed, 0 skipped. So against Stage 0 (2744 passed at `8fbc3bb`): the 3 new tests that pin what must not
+    change are added, nothing else differs.
+  - The one warning is GLib's `PyGIDeprecationWarning` for `unix_signal_add_full`, from the system's `gi` package,
+    as in the Stage 0 run.
+
+## 2026-11-16 — the independent review's runs, and the tests after its corrections
+
+- The review ran, read only, and reported:
+  - the new file: 3 passed, 13 xfailed; with `--runxfail`, 13 failed and 3 passed, every failure an assertion showing
+    the send;
+  - a guarded probe: 759 / 415 / 9;
+  - an in-memory simulation of the proposed shape: 406 direct phrases, four more C0.x ratchet names, the `validate`
+    results;
+  - scratch tests for E1, W1 (a cloud check stand-in got a page's key sentences while `cloud_page_text` was off), the
+    tab binding and the marker;
+  - the 11 suites: 270 passed, 13 xfailed;
+  - ruff passed.
+
+  It did not run the gate, mypy or the whole suite. PASS (its findings are in the decisions entry).
+- Probe, read only, guarded (0 hits): `registry.validate` on the six with a bound route.
+  - Today: "unexpected argument route" for all six.
+  - With `route` as a bound argument: the four packs and `summarize_it` give "invalid argument values: route, want";
+    `summarize_page` gives None.
+  - With a second bound argument: `summarize_page` gives "bad argument".
+
+  PASS (the facts of the write-up §5).
+- Marker semantics, a scratch file outside the repository (`Gap` as `failureException`,
+  `xfail(strict=True, raises=Gap)`):
+  - a failed check of the test is xfailed;
+  - a bare `assert` in the code under test, a `TypeError`, a marked test that passes and an unmarked failure each
+    fail: 4 failed, 1 xfailed.
+
+  PASS.
+- `pytest -q tests/test_cloud_disclosure.py` after the corrections: 3 passed, 16 xfailed. With `--runxfail`: 16 failed,
+  3 passed, every failure a `test_cloud_disclosure.Gap` that shows the send. For example, "summarize it": "said
+  'Kalman filter - Wikipedia. It explains how to install the program.'; the cloud model got 1 request(s): 'Page title:
+  Kalman filter - Wikipedia…'". For "choose for me": "said 'I would pick number 2, Kalman filter for beginners | Blog.
+  …'; the cloud model got 1 request(s)". The gap reproduced (expected FAIL before the fix).
+- The suites around the six capabilities, as before: 270 passed, 16 xfailed, 369 subtests passed in 37.17 s; `ruff
+  check tests/test_cloud_disclosure.py`: all checks passed. PASS.
+- `scripts/gate.py --base f9d8455 --targeted` on the staged corrections: every check passed, no advisory. PASS.
