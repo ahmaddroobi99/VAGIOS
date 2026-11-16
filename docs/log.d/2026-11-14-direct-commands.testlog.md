@@ -52,3 +52,6 @@ All runs under `flock /home/ahmad/Desktop/OS/state/pytest.lock` with `/home/ahma
 
 - Nineteen targeted files (the fifteen before plus `test_form_fill_target`, `test_form_submit`, `test_form_target`,
   `test_codehelp`): **566 passed, 961 subtests passed** in 41.94 s, including the two new tests for S-a and S-b. PASS.
+- Whole suite at `b10ad61`: **2742 passed, 0 failed**, 7000 subtests passed in 378.71 s; `ruff`, `mypy --strict src`
+  clean; `scripts/gate.py --committed` OK (1 advisory); 0 entries left in the `TMPDIR`. PASS. Output:
+  `state/backups/program/phase-c/fullrun-b10ad61.txt`, `verify-direct-commands-r4.txt`.
