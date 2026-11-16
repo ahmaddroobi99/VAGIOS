@@ -55,3 +55,12 @@ All runs under `flock /home/ahmad/Desktop/OS/state/pytest.lock` with `/home/ahma
 - Whole suite at `b10ad61`: **2742 passed, 0 failed**, 7000 subtests passed in 378.71 s; `ruff`, `mypy --strict src`
   clean; `scripts/gate.py --committed` OK (1 advisory); 0 entries left in the `TMPDIR`. PASS. Output:
   `state/backups/program/phase-c/fullrun-b10ad61.txt`, `verify-direct-commands-r4.txt`.
+
+## 2026-11-15 — after review round 4 (`20b25b1`)
+
+- `tests/test_handsfree.py tests/test_layla.py tests/test_voice_conditions.py tests/test_dictation.py`: **151 passed,
+  199 subtests passed** in 16.61 s, with the new test that "that's all" still ends the conversation while something
+  waits. PASS.
+- Whole suite at `20b25b1`: **2743 passed, 0 failed**, 7000 subtests passed in 381.32 s; `ruff`, `mypy --strict src`
+  clean; `scripts/gate.py --committed` OK (1 advisory); 0 entries left in the `TMPDIR`. PASS. Output:
+  `state/backups/program/phase-c/fullrun-20b25b1.txt`, `verify-direct-commands-r5.txt`.
