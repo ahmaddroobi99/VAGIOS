@@ -21,7 +21,7 @@ from tests.test_contextstore import _locked
 from tests.test_bridge_results import BridgeScreen, ClickDesk, WIKI, _snapshot, results_page
 from tests.test_browse import NOTES
 from tests.test_fileagent import _home
-from voice_os import pagecontrol, remember
+from voice_os import fileops, pagecontrol, paths, remember
 from voice_os.audit import AuditLog
 from voice_os.cancel import CancelToken
 from voice_os.files import load_library
@@ -77,6 +77,8 @@ class MemoryTestCase(unittest.TestCase):
                       audit=AuditLog(self.state / "audit.jsonl"), tasks=self.state / "tasks.sqlite3",
                       context=self.state / "context.sqlite3", **mode)
         actor.runtime.home = self.home
+        # File plans and their batch journal stay in this test's state folder, not the checkout's state/fileops.
+        actor.runtime.fileops_dir = self.state / "fileops"
         self.desk = desk
         self.screen = screen
         return actor
@@ -746,6 +748,15 @@ class HonestForgetTests(MemoryTestCase):
                                "this task, and the pages, summaries and files I remembered. The memory file is not "
                                "changed. The log of past actions is kept.")
         self.assertIn(b"Resume_2026", self.raw())
+
+
+class IsolationTests(MemoryTestCase):
+    def test_the_test_actor_keeps_its_file_plans_in_the_tests_own_state_folder(self):
+        """A file plan and its batch journal go under this test's state folder, never under the checkout's
+        state/fileops: that is the live journal "put everything back" undoes from (C0 baseline, D-10)."""
+        actor = self.actor()
+        self.assertEqual(fileops.journal_dir(actor.runtime), self.state / "fileops")
+        self.assertNotEqual(fileops.journal_dir(actor.runtime), paths.STATE / "fileops")
 
 
 if __name__ == "__main__":
