@@ -33,3 +33,35 @@ Per-batch entry file (instead of editing docs/DECISIONS.md). Documentation only;
   findings I-8 and I-9. All were corrected in the design; the derivation became a conformance check.
 - **Not done (needs approval or Ahmad):** C1 implementation; any fix of §5.3; the README correction (Stage 5); live
   acceptance (D-8); earlyoom (D-7, sudo); removing worktrees; merging this PR.
+
+## 2026-11-16 — Ahmad's decisions on the design (§9); the RFC-01 amendment; a third review before merge
+
+- **Ahmad's message (2026-11-16), "Voice OS — Stage 1 Approval and C1 Execution Directive":** the design approved on
+  a condition, a third independent review of the changes since the second review before merge; answers to Q1–Q7;
+  all nine inconsistencies to be fixed in separately reviewed PRs, I-1, I-4, I-5, I-9 and I-3 first and before C1.1;
+  "Do not introduce a replacement policy engine during C1"; the immediate next move: the third review, his
+  decisions recorded in §9, then back to the merge gate, with no C1 implementation and no change to the running
+  Voice OS.
+- **Recorded in the design:** §9 rewritten as his decisions, in his words, with what each changes; the status line.
+  Q2: `Runtime._log` writes the contract keys, plus `step_tier`, since the record's `tier` is the task's, which can
+  be above the tier the step was gated with (`runtime.py:563`, `587`, `864`). Q4: `CONTRACT_SCHEMA`; the earlier
+  C1.5 (a per-action `revision`) is dropped, and C1.5 is now the gate's contract check, as in his summary of the
+  steps (C1.1–C1.4 keep this design's boundaries, as he asked). Q5: `effects` and `reversible` required, with no
+  default, and his seven effect classes mapped (the table after §3.2). Q6: the order and his requirement for each
+  fix; C1.1 after the five. Q7: the owner-table lookup fails closed in every mode (C1.3), a behaviour change for
+  unknown names only (`tests/test_c0_ratchets.py:512`).
+- **Choices made here, for Ahmad to see at the merge gate:** irreversibility is the required `reversible` field, not
+  a thirteenth effect kind (an action can mix effects that can and cannot be undone, and a kind would repeat the
+  field); "local computation" is the empty effect set, which every contract must state, not a kind; the hand-written
+  records of the paths outside the runtime gain the contract keys with D1's one audit interface, not in C1, and the 32
+  paths that write no record get none in C1; an unknown owner question in ordinary mode is refused with the runtime's
+  existing "I cannot do that." (no new wording); counts in the design are at `8fbc3bb`, and a fix merged first changes
+  the counts a C1 step starts from.
+- **RFC-01 amendment (Q5), written as RFC-01 §11 with a header line:** `EffectKind` gains `memory` (taking over
+  `stores`), `settings`, `schedule` and `network`, declared and not guarded, so RFC-01 Q4 is unaffected; the seven
+  classes mapped; `OWNER_TIERS` becomes C1's owner table with `("actor", "rewrite_draft"): 2` added (its name came
+  with F1, 2850cd6, after the RFC) and `("field", "dictate_text"): 1` kept for A7; C1.3 brings A2's refusal of an
+  unlisted pair forward; `authz.py` is C1's leaf module. It merges with the design on his word.
+- **Not done (needs Ahmad):** merging this PR; the fix PRs, each starting with the old behaviour, the proposed
+  behaviour and the regression tests written down; C1.1; the README correction; live acceptance (D-8); earlyoom (D-7,
+  sudo); removing worktrees.

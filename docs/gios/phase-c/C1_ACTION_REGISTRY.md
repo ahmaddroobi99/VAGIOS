@@ -1,9 +1,11 @@
 # Phase C, C1: Action Registry — design for approval (main at `8fbc3bb`)
 
-**Status: design only.** Nothing in `src/` or `tests/` changes with this document. Implementation starts only after
-Ahmad approves this design (directive of 2026-11-15, "Stop at the Phase C1 design approval gate"). Conventions as in
-the C0 baseline: *fact* = from a command named here or code at the cited `file:line`; *inference* = my reading, not
-tested; *proposal* = what this design asks to build. Nothing here was tried live.
+**Status: design, approved by Ahmad on a condition (2026-11-16, §9).** The condition: a third independent review of
+the changes since the second review, before this document merges. Nothing in `src/` or `tests/` changes with it.
+C1's implementation starts only after the five critical safety fixes are approved and merged (§9, Q6); each step is
+its own PR, merged on Ahmad's word. Conventions as in the C0 baseline: *fact* = from a command named here or code at
+the cited `file:line`; *inference* = my reading, not tested; *proposal* = what this design asks to build. Nothing here
+was tried live.
 
 **Inputs:** the directive's `ActionContract` and categories; Phase B unit 4 (`CapabilityManifest`,
 `docs/gios/phase-b/DATA_CONTRACTS.md:61`, `MIGRATION_STRATEGY.md:53`); RFC-01 (unified authorisation gateway:
@@ -175,8 +177,8 @@ testing. The findings of §5 marked **verified** I checked again myself, with a 
 
 One authoritative set of action contracts, **built from what exists**: the 146 `contracts.Capability` entries stay
 the runtime's actions, and the 60 acting paths outside the runtime (§2.2) get owner-action entries with the same
-fields (category, tier, effects, approval, audit, rollback, reversibility). No new execution engine, no folder moves
-(ADR-0003), no new dependency. Three rules:
+fields (category, tier, effects, approval, audit, rollback, reversibility). No new execution engine and no
+replacement policy engine (Ahmad, 2026-11-16), no folder moves (ADR-0003), no new dependency. Three rules:
 
 1. **A field lands only with its runtime reader** (ADR-0001). Data that only a test reads (conformance) lives in a
    test-held table, as ADR-0001's conformance clause allows when the design says so, as this one does (§3.3).
@@ -185,35 +187,50 @@ fields (category, tier, effects, approval, audit, rollback, reversibility). No n
    one: `stores` becomes the `memory` effect, and the forms and the writer read their tiers from the owner table.
 3. **The data is checked against the rules; a difference is a named exception.** A conformance test compares each
    contract with the rules that decide for it and fails on any difference that is not listed by name with its reason
-   (§4.4). The exceptions are inconsistencies of §5.3, kept until Ahmad decides them (§9, Q6). So C1 changes no
-   decision, no spoken sentence and no wake-word rule.
+   (§4.4). The exceptions are inconsistencies of §5.3. Ahmad decided to fix all nine, each in its own PR outside C1
+   (§9, Q6), the five critical ones before C1.1, so an exception stays listed only until its fix merges. C1 itself
+   changes one decision, which Ahmad approved (Q7): an actor question whose name is not in the owner table is refused
+   in ordinary mode too. Otherwise C1 changes no decision, no spoken sentence and no wake-word rule.
 
 Phase B unit 4 (`CapabilityManifest`, a generated and checked view of the registry, `MIGRATION_STRATEGY.md:53`) is
 the catalog: C1's fields appear in the generated `docs/CAPABILITIES.md`, checked by `capability_catalog.py --check`.
-No separate manifest type is added; it would have no runtime reader. One authorisation gateway (RFC-01 A2 onward),
-the effect guard and lifecycle states are later work (§8).
+No separate manifest type is added; it would have no runtime reader. The development gate runs the contract checks
+(C1.5). One authorisation gateway (RFC-01 A2 onward), the effect guard and lifecycle states are later work (§8).
 
 ### 3.2 The directive's `ActionContract`, field by field
 
 | `ActionContract` field | Today (fact) | Proposal | Runtime reader |
 |---|---|---|---|
 | `action_id` | `Capability.name` | unchanged | – |
-| `version` | `SPEC_FORMAT = 4` for every stored spec; tier and arguments are checked again before every step (`runtime.py:555-565`) | nothing now (§9, Q4): a per-action `revision` in `ActionSpec` is a `SPEC_FORMAT` bump (older stored specs are then planned again, `MIGRATION_STRATEGY.md:23`) and adds little while the tier is computed again at each step | – |
+| `version` | `SPEC_FORMAT = 4` for every stored spec; tier and arguments are checked again before every step (`runtime.py:555-565`) | one version for the contract schema, none per action (§9, Q4): `CONTRACT_SCHEMA = 1` in the new leaf module, raised whenever a contract field is added or removed or a value changes meaning; written with the contract keys of each audit record (Q2) and shown in the generated catalog. `SPEC_FORMAT` stays the version of stored specs: C1 does not change `ActionSpec` (a per-action `revision` there would be a `SPEC_FORMAT` bump, `MIGRATION_STRATEGY.md:23`) | `Runtime._log` |
 | `description` | `expects` (the postcondition sentence); the generated `docs/CAPABILITIES.md` | unchanged; no new prose field | – |
-| `category` | none | `Capability.category`, one of the 14, a closed set in the new leaf module (§3.3), checked by `contract_problem` | §9, Q2: `Runtime._log` writes it into each audit record |
+| `category` | none | `Capability.category`, one of the 14, a closed set in the new leaf module (§3.3), checked by `contract_problem` | `Runtime._log` writes it into each audit record (§9, Q2) |
 | `input_schema` | argument names; `registry.validate` (`registry.py:157`: names, privileged keys, forbidden characters, per-capability rules); 70 `valid` callbacks | `Capability.argspec: Mapping[str, ArgSpec]` (`kind` ∈ text / name / number / path / url / choice, `max_len`, `required`, `choices`; `ArgSpec` in the new leaf module), one family at a time | `registry.validate` |
 | `output_schema` | `expects`, `verify_level`, `verify() -> (bool, str)` | unchanged: a spoken sentence and a verified postcondition | `Runtime._run` |
-| `permission_tier` | `tier`, raised by `tier_of` (from the words) or bound at run time (`bind`, `bound_arguments`); two special cases in `registry.tier_for` (`registry.py:323-330`): a click's label and context, a command line's tier (`commands.tier_of`) | unchanged; no new field. A test pins the tiers each of the 17 rising capabilities reaches over golden arguments: a new tier needs a reviewed change, and no tier may fall (RFC-01's rule I-A5, extended to the registry) | `registry.tier_for` |
+| `permission_tier` | `tier`, raised by `tier_of` (from the words) or bound at run time (`bind`, `bound_arguments`); two special cases in `registry.tier_for` (`registry.py:323-330`): a click's label and context, a command line's tier (`commands.tier_of`) | unchanged; no new field. A test pins the tiers each of the 17 rising capabilities reaches over golden arguments: a new tier needs a reviewed change, and no tier may fall (RFC-01's rule I-A5, extended to the registry). The audit record's `tier` is the task's, at least the step's (`runtime.py:563`, `864`); C1.2 adds `step_tier`, the tier this step was gated with (`runtime.py:587`), so each record states the tier that applied to it (Q2) | `registry.tier_for`; `Runtime._log` (`step_tier`) |
 | `wake_word_policy` | derived by `handsfree.direct` from the planned tier, three lists (`_CLICKS`, `_CHANGES_DATA`, `_CHANGES_DATA_ACTIONS`) and `stores` | unchanged, with `stores` read as the `memory` effect; the conformance test checks the lists against the declared effects (§4.4) | `handsfree.direct` |
 | `approval_required` | derived: `policy.gate` from the tier; the words from `approvals.PHRASES` | unchanged | `policy.gate` |
 | `read_only_policy`, `dry_run_policy` | derived: `policy.gate(tier, stores=…)` (`runtime.py:587`) and the plan-time check of `Runtime.spec_for` (`runtime.py:293`); owner actions: `question_refusal` and their own checks | unchanged; both read the `memory` effect instead of `stores`; owner actions keep their checks (RFC-01 Q3, final) | `policy.gate`, `Runtime.spec_for`, `question_refusal` |
-| `reversible`, `rollback_strategy` | none in the contract; undo commands exist (files, code changes, tabs, media, windows, volume, jobs) | `Capability.rollback: str` (the capability or command that undoes it; `""` = none) and `Capability.reversible` (yes, partial or no, declared: a read needs no undo, and "partial" cannot be derived); neither is spoken in an approval unless Ahmad says so (§9, Q3) | §9, Q2: `Runtime._log`; C3's undo later |
+| `reversible`, `rollback_strategy` | none in the contract; undo commands exist (files, code changes, tabs, media, windows, volume, jobs) | `Capability.rollback: str` (the capability or command that undoes it; `""` = none) and `Capability.reversible` (yes, partial or no; required, with no default, so an irreversible action says so, Q5; declared: a read needs no undo, and "partial" cannot be derived); neither is spoken in an approval (Q3: approval sentences stay as they are) | `Runtime._log` (Q2); C3's undo later |
 | `execution_timeout` | `timeout_s` | unchanged | `Runtime._run` |
 | `retry_policy` | `retry_limit`; retries only for idempotent steps of tier ≤ 1 | unchanged | `Runtime._run` |
 | `idempotency_policy` | `idempotent` (never at tier 3, `contract_problem`) | unchanged | `Runtime._run` |
 | `verification_strategy` | `verify`, `verify_level`, `expects` | unchanged; the C0.x ratchet pins the 28 acting capabilities without an effect check | `Runtime._run` |
-| `audit_policy` | `Runtime._log` for every step (a private capability keeps lengths only); hand-written records outside it | unchanged for capabilities; each owner entry names its audit writer; D1 (final) later puts every writer behind one append-only interface | `Runtime._log` |
-| *(added)* `effects` | implied by `method` and `stores` | `Capability.effects: frozenset[EffectKind]`. RFC-01's eight kinds of primitive the action may use, a passing use included (`keys`, `pointer`, `type`, `clipboard`, `spawn`, `signal`, `file_write`, `cloud_send`), so that RFC-01's guard could later take the same declaration; plus `memory` (an action whose purpose is to change what Voice OS keeps about the person: exactly today's six `stores`), `settings`, `schedule` and `network` (a site reached with the person's words) (§9, Q5). `signal` is a signal to a process the action did not start: ending its own helper on a timeout is not one (as RFC-01's guard exempts `cancel.py`). A capability whose effects depend on its arguments (`page_control`, `key_action`, `press_keys`, `window_control`, `media_control`) declares the union | `Runtime._begin_step` (for `policy.gate`), `Runtime.spec_for` and `handsfree.direct` read `memory`; `Runtime._log` the rest (Q2 a); otherwise the conformance test only |
+| `audit_policy` | `Runtime._log` for every step (a private capability keeps lengths only); hand-written records outside it | every record `Runtime._log` writes gains the contract keys (`category`, `effects`, `reversible`, `rollback`, `step_tier`, `contract_schema`; Q2): contract data only, never the person's words or a page's text. Each owner entry names its audit writer; the owner paths' hand-written records gain the same keys with D1 (final), which puts every writer behind one append-only interface, not in C1 | `Runtime._log` |
+| *(added)* `effects` | implied by `method` and `stores` | `Capability.effects: frozenset[EffectKind]`, required, with no default: an empty set states that the action only reads or computes on this machine (Q5; how the kinds cover Ahmad's seven effect classes is the table below). RFC-01's eight kinds of primitive the action may use, a passing use included (`keys`, `pointer`, `type`, `clipboard`, `spawn`, `signal`, `file_write`, `cloud_send`), so that RFC-01's guard could later take the same declaration; plus `memory` (an action whose purpose is to change what Voice OS keeps about the person: exactly today's six `stores`), `settings`, `schedule` and `network` (a site reached with the person's words) (§9, Q5). `signal` is a signal to a process the action did not start: ending its own helper on a timeout is not one (as RFC-01's guard exempts `cancel.py`). A capability whose effects depend on its arguments (`page_control`, `key_action`, `press_keys`, `window_control`, `media_control`) declares the union | `Runtime._begin_step` (for `policy.gate`), `Runtime.spec_for` and `handsfree.direct` read `memory`; `Runtime._log` the rest (Q2) |
+
+Ahmad's effect classes (§9, Q5: "explicit local, external, cloud, filesystem, UI, memory and irreversible effects")
+and how a contract states each:
+
+| Effect class | Declared as |
+|---|---|
+| local computation | `effects` empty, stated (the field has no default): the action only reads or computes here; `spawn` when it starts a local process, `signal` when it signals one it did not start |
+| UI interaction | `keys`, `pointer`, `type`, `clipboard` |
+| filesystem changes | `file_write` |
+| memory changes | `memory` (what Voice OS keeps about the person: today's six `stores`); `settings` and `schedule` for Voice OS's own settings and schedules |
+| cloud disclosure | `cloud_send`: a model request carrying the person's words, a page, files or results, declared when the route may be a cloud one |
+| external communication | `network`: a site reached with the person's words (an address, a search, a message, a form, an add-on store) |
+| irreversible operations | not a kind: `reversible` = "no" (or "partial"), required on every contract and written into each audit record (Q2) |
 
 ### 3.3 Owner actions: one schema, two homes
 
@@ -232,20 +249,31 @@ the effect guard and lifecycle states are later work (§8).
   change, actor question, hand-written audit record or mode check outside `policy` fails the build until its path has
   an entry. About 20 of the 60 paths have none of those (the settings switches, autostart, the bridge token, timers,
   Quit, job watch, context expiry …), so a new path like them is caught only by review until RFC-01's ratchets and
-  effect guard exist (its T1–T5 and unit A8). A refusal at run time is §9, Q7.
+  effect guard exist (its T1–T5 and unit A8).
+- **What fails closed at run time (§9, Q7).** A registered capability already does: an unknown name is refused
+  while planning and before a step, in every mode, and arguments that fail `registry.validate` are refused (§3.5;
+  `argspec` makes that check typed, C1.4). C1.3 does the same for the owner actions in `src/`: each looks its pair up
+  in the owner table where it asks, and a pair that is not listed is refused in every mode, before anything is asked
+  or done, with the runtime's existing "I cannot do that." So `question_refusal` refuses an unknown name in ordinary
+  mode too: today it does so only in restricted modes, which `tests/test_c0_ratchets.py:512` pins, and that test
+  changes for the unknown name only. Stop, halt and Quit are not owner questions and are never refused. The other
+  owner paths are code, not names chosen at run time, so a run-time check would have nothing to look up; they are
+  covered at build time as above, until RFC-01's gateway denies by default (A2).
 
-The new types (the two closed sets, `ArgSpec`, the owner entries) go into one new leaf module that imports only the
-standard library, with its leaf test (ADR-0005); `contracts`, `policy` and `registry` import it. Whether that module
-is RFC-01's `authz.py` (RFC-01 §4.2; unit A1 in §6 pins `OWNER_TIERS` by literal) is part of the RFC-01 amendment of
-§9, Q5. `ptt.py` is at its line budget (1,943, ADR-0002): C1's edits there replace literals, net zero or fewer lines.
+The new types (the two closed sets, `ArgSpec`, `CONTRACT_SCHEMA`, the owner entries) go into one new leaf module that
+imports only the standard library, with its leaf test (ADR-0005); `contracts`, `policy` and `registry` import it.
+That module is RFC-01's `authz.py` (§9, Q5; RFC-01 §11): C1.1 creates it, and RFC-01's unit A1 later adds the
+gateway's types and pins the owner table by literal (RFC-01 §6). `ptt.py` is at its line budget (1,943, ADR-0002):
+C1's edits there replace literals, net zero or fewer lines.
 A tier in the owner table never falls in a commit that does not name the change (RFC-01 I-A5).
 
 ### 3.4 Where it is enforced (unchanged by C1)
 
 C1 moves no decision. The new data is read by `Runtime._begin_step` for `policy.gate`, by `Runtime.spec_for` and by
 `handsfree.direct` (the `memory` effect); by the actor's questions, the forms and the writer (the owner table's
-tiers); by `registry.validate` (`argspec`); and by `Runtime._log` (category, effects, rollback, reversible, per Q2).
-The conformance test reads everything and pins each named exception.
+tiers; a pair not listed is refused, Q7); by `registry.validate` (`argspec`); and by `Runtime._log` (the contract
+keys of Q2: category, effects, rollback, reversible, `step_tier`, `contract_schema`). The conformance test reads
+everything and pins each named exception; the development gate runs it (C1.5).
 
 ```mermaid
 flowchart LR
@@ -256,12 +284,13 @@ flowchart LR
   end
   CAP --> GATE["policy.gate, Runtime.spec_for<br/>(memory effect)"]
   CAP --> VALID["registry.validate (argspec)"]
-  CAP --> AUDIT["Runtime._log<br/>(category, effects, rollback)"]
+  CAP --> AUDIT["Runtime._log<br/>(contract keys, Q2)"]
   CAP --> DIRECT["handsfree.direct<br/>(memory; its lists unchanged)"]
-  OWN --> QREF["actor questions,<br/>forms, writer"]
+  OWN --> QREF["actor questions, forms, writer<br/>(unlisted pair refused, Q7)"]
   CAP -.-> TEST["Conformance test with<br/>named exceptions (§5.3)"]
   CONF -.-> TEST
   TEST -.-> DIRECT
+  DEVGATE["scripts/gate.py<br/>(contract check, C1.5)"] -.-> TEST
   GATE --> RT["Runtime step path (unchanged)"]
   QREF --> OWNERS["owner paths (unchanged)"]
 ```
@@ -270,14 +299,14 @@ flowchart LR
 
 | Requirement | Today (fact) | With C1 |
 |---|---|---|
-| Unknown actions are refused | an unregistered capability: refused while planning (`runtime.py:288-290`) and before a step ("I cannot do that.", `runtime.py:557-561`); an unknown actor question in restricted modes (`policy.py:86`) | unchanged at run time; a new owner path of the four C0.x kinds fails the build without an entry, others are caught by review (§3.3) |
+| Unknown actions are refused | an unregistered capability: refused while planning (`runtime.py:288-290`) and before a step ("I cannot do that.", `runtime.py:557-561`); an unknown actor question in restricted modes (`policy.py:86`) | capabilities unchanged (refused in every mode); an asking owner action whose pair is not in the owner table is refused in every mode (Q7); a new owner path of the four C0.x kinds fails the build without an entry, others are caught by review (§3.3) |
 | Every executable action has a permission tier | the 146 capabilities (`contract_problem`); outside the runtime, the 10 asking actions pass literal tiers and the other paths declare none | the asking actions read their tier from the owner table; every path has an entry with a tier in the test-held table |
 | Authorisation is enforced at execution time | the tier is computed again before each step (`runtime.py:555-557`) and gated (`runtime.py:587`); a changed prepared action or preview is refused (`runtime.py:616-621`); a grant is single-use and bound to capability, argument digest and tier (`approvals.py:1-22`) | unchanged |
-| Model output cannot bypass policy | tiers never come from a model (`policy.py:1`); a model's plan is a list of fixed commands, planned again and gated one by one (`ptt.py:1040-1049`); a step's own route cannot lower its tier (`registry.py:1121-1124`). But a planned or orchestrated step re-enters `Actor.accept` (`ptt.py:1377-1387`), where an actor branch can take its words outside the gate (I-9) | unchanged (acceptance 7); the model *requests* themselves are not gated: I-1, I-2 |
+| Model output cannot bypass policy | tiers never come from a model (`policy.py:1`); a model's plan is a list of fixed commands, planned again and gated one by one (`ptt.py:1040-1049`); a step's own route cannot lower its tier (`registry.py:1121-1124`). But a planned or orchestrated step re-enters `Actor.accept` (`ptt.py:1377-1387`), where an actor branch can take its words outside the gate (I-9) | unchanged by C1 (acceptance 7); I-9's fix comes before C1.1, and the model *requests* themselves, which are not gated, are I-1 (before C1.1) and I-2 (§9, Q6) |
 | Approval is tied to the exact action and target | the digest above and the bound target's identity in the prepared spec; whether every tier-3 question names action and target is D2's open check (`DECISIONS_NEEDED.md:115-121`) | unchanged; I-4 is the one mismatch found |
 | Read-only and dry-run follow the RFC decisions | RFC-01 Q3 (final) for actor questions (`question_refusal`); restricted stores keep nothing on disk (`policy.persists`) | unchanged; the gaps of §5.2 are listed, each fix its own decision |
-| Approval wording unchanged unless authorised | – | unchanged; undo wording only with §9, Q3 |
-| Destructive operations follow approval and recovery | file moves, renames and code changes ask (tier 2) and keep a journal or snapshot for undo; tier-3 sends, submits and installs ask "approve submit"; five irreversible forgets of kept memory, and the discard of a proposed change, ask nothing (I-8) | unchanged; each action's undo recorded (Q2) |
+| Approval wording unchanged unless authorised | – | unchanged; no undo wording (§9, Q3) |
+| Destructive operations follow approval and recovery | file moves, renames and code changes ask (tier 2) and keep a journal or snapshot for undo; tier-3 sends, submits and installs ask "approve submit"; five irreversible forgets of kept memory, and the discard of a proposed change, ask nothing (I-8) | unchanged by C1; each action's undo and reversibility recorded (Q2); I-8's fix requires explicit approval for them (§9, Q6) |
 | No action silently acquires privileges | tiers only from the registry and code; clicks and routes only raise | the tier pins of the 17 rising capabilities; the C0.x ratchets; effects declared and checked |
 | Wake-word restrictions stay intact | `handsfree.direct` (415 phrases); tier 3 only with the name or the button | the 415 phrases, the 19 controls included, pinned (acceptance 3) |
 
@@ -357,7 +386,8 @@ not a named exception:
 | `handsfree.direct` | unchanged: the planned tier, `_CLICKS`, `_CHANGES_DATA`, `_CHANGES_DATA_ACTIONS`, and `memory` for `stores` | a direct capability declares none of `memory`, `signal`, `cloud_send`; a capability the lists exclude declares one of them, is a click, or has a tier bound at run time; the 415 phrases are unchanged. `clipboard` cannot decide: most typing pastes through the clipboard and puts it back (`Desktop.paste_text`) |
 | `question_refusal`, the actor's questions, the forms, the writer | the owner table's tiers; `ACTOR_QUESTIONS` | the 7 actor classes as the C0.x table pins them (`tests/test_c0_ratchets.py:504`); the forms' and the writer's tiers equal to today's literals (`forms.py:298`, `578`; `writing.py:218`), pinned by a new equality test |
 
-Differences found so far, checked in both directions; they are the named exceptions C1.1 starts with:
+Differences found so far, checked in both directions. C1.1 starts with those that no fix merged before it has
+removed (§9, Q6: I-1's fix comes first, so its four are expected to go); its PR lists the ones left:
 
 - **Direct today, but may send to a cloud model:** `choose_option`, `open_best`, `find_folder`, `open_folder_for`
   (I-1).
@@ -370,8 +400,8 @@ Differences found so far, checked in both directions; they are the named excepti
 
 The context store's retention runs after every step of every capability (`Runtime._run` → `ContextStore.after` →
 `sync` → `expire`, `runtime.py:682`, `contextstore.py:1107-1126`). It is housekeeping, not an effect of the step, so
-`recall_context` declares no `memory`. Replacing the lists with a rule derived from effects is a later step, once Q6
-has removed or accepted these exceptions.
+`recall_context` declares no `memory`. Replacing the lists with a rule derived from effects is a later step, once the
+fixes of Q6 have removed these exceptions.
 
 ### 4.5 Owner actions (paths outside the runtime)
 
@@ -395,7 +425,7 @@ has removed or accepted these exceptions.
 | what it changes or sends (`effects`) | implied by `method` (8 values) and `stores` (6 capabilities) | all 146; `method` names one mechanism, not the effect (a `read` can press keys, §5.3 I-6) |
 | reversible, rollback | nothing in the contract; undo capabilities exist (files, code changes, tabs, media, pointer, windows, volume, jobs) | all 146 |
 | typed input schema | argument names (146), a `valid` callback (70), per-capability rules in `registry.validate` and `_control_arguments_ok` | a declared kind, length and choice set: all 146 |
-| version | one `SPEC_FORMAT = 4` for every stored spec | per action (§9, Q4) |
+| version | one `SPEC_FORMAT = 4` for every stored spec | a version of the contract schema (§9, Q4: none per action) |
 | description, output, tier, timeout, retry, idempotency, verification, audit | present for all 146 (§3.2) | – |
 
 ### 5.2 Acting paths with no contract (the 60 of §2.2)
@@ -419,8 +449,9 @@ None has a contract. The 7 actor questions have a class in `ACTOR_QUESTIONS`; fo
 ### 5.3 Authorisation inconsistencies
 
 Ordered by consequence. **Verified** = I re-checked it with a probe or a second reading of the cited lines; otherwise
-as a classification pass reported it, with its citation. C1 fixes none of them, since C1 changes no decision: each
-is listed by name where it bears on a rule (§4.4), with a test that pins it, until Ahmad decides it (§9, Q6).
+as a classification pass reported it, with its citation. C1 fixes none of them. Ahmad decided to fix all nine, each
+in its own reviewed PR outside C1, the five critical ones before C1.1 (§9, Q6, with the order and his requirement for
+each); until its fix merges, each is listed by name where it bears on a rule (§4.4), with a test that pins it.
 
 **I-1. Data sent to cloud models at tier 0–1 with no question, some without the name (verified).**
 - `choose_option` (tier 0, method `read`), `open_best` (1), `find_folder` (0) and `open_folder_for` (1) ask the
@@ -448,7 +479,8 @@ under the default `autonomy auto` sends window titles, the window list, notes an
 steps unasked (`ptt.py:983-1009`, reported). `runtime.local_model` is the whole chain while `cloud_files` is yes
 (`panel.py:341`, `llm.files_model`), so "local" in these names means "configured", which is cloud-first. Only the
 rewrite asks before a cloud send (`rewrite.py:57-73`). This is the configured design; it is listed because no
-contract says it, and the README calls an explanation local (§0).
+contract says it, and the README calls an explanation local (§0). Ahmad's decision (Q6): make remote processing
+visible and policy-controlled.
 
 **I-3. The same operation has different tiers on different paths (verified).**
 - "click close", "click quit" and "click exit" plan as `click_control` at tier 1, in a dialog too (only a confirming
@@ -496,8 +528,8 @@ aloud is written in full to `audit.jsonl` (`Runtime._log` keeps the outcome unle
 `clear_task_context` and `correct_wrong_memory` delete kept memory (the store runs with `secure_delete`,
 `contextstore.py:657`, `669`) at tier 0, and `discard_change` drops a proposed change at tier 0; none asks in
 ordinary mode (they need the name hands-free, and the five forgets are blocked in read-only as `stores`). "Forget my
-tasks" asks "approve submit" at tier 3 (`longtask.py:355-356`). This is today's policy; whether forgetting memory
-should ask is Ahmad's call.
+tasks" asks "approve submit" at tier 3 (`longtask.py:355-356`). This is today's policy; Ahmad's decision (Q6):
+require explicit approval.
 
 **I-9. A planned step can be taken by the actor outside the gate (verified in part).** The steps of a model's plan,
 a long task or a sentence of several commands run as speech: the orchestrator calls `Actor._run_one` (`ptt.py:324`),
@@ -524,34 +556,42 @@ started during dictation (I-5's "long task …").
 | `explain_failures` says "explained from local model" on a cloud route (`codehelp.py:198`); the audit keeps only its length (private) and the step's bound route, so the audit is right | checked: not a defect in the audit |
 
 **Totals.** The 146 capabilities lack three of the directive's parts (category, reversibility and rollback, a typed
-input schema), the added `effects`, and a version per action; the 60 acting paths have no contract; 9
-inconsistencies (I-1 to I-9) and 11 smaller items are reported, none fixed by C1.
+input schema), the added `effects`, and a schema version (Q4); the 60 acting paths have no contract; 9
+inconsistencies (I-1 to I-9) and 11 smaller items are reported. C1 fixes none of them: the nine are fixed in their
+own PRs (Q6); the smaller items are not among them and stay reported until Ahmad decides each (§9).
 
 ## 6. Migration strategy (behaviour-preserving; one branch and one PR per step)
 
-Each step lands with its runtime reader or, for conformance data, its test (ADR-0001), a failing-first test where it
-changes a rule's input, the full suite, an independent review and Ahmad's word before merge. None changes a spoken
-line, an approval sentence, a wake-word rule or a decision; each keeps or lowers the C0.x counts.
+The five critical safety fixes come first (§9, Q6); C1.1 starts after they merge. Each step lands with its runtime
+reader or, for conformance data, its test (ADR-0001), a failing-first test where it changes a rule's input, the full
+suite, an independent review and Ahmad's word before merge. None changes a spoken line, an approval sentence, a
+wake-word rule or a decision, except C1.3's refusal of an unknown owner action in ordinary mode, which Ahmad approved
+(Q7); each keeps or lowers the C0.x counts. The counts in this document are at `8fbc3bb`: a fix merged before a step
+changes them (I-1 and I-5 change the direct phrases, for one), so "today" in §4.4 and §7 means the commit the step
+starts from, and its PR states the counts it starts from.
 
 | Step | What | Reader | Proof of no behaviour change |
 |---|---|---|---|
 | C1.1 | the new leaf module (§3.3); `effects` on all 146, checked by `contract_problem`; `stores` replaced by the `memory` effect; the conformance test of §4.4 with its named exceptions; the tier pins of the 17 rising capabilities | `Runtime._begin_step` for `policy.gate` (`runtime.py:587`), `Runtime.spec_for` (`runtime.py:293`) and `handsfree.direct` (`handsfree.py:168`) read `memory`, as do the tests that read `stores` today (the C0.x `_acts` helper, `test_readonly_confirm_gap`, `test_handsfree`); the conformance test | the C0.x gate table (48 cells) and the 146 × 4 table unchanged; the 415 direct phrases identical; each exception pinned by name |
-| C1.2 | `category`, `rollback` and `reversible` on all 146 (§9, Q2) | Q2 (a): `Runtime._log` adds them, and the effects, as keys (the audit log's rule: keys only added, never renamed, `MIGRATION_STRATEGY.md:26`); Q2 (b): test-held tables | the audit readers (`recall`, `classify`, `supervise`, "what failed") pass on a pre-C1 file and on a new one; no spoken line changes |
-| C1.3 | the owner table in `src/` (the 10 asking actions) and the test-held table of the 60 paths, with its ratchet over the C0.x sites | `question_refusal`, the forms and the writer (their tiers); the ratchet test | the C0.x counts and tables unchanged; the restricted-mode suites unchanged; `ptt.py` lines not above 1,943 |
+| C1.2 | `category`, `rollback` and `reversible` (required, Q5) on all 146; `CONTRACT_SCHEMA` (Q4) | `Runtime._log` adds them, the effects, `step_tier` and `contract_schema` as keys of every record it writes (Q2; the audit log's rule: keys only added, never renamed, `MIGRATION_STRATEGY.md:26`); the conformance test | the audit readers (`recall`, `classify`, `supervise`, "what failed") pass on a pre-C1 file and on a new one; no new key holds the person's words; no spoken line changes |
+| C1.3 | the owner table in `src/` (the 10 asking actions), looked up where they ask, failing closed (Q7); the test-held table of the 60 paths, with its ratchet over the C0.x sites | `question_refusal`, the forms and the writer (their tiers; an unlisted pair refused); the ratchet test | the C0.x counts and tables unchanged, except the unknown name of `tests/test_c0_ratchets.py:512`, now refused in ordinary mode too (Q7; a failing test first); the restricted-mode suites unchanged; `ptt.py` lines not above 1,943 |
 | C1.4 | `argspec`, one family per PR, files first | `registry.validate` | the golden phrases plan identically; every validation refusal unchanged |
-| C1.5 | `revision`, only if Ahmad chooses Q4 (a): a `SPEC_FORMAT` bump under ADR-0009 | `ActionSpec`, the task store's resume | a test with a spec of the previous format; tasks stored before C1.5 are planned again |
+| C1.5 | the development gate checks the contracts: a check in `voice_os.devgate` runs the conformance test and the owner-table ratchet on every gate run, next to its catalog check; `docs/ARCHITECTURE.md` and the permission tables of `docs/USER_GUIDE.md` describe the contracts and the named exceptions (acceptance 11). The earlier C1.5, a per-action `revision`, is dropped (Q4) | `voice_os.devgate` (`scripts/gate.py`) | no runtime file changes; in a scratch copy, the gate fails on a capability without a field and on a new site of the four C0.x kinds without an entry |
 
 ## 7. Acceptance criteria for C1
 
 1. **Complete contracts:** the 146 capabilities with `category`, `effects`, `rollback` and `reversible` set and valid
    (`contract_problem`); the 10 asking actions in the owner table; each of the 60 paths of §2.2 in the test-held
-   table. A test enumerates all three and fails on a missing or malformed entry.
-2. **Unknown actions refused:** an unregistered capability is refused while planning and before a step, in ordinary,
-   read-only and dry-run mode (tests); a new acting path outside the runtime of the four C0.x kinds fails the build
-   without an entry (the others are caught by review until RFC-01's ratchets exist, §3.3).
-3. **No behaviour change:** the full suite passes; the C0.x tables (gate, actor questions, approval constants) are
-   unchanged; the 415 direct phrases, the 19 controls included, are unchanged; no approval sentence changes without
-   Ahmad's word.
+   table: 206 action locations in all. A test enumerates all three and fails on a missing or malformed entry.
+2. **Unknown actions refused, at build time and at run time (Q7):** an unregistered capability is refused while
+   planning and before a step, in ordinary, read-only and dry-run mode (tests); an owner action whose pair is not in
+   the owner table is refused in every mode before anything is asked or done, and Stop, halt and Quit are never
+   refused (tests); arguments that fail `registry.validate` are refused; a new acting path outside the runtime of the
+   four C0.x kinds fails the build without an entry (the others are caught by review until RFC-01's ratchets exist,
+   §3.3).
+3. **No behaviour change but the approved one:** the full suite passes; the C0.x tables (gate, actor questions,
+   approval constants) are unchanged, except the unknown actor question in ordinary mode (Q7); the direct phrases
+   (415 at `8fbc3bb`), the 19 controls included, are unchanged; no approval sentence changes (Q3).
 4. **Decisions equal today's:** for every capability and the four mode combinations, with golden arguments for the
    17 rising capabilities, the decision is today's (a 146 × 4 table test); every difference between the declared
    data and a rule is a named exception with its reason (§4.4).
@@ -561,13 +601,19 @@ line, an approval sentence, a wake-word rule or a decision; each keeps or lowers
    or effect, a `rollback` that names no action, a tier-3 action marked idempotent (refused today).
 7. **Model output cannot bypass the registry:** a model's plan is a list of fixed commands, each planned again by the
    fixed planner and run through the runtime's gate, and a step that names its own route cannot lower its tier (the
-   existing tests, named in the PR). I-9, a step taken by an actor branch, stays listed until Ahmad decides it.
+   existing tests, named in the PR). I-9, a step taken by an actor branch, is fixed and tested in its own PR before
+   C1.1 (Q6).
 8. **The directive's eleven conditions** (normal run, invalid parameters, missing permission, pending approval,
    read-only, dry run, cancellation, timeout, repeated execution, partial failure, recovery) are covered by tests for
    each migrated family, existing or new, listed in the PR; fixtures only, nothing destructive or externally visible.
-9. **Documentation:** `docs/CAPABILITIES.md` (generated) shows category, effects, rollback and reversibility;
-   `docs/ARCHITECTURE.md` describes the data, the conformance test and the exceptions.
-10. **Evidence in each PR:** the commands, the full-suite count, the review, the exact tested commit; merged only on
+9. **Audit metadata (Q2, Q4):** every record `Runtime._log` writes carries `category`, `effects`, `reversible`,
+   `rollback`, `step_tier` and `contract_schema`; no new key holds the person's words or a page's text; `recall`,
+   `classify`, `supervise` and "what failed" read a pre-C1 file and a new one alike (tests).
+10. **The gate checks the contracts (C1.5):** `scripts/gate.py` fails when a capability lacks a field, a site of the
+    four C0.x kinds has no entry, or a difference between data and rule is not a named exception.
+11. **Documentation:** `docs/CAPABILITIES.md` (generated) shows category, effects, rollback, reversibility and the
+    schema version; `docs/ARCHITECTURE.md` describes the data, the conformance test and the exceptions.
+12. **Evidence in each PR:** the commands, the full-suite count, the review, the exact tested commit; merged only on
     Ahmad's word.
 
 ## 8. After C1 (proposed milestones, not approved work)
@@ -576,52 +622,63 @@ The directive's C2–C5 are proposals; each needs its own design and approval.
 
 | Milestone | Proposed content | Depends on | Needs |
 |---|---|---|---|
-| C1 implementation (Stage 2) | C1.1–C1.5 (§6), each its own PR | this design | Ahmad's approval and the answers of §9 |
-| Safety fixes (§5.3) | each fix Ahmad chooses, in its own PR outside C1, failing test first; may land before C1.1 | Q6 | his word per item, before merge |
-| C2 execution lifecycle | the directive's states mapped onto `lifecycle_states.State` (ADR-0004); RFC-01 A1–A3 if its implementation is approved | C1 | a C2 design; RFC-01 implementation approval |
+| Safety fixes (§5.3) | all nine (Q6), each in its own PR outside C1: first I-1, I-4, I-5, I-9, then I-3, all before C1.1; then I-8, I-2, I-6, I-7 | Q6 (decided) | before the code of each: its old behaviour, proposed behaviour and regression tests written down; a failing test first; an independent review; Ahmad's word before merge |
+| C1 implementation (Stage 2) | C1.1–C1.5 (§6), each its own PR | this design (approved on a condition, Q1) and the five critical fixes merged | Ahmad's word on each step |
+| C2 execution lifecycle | the directive's states mapped onto `lifecycle_states.State` (ADR-0004); RFC-01 A1–A3 if its implementation is approved; a per-action version reconsidered (Q4) | C1 | a C2 design; RFC-01 implementation approval |
 | C3 recovery and persistence | `rollback` read by a spoken undo; `move_download`'s undo on the file journal; D-3 | C1.2 | a C3 design |
 | C4 browser reliability | Bridge pairing, reconnection, window and tab targeting, failure handling | – | live acceptance with Ahmad |
 | C5 controlled autonomous workflows | autopilot only through registered capabilities and owner actions | C1, C2 | a C5 design |
 | Stability and security validation | live acceptance D-8: MIC-06 to MIC-12, safe direct and background speech with the real microphone, dictation and pending-approval isolation, the two-hour run, memory pressure; D-7 (earlyoom, needs sudo) | – | Ahmad at the machine; sudo only with his separate approval |
 | Stage 5 documentation | README explain routing (§0), the `codehelp` docstring (I-1), the permission tables of the user guide | – | a docs-only PR |
 
-## 9. Decisions for Ahmad
+## 9. Decisions (Ahmad, 2026-11-16)
 
-C1 answers no open RFC question. It needs one amendment to RFC-01 (§3.3): `EffectKind` gains four kinds, and
-`OWNER_TIERS` becomes the owner table (one table: `rewrite_draft` added; `dictate_text` kept for unit A7), possibly in
-the new leaf module. RFC-01 Q4, the guard's scope, is unaffected: C1's effects use RFC-01's kind names and count a
-passing use, as RFC-01's guard would.
+Ahmad answered the seven questions on 2026-11-16 ("Voice OS — Stage 1 Approval and C1 Execution Directive"). The
+questions as first asked, with their options and recommendations, are in this file at `f7c8a31`. Each row gives his
+answer in his words and what it changes in this design. He added: "Do not introduce a replacement policy engine during
+C1" (§3.1).
 
-- **Q1. Approve the design?** One set of contracts: the 146 `Capability` contracts with the fields of §3.2, and owner
-  entries for the 60 paths outside the runtime (the 10 that ask in `src/`, all 60 in a test-held table); no new
-  engine, no folder moves; the steps of §6, each its own PR; C1 changes no decision, no spoken sentence and no
-  wake-word rule. *Recommendation: approve.*
-- **Q2. What reads `category`, `rollback`, `reversible` and most of `effects`?** ADR-0001 lets a field into `src/`
-  only with a runtime reader. (a) `Runtime._log` adds them as keys of each audit record (the audit log's rule allows
-  added keys, never renamed ones, `MIGRATION_STRATEGY.md:26`; a test feeds a pre-C1 file to `recall`, `classify`,
-  `supervise` and "what failed"); (b) they stay in test-held tables that fail on a capability without an entry, and
-  enter `src/` with C3's undo and a later audit change. *Recommendation: (a): the directive's category and audit
-  policy get a real reader, and nothing spoken changes.*
-- **Q3. Should an approval question say how to undo?** ("… You can undo it by saying …") It changes approval
-  wording, which stays as it is unless you authorise it. *Recommendation: not in C1; reconsider with C3.*
-- **Q4. A version per action?** (a) `revision`, recorded in the audit and in `ActionSpec` (a `SPEC_FORMAT` bump,
-  so a task stored under an older contract is planned again, `MIGRATION_STRATEGY.md:23`); (b) not now: tiers and
-  arguments are already checked again before every step, and `SPEC_FORMAT` stays the one version.
-  *Recommendation: (b) now, (a) with C2.*
-- **Q5. The effect kinds and the RFC-01 amendment:** RFC-01's eight (`keys`, `pointer`, `type`, `clipboard`, `spawn`,
-  `signal`, `file_write`, `cloud_send`) plus `memory`, `settings`, `schedule` and `network`; `OWNER_TIERS` as the one
-  owner table; and is the new leaf module RFC-01's `authz.py`? *Recommendation: yes to all three.*
-- **Q6. The inconsistencies of §5.3:** fix each in its own safety PR, outside C1 (a behaviour change, failing test
-  first, your word before merge), or keep it as a documented exception. *Recommendation:*
-  - Fix first, in separate PRs that may land before C1.1: I-1 (choices and summaries that send to a cloud model:
-    either ask like `ROUTED`, or at least need the name and send the option list only with `cloud_choice_text`),
-    I-4 (`propose_fix` uses the bound project), I-5 (task commands during dictation need the name) and I-3's click
-    labels (close, quit, exit and save at tier 2, like their keys).
-  - Decide: I-8 (should forgetting memory ask?) and I-9 (should a planned step skip the actor's branches?).
-  - Keep, documented: I-2, the configured behaviour, with the README corrected (Stage 5); I-6, which needs no change
-    once the contracts declare the effects.
-  - I-7 needs `read_report` made private, which changes what the audit keeps: only with your word.
-- **Q7. Refuse unknown owner actions at run time?** Today `question_refusal` refuses an unknown name only in
-  restricted modes, and the C0.x tests pin that (`tests/test_c0_ratchets.py:512`), so a refusal in ordinary mode is a
-  behaviour change, and Stop, halt and Quit would have to stay exempt. *Recommendation: not in C1.* C1 refuses an
-  unlisted path at build time (§3.3); a run-time default deny comes with RFC-01's gateway.
+| Q | Asked | Ahmad's answer | What it changes here |
+|---|---|---|---|
+| Q1 | Approve the design (§3, the steps of §6)? | "Approve conditionally": "Require a third independent review of the latest fixes before merging." | the status line; the third review is recorded in this batch's log; merged only on his word |
+| Q2 | What reads `category`, `rollback`, `reversible` and most of `effects`: (a) `Runtime._log`, (b) test-held tables? | "Audit log + validation tooling": "Record category, effects, reversibility and applicable authorization tier." | (a): `Runtime._log` writes the contract keys, plus `step_tier`, the tier the step was gated with (§3.2); the validation tooling is the conformance test, `contract_problem` and the gate's contract check (C1.5); acceptance 9 and 10 |
+| Q3 | Should an approval question say how to undo? | "No change": "Preserve existing approval sentences." | none: no approval sentence changes |
+| Q4 | A version per action? | "Not yet": "Use schema-level versioning initially." | `CONTRACT_SCHEMA` (§3.2, `version`), written into each audit record; the earlier C1.5, a per-action `revision`, is dropped, and C1.5 is now the gate's contract check |
+| Q5 | The effect kinds, `OWNER_TIERS` as the one owner table, and the new leaf module as RFC-01's `authz.py`? | "Approve with amendment": "Define explicit local, external, cloud, filesystem, UI, memory and irreversible effects." "Complete the RFC-01 amendment before implementation depends on it." | `effects` and `reversible` required, with no default; the table after §3.2 maps the seven classes; the amendment is written as RFC-01 §11 and merges with this document |
+| Q6 | Fix the inconsistencies of §5.3, each in its own PR, or keep them as documented exceptions? | "Fix all nine, prioritized": "Address the highest-risk authorization gaps first." "Remediate all nine identified authorization inconsistencies using separately reviewed changes." | the order below; C1.1 starts after the five critical fixes; each fix removes its named exception (§4.4) |
+| Q7 | Refuse unknown owner actions at run time? | "Reject at build time": "Also fail closed at runtime if an unknown action is encountered." | §3.3: the owner-table lookup fails closed in every mode (C1.3), a behaviour change for unknown names only; acceptance 2 |
+
+**The fixes (Q6).** Each is its own PR outside C1. Before its code, the PR states the old behaviour, the proposed
+behaviour and the regression tests (Ahmad: "For changes affecting user-visible authorization behavior, document the
+old behavior, proposed behavior and regression coverage before implementation"). Then a failing test, an independent
+review, and his word before merge. Wake-word and approval behaviour stay as they are except where the approved fix
+itself requires a change, and no automated test stands in for live microphone behaviour.
+
+| Order | Finding (§5.3) | Ahmad's requirement | When |
+|---:|---|---|---|
+| 1 | I-1: data sent to cloud models at tier 0–1 | "Require authorization before transmitting user or page content" | before C1.1 |
+| 2 | I-4: `propose_fix` sends the last test run's project | "Bind execution to the exact approved project" | before C1.1 |
+| 3 | I-5: task commands act during dictation | "Ensure dictated content cannot unexpectedly execute commands" | before C1.1 |
+| 4 | I-9: a planned step taken by the actor outside the gate | "Enforce the authorization gate on every execution path" | before C1.1 |
+| 5 | I-3: the same operation at different tiers | "Normalize equivalent UI and keyboard operations" | before C1.1 |
+| 6 | I-8: irreversible forgets ask nothing | "Require explicit authorization" | after the five |
+| 7 | I-2: the person's words go to the configured chain | "Make remote processing visible and policy-controlled" | after the five |
+| 8 | I-6: reads that act or keep | "Classify and govern actual effects" | after the five; it needs C1.1's declared effects |
+| 9 | I-7: privacy flags differ for the same words | "Apply appropriate minimization and retention controls" | after the five |
+
+**Still open after these answers:**
+
+- Each fix's exact behaviour (what is asked, in which words, when, and what needs the name) is set in its own PR,
+  before any code, as above. For I-1, for one: whether choices and page summaries ask every time like `ROUTED`, need
+  the name, or keep the person's words on this machine.
+- The 11 smaller items of §5.3 are not among the nine. Each stays reported until Ahmad decides it.
+- When the four later fixes land relative to C1.1–C1.5 (I-6 needs C1.1's declared effects).
+- Q2 for the paths outside the runtime: their hand-written records gain the contract keys with D1's one audit
+  interface, not in C1, and the 32 paths that write no record get none in C1 (§3.2, `audit_policy`; §5.2).
+- D2's open question (whether the spoken words must name a tier-3 action) is not touched by these answers.
+
+**The RFC-01 amendment (Q5)** is RFC-01 §11, merged with this document. `EffectKind` gains `memory`, `settings`,
+`schedule` and `network`, and the seven classes map as in the table after §3.2. `OWNER_TIERS` becomes the one owner
+table: `("actor", "rewrite_draft"): 2` is added, and `("field", "dictate_text"): 1` is kept for unit A7. From C1.3, a
+pair that is not listed is refused in every mode (Q7). `authz.py` is C1's leaf module. RFC-01 Q4, the guard's scope,
+is unaffected: the four new kinds are declared, not guarded.
