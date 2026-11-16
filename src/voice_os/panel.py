@@ -165,7 +165,7 @@ def intro_text(hands_free: bool) -> str:
         return (
             "I'm Layla. No button needed. Simple commands such as “open Firefox”, “scroll down” or “what can I "
             "say” need no name; for anything else say my name first (“Layla, search for robotics”), then more "
-            "commands need no name until 30 seconds of quiet. Talk around you is ignored.\n"
+            "commands need no name until 30 seconds of quiet. Other talk around you is ignored.\n"
             "Say “pause listening” or click Pause to turn the microphone off."
         )
     return (

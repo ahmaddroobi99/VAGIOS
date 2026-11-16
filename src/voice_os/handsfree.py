@@ -3,8 +3,9 @@
 It is on unless you turned it off (the window's switch, settings.json, or
 "hands free off"); the window and the orb say the microphone is on. Simple
 commands are direct (Ahmad, 2026-11-14, "safe direct"): one whole fixed
-command phrase that needs no approval and is no click or writing ("open
-firefox", "scroll down", "what can I say"; direct) acts without her name.
+command phrase whose tier the words fix at 0 or 1 and that is no click, no
+writing and changes no data ("open firefox", "scroll down", "what can I
+say"; direct) acts without her name.
 Anything else starts with her name: "Layla", "hey Layla", "hi Layla", "hello
 Layla", "ok Layla"; the older names "AIOS", "hey AIOS" and "computer" still
 work. For FOLLOW_SECONDS after the reply to a named command the next words
@@ -84,6 +85,15 @@ _HELP_WITH = re.compile(r"^help with [a-z ]+$")
 _CLICKS = frozenset({"click_control", "click_hint", "click_pointer"})
 # Fixed phrases the actor takes as the start of writing (an email, a text into a page or a file): her name needed.
 _WRITES = frozenset({"new email", "write an email", "gmail compose"})
+# A tier decided at run time from arguments bound then (a cloud route, the list item opened, the link played) is not
+# known from the words, so such a capability needs her name. Key actions and key presses take their tier from the
+# keys said, so they may act (reviewed 2026-11-14); a new capability like that needs the same review to be added.
+_TIER_FROM_WORDS = frozenset({"key_action", "press_keys"})
+# Simple commands that delete, cancel, overwrite or send something still need her name (Ahmad, 2026-11-14), as does
+# anything that changes what Voice OS keeps (Capability.stores).
+_CHANGES_DATA = frozenset({"discard_change", "cancel_agent_job", "cancel_agent_pipeline", "copy_selection",
+                           "summarize_page", "summarize_it"})
+_CHANGES_DATA_ACTIONS = frozenset({("page_control", "close_tab")})
 
 
 def addressed(heard: str) -> tuple[str, bool]:
@@ -128,8 +138,9 @@ def addressed(heard: str) -> tuple[str, bool]:
 def direct(text: str) -> bool:
     """Whether ``text`` acts without her name outside a conversation (Ahmad, 2026-11-14, "safe direct"): one whole
     fixed command phrase (parse.is_command_phrase) whose plan needs no approval (tier 0 or 1, computed by the
-    runtime's planner from the words alone) and is no click, or one of _DIRECT_CONTROLS or "help with …".
-    Commands with words of your own, sentences of several, autopilot goals, writing and anything that asks first
+    runtime's planner from the words alone, and no capability whose tier is bound at run time) and is no click, no
+    writing, no recipe and changes no data (_CHANGES_DATA, Capability.stores), or one of _DIRECT_CONTROLS or "help
+    with …". Commands with words of your own, sentences of several, autopilot goals and anything that asks first
     need her name."""
     if not is_command_phrase(text) or text in _WRITES:
         return False
@@ -139,13 +150,29 @@ def direct(text: str) -> bool:
     from voice_os.runtime import plan
     from voice_os.task import Task
 
-    if COMPOSE.match(text) or WRITE_INTO.match(text):
+    from voice_os.installcap import browser_capabilities
+    from voice_os.recipes import recipe
+
+    if COMPOSE.match(text) or WRITE_INTO.match(text) or recipe(text) is not None:
+        # The actor takes these before the runtime: writing, or a recipe's plan (autopilot).
         return False
     try:
         task = plan(strip_aios(text), library=None)
     except Exception:
         return False
-    return isinstance(task, Task) and task.risk <= 1 and not any(step.capability in _CLICKS for step in task.steps)
+    if not isinstance(task, Task) or task.risk > 1:
+        return False
+    table = browser_capabilities()
+    for step in task.steps:
+        capability = table.get(step.capability)
+        if capability is None or step.capability in _CLICKS or step.capability in _CHANGES_DATA or capability.stores:
+            return False
+        if (step.capability, str(step.arguments.get("action", ""))) in _CHANGES_DATA_ACTIONS:
+            return False
+        bound_later = capability.bind is not None or bool(capability.bound_arguments)
+        if capability.tier_of is not None and bound_later and step.capability not in _TIER_FROM_WORDS:
+            return False
+    return True
 
 
 def _for_her(text: str) -> bool:
@@ -281,8 +308,6 @@ class Gate:
             return None
         if text in _STOP:
             return text
-        if actor.field.drafting or actor.writer.drafting or actor.page.drafting:
-            return text
         waiting = (
             actor.runtime.pending is not None or actor.field.awaiting_confirmation or actor.forms.pending is not None
             or actor.approvals.waiting() is not None
@@ -295,9 +320,12 @@ class Gate:
             self.follow_until = 0.0
             return None
         if waiting:
-            # While an approval waits only its answers, stop and speech with her name act: anything else would take
-            # the question's place, so the next "approve" would grant that instead (review of 2026-11-14).
+            # While an approval waits only its answers, stop and speech with her name act, dictation included:
+            # anything else would take the question's place, so the next "approve" would grant that instead, or would
+            # change words already asked about (reviews of 2026-11-14).
             return None
+        if actor.field.drafting or actor.writer.drafting or actor.page.drafting:
+            return text
         if self.clock() < self.follow_until:
             if is_command_phrase(text) or _is_command(text):
                 self.follow_until = self.clock() + FOLLOW_SECONDS

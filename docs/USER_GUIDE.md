@@ -49,7 +49,8 @@ Layla, hands free on
 ```
 
 The choice is saved at once, so from then on she listens whenever she runs. Since 2026-11-14 a simple command needs no
-name: one fixed command that needs no approval, such as `open Firefox`, `scroll down` or `what can I say`. Anything
+name: one fixed command that needs no approval and changes no data, such as `open Firefox`, `scroll down` or `what
+can I say`. Anything
 else starts with her name: a command with your own words, several at once, anything that asks for approval, writing,
 autopilot and questions, and `Layla, approve submit`.
 `Layla, hands free off` turns it off again. Other phrasings work too: `turn on hands free`, `go hands free`,
@@ -143,8 +144,8 @@ from the menu, each start and stop is written with its reason to `state/logs/pan
 
 ### Hands-free, the default
 
-A simple command needs no name (2026-11-14): one whole fixed command that needs no approval and is no click or
-writing, such as `open Firefox`, `scroll down`, `pause the video` or `what can I say`. It does not start the 8-second
+A simple command needs no name (2026-11-14): one whole fixed command that needs no approval and is no click,
+writing or change to data (forget, discard, cancel, copy, summarize, close a tab), such as `open Firefox`, `scroll down`, `pause the video` or `what can I say`. It does not start the 8-second
 window or the conversation below, and while an approval waits it does not count. For anything else, say the name and
 the command in one go:
 
@@ -207,7 +208,7 @@ only the orb showing there is no hold to talk; the orb's left click turns hands-
 | Circle | First line | Meaning |
 |---|---|---|
 | Grey | Microphone off · click to listen | Not listening. |
-| Red | Say a command | Hands-free: the microphone is on. |
+| Red | Say “Layla” or a simple command | Hands-free: the microphone is on. |
 | Red, pulsing | Listening… | Recording while you hold Space. |
 | Orange, pulsing | Working…, or the words it heard | A command runs. |
 | Blue, pulsing | Speaking | The reply is being spoken. |

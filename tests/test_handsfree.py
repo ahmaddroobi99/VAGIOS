@@ -118,6 +118,13 @@ class GateTests(unittest.TestCase):
             ("open the door", None), ("close it", None), ("press enter", None), ("where did i put my keys", None),
             ("take over the world", None), ("do it for me please", None), ("lay it on the table", None),
             ("thank you", None), ("what is a kalman filter", None), ("approve submit", None),
+            # Review round 2: a tier bound at run time (a cloud route, the list item, the link), a recipe (autopilot),
+            # and, Ahmad's choice, anything that deletes, cancels, overwrites or sends data.
+            ("explain the architecture", None), ("why did the tests fail", None), ("open it", None),
+            ("play the first video", None), ("find a dark theme", None), ("forget that", None),
+            ("that is wrong", None), ("close this tab", None), ("copy that", None), ("summarize this page", None),
+            ("discard the change", None), ("cancel the pipeline", None),
+            ("zoom in", "zoom in"), ("press escape", "press escape"), ("pause the video", "pause the video"),
         ):
             with self.subTest(heard=heard):
                 self.assertEqual(Gate(self.clock).admit(heard, self.actor), admitted)
@@ -126,6 +133,9 @@ class GateTests(unittest.TestCase):
         # The words after it count only if they are a simple command too (review of 2026-11-14: a command said nearby
         # had opened 8 s in which any words, a question included, acted).
         self.assertEqual(self.gate.admit("open you tube", self.actor), "open you tube")
+        # Right after it, the tier-3 words are not named by it (review round 2: checked after other words, a gate
+        # that took the command as her name went unnoticed).
+        self.assertIsNone(self.gate.admit("approve submit", self.actor))
         self.gate.acted()
         self.clock.now += 1
         self.assertIsNone(self.gate.admit("robotics", self.actor))
@@ -248,6 +258,15 @@ class GateTests(unittest.TestCase):
         # and the next approve would grant it (review of 2026-11-14). With her name it does.
         self.assertIsNone(self.gate.admit("scroll down", self.actor))
         self.assertEqual(self.gate.admit("a i o s scroll down", self.actor), "scroll down")
+        # Dictation too: while it waits, dictated words are not typed and cannot take its place; answers still count
+        # (review round 2: a nearby "send it" replaced the person's own tier-3 question during dictation).
+        self.actor.field.drafting = True
+        self.assertIsNone(self.gate.admit("hello there", self.actor))
+        self.assertIsNone(self.gate.admit("send it", self.actor))
+        self.assertEqual(self.gate.admit("reject", self.actor), "reject")
+        self.actor.runtime.pending = None
+        self.assertEqual(self.gate.admit("hello there", self.actor), "hello there")
+        self.actor.field.drafting = False
 
     def test_approve_submit_needs_her_name_even_while_an_approval_waits(self):
         # Tier 3 (send, submit, push, delete) is never granted by speech that did not address her (SPEC Appendix A
@@ -361,26 +380,50 @@ class DefaultTests(unittest.TestCase):
 
 
 class DirectPhraseTests(unittest.TestCase):
-    def test_every_phrase_that_acts_without_her_name_needs_no_approval(self):
-        """Over every fixed command phrase: what acts without her name (handsfree.direct) plans to tier 0 or 1 and is
-        no click and no writing, or is one of the window's own controls. The count is pinned, so a phrase added to the
-        grammar is looked at before it acts on speech nearby (Ahmad's "safe direct", 2026-11-14)."""
-        from voice_os.handsfree import _CLICKS, _DIRECT_CONTROLS, _HELP_WITH, _WRITES, direct
+    def test_every_phrase_that_acts_without_her_name_is_simple(self):
+        """Over every fixed command phrase, judged with constants of this test's own (not the module's): what acts
+        without her name (handsfree.direct) is one of the window's controls, or plans to tier 0 or 1 from its words with
+        no click, no writing, no recipe, nothing that changes data and no tier bound at run time other than the keys
+        said (Ahmad's "safe direct", 2026-11-14, and review round 2)."""
+        from voice_os.handsfree import direct
+        from voice_os.installcap import browser_capabilities
         from voice_os.parse import command_phrases, strip_aios
+        from voice_os.ptt import COMPOSE, WRITE_INTO
+        from voice_os.recipes import recipe
         from voice_os.runtime import plan
         from voice_os.task import Task
 
+        controls = {"what can i say", "help", "pause listening", "hands free on", "hands free off", "hands free mode",
+                    "hands free mode on", "hands free mode off", "enable hands free", "disable hands free",
+                    "go hands free", "always listen"}
+        clicks = {"click_control", "click_hint", "click_pointer"}
+        changes_data = {"discard_change", "cancel_agent_job", "cancel_agent_pipeline", "copy_selection",
+                        "summarize_page", "summarize_it"}
+        keys_said = {"key_action", "press_keys"}
+        table = browser_capabilities()
         acting = [phrase for phrase in sorted(set(command_phrases())) if direct(phrase)]
         wrong = []
         for phrase in acting:
-            if phrase in _DIRECT_CONTROLS or _HELP_WITH.match(phrase):
+            if phrase in controls or phrase.startswith("help with "):
                 continue
             task = plan(strip_aios(phrase), library=None)
-            if (not isinstance(task, Task) or task.risk > 1 or phrase in _WRITES
-                    or {step.capability for step in task.steps} & _CLICKS):
+            if (not isinstance(task, Task) or task.risk > 1 or phrase in {"new email", "write an email", "gmail compose"}
+                    or COMPOSE.match(phrase) or WRITE_INTO.match(phrase) or recipe(phrase) is not None):
                 wrong.append(phrase)
+                continue
+            for step in task.steps:
+                capability = table[step.capability]
+                bound_later = capability.bind is not None or bool(capability.bound_arguments)
+                if (step.capability in clicks or step.capability in changes_data or capability.stores
+                        or (step.capability == "page_control" and step.arguments.get("action") == "close_tab")
+                        or (capability.tier_of is not None and bound_later and step.capability not in keys_said)):
+                    wrong.append(phrase)
         self.assertEqual(wrong, [])
-        self.assertEqual(len(acting), 449)
+        # Not a count pinned to the grammar (config/spoken-names.txt adds phrases): enough simple commands act.
+        self.assertGreater(len(acting), 300)
+        for phrase in ("open firefox", "scroll down", "zoom in", "pause the video", "what can i say", "hands free off"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, acting)
 
 
 class LampTests(unittest.TestCase):

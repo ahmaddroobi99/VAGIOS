@@ -118,7 +118,7 @@ class IdentityTests(unittest.TestCase):
         entry = entry_text(Path("/home/ahmad/Desktop/OS/voice-os"), autostart=False)
         self.assertIn("\nName=Layla\n", entry)
         self.assertNotIn("Name=Voice OS", entry)
-        self.assertEqual(TITLES["Hands-free"], "Say a command")
+        self.assertEqual(TITLES["Hands-free"], "Say “Layla” or a simple command")
         self.assertIn("I'm Layla", intro_text(True))
         self.assertIn("“open Firefox”", intro_text(True))
         self.assertIn("“Layla, search for robotics”", intro_text(True))

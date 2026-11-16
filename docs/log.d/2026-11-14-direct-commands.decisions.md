@@ -48,3 +48,25 @@ his choice of "safe direct".
   approval waits is ignored again, as on `main`, and an unnamed simple command is ignored then too; a simple command
   opens no window and never names her for "approve submit"; after "that's all" an own-word command needs her name;
   the 449-phrase pin. Wording assertions in `test_layla` and `test_handsfree` follow the new texts.
+
+## 2026-11-15 — Review round 2: request changes; all taken, one more answer from Ahmad
+
+- **R2-1 (blocking), tiers bound at run time:** `direct()` judged the tier from the words, but a cloud route makes the
+  explain/propose/describe capabilities tier 2 at run time (the review showed a nearby voice could start and approve
+  sending project files to a cloud model), "open it" takes the tier of the list item, and "play the … video" rises to
+  tier 3 for a download link (18 phrases). Now default deny: a capability whose `tier_of` reads arguments bound at run
+  time (`bind` or `bound_arguments`) needs her name; key actions and key presses are the reviewed exception (their
+  tier comes from the keys said).
+- **R2-2, recipes:** three phrases matched a recipe the actor runs as an autopilot plan ("find a dark theme" and two
+  more); `direct()` now refuses any phrase `recipes.recipe` matches.
+- **R2-5, Ahmad's answer (2026-11-15):** simple commands that delete, cancel, overwrite or send data need her name:
+  the memory changes (`Capability.stores`), "discard the change", the job and pipeline cancels, "copy that", the
+  summaries (cloud) and "close this tab" (13 phrases).
+- **R2-4, dictation (already on `main`):** the waiting-approval guard now comes before the dictation branch: while an
+  approval waits, dictated words are not typed and cannot take its place; answers, stop and named speech still act.
+- **R2-3, R2-6, R2-7:** the M5 check now comes right after the unnamed command; the texts say "other talk" is ignored,
+  the README's "only these act" list names simple commands, the orb reads "Say “Layla” or a simple command"; the phrase
+  test uses constants of its own and no longer pins a count that `config/spoken-names.txt` can change.
+- **Result:** 415 of the 759 fixed phrases act without her name.
+- **Noted, outside this change:** README's paragraph on "explain the project architecture" says it stays on this
+  computer, while `config/agent.txt` routes it to OpenRouter first (pre-existing; for a later fix).
