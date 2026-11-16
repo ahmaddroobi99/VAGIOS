@@ -163,9 +163,9 @@ def intro_text(hands_free: bool) -> str:
     """The first words in the conversation pane, for the way Voice OS is listening."""
     if hands_free:
         return (
-            "I'm Layla. No button and no name needed: just say what you want, such as “open Firefox” or "
-            "“what can I say”. Talk that is no command is ignored; for a question, say my name first "
-            "(“Layla, what is a Kalman filter”). Approve submit needs my name or the button.\n"
+            "I'm Layla. No button needed. Simple commands such as “open Firefox”, “scroll down” or “what can I "
+            "say” need no name; for anything else say my name first (“Layla, search for robotics”), then more "
+            "commands need no name until 30 seconds of quiet. Talk around you is ignored.\n"
             "Say “pause listening” or click Pause to turn the microphone off."
         )
     return (
@@ -518,8 +518,8 @@ class Panel:
         self.talk = Gtk.Button(label=talk_label(self.hands_free_on))
         self.talk.get_style_context().add_class("talk")
         self.talk.set_size_request(-1, 60)
-        self.talk.set_tooltip_text("Turns listening on or off. Say a command; no name is needed, and talk that is "
-                                   "no command is ignored. Holding Space still records once.")
+        self.talk.set_tooltip_text("Turns listening on or off. Simple commands need no name; say “Layla” first for "
+                                   "anything else. Holding Space still records once.")
         self.talk.connect("clicked", lambda *_: self._flip_listening())
         self.talk.connect("key-press-event", self._key_press)
         self.talk.connect("key-release-event", self._key_release)
@@ -599,8 +599,8 @@ class Panel:
         self._sync_login_toggle()
         self.login_toggle.connect("toggled", self._toggle_autostart)
         self.listen_toggle = Gtk.CheckButton(label="Hands-free: listen for commands")
-        self.listen_toggle.set_tooltip_text("Keeps the microphone on. After “Layla” and a command, commands need no name "
-                                            "until 30 seconds of quiet.")
+        self.listen_toggle.set_tooltip_text("Keeps the microphone on. Simple commands need no name; after “Layla” and a "
+                                            "command, more commands need none until 30 seconds of quiet.")
         self.listen_toggle.set_active(self.hands_free_on)
         self.listen_toggle.connect("toggled", self._toggle_hands_free)
         self.window_toggle = Gtk.CheckButton(label="Open this window when Layla starts")
@@ -887,7 +887,7 @@ class Panel:
         self.actor.halt()
         self.pause.set_label("Pause")
         if self.hands_free is not None and self.hands_free.running:
-            self._show("Hands-free", "Stopped. Still listening for “Layla”. The microphone is on.")
+            self._show("Hands-free", "Stopped. Still listening. The microphone is on.")
         else:
             self._show("Idle", "Stopped. The microphone is off.")
         self._apply_board()
@@ -1117,7 +1117,8 @@ class Panel:
                 return "Approval", f"Waiting for you: {self.actor.about_line()} Say approve or reject. The microphone is on."
             hint = self.actor.resume_hint()
             waiting = f" {hint}" if hint else ""
-            return "Hands-free", self.memory_note + "Listening for a command; no name needed." + waiting + " The microphone is on."
+            return "Hands-free", (self.memory_note + "Listening: simple commands need no name; say “Layla” first for "
+                                  "anything else." + waiting + " The microphone is on.")
         return "Idle", self._hint()
 
     def _flip_listening(self) -> None:

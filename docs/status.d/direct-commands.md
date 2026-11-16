@@ -1,10 +1,13 @@
 # Batch direct-commands (feat/direct-commands)
 
-- Milestone: Ahmad's request of 2026-11-14, "remove layla and make the command direct": in hands-free, commands need
-  no wake word; her name, voice and window title stay; tier 3 keeps "Layla, approve submit" or the button.
-- Scope: `handsfree.Gate.admit` (one condition), the words people see (orb, window, Settings switch, spoken reply),
-  README, user guide, architecture label; tests: one failing first, eight that pinned the old rule or words updated.
-- Checklist: failing test first [x]; change [x]; targeted tests [x] (13 files, 397 passed); whole suite [x] (2738 passed, 0 failed at e2080fc);
-  independent review [ ]; merge (needs Ahmad) [ ]; live check by Ahmad (MANUAL-PENDING) [ ].
-- Risks: speech nearby that is a command now acts (tier 0-1 at once; tier 2 asks and a nearby "approve" grants it;
-  tier 3 never without her name or the button).
+- Milestone: Ahmad's request of 2026-11-14, "remove layla and make the command direct", settled as "safe direct": in
+  hands-free a simple command (one fixed phrase, tier 0-1, no click or writing) needs no name; anything else starts
+  with her name; tier 3 keeps her name or the button.
+- Scope: `handsfree` (`direct`, `Gate.admit`: the simple-command branch, the waiting-approval guard), the words people
+  see (orb, window, Settings, spoken intro, help and replies, `status`), README, user guide, architecture diagrams;
+  tests for the rule, the review's cases and a 449-phrase pin.
+- Checklist: failing test first [x]; first version [x]; independent review round 1 [x] (request changes: B1, S1-S5);
+  Ahmad's choice [x] ("safe direct"); rework [x]; targeted tests [x] (14 files, 416 passed); whole suite [ ];
+  independent review round 2 [ ]; merge (needs Ahmad) [ ]; live check by Ahmad (MANUAL-PENDING) [ ].
+- Risks: a simple command said nearby acts (tier 0-1, fixed phrases only); nothing that asks first acts without her
+  name, and nothing at all while an approval waits.

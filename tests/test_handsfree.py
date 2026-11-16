@@ -13,7 +13,6 @@ from pathlib import Path
 
 from tests.test_dictation import Box, Desk, _actor
 from voice_os.awareness import open_windows, screen_line
-from voice_os.controls import refusal_line
 from voice_os.handsfree import CONVERSATION_SECONDS, FOLLOW_SECONDS, MIN_AUDIO_BYTES, Gate, HandsFree, addressed
 from voice_os.listen import segment
 from voice_os.screen import Word
@@ -104,39 +103,50 @@ class GateTests(unittest.TestCase):
         desk, _firefox, _page = _desk()
         self.actor = _actor(desk)
 
-    def test_a_command_needs_no_name_and_talk_still_is_ignored(self):
-        """Commands are direct (Ahmad, 2026-11-14): with no name said and no conversation going, a command, a sentence
-        of them or an autopilot goal acts, and starts the follow-up window as a named one does. Talk that is no
-        command, a question for the model and the tier-3 words still need her name."""
+    def test_a_simple_command_needs_no_name_and_nothing_else_does(self):
+        """Safe direct (Ahmad, 2026-11-14): with no name said and no conversation going, one whole fixed command phrase
+        that needs no approval acts. Commands with words of your own, sentences of several, autopilot goals, clicks,
+        writing, anything that asks first, questions for the model, approve submit and everyday talk do not."""
         for heard, admitted in (
-            ("open firefox", "open firefox"), ("scroll down", "scroll down"),
-            ("open firefox and go to git hub", "open firefox and go to git hub"),
-            ("autopilot play the second kalman filter video", "autopilot play the second kalman filter video"),
-            ("open reddit", "open reddit"), ("go to amazon", "go to amazon"),
-            ("search for robotics", "search for robotics"), ("hands free off", "hands free off"),
-            ("click send", "click send"),
-            ("so i told him the meeting moved", None), ("and i go to paris tomorrow", None),
-            ("and i go to amazon", None), ("lay it on the table", None), ("thank you", None),
-            ("what is a kalman filter", None), ("approve submit", None),
+            ("open firefox", "open firefox"), ("scroll down", "scroll down"), ("open reddit", "open reddit"),
+            ("go to git hub", "go to git hub"), ("hands free off", "hands free off"),
+            ("what can i say", "what can i say"), ("pause listening", "pause listening"),
+            ("open firefox and go to git hub", None), ("autopilot play the second kalman filter video", None),
+            ("search for robotics", None), ("go to amazon", None), ("click send", None), ("close this window", None),
+            ("new email", None), ("continue the plan", None), ("fix the failing tests", None), ("amy voice", None),
+            ("so i told him the meeting moved", None), ("and i go to paris tomorrow", None), ("go to paris", None),
+            ("open the door", None), ("close it", None), ("press enter", None), ("where did i put my keys", None),
+            ("take over the world", None), ("do it for me please", None), ("lay it on the table", None),
+            ("thank you", None), ("what is a kalman filter", None), ("approve submit", None),
         ):
             with self.subTest(heard=heard):
                 self.assertEqual(Gate(self.clock).admit(heard, self.actor), admitted)
+
+    def test_a_simple_command_without_her_name_opens_no_window_and_never_names_her(self):
+        # The words after it count only if they are a simple command too (review of 2026-11-14: a command said nearby
+        # had opened 8 s in which any words, a question included, acted).
         self.assertEqual(self.gate.admit("open you tube", self.actor), "open you tube")
+        self.gate.acted()
+        self.clock.now += 1
+        self.assertIsNone(self.gate.admit("robotics", self.actor))
+        self.assertIsNone(self.gate.admit("what is a kalman filter", self.actor))
+        self.assertIsNone(self.gate.admit("approve submit", self.actor))
+        self.assertEqual(self.gate.conversing(), 0)
+        # With her name the window opens as before.
+        self.assertEqual(self.gate.admit("a i o s open you tube", self.actor), "open you tube")
         self.gate.acted()
         self.clock.now += FOLLOW_SECONDS - 1
         self.assertEqual(self.gate.admit("robotics", self.actor), "robotics")
 
-    def test_commands_need_no_name_and_follow_ups_take_free_words(self):
-        # Commands are direct since 2026-11-14 (the name was needed before).
+    def test_simple_commands_need_no_name_and_follow_ups_after_her_name_need_none(self):
         self.assertEqual(self.gate.admit("open firefox", self.actor), "open firefox")
         self.assertEqual(self.gate.admit("a i o s open you tube", self.actor), "open you tube")
         self.clock.now += FOLLOW_SECONDS - 1
         self.assertEqual(self.gate.admit("search for robotics", self.actor), "search for robotics")
-        # Long past the conversation's quiet limit a command still needs no name; talk still does nothing.
+        # Past the conversation's quiet limit the name is needed again, except for a simple command (2026-11-14).
         self.clock.now += CONVERSATION_SECONDS + 1
-        self.assertEqual(self.gate.admit("open the second result", self.actor), "open the second result")
-        self.clock.now += CONVERSATION_SECONDS + 1
-        self.assertIsNone(self.gate.admit("so I told him the meeting moved", self.actor))
+        self.assertIsNone(self.gate.admit("open the second result", self.actor))
+        self.assertEqual(self.gate.admit("scroll down", self.actor), "scroll down")
 
     def test_the_window_restarts_after_a_reply_but_free_words_do_not_extend_it(self):
         self.assertEqual(self.gate.admit("a i o s open you tube", self.actor), "open you tube")
@@ -180,7 +190,7 @@ class GateTests(unittest.TestCase):
         self.assertIsNone(self.gate.admit("so I told him the meeting moved", self.actor))
         self.clock.now += CONVERSATION_SECONDS
         self.assertEqual(self.gate.conversing(), 0)
-        # Since 2026-11-14 a command needs no name after the conversation either (it was ignored before).
+        # Since 2026-11-14 a simple command needs no name after the conversation either (it was ignored before).
         self.assertEqual(self.gate.admit("scroll down", self.actor), "scroll down")
 
     def test_a_sentence_about_going_somewhere_is_no_command_in_the_conversation(self):
@@ -210,14 +220,15 @@ class GateTests(unittest.TestCase):
                 self.clock.now += FOLLOW_SECONDS + 1
                 self.assertEqual(gate.admit(heard, self.actor), admitted)
 
-    def test_thats_all_runs_nothing_and_closes_the_window_for_free_words(self):
-        self.assertEqual(self.gate.admit("open you tube", self.actor), "open you tube")
+    def test_thats_all_ends_the_conversation(self):
+        self.gate.admit("a i o s open you tube", self.actor)
         self.gate.acted()
+        self.clock.now += FOLLOW_SECONDS + 1
         self.assertIsNone(self.gate.admit("that's all", self.actor))
-        # Free words right after a command no longer count; commands still need no name (since 2026-11-14).
-        self.assertIsNone(self.gate.admit("robotics", self.actor))
+        # After it a command needs her name again, unless it is a simple one (since 2026-11-14).
+        self.assertIsNone(self.gate.admit("search for robotics", self.actor))
         self.assertEqual(self.gate.admit("scroll down", self.actor), "scroll down")
-        self.assertEqual(self.gate.admit("a i o s scroll down", self.actor), "scroll down")
+        self.assertEqual(self.gate.admit("a i o s search for robotics", self.actor), "search for robotics")
 
     def test_stop_always_works_and_the_name_alone_waits_for_the_command(self):
         self.assertEqual(self.gate.admit("stop", self.actor), "stop")
@@ -232,11 +243,11 @@ class GateTests(unittest.TestCase):
         self.actor.runtime.pending = object()
         self.assertEqual(self.gate.admit("approve", self.actor), "approve")
         self.assertEqual(self.gate.admit("reject", self.actor), "reject")
-        # Other talk while an approval waits is still ignored. A command acts without the name since 2026-11-14 (it
-        # was ignored before), and one Voice OS never runs is refused before planning, whoever said it.
-        self.assertIsNone(self.gate.admit("so i told him the meeting moved", self.actor))
-        self.assertEqual(self.gate.admit("delete everything", self.actor), "delete everything")
-        self.assertEqual(refusal_line("delete everything"), "I will not delete files by voice. Nothing was deleted.")
+        self.assertIsNone(self.gate.admit("delete everything", self.actor))
+        # While it waits, a simple command without her name does not act either: it would take the question's place,
+        # and the next approve would grant it (review of 2026-11-14). With her name it does.
+        self.assertIsNone(self.gate.admit("scroll down", self.actor))
+        self.assertEqual(self.gate.admit("a i o s scroll down", self.actor), "scroll down")
 
     def test_approve_submit_needs_her_name_even_while_an_approval_waits(self):
         # Tier 3 (send, submit, push, delete) is never granted by speech that did not address her (SPEC Appendix A
@@ -337,15 +348,39 @@ class DefaultTests(unittest.TestCase):
         self.assertTrue(hands_free_wanted({"hands_free": True}))
         # A saved choice to hold the button is kept.
         self.assertFalse(hands_free_wanted({"hands_free": False}))
-        self.assertIn("No button and no name needed", intro_text(True))
-        # Since 2026-11-14 commands need no name at all (before: none until 30 seconds of quiet).
-        self.assertIn("Talk that is no command is ignored", intro_text(True))
+        self.assertIn("No button needed", intro_text(True))
+        # Since 2026-11-14 simple commands need no name; others still start with it, then none for 30 seconds.
+        self.assertIn("need no name until 30 seconds of quiet", intro_text(True).replace("\n", " "))
+        self.assertIn("Simple commands such as “open Firefox”", intro_text(True))
         self.assertNotIn("Hold", intro_text(True))
         # The big button turns listening on and off; holding it is gone (Ahmad, 2026-11-01).
         self.assertTrue(talk_label(True).startswith("Listening"))
         self.assertEqual(talk_label(False), "Start listening")
         self.assertIn("what can I say", next_hint(True))
         self.assertIn("Start listening", intro_text(False))
+
+
+class DirectPhraseTests(unittest.TestCase):
+    def test_every_phrase_that_acts_without_her_name_needs_no_approval(self):
+        """Over every fixed command phrase: what acts without her name (handsfree.direct) plans to tier 0 or 1 and is
+        no click and no writing, or is one of the window's own controls. The count is pinned, so a phrase added to the
+        grammar is looked at before it acts on speech nearby (Ahmad's "safe direct", 2026-11-14)."""
+        from voice_os.handsfree import _CLICKS, _DIRECT_CONTROLS, _HELP_WITH, _WRITES, direct
+        from voice_os.parse import command_phrases, strip_aios
+        from voice_os.runtime import plan
+        from voice_os.task import Task
+
+        acting = [phrase for phrase in sorted(set(command_phrases())) if direct(phrase)]
+        wrong = []
+        for phrase in acting:
+            if phrase in _DIRECT_CONTROLS or _HELP_WITH.match(phrase):
+                continue
+            task = plan(strip_aios(phrase), library=None)
+            if (not isinstance(task, Task) or task.risk > 1 or phrase in _WRITES
+                    or {step.capability for step in task.steps} & _CLICKS):
+                wrong.append(phrase)
+        self.assertEqual(wrong, [])
+        self.assertEqual(len(acting), 449)
 
 
 class LampTests(unittest.TestCase):

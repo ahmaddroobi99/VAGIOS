@@ -1,16 +1,21 @@
-"""Listening without a button. Speech is found by its loudness; it is acted on when it is a command, or addressed.
+"""Listening without a button. Speech is found by its loudness; it is acted on when addressed, or a simple command.
 
 It is on unless you turned it off (the window's switch, settings.json, or
-"hands free off"); the window and the orb say the microphone is on. Commands
-are direct (Ahmad, 2026-11-14): a command, a sentence of commands or an
-autopilot goal acts without her name, judged as in the conversation mode it
-replaces, so a video or talk nearby that is no command still cannot act. Her
-name still addresses her ("Layla", "hey Layla", "hi Layla", "hello Layla",
-"ok Layla"; the older "AIOS", "hey AIOS" and "computer" still work), and a
-question for the model needs it ("Layla, what is a kalman filter"). For
-FOLLOW_SECONDS after the reply to a command the next words act even when they
-are no command, so "open YouTube" then "robotics" works; "that's all" closes
-that window. Without a command or her name, only these act: stop words, the words of a waiting approval or VS Code
+"hands free off"); the window and the orb say the microphone is on. Simple
+commands are direct (Ahmad, 2026-11-14, "safe direct"): one whole fixed
+command phrase that needs no approval and is no click or writing ("open
+firefox", "scroll down", "what can I say"; direct) acts without her name.
+Anything else starts with her name: "Layla", "hey Layla", "hi Layla", "hello
+Layla", "ok Layla"; the older names "AIOS", "hey AIOS" and "computer" still
+work. For FOLLOW_SECONDS after the reply to a named command the next words
+need no name, so "Layla, open YouTube" then "search for robotics" works.
+After that a conversation goes on for CONVERSATION_SECONDS of quiet: commands,
+sentences of commands and autopilot goals need no name, each one renewing it,
+while other speech is ignored; "that's all" ends it at once. A simple command
+said without her name opens neither. While an approval waits, only its
+answers, stop words and speech with her name act, so nothing said nearby can
+take the question's place. Without her name, only these act besides simple
+commands: stop words, the words of a waiting approval or VS Code
 question, and dictation while it is on (dictated words are typed into the
 proven field, as with the button). "approve submit" is the exception: it
 grants tier 3 (send, submit, push, delete), so it needs her name ("Layla,
@@ -33,6 +38,7 @@ not acted on, not shown, not kept.
 
 from __future__ import annotations
 
+import functools
 import re
 import time
 from collections.abc import Callable
@@ -43,8 +49,8 @@ from voice_os.parse import (AIOS_SOUNDS, LAYLA_WAKES, WAKES, heard_words, is_com
 from voice_os.text import normalize
 
 FOLLOW_SECONDS = 8.0
-# Conversation mode (Ahmad, 2026-11-01) let commands go without the name until this much quiet. Since 2026-11-14
-# commands never need it (Gate.admit), so the conversation only times Gate.conversing and what "that's all" ends.
+# Conversation mode (Ahmad, 2026-11-01): after her name and a command, more commands need no name until this much
+# quiet. Only command-shaped speech counts in it, so a video or a conversation nearby still cannot act.
 CONVERSATION_SECONDS = 30.0
 # Said in a conversation, these end it at once: the name is needed again.
 _DONE = frozenset({"that's all", "that is all", "thats all", "we are done", "that will be all", "end the conversation"})
@@ -68,6 +74,16 @@ HINT = "Say Layla, approve submit. Nothing has been sent."
 # own voice (longer than the window's 0.6 s echo guard) must not approve. Said once per waiting request.
 ECHO_GUARD_SECONDS = 2.5
 _ANSWERS = frozenset({"approve", "approve step", "approve submit", "reject", "reject step", "yes", "no", "yeah", "nope"})
+# Safe direct (Ahmad, 2026-11-14): without her name only a fixed command phrase that needs no approval acts (direct).
+# Of the phrases that are no plan, only these controls count: they change nothing outside Voice OS.
+_DIRECT_CONTROLS = frozenset({"what can i say", "help", "pause listening", "hands free on", "hands free off",
+                              "hands free mode", "hands free mode on", "hands free mode off", "enable hands free",
+                              "disable hands free", "go hands free", "always listen"})
+_HELP_WITH = re.compile(r"^help with [a-z ]+$")
+# A click's tier can rise once the control is found (Runtime._bind), so a click always needs her name.
+_CLICKS = frozenset({"click_control", "click_hint", "click_pointer"})
+# Fixed phrases the actor takes as the start of writing (an email, a text into a page or a file): her name needed.
+_WRITES = frozenset({"new email", "write an email", "gmail compose"})
 
 
 def addressed(heard: str) -> tuple[str, bool]:
@@ -106,6 +122,30 @@ def addressed(heard: str) -> tuple[str, bool]:
         if is_command_phrase(tail) or _is_command(tail):
             return tail, True
     return text, False
+
+
+@functools.lru_cache(maxsize=2048)
+def direct(text: str) -> bool:
+    """Whether ``text`` acts without her name outside a conversation (Ahmad, 2026-11-14, "safe direct"): one whole
+    fixed command phrase (parse.is_command_phrase) whose plan needs no approval (tier 0 or 1, computed by the
+    runtime's planner from the words alone) and is no click, or one of _DIRECT_CONTROLS or "help with …".
+    Commands with words of your own, sentences of several, autopilot goals, writing and anything that asks first
+    need her name."""
+    if not is_command_phrase(text) or text in _WRITES:
+        return False
+    if text in _DIRECT_CONTROLS or _HELP_WITH.match(text):
+        return True
+    from voice_os.ptt import COMPOSE, WRITE_INTO
+    from voice_os.runtime import plan
+    from voice_os.task import Task
+
+    if COMPOSE.match(text) or WRITE_INTO.match(text):
+        return False
+    try:
+        task = plan(strip_aios(text), library=None)
+    except Exception:
+        return False
+    return isinstance(task, Task) and task.risk <= 1 and not any(step.capability in _CLICKS for step in task.steps)
 
 
 def _for_her(text: str) -> bool:
@@ -254,18 +294,26 @@ class Gate:
             self.talk_until = 0.0
             self.follow_until = 0.0
             return None
+        if waiting:
+            # While an approval waits only its answers, stop and speech with her name act: anything else would take
+            # the question's place, so the next "approve" would grant that instead (review of 2026-11-14).
+            return None
         if self.clock() < self.follow_until:
             if is_command_phrase(text) or _is_command(text):
                 self.follow_until = self.clock() + FOLLOW_SECONDS
                 self.talk_until = self.clock() + CONVERSATION_SECONDS
                 self.renew = True
             return text
-        if is_command_phrase(text) or _is_goal(text) or (_is_command(text) and not _sounds_then_a_name(text)):
-            # Commands are direct (Ahmad, 2026-11-14): a command, a sentence of them or an autopilot goal needs no
-            # name, in a conversation or not. Talk that is no command is still ignored.
+        if self.clock() < self.talk_until and (is_command_phrase(text) or _is_goal(text)
+                                               or (_is_command(text) and not _sounds_then_a_name(text))):
+            # In the conversation, commands (or a sentence of them, or an autopilot goal) need no name.
             self.follow_until = self.clock() + FOLLOW_SECONDS
             self.talk_until = self.clock() + CONVERSATION_SECONDS
             self.renew = True
+            return text
+        if direct(text):
+            # Safe direct (Ahmad, 2026-11-14): a fixed command phrase that needs no approval acts without her name.
+            # It opens no follow-up window and no conversation: the words after it count only if they are one too.
             return text
         return None
 

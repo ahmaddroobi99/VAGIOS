@@ -372,7 +372,7 @@ def _check_optional() -> None:
     claude = Assistant().ready()
     print(f"Claude (ask claude to ...): {claude or 'key set'}")
     hands_free = hands_free_wanted(load_settings(STATE / "settings.json"))
-    print(f"Hands-free listening: {'on (say “Layla” and a command; no button)' if hands_free else 'off (hold the button to talk)'}")
+    print(f"Hands-free listening: {'on (simple commands need no name; others start with “Layla”)' if hands_free else 'off (hold the button to talk)'}")
     print(f"Start at login: {'on' if autostart_enabled() else 'off'}")
 
 
