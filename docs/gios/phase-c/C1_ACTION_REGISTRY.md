@@ -141,7 +141,7 @@ testing. The findings of §5 marked **verified** I checked again myself, with a 
 
 ### 2.2 The 60 acting paths outside the runtime
 
-| Class | Paths | Ask, at least in part | Registered twin | No `audit.jsonl` row | Examples |
+| Class | Paths | Ask, at least in part | Registered twin | No `audit.jsonl` row for the class's effect | Examples |
 |---|---:|---:|---:|---:|---|
 | desktop-input | 14 | 1 | 7 | 2 | Mousepad writing (type, scratch, read back, revision apply and undo); field dictation; VS Code and terminal agent dictation; second-launch raise; the prototype's dictation |
 | browser-input | 5 | 2 | 2 | 0 | page field click and typing; "apply the notes"; form fill; form submit |
@@ -164,10 +164,10 @@ testing. The findings of §5 marked **verified** I checked again myself, with a 
   settings or processes, the approval state); the steps a path hands to the runtime are logged by `Runtime._log`
   either way and do not count. The first count, 32, applied this unevenly: it left out the fix-loop lease, the
   sentences of several commands, compose and write-into-a-field, whose model requests have no row (third review).
-  For six of the 36 the approvals trail holds a related event (task cancel, pause and forget, the fix-loop lease, a
-  question's restarted deadline, the rewrite's question), and the prototype keeps an in-memory log. Most of the other
-  24 paths write hand-written records (`ptt.Actor._logged`, `FormSession._log`, the schedule rows) rather than
-  `Runtime._log`.
+  Several of the 36 leave a related event in the approvals trail instead: every question asked writes one
+  (`approvals.py:126`), and so do the fix-loop lease, a question's restarted deadline, and task cancel and pause when
+  they refuse a waiting request; the prototype keeps an in-memory log. Most of the other 24 paths write hand-written
+  records (`ptt.Actor._logged`, `FormSession._log`, the schedule rows) rather than `Runtime._log`.
 - No path outside the registry opens an address or moves or deletes the person's files (the pass). What they delete
   is Voice OS's own (stored tasks, schedules, `state/autopilot.json`, job folders, expired context, its own autostart
   entry). What they replace, without asking, is text in the field or draft in use: "clear it", and a phrase after
@@ -259,14 +259,15 @@ can and cannot be undone, and a kind would repeat the field).
   nothing is a named exception (the writer's revision undo, I-3). Only a test reads this table (ADR-0001's
   conformance clause).
 - **What the build refuses.** The test-held table comes with a ratchet over the four C0.x site kinds: a new broker
-  change, actor question, hand-written audit record or mode check outside `policy` fails the build until its path has
-  an entry. The ratchet counts sites per function (`tests/test_c0_ratchets.py:305-311`), and about 26 of the 60 paths
-  add no site of those kinds: about 21 have none (the settings switches, autostart, the bridge token, timers, Quit,
-  job watch, the context write-back …), and at least 5 more act only through the shared `ptt.Actor._logged`
-  (`ptt.py:1900`: field dictation's typing, editing and reading, page click and page typing). C1.3 therefore also
-  brings RFC-01's T5 forward (RFC-01 §7): pinned lists of the modules that call a `Desktop` effect method or import
-  `subprocess`, so a new module that acts fails the build. A new path inside a listed module is still caught only by
-  review until RFC-01's ratchets and effect guard exist (its T1–T5 and unit A8).
+  change, actor question, hand-written audit record or mode check outside `policy` fails the build until its path has an
+  entry. The ratchet counts sites per function (`tests/test_c0_ratchets.py:305-311`), and about 26 of the 60 paths add
+  no site of those kinds: about 21 have none (the settings switches, autostart, the bridge token, timers, Quit, job
+  watch, the context write-back …), and at least 5 more act only through the shared `ptt.Actor._logged` (`ptt.py:1900`:
+  field dictation's typing, editing and reading, page click and page typing). C1.3 therefore also brings RFC-01's T5
+  forward (RFC-01 §7): pinned lists of the modules that call a `Desktop` effect method or import `subprocess`, so a new
+  module that presses keys, clicks, types or starts a process fails the build; one that acts only through the network, a
+  model request or a file write does not. A new path inside a listed module is still caught only by review until
+  RFC-01's ratchets and effect guard exist (its T1–T5 and unit A8).
 - **What fails closed at run time (§9, Q7).** A registered capability already does: an unknown name is refused
   while planning and before a step, in every mode, and arguments that fail `registry.validate` are refused (§3.5;
   `argspec` makes that check typed, C1.4). C1.3 does the same for the owner actions in `src/`: each looks its pair up
@@ -595,23 +596,23 @@ starts from, and its PR states the counts it starts from.
 
 | Step | What | Reader | Proof of no behaviour change |
 |---|---|---|---|
-| C1.1 | the new leaf module (§3.3) with `EffectKind` (the kinds the 146 produce) and `CONTRACT_SCHEMA` 1; `effects` on all 146, checked by `contract_problem`; `stores` replaced by the `memory` effect; the conformance test of §4.4 with its named exceptions; the tier pins of the 17 rising capabilities | `Runtime._log` writes `effects` and `contract_schema` into each record of a registered capability's step, so every kind has a runtime reader from the start; `Runtime._begin_step` for `policy.gate` (`runtime.py:587`), `Runtime.spec_for` (`runtime.py:293`) and `handsfree.direct` (`handsfree.py:168`) read `memory`, as do the tests that read `stores` today (the C0.x `_acts` helper, `test_readonly_confirm_gap`, `test_handsfree`); the conformance test | the C0.x gate table (48 cells) and the 146 × 4 table unchanged; the 415 direct phrases identical; each exception pinned by name |
+| C1.1 | the new leaf module (§3.3) with `EffectKind` (the kinds the 146 produce) and `CONTRACT_SCHEMA` 1; `effects` on all 146, checked by `contract_problem`; `stores` replaced by the `memory` effect; the conformance test of §4.4 with its named exceptions; the tier pins of the 17 rising capabilities | `Runtime._log` writes `effects` and `contract_schema` into each record of a registered capability's step, so every kind has a runtime reader from the start; `Runtime._begin_step` for `policy.gate` (`runtime.py:587`), `Runtime.spec_for` (`runtime.py:293`) and `handsfree.direct` (`handsfree.py:168`) read `memory`, as do the tests that read `stores` today (the C0.x `_acts` helper, `test_readonly_confirm_gap`, `test_handsfree`); the conformance test | the C0.x gate table (48 cells) and the 146 × 4 table unchanged; the 415 direct phrases identical; each exception pinned by name; the audit readers (`recall`, `classify`, `supervise`, "what failed") pass on a pre-C1 file and on a new one, and the new keys hold contract data only, never the person's words |
 | C1.2 | `category`, `rollback` and `reversible` (required, Q5) on all 146; `CONTRACT_SCHEMA` 2 (Q4) | `Runtime._log` adds them and `step_tier` as keys of each record of a registered capability's step (Q2; the audit log's rule: keys only added, never renamed, `MIGRATION_STRATEGY.md:26`); the conformance test | the audit readers (`recall`, `classify`, `supervise`, "what failed") pass on a pre-C1 file and on a new one; no new key holds the person's words; no spoken line changes |
-| C1.3 | the owner table in `src/` (the 10 asking actions), looked up where they ask, failing closed (Q7); the test-held table of the 60 paths, with its ratchet over the C0.x sites | `question_refusal`, the forms and the writer (their tiers; an unlisted pair refused); the ratchet test | the C0.x counts and tables unchanged, except the unknown name of `tests/test_c0_ratchets.py:512`, now refused in ordinary mode too (Q7; a failing test first); the restricted-mode suites unchanged; `ptt.py` lines not above 1,943 |
+| C1.3 | the owner table in `src/` (the 10 asking actions), looked up where they ask, failing closed (Q7); the test-held table of the 60 paths, with its ratchet over the C0.x sites; RFC-01's T5 ratchet (§3.3) | `question_refusal`, the forms and the writer (their tiers; an unlisted pair refused); the ratchet test | the C0.x counts and tables unchanged, except the unknown name of `tests/test_c0_ratchets.py:512`, now refused in ordinary mode too (Q7; a failing test first); the restricted-mode suites unchanged; `ptt.py` lines not above 1,943 |
 | C1.4 | `argspec`, one family per PR, files first; `CONTRACT_SCHEMA` 3 with the first | `registry.validate` | the golden phrases plan identically; every validation refusal unchanged |
-| C1.5 | the development gate checks the contracts: a `contracts` check in `voice_os.devgate` runs the conformance test, the owner-table and T5 ratchets and the audit-key test on every gate run, next to its catalog check. It is the first pytest the default gate runs (today: every check but pytest, `scripts/gate.py:3`, `devgate.py:42-43`), and the gate's docstring says so; `docs/ARCHITECTURE.md` and the permission tables of `docs/USER_GUIDE.md` describe the contracts and the named exceptions (acceptance 11). The earlier C1.5, a per-action `revision`, is dropped (Q4) | `voice_os.devgate` (`scripts/gate.py`) | no runtime file changes; in a scratch copy, the gate fails on a capability without a field, on a new site of the four C0.x kinds or a new acting module without an entry, and on a registered step's record without a contract key |
+| C1.5 | the development gate checks the contracts: a `contracts` check in `voice_os.devgate` runs the conformance test, the owner-table and T5 ratchets and the audit-key test on every gate run, next to its catalog check. It is the first pytest the default gate runs (today: every check but pytest, `scripts/gate.py:3`, `devgate.py:42-43`), and the gate's docstring says so; `docs/ARCHITECTURE.md` and the permission tables of `docs/USER_GUIDE.md` describe the contracts and the named exceptions (acceptance 11). The earlier C1.5, a per-action `revision`, is dropped (Q4) | `voice_os.devgate` (`scripts/gate.py`) | no runtime file changes; in a scratch copy, the gate fails on a capability without a field, on a new site of the four C0.x kinds or a new module that presses keys, clicks, types or starts a process without an entry, and on a registered step's record without a contract key |
 
 ## 7. Acceptance criteria for C1
 
 1. **Complete contracts:** the 146 capabilities with `category`, `effects`, `rollback` and `reversible` set and valid
    (`contract_problem`); the 10 asking actions in the owner table; each of the 60 paths of §2.2 in the test-held
    table: 206 action locations in all. A test enumerates all three and fails on a missing or malformed entry.
-2. **Unknown actions refused, at build time and at run time (Q7):** an unregistered capability is refused while
-   planning and before a step, in ordinary, read-only and dry-run mode (tests); an owner action whose pair is not in
-   the owner table is refused in every mode before anything is asked or done, and Stop, halt and Quit are never
-   refused (tests); arguments that fail `registry.validate` are refused; a new acting path outside the runtime of the
-   four C0.x kinds, or a new module that acts (T5), fails the build without an entry (the others are caught by review
-   until RFC-01's ratchets exist, §3.3).
+2. **Unknown actions refused, at build time and at run time (Q7):** an unregistered capability is refused while planning
+   and before a step, in ordinary, read-only and dry-run mode (tests); an owner action whose pair is not in the owner
+   table is refused in every mode before anything is asked or done, and Stop, halt and Quit are never refused (tests);
+   arguments that fail `registry.validate` are refused; a new acting path outside the runtime of the four C0.x kinds, or
+   a new module that presses keys, clicks, types or starts a process (T5), fails the build without an entry (the others
+   are caught by review until RFC-01's ratchets exist, §3.3).
 3. **No behaviour change but the approved one:** the full suite passes; the C0.x tables (gate, actor questions,
    approval constants) are unchanged, except the unknown actor question in ordinary mode (Q7); the direct phrases
    (415 at `8fbc3bb`), the 19 controls included, are unchanged; no approval sentence changes (Q3).
@@ -634,8 +635,9 @@ starts from, and its PR states the counts it starts from.
    computed; records with no step or an unknown capability keep today's keys; no new key holds the person's words or
    a page's text; `recall`, `classify`, `supervise` and "what failed" read a pre-C1 file and a new one alike (tests).
 10. **The gate checks the contracts (C1.5):** `scripts/gate.py` fails when a capability lacks a field, a site of the
-    four C0.x kinds or a new acting module has no entry, a difference between data and rule is not a named
-    exception, or a registered step's record lacks a contract key (Ahmad's "audit metadata").
+    four C0.x kinds or a new module that presses keys, clicks, types or starts a process has no entry, a difference
+    between data and rule is not a named exception, or a registered step's record lacks a contract key (Ahmad's "audit
+    metadata").
 11. **Documentation:** `docs/CAPABILITIES.md` (generated) shows category, effects, rollback, reversibility and the
     schema version; `docs/ARCHITECTURE.md` describes the data, the conformance test and the exceptions.
 12. **Evidence in each PR:** the commands, the full-suite count, the review, the exact tested commit; merged only on
@@ -671,7 +673,7 @@ for him to confirm. He added: "Do not introduce a replacement policy engine duri
 | Q4 | A version per action? | "Not yet": "Use schema-level versioning initially." | `CONTRACT_SCHEMA` (§3.2, `version`), raised by C1.1, C1.2 and C1.4 and written into each audit record; the earlier C1.5, a per-action `revision`, is dropped, and C1.5 is now the gate's contract check |
 | Q5 | The effect kinds, `OWNER_TIERS` as the one owner table, and the new leaf module as RFC-01's `authz.py`? | "Approve with amendment": "Define explicit local, external, cloud, filesystem, UI, memory and irreversible effects." "Complete the RFC-01 amendment before implementation depends on it." | `effects` and `reversible` required, with no default; the table after §3.2 maps the seven classes; `cloud_send` and `network` defined by what leaves the machine; the amendment is RFC-01 §11, merged with this document. My readings: local computation is the stated empty set and irreversibility the `reversible` field, neither a kind; `settings` and `schedule` stay in the test-held table until something in `src/` produces them (ADR-0001) |
 | Q6 | Fix the inconsistencies of §5.3, each in its own PR, or keep them as documented exceptions? | "Fix all nine, prioritized": "Address the highest-risk authorization gaps first." "Remediate all nine identified authorization inconsistencies using separately reviewed changes." | the order below; C1.1 starts after the five critical fixes; each fix removes its named exception (§4.4) |
-| Q7 | Refuse unknown owner actions at run time? | "Reject at build time": "Also fail closed at runtime if an unknown action is encountered." | §3.3: the owner-table lookup fails closed in every mode (C1.3), a behaviour change for unknown names in ordinary mode only; RFC-01's T5 ratchet brought forward for the build; acceptance 2. My reading: an unknown action is a name in neither the registry nor the owner table. Words that match no command are not refused by this: they go to the question answer or the model plan (I-2, a fix decided), and each line of a plan is planned again and refused when unknown (§3.5). The build-time net sees the four C0.x site kinds and new acting modules; a new path inside a listed module is caught only by review (§3.3) |
+| Q7 | Refuse unknown owner actions at run time? | "Reject at build time": "Also fail closed at runtime if an unknown action is encountered." | §3.3: the owner-table lookup fails closed in every mode (C1.3), a behaviour change for unknown names in ordinary mode only; RFC-01's T5 ratchet brought forward for the build; acceptance 2. My reading: an unknown action is a name in neither the registry nor the owner table. Words that match no command are not refused by this: they go to the question answer or the model plan (I-2, a fix decided), and each line of a plan is planned again and refused when unknown (§3.5). The build-time net sees the four C0.x site kinds and, with T5, a new module that presses keys, clicks, types or starts a process; a new path inside a listed module, or a module that acts only through the network, a model request or a file write, is caught only by review (§3.3) |
 
 **The fixes (Q6).** Each is its own PR outside C1. Before its code, the PR states the old behaviour, the proposed
 behaviour and the regression tests (Ahmad: "For changes affecting user-visible authorization behavior, document the

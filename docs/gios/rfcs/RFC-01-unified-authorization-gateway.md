@@ -424,7 +424,7 @@ before implementation depends on it". This section is that amendment. It changes
 - the types of §4.2;
 - what `authz.py` holds (§4.1);
 - what unit A1 adds (§6);
-- and it brings one rule of A2 forward.
+- and it brings A2's refusal of an unlisted pair and the T5 ratchet (§7) forward.
 
 The gateway (§4.3), the effect guard (§4.6), the behaviour changes (§9) and the open questions (§10) are unchanged.
 The line numbers above are still those of `6c1265a`.
@@ -468,7 +468,9 @@ The first and the last of these are readings for Ahmad to confirm (C1 §9, Q5).
   keeps its place and its words.
 
 **`authz.py` is C1's leaf module.** C1.1 creates it with `EffectKind` and C1's `CONTRACT_SCHEMA`. Later C1 steps add the
-category set (C1.2), the owner table with its `Owner` set (C1.3) and `ArgSpec` (C1.4), each with its reader. A1 no
-longer creates the module: it adds `Verdict` and `verdict_for`, which `policy.gate` then calls. The request and grant
-types (`AuthorisationRequest`, `Scope`, `Grant`, `Decision`, `Refusal`) land with their first caller, A2 (ADR-0001).
-A1's equality test pins the owner table as amended here.
+category set (C1.2), the owner table (C1.3) and `ArgSpec` (C1.4), each with its reader. The owner table's `Owner` set
+holds only the owners that ask in `src/` today, actor, forms and writer; runtime, field and engine join when A2, A3 and
+A7 give them a caller (ADR-0001). A1 no longer creates the module: it adds `Verdict` and `verdict_for`, which
+`policy.gate` then calls. The request and grant types (`AuthorisationRequest`, `Scope`, `Grant`, `Decision`, `Refusal`)
+are not part of C1: they land with the gateway's units, A2 and A3, where their first runtime caller is (ADR-0001). A1's
+equality test pins the owner table as amended here.

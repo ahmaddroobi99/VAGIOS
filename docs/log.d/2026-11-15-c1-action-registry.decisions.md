@@ -100,7 +100,16 @@ Per-batch entry file (instead of editing docs/DECISIONS.md). Documentation only;
   - The no-audit-row count is now 36 under a stated rule: no `audit.jsonl` row for the effect of the path's class.
     The first count, 32, had applied it unevenly.
   - Its evidence for I-9 is added: `runtime.py:268-270`, and `ptt.py:1382-1384` for "run command" steps.
-  - Its fixes were not reviewed a fourth time.
+  - The same reviewer re-checked those corrections (`eab54c3`). Every item was resolved, and it found six small new
+    errors:
+    - the count of trail events: every question asked writes one, `approvals.py:126`;
+    - the column's name;
+    - A3, not A2, first calls the request types;
+    - `Owner` should hold only the three owners that ask;
+    - T5 catches only modules that press keys, click, type or start a process;
+    - §6 and RFC-01 §11 lagged behind §3.3.
+
+    All six are fixed in the next commit, which was not checked again.
 - **Choices made here, for Ahmad to see at the merge gate:**
   - irreversibility is the required `reversible` field, not a kind, and "local computation" is the stated empty set;
   - the hand-written records of the paths outside the runtime gain the contract keys with D1, not in C1;
