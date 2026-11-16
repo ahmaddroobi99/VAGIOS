@@ -23,3 +23,15 @@ All runs under `flock /home/ahmad/Desktop/OS/state/pytest.lock` with `/home/ahma
   The run left 0 entries in its `TMPDIR` (#52). PASS. Output: `state/backups/program/phase-c/fullrun-e2080fc.txt`,
   `verify-direct-commands.txt`.
 - Not run: anything live. Saying commands to the real microphone without the name is MANUAL-PENDING (Ahmad).
+
+## 2026-11-14/15 — "safe direct" after the review (`3ce660d`, on main `c9aed30`)
+
+- Measured with `handsfree.direct` (not a test): `scripts/voice_eval.py`'s 36 must-not-act sentences: 0 act without
+  the name; the review's 21 risky everyday sentences: 0; 18 wanted commands: 15 (the 3 needing the name are an
+  own-word search, a click and a sentence of two commands). Of 759 fixed phrases, 449 act without the name.
+- The fourteen files that touch the gate, window, orb, Layla, speech, approvals and the C0.x ratchets: **416 passed,
+  922 subtests passed** in 28.56 s. PASS.
+- Whole suite at `3ce660d`: **2740 passed, 0 failed**, 6971 subtests passed in 388.06 s (main's 2,737 plus 3 tests;
+  the rule's own test holds 30 cases as subtests). `ruff`, `mypy --strict src` clean; `scripts/gate.py --committed`
+  OK (1 advisory). The run left 0 entries in its `TMPDIR`. PASS. Output: `state/backups/program/phase-c/
+  fullrun-3ce660d.txt`, `verify-direct-commands-r2.txt`.
