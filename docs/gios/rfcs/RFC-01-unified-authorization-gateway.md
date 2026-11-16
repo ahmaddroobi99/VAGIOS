@@ -420,38 +420,55 @@ with "approve submit" (`installcap.py:192-196`).
 
 Ahmad's decision Q5 for C1 (`docs/gios/phase-c/C1_ACTION_REGISTRY.md` §9) was "Approve with amendment": "Define
 explicit local, external, cloud, filesystem, UI, memory and irreversible effects", and "Complete the RFC-01 amendment
-before implementation depends on it". This section is that amendment. It changes the types of §4.2 and brings one
-rule of A2 forward (the owner table, below). The gateway (§4.3), the effect guard (§4.6), the units (§6), the
-behaviour changes (§9) and the open questions (§10) stay as written. The line numbers above are still those of
-`6c1265a`.
+before implementation depends on it". This section is that amendment. It changes:
+- the types of §4.2;
+- what `authz.py` holds (§4.1);
+- what unit A1 adds (§6);
+- and it brings one rule of A2 forward.
 
-- **`EffectKind` has twelve kinds.** The eight of §4.2 stay. C1's contracts declare four more, and no guard checks
-  them:
-  - `memory`: the action's purpose is to change what Voice OS keeps about the person. It takes over
-    `Capability.stores` (F1, PR #49), as `DECISIONS_NEEDED.md` asks under "Changed since the RFCs were written". It
-    covers the same six capabilities at `8fbc3bb`.
-  - `settings`: Voice OS's own settings.
-  - `schedule`: a schedule created, changed or removed.
-  - `network`: a site reached with the person's words.
+The gateway (§4.3), the effect guard (§4.6), the behaviour changes (§9) and the open questions (§10) are unchanged.
+The line numbers above are still those of `6c1265a`.
 
-  A kind counts a passing use, as the guard would. `signal` means a signal to a process the action did not start:
-  ending its own helper on a timeout is not one, and the guard exempts `cancel.py` (§4.6). Q4, the guard's scope, is
-  unaffected: the guard still covers only the primitives of §4.6.
-- **Ahmad's seven effect classes.** Every contract states its effects, since the field has no default.
-  - Local computation is the empty set; `spawn` or `signal` are added for local processes.
-  - UI interaction is `keys`, `pointer`, `type` and `clipboard`.
-  - Filesystem changes are `file_write`.
-  - Memory changes are `memory`, with `settings` and `schedule` for Voice OS's own state.
-  - Cloud disclosure is `cloud_send`.
-  - External communication is `network`.
-  - Irreversible operations are not a kind: every contract states `reversible` ("yes", "partial" or "no").
-- **`OWNER_TIERS` is C1's owner table**, one table, raise-only as in §4.2.
-  - It adds `("actor", "rewrite_draft"): 2`, the cloud rewrite's question, which F1 named in
-    `policy.ACTOR_QUESTIONS` after this RFC was written.
-  - It keeps `("field", "dictate_text"): 1` for A7, which gives it a reader. Until then the pair stays in C1's
-    test-held table, and `src/` holds the ten pairs that ask.
-  - C1.3 brings forward one rule of A2: where an owner action asks, a pair that is not listed is refused in every
-    mode. This is what Ahmad's Q7 for C1 asks for: "fail closed at runtime".
-- **`authz.py` is C1's leaf module.** C1.1 creates it with `EffectKind`. Later C1 steps add the rest, each with its
-  reader: the category set and `CONTRACT_SCHEMA` (C1.2), the owner table (C1.3) and `ArgSpec` (C1.4). A1 then adds
-  `Verdict`, `verdict_for` and the request types, and A1's equality test pins the table as amended here.
+**`EffectKind`.** The eight kinds of §4.2 keep their names. C1's contracts declare a kind for any use, a passing one
+included, and add four kinds that no guard checks:
+- `memory`: the action's purpose is to change what Voice OS keeps about the person. It takes over
+  `Capability.stores` (F1, PR #49), as `DECISIONS_NEEDED.md` asks under "Changed since the RFCs were written". It
+  covers the same six capabilities at `8fbc3bb`.
+- `network`: any request that leaves the machine other than `cloud_send`, such as an address, a search, a message, a
+  form, an add-on store, a package index or a git remote.
+- `settings` and `schedule`: Voice OS's own settings and schedules. Only paths outside the runtime produce them today,
+  so they are kinds of C1's test-held table. `EffectKind` in `src/` gains them only when something there produces them
+  (ADR-0001). It gains `memory` and `network` with C1.1.
+
+C1 defines `cloud_send` by what leaves the machine, whatever the means: content (the person's words, a page's text,
+files, results) sent to a model provider. The means can be `CloudModel.ask`, the Claude API, or a coding agent that
+sends a repository to its provider. The guard keeps its primitives (§4.6): for `cloud_send` it sees `CloudModel.ask`
+only. It has no primitive for `signal` or `network`, and it exempts Stop's signals by name. C1's `signal` is a signal
+to a process the action did not start; ending its own helper on a timeout is not one. Q4, the guard's scope, is
+unaffected.
+
+**Ahmad's seven effect classes.** Every contract states its effects, since the field has no default.
+- Local computation is the empty set, with `spawn` or `signal` for local processes.
+- UI interaction is `keys`, `pointer`, `type` and `clipboard`.
+- Filesystem changes are `file_write`.
+- Memory changes are `memory`, with `settings` and `schedule` for Voice OS's own state.
+- Cloud disclosure is `cloud_send`.
+- External communication is `network`.
+- Irreversible operations are not a kind. Every contract states `reversible` ("yes", "partial" or "no").
+
+The first and the last of these are readings for Ahmad to confirm (C1 §9, Q5).
+
+**`OWNER_TIERS` is C1's owner table.** It is one table, raise-only as in §4.2.
+- It adds `("actor", "rewrite_draft"): 2`. That is the cloud rewrite's question, which F1 named in
+  `policy.ACTOR_QUESTIONS` after this RFC was written.
+- It keeps `("field", "dictate_text"): 1` for A7, which gives the pair a reader. Until then the pair stays in C1's
+  test-held table, and `src/` holds the ten pairs that ask.
+- C1.3 brings one rule of A2 forward: where an owner action asks, a pair that is not listed is refused in every mode.
+  That is what Ahmad's Q7 for C1 asks for ("fail closed at runtime"). In read-only and dry-run mode the mode refusal
+  keeps its place and its words.
+
+**`authz.py` is C1's leaf module.** C1.1 creates it with `EffectKind` and C1's `CONTRACT_SCHEMA`. Later C1 steps add the
+category set (C1.2), the owner table with its `Owner` set (C1.3) and `ArgSpec` (C1.4), each with its reader. A1 no
+longer creates the module: it adds `Verdict` and `verdict_for`, which `policy.gate` then calls. The request and grant
+types (`AuthorisationRequest`, `Scope`, `Grant`, `Decision`, `Refusal`) land with their first caller, A2 (ADR-0001).
+A1's equality test pins the owner table as amended here.

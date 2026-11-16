@@ -7,6 +7,7 @@
 - Checklist: Stage 0 verified [x] (8fbc3bb: 2744 passed, 0 failed); inventory [x] (146 capabilities, 60 paths
   outside the runtime); design [x]; independent review, two passes [x] (2026-11-16); Ahmad's decisions on §9 [x]
   (2026-11-16: approved on a condition) and recorded [x]; RFC-01 amendment written [x]; third independent review
-  (his condition) [ ]; merge (needs Ahmad) [ ].
-- Next: the third review, then Ahmad's word on merging. After that, the five critical fixes (I-1, I-4, I-5, I-9,
-  I-3), each its own PR, then C1.1.
+  (his condition) [x] (2026-11-16: 4 errors and 11 weaknesses, all corrected; the corrections not reviewed a fourth
+  time); merge (needs Ahmad) [ ].
+- Next: Ahmad's word on merging, and his answer on I-9's scope and on how I-1 asks (§9, still open). After that, the
+  five critical fixes (I-1, I-4, I-5, I-9, I-3), each its own PR, then C1.1.

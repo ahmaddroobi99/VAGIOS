@@ -319,7 +319,7 @@ listed: temporary screenshots and WAL copies, audio capture and playback.
 
 | Path | Trigger | What it does | Approval today | Mode handling | Audit | Twin |
 |---|---|---|---|---|---|---|
-| `context-expiry-after-steps` | after every step of every capability (Runtime._run's finally -> ContextStore.after -> sync -> expire, runtime.py:682, c… | Items and page summaries whose time is up are removed from the session and, in ordinary mode, from state/context.sqlite3 (contextstore.py:1163-1198). Runtime housekeepin… | none | runs in every mode; in read-only and dry run on the in-memory copy only (no file when not persisting, contextstore.py:592-603) | none | `forget_context` |
+| `context-expiry-after-steps` | after every step of every capability (Runtime._run's finally -> ContextStore.after -> sync -> expire, runtime.py:682, c… | The page the step opened and every note it changed are written through, and items whose time is up are removed, in ordinary mode in state/context.sqlite3 too (contextstore.py:1107-1126, 1163-1198)… | none | runs in every mode; in read-only and dry run on the in-memory copy only (no file when not persisting, contextstore.py:592-603) | none | `forget_context` |
 
 ### task-state (7)
 
