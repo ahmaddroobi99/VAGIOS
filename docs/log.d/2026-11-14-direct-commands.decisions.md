@@ -83,3 +83,11 @@ his choice of "safe direct".
   correction ("change email to …") needs her name while its preview waits; the status file's stale lines.
 - **Not done (suggested, optional):** a spoken hint when dictated words are dropped because something waits (they show
   as "not for me" in the details window).
+
+## 2026-11-15 — Review round 4: approve after one fix; taken
+
+- **R4-a:** with something waiting, "that's all" was ignored but left the conversation and the follow-up window open
+  (on `main` it closed them). The waiting branch now still ends them; a test pins it.
+- **R4-b:** `_for_her` had taken the wider answer set, so "Layla, correct" or "Layla, yep" woke her as addressed;
+  it uses the approval words again, as before ("correct" is an everyday word). The answers while something waits keep
+  the actor's yes/no sets.

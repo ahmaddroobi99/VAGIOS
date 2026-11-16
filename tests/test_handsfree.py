@@ -287,6 +287,18 @@ class GateTests(unittest.TestCase):
         self.actor.field.drafting = False
         self.assertGreater(self.gate.conversing(), 0)
 
+    def test_thats_all_still_ends_the_conversation_while_something_waits(self):
+        # Review round 4: with an approval waiting, "that's all" runs nothing and still ends the conversation and
+        # the follow-up window, as on main; afterwards an unnamed sentence of commands does not act.
+        self.assertEqual(self.gate.admit("a i o s open you tube", self.actor), "open you tube")
+        self.gate.acted()
+        self.actor.runtime.pending = object()
+        self.assertIsNone(self.gate.admit("that's all", self.actor))
+        self.actor.runtime.pending = None
+        self.assertEqual(self.gate.conversing(), 0)
+        self.assertIsNone(self.gate.admit("robotics", self.actor))
+        self.assertIsNone(self.gate.admit("open firefox and go to git hub", self.actor))
+
     def test_approve_submit_needs_her_name_even_while_an_approval_waits(self):
         # Tier 3 (send, submit, push, delete) is never granted by speech that did not address her (SPEC Appendix A
         # R7; speech-03). Before the fix (24ad410) the bare words passed while anything waited.

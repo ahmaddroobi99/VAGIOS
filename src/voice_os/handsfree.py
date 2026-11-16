@@ -188,7 +188,7 @@ def _answers() -> frozenset[str]:
 def _for_her(text: str) -> bool:
     """Words that make sense said to Layla: a command or a sentence of them, a goal, a question, a stop or an
     answer to a waiting approval."""
-    return (text in _STOP or text in _answers() or text in _DONE or _ASKS.match(text) is not None
+    return (text in _STOP or text in _ANSWERS or text in _DONE or _ASKS.match(text) is not None
             or is_command_phrase(text) or _is_command(text) or _is_goal(text))
 
 
@@ -327,7 +327,10 @@ class Gate:
         if waiting:
             # While an approval waits only its answers, stop and speech with her name act, dictation included:
             # anything else would take the question's place, so the next "approve" would grant that instead, or would
-            # change words already asked about (reviews of 2026-11-14).
+            # change words already asked about (reviews of 2026-11-14). "that's all" still ends a conversation.
+            if text in _DONE and self.clock() < self.talk_until:
+                self.talk_until = 0.0
+                self.follow_until = 0.0
             return None
         if actor.field.drafting or actor.writer.drafting or actor.page.drafting:
             # Dictated words are typed, "that's all" too (it ends a conversation only when not dictating).
