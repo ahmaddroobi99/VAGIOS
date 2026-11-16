@@ -70,3 +70,16 @@ his choice of "safe direct".
 - **Result:** 415 of the 759 fixed phrases act without her name.
 - **Noted, outside this change:** README's paragraph on "explain the project architecture" says it stays on this
   computer, while `config/agent.txt` routes it to OpenRouter first (pre-existing; for a later fix).
+
+## 2026-11-15 — Review round 3: approve; two small regressions fixed
+
+- **S-a:** with the waiting guard moved before dictation, "that's all" (and the other conversation enders) said while
+  dictating in a conversation ended the conversation instead of being typed, unlike `main`. Order now: answers while
+  something waits, then the waiting guard, then dictation, then "that's all".
+- **S-b:** while the VS Code or coding-agent question waits, only "yes", "no", "yeah" and "nope" passed; the actor also
+  takes "yep", "yes it is", "yes in the editor", "correct", "no it is not" (`ptt._YES`, `ptt._NO`), which `main`
+  admitted in the follow-up window. The gate's answers now include the actor's sets (none grants tier 3).
+- **Small:** `direct()` and its test read recipes as the actor does (`recipe(strip_aios(text))`); README says a form
+  correction ("change email to …") needs her name while its preview waits; the status file's stale lines.
+- **Not done (suggested, optional):** a spoken hint when dictated words are dropped because something waits (they show
+  as "not for me" in the details window).

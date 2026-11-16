@@ -47,3 +47,8 @@ All runs under `flock /home/ahmad/Desktop/OS/state/pytest.lock` with `/home/ahma
 - Whole suite at `4ecb825`: **2740 passed, 0 failed**, 6992 subtests passed in 389.23 s; `ruff`, `mypy --strict src`
   clean; `scripts/gate.py --committed` OK (1 advisory); 0 entries left in the `TMPDIR`. PASS. Output:
   `state/backups/program/phase-c/fullrun-4ecb825.txt`, `verify-direct-commands-r3.txt`.
+
+## 2026-11-15 — after review round 3
+
+- Nineteen targeted files (the fifteen before plus `test_form_fill_target`, `test_form_submit`, `test_form_target`,
+  `test_codehelp`): **566 passed, 961 subtests passed** in 41.94 s, including the two new tests for S-a and S-b. PASS.

@@ -268,6 +268,25 @@ class GateTests(unittest.TestCase):
         self.assertEqual(self.gate.admit("hello there", self.actor), "hello there")
         self.actor.field.drafting = False
 
+    def test_every_yes_and_no_the_actor_takes_answers_what_waits(self):
+        # Review round 3: the VS Code and coding-agent questions take "yep", "yes in the editor", "correct" and "no it
+        # is not" too (ptt._YES, ptt._NO); while something waits they pass without her name like "yes" and "no".
+        self.actor.runtime.pending = object()
+        for heard in ("yes", "yep", "yes it is", "yes in the editor", "correct", "no", "nope", "no it is not"):
+            with self.subTest(heard=heard):
+                self.assertEqual(self.gate.admit(heard, self.actor), heard)
+        self.actor.runtime.pending = None
+
+    def test_thats_all_is_typed_while_dictating_in_a_conversation(self):
+        # Review round 3: dictated words are typed, "that's all" too, as on main; it ends the conversation only when
+        # nothing is being dictated.
+        self.assertEqual(self.gate.admit("a i o s open you tube", self.actor), "open you tube")
+        self.gate.acted()
+        self.actor.field.drafting = True
+        self.assertEqual(self.gate.admit("that's all", self.actor), "that's all")
+        self.actor.field.drafting = False
+        self.assertGreater(self.gate.conversing(), 0)
+
     def test_approve_submit_needs_her_name_even_while_an_approval_waits(self):
         # Tier 3 (send, submit, push, delete) is never granted by speech that did not address her (SPEC Appendix A
         # R7; speech-03). Before the fix (24ad410) the bare words passed while anything waited.
@@ -408,7 +427,7 @@ class DirectPhraseTests(unittest.TestCase):
                 continue
             task = plan(strip_aios(phrase), library=None)
             if (not isinstance(task, Task) or task.risk > 1 or phrase in {"new email", "write an email", "gmail compose"}
-                    or COMPOSE.match(phrase) or WRITE_INTO.match(phrase) or recipe(phrase) is not None):
+                    or COMPOSE.match(phrase) or WRITE_INTO.match(phrase) or recipe(strip_aios(phrase)) is not None):
                 wrong.append(phrase)
                 continue
             for step in task.steps:

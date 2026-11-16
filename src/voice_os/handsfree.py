@@ -153,7 +153,7 @@ def direct(text: str) -> bool:
     from voice_os.installcap import browser_capabilities
     from voice_os.recipes import recipe
 
-    if COMPOSE.match(text) or WRITE_INTO.match(text) or recipe(text) is not None:
+    if COMPOSE.match(text) or WRITE_INTO.match(text) or recipe(strip_aios(text)) is not None:
         # The actor takes these before the runtime: writing, or a recipe's plan (autopilot).
         return False
     try:
@@ -175,10 +175,20 @@ def direct(text: str) -> bool:
     return True
 
 
+@functools.cache
+def _answers() -> frozenset[str]:
+    """Words that answer what waits: the approval words, and the actor's own yes and no for the VS Code and
+    coding-agent questions (ptt._YES, ptt._NO: "yep", "yes in the editor", "correct", "no it is not" …). None of
+    them grants tier 3; "approve submit" keeps its own rule."""
+    from voice_os.ptt import _NO, _YES
+
+    return _ANSWERS | frozenset(_YES) | frozenset(_NO)
+
+
 def _for_her(text: str) -> bool:
     """Words that make sense said to Layla: a command or a sentence of them, a goal, a question, a stop or an
     answer to a waiting approval."""
-    return (text in _STOP or text in _ANSWERS or text in _DONE or _ASKS.match(text) is not None
+    return (text in _STOP or text in _answers() or text in _DONE or _ASKS.match(text) is not None
             or is_command_phrase(text) or _is_command(text) or _is_goal(text))
 
 
@@ -312,20 +322,21 @@ class Gate:
             actor.runtime.pending is not None or actor.field.awaiting_confirmation or actor.forms.pending is not None
             or actor.approvals.waiting() is not None
         )
-        if waiting and text in _ANSWERS:
+        if waiting and text in _answers():
             return text
-        if self.clock() < self.talk_until and text in _DONE:
-            # "that's all": the conversation ends; nothing runs.
-            self.talk_until = 0.0
-            self.follow_until = 0.0
-            return None
         if waiting:
             # While an approval waits only its answers, stop and speech with her name act, dictation included:
             # anything else would take the question's place, so the next "approve" would grant that instead, or would
             # change words already asked about (reviews of 2026-11-14).
             return None
         if actor.field.drafting or actor.writer.drafting or actor.page.drafting:
+            # Dictated words are typed, "that's all" too (it ends a conversation only when not dictating).
             return text
+        if self.clock() < self.talk_until and text in _DONE:
+            # "that's all": the conversation ends; nothing runs.
+            self.talk_until = 0.0
+            self.follow_until = 0.0
+            return None
         if self.clock() < self.follow_until:
             if is_command_phrase(text) or _is_command(text):
                 self.follow_until = self.clock() + FOLLOW_SECONDS
