@@ -30,8 +30,9 @@ tier 0 or 1, so `policy.gate` lets them run with no question (`policy.py:71-82`)
 - **What the switches decide.**
   - `cloud_page_text` (shipped `yes`, `config/agent.txt:29`) lets page text and search results go.
   - `cloud_choice_text` (default `no`, `report.py:56`) lets other option lists and the folder list go.
-  - With `cloud_page_text no` a summary sends nothing, and asks no model at all: it says the key sentences, or that
-    sending is off.
+  - With `cloud_page_text no` and a cloud model first on the summary route, a summary sends nothing and asks no
+    model at all: it says the key sentences, or that sending is off. On a local-first route the local model
+    summarizes.
   - **The person's words go whatever the switches say.** Nothing in these six asks.
 - **Modes.** In read-only mode the four tier-0 capabilities run and send (`gate` blocks only tier above 0); the two
   tier-1 ones are blocked. A dry run sends nothing (every step is previewed).
@@ -39,8 +40,8 @@ tier 0 or 1, so `policy.gate` lets them run with no question (`policy.py:71-82`)
   log). Nine of them reach the four choice capabilities:
   - "which one is about robots", "open the one about robots" and "play the one about robots" send "robots", and the
     visible search results while `cloud_page_text` is on;
-  - "choose for me", "pick the best one for me" and "which one should i choose" send the remembered likes and the
-    results, or nothing if no likes are remembered;
+  - "choose for me", "pick the best one for me" and "which one should i choose" send the remembered likes, and the
+    results while `cloud_page_text` is on, or nothing if no likes are remembered;
   - "where do i keep my notes", "which folder has my projects" and "open the folder for my projects" send those words.
 
   Said by anyone, a video included, they act. The summaries need the name (`_CHANGES_DATA`, `handsfree.py:94-95`).
@@ -109,12 +110,13 @@ it is the runtime's tier-2 question, and `policy.gate` is unchanged. Ahmad's fiv
    - A dry run sends nothing; its preview now says what would go where.
    - A run without a bound route sends nothing to a cloud model, as if no cloud model were set up (D5). That covers a
      direct handler call, or `open_best`'s inner pick if the binding were not passed on. It comes after today's switch
-     check, so `cloud_page_text no` still asks no model.
+     check, so with `cloud_page_text no` a cloud-first summary route still asks no model.
 
 **Unchanged.**
 - On a local route (the first ready model of the route runs here) nothing is asked, as today.
 - The switches keep their meaning, which is what may go at all; they no longer authorize by themselves.
-- With `cloud_page_text no`, summaries say the key sentences, or why not, and ask no model, exactly as today;
+- With `cloud_page_text no` and a cloud-first summary route, summaries say the key sentences, or why not, and ask no
+  model, exactly as today;
   `tests/test_routes.py:143-155` and the guard test of §6 pin it.
 - The replies "the list itself did not leave this computer" and "the folder names did not leave this computer" stay.
   After the fix the words leave only after a question that said so.
@@ -170,7 +172,7 @@ No other approval sentence changes, and no wake-word rule changes (D3 is the con
 | Ordinary mode, local route | runs, the local model reads it | unchanged |
 | Read-only mode, cloud route | the four tier-0 ones send | refused before anything is asked or sent (D4) |
 | Dry run | nothing runs | nothing runs; the preview names what and where |
-| Summary while another app is in use | brings Firefox's page forward and sends it | refused: "Use the Firefox window you mean, then say that again. I did nothing." (`targets.py:85-86`) |
+| Summary while another app is in use, cloud route | brings Firefox's page forward and sends it | refused: "Use the Firefox window you mean, then say that again. I did nothing." (`targets.py:85-86`); on a local route unchanged |
 | Hands-free, no name | 9 phrases send | the 9 need her name (D3); with it, the question as above |
 | Hands-free, answer | — | "approve" answers a waiting tier-2 question without her name (`handsfree.py:321-326`), as for every tier-2 question |
 | Autopilot, model plan | the step runs at tier 0 or 1 | the step asks when it runs; the task waits for that approve and goes on after it (`orchestrator.py:159-165`, `393-419`) |
@@ -200,7 +202,8 @@ In hands-free mode nine nameless phrases can trigger it.
   - autopilot planning, in two ways:
     - Its first plan request carries an observation (`ptt.py:989-1008`, `planner_notes`): window titles and notes,
       and, with `cloud_page_text` on, the last page summary and the search result titles.
-    - Its replan, outcome-check and decide requests (`autopilot.py:813`, `851`, `889`) carry `_progress`, which holds
+    - Its replan, outcome-check and decide requests (`autopilot.py:813`, `851`, `889`) carry that observation again
+      ("Now on the screen", `autopilot.py:815`, `852`, `891`), and `_progress`, which holds
       "What Voice OS said so far": the last four replies (`autopilot.py:196-199`), whatever the switches say. Those
       replies can hold a page summary, the key sentences said when `cloud_page_text` is off (the page's own words),
       a choice reply naming a search result, and folder names with where they are. The review confirmed with a
@@ -225,7 +228,8 @@ In hands-free mode nine nameless phrases can trigger it.
   - On the control path only `route` is set aside, and `_control_arguments_ok` ends with `return not arguments`
     (`registry.py:306`).
   - A probe gave the six the proposed bound arguments in memory:
-    - the four packs and `summarize_it` refuse a bound route ("invalid argument values: route, want");
+    - the four packs refuse a bound route ("invalid argument values: route, want"), and so does `summarize_it`
+      ("invalid argument values: route");
     - `summarize_page`, which has no `valid`, accepts the route but refuses a second bound argument ("bad argument").
 
     Today all six refuse a route as "unexpected argument route", having no bound arguments (test log).
@@ -265,6 +269,8 @@ In hands-free mode nine nameless phrases can trigger it.
   failure.
 - A bare `assert` inside Voice OS, a broken fixture or any other error fails the run, and so does a marked test that
   passes (strict). A scratch test confirmed all four cases; it is in this batch's test log.
+- A failed check inside a `setUp` would also count as the expected failure; no class in this file has a `setUp` with
+  checks.
 - The fix removes the markers.
 
 **Reading the results.**
@@ -286,7 +292,7 @@ In hands-free mode nine nameless phrases can trigger it.
 | choosing among search results asks first, naming the provider, the words and the results | 1–3 | picked at once; the words and the four titles went |
 | the words alone are asked about too | 2, 3 | picked at once; the words went, and the reply said the list did not leave |
 | only the data the question named is sent (a switch turned on before the answer adds nothing) | 4 | no question; the words went |
-| "choose for me" names the remembered words before it sends them | 2, 4 | the remembered words went |
+| "choose for me" names the remembered words before it sends them | 2 (the binding after approve is the fix's own test) | the remembered words and the four titles went |
 | "open the one about" asks first; after approve it sends once and opens (the inner pick carries the binding) | 3, 5 | opened at once |
 | hands-free words without the name send nothing | wake word | admitted; the words and the titles went |
 | a local model chooses at once (unmarked) | unchanged | passes |
@@ -394,7 +400,8 @@ and the wake-word rules.
 - **D6, scope:**
   - (a) I-1 is these six; R1's paths, the autopilot's planner observation and its `_progress` replies included, stay
     for I-2 (recommended);
-  - (b) bring the autopilot's two into I-1. They are in `ptt.py`, which is at its line budget, and in `autopilot.py`.
+  - (b) bring the autopilot's two into I-1. They are in `ptt.py` and `autopilot.py`, both at their line budgets
+    (1,943 and 1,092, `tests/test_size_budget.py:16`).
 - **D7, the C0.x ratchet:**
   - (a) pin the four new names, each with the reason "acts only by a cloud send, which its question covers": the pin
     rises by four, on Ahmad's word (recommended);

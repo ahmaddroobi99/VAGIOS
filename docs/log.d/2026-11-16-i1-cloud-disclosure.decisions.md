@@ -77,3 +77,26 @@ refuse it through `valid` once given the proposed bound arguments.
   - A scratch test confirmed: a failed check of the test is the expected failure; a bare `assert` in the code, any
     other error, a marked test that passes and an unmarked failure all fail the run.
 - **Not re-checked yet:** these corrections were not reviewed again at the time of this entry.
+
+## 2026-11-16 — re-check of the corrections (`090ec5c`)
+
+The same reviewer re-checked `git diff 99b8bcb 090ec5c`, read only. Every earlier finding (E1–E3, W1–W9, the notes)
+is resolved, and resolved correctly. My correction of its E2 wording holds by its own probe.
+- **New error:** one wrong quotation. `summarize_it`'s refusal is "invalid argument values: route" (it has no `want`),
+  in the write-up and the test log.
+- **Wording notes:**
+  - "asks no model" with `cloud_page_text no` holds on a cloud-first summary route only (`codehelp.py:222`);
+  - the hands-free bullet sends the results only while `cloud_page_text` is on;
+  - the "Summary while another app is in use" row holds on a cloud route only;
+  - the replan, check and decide requests also carry the observation ("Now on the screen", `autopilot.py:815`,
+    `852`, `891`);
+  - `autopilot.py` is at its line budget too;
+  - the "choose for me" test shows requirement 2; the binding after approve is the fix's own test.
+- **Marker caveat:** a failed check inside a `setUp` would also count as the expected failure; no class in this file
+  has a `setUp` with checks.
+- **The marker works as described in this file**, by its scratch tests: own check XFAIL; bare `assert`, `TypeError`,
+  a passing marked test, `setUp` errors and a class without `failureException` all FAILED; a teardown error fails the
+  run.
+
+All corrected in the next commit, which changes documents only, so the whole-suite run at `090ec5c` stands for it.
+Plain unittest's report of the 16 marked tests as failures, which the reviewer did not run, I ran (test log).
