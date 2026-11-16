@@ -2,8 +2,9 @@
 
 Three design documents for Voice OS (Layla), written for Ahmad's approval of 2026-11-11 to design them. **Design
 only: implementation is not approved.** No `src/` or `tests/` file changes with these documents. Branch
-`docs/gios-rfcs` (worktree `.claude/worktrees/gios-rfcs`), based on `docs/gios-phase-b` at `6c1265a` (PR #45); not
-merged or pushed. Every claim about the code cites `file:line` at `6c1265a`. Written by Claude Code.
+`docs/gios-rfcs` (worktree `.claude/worktrees/gios-rfcs`), based on `docs/gios-phase-b` at `6c1265a` (PR #45);
+merged into `main` as PR #46 on 2026-11-14 (answers confirmed so far: `DECISIONS_NEEDED.md`). Every claim about the
+code cites `file:line` at `6c1265a`. Written by Claude Code.
 
 | RFC | Turns this ADR into a design | In one line | Status |
 |---|---|---|---|
