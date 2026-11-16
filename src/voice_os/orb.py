@@ -63,7 +63,7 @@ COLORS = {
 TITLES = {
     "Idle": "Microphone off · click to listen",
     "Listening": "Listening…",
-    "Hands-free": "Say “Layla” and a command",
+    "Hands-free": "Say “Layla” or a simple command",
     "Working": "Working…",
     "Speaking": "Speaking",
     "Paused": "Paused · microphone off",

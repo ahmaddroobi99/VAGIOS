@@ -81,7 +81,7 @@ _COLORS = COLORS
 # A second launch asks the running window to show itself with this file (lifecycle.ask_running_window).
 DETAILS_REQUEST = STATE / "show-details.request"
 # Words heard without her name go to the details window only; the orb shows what Voice OS acts on.
-NOT_FOR_ME = " (not for me: no “Layla”)"
+NOT_FOR_ME = " (not for me: no command, and no “Layla”)"
 _OUTCOME_LAMPS = {
     "succeeded": "Done",
     "failed": "Failed",
@@ -163,10 +163,10 @@ def intro_text(hands_free: bool) -> str:
     """The first words in the conversation pane, for the way Voice OS is listening."""
     if hands_free:
         return (
-            "I'm Layla. No button needed: say “Layla” and what you want, "
-            "such as “Layla, open Firefox” or “Hey Layla, what can I say”. Then just talk: more commands, or several "
-            "in one sentence, need no name until 30 seconds of quiet. Say “that's all” to end the conversation.\n"
-            "Say “Layla, pause listening” or click Pause to turn the microphone off."
+            "I'm Layla. No button needed. Simple commands such as “open Firefox”, “scroll down” or “what can I "
+            "say” need no name; for anything else say my name first (“Layla, search for robotics”), then more "
+            "commands need no name until 30 seconds of quiet. Other talk around you is ignored.\n"
+            "Say “pause listening” or click Pause to turn the microphone off."
         )
     return (
         "I'm Layla.\n\nClick Start listening, or hold Space to speak once. Say “Layla, hands free on” to keep "
@@ -177,11 +177,11 @@ def intro_text(hands_free: bool) -> str:
 
 def talk_label(hands_free: bool) -> str:
     """The big button turns listening on and off (2026-11-01: it replaced hold-to-talk)."""
-    return "Listening · say “Layla”, then just talk — click to stop" if hands_free else "Start listening"
+    return "Listening · say a command — click to stop" if hands_free else "Start listening"
 
 
 def next_hint(hands_free: bool) -> str:
-    return "Next: say “Layla, what can I say”." if hands_free else "Next: click Start listening, or hold Space and speak."
+    return "Next: say “what can I say”." if hands_free else "Next: click Start listening, or hold Space and speak."
 
 
 def _readings(transcriber: Any, audio: bytes, grammar: str) -> list[tuple[str, float]]:
@@ -518,8 +518,8 @@ class Panel:
         self.talk = Gtk.Button(label=talk_label(self.hands_free_on))
         self.talk.get_style_context().add_class("talk")
         self.talk.set_size_request(-1, 60)
-        self.talk.set_tooltip_text("Turns listening on or off. Say “Layla” and a command; more commands need no name until "
-                                   "30 seconds of quiet, or until you say “that's all”. Holding Space still records once.")
+        self.talk.set_tooltip_text("Turns listening on or off. Simple commands need no name; say “Layla” first for "
+                                   "anything else. Holding Space still records once.")
         self.talk.connect("clicked", lambda *_: self._flip_listening())
         self.talk.connect("key-press-event", self._key_press)
         self.talk.connect("key-release-event", self._key_release)
@@ -598,9 +598,9 @@ class Panel:
         self.login_toggle.set_tooltip_text("Adds or removes ~/.config/autostart/voice-os.desktop.")
         self._sync_login_toggle()
         self.login_toggle.connect("toggled", self._toggle_autostart)
-        self.listen_toggle = Gtk.CheckButton(label="Hands-free: listen for “Layla”")
-        self.listen_toggle.set_tooltip_text("Keeps the microphone on. After “Layla” and a command, commands need no name "
-                                            "until 30 seconds of quiet.")
+        self.listen_toggle = Gtk.CheckButton(label="Hands-free: listen for commands")
+        self.listen_toggle.set_tooltip_text("Keeps the microphone on. Simple commands need no name; after “Layla” and a "
+                                            "command, more commands need none until 30 seconds of quiet.")
         self.listen_toggle.set_active(self.hands_free_on)
         self.listen_toggle.connect("toggled", self._toggle_hands_free)
         self.window_toggle = Gtk.CheckButton(label="Open this window when Layla starts")
@@ -887,7 +887,7 @@ class Panel:
         self.actor.halt()
         self.pause.set_label("Pause")
         if self.hands_free is not None and self.hands_free.running:
-            self._show("Hands-free", "Stopped. Still listening for “Layla”. The microphone is on.")
+            self._show("Hands-free", "Stopped. Still listening. The microphone is on.")
         else:
             self._show("Idle", "Stopped. The microphone is off.")
         self._apply_board()
@@ -1117,11 +1117,8 @@ class Panel:
                 return "Approval", f"Waiting for you: {self.actor.about_line()} Say approve or reject. The microphone is on."
             hint = self.actor.resume_hint()
             waiting = f" {hint}" if hint else ""
-            left = self.hands_free.gate.conversing()
-            if left > 0:
-                return "Hands-free", (self.memory_note + f"In conversation: commands need no “Layla” for {int(left)} more "
-                                      "seconds of quiet; say “that's all” to end it." + waiting + " The microphone is on.")
-            return "Hands-free", self.memory_note + "Listening for “Layla”, then a command." + waiting + " The microphone is on."
+            return "Hands-free", (self.memory_note + "Listening: simple commands need no name; say “Layla” first for "
+                                  "anything else." + waiting + " The microphone is on.")
         return "Idle", self._hint()
 
     def _flip_listening(self) -> None:

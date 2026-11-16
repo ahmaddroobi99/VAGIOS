@@ -48,7 +48,11 @@ the details window and say:
 Layla, hands free on
 ```
 
-The choice is saved at once, so from then on she listens whenever she runs, and you only say her name.
+The choice is saved at once, so from then on she listens whenever she runs. Since 2026-11-14 a simple command needs no
+name: one fixed command that needs no approval and changes no data, such as `open Firefox`, `scroll down` or `what
+can I say`. Anything
+else starts with her name: a command with your own words, several at once, anything that asks for approval, writing,
+autopilot and questions, and `Layla, approve submit`.
 `Layla, hands free off` turns it off again. Other phrasings work too: `turn on hands free`, `go hands free`,
 `listen all the time`; `turn off hands free`, `stop hands free`.
 
@@ -125,7 +129,7 @@ Last, Screen and Next lines, the Stop and Pause buttons, and Settings.
 
 | Setting | What it does |
 |---|---|
-| Hands-free: listen for “Layla” | Hands-free listening. It is on unless you turned it off. The orb's left click is the same switch, and so is saying `Layla, hands free on` or `off`. Kept as `hands_free` in `state/settings.json`. |
+| Hands-free: listen for commands | Hands-free listening. It is on unless you turned it off. The orb's left click is the same switch, and so is saying `hands free on` or `off`. Kept as `hands_free` in `state/settings.json`. |
 | Start Layla when I log in | Adds or removes `~/.config/autostart/voice-os.desktop`. |
 | Open this window when Layla starts | Shows the details window at every start, not only the orb. Kept as `"ui": "window"` (or `"orb"`) in `state/settings.json`. |
 | Quit Layla | Turns the microphone off and closes the orb and the details window. |
@@ -140,7 +144,10 @@ from the menu, each start and stop is written with its reason to `state/logs/pan
 
 ### Hands-free, the default
 
-Say the name and the command in one go:
+A simple command needs no name (2026-11-14): one whole fixed command that needs no approval and is no click,
+writing or change to data (forget, discard, cancel, copy, summarize, close a tab), such as `open Firefox`, `scroll down`, `pause the video` or `what can I say`. It does not start the 8-second
+window or the conversation below, and while an approval waits it does not count. For anything else, say the name and
+the command in one go:
 
 ```text
 Layla, open Firefox
@@ -152,10 +159,10 @@ The small speech model hears "AIOS" as a run of short sounds ("a i o s", "ios" a
 a row, followed by a command, count as the name. One alone ("and", "I") never counts, because everyday sentences
 start that way. "hey AIOS" and "computer" count too.
 
-Speech without the name is ignored. The details window's Heard line shows it with "(not for me: no “AIOS”)"; the
-orb shows only words meant for Voice OS.
+Other speech without the name is ignored. The details window's Heard line shows it with "(not for me: no command, and
+no “Layla”)"; the orb shows only words meant for Voice OS.
 
-Without the name, only these act:
+Without the name, only these act besides simple commands:
 
 - the stop words (see [Stop](#4-stop));
 - `approve`, `reject`, `yes` and `no` while something waits for them (`approve submit` needs the name:
@@ -166,7 +173,7 @@ Without the name, only these act:
 
 ```mermaid
 flowchart LR
-  W["Listening for the name<br/>only AIOS or computer and a command act"]
+  W["Listening for the name<br/>the name and a command act; so does a simple command alone"]
   F["8 seconds after the reply<br/>the next words act once, whatever they are"]
   C["Conversation, until 30 seconds of quiet<br/>commands act without the name<br/>other speech is ignored"]
   W -->|"AIOS and a command"| F
@@ -201,7 +208,7 @@ only the orb showing there is no hold to talk; the orb's left click turns hands-
 | Circle | First line | Meaning |
 |---|---|---|
 | Grey | Microphone off · click to listen | Not listening. |
-| Red | Say “AIOS” and a command | Hands-free: the microphone is on. |
+| Red | Say “Layla” or a simple command | Hands-free: the microphone is on. |
 | Red, pulsing | Listening… | Recording while you hold Space. |
 | Orange, pulsing | Working…, or the words it heard | A command runs. |
 | Blue, pulsing | Speaking | The reply is being spoken. |
@@ -599,8 +606,8 @@ Known limits:
 
 ### Nothing happens
 
-- In hands-free mode, start with "AIOS" or "computer". Words heard without the name show in the details window's
-  Heard line with "(not for me: no “AIOS”)".
+- In hands-free mode only a simple command needs no name; anything else starts with "Layla". Words that were
+  neither a simple command nor addressed show in the details window's Heard line as not for Voice OS.
 - Voice OS does not listen while it speaks, while a command runs, or while paused. Wait for the reply, then speak.
 - "Say approve or reject." means something waits. Answer it, or say `stop`.
 - "I did not catch that." means the words named no command. Try `what can I say`, `help with sites` (also video,

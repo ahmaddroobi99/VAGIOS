@@ -327,7 +327,7 @@ SPOKEN = (
 
 # Shown in the window. The spoken help uses the same list.
 GUIDE = (
-    ("Layla, open firefox", "Her name first is optional with the button. Starts Firefox if it is closed"),
+    ("open firefox", "A simple command needs no name; others start with “Layla”. Starts Firefox if it is closed"),
     ("stop Layla", "Stops whatever is running"),
     ("open rock", "Grok"),
     ("open claude", "Claude"),
@@ -470,7 +470,8 @@ HELP_TOPICS: dict[str, tuple[tuple[str, ...], str]] = {
         "Say long task, then the steps, for a task with a budget of steps and minutes; "
         "say how far along are you to hear how far it got. ")),
 }
-_HELP_OPENING = "I'm Layla. Say my name first, as in Layla, open firefox. Say stop to stop me. "
+_HELP_OPENING = ("I'm Layla. Simple commands such as open firefox need no name; for anything else say my name "
+                 "first, as in Layla, search for robotics. Say stop to stop me. ")
 
 
 def help_topic(words: str) -> str | None:

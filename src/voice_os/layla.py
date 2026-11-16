@@ -17,8 +17,8 @@ from voice_os.lifecycle import load_settings, save_settings
 from voice_os.speech import use_voice
 
 NAME = "Layla"
-INTRO = ("I'm Layla. Say my name, then what you want, as in Layla, open firefox. Say stop to stop me, and approve or "
-         "reject when I ask.")
+INTRO = ("I'm Layla. Simple commands such as open firefox need no name; for anything else say my name first, as in "
+         "Layla, search for robotics. Say stop to stop me, and approve or reject when I ask.")
 _WHO = frozenset({"who are you", "what is your name", "what's your name", "whats your name", "what are you called",
                   "introduce yourself", "tell me your name"})
 HANDS_FREE_ON = frozenset({
@@ -33,8 +33,8 @@ HANDS_FREE_OFF = frozenset({
 _RYAN_VOICE = frozenset({"sound cloud voice", "use ryan", "ryan voice"})
 # Said after her name, which push to talk drops first: "Layla, use your own voice".
 _LAYLA_VOICE = frozenset({"amy voice", "use amy", "use layla", "female voice", "your own voice", "use your own voice"})
-ON_SAID = ("Hands-free is on. Say Layla, then what you want; the microphone stays on and the lamp shows it. "
-           "Say Layla, hands free off to stop.")
+ON_SAID = ("Hands-free is on. Simple commands need no name; for anything else say Layla first. The microphone stays "
+           "on and the lamp shows it. Say hands free off to stop.")
 OFF_SAID = "Hands-free is off. Hold Space or click Start listening to talk to me."
 
 # The switch: True turns hands-free listening on, False off; it says what happened.

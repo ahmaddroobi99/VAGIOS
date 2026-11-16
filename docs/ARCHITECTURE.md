@@ -27,7 +27,7 @@ Sections 2, 3 and 12 are the component, sequence and deployment diagrams that se
 flowchart TD
     MIC[Microphone] --> LISTEN["listen.py<br/>arecord: loudness segments speech,<br/>or the held button bounds it"]
     LISTEN --> STT["panel.decode_hold + stt.py<br/>Vosk small model:<br/>grammar pass, then free pass"]
-    STT -->|"hands-free"| GATE["handsfree.Gate.admit<br/>acts only on addressed speech"]
+    STT -->|"hands-free"| GATE["handsfree.Gate.admit<br/>acts on addressed speech and simple commands"]
     STT -->|"button held"| ACTOR
     GATE --> ACTOR["ptt.Actor.accept<br/>stop, approve/reject, yes/no, dictation,<br/>help, reminders, site follow-ups"]
     TYPED["voice-os run 'phrase'"] --> ACTOR
@@ -143,7 +143,7 @@ sequenceDiagram
     STT->>Gate: Gate.admit(heard words)
     alt not addressed
         Gate-->>Out: shown in the details window as not for Voice OS. Nothing runs.
-    else the name, a follow-up (8 s), the conversation (30 s), a stop word, an approval answer, dictation
+    else the name, a simple command (fixed, tier 0-1, nothing waiting), a follow-up (8 s), the conversation (30 s), a stop word, an approval answer, dictation
         Gate->>Actor: the words without the name
     end
     Actor->>Actor: stop words, yes or no to a waiting "Did you mean", approve or reject,<br/>dictation, help, several commands (agent.split_steps to the orchestrator)
@@ -198,6 +198,7 @@ flowchart LR
     E -->|"button held"| F
     C -->|"'AIOS …', 'hey AIOS …', 'computer …'<br/>or 2+ name-like sounds, or one 'ios',<br/>before a command or a sentence of commands"| F
     C -->|"stop words, approval answers,<br/>dictation while on, 8 s follow-up,<br/>30 s conversation for commands"| F
+    C -->|"a simple command: one fixed phrase,<br/>tier 0-1, no click or writing,<br/>nothing waiting (2026-11-14)"| F
     C -->|anything else| X["ignored<br/>(shown in the details window, not acted on)"]
     F["ptt._words<br/>[unk] → ignored, except stop"] --> G[ptt.Actor.accept]
     G --> S["speech.speak<br/>listening pauses while speaking"]
