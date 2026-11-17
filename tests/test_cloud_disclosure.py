@@ -611,5 +611,75 @@ class ScheduleTests(unittest.TestCase):
         self.assertEqual(model.prompts, [])
 
 
+class Refusing(FakeAssistant):
+    """A cloud model that is ready but fails when asked (a rate limit after the request went out, a timeout)."""
+
+    label = FLASH
+    cloud = True
+
+    def ask(self, prompt: str, system: str = "", **options: int) -> Answer:
+        self.prompts.append(prompt)
+        return Answer(problem="429 too many requests")
+
+
+class TruthfulReplyTests(unittest.TestCase):
+    """The reply after a pick says what went out, from the request itself (options.Choice.sent): never "did not leave
+    this computer" after the list was sent (Ahmad, 2026-11-16, the misleading local-only reply)."""
+
+    failureException = Gap
+
+    def _options(self):
+        from voice_os.options import Option
+
+        return [Option(1, "Robotics-Sim", "on your desktop; holds ros2_ws", "/r", "folder"),
+                Option(2, "Thesis", "in Documents", "/t", "folder")]
+
+    def test_each_reply_follows_what_was_sent_and_whether_it_was_answered(self):
+        from voice_os.options import choose, match_note
+
+        cloud_unreadable = CloudScripted("not a pick", cloud=True)
+        local_unreadable = Scripted("not a pick")
+        cases = [
+            # (model, share the list, sent, answered, the note after "matched")
+            (cloud_unreadable, True, "words,list", True,
+             " The cloud model got your words and the folder names, but I could not use its answer, so I matched your "
+             "words myself."),
+            (Refusing(), True, "words,list", False,
+             " I tried to send your words and the folder names to the cloud model, but the request failed, so I matched "
+             "your words myself."),
+            (CloudScripted({"prefer": ["robotics"], "avoid": []}, cloud=True), False, "words", True,
+             " I matched your words; the folder names did not leave this computer."),
+            (local_unreadable, True, "", False, " I matched your words; the folder names did not leave this computer."),
+            (None, True, "", False, " I matched your words; the folder names did not leave this computer."),
+        ]
+        for model, share, sent, answered, note in cases:
+            with self.subTest(model=type(model).__name__, share=share):
+                picked = choose(self._options(), "robotics", model, share_options=share)
+                self.assertNotIsInstance(picked, str)
+                assert not isinstance(picked, str)
+                self.assertEqual((picked.sent, picked.answered), (sent, answered))
+                self.assertEqual(match_note(picked, "the folder names"), note)
+
+    def test_a_pick_the_model_made_adds_nothing(self):
+        from voice_os.options import choose, match_note
+
+        picked = choose(self._options(), "robotics", CloudScripted({"pick": 1, "why": "ROS."}, cloud=True),
+                        share_options=True)
+        assert not isinstance(picked, str)
+        self.assertEqual((picked.how, picked.sent, picked.answered), ("model", "words,list", True))
+        self.assertEqual(match_note(picked, "the list itself"), "")
+
+    def test_after_an_approved_folder_list_send_the_reply_never_says_it_stayed_here(self):
+        model = CloudScripted("not a pick", cloud=True)
+        actor, _spawned = _folders(model)
+        with _settings(cloud_choice_text=True):
+            actor.accept("which folder has my robotics work")
+            said = actor.accept("approve")
+        self.assertEqual(len(model.prompts), 1)
+        self.assertIn("Robotics-Sim", model.prompts[0])
+        self.assertIn("The cloud model got your words and the folder names, but I could not use its answer", said)
+        self.assertNotIn("did not leave this computer", said)
+
+
 if __name__ == "__main__":
     unittest.main()

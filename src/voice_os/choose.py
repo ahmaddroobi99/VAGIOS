@@ -42,7 +42,8 @@ from voice_os.clicks import tier_for_label
 from voice_os.dictation import Target, window_in_use
 from voice_os.options import (
     CODE_EXTENSIONS, KIND_EXTENSION, KIND_FILE, KIND_FOLDER, KIND_HOMEFILE, KIND_ITEM, KIND_PICK, KIND_RESULT,
-    KIND_THEME, Choice, Option, OptionSet, choose, installed_themes, is_quick_pick, option_set, plain_want, rank,
+    KIND_THEME, Choice, Option, OptionSet, choose, installed_themes, is_quick_pick, match_note, option_set, plain_want,
+    rank,
     remember_place, spoken, terms_of, theme_matches,
 )
 from voice_os.options import _kind as list_kind
@@ -476,7 +477,7 @@ def run_choose(arguments: dict[str, str], ctx: Any) -> str:
     ctx.notes[CHOICE] = (found, picked.option)
     ctx.notes["choice_why"] = picked.why
     ctx.notes[DONE_NOTE] = f"picked number {picked.option.number} of {len(found.options)} by {picked.how}"
-    how = "" if picked.how == "model" else " I matched your words; the list itself did not leave this computer."
+    how = match_note(picked, "the list itself")
     return (f"I would pick number {picked.option.number}, {picked.option.said(detail=False)}. {picked.why}{how} "
             f"{_next_words(found, picked.option)}")
 

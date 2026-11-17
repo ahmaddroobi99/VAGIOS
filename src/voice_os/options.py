@@ -27,7 +27,7 @@ import math
 import re
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -440,6 +440,25 @@ class Choice:
     why: str
     # How it was chosen, for the audit log: "model", "model words", "word match".
     how: str
+    # What went to a cloud model for it, from the request itself (choose): "" (nothing: no model, or one that runs
+    # here), "words" (the person's words) or "words,list" (the words and the options); and whether that model answered
+    # (False: the request failed, so it was only attempted).
+    sent: str = ""
+    answered: bool = False
+
+
+def match_note(choice: Choice, listed: str) -> str:
+    """What the reply says about the request when the pick was not the model's own: from what went out (Choice.sent),
+    never from what was planned. ``listed`` names the list ("the list itself", "the folder names")."""
+    if choice.how == "model":
+        return ""
+    if choice.sent == "words,list":
+        if choice.answered:
+            return (f" The cloud model got your words and {listed.replace(' itself', '')}, but I could not use its "
+                    "answer, so I matched your words myself.")
+        return (f" I tried to send your words and {listed.replace(' itself', '')} to the cloud model, but the request "
+                "failed, so I matched your words myself.")
+    return f" I matched your words; {listed} did not leave this computer."
 
 
 def rank(options: Sequence[Option], terms: Terms, how: str) -> Choice | None:
@@ -550,21 +569,28 @@ def choose(options: Sequence[Option], want: str, model: Any, *, share_options: b
     ``share_options``: the option list may be sent to the model (else only the person's words are)."""
     if not options:
         return "There is nothing to choose from."
+    from voice_os.report import is_cloud
+
     problem = ""
+    # What went to a cloud model and whether it answered: the record the reply is made from (match_note).
+    sent, answered = "", False
     if model is not None:
+        cloud = is_cloud(model)
         if share_options:
             answer = model.ask(choose_prompt(want, options), system=CHOOSE_SYSTEM)
             problem = str(getattr(answer, "problem", "") or "")
+            sent, answered = ("words,list" if cloud else ""), cloud and not problem
             if not problem:
                 picked = read_pick(str(getattr(answer, "text", "")), len(options))
                 if isinstance(picked, tuple):
                     number, why = picked
-                    return Choice(options[number - 1], why or "It fits best of these.", "model")
+                    return Choice(options[number - 1], why or "It fits best of these.", "model", sent, answered)
                 problem = picked
         else:
             answer = model.ask(f"What the person likes, in their own words: {want}\nAnswer with the JSON object only.",
                                system=TERMS_SYSTEM)
             problem = str(getattr(answer, "problem", "") or "")
+            sent, answered = ("words" if cloud else ""), cloud and not problem
             if not problem:
                 terms = read_terms(str(getattr(answer, "text", "")))
                 if isinstance(terms, Terms):
@@ -573,10 +599,10 @@ def choose(options: Sequence[Option], want: str, model: Any, *, share_options: b
                                    tuple(dict.fromkeys(terms.avoid + base.avoid)), base.popular)
                     found = rank(options, merged, "model words")
                     if found is not None:
-                        return found
+                        return replace(found, sent=sent, answered=answered)
                     return "none matches"
                 problem = terms
     found = rank(options, terms_of(want), "word match")
     if found is not None:
-        return found
+        return replace(found, sent=sent, answered=answered)
     return "none matches"
