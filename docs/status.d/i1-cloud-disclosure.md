@@ -9,10 +9,10 @@
 - Checklist:
   - write-up [x]; failing tests first [x]; Ahmad's approval [x];
   - the fix [x] (`684bb37`), the review's corrections [x] (`a41520d`);
-  - whole suite [x] (`4a2ea09`: 2782 passed, 0 failed; again at the final commit [ ]);
+  - whole suite [x] (`844fd50`, the final code: 2780 passed, 0 failed);
   - gate [x]; mutations [x] (ten, each caught);
   - independent review [x] (request changes, every finding fixed); re-check of the corrections [x] (approve; its two
     test findings fixed, which were not checked again);
   - Ahmad's word on W2 (parentheses), the theme phrase and N5 [ ]; merge (needs Ahmad) [ ];
   - live checks (MANUAL-PENDING, need Ahmad) [ ].
-- Next: the whole suite at the final commit; then Ahmad's word on merging #61. Not started: I-4, I-5, I-9, I-3, C1.1.
+- Next: Ahmad's word on merging #61. Not started: I-4, I-5, I-9, I-3, C1.1.

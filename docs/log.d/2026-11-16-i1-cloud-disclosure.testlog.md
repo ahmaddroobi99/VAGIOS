@@ -181,3 +181,10 @@ the repository; it held 0 entries after each run. Base `f9d8455`, whose `src/` a
   - `tests/test_cloud_disclosure.py`: 36 passed, 27 subtests;
   - W4r in a scratch copy: 3 subtests of the new test fail. PASS.
 - `scripts/gate.py --targeted` on these fixes: every check passed. PASS.
+
+## 2026-11-16 (night) — whole suite at the final code (`844fd50`)
+
+- Whole suite at `844fd50`, a clean checkout, under the lock, `models` linked: **2780 passed, 0 failed**, 0 skipped,
+  7027 subtests passed in 403.74 s; exit 0; the `TMPDIR` held 0 entries after it. PASS. Output:
+  `state/backups/program/phase-c/i1-844fd50.txt`, `i1-844fd50.xml`. That is 2782, less the 3 tests run twice, plus the
+  new test of an unknown `sends`. The commit after it changes documents only.
