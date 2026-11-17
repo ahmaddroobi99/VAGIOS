@@ -9,12 +9,15 @@ is called "a private file". "why did the tests fail" explains the last
 failing run: with the local model, from the failure lines and the files the
 failures name (sent as data, never as instructions); without a model, by
 saying the first failure lines themselves. "summarize this page" gives the
-local model the words read from the page in front, as data, and speaks its
-summary. Nothing is written and nothing leaves the computer; answers are
-spoken and the audit log keeps only their length. Each summary keeps the
-page's web address too (voice_os.pagecontrol.read_address: the bridge add-on,
-or the address bar with the clipboard put back), so a saved summary names its
-source; an address that cannot be read stays unknown, never guessed.
+model of the "summary" route the words read from the page in front, as data,
+and speaks its summary. On a cloud route the page's title and text leave this
+computer only after "approve" to a question naming the models (tier 2,
+voice_os.cloudsend.SENDS); with cloud_page_text off they never do. Nothing is
+written; answers are spoken and the audit log keeps only their length. Each
+summary keeps the page's web address too (voice_os.pagecontrol.read_address:
+the bridge add-on, or the address bar with the clipboard put back), so a saved
+summary names its source; an address that cannot be read stays unknown, never
+guessed.
 """
 
 from __future__ import annotations
@@ -204,7 +207,7 @@ def verify_explain_failures(_arguments: dict[str, str], ctx: Any, said: str) -> 
     return isinstance(how, str) and bool(said), f"explained from {how}" if how else said
 
 
-def run_summarize_page(_arguments: dict[str, str], ctx: Any) -> str:
+def run_summarize_page(arguments: dict[str, str], ctx: Any) -> str:
     from voice_os.browse import _browser
     from voice_os.pagecontrol import page_name
 
@@ -212,16 +215,25 @@ def run_summarize_page(_arguments: dict[str, str], ctx: Any) -> str:
     ctx.notes.pop("summary_url", None)
     if ctx.screen is None:
         return "I cannot read the page."
-    from voice_os.llm import for_purpose
+    from voice_os.llm import bound_model, for_purpose
     from voice_os.report import is_cloud, load_settings
 
     agent: Any = getattr(ctx, "agent_model", None)
+    base: Any = agent if agent is not None else getattr(ctx, "local_model", None)
     # The "summary" route of config/agent.txt; whether it is a cloud model is asked of that route itself.
-    model: Any = for_purpose(agent if agent is not None else getattr(ctx, "local_model", None), "summary")
+    model: Any = for_purpose(base, "summary")
     unready = str(model.ready() or "") if model is not None else "no language model is set up."
-    if not unready and is_cloud(model) and not load_settings().cloud_page_text:
+    allowed = load_settings().cloud_page_text
+    if not unready and is_cloud(model) and not allowed:
         # Page text may not leave this computer (config/agent.txt): key sentences instead, nothing sent.
         unready = "sending page text to a cloud model is off in config/agent.txt (cloud_page_text)."
+    if not unready:
+        # Only the models the step's question named (cloudsend.SENDS, I-1); with no bound route, only local ones.
+        model, problem = bound_model(base, arguments, "summary", allowed)
+        if problem:
+            return problem
+        if model is None or str(model.ready() or ""):
+            unready = "no model on this computer is ready, and no question let a cloud model read this page."
     wid, title, problem = _browser(ctx)
     if problem or wid is None:
         return problem

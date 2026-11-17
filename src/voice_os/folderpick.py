@@ -36,6 +36,7 @@ from typing import Any
 
 from voice_os.folders import OPEN_SECONDS, _shown, _spawn
 from voice_os.options import KIND_FOLDER, Option, OptionSet, choose, plain_want, remember_place, spoken
+from voice_os.cloudsend import BOUND as SENDS_BOUND, route_tier, sends_binder
 from voice_os.packs import Match, Pack, PackCapability
 
 MAX_FOLDERS = 400
@@ -155,12 +156,6 @@ def _spoken_form(name: str) -> str:
     return " ".join(re.sub(r"[^a-z0-9]+", " ", name.casefold()).split())
 
 
-def _model(ctx: Any) -> Any:
-    from voice_os.choose import _model as model_of
-
-    return model_of(ctx)
-
-
 # Words for the kind of thing asked for, not its name: "my robotics simulation project" is "robotics simulation".
 _KIND_WORDS = re.compile(r"\b(?:project|projects|folder|folders|directory|directories|repo|repository|work|stuff|files)\b")
 
@@ -171,11 +166,14 @@ def _pick(arguments: dict[str, str], ctx: Any) -> tuple[OptionSet, Option, str] 
     options = folder_options(home)
     if not options:
         return "I found no folders on your desktop or in your home folder."
-    from voice_os.choose import _shares_options
+    from voice_os.choose import _bound_list, _model, _shares_options
 
-    model = _model(ctx)
+    # The words always may go; the folder list only as the step's bound "sends" names it (cloudsend.SENDS, I-1).
+    model, problem = _model(ctx, arguments)
+    if problem:
+        return problem
     ctx.cancel.check()
-    picked = choose(options, want, model, share_options=_shares_options(model))
+    picked = choose(options, want, model, share_options=_shares_options(model) and _bound_list(arguments, KIND_FOLDER))
     ctx.cancel.check()
     if isinstance(picked, str):
         return f"No folder name I can see fits {want}. Say what is on my desktop to hear the names."
@@ -449,6 +447,9 @@ PACK = Pack(
             target_kind="none",
             expects="The folder that fits best is said.",
             retry_limit=0,
+            bind=sends_binder("find_folder"),
+            tier_of=route_tier,
+            bound_arguments=SENDS_BOUND,
         ),
         PackCapability(
             name="open_folder_for",
@@ -466,6 +467,9 @@ PACK = Pack(
             target_kind="folder",
             expects="A file manager window shows the folder that fits, in front.",
             retry_limit=0,
+            bind=sends_binder("open_folder_for"),
+            tier_of=route_tier,
+            bound_arguments=SENDS_BOUND,
         ),
         PackCapability(
             name="list_subfolders",

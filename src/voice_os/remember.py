@@ -42,6 +42,7 @@ from typing import Any
 
 from voice_os.contextstore import BY_NAME, OPENED_FILE, OPENED_PAGE, RETENTION_SAID
 from voice_os.options import remember_place
+from voice_os.cloudsend import BOUND as SENDS_BOUND, route_tier, sends_binder
 from voice_os.packs import Match, Pack, PackCapability
 
 RECALL = "recall_context"
@@ -708,12 +709,14 @@ PACK = Pack(
             timeout_s=170.0,
             idempotent=False,
             private=True,
-            bind=bind_summarize_it,
+            bind=sends_binder(SUMMARIZE_IT, bind_summarize_it),
             verify_level="self_reported",
             method="model",
             target_kind="tab",
             expects="A summary of the remembered page, in front, is said.",
             retry_limit=0,
+            tier_of=route_tier,
+            bound_arguments=SENDS_BOUND,
         ),
     ),
     match=match,

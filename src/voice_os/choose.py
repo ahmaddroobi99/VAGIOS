@@ -45,6 +45,8 @@ from voice_os.options import (
     KIND_THEME, Choice, Option, OptionSet, choose, installed_themes, is_quick_pick, option_set, plain_want, rank,
     remember_place, spoken, terms_of, theme_matches,
 )
+from voice_os.options import _kind as list_kind
+from voice_os.cloudsend import BOUND as SENDS_BOUND, route_tier, sends_binder
 from voice_os.packs import Match, Pack, PackCapability
 from voice_os.pagecontrol import same_title
 
@@ -369,17 +371,48 @@ def verify_read_options(_arguments: dict[str, str], ctx: Any, said: str) -> tupl
 # --- choose_option ---
 
 
-def _model(ctx: Any) -> Any:
-    from voice_os.llm import for_purpose
+def _model(ctx: Any, arguments: dict[str, str]) -> tuple[Any, str]:
+    """The "plan" route's model this step may ask, or None, and what to say when nothing may be sent. The step's bound
+    route decides (cloudsend.SENDS, I-1): a cloud model only when the question named it and the route is still the
+    one asked about; a step with no bound route asks only the local models (llm.bound_model)."""
+    from voice_os.llm import bound_model
 
     agent = getattr(ctx, "agent_model", None)
-    model = for_purpose(agent if agent is not None else getattr(ctx, "local_model", None), "plan")
-    if model is None:
-        return None
+    base = agent if agent is not None else getattr(ctx, "local_model", None)
+    if base is None:
+        return None, ""
+    model, problem = bound_model(base, arguments, "plan")
+    if problem or model is None:
+        return None, problem
     try:
-        return None if str(model.ready() or "") else model
+        return (None if str(model.ready() or "") else model), ""
     except Exception:
-        return None
+        return None, ""
+
+
+def _bound_list(arguments: dict[str, str], kind: str) -> bool:
+    """Whether the list itself may go with the words: what the step's bound "sends" names (voice_os.cloudsend). Search
+    results are "results", the color theme picker's every installed theme "themes", the person's folders "folders",
+    another list "options". A step with no binding asks only the local models, which may read it; a cloud route bound
+    without "sends" lets no list go."""
+    sends = arguments.get("sends")
+    if sends is None:
+        return "route" not in arguments
+    named = set(sends.split(","))
+    wanted = {KIND_RESULT: "results", KIND_THEME: "themes", KIND_FOLDER: "folders"}.get(kind, "options")
+    return wanted in named
+
+
+def front_list_kind(ctx: Any) -> str:
+    """The kind of list "the options" means in the window in use (options.choose_list, options._kind), read without
+    pressing anything; "" when none can be read (the terminal, Firefox, no screen)."""
+    from voice_os.options import choose_list
+
+    target = _usable(ctx)
+    if isinstance(target, str):
+        return ""
+    chosen = choose_list(_lists(ctx, target), _app(target))
+    return "" if chosen is None else list_kind(chosen, _app(target))
 
 
 def _shares_options(model: Any, kind: str = "") -> bool:
@@ -430,9 +463,12 @@ def run_choose(arguments: dict[str, str], ctx: Any) -> str:
             return _no_list(target)
     ctx.notes[NOTE] = found
     ctx.notes[LIKES] = want
-    model = _model(ctx)
+    model, problem = _model(ctx, arguments)
+    if problem:
+        return problem
     ctx.cancel.check()
-    picked = choose(found.options, want, model, share_options=_shares_options(model, found.kind))
+    shared = _shares_options(model, found.kind) and _bound_list(arguments, found.kind)
+    picked = choose(found.options, want, model, share_options=shared)
     ctx.cancel.check()
     if isinstance(picked, str):
         search = f"Say search for {want}." if found.kind == KIND_EXTENSION else "Say read the options."
@@ -453,7 +489,8 @@ _OPENED_AT_ONCE = frozenset({KIND_RESULT, KIND_EXTENSION, KIND_FILE, KIND_FOLDER
 def run_open_best(arguments: dict[str, str], ctx: Any) -> str:
     """Pick the option that fits, as choose_option does, then open it as open_option does, with the same checks."""
     ctx.notes.pop(CHOICE, None)
-    said = run_choose({"want": arguments["want"]}, ctx)
+    # The pick is this step's approved send: it carries the step's bound route and what it sends (cloudsend.SENDS).
+    said = run_choose({key: arguments[key] for key in ("want", "route", "sends") if key in arguments}, ctx)
     chosen = ctx.notes.get(CHOICE)
     if not (isinstance(chosen, tuple) and len(chosen) == 2) or not isinstance(chosen[1], Option):
         return said
@@ -1144,6 +1181,9 @@ PACK = Pack(
             target_kind="window",
             expects="The option that fits best is said, and nothing is opened.",
             retry_limit=0,
+            bind=sends_binder("choose_option"),
+            tier_of=route_tier,
+            bound_arguments=SENDS_BOUND,
         ),
         PackCapability(
             name="theme_status",
@@ -1178,6 +1218,9 @@ PACK = Pack(
             target_kind="window",
             expects="The option that fits best is open.",
             retry_limit=0,
+            bind=sends_binder("open_best"),
+            tier_of=route_tier,
+            bound_arguments=SENDS_BOUND,
         ),
         PackCapability(
             name="search_here",

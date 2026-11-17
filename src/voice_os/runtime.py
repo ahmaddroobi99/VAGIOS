@@ -25,6 +25,7 @@ from voice_os.cancel import CancelToken, Cancelled
 from voice_os.files import CONFIG, FileIntent, FileLibrary, interpret, load_library
 from voice_os.parse import heard_slips, parse
 from voice_os.policy import gate
+from voice_os.cloudsend import SENDS
 from voice_os.registry import CAPABILITIES, ROUTED, validate, tier_for
 from voice_os.snapshot import STALE, STALE_LINE, WINDOW_KINDS, ContextSnapshot, drift, take, usable
 from voice_os.sites import (
@@ -278,8 +279,9 @@ class Runtime:
             return "That is more than one command. Say each one as a step of its own."
         step = planned.steps[0]
         capability = self.capabilities.get(step.capability)
-        if capability is not None and capability.bind is not None and step.capability in ROUTED:
-            # Where its files or screen words would go is not tied to a window: bound now, so the spec's tier (and a
+        if capability is not None and capability.bind is not None and (step.capability in ROUTED
+                                                                       or step.capability in SENDS):
+            # Where its files, screen words, words or page text would go: bound now, so the spec's tier (and a
             # schedule's preview) says whether it will ask; _bind binds it again when the step starts.
             try:
                 capability.bind(step.arguments, self)
@@ -574,9 +576,11 @@ class Runtime:
                 # Its words mean something else now (another screen, file or pack): what was approved is not this.
                 said = "Its words now mean another command than the one you scheduled, so I did not run it."
                 if len(task.steps) == 1 and step.capability == scheduled.capability and "route" in step.arguments:
-                    # The same command, but its files or screen words would go elsewhere (registry.ROUTED).
+                    # The same command, but what it sends would go elsewhere (registry.ROUTED, cloudsend.SENDS).
                     route = step.arguments["route"]
-                    said = ("Where it would send its files changed since you scheduled it (now: "
+                    core = {**step.arguments, "sends": "page" if step.arguments.get("sends") == "page" else "words"}
+                    what = "its files" if "sends" not in step.arguments else controls.sent_phrase(step.capability, core)
+                    said = (f"Where it would send {what} changed since you scheduled it (now: "
                             f"{'the local model' if route == 'local' else route}), so I did not run it. Schedule it again.")
                 task.status = "blocked"
                 scheduled.refused = said

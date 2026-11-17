@@ -162,9 +162,11 @@ MODE_CHECKS = {
 # Capabilities of the runtime's table (installcap.browser_capabilities) that act but are not verified by their effect:
 # (base tier, verify_level). A capability acts when its base tier is at least 1, its tier is computed from the
 # arguments (tier_of, or registry.tier_for's own rule for CLICK and RUN_COMMAND), or it changes what Voice OS keeps
-# (stores). C0_BASELINE §4 counts the 24 of base tier >= 1; the 4 of base tier 0 are here because tier_of can raise
-# them or because they change what Voice OS keeps.
+# (stores). C0_BASELINE §4 counts the 24 of base tier >= 1; the 8 of base tier 0 are here because tier_of can raise
+# them or because they change what Voice OS keeps. Four of them came with I-1 (Ahmad, 2026-11-16, D7): choose_option,
+# find_folder, summarize_page and summarize_it act only by a cloud send, which their question covers (cloudsend.SENDS).
 NOT_EFFECT_VERIFIED = {
+    "choose_option": (0, "self_reported"),
     "cli_answer": (0, "self_reported"),
     "click_control": (1, "delivered"),
     "click_hint": (1, "delivered"),
@@ -174,6 +176,7 @@ NOT_EFFECT_VERIFIED = {
     "explain_failures": (0, "self_reported"),
     "explain_file": (0, "self_reported"),
     "explain_with_claude": (2, "self_reported"),
+    "find_folder": (0, "self_reported"),
     "find_on_page": (1, "self_reported"),
     "forget_context": (0, "self_reported"),
     "install_option": (3, "self_reported"),
@@ -192,6 +195,8 @@ NOT_EFFECT_VERIFIED = {
     "search_here": (1, "self_reported"),
     "start_agent_job": (3, "delivered"),
     "start_agent_pipeline": (3, "delivered"),
+    "summarize_it": (0, "self_reported"),
+    "summarize_page": (0, "self_reported"),
     "use_option": (2, "self_reported"),
 }
 
