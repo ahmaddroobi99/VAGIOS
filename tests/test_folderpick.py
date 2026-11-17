@@ -88,7 +88,12 @@ class FolderFlowTests(unittest.TestCase):
         model = Scripted({"prefer": ["robot", "ros", "simulation"], "avoid": []}, cloud=True)
         actor, _spawned, _home_folder = _actor(model)
         with mock.patch("voice_os.report.load_settings", return_value=AgentSettings(cloud_choice_text=False)):
-            said = actor.accept("which folder has my robotics work")
+            # The words go only after a question that says so (I-1, cloudsend.SENDS).
+            self.assertEqual(actor.accept("which folder has my robotics work"),
+                             "Say approve to send your words to scripted, a cloud model, to find the folder for "
+                             "robotics work.")
+            self.assertEqual(model.prompts, [])
+            said = actor.accept("approve")
         self.assertTrue(said.startswith("Probably Robotics-Sim"), said)
         self.assertEqual(model.systems, [TERMS_SYSTEM])
         for name in ("Robotics-Sim", "Thesis", "Projects", "ros2_ws"):

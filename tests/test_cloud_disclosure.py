@@ -1,16 +1,14 @@
 """I-1: the person's words and a page's text reach a cloud model only after a question that names the provider and
 says what is sent (Ahmad, 2026-11-16: "Ask every time"; docs/gios/phase-c/I1_CLOUD_DISCLOSURE.md).
 
-Six capabilities send today at tier 0 or 1 with no question: ``choose_option`` and ``open_best`` (the person's words,
-and search results while ``cloud_page_text`` is on), ``find_folder`` and ``open_folder_for`` (the person's words),
-``summarize_page`` and ``summarize_it`` (the page's title and text). The tests marked ``GAP`` show that on the code
-before the fix. Each is a strict expected failure, and only a failed check of this file's own counts as the expected
-one: the test classes raise ``Gap`` for a failed check (unittest's ``failureException``), so a bare ``assert`` inside
-Voice OS, a broken fixture or any other error fails the run. The fix removes each marker; a marker left on a test that
-passes fails the run (strict).
+Six capabilities sent at tier 0 or 1 with no question before the fix: ``choose_option`` and ``open_best`` (the
+person's words, and search results while ``cloud_page_text`` is on), ``find_folder`` and ``open_folder_for`` (the
+person's words), ``summarize_page`` and ``summarize_it`` (the page's title and text). On a cloud route they now ask
+first (voice_os.cloudsend: tier 2, the bound route and what is sent). These tests were written before the fix and
+landed as strict expected failures (Ahmad's D8); each failed on the code before it with the request it sent, and
+passes now. Three of them pin what must not change. A failed check raises ``Gap`` (unittest's
+``failureException`` here), as when they were expected failures.
 
-Run them with pytest; ``pytest --runxfail tests/test_cloud_disclosure.py`` runs the marked tests as ordinary ones and
-shows how each fails. unittest alone ignores the markers and reports the 16 marked tests as failures.
 Every model here is a fake: nothing reaches a network or a paid model.
 """
 
@@ -21,8 +19,6 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
-
-import pytest
 
 from tests.test_assistant import FakeAssistant
 from tests.test_autonomy import Scripted
@@ -36,21 +32,21 @@ from voice_os.assistant import Answer
 from voice_os.cancel import CancelToken
 from voice_os.choose import LIKES
 from voice_os.codehelp import run_summarize_page
-from voice_os.handsfree import Gate
+from voice_os.controls import goal_line
+from voice_os.handsfree import Gate, direct
 from voice_os.llm import ModelChain
 from voice_os.ptt import Actor
 from voice_os.report import AgentSettings
+from voice_os.runtime import plan
+from voice_os.stepcheck import check_step
+from voice_os.task import Step, Task, describe
 
 FLASH = "OpenRouter deepseek/deepseek-v4.1-flash"
 SUMMARY = "It explains how to install the program."
 
 
 class Gap(AssertionError):
-    """A failed check of this file's own: the only failure a GAP marker expects."""
-
-
-GAP = pytest.mark.xfail(strict=True, raises=Gap,
-                        reason="I-1 (before the fix): sent to a cloud model at tier 0 or 1 with no question")
+    """A failed check of this file's own (the expected failure while the tests waited for the fix)."""
 
 
 class Cloud(FakeAssistant):
@@ -102,7 +98,6 @@ class PageSummaryTests(unittest.TestCase):
 
     failureException = Gap
 
-    @GAP
     def test_a_cloud_summary_asks_first_naming_the_provider_and_the_page_and_sends_after_approve(self):
         cloud = Cloud(answer=Answer(text=SUMMARY, model="deepseek", stop_reason="end_turn"))
         _desk, _screen, actor = _summary(cloud)
@@ -119,7 +114,6 @@ class PageSummaryTests(unittest.TestCase):
         record = actor.runtime.audit.records[-1]
         self.assertEqual((record["capability"], record["tier"], record["approval"]), ("summarize_page", 2, "spoken"))
 
-    @GAP
     def test_a_rejected_summary_sends_nothing(self):
         cloud = Cloud(answer=Answer(text=SUMMARY, model="deepseek", stop_reason="end_turn"))
         _desk, _screen, actor = _summary(cloud)
@@ -128,7 +122,6 @@ class PageSummaryTests(unittest.TestCase):
             actor.accept("reject")
         self.assertEqual(cloud.prompts, [], f"said {first!r}; {_sent(cloud)}")
 
-    @GAP
     def test_read_only_mode_sends_no_page_text_to_a_cloud_model(self):
         cloud = Cloud(answer=Answer(text=SUMMARY, model="deepseek", stop_reason="end_turn"))
         _desk, _screen, actor = _summary(cloud, read_only=True)
@@ -136,7 +129,6 @@ class PageSummaryTests(unittest.TestCase):
             said = actor.accept("summarize this page")
         self.assertEqual(cloud.prompts, [], f"said {said!r}; {_sent(cloud)}")
 
-    @GAP
     def test_providers_that_changed_after_the_question_get_nothing(self):
         cloud = Cloud(answer=Answer(text=SUMMARY, model="deepseek", stop_reason="end_turn"))
         local = Local(answer=Answer(text="A local summary.", model="qwen3", stop_reason="end_turn"))
@@ -150,7 +142,6 @@ class PageSummaryTests(unittest.TestCase):
         self.assertIn("sent nothing", said)
         self.assertEqual((cloud.prompts, local.prompts), ([], []))
 
-    @GAP
     def test_a_page_that_changed_after_the_question_is_not_sent(self):
         cloud = Cloud(answer=Answer(text=SUMMARY, model="deepseek", stop_reason="end_turn"))
         desk, screen, actor = _summary(cloud)
@@ -165,7 +156,6 @@ class PageSummaryTests(unittest.TestCase):
         self.assertIn("changed since you asked", said)
         self.assertEqual(cloud.prompts, [])
 
-    @GAP
     def test_a_summary_run_without_a_bound_route_sends_nothing_to_a_cloud_model(self):
         # Fail closed: a run that no question bound to a cloud route (a direct call) keeps the text on this computer.
         cloud = Cloud(answer=Answer(text=SUMMARY, model="deepseek", stop_reason="end_turn"))
@@ -209,7 +199,6 @@ class RememberedPageTests(MemoryTestCase):
 
     failureException = Gap
 
-    @GAP
     def test_summarize_it_asks_first_naming_the_provider_and_the_page(self):
         model = CloudScripted(SUMMARY, cloud=True)
         actor = self.actor(model)
@@ -229,7 +218,6 @@ class ChoiceTests(unittest.TestCase):
 
     failureException = Gap
 
-    @GAP
     def test_choosing_among_search_results_asks_first_naming_the_provider_the_words_and_the_results(self):
         model = CloudScripted({"pick": 1, "why": "It explains the basics."}, cloud=True)
         actor, _desk, world, patches = _web(model)
@@ -242,7 +230,6 @@ class ChoiceTests(unittest.TestCase):
         self.assertIn("results", asked)
         self.assertEqual(model.prompts, [])
 
-    @GAP
     def test_the_words_alone_are_asked_about_too(self):
         # With both switches off only the words would go (voice_os.options.choose); they are the person's own.
         model = CloudScripted({"prefer": ["control"], "avoid": []}, cloud=True)
@@ -255,7 +242,6 @@ class ChoiceTests(unittest.TestCase):
         self.assertNotIn("results", asked)
         self.assertEqual(model.prompts, [])
 
-    @GAP
     def test_only_the_data_the_question_named_is_sent(self):
         # Bound with the approval: the results stay here when the question named only the words, even if the switch
         # that lets them go is turned on before the answer.
@@ -273,7 +259,6 @@ class ChoiceTests(unittest.TestCase):
         for title in RESULTS:
             self.assertNotIn(title, model.prompts[0])
 
-    @GAP
     def test_choose_for_me_names_the_remembered_words_before_it_sends_them(self):
         # "choose for me" plans with no words of its own; it sends what the person said they like earlier.
         model = CloudScripted({"pick": 2, "why": "It explains Kalman filters."}, cloud=True)
@@ -286,7 +271,6 @@ class ChoiceTests(unittest.TestCase):
         self.assertIn("kalman filters", asked)
         self.assertEqual(model.prompts, [])
 
-    @GAP
     def test_open_the_one_about_asks_first_and_after_approve_sends_once_and_opens(self):
         model = CloudScripted({"pick": 4, "why": "It is about robot arms."}, cloud=True)
         actor, _desk, world, patches = _web(model)
@@ -300,7 +284,6 @@ class ChoiceTests(unittest.TestCase):
         self.assertEqual(len(model.prompts), 1)
         self.assertEqual(world.picks, ["Robot arm kinematics - Wikipedia"])
 
-    @GAP
     def test_hands_free_words_without_the_name_send_nothing_to_a_cloud_model(self):
         # "which one is about robots" is one of the 9 fixed phrases that act without her name today (I-1). Whether
         # it then needs the name or asks is the fix's choice; either way nothing leaves before an approve.
@@ -328,7 +311,6 @@ class FolderTests(unittest.TestCase):
 
     failureException = Gap
 
-    @GAP
     def test_which_folder_asks_first_naming_the_provider_and_the_words(self):
         model = CloudScripted({"prefer": ["robot", "simulation"], "avoid": []}, cloud=True)
         actor, spawned = _folders(model)
@@ -340,7 +322,6 @@ class FolderTests(unittest.TestCase):
         self.assertIn("words", asked)
         self.assertEqual(model.prompts, [])
 
-    @GAP
     def test_open_the_folder_for_asks_before_it_sends_or_opens_anything(self):
         model = CloudScripted({"prefer": ["robot", "simulation"], "avoid": []}, cloud=True)
         actor, spawned = _folders(model)
@@ -350,13 +331,96 @@ class FolderTests(unittest.TestCase):
                                                                    f"{_sent(model)}; opened {spawned}")
         self.assertEqual((model.prompts, spawned), ([], []))
 
-    @GAP
     def test_read_only_mode_sends_no_words_to_a_cloud_model(self):
         model = CloudScripted({"prefer": ["robot", "simulation"], "avoid": []}, cloud=True)
         actor, _spawned = _folders(model, read_only=True)
         with _settings(cloud_choice_text=False):
             said = actor.accept("which folder has my robotics work")
         self.assertEqual(model.prompts, [], f"said {said!r}; {_sent(model)}")
+
+
+class ApprovedWordsTests(unittest.TestCase):
+    """The words Ahmad approved for the questions (D2), the nine nameless phrases (D3), the plan text, and the tier a
+    step planned ahead or planned by the autopilot carries."""
+
+    failureException = Gap
+    ROUTE = "deepseek/deepseek-v4.1-flash at OpenRouter, openai/gpt-4o at OpenRouter"
+    MODELS = "DeepSeek, then OpenAI models through OpenRouter, cloud models each named in the plan"
+
+    def test_each_question_names_the_models_and_says_what_is_sent(self):
+        models = self.MODELS
+        cases = [
+            ("summarize_page", {}, "page",
+             f"send this page's title and text to {models}, to summarize the page in front"),
+            ("summarize_it", {}, "page",
+             f"send that page's title and text to {models}, to summarize the page I opened last"),
+            ("choose_option", {"want": "robots"}, "words,results",
+             f"send your words and the search results on the screen to {models}, to pick the option that fits: "
+             "robots"),
+            ("choose_option", {"want": "dark"}, "words,options",
+             f"send your words and the options in that list to {models}, to pick the option that fits: dark"),
+            ("choose_option", {"want": "robots"}, "words",
+             f"send your words to {models}, to pick the option that fits: robots"),
+            ("open_best", {"want": "robot arms"}, "words,results",
+             f"send your words and the search results on the screen to {models}, to open the one that fits: "
+             "robot arms"),
+            ("find_folder", {"want": "thesis"}, "words",
+             f"send your words to {models}, to find the folder for thesis"),
+            ("find_folder", {"want": "thesis"}, "words,folders",
+             f"send your words and your folder list (each folder's name, where it is and what it holds) to "
+             f"{models}, to find the folder for thesis"),
+            ("open_folder_for", {"want": "thesis"}, "words",
+             f"send your words to {models}, to open the folder for thesis"),
+        ]
+        for capability, spoken, sends, question in cases:
+            with self.subTest(capability=capability, sends=sends):
+                self.assertEqual(goal_line(capability, {**spoken, "route": self.ROUTE, "sends": sends}), question)
+        # On a local route nothing leaves, and the goal is today's.
+        self.assertEqual(goal_line("summarize_page", {"route": "local", "sends": "page"}),
+                         "Summarize the page in front.")
+
+    def test_the_nine_nameless_phrases_need_her_name_and_still_mean_the_same(self):
+        # D3: their tier is bound at run time now, so the existing safe-direct rule wants her name (handsfree.direct).
+        nine = {"choose for me": "choose_option", "pick the best one for me": "choose_option",
+                "which one should i choose": "choose_option", "which one is about robots": "choose_option",
+                "open the one about robots": "open_best", "play the one about robots": "open_best",
+                "where do i keep my notes": "find_folder", "which folder has my projects": "find_folder",
+                "open the folder for my projects": "open_folder_for"}
+        for phrase, capability in nine.items():
+            with self.subTest(phrase=phrase):
+                self.assertFalse(direct(phrase))
+                task = plan(phrase, library=None)
+                self.assertIsInstance(task, Task)
+                self.assertEqual([step.capability for step in task.steps], [capability])
+
+    def test_the_plan_names_the_models_and_how_much_of_a_page_goes(self):
+        task = Task(id="t1", goal="Send this page's title and text to …, to summarize the page in front.", risk=2,
+                    steps=[Step(id="s1", capability="summarize_page", arguments={"route": self.ROUTE, "sends": "page"},
+                                expects="", timeout_s=170.0, retry_limit=0, idempotent=False, recovery="",
+                                on_cancel="")],
+                    status="awaiting_confirmation")
+        said = describe(task)
+        self.assertIn(f"It may send them to, in order: {self.ROUTE}.", said)
+        self.assertIn("It sends the page's title and up to 6,000 characters of its text; lines that look like keys or "
+                      "passwords are left out.", said)
+
+    def test_a_step_planned_ahead_binds_its_route_so_a_schedule_says_it_will_ask(self):
+        cloud = Cloud(answer=Answer(text=SUMMARY, model="deepseek", stop_reason="end_turn"))
+        _desk, _screen, actor = _summary(cloud)
+        with _settings(cloud_page_text=True):
+            spec = actor.runtime.spec_for("summarize this page")
+        self.assertNotIsInstance(spec, str)
+        assert spec is not None and not isinstance(spec, str)
+        self.assertEqual((spec.tier, spec.arguments.get("route"), spec.arguments.get("sends")), (2, FLASH, "page"))
+        self.assertEqual(cloud.prompts, [])
+
+    def test_the_autopilot_plans_a_summary_at_the_tier_of_its_words_and_the_runtime_asks_when_it_runs(self):
+        # stepcheck plans from the words alone, so a research plan's repeat rule (autopilot._repeats, tier 0) still
+        # lets "summarize this page" run on each result it opens; the runtime binds the route and asks at the step.
+        checked = check_step("summarize this page", lambda words: plan(words, library=None))
+        self.assertNotIsInstance(checked, str)
+        assert not isinstance(checked, str)
+        self.assertEqual((checked.capability, checked.tier), ("summarize_page", 0))
 
 
 if __name__ == "__main__":

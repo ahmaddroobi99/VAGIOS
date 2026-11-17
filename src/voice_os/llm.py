@@ -870,7 +870,17 @@ def routed(model: Any, arguments: Mapping[str, str], purpose: str = "", cloud_al
     return _kept(chain, route.split(ROUTE_SEPARATOR)), ""
 
 
+def bound_model(model: Any, arguments: Mapping[str, str], purpose: str, cloud_allowed: bool = True) -> tuple[Any, str]:
+    """The model a step that sends the person's words or a page's text asks (I-1, cloudsend.SENDS): as ``routed``,
+    except that a run with no bound route asks only the local models. No question named a cloud model, so none may
+    get the text (fail closed; Ahmad, 2026-11-16, D5)."""
+    if "route" not in arguments:
+        chain, _members_now = _members(model, purpose)
+        return local_only(chain), ""
+    return routed(model, arguments, purpose, cloud_allowed)
+
+
 __all__ = ["LOCAL_ROUTE", "PROVIDERS", "ROUTER_MODELS", "ROUTE_CHANGED", "ROUTE_SEPARATOR", "Budget", "CloudModel",
-           "ModelChain", "Provider", "agent_chain", "default_chain", "files_model", "for_purpose", "local_only",
-           "model_words", "purpose_word", "record_usage", "route_entries", "route_label", "route_name", "routed",
-           "scrub", "speakable", "usage_summary", "within_step"]
+           "ModelChain", "Provider", "agent_chain", "bound_model", "default_chain", "files_model", "for_purpose",
+           "local_only", "model_words", "purpose_word", "record_usage", "route_entries", "route_label", "route_name",
+           "routed", "scrub", "speakable", "usage_summary", "within_step"]

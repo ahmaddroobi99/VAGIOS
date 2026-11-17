@@ -150,6 +150,8 @@ from voice_os.sites import (
 )
 
 _PRIVILEGED = {"sudo", "root", "shell", "command", "argv"}
+# Bound by the runtime, not said: where a step's words or files go and what it sends (registry.ROUTED, SENDS).
+_ROUTE_BOUND = frozenset({"route", "sends"})
 # YouTube result numbers that can be picked: the first ten results, or the last one seen.
 PICK_INDEXES = frozenset({str(number) for number in range(1, 11)} | {"last"})
 
@@ -166,6 +168,10 @@ def validate(capability: Capability, arguments: dict[str, Any]) -> str | None:
             return f"argument {key} must be nonempty text"
         if any(mark in value for mark in ("\n", ";", "|", "&", "$", "`")):
             return f"argument {key} contains a forbidden character"
+    # The bound route and what a step sends (_route_binder, cloudsend.sends_binder) are checked above as text;
+    # the spoken arguments are checked without them, by the capability's own check too.
+    arguments = {key: value for key, value in arguments.items()
+                 if not (key in _ROUTE_BOUND and key in capability.bound_arguments)}
     if capability.valid is not None:
         return None if capability.valid(arguments) else f"invalid argument values: {', '.join(sorted(arguments)) or 'none'}"
     if "app" in arguments and resolve_app(arguments["app"]) is None:
@@ -194,9 +200,6 @@ def validate(capability: Capability, arguments: dict[str, Any]) -> str | None:
         set(arguments) != {"project", "line"} or isinstance(parse_line(arguments.get("line", "")), str)
     ):
         return "bad argument"
-    if "route" in capability.bound_arguments and "route" in arguments:
-        # The bound route (_route_binder) is checked here; the spoken arguments are checked without it.
-        arguments = {key: value for key, value in arguments.items() if key != "route"}
     if capability.name in controls.CAPABILITIES and not _control_arguments_ok(capability.name, arguments):
         return "bad argument"
     return None
@@ -1122,7 +1125,7 @@ CAPABILITIES[controls.CLICK] = replace(CAPABILITIES[controls.CLICK], bind=bind_c
 # bound before the tier is computed: a cloud route is tier 2, as the same files sent to Claude are (explain_with_claude),
 # and the question names the provider. The binder always writes the route it finds, so a step that names its own
 # route (a model's plan) cannot lower its tier. The purpose is the chain's route each one asks (voice_os.report).
-from voice_os.llm import LOCAL_ROUTE, route_label  # noqa: E402
+from voice_os.llm import route_label  # noqa: E402
 
 ROUTED = {controls.EXPLAIN: "", controls.EXPLAIN_FILE: "code", controls.EXPLAIN_FAILURES: "code",
           controls.PROPOSE_CHANGE: "change", controls.PROPOSE_FIX: "change", controls.PROPOSE_TESTS: "change",
@@ -1141,10 +1144,19 @@ def _route_binder(name: str) -> Callable[[dict[str, str], Any], str]:
     return bind
 
 
-def route_tier(arguments: dict[str, str]) -> int:
-    return 0 if arguments.get("route", LOCAL_ROUTE) == LOCAL_ROUTE else 2
+from voice_os.cloudsend import route_tier  # noqa: E402  (also SENDS' tier; registry.route_tier stays)
 
 
 for _name in ROUTED:
     CAPABILITIES[_name] = replace(CAPABILITIES[_name], bind=_route_binder(_name), tier_of=route_tier,
                                   bound_arguments=frozenset({"route"}))
+
+
+# I-1 (Ahmad, 2026-11-16: "Ask every time"; docs/gios/phase-c/I1_CLOUD_DISCLOSURE.md): the person's words and a page's
+# text go to a cloud model only after a question that names the models and says what is sent (voice_os.cloudsend).
+# The packs bind their own (choose, folderpick, remember); summarize_page is a control, bound here.
+from voice_os.cloudsend import BOUND as SENDS_BOUND, sends_binder  # noqa: E402
+
+CAPABILITIES[controls.SUMMARIZE_PAGE] = replace(CAPABILITIES[controls.SUMMARIZE_PAGE],
+                                                bind=sends_binder(controls.SUMMARIZE_PAGE), tier_of=route_tier,
+                                                bound_arguments=SENDS_BOUND)

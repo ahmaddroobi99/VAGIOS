@@ -928,23 +928,27 @@ like. Picking only says which one and why; opening, installing or using it is yo
 | `browse extensions` (also `open extensions`, `go to extensions`, `show the extensions`) | VS Code's extensions view opens, with the keyboard in its search box. | nothing |
 | `search themes` (also `search for dark themes`, `find a python extension`, `search the extensions for git`) | The words go into the extensions search box after accessibility shows the keyboard is there; they are read back with Ctrl+A, Ctrl+Insert (your clipboard is put back), and the first three results are read. Enter is never pressed. While the extensions list shows, any `search …` searches it. | nothing |
 | `what are my options` (also `read the options`, `read the extensions`; `read more options`) | The list in front, numbered: VS Code's quick pick if one is open, else its extensions list, else the list that has the keyboard. | nothing |
-| `i like dark themes with blue colors` (also `i prefer …`, `my favorite theme is …`, `pick a dark theme for me`, `something calm`) | Picks one and says why. `choose for me` uses what you said last, or asks. | nothing |
+| `i like dark themes with blue colors` (also `i prefer …`, `my favorite theme is …`, `pick a dark theme for me`, `something calm`) | Picks one and says why. `choose for me` uses what you said last, or asks. | `approve` when a cloud model would answer, else nothing |
 | `open it` (also `open the second one`, `open number two`) | Opens the pick (an extension's page), pressed through accessibility; checked by the editor's title. | nothing |
 | `install it` (also `install number two`) | Presses that extension's Install button, then waits until VS Code shows it installed. A question VS Code asks (trust the publisher) is yours to answer. | `approve submit` |
 | `use it` (also `set it as my theme`, `use that theme`) | Makes the chosen color theme VS Code's theme, checked in its `settings.json`. To go back: `change the color theme`, then pick the old one. | `approve` |
 | `change the color theme` | Opens VS Code's color theme picker; then `read the options` or `i like …`. | nothing |
-| `which folder has my robotics work` (also `where do i keep my resume`, `find the folder for my photos`) | The folder that fits, from your desktop and home folders and one level inside them; then `open it`. | nothing |
-| `open the folder for my thesis` | The same pick, opened in the file manager at once. | nothing |
+| `which folder has my robotics work` (also `where do i keep my resume`, `find the folder for my photos`) | The folder that fits, from your desktop and home folders and one level inside them; then `open it`. | `approve` when a cloud model would answer, else nothing |
+| `open the folder for my thesis` | The same pick, opened in the file manager at once. | `approve` when a cloud model would answer, else nothing |
 | `what is inside projects` (also `list the subfolders of documents`) | The folders inside it, numbered; then `open the second one`. | nothing |
 | `what folders are here` (in the file manager) | The folders inside the folder the file manager shows, numbered. | nothing |
 | `go into robotics sim` (also `open the src folder here`, `open robotics sim` while that folder shows; `open number two` after the list) | The same file manager window moves into that folder; checked by its title. `go up a folder` and `go back a folder` go back. | nothing |
-| `which one is about beginners` (also `i want the one that explains …`), on a DuckDuckGo or YouTube results page | Reads the results, picks one and says why; then `open it`. | nothing |
-| `open the one about kalman filters` (also `play the video about …`) | Picks the result, VS Code extension, file or folder that fits and opens it at once. | nothing |
+| `which one is about beginners` (also `i want the one that explains …`), on a DuckDuckGo or YouTube results page | Reads the results, picks one and says why; then `open it`. | `approve` when a cloud model would answer, else nothing |
+| `open the one about kalman filters` (also `play the video about …`) | Picks the result, VS Code extension, file or folder that fits and opens it at once. | `approve` when a cloud model would answer, else nothing |
 
 What leaves the computer: with a cloud model, only your own words about what you like are sent, and the list is
 matched on this computer. `cloud_choice_text yes` in `config/agent.txt` also sends the names and descriptions of
-the options (extension names, folder names) so the model can use what it knows about them. A quick pick's commands
-(the command palette) are read but never pressed by voice.
+the options (extension names, folder names) so the model can use what it knows about them; search results go with
+`cloud_page_text`. When a cloud model would answer, each of these asks first (since 2026-11-16): "Say approve to send
+your words and the search results on the screen to <makers> models through <services>, cloud models each named in
+the plan, to pick the option that fits: …". Nothing goes before `approve`, only what the question named goes, and
+only to the models named; with hands-free on, these commands need her name. A quick pick's commands (the command
+palette) are read but never pressed by voice.
 
 ### Whole goals in one sentence (Phase 6)
 
@@ -1080,7 +1084,7 @@ before anything is typed. A list or a button with the keyboard is still refused,
 | `autopilot search the web for model predictive control and summarize the first result` (also `agent …`) | A model plans known commands for the goal. Each step runs with its own tier and its own check, up to 30 steps, with at most two replans. The final reply keeps done, failed, unconfirmed, blocked, skipped and not run apart (see [Resume](#6-resume)). | each step as its tier says |
 | `continue the plan`, `resume the task`, `task history` | See [Resume](#6-resume). | `approve` for a step that may have happened |
 | `long task <steps>`, `long task within <minutes> and <n> steps <steps>`, `how far along are you` | A task with its own step and time budget, and its progress. See [Long tasks](#long-tasks-their-budget-and-how-far-along-they-are-phase-11). | each step as its tier says |
-| `summarize this page`, then `save the summary to a text file called source test` | The file, in Documents, holds one block per page: its title, its web address (or "(web address not read)"), and its summary. To read the address Voice OS presses Ctrl+L and Ctrl+Insert in Firefox, only after checking that Firefox is in front, and puts your clipboard back. The keyboard is then left in the address bar. | nothing |
+| `summarize this page`, then `save the summary to a text file called source test` | The file, in Documents, holds one block per page: its title, its web address (or "(web address not read)"), and its summary. To read the address Voice OS presses Ctrl+L and Ctrl+Insert in Firefox, only after checking that Firefox is in front, and puts your clipboard back. The keyboard is then left in the address bar. | `approve` for the summary when a cloud model would answer, else nothing |
 | `model status` | Which model answers now, the routes, and today's cloud use. | nothing |
 
 ## Read more

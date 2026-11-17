@@ -1044,9 +1044,10 @@ def goal_line(capability: str, arguments: dict[str, str]) -> str:
     """The task goal for one control, as shown in the plan and the audit log."""
     route = arguments.get("route", "local")
     if route != "local":
-        # A cloud route (voice_os.registry.ROUTED), read inside "Say approve to ...": what leaves, and for whom.
-        what = "the words on the screen" if capability == DESCRIBE_SCREEN else "project files"
-        spoken = {key: value for key, value in arguments.items() if key != "route"}
+        # A cloud route (voice_os.registry.ROUTED, voice_os.cloudsend.SENDS), read inside "Say approve to ...": what
+        # leaves, and for whom.
+        what = sent_phrase(capability, arguments)
+        spoken = {key: value for key, value in arguments.items() if key not in {"route", "sends"}}
         doing = _lowered(goal_line(capability, spoken)).replace(" with the local model", "")
         return f"send {what} to {route_phrase(route)}, to {doing}"
     if capability == SCREEN:
@@ -1230,6 +1231,26 @@ def _maker(model: str) -> str:
 
 def _joined(words: list[str], last: str) -> str:
     return words[0] if len(words) == 1 else ", ".join(words[:-1]) + f" {last} {words[-1]}"
+
+
+# What a step of cloudsend.SENDS sends, by its bound "sends" (I-1; the sentences Ahmad approved on 2026-11-16, D2).
+_SENT = {
+    "words": "your words",
+    "words,results": "your words and the search results on the screen",
+    "words,options": "your words and the options in that list",
+    "words,folders": "your words and your folder list (each folder's name, where it is and what it holds)",
+}
+
+
+def sent_phrase(capability: str, arguments: dict[str, str]) -> str:
+    """What a step sends to a cloud model, as its question says it: a page's title and text, the person's words and
+    the list they choose from (cloudsend.SENDS), the words on the screen or project files (registry.ROUTED)."""
+    sends = arguments.get("sends")
+    if sends == "page":
+        return "this page's title and text" if capability == SUMMARIZE_PAGE else "that page's title and text"
+    if sends is not None:
+        return _SENT.get(sends, "your words")
+    return "the words on the screen" if capability == DESCRIBE_SCREEN else "project files"
 
 
 def route_phrase(route: str) -> str:

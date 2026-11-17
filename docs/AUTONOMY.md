@@ -86,7 +86,11 @@ With a cloud provider, the planning prompt (your goal, window titles, step resul
 **Who sees what.** The provider that answers sees everything in its request, and the table above shows which provider answers each kind of request. For OpenRouter's DeepSeek models there is a second recipient. OpenRouter passes the request to an upstream host that serves the DeepSeek model. That may be DeepSeek's own API or another company that hosts DeepSeek models, and OpenRouter chooses it. That host receives whatever OpenRouter sends, which is the whole prompt. Their data terms apply as well as OpenRouter's. What a request may contain is set by these switches:
 
 - Plans and checks: your goal, window titles and step results always. Also page text (`cloud_page_text`), command output (`cloud_command_output`), screen text (`cloud_screen_text`) and the options "choose for me" picks from (`cloud_choice_text`).
-- Summaries: page text, only while `cloud_page_text` is `yes`.
+- Summaries: page text, only while `cloud_page_text` is `yes`, and only after `approve`: "summarize this page" asks
+  "Say approve to send this page's title and text to <makers> models through <services>, cloud models each named
+  in the plan, to summarize the page in front" when a cloud model would answer (tier 2). The same goes for "choose
+  for me", "which one is about …" and "which folder has …": your words, and the list only as the switches allow,
+  go after `approve`, each time (I-1, 2026-11-16).
 - Code and change requests: project files, only while `cloud_files` is `yes`, and only after `approve`: each of these commands asks "Say approve to send project files to <makers> models through <services>, cloud models each named in the plan, to …" when a cloud model would answer (tier 2); only the models named (fallbacks included; never a router that picks the model) may get them, and nothing is sent if they changed before you approve. With `no`, or when the local model would answer, they go to the local model and never fall through to the cloud.
 - "describe my screen" and the rewrites of a draft: the local model only, unless `cloud_screen_text` is `yes`; then a cloud description or rewrite asks first, naming the providers.
 
