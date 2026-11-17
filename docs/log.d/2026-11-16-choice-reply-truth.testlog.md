@@ -9,3 +9,24 @@ in the session scratchpad. Base: `main` `4cb28e9`.
 - `pytest tests/test_cloud_disclosure.py tests/test_choose.py tests/test_folderpick.py`: 85 passed, 32 subtests. The new
   `TruthfulReplyTests` cover each record (sent and answered, sent and failed, words only, local, no model, the model's
   own pick) and a folder pick through the actor after an approved list send. PASS.
+- The review of `ee02d40` ran, read only:
+  - the whole suite at `ee02d40`: 2783 passed, 7032 subtests;
+  - mypy and ruff passed;
+  - probes with a real `CloudModel` (fake opener) and fake local models;
+  - nine mutations, all caught except T6 (`choose.py`'s old sentence).
+
+  Findings F1–F5 (decisions entry).
+- After the redesign:
+  - `ruff check src tests`: passed; `mypy --strict src`: no issues in 131 files.
+  - `pytest tests/test_cloud_disclosure.py tests/test_choose.py tests/test_folderpick.py tests/test_routes.py
+    tests/test_deepseek_routes.py`: 114 passed, 57 subtests.
+  - Mutations in scratch copies, against the three test files:
+    - R1, the record ignores the chain's attempts: 3 fail;
+    - R2, the chain records nothing: 3;
+    - R3, `choose.py` says the old sentence: 2;
+    - R4, a failed request said as answered: 4;
+    - R5, the local answer not recorded: 4;
+    - R6, words-only said as local-only: 3.
+
+  PASS.
+- `scripts/gate.py --targeted`: OK, 1 advisory (base `4cb28e9` not yet certified; PR #63 records its run). PASS.

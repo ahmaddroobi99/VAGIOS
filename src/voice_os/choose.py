@@ -477,7 +477,7 @@ def run_choose(arguments: dict[str, str], ctx: Any) -> str:
     ctx.notes[CHOICE] = (found, picked.option)
     ctx.notes["choice_why"] = picked.why
     ctx.notes[DONE_NOTE] = f"picked number {picked.option.number} of {len(found.options)} by {picked.how}"
-    how = match_note(picked, "the list itself")
+    how = match_note(picked, "the list")
     return (f"I would pick number {picked.option.number}, {picked.option.said(detail=False)}. {picked.why}{how} "
             f"{_next_words(found, picked.option)}")
 
