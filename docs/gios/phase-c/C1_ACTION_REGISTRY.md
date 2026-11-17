@@ -725,6 +725,6 @@ microphone behavior"), and whether such a fix may merge before they run is his c
 - `OWNER_TIERS` becomes the one owner table: `("actor", "rewrite_draft"): 2` is added, and
   `("field", "dictate_text"): 1` is kept for unit A7. From C1.3, a pair that is not listed is refused in every mode
   (Q7).
-- `authz.py` is C1's leaf module. C1 creates it, and A1 adds `Verdict` and `verdict_for`. The request types land with
-  their first caller, A2.
+- `authz.py` is C1's leaf module. C1 creates it, and A1 adds `Verdict` and `verdict_for`. The request and grant types
+  are not part of C1: they land with the gateway's units, A2 and A3, where their first runtime caller is.
 - RFC-01 Q4, the guard's scope, is unaffected.
