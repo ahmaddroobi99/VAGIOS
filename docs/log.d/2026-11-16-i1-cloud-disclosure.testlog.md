@@ -138,7 +138,7 @@ the repository; it held 0 entries after each run. Base `f9d8455`, whose `src/` a
   Its probes: schedules ask at each fire; a research goal asks before each summary; a dry run says "I would send …"
   and sends nothing; the direct phrases go from 415 to 406. PASS, with findings (decisions entry).
 - After the corrections:
-  - `tests/test_cloud_disclosure.py`: 38 passed, 25 subtests;
+  - `tests/test_cloud_disclosure.py`: 38 passed, 24 subtests (counted after this commit; the log first said 25);
   - ruff passed; `mypy --strict src`: no issues in 131 files;
   - the suites around the six (`test_cloud_disclosure test_capability_contract test_choose test_folderpick
     test_c0_ratchets test_approvals test_remember test_codehelp test_routes test_handsfree test_cloud_route
