@@ -3,7 +3,7 @@
 - Milestone: Phase C safety fixes before C1.1 (C1 design §9, Q6), the first of five: I-1, the fix. Its write-up and
   failing tests are on `main` (PR #61, `be0c6ca`); Ahmad approved D1–D8 as recommended, D3 included (2026-11-16).
 - Scope: `voice_os.cloudsend` and the six capabilities (choose_option, open_best, find_folder, open_folder_for,
-  summarize_page, summarize_it); `tests/test_cloud_disclosure.py` (the 16 markers off, 20 tests added); three tests
+  summarize_page, summarize_it); `tests/test_cloud_disclosure.py` (the 16 markers off, 17 tests added: 19 before, 36 after); three tests
   updated and the C0.x pin (D7); the write-up's §11; user guide and AUTONOMY.md lines.
 - Checklist:
   - the fix [x] (`684bb37`), the review's corrections [x] (`a41520d`), the re-check's [x] (`844fd50`);
