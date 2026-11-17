@@ -45,6 +45,7 @@ from voice_os.options import (
     KIND_THEME, Choice, Option, OptionSet, choose, installed_themes, is_quick_pick, option_set, plain_want, rank,
     remember_place, spoken, terms_of, theme_matches,
 )
+from voice_os.options import _kind as list_kind
 from voice_os.cloudsend import BOUND as SENDS_BOUND, route_tier, sends_binder
 from voice_os.packs import Match, Pack, PackCapability
 from voice_os.pagecontrol import same_title
@@ -390,14 +391,28 @@ def _model(ctx: Any, arguments: dict[str, str]) -> tuple[Any, str]:
 
 
 def _bound_list(arguments: dict[str, str], kind: str) -> bool:
-    """Whether the list itself may go with the words: what the step's bound "sends" names (cloudsend.SENDS). Search
-    results are named "results"; another list, or the person's folders, "options" or "folders". A step with no binding
-    asks only the local models, which may read it."""
+    """Whether the list itself may go with the words: what the step's bound "sends" names (voice_os.cloudsend). Search
+    results are "results", the color theme picker's every installed theme "themes", the person's folders "folders",
+    another list "options". A step with no binding asks only the local models, which may read it; a cloud route bound
+    without "sends" lets no list go."""
     sends = arguments.get("sends")
     if sends is None:
-        return True
+        return "route" not in arguments
     named = set(sends.split(","))
-    return "results" in named if kind == KIND_RESULT else bool(named & {"options", "folders"})
+    wanted = {KIND_RESULT: "results", KIND_THEME: "themes", KIND_FOLDER: "folders"}.get(kind, "options")
+    return wanted in named
+
+
+def front_list_kind(ctx: Any) -> str:
+    """The kind of list "the options" means in the window in use (options.choose_list, options._kind), read without
+    pressing anything; "" when none can be read (the terminal, Firefox, no screen)."""
+    from voice_os.options import choose_list
+
+    target = _usable(ctx)
+    if isinstance(target, str):
+        return ""
+    chosen = choose_list(_lists(ctx, target), _app(target))
+    return "" if chosen is None else list_kind(chosen, _app(target))
 
 
 def _shares_options(model: Any, kind: str = "") -> bool:

@@ -23,23 +23,28 @@ from unittest import mock
 from tests.test_assistant import FakeAssistant
 from tests.test_autonomy import Scripted
 from tests.test_browse import NOTES, BrowserDesk, BrowserScreen, _browser, sentence
-from tests.test_choose import RESULTS, _web
+from tests.test_choose import RESULTS, _fast, _web, _world
 from tests.test_folderpick import _home
+from tests.test_phase7_flow import CHECK, FIRST, GOAL, SECOND, ResearchFlowTests
 from tests.test_m1 import Desk
 from tests.test_remember import MemoryTestCase
 from tests.test_routes import _cloud
+from tests.test_schedules import Scheduled
+from voice_os import choose as choose_module
+from voice_os import pagecontrol
+from voice_os.a11y import Field
 from voice_os.assistant import Answer
 from voice_os.cancel import CancelToken
 from voice_os.choose import LIKES
-from voice_os.codehelp import run_summarize_page
+from voice_os.codehelp import MAX_CONTEXT_CHARS, run_summarize_page
 from voice_os.controls import goal_line
 from voice_os.handsfree import Gate, direct
 from voice_os.llm import ModelChain
+from voice_os.folderpick import run_find_folder
 from voice_os.ptt import Actor
 from voice_os.report import AgentSettings
 from voice_os.runtime import plan
-from voice_os.stepcheck import check_step
-from voice_os.task import Step, Task, describe
+from voice_os.task import PAGE_SENT, Step, Task, describe
 
 FLASH = "OpenRouter deepseek/deepseek-v4.1-flash"
 SUMMARY = "It explains how to install the program."
@@ -210,6 +215,20 @@ class RememberedPageTests(MemoryTestCase):
         self.assertIn("OpenRouter", asked)
         self.assertIn("title and text", asked)
         self.assertEqual(model.prompts, [])
+        with _settings(cloud_page_text=True):
+            said = actor.accept("approve")
+        self.assertEqual(said, f"Kalman filter - Wikipedia. {SUMMARY}")
+        self.assertEqual(len(model.prompts), 1)
+        self.assertIn("Page title: Kalman filter - Wikipedia", model.prompts[0])
+
+    def test_summarize_it_planned_ahead_binds_its_route_before_its_page_check(self):
+        # No page was opened, so its own check says so; the route is bound all the same, as a schedule needs.
+        model = CloudScripted(SUMMARY, cloud=True)
+        actor = self.actor(model)
+        with _settings(cloud_page_text=True):
+            spec = actor.runtime.spec_for("summarize it")
+        assert spec is not None and not isinstance(spec, str)
+        self.assertEqual((spec.tier, spec.arguments.get("route"), spec.arguments.get("sends")), (2, FLASH, "page"))
 
 
 class ChoiceTests(unittest.TestCase):
@@ -270,6 +289,12 @@ class ChoiceTests(unittest.TestCase):
                                                                    f"{_sent(model)}")
         self.assertIn("kalman filters", asked)
         self.assertEqual(model.prompts, [])
+        actor.runtime.notes[LIKES] = "pid control"  # said in between: the approval was for the words it named
+        with patches, _settings(cloud_choice_text=False, cloud_page_text=True):
+            actor.accept("approve")
+        self.assertEqual(len(model.prompts), 1)
+        self.assertIn("kalman filters", model.prompts[0])
+        self.assertNotIn("pid control", model.prompts[0])
 
     def test_open_the_one_about_asks_first_and_after_approve_sends_once_and_opens(self):
         model = CloudScripted({"pick": 4, "why": "It is about robot arms."}, cloud=True)
@@ -280,9 +305,74 @@ class ChoiceTests(unittest.TestCase):
                                                                        f"{_sent(model)}; opened {world.picks}")
             self.assertEqual((model.prompts, world.picks), ([], []))
             actor.accept("approve")
-        # The pick inside open_best is the approved send: the cloud model is asked once, and the pick opens.
+        # The pick inside open_best is the approved send: the cloud model is asked once, with the results the question
+        # named, and the pick opens.
         self.assertEqual(len(model.prompts), 1)
+        self.assertIn("Robot arm kinematics - Wikipedia", model.prompts[0])
         self.assertEqual(world.picks, ["Robot arm kinematics - Wikipedia"])
+
+    def test_a_list_goes_only_as_the_bound_sends_names_it(self):
+        from voice_os.choose import _bound_list
+        from voice_os.options import KIND_FOLDER, KIND_ITEM, KIND_RESULT, KIND_THEME
+
+        cloud = "deepseek/deepseek-v4.1-flash at OpenRouter"
+        self.assertTrue(_bound_list({"want": "x"}, KIND_RESULT))  # no binding: only local models are asked
+        self.assertFalse(_bound_list({"want": "x", "route": cloud}, KIND_RESULT))  # a cloud route without "sends"
+        for kind, named in ((KIND_RESULT, "results"), (KIND_THEME, "themes"), (KIND_FOLDER, "folders"),
+                            (KIND_ITEM, "options")):
+            with self.subTest(kind=kind):
+                self.assertTrue(_bound_list({"route": cloud, "sends": f"words,{named}"}, kind))
+                self.assertFalse(_bound_list({"route": cloud, "sends": "words"}, kind))
+                other = "options" if named != "options" else "results"
+                self.assertFalse(_bound_list({"route": cloud, "sends": f"words,{other}"}, kind))
+
+    def test_open_the_one_about_sends_only_what_its_question_named(self):
+        model = CloudScripted({"prefer": ["robot"], "avoid": []}, cloud=True)
+        actor, _desk, world, patches = _web(model)
+        with patches:
+            with _settings(cloud_choice_text=False, cloud_page_text=False):
+                asked = actor.accept("open the one about robot arms")
+            self.assertTrue(asked.startswith("Say approve to send your words to "), asked)
+            with _settings(cloud_choice_text=False, cloud_page_text=True):
+                actor.accept("approve")
+        self.assertEqual(len(model.prompts), 1)
+        for title in RESULTS:
+            self.assertNotIn(title, model.prompts[0])
+
+    def test_a_choice_whose_models_changed_after_the_question_sends_nothing(self):
+        model = CloudScripted({"pick": 1, "why": "It explains the basics."}, cloud=True)
+        actor, _desk, world, patches = _web(model)
+        with patches, _settings(cloud_choice_text=False, cloud_page_text=True):
+            asked = actor.accept("which one is about control")
+            self.assertTrue(asked.startswith("Say approve to send "), asked)
+            model.problem = "no key"  # the provider is gone before the answer
+            said = actor.accept("approve")
+        self.assertIn("sent nothing", said)
+        self.assertEqual(model.prompts, [])
+
+    def test_the_color_theme_picker_says_every_installed_theme_goes_and_only_then_sends_it(self):
+        themes = [("Abyss", "dark"), ("Bluloco Light", "light"), ("Dark 2026", "dark"), ("Light 2026", "light"),
+                  ("Tomorrow Night Blue", "dark")]
+        for shared in (True, False):
+            model = CloudScripted({"pick": 5, "why": "Deep blue."} if shared else {"prefer": ["blue"], "avoid": []},
+                                  cloud=True)
+            actor, desk, world = _world(model)
+            # Three rows drawn; Tomorrow Night Blue and Abyss are installed but not drawn (as tests/test_choose.py).
+            world.quick = [("plus Browse Additional Color Themes...", ()),
+                           ("Light 2026, Default Light, light themes", ()), ("Bluloco Light", ()),
+                           ("Dark 2026, Default Dark, dark themes", ())]
+            world.quick_all = list(world.quick) + [("Tomorrow Night Blue", ()), ("Abyss", ())]
+            world.focus = Field("list item", "Bluloco Light", 607, 180, 709, 28, editable=False, password=False)
+            with self.subTest(cloud_choice_text=shared), _fast(themes), \
+                    mock.patch.object(choose_module, "SETTINGS", world.settings), _settings(cloud_choice_text=shared):
+                asked = actor.accept("i like dark blue themes")
+                what = "your words and every installed theme" if shared else "your words"
+                self.assertEqual(asked, f"Say approve to send {what} to {FLASH}, a cloud model, to pick the option "
+                                        "that fits: dark blue themes.")
+                self.assertEqual(model.prompts, [])
+                actor.accept("approve")
+                self.assertEqual(len(model.prompts), 1)
+                self.assertEqual("Abyss" in model.prompts[0], shared)
 
     def test_hands_free_words_without_the_name_send_nothing_to_a_cloud_model(self):
         # "which one is about robots" is one of the 9 fixed phrases that act without her name today (I-1). Whether
@@ -330,6 +420,47 @@ class FolderTests(unittest.TestCase):
         self.assertTrue(asked.startswith("Say approve to send "), f"no question first; said {asked!r}; "
                                                                    f"{_sent(model)}; opened {spawned}")
         self.assertEqual((model.prompts, spawned), ([], []))
+
+    def test_the_folder_list_goes_only_when_the_question_named_it(self):
+        model = CloudScripted({"prefer": ["robot", "simulation"], "avoid": []}, cloud=True)
+        actor, _spawned = _folders(model)
+        with _settings(cloud_choice_text=False):
+            self.assertEqual(actor.accept("which folder has my robotics work"),
+                             f"Say approve to send your words to {FLASH}, a cloud model, to find the folder for robotics "
+                             "work.")
+        with _settings(cloud_choice_text=True):  # turned on before the answer: the question named only the words
+            actor.accept("approve")
+        self.assertEqual(len(model.prompts), 1)
+        for name in ("Robotics-Sim", "Thesis", "Projects", "ros2_ws"):
+            self.assertNotIn(name, model.prompts[0])
+
+    def test_with_choice_text_on_the_question_names_the_folder_list_and_it_goes(self):
+        model = CloudScripted({"pick": 1, "why": "It holds the ROS workspace."}, cloud=True)
+        actor, _spawned = _folders(model)
+        with _settings(cloud_choice_text=True):
+            self.assertEqual(actor.accept("which folder has my robotics work"),
+                             f"Say approve to send your words and your folder list (each folder's name, where it is and "
+                             f"what it holds) to {FLASH}, a cloud model, to find the folder for robotics work.")
+            actor.accept("approve")
+        self.assertEqual(len(model.prompts), 1)
+        self.assertIn("Robotics-Sim", model.prompts[0])
+
+    def test_a_folder_choice_whose_models_changed_after_the_question_sends_nothing(self):
+        model = CloudScripted({"prefer": ["robot"], "avoid": []}, cloud=True)
+        actor, _spawned = _folders(model)
+        with _settings(cloud_choice_text=False):
+            actor.accept("which folder has my robotics work")
+            model.problem = "no key"
+            said = actor.accept("approve")
+        self.assertIn("sent nothing", said)
+        self.assertEqual(model.prompts, [])
+
+    def test_a_folder_choice_run_without_a_bound_route_sends_nothing_to_a_cloud_model(self):
+        model = CloudScripted({"prefer": ["robot"], "avoid": []}, cloud=True)
+        actor, _spawned = _folders(model)
+        with _settings(cloud_choice_text=True):
+            said = run_find_folder({"want": "robotics work"}, actor.runtime)
+        self.assertEqual(model.prompts, [], said)
 
     def test_read_only_mode_sends_no_words_to_a_cloud_model(self):
         model = CloudScripted({"prefer": ["robot", "simulation"], "avoid": []}, cloud=True)
@@ -414,13 +545,57 @@ class ApprovedWordsTests(unittest.TestCase):
         self.assertEqual((spec.tier, spec.arguments.get("route"), spec.arguments.get("sends")), (2, FLASH, "page"))
         self.assertEqual(cloud.prompts, [])
 
-    def test_the_autopilot_plans_a_summary_at_the_tier_of_its_words_and_the_runtime_asks_when_it_runs(self):
-        # stepcheck plans from the words alone, so a research plan's repeat rule (autopilot._repeats, tier 0) still
-        # lets "summarize this page" run on each result it opens; the runtime binds the route and asks at the step.
-        checked = check_step("summarize this page", lambda words: plan(words, library=None))
-        self.assertNotIsInstance(checked, str)
-        assert not isinstance(checked, str)
-        self.assertEqual((checked.capability, checked.tier), ("summarize_page", 0))
+    def test_the_plan_text_says_the_limit_the_summary_uses(self):
+        self.assertIn(f"up to {MAX_CONTEXT_CHARS:,} characters", PAGE_SENT)
+
+
+class ResearchPlanTests(unittest.TestCase):
+    """A research goal (tests/test_phase7_flow.py) on a cloud summary route: each page's summary asks before it is
+    sent, and the plan goes on after each approve (the autopilot plans "summarize this page" at the tier of its words,
+    so autopilot._repeats lets it run on each page; the runtime asks at the step)."""
+
+    failureException = Gap
+
+    def setUp(self) -> None:
+        old = pagecontrol.SETTLE_SECONDS
+        pagecontrol.SETTLE_SECONDS = 0.2
+        self.addCleanup(setattr, pagecontrol, "SETTLE_SECONDS", old)
+        self.state = Path(tempfile.mkdtemp()) / "state"
+        self.home = _home()
+
+    def test_each_summary_asks_before_its_page_is_sent(self):
+        model = CloudScripted(FIRST, SECOND, CHECK, cloud=True)
+        actor, _desk, _spawned = ResearchFlowTests._actor(self, model)  # type: ignore[arg-type]
+        with _settings(cloud_page_text=True):
+            said = actor.accept(GOAL)
+            self.assertIn("Say approve to send this page's title and text to", said)
+            self.assertEqual(model.prompts, [])
+            said = actor.accept("approve")
+            self.assertIn("Say approve to send this page's title and text to", said)
+            self.assertEqual(len(model.prompts), 1)
+            said = actor.accept("approve")
+        self.assertEqual(len(model.prompts), 2)
+        self.assertIn("will hold 2 summaries", said)
+
+
+class ScheduleTests(unittest.TestCase):
+    """A schedule of one of the six says it will ask; a fire whose route changed says what it would have sent."""
+
+    failureException = Gap
+
+    def test_the_preview_says_it_will_ask_and_a_changed_route_is_refused_by_what_it_sends(self):
+        model = CloudScripted({"prefer": ["robot"], "avoid": []}, cloud=True)
+        box = Scheduled(agent_model=model)
+        box.actor.runtime.home = _home()
+        preview = box.say("at nine pm which folder has my robotics work")
+        self.assertIn("It will ask you to say approve each time", preview)
+        box.say("approve")
+        model.problem = "no key"
+        box.wall.move(hours=6, minutes=28)
+        heard = " ".join(box.tick())
+        self.assertIn("Where it would send your words changed since you scheduled it (now: the local model), so I did "
+                      "not run it. Schedule it again.", heard)
+        self.assertEqual(model.prompts, [])
 
 
 if __name__ == "__main__":

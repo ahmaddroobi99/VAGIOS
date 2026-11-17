@@ -1233,11 +1233,12 @@ def _joined(words: list[str], last: str) -> str:
     return words[0] if len(words) == 1 else ", ".join(words[:-1]) + f" {last} {words[-1]}"
 
 
-# What a step of cloudsend.SENDS sends, by its bound "sends" (I-1; the sentences Ahmad approved on 2026-11-16, D2).
+# What a step of cloudsend.SENDS sends, by its bound "sends" (I-1; docs/gios/phase-c/I1_CLOUD_DISCLOSURE.md §2, D2).
 _SENT = {
     "words": "your words",
     "words,results": "your words and the search results on the screen",
     "words,options": "your words and the options in that list",
+    "words,themes": "your words and every installed theme",
     "words,folders": "your words and your folder list (each folder's name, where it is and what it holds)",
 }
 
@@ -1249,7 +1250,8 @@ def sent_phrase(capability: str, arguments: dict[str, str]) -> str:
     if sends == "page":
         return "this page's title and text" if capability == SUMMARIZE_PAGE else "that page's title and text"
     if sends is not None:
-        return _SENT.get(sends, "your words")
+        # Only cloudsend.KINDS reach here (registry.validate); anything else is said as widely as it could be.
+        return _SENT.get(sends, "your words and what the window in use shows")
     return "the words on the screen" if capability == DESCRIBE_SCREEN else "project files"
 
 

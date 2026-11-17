@@ -578,8 +578,8 @@ class Runtime:
                 if len(task.steps) == 1 and step.capability == scheduled.capability and "route" in step.arguments:
                     # The same command, but what it sends would go elsewhere (registry.ROUTED, cloudsend.SENDS).
                     route = step.arguments["route"]
-                    what = "its files" if "sends" not in step.arguments else controls.sent_phrase(step.capability,
-                                                                                                    step.arguments)
+                    core = {**step.arguments, "sends": "page" if step.arguments.get("sends") == "page" else "words"}
+                    what = "its files" if "sends" not in step.arguments else controls.sent_phrase(step.capability, core)
                     said = (f"Where it would send {what} changed since you scheduled it (now: "
                             f"{'the local model' if route == 'local' else route}), so I did not run it. Schedule it again.")
                 task.status = "blocked"

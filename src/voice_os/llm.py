@@ -765,7 +765,8 @@ def files_model(chain: Any) -> Any:
     return chain if load_settings().cloud_files else LocalModel()
 
 
-# The bound "route" of a capability that sends project files or screen words to a model (voice_os.registry ROUTED):
+# The bound "route" of a capability that sends project files or screen words (voice_os.registry ROUTED), or the
+# person's words and a page's text (voice_os.cloudsend), to a model:
 # LOCAL_ROUTE, or every concrete cloud model the run may ask, in the order asked ("<model> at <provider>": a
 # provider's fallback models are named too, since OpenRouter forwards each to its own company), joined by
 # ROUTE_SEPARATOR. The full list is bound, audited and shown with the plan; the question groups it by company

@@ -10,9 +10,10 @@ is computed, the binder writes two arguments the person never says:
   may reach, in order, which makes the step tier 2 (``route_tier``), so the runtime asks first and the question names
   them (voice_os.controls.route_phrase).
 - ``sends``: what goes with the words, as the switches of config/agent.txt allow it now: "words", "words,results"
-  (search results, cloud_page_text or cloud_choice_text), "words,options" (another list, cloud_choice_text),
-  "words,folders" (the folder list, cloud_choice_text) or "page" (a page's title and text, cloud_page_text). The
-  question says it (voice_os.controls.sent_phrase), and the handler sends nothing that it does not name.
+  (search results, cloud_page_text or cloud_choice_text), "words,themes" (the color theme picker's every installed
+  theme, cloud_choice_text), "words,options" (another list, cloud_choice_text), "words,folders" (the folder list,
+  cloud_choice_text) or "page" (a page's title and text, cloud_page_text). The question says it
+  (voice_os.controls.sent_phrase), and the handler sends nothing that it does not name.
 
 The approval covers both (voice_os.approvals.digest), the route is computed again before the run
 (voice_os.llm.bound_model), and a run with no bound route asks only the local models. A leaf: it imports the modules it
@@ -25,10 +26,12 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-# The capabilities and the route each asks (voice_os.registry keeps this table next to ROUTED).
+# The capabilities and the route each asks (voice_os.registry.ROUTED is the like table for project files).
 SENDS = {"choose_option": "plan", "open_best": "plan", "find_folder": "plan", "open_folder_for": "plan",
          "summarize_page": "summary", "summarize_it": "summary"}
 BOUND = frozenset({"route", "sends"})
+# Every value "sends" may hold (voice_os.controls.sent_phrase says each; registry.validate refuses any other).
+KINDS = frozenset({"words", "words,results", "words,options", "words,themes", "words,folders", "page"})
 _FOLDERS = frozenset({"find_folder", "open_folder_for"})
 
 Binder = Callable[[dict[str, str], Any], str]
@@ -53,7 +56,12 @@ def _choice_sends(name: str, ctx: Any, cloud: bool) -> str:
     in_use = window_in_use(desktop) if desktop is not None else None
     if in_use is not None and in_use.kind == "browser" and getattr(ctx, "screen", None) is not None:
         return "words,results" if not cloud or settings.cloud_choice_text or settings.cloud_page_text else "words"
-    return "words,options" if not cloud or settings.cloud_choice_text else "words"
+    from voice_os.choose import front_list_kind
+    from voice_os.options import KIND_THEME
+
+    # The color theme picker's list is every installed theme, not only the rows it draws (options.option_set).
+    shown = "words,themes" if front_list_kind(ctx) == KIND_THEME else "words,options"
+    return shown if not cloud or settings.cloud_choice_text else "words"
 
 
 def sends_binder(name: str, before: Binder | None = None) -> Binder:
@@ -89,4 +97,4 @@ def sends_binder(name: str, before: Binder | None = None) -> Binder:
     return bind
 
 
-__all__ = ["BOUND", "SENDS", "route_tier", "sends_binder"]
+__all__ = ["BOUND", "KINDS", "SENDS", "route_tier", "sends_binder"]

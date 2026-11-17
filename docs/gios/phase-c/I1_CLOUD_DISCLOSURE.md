@@ -1,11 +1,11 @@
 # I-1: words and page text sent to cloud models with no question
 
-Status: written before the fix, for Ahmad's implementation approval (2026-11-16). Reviewed once independently; its
-corrections are in (this batch's decisions entry). This branch adds this write-up and failing regression tests only;
-no production code changes. Finding I-1 of `docs/gios/phase-c/C1_ACTION_REGISTRY.md` §5.3; priority P0; Ahmad's
-requirement: "Require authorization before transmitting user or page content", decided as "Ask every time": "Name
-the cloud provider and disclose what data will be transmitted", with no standing consent. Line numbers are those of
-`f9d8455`, whose `src/` is `main`'s (`8fbc3bb`).
+Status: implemented (§11), after Ahmad approved D1–D8 as recommended, D3 included (2026-11-16). §1–§10 are the
+write-up as approved, before the fix; §11 says what was built and what differs. Finding I-1 of
+`docs/gios/phase-c/C1_ACTION_REGISTRY.md` §5.3; priority P0. Ahmad's requirement: "Require authorization before
+transmitting user or page content", decided as "Ask every time": "Name the cloud provider and disclose what data
+will be transmitted", with no standing consent. Line numbers in §1–§10 are those of `f9d8455`, whose `src/` is
+`main`'s (`8fbc3bb`).
 
 ## 1. Current behaviour
 
@@ -424,3 +424,41 @@ cloud requests on his key), push to talk only:
    second check.
 
 Hands-free stays off (`hands_free: false`); its nameless phrases are checked live only if Ahmad turns it on.
+
+## 11. Implementation (2026-11-16)
+
+**Where it is.** `voice_os.cloudsend` holds the binder: `SENDS`, `KINDS`, `route_tier` and `sends_binder`.
+- The four pack capabilities declare it in their own definitions. `tests/test_capability_contract.py` requires a pack
+  capability in the registry to be the pack's own object, so the registry could not replace them.
+- The registry binds `summarize_page`, a control, as it binds `ROUTED`; `Runtime.spec_for` binds the six ahead.
+- `llm.bound_model` is `routed` with failing closed: no bound route, no cloud model.
+- `registry.validate` sets `route` and `sends` aside before a capability's own check, and refuses a `sends` that is not
+  in `KINDS`.
+- The handlers send only what `sends` names (`choose._bound_list`). It fails closed: a cloud route bound without
+  `sends` lets no list go.
+
+**Differences from §1–§10, for Ahmad to confirm:**
+- **The color theme picker.** It has a sends kind of its own, `words,themes`, found by reading the list in front
+  (`choose.front_list_kind`). Its question says "your words and every installed theme"; §2's table gave it as a note,
+  "(for the color theme picker: every installed theme)". The first version said only "the options in that list" while
+  sending every installed theme: the independent review's E1, corrected.
+- **The folder list.** It is said with parentheses so the sentence still reads: "your words and your folder list (each
+  folder's name, where it is and what it holds) to …". §2 has a colon.
+- **A schedule's refusal names what it would send.** "Where it would send your words changed since you scheduled it
+  (now: …)", or "this page's title and text" for a summary, whatever the route is now.
+- **"choose for me" with nothing liked yet** binds a local route: nothing would be sent, so it asks nothing and says
+  "Tell me what you like, …" as before.
+
+**Found, not changed (needs Ahmad's word, a separate change).** "I matched your words; the folder names did not leave
+this computer." (`folderpick.py:186`) and "… the list itself did not leave this computer." (`choose.py:443`) are said
+whenever the pick fell back to matching words. That includes a pick where the list was sent, with approval, but the
+model's answer could not be read. Since this fix, such a reply can contradict the question just approved. This predates
+I-1.
+
+**Verification** (this batch's test log):
+- an independent review of `684bb37` (request changes; every finding fixed);
+- ten mutations of the fix, each caught by `tests/test_cloud_disclosure.py`;
+- the whole suite, ruff, `mypy --strict` and the gate.
+
+**Live checks:** the three of §10 stay MANUAL-PENDING.
+

@@ -18,6 +18,7 @@ from voice_os.report import (
     verify_save_report,
 )
 from voice_os import controls
+from voice_os.cloudsend import KINDS as SEND_KINDS
 from voice_os.apps import App, _candidates, focus_or_launch, resolve_app
 from voice_os.contracts import Capability as Capability
 from voice_os.memwatch import launch_headroom
@@ -170,6 +171,8 @@ def validate(capability: Capability, arguments: dict[str, Any]) -> str | None:
             return f"argument {key} contains a forbidden character"
     # The bound route and what a step sends (_route_binder, cloudsend.sends_binder) are checked above as text;
     # the spoken arguments are checked without them, by the capability's own check too.
+    if "sends" in capability.bound_arguments and "sends" in arguments and arguments["sends"] not in SEND_KINDS:
+        return "bad argument"
     arguments = {key: value for key, value in arguments.items()
                  if not (key in _ROUTE_BOUND and key in capability.bound_arguments)}
     if capability.valid is not None:
