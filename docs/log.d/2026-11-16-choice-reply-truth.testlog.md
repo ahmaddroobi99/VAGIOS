@@ -41,3 +41,6 @@ in the session scratchpad. Base: `main` `4cb28e9`.
 
   PASS, with E1.
 - After E1's test: the new test passes; U10 in a scratch copy fails it. PASS.
+- Whole suite at `db74659` (the final code), a clean checkout, under the lock: **2785 passed, 0 failed**, 0 skipped,
+  7036 subtests passed in 373.54 s; exit 0; the `TMPDIR` held 0 entries after it. PASS. Output:
+  `state/backups/program/phase-c/reply-db74659.txt`, `reply-db74659.xml`.
