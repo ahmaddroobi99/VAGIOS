@@ -688,6 +688,28 @@ class TruthfulReplyTests(unittest.TestCase):
                 self.assertEqual(said, note)
         self.assertEqual(never_asked.models[0].prompts, [])
 
+    def test_a_real_cloud_model_is_recorded_as_cloud_whether_it_answers_or_fails(self):
+        # Real providers count as cloud by their type (report.is_cloud), not by a "cloud" attribute the stand-ins have.
+        from tests.test_autonomy import _opener
+        from voice_os.llm import PROVIDERS, CloudModel
+
+        groq = next(provider for provider in PROVIDERS if provider.name == "groq")
+        with tempfile.TemporaryDirectory() as folder:
+            usage = Path(folder) / "usage.jsonl"
+            reply = {"model": "m", "choices": [{"message": {"content": "not a pick"}}], "usage": {}}
+            answering = CloudModel(groq, environ={groq.key_env: "k"}, opener=_opener(reply), usage=usage)
+            failing = CloudModel(groq, environ={groq.key_env: "k"}, opener=_opener(error=429), usage=usage)
+            local = Local(answer=Answer(text="not a pick"))
+            picked, said = self._note(ModelChain([answering, local]), True)
+            self.assertEqual((picked.cloud, picked.local_answered), ("answered", False))
+            self.assertEqual(said, " A cloud model got your words and the folder names, but I could not use its "
+                                   "answer, so I matched your words myself.")
+            picked, said = self._note(ModelChain([failing, local]), True)
+            self.assertEqual((picked.cloud, picked.local_answered), ("failed", True))
+            self.assertEqual(said, " I tried to send your words and the folder names to a cloud model, but the request "
+                                   "failed; the model on this computer could not help either, so I matched your words "
+                                   "myself.")
+
     def test_a_pick_a_model_made_adds_nothing(self):
         picked, said = self._note(CloudScripted({"pick": 1, "why": "ROS."}, cloud=True), True)
         self.assertEqual((picked.how, picked.cloud, said), ("model", "answered", ""))

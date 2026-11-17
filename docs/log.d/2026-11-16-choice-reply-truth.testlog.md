@@ -30,3 +30,14 @@ in the session scratchpad. Base: `main` `4cb28e9`.
 
   PASS.
 - `scripts/gate.py --targeted`: OK, 1 advisory (base `4cb28e9` not yet certified; PR #63 records its run). PASS.
+- Whole suite at `358b504`, a clean checkout, under the lock, `models` linked: **2784 passed, 0 failed**, 0 skipped,
+  7036 subtests passed in 389.43 s; exit 0; the `TMPDIR` held 0 entries after it. PASS. Output:
+  `state/backups/program/phase-c/reply-358b504.txt`, `reply-358b504.xml`.
+- The re-check of `358b504`, read only:
+  - the whole suite at `358b504`: 2784 passed, 7036 subtests;
+  - mypy and ruff passed;
+  - its probes;
+  - mutations T1–T9 and U1–U10: all caught except U2 (no effect today) and U10 (cloud read from the attribute).
+
+  PASS, with E1.
+- After E1's test: the new test passes; U10 in a scratch copy fails it. PASS.

@@ -55,3 +55,22 @@ The reviewer probed with a real `CloudModel` and found the first version still n
 - **A choice for Ahmad (F2's second half):** a pick the model made itself adds nothing. Its I-1 question already
   named the cloud models, and a local model's pick claims nothing. Saying who picked on every pick would lengthen every
   pick reply.
+
+## 2026-11-16 (night) — re-check (`358b504`): the code holds; one test added
+
+The reviewer reran its probes with a real `CloudModel` (fake opener: 429, or an answer) and fake local models.
+- **What holds:** every reply follows from the models reached, and each sentence is true for its record: fall-through
+  to the local model, two cloud models, words only, a deadline before any request, stand-ins, local, none.
+  `choose()` always gets a fresh chain.
+- **E1, corrected:** no test used a real `CloudModel`, so recording "cloud" from a `cloud` attribute (which real
+  providers lack) passed every test while bringing back the misleading reply. A test now runs a real `CloudModel`
+  that answers and one that fails with 429, each in a chain with a local model; that mutation now fails it.
+- **Left as they are, for Ahmad to see:**
+  - W1. A `CloudModel` that refuses inside its own `ask` before any request (its models out of credit after binding;
+    its own deadline) is recorded as a failed cloud attempt. The reply then says "I tried to send", which overstates
+    and never understates.
+  - N1. `ModelChain.attempts` is state on the chain. Only fresh chains are read today; carrying the attempts on the
+    `Answer` would remove the latent hazard.
+  - N2. Every local pick now says "I matched your words on this computer; nothing left it." It used to say "… the
+    list itself did not leave this computer."
+  - N3. A model's own pick says nothing about where the request went.
