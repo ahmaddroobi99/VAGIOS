@@ -2,6 +2,8 @@
 
 - **Status:** Draft — design approved, implementation not approved
 - **Design approved by:** Ahmad, 2026-11-11. No code follows until Ahmad approves implementation, unit by unit (§6).
+- **Amended:** 2026-11-16, §11 (C1's action registry: the effect kinds, the owner table, `authz.py` as C1's leaf), as
+  Ahmad decided for C1 (`docs/gios/phase-c/C1_ACTION_REGISTRY.md` §9, Q5); it merges with C1's design on his word.
 - **Code described:** `6c1265a` (`docs/gios-phase-b`, PR #45). Every `file:line` below was read at that commit.
 - **Builds on:** ADR-0006 (Proposed; unchanged by this RFC), `docs/gios/phase-b/SECURITY_MODEL.md` §3 and §6,
   `docs/gios/phase-a/SECURITY_BOUNDARY_MAP.md` §2–§3, SPEC §9, AGENTS.md §4 ("Policy is code") and §6.
@@ -413,3 +415,62 @@ with "approve submit" (`installcap.py:192-196`).
   *Recommendation: none now; Stop already revokes everything and a new phrase is a new grammar entry to test.*
 - **Q6.** Record `blocked` / `previewed` decisions in `approvals.jsonl` (BC-4)? *Recommendation: yes; keys only
   added, no reader changes.*
+
+## 11. Amendment 1 (2026-11-16): C1's action registry
+
+Ahmad's decision Q5 for C1 (`docs/gios/phase-c/C1_ACTION_REGISTRY.md` §9) was "Approve with amendment": "Define
+explicit local, external, cloud, filesystem, UI, memory and irreversible effects", and "Complete the RFC-01 amendment
+before implementation depends on it". This section is that amendment. It changes:
+- the types of §4.2;
+- what `authz.py` holds (§4.1);
+- what unit A1 adds (§6);
+- and it brings A2's refusal of an unlisted pair and the T5 ratchet (§7) forward.
+
+The gateway (§4.3), the effect guard (§4.6), the behaviour changes (§9) and the open questions (§10) are unchanged.
+The line numbers above are still those of `6c1265a`.
+
+**`EffectKind`.** The eight kinds of §4.2 keep their names. C1's contracts declare a kind for any use, a passing one
+included, and add four kinds that no guard checks:
+- `memory`: the action's purpose is to change what Voice OS keeps about the person. It takes over
+  `Capability.stores` (F1, PR #49), as `DECISIONS_NEEDED.md` asks under "Changed since the RFCs were written". It
+  covers the same six capabilities at `8fbc3bb`.
+- `network`: any request that leaves the machine other than `cloud_send`, such as an address, a search, a message, a
+  form, an add-on store, a package index or a git remote.
+- `settings` and `schedule`: Voice OS's own settings and schedules. Only paths outside the runtime produce them today,
+  so they are kinds of C1's test-held table. `EffectKind` in `src/` gains them only when something there produces them
+  (ADR-0001). It gains `memory` and `network` with C1.1.
+
+C1 defines `cloud_send` by what leaves the machine, whatever the means: content (the person's words, a page's text,
+files, results) sent to a model provider. The means can be `CloudModel.ask`, the Claude API, or a coding agent that
+sends a repository to its provider. The guard keeps its primitives (§4.6): for `cloud_send` it sees `CloudModel.ask`
+only. It has no primitive for `signal` or `network`, and it exempts Stop's signals by name. C1's `signal` is a signal
+to a process the action did not start; ending its own helper on a timeout is not one. Q4, the guard's scope, is
+unaffected.
+
+**Ahmad's seven effect classes.** Every contract states its effects, since the field has no default.
+- Local computation is the empty set, with `spawn` or `signal` for local processes.
+- UI interaction is `keys`, `pointer`, `type` and `clipboard`.
+- Filesystem changes are `file_write`.
+- Memory changes are `memory`, with `settings` and `schedule` for Voice OS's own state.
+- Cloud disclosure is `cloud_send`.
+- External communication is `network`.
+- Irreversible operations are not a kind. Every contract states `reversible` ("yes", "partial" or "no").
+
+The first and the last of these are readings for Ahmad to confirm (C1 §9, Q5).
+
+**`OWNER_TIERS` is C1's owner table.** It is one table, raise-only as in §4.2.
+- It adds `("actor", "rewrite_draft"): 2`. That is the cloud rewrite's question, which F1 named in
+  `policy.ACTOR_QUESTIONS` after this RFC was written.
+- It keeps `("field", "dictate_text"): 1` for A7, which gives the pair a reader. Until then the pair stays in C1's
+  test-held table, and `src/` holds the ten pairs that ask.
+- C1.3 brings one rule of A2 forward: where an owner action asks, a pair that is not listed is refused in every mode.
+  That is what Ahmad's Q7 for C1 asks for ("fail closed at runtime"). In read-only and dry-run mode the mode refusal
+  keeps its place and its words.
+
+**`authz.py` is C1's leaf module.** C1.1 creates it with `EffectKind` and C1's `CONTRACT_SCHEMA`. Later C1 steps add the
+category set (C1.2), the owner table (C1.3) and `ArgSpec` (C1.4), each with its reader. The owner table's `Owner` set
+holds only the owners that ask in `src/` today, actor, forms and writer; runtime, field and engine join when A2, A3 and
+A7 give them a caller (ADR-0001). A1 no longer creates the module: it adds `Verdict` and `verdict_for`, which
+`policy.gate` then calls. The request and grant types (`AuthorisationRequest`, `Scope`, `Grant`, `Decision`, `Refusal`)
+are not part of C1: they land with the gateway's units, A2 and A3, where their first runtime caller is (ADR-0001). A1's
+equality test pins the owner table as amended here.
