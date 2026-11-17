@@ -450,13 +450,14 @@ Hands-free stays off (`hands_free: false`); its nameless phrases are checked liv
   "Tell me what you like, …" as before.
 
 **Found, not changed (needs Ahmad's word, a separate change).** "I matched your words; the folder names did not leave
-this computer." (`folderpick.py:186`) and "… the list itself did not leave this computer." (`choose.py:443`) are said
-whenever the pick fell back to matching words. That includes a pick where the list was sent, with approval, but the
-model's answer could not be read. Since this fix, such a reply can contradict the question just approved. This predates
-I-1.
+this computer." (`folderpick.py:184` in this fix) and "… the list itself did not leave this computer." (`choose.py:479`)
+are said whenever the pick fell back to matching words. That includes a pick where the list was sent, with approval,
+but the model's answer could not be read. Since this fix, such a reply can contradict the question just approved. This
+predates I-1.
 
 **Verification** (this batch's test log):
-- an independent review of `684bb37` (request changes; every finding fixed);
+- an independent review of `684bb37` (request changes; every finding fixed, or put to Ahmad: the folder list's
+  parentheses and the reply above), and its re-check of `4a2ea09` (approve);
 - ten mutations of the fix, each caught by `tests/test_cloud_disclosure.py`;
 - the whole suite, ruff, `mypy --strict` and the gate.
 

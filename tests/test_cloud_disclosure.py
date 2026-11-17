@@ -25,7 +25,7 @@ from tests.test_autonomy import Scripted
 from tests.test_browse import NOTES, BrowserDesk, BrowserScreen, _browser, sentence
 from tests.test_choose import RESULTS, _fast, _web, _world
 from tests.test_folderpick import _home
-from tests.test_phase7_flow import CHECK, FIRST, GOAL, SECOND, ResearchFlowTests
+import tests.test_phase7_flow as flow
 from tests.test_m1 import Desk
 from tests.test_remember import MemoryTestCase
 from tests.test_routes import _cloud
@@ -311,6 +311,19 @@ class ChoiceTests(unittest.TestCase):
         self.assertIn("Robot arm kinematics - Wikipedia", model.prompts[0])
         self.assertEqual(world.picks, ["Robot arm kinematics - Wikipedia"])
 
+    def test_an_unknown_sends_is_refused_by_the_argument_check(self):
+        from voice_os.installcap import browser_capabilities
+        from voice_os.registry import validate
+
+        table = browser_capabilities()
+        cloud = "deepseek/deepseek-v4.1-flash at OpenRouter"
+        self.assertIsNone(validate(table["choose_option"], {"want": "robots", "route": cloud, "sends": "words"}))
+        for sends in ("words,bogus", "words,results,options", "everything"):
+            with self.subTest(sends=sends):
+                self.assertEqual(validate(table["choose_option"], {"want": "robots", "route": cloud, "sends": sends}),
+                                 "bad argument")
+                self.assertEqual(validate(table["summarize_page"], {"route": cloud, "sends": sends}), "bad argument")
+
     def test_a_list_goes_only_as_the_bound_sends_names_it(self):
         from voice_os.choose import _bound_list
         from voice_os.options import KIND_FOLDER, KIND_ITEM, KIND_RESULT, KIND_THEME
@@ -564,10 +577,10 @@ class ResearchPlanTests(unittest.TestCase):
         self.home = _home()
 
     def test_each_summary_asks_before_its_page_is_sent(self):
-        model = CloudScripted(FIRST, SECOND, CHECK, cloud=True)
-        actor, _desk, _spawned = ResearchFlowTests._actor(self, model)  # type: ignore[arg-type]
+        model = CloudScripted(flow.FIRST, flow.SECOND, flow.CHECK, cloud=True)
+        actor, _desk, _spawned = flow.ResearchFlowTests._actor(self, model)  # type: ignore[arg-type]
         with _settings(cloud_page_text=True):
-            said = actor.accept(GOAL)
+            said = actor.accept(flow.GOAL)
             self.assertIn("Say approve to send this page's title and text to", said)
             self.assertEqual(model.prompts, [])
             said = actor.accept("approve")

@@ -160,3 +160,24 @@ the repository; it held 0 entries after each run. Base `f9d8455`, whose `src/` a
   - E1, no theme kind: 1 subtest.
 
   Every mutation caught. PASS.
+- Whole suite at `4a2ea09` (code of `a41520d`), a clean checkout, under the lock, `models` linked, with `--junitxml`:
+  **2782 passed, 0 failed**, 0 skipped, 7024 subtests passed in 397.49 s; exit 0; the `TMPDIR` held 0 entries after
+  it. PASS. Output: `state/backups/program/phase-c/i1-4a2ea09.txt`, `i1-4a2ea09.xml`. That is 2768 plus the 14 tests
+  added after the review.
+
+## 2026-11-16 (night) — the re-check, and its two test fixes
+
+- The re-check ran, from scratch copies:
+  - the whole suite at `4a2ea09`: 2782 passed, 7024 subtests;
+  - mypy and ruff, both passed;
+  - its probes;
+  - mutations against `tests/test_cloud_disclosure.py`: every one was caught (M1–M10, M12–M15, M21, M23, W1r, W3r,
+    E1r/b/c/d, N4r) except W4r, the refusal of an unknown `sends` removed.
+
+  PASS, with findings (decisions entry).
+- **Correction to this log:** "38 passed" above counted the 3 tests of `test_phase7_flow.ResearchFlowTests`, collected
+  a second time through an import, and the whole suite at `4a2ea09` ran them twice.
+- After the fixes (`tests.test_phase7_flow` imported as a module; a test of the refusal of an unknown `sends`):
+  - `tests/test_cloud_disclosure.py`: 36 passed, 27 subtests;
+  - W4r in a scratch copy: 3 subtests of the new test fail. PASS.
+- `scripts/gate.py --targeted` on these fixes: every check passed. PASS.

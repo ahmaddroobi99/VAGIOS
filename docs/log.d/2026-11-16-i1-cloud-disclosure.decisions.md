@@ -143,8 +143,8 @@ I checked each finding against the code.
 - schedules ask at each fire, and a research goal asks before each summary;
 - route, switch, page and mode changes are handled as §2 says;
 - the direct phrases go from 415 to 406, exactly the nine;
-- goal, plan text, preview and refusal are identical for the 759 phrases outside the six, and for the routed seven's
-  780 cloud goal lines;
+- goal, plan text, preview and refusal are identical for all 759 fixed phrases (the six included, before binding) and
+  21 routed goal lines, 780 entries in all;
 - `validate` differs only for the six, over 2,530 cases.
 
 **Corrections:**
@@ -171,3 +171,17 @@ I checked each finding against the code.
 - The theme picker's phrase, "your words and every installed theme".
 - N5, a reply that predates I-1: "… did not leave this computer" can follow a pick whose list was sent with approval.
   It needs his word for a separate change.
+
+## 2026-11-16 (night) — re-check of the corrections (`4a2ea09`)
+
+The same reviewer re-checked `git diff 684bb37 4a2ea09`. Verdict: approve. E1–E3, W1, W3, W4 and N1–N4 are resolved in
+the code; the tests now catch M5, M6, M8, M10, M13, M21, M23 and its theme and refusal mutations. W2 and N5 are left
+for Ahmad, as §11 says.
+
+**New findings, fixed in the next commit:**
+- W5: no test covered the refusal of an unknown `sends`. It has one now, and removing the check fails it.
+- W6: importing `ResearchFlowTests` made pytest collect its 3 tests a second time in this file. The module is
+  imported instead, so the file holds 36 tests of its own; the "38 passed" above counted those 3.
+- N7: §11 said every finding was fixed, and cited the replies at `f9d8455`'s lines. It now names the two put to Ahmad
+  and cites `folderpick.py:184` and `choose.py:479`.
+- N8: the review's 780 entries were all 759 fixed phrases plus 21 routed goal lines. The entry above is corrected.
