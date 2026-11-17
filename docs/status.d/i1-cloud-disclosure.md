@@ -1,18 +1,15 @@
-# Batch i1-cloud-disclosure (fix/i1-cloud-disclosure, PR #61)
+# Batch i1-cloud-disclosure (fix/i1-cloud-disclosure)
 
 - Milestone: Phase C safety fixes before C1.1 (C1 design §9, Q6), the first of five: I-1, words and page text sent to
-  cloud models with no question. Ahmad approved D1–D8 as recommended, D3 included (2026-11-16).
-- Scope: `voice_os.cloudsend` and the six capabilities (choose_option, open_best, find_folder, open_folder_for,
-  summarize_page, summarize_it); the write-up `docs/gios/phase-c/I1_CLOUD_DISCLOSURE.md` (§11 says what was built);
-  `tests/test_cloud_disclosure.py`; user guide and AUTONOMY.md lines.
-- Base: `f9d8455`, which `main` holds since #59 merged (`0d2366b`).
-- Checklist:
-  - write-up [x]; failing tests first [x]; Ahmad's approval [x];
-  - the fix [x] (`684bb37`), the review's corrections [x] (`a41520d`);
-  - whole suite [x] (`844fd50`, the final code: 2780 passed, 0 failed);
-  - gate [x]; mutations [x] (ten, each caught);
-  - independent review [x] (request changes, every finding fixed); re-check of the corrections [x] (approve; its two
-    test findings fixed, which were not checked again);
-  - Ahmad's word on W2 (parentheses), the theme phrase and N5 [ ]; merge (needs Ahmad) [ ];
-  - live checks (MANUAL-PENDING, need Ahmad) [ ].
-- Next: Ahmad's word on merging #61. Not started: I-4, I-5, I-9, I-3, C1.1.
+  cloud models with no question (Ahmad's directive of 2026-11-16: "Ask every time", no standing consent).
+- Scope so far: the write-up (`docs/gios/phase-c/I1_CLOUD_DISCLOSURE.md`) and the failing regression tests
+  (`tests/test_cloud_disclosure.py`). No production code changes: the batch stops at the implementation approval gate.
+- Base: `f9d8455`, the head of PR #59. That PR is not merged: the pre-merge check held it (batch c1-action-registry).
+  This branch adds files only, so it merges onto `main` after #59 in either of the ways offered for it.
+- Checklist: write-up [x]; failing tests [x] (16 strict expected failures, 3 that pin what must not change); suites
+  around the six capabilities [x]; whole suite [x] (`090ec5c`: 2747 passed, 0 failed, 16 xfailed; the commit after
+  it changes documents only); independent review [x] (request changes; every finding corrected); re-check of the
+  corrections [x] (all resolved; one wrong quotation and five wording notes, fixed in the documents-only commit, not
+  re-checked again); Ahmad's implementation approval (D1–D8) [ ]; the fix [ ]; live checks (MANUAL-PENDING, need
+  Ahmad) [ ].
+- Next: Ahmad's answers to D1–D8 (write-up §9). Not started: I-4, I-5, I-9, I-3, C1.1.
