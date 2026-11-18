@@ -37,3 +37,20 @@ then the fix removes the markers. Decisions taken overnight are for Ahmad to con
 - **Fix (2026-11-17):** as proposed; `docs/gios/phase-c/I5_DICTATION_COMMANDS.md` §8. "cancel the task" moved,
   unchanged, from `ptt.Actor._cancel_task` to `longtask.LongTasks.cancel_task` to keep `ptt.py` within its budget
   (1,943 → 1,882 lines; the budget lowered to 1,882, as its rule says).
+
+## 2026-11-17 — I-9: every planned step goes through the runtime's gate
+
+- **Ahmad's requirement (2026-11-16, Q6):** "Enforce the authorization gate on every execution path." Scope decided by
+  Ahmad on 2026-11-16: every planned step goes through the existing runtime gate; no universal gateway (RFC-01's
+  gateway is not approved).
+- **Found:** `Actor._run_one` (`ptt.py:1377-1387` at `0733483`) ran every step but "run command" ones through
+  `Actor.accept`, so dictation, the actor's questions, the task commands and the page follow-ups could take a step's
+  words, and their own record counted as the step's result. Two ways in were reproduced: "long task …" said while
+  dictating (closed by I-5), and the fix job approved after dictation started while its question waited (its first
+  step "run the tests of calc" was typed into the field).
+- **Decided overnight, for Ahmad to confirm (write-up §6):**
+  - D1: the fix job's steps go through the runtime too.
+  - D2: after a step, the actor still notes the site it opened (`_note_site`); the other things `accept` did around a
+    runtime command (add-on wait, model plan for uncaught words, fuzzy suggestion) are not done for a step.
+  - D3: a step that opens a coding agent opens it without starting dictation into its box.
+- **Tests:** `tests/test_planned_steps.py` (safety category): 3 strict expected failures, 1 pin.

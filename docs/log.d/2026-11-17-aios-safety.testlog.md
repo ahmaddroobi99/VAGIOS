@@ -52,3 +52,20 @@ itself. Every model, desktop, window and browser in these tests is a fake; the p
 - Whole suite, `pytest tests/` (I-5 fix applied; the I-9 files held outside the worktree): 2799 passed, 1 warning,
   7027 subtests passed in 372.91 s. PASS.
 - Live checks of the write-up §5: MANUAL-PENDING (need Ahmad).
+
+## 2026-11-17 — I-9, before the fix (no production code changed)
+
+- Probe (a scratch script with the fakes of `tests/test_fixes.py`: calc's two failing tests, a Firefox text box):
+  "fix the failing tests" → the job's question; "start dictation" while it waits → "Dictation on in Firefox. …";
+  "approve" → "I could not run the tests of calc: Wrote that.", the box holding "Run the tests of calc", and the audit
+  records `start_dictation`, `insert_text`: the job's first step was typed and its typing record taken as the step's
+  result. Expected FAIL before the fix.
+- `pytest tests/test_planned_steps.py tests/test_equivalent_tiers.py --runxfail` (one run for I-9's and I-3's tests,
+  under one hold of the lock): 11 failed, 3 passed in 6.63 s. I-9's three marked tests failed with a `Gap` showing
+  the step taken by dictation: "'Run the tests of calc' != ''", "'What windows are open' != ''", "'Wrote that.'
+  unexpectedly found in 'Wrote that. Dictation is on, so I did not run: what windows are open.'". The gap reproduced.
+  The fourth failure was I-9's own pin, wrong as written: "what windows are open then what windows are open" is not
+  split into two steps (it was answered as a question); the pin now runs the same two steps through the orchestrator
+  with dictation off and expects "Done, 2 steps.".
+- Hands-free probe, read only, over `parse.command_phrases()`: 759 fixed phrases, 406 act without her name
+  (`handsfree.direct`), both on this branch's I-5 commit and in a scratch copy with the I-9 and I-3 changes applied.
