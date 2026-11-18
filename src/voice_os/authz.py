@@ -50,12 +50,24 @@ Every capability also states (C1.2, no default either):
 - ``rollback``: the capability that undoes it ("" for none: a read needs none, and nothing undoes an irreversible
   one). Neither is said in an approval (C1 §9 Q3).
 
+The owner table (C1.3; RFC-01 §11 makes it RFC-01's ``OWNER_TIERS``, the one owner table): the actions that ask
+outside the runtime, each with its tier, which the actor's questions (voice_os.ptt.Actor._ask_confirm, through
+voice_os.policy.question_refusal), the forms (voice_os.forms) and the writer (voice_os.writing) read where they ask.
+A pair it does not list is refused in every mode before anything is asked or done (Ahmad, C1 §9 Q7: "fail closed at
+runtime"); in read-only and dry-run mode the mode's own refusal comes first, with its words. Every name that reaches
+the lookup is a literal in the code, so the refusal guards against a code change that forgets the table; spoken words
+cannot reach it. Stop, halt and Quit are no owner actions and are never refused. A tier here never falls in a commit
+that does not name the change (RFC-01 I-A5). RFC-01's ``("field", "dictate_text"): 1`` waits for its reader (unit
+A7) in tests/test_c1_owners.py's table of the paths outside the runtime.
+
 ``CONTRACT_SCHEMA`` is the version of the contract's fields and of the contract keys each audit record carries
 (voice_os.runtime.Runtime._log): raised by every change to either (C1 §9 Q4), never per action.
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
+from types import MappingProxyType
 from typing import Literal, get_args
 
 EffectKind = Literal["keys", "pointer", "type", "clipboard", "spawn", "signal", "file_write", "cloud_send", "memory",
@@ -72,3 +84,20 @@ REVERSIBLE: frozenset[str] = frozenset(get_args(Reversible))
 
 # 1: effects (C1.1). 2: category, rollback, reversible, and the audit record's step_tier (C1.2).
 CONTRACT_SCHEMA = 2
+
+# Who asks outside the runtime (RFC-01's Owner; runtime, field and engine join with the gateway's units A2, A3, A7).
+Owner = Literal["actor", "forms", "writer"]
+OWNER_TIERS: Mapping[tuple[Owner, str], int] = MappingProxyType({
+    ("actor", "forget_tasks"): 3, ("actor", "create_schedule"): 2, ("actor", "lease"): 2,
+    ("actor", "resume_task"): 2, ("actor", "run_plan"): 2, ("actor", "resume_plan"): 2,
+    ("actor", "rewrite_draft"): 2,
+    ("forms", "fill_form"): 2, ("forms", "submit_form"): 3,
+    ("writer", "replace_text"): 2,
+})
+# The tier nothing is ever allowed at (voice_os.policy.gate blocks it; voice_os.approvals never asks it).
+NEVER = 4
+
+
+def owner_tier(owner: Owner, action: str) -> int:
+    """The tier of an owner action from OWNER_TIERS; NEVER for a pair it does not list, which its owner refuses."""
+    return OWNER_TIERS.get((owner, action), NEVER)

@@ -353,10 +353,10 @@ class LongTasks:
         if actor.dry_run:
             return f"I would delete {kept}. This is a dry run, so nothing was deleted."
         return str(actor._ask_confirm(forget_question(len(ids)), lambda: f"Deleted {actor.tasks.forget(ids)} stored tasks. "
-                                      "The audit log is kept.", "forget_tasks", {"tasks": ids}, tier=3))
+                                      "The audit log is kept.", "forget_tasks", {"tasks": ids}))
 
     def ask_go_on(self, task: StoredTask, plan: Resumption, question: str) -> str:
-        """Ask ``question`` (Actor._ask_confirm, tier 2); its approve goes on with ``task`` as ``plan`` says (go_on).
+        """Ask ``question`` (Actor._ask_confirm, its tier from the owner table); its approve goes on with ``task`` as ``plan`` says (go_on).
         The approve is the question's own: a step of tier 2 or 3 still asks its approval when it runs."""
         return str(self.actor._ask_confirm(question, lambda: self.go_on(task, plan), "resume_task",
                                            {"task": task.task_id, "from": plan.start, "steps": task.steps}))

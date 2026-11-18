@@ -465,6 +465,9 @@ def _acts(name: str, capability: Capability) -> bool:
 PLAIN, READ_ONLY, DRY_RUN, BOTH = (False, False), (True, False), (False, True), (True, True)
 READ_ONLY_REFUSAL = "I am in read-only mode, so I changed nothing and did not ask."
 DRY_RUN_REFUSAL = "This is a dry run, so I changed nothing and did not ask."
+# C1.3 (Ahmad, 2026-11-16, Q7: "fail closed at runtime"): a question the owner table does not list is refused in
+# ordinary mode too, with the runtime's words for a capability it does not have. The one cell of these tables C1 changes.
+UNLISTED_REFUSAL = "I cannot do that."
 
 
 class PolicyTableTests(unittest.TestCase):
@@ -521,7 +524,7 @@ class PolicyTableTests(unittest.TestCase):
         for name in names:
             effect = policy.ACTOR_QUESTIONS.get(name) != policy.DELEGATED
             expected = {
-                PLAIN: "",
+                PLAIN: "" if name in policy.ACTOR_QUESTIONS else UNLISTED_REFUSAL,
                 READ_ONLY: READ_ONLY_REFUSAL if effect else "",
                 DRY_RUN: DRY_RUN_REFUSAL if effect else "",
                 BOTH: READ_ONLY_REFUSAL if effect else "",

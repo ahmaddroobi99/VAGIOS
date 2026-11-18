@@ -23,7 +23,9 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from voice_os import authz
 from voice_os.approvals import EXPIRED, Broker, Request
+from voice_os.policy import UNLISTED
 from voice_os.cancel import CancelToken
 from voice_os.pagecontrol import page_name
 from voice_os.paths import append_private
@@ -295,7 +297,8 @@ class FormSession:
 
     def _ask_fill(self, target: _FormTarget, changes: dict[str, str]) -> None:
         self.fill_ticket = self.approvals.ask(
-            "forms", capability="fill_form", arguments=_fill_arguments(target, changes), tier=2,
+            "forms", capability="fill_form", arguments=_fill_arguments(target, changes),
+            tier=authz.owner_tier("forms", "fill_form"),
             summary=f"fill the form in {target.window or target.title}", seconds=_APPROVAL_SECONDS, clock=self.clock,
             on_drop=self._dropped,
         )
@@ -315,7 +318,8 @@ class FormSession:
         proposal = self.pending
         self.pending = None
         ticket, self.fill_ticket = self.fill_ticket, None
-        problem = self.approvals.grant(ticket, "approve", "fill_form", _fill_arguments(proposal.target, proposal.changes), 2)
+        problem = self.approvals.grant(ticket, "approve", "fill_form", _fill_arguments(proposal.target, proposal.changes),
+                                       authz.owner_tier("forms", "fill_form"))
         if problem == EXPIRED:
             return "That approval expired."
         if problem:
@@ -373,7 +377,8 @@ class FormSession:
         self.submit_pid = 0
         self.submit_until = 0.0
         ticket, self.submit_ticket = self.submit_ticket, None
-        problem = self.approvals.grant(ticket, "approve submit", "submit_form", asdict(target), 3)
+        problem = self.approvals.grant(ticket, "approve submit", "submit_form", asdict(target),
+                                       authz.owner_tier("forms", "submit_form"))
         if problem:
             self._log("submit_form", 3, "The form was not submitted.", False, f"approval {problem}", 0, "", "rejected")
             return "That approval is no longer valid. I have not submitted the form."
@@ -491,6 +496,8 @@ class FormSession:
         if self.dry_run:
             self._log("fill_form", 2, "Preview ready.", False, "dry-run", len(changes), ",".join(changes), "not_required")
             return f"{speech} The form would not change."
+        if authz.owner_tier("forms", "fill_form") >= authz.NEVER:
+            return UNLISTED  # not in the owner table (C1.3): nothing is asked or filled
         target = self._form_target(current)
         self._ask_fill(target, changes)
         self.pending = Proposal(
@@ -541,6 +548,8 @@ class FormSession:
                 continue
             merged[key] = item
         speech, changes = _plan_changes(current, merged, notes)
+        if authz.owner_tier("forms", "fill_form") >= authz.NEVER:
+            return UNLISTED  # not in the owner table (C1.3): nothing is asked or filled
         self._ask_fill(target, changes)
         self.pending = Proposal(
             pid=current.pid,
@@ -573,9 +582,11 @@ class FormSession:
             return "Read only mode will not submit the form."
         if self.dry_run:
             return "The form would not be submitted."
+        if authz.owner_tier("forms", "submit_form") >= authz.NEVER:
+            return UNLISTED  # not in the owner table (C1.3): nothing is asked or pressed
         target = self._form_target(current)
         self.submit_ticket = self.approvals.ask(
-            "forms", capability="submit_form", arguments=asdict(target), tier=3,
+            "forms", capability="submit_form", arguments=asdict(target), tier=authz.owner_tier("forms", "submit_form"),
             summary=f"press {button.label} in the form in {current.window or current.title}", seconds=_APPROVAL_SECONDS, clock=self.clock,
             on_drop=self._dropped,
         )

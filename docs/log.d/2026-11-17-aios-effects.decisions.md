@@ -107,3 +107,62 @@ worktree's `src` (commands in this batch's test log):
   rollback names a registered capability, an action that may send content to a model provider is not "yes"; the audit
   tests check the four new keys, `step_tier` equal to the computed tier when the task said less (a dry-run Ctrl+S: task
   0, step 2), and its absence on a stale spec's record; the readers' test runs on records with all six keys.
+
+## C1.3 — the owner table in `src`, failing closed; the paths outside the runtime and their ratchets
+
+- **The owner table** is `authz.OWNER_TIERS` (RFC-01 §11: the one owner table), a read-only mapping of the ten pairs
+  that ask outside the runtime, at today's literal tiers: the actor's seven questions (`forget_tasks` 3, the others
+  2), `forms` `fill_form` 2 and `submit_form` 3, `writer` `replace_text` 2. `Owner` holds only actor, forms and
+  writer (RFC-01 §11: runtime, field and engine join with A2, A3, A7). `owner_tier(owner, action)` returns the tier, or
+  `NEVER` (4) for an unlisted pair, so a caller cannot get an `Optional` wrong: tier 4 is what `policy.gate` blocks and
+  `approvals.Broker.ask` refuses. **Decided overnight, for Ahmad to confirm:** returning 4 rather than `None`.
+- **Read where they ask** (no literal tier left at an ask or a grant; a test parses the modules for it):
+  - the actor: `Actor._ask_confirm` lost its `tier` parameter (2 by default, 3 from `longtask`'s forget) and asks at
+    `owner_tier("actor", capability)`; `ptt.py` stays at 1,943 lines (the import joins an existing line);
+  - `policy.question_refusal`: a question not in `ACTOR_QUESTIONS` or not in the owner table is refused in every mode.
+    In read-only and dry-run mode the mode's refusal keeps its place and words; in ordinary mode it says
+    `policy.UNLISTED`, "I cannot do that." (the runtime's words for a capability it does not have). Before anything is
+    asked or done: `_ask_confirm` returns it before the broker is touched;
+  - the forms: fill and submit ask and grant at the table's tiers; an unlisted pair is refused after the mode's own
+    refusal and before the ask (the form is read, nothing is asked, filled or pressed);
+  - the writer: the revision asks and grants at the table's tier; an unlisted pair is refused after the mode refusal and
+    before Mousepad is touched.
+  - **The one approved behaviour change** (Ahmad, Q7): an unknown actor question in ordinary mode is refused instead
+    of asked. Written as tests first: the C0.x cell (`tests/test_c0_ratchets.py`, `UNLISTED_REFUSAL`) and the
+    backstop test of `tests/test_readonly_confirm_gap.py` ("made_up" in ordinary mode), run on the code before C1.3
+    and failing there (test log). No other cell, sentence or approval word changes. Every name that reaches the lookup
+    is a literal in the code: spoken words cannot reach it.
+- **The test-held table** (`tests/test_c1_owners.py`, `PATHS`): the 60 paths of C1 §2.2, each with module, category
+  (the twelve plus text-entry-dictation and task-scheduling), tier, effects (the ten kinds plus the table-only
+  `settings` and `schedule`), approval ("question", "runtime", "none"), audit writer, rollback, reversibility, the
+  C0.x sites it owns, and the owner pair it asks with. RFC-01's `("field", "dictate_text"): 1` is held here
+  (`HELD_PAIRS`) for field dictation's typing until unit A7 gives it a reader. **The whole table's classification is
+  decided overnight, for Ahmad to confirm**, with these rules:
+  - a path that asks has the tier of the owner pair it asks with (tested);
+  - a non-asking path has the tier its effect would have as a capability: typing dictated words 1 (RFC-01's
+    `dictate_text`), a read that acts 0 (as `read_selection`), Voice OS's own settings 1 (as `set_volume`), the
+    autostart entry outside the repository 2 (a desktop setting), a send of the person's words to the configured model
+    chain 2 (as I-1 made the six);
+  - Voice OS's stored tasks count as `memory` (forgetting them is a forget; cancel, pause and resume move their rows);
+  - **named exceptions** (tier 2 or more, asking nothing): `writer-revision-undo` and `schedule-cancel` (I-3);
+    `autopilot-goal`, `compose-into-mousepad`, `free-question-answer`, `write-into-field-model` (I-2);
+    `cli-install-autostart` and `gui-autostart-launcher` (the person's own typed command or click; owner-allowed writes,
+    `policy.py`). The design expected only the first; the others are the known findings I-2 and I-3 and the owner's
+    exceptions, which the tier rule makes visible rather than new.
+- **The ratchet over the four C0.x kinds:** every function with a broker change, an actor question, a hand-written audit
+  record or a mode check outside `policy` (as `tests/test_c0_ratchets.py` counts them) is owned by a path's sites or
+  audit writer, is the runtime's own (`runtime`), is the run of a registered capability (`agents.run_open_agent`,
+  `appcatalog.launch`, `apps.focus_or_launch`, `sites.open_https`), or is one of two named non-paths (`__main__.main`,
+  the command line's flags; `panel.Panel._hint`, words only). Exact both ways: a listed site that is gone fails too.
+- **RFC-01's T5, brought forward:** 27 modules that call a desktop effect method on a receiver named like the desktop
+  (keys, pointer, typing, the clipboard, window requests) and 24 that import `subprocess`, pinned at the base. A module
+  that acts only through the network, a model request or a file write, or a new path inside a listed module, is caught
+  by review only (C1 §3.3).
+- **Fail closed, tested:** an unknown actor question is refused in all three modes with nothing asked or run; a classed
+  question whose pair leaves the table is refused; a form fill or submit and a writer's revision whose pair is not
+  listed are refused with nothing asked, filled, pressed or typed (the editor's keys and activations unchanged); Stop
+  and "cancel everything" answer the same with an empty owner table.
+- **One existing test changed for the table's tier, not for behaviour:** `ActorQuestionBackstop._ask` asked every
+  question with `tier=2`, so its ordinary-mode test approved `forget_tasks` with "approve". Its only real caller
+  (`LongTasks.offer_forget`) always asked it at 3; from C1.3 the table gives 3 wherever it is asked, so the test answers
+  "approve submit" for it.

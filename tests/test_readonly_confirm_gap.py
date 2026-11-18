@@ -77,7 +77,7 @@ class ActorQuestionBackstop(unittest.TestCase):
         ran: list[str] = []
         actor = _actor(BrowserDesk(["GitHub"]), **mode)
         asked = actor._ask_confirm("Say approve to go on, or reject.", lambda: ran.append("ran") or "Ran.", capability,
-                                   {}, tier=2)
+                                   {})
         return asked, ran, actor
 
     def test_effect_and_unknown_questions_are_refused_in_both_modes_and_nothing_runs(self):
@@ -101,17 +101,23 @@ class ActorQuestionBackstop(unittest.TestCase):
                     self.assertEqual(asked, "Say approve to go on, or reject.")
                     self.assertIsNotNone(actor.confirm_ticket)
 
-    def test_ordinary_mode_asks_every_question(self):
-        for capability in [*policy.ACTOR_QUESTIONS, "made_up"]:
+    def test_ordinary_mode_asks_every_classed_question_and_refuses_an_unknown_one(self):
+        for capability in policy.ACTOR_QUESTIONS:
             with self.subTest(capability=capability):
                 asked, ran, actor = self._ask(capability)
                 self.assertEqual(asked, "Say approve to go on, or reject.")
-                self.assertEqual(actor.accept("approve"), "Ran.")
+                # Each is asked at its owner-table tier (C1.3): forget_tasks at 3, as its one caller always asked it.
+                words = "approve submit" if policy.owner_tier("actor", capability) == 3 else "approve"
+                self.assertEqual(actor.accept(words), "Ran.")
                 self.assertEqual(ran, ["ran"])
+        # C1.3 (Ahmad, Q7): a question the owner table does not list is refused in ordinary mode too, unasked.
+        asked, ran, actor = self._ask("made_up")
+        self.assertEqual((asked, ran, actor.confirm_ticket), ("I cannot do that.", [], None))
+        self.assertEqual(actor.accept("approve"), "There is nothing to approve.")
 
     def test_every_actor_question_in_the_source_is_classed(self):
-        # A new question must be put in policy.ACTOR_QUESTIONS (else it is refused in both modes, which is safe but
-        # would be a surprise). The capability is the third argument of each call, or a name it is given.
+        # A new question must be put in policy.ACTOR_QUESTIONS and voice_os.authz.OWNER_TIERS (else it is refused in
+        # every mode, which is safe but would be a surprise). The capability is the third argument of each call, or a name it is given.
         asked = set()
         for path in SOURCE.glob("*.py"):
             text = path.read_text(encoding="utf-8")

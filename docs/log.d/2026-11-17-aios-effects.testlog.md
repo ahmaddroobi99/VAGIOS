@@ -59,3 +59,37 @@ no:cacheprovider …`). Fakes only: nothing touches the real desktop, browser, m
   `contract_problem` rule refuses (a read is reversible); and the Ctrl+S step lacked the arguments the planner binds
   (refused by `validate`, not previewed). Fixed in the tests; then `tests/test_c1_contracts.py
   tests/test_capability_contract.py`: 41 passed, 1709 subtests passed. PASS.
+- `scripts/gate.py --targeted --message-file <the commit message>` on the staged C1.2: every check passed, the same 7
+  advisories. Exit 0. Committed `a8fb805`. PASS.
+- **Whole suite at `a8fb805`** (export, `models` linked, scratch `TMPDIR`, lock, `--junitxml`): **2803 passed, 0
+  failed**, 0 errors, 0 skipped, 8189 subtests passed in 368.86 s; 130 test files (unit 641, integration 404, speech
+  247, browser 298, memory 114, safety 862, agents 237); exit 0; `TMPDIR` empty after it. 2803 = 2798 + the 5 new
+  tests (four of `UndoContractTests`, one for `step_tier`). PASS.
+
+## 2026-11-17 — C1.3
+
+- **Failing first** (on a `git checkout-index` export of the staged C1.2 tree, with only the new and changed tests
+  added, no source change): `pytest tests/test_c0_ratchets.py tests/test_readonly_confirm_gap.py
+  tests/test_c1_owners.py`: 14 failed, 38 passed. Then the two existing files alone (`-rf`): "SUBFAILED
+  (question='no_such_question', read_only=False, dry_run=False) …test_a_question_is_refused_by_its_class_and_mode_and_an_unknown_one_by_default"
+  and "FAILED …test_ordinary_mode_asks_every_classed_question_and_refuses_an_unknown_one": 2 failed, 30 passed, 129
+  subtests passed. Exactly the approved cell (an unknown question in ordinary mode) and nothing else of the C0.x
+  tables. PASS (as a failing-first run).
+- After the change: `mypy --strict src`: no issues in 132 source files; `ruff check src tests scripts`: all passed;
+  `ptt.py` 1,943 lines (budget 1,943). PASS.
+- Targeted (`test_c1_owners`, `test_c1_contracts`, `test_c0_ratchets`, `test_readonly_confirm_gap`, `test_longtask`,
+  `test_schedules`, `test_revision`, `test_form_fill_target`, `test_form_submit`, `test_form_target`, `test_autonomy`,
+  `test_task_approvals`, `test_supervise`, `test_handsfree`, `test_approvals`, `test_size_budget`): 1 failed, 401
+  passed, 1704 subtests. The failure was `ActorQuestionBackstop`'s ordinary-mode test approving `forget_tasks` with
+  "approve": its helper had forced tier 2; the table gives 3, as the question's one real caller always asked
+  (decisions entry). Fixed in the test; `test_readonly_confirm_gap` + `test_c1_owners`: 29 passed, 167 subtests. PASS.
+- Mutation checks (on a copy of the working tree; each file restored and compared with `cmp`; `test_c1_owners`):
+  - M5 `("forms", "submit_form")` lowered to 2: 1 failed (the owner-table equality). Caught.
+  - M6 a literal `tier=2` back at the form fill's ask: 1 failed (no literal tier where they ask). Caught.
+  - M7 a new function in `longtask` that asks an actor question: 1 failed (a site of the four kinds with no path).
+    Caught.
+  - M8 a new module `newacting` that calls `ctx.desktop.key` and imports `subprocess`: 2 failed (both T5 lists).
+    Caught.
+  - All restored; the new module removed. PASS.
+- `scripts/gate.py --targeted --message-file <the commit message>` on the staged C1.3: every check passed, the same 7
+  advisories. Exit 0. (The test log lines above were added after the gate run: documents only.) PASS.

@@ -28,7 +28,7 @@ from voice_os.orchestrator import Hooks, Orchestrator
 from voice_os.planning import looks_like_task, plan_request
 from voice_os.rewrite import GRAMMAR_ONLY, INSTRUCTIONS as REWRITES, offer, rewrite_model, rewriter, unavailable
 from voice_os.taskstore import TaskStore
-from voice_os.policy import persists, question_refusal
+from voice_os.policy import owner_tier, persists, question_refusal
 from voice_os.restricted import SessionOnlyPilot, quiet
 from voice_os.runtime import Runtime, send_task, submit_task
 from voice_os.apps import resolve_app
@@ -1187,13 +1187,13 @@ class Actor:
         # A plan that ended with this step begins its account with what was just said: it is said once.
         return self._say(more if more.startswith(said) else f"{said} {more}".strip())
 
-    def _ask_confirm(self, question: str, action: Any, capability: str, arguments: dict[str, Any], tier: int = 2) -> str:
-        """A question of the actor's own (tier 2, or ``tier``): its tier's words run ``action`` once, for these arguments."""
+    def _ask_confirm(self, question: str, action: Any, capability: str, arguments: dict[str, Any]) -> str:
+        """A question of the actor's own at its tier in the owner table (authz.OWNER_TIERS): its words run ``action``."""
         if refused := question_refusal(capability, read_only=self.runtime.read_only, dry_run=self.dry_run):
-            return refused  # not asked in read-only or dry-run mode when its approve acts by itself (voice_os.policy)
+            return refused  # a restricted mode, or a question the owner table does not list (voice_os.policy)
         ticket = self.approvals.ask(
-            "actor", capability=capability, arguments=arguments, tier=tier, summary=question, seconds=CONFIRM_SECONDS,
-            clock=time.monotonic, on_drop=self._confirm_dropped,
+            "actor", capability=capability, arguments=arguments, tier=owner_tier("actor", capability),
+            summary=question, seconds=CONFIRM_SECONDS, clock=time.monotonic, on_drop=self._confirm_dropped,
         )
         self.confirm_wait = (question, ticket.deadline, action)
         self.confirm_ticket = (ticket, capability, arguments)
