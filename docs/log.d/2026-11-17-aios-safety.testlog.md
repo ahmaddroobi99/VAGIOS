@@ -25,3 +25,16 @@ itself. Every model, desktop, window and browser in these tests is a fake; the p
 - Whole suite, `pytest tests/` (fix applied, before the I-5 files existed): 2787 passed, 1 warning, 7027 subtests
   passed in 384.32 s. PASS.
 - Live checks of the write-up §5: MANUAL-PENDING (need Ahmad).
+
+## 2026-11-17 — I-5, before the fix (no production code changed)
+
+- Probe (a scratch script with the fakes of `tests/test_dictation.py`: a Firefox field, a stored task that stopped
+  part way, then "start dictation"): "cancel the task" → "Cancelled the task what windows are open then minimize this
+  window. Nothing more of it will run."; "forget my tasks" → "Say approve submit to delete 1 stored task …"; "long task
+  what windows are open then minimize this window" → "Long task, with a budget of 4 steps and 30 minutes. Wrote that.
+  Dictation is on, so I did not run: minimize this window.", with the field holding "What windows are open" and the
+  new task stored as completed (its first step typed and counted as done: I-9). Expected FAIL before the fix.
+- `pytest tests/test_dictation_commands.py --runxfail`: 10 failed, 2 passed in 0.31 s; each failure a `Gap` with what
+  was said instead of typing ("'Cancelled the task what windows are open …' != 'Wrote that.'", "'There is no paused
+  plan.' != 'Wrote that.'", "Writer: said 'Cancelled the task …'"). The gap reproduced.
+- `pytest tests/test_dictation_commands.py`: 2 passed, 10 xfailed in 0.31 s. PASS.

@@ -21,7 +21,7 @@ CATEGORIES = {
     "speech": """dictation fuzzy handsfree layla m1 m4 parse_golden readiness voice_conditions voice_regression""",
     "browser": """addon_js addon_prompt bridge bridge_protocol bridge_results browse browser_trials m3 m5 pagedraft pageverify sourcelinks webcatalog webplace webresults""",
     "memory": """contextstore recall remember""",
-    "safety": """approvals audit_log bound_targets c0_ratchets cancel_safety cloud_disclosure cloud_route capability_contract click_context click_tiers commands cross_safety faults file_window_targeting fileops fixes form_fill_target form_submit form_target injection keyactions organize patch_safety patches prepared_specs private_state procctl project_binding readonly_confirm_gap readonly_strict revision save_check secret_withholding send_verification step_tokens target_binding target_faults task_approvals taskstore_transitions""",
+    "safety": """approvals audit_log bound_targets c0_ratchets cancel_safety cloud_disclosure cloud_route capability_contract click_context click_tiers commands cross_safety dictation_commands faults file_window_targeting fileops fixes form_fill_target form_submit form_target injection keyactions organize patch_safety patches prepared_specs private_state procctl project_binding readonly_confirm_gap readonly_strict revision save_check secret_withholding send_verification step_tokens target_binding target_faults task_approvals taskstore_transitions""",
     "agents": """agentjobs agentpipes assistant autofix autonomy codehelp deepseek_routes devtools""",
 }
 FILE_CATEGORY = {f"test_{name}": category for category, names in CATEGORIES.items() for name in names.split()}

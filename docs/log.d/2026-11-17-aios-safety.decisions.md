@@ -21,3 +21,16 @@ then the fix removes the markers. Decisions taken overnight are for Ahmad to con
   change.
 - **Fix (2026-11-17):** as proposed; `docs/gios/phase-c/I4_PROJECT_BINDING.md` §8. The change set is kept under the
   bound project's name (equal to the run's by the check).
+
+## 2026-11-17 — I-5: task commands are words to write while dictation is on
+
+- **Ahmad's requirement (2026-11-16, Q6):** "Ensure dictated content cannot unexpectedly execute commands."
+- **Found:** `Actor._task_command` runs before the field, Mousepad and the page take the words (`ptt.py:602` at
+  `0733483`), and hands-free admits every word while dictating; only the supervision phrases stood aside.
+- **Decided overnight, for Ahmad to confirm (write-up §6):**
+  - D1: typed with or without her name (the actor cannot tell; every other named command is typed during dictation
+    already). Alternatives: act only when named (a gate-to-actor interface change, a wake-word rule change); act
+    push to talk only (two behaviours for one phrase).
+  - D2: the task commands only; the other command branches before the writer and the page (resume draft, forms,
+    agent names, "new email", spoken settings, brainstorm) are listed in the write-up §3 for a decision.
+- **Tests:** `tests/test_dictation_commands.py` (safety category): 10 strict expected failures, 2 pins.
