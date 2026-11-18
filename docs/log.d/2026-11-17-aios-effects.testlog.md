@@ -111,3 +111,29 @@ no:cacheprovider …`). Fakes only: nothing touches the real desktop, browser, m
 
 - `scripts/capability_catalog.py` (category, effects, reversible, rollback columns; the schema version), run: "145
   capabilities in docs/CAPABILITIES.md"; `--check`: up to date. PASS.
+- `docs/ARCHITECTURE.md` edited (§10, §11, the new "Action contracts" subsection). `scripts/gate.py --targeted
+  --message-file <the commit message>` on the staged documents and catalog script: every check passed, the
+  `contracts` check included; 7 advisories. Exit 0. Committed `34a516c`. PASS.
+
+## 2026-11-18 — the gate's contract check against mutations (C1.5's proof)
+
+- In a scratch clone of `aios/effects` at `0874871` (`git clone --branch aios/effects`, `models` linked), each
+  mutation applied, `scripts/gate.py --base HEAD --lock /home/ahmad/Desktop/OS/state/pytest.lock --checks contracts`
+  run, the file restored (the clone's `git status` empty after):
+  - G0 unchanged: "PASS contracts", "OK: no violation". (A first attempt without `--lock` failed on the clone's missing
+    `state/pytest.lock`: a setup error, not a finding.)
+  - G1 `open_site` without its `category`: FAIL contracts (the registry no longer imports). Caught.
+  - G2 a new actor question in a new `longtask` function: FAIL contracts, "FAILED
+    …test_every_site_of_the_four_kinds_belongs_to_a_path_or_is_named" and the C0.x question-site ratchet. Caught.
+  - G3 a new module calling `ctx.desktop.key`: FAIL contracts, "FAILED
+    …test_the_modules_that_call_a_desktop_effect_are_the_pinned_ones" (1 failed, 54 passed). Caught.
+  - G4 `Runtime._log` without the contract keys: FAIL contracts, the audit-key tests. Caught. PASS.
+
+## 2026-11-18 — whole suite at the head (`34a516c`)
+
+- Export of `34a516c`, `models` linked, scratch `TMPDIR`, lock, `--junitxml`: **2822 passed, 0 failed**, 0 errors, 0
+  skipped, 8313 subtests passed in 387.36 s; 131 test files (unit 641, integration 408, speech 247, browser 298,
+  memory 114, safety 877, agents 237); exit 0; `TMPDIR` empty after it. 2822 = 2818 + the 4 tests of
+  `tests/test_gate.py` `ContractCheckTests` (C1.5). PASS.
+- Not run: anything live (no microphone, desktop or browser check was needed: no spoken line, approval sentence or
+  wake-word rule changed). MANUAL-PENDING: none added by this batch.

@@ -183,3 +183,24 @@ worktree's `src` (commands in this batch's test log):
 - `tests/test_gate.py` `ContractCheckTests`: no contract tests is no violation; passing ones pass; a failing one is one
   violation; one that was at the base and is gone is a violation; the check is a default one and its three files exist.
 - No runtime file changes in C1.5.
+
+## The catalog and `docs/ARCHITECTURE.md`
+
+- `scripts/capability_catalog.py` adds the columns Category, Effects ("none" for the empty set), Reversible and
+  Rollback, and a paragraph naming the contract schema (`authz.CONTRACT_SCHEMA`, 2); `docs/CAPABILITIES.md`
+  regenerated (145: the registry's table, as before; `install_extension` is the installer's, not listed there).
+- `docs/ARCHITECTURE.md` §10/§11: the `memory` effect in place of `Capability.stores`, the owner table's refusal in
+  ordinary mode, the gate diagram's "memory effect", and a new subsection "Action contracts (C1: the effect model)":
+  the vocabulary, the fields, their readers and the audit keys, the owner table, the two conformance test files and
+  their named exceptions, the gate's check. The permission tables of `docs/USER_GUIDE.md` (C1 §6, C1.5) are not
+  changed: no user-visible permission changed but the refusal of an unknown owner action, which no spoken words reach.
+
+## Left open, for Ahmad
+
+- Every "decided overnight, for Ahmad to confirm" above: window requests as `pointer`; what `spawn` and `file_write`
+  cover; `send_message` as `cloud_send`; `choose_option` and `describe_screen` "partial"; `owner_tier` returning 4 for
+  an unlisted pair; the whole test-held table of the 60 paths (tiers, effects, named exceptions); `test_c0_ratchets`
+  in the gate's contract set.
+- The standing exception `copy_selection` (C1 §9), and the findings the named exceptions point at: I-2 (four paths),
+  I-3 (two paths), I-8 (`discard_change`).
+- C1.4 (`argspec`) not started.
