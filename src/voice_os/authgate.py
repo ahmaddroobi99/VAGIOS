@@ -34,8 +34,11 @@ lifecycle_states.State are documented there, with the reader ``authz.outcomes``)
   through a write, a hung disk), so Stop and the steps are never held up by another writer (the C2 re-check's N1).
   When the wait runs out the write fails closed: an ``attempted`` does not start its effect (``UNRECORDED``), and any
   event is kept back (at most ``KEPT``) and written, in its order, just before the next event that gets the locks,
-  while the log reads unhealthy until a synced write succeeds. Stop never writes at all before its safety actions are
-  done (``Gateway.stop_now``, then ``Gateway.write_stopped``).
+  while the log reads unhealthy until a synced write succeeds. Past ``KEPT`` the oldest kept event is dropped and
+  counted, and the next event written says how many (``authz.LOST``, the C2 re-check's R2). Kept events are written,
+  synced, when the log is closed and when its process ends normally (atexit), within the same wait, so a kept end does
+  not go with its process (R3; a kill still loses them, as it would an unsynced line). Stop never writes at all before
+  its safety actions are done (``Gateway.stop_now``, then ``Gateway.write_stopped``).
 - **Durability.** Only ``attempted`` is fsync'd, and the folder after the file is made and after a rotation's rename
   (C2-8); the other events are appended without one, so a power cut can lose the last of them, never the
   ``attempted`` of an effect that started. Such an action then reads as "attempted", and as "unknown" after the next
@@ -62,7 +65,8 @@ lifecycle_states.State are documented there, with the reader ``authz.outcomes``)
   died or was killed while its effect may have been happening: one ``recovered_unknown`` event is appended for it,
   with that action's ids and contract, so its outcome reads "unknown" and the next start does not report it again.
   What was found open is looked at again under both locks, against the lines written since it was read, before
-  anything is written, so two starts at once record one dead writer's attempt once (N2). An attempt whose writer
+  anything is written, so two starts at once record one dead writer's attempt once (N2); a recovery that could not
+  get the locks in time has not run, and the gateway tries again at its next decision (R4). An attempt whose writer
   still runs (the window, while ``voice-os run`` starts) is left alone (C2-9). ``recover`` reports only the events it
   wrote. Nothing is retried or undone. The writer's name has limits, none of which marks a live writer's attempt
   unknown (N8): a writer that died but is not yet reaped (a zombie) still has its start time, so its attempt waits,
@@ -72,7 +76,8 @@ lifecycle_states.State are documented there, with the reader ``authz.outcomes``)
 - **Retention.** When a write would take the file past ``EFFECTS_LIMIT`` (2,000,000 bytes, about 4,000 events) it is
   renamed to ``effects.jsonl.1``, replacing the one before, and a new file begins: at most about 4 MB on disk, the
   newest events kept. The attempts with no end that only the replaced file held start the new one, so a long
-  action keeps its ``attempted`` through any number of rotations (C2-14). Recovery reads both files.
+  action keeps its ``attempted`` through any number of rotations (C2-14), and that file is synced before the write
+  returns, since the one it replaced held their synced copy (the C2 re-check's R1). Recovery reads both files.
 - **Redaction.** Every field is a name or an id of its own shape, a number or a member of a closed set
   (``authz.effect_event``; a value of another shape is left out whole, C2-12), and no event holds a digest of the
   arguments (C2-10). The composition roots also pass voice_os.audit.redact, the audit log's secret predicate, applied
@@ -82,6 +87,7 @@ lifecycle_states.State are documented there, with the reader ``authz.outcomes``)
 
 from __future__ import annotations
 
+import atexit
 import contextlib
 import fcntl
 import json
@@ -104,6 +110,7 @@ from voice_os import authz
 from voice_os.approvals import GONE, PHRASE, Broker, Request, digest
 from voice_os.authz import (
     ALLOWED_SECONDS,
+    LOST,
     MAX_USES,
     NEVER,
     OWNERS,
@@ -158,8 +165,11 @@ class EffectLog:
         # The events a lock kept out in time (write): their own lock, which nothing holds across a wait or a disk.
         self._kept: deque[dict[str, object]] = deque(maxlen=KEPT)
         self._kept_lock = threading.Lock()
-        # Whether a gateway has recovered this log already (recover_once).
+        # How many kept events were dropped past KEPT since the last event written (R2), told by the next one.
+        self._dropped = 0
+        # Whether a recovery of this log has run in this process (recover_once).
         self._recovered = False
+        _LOGS.add(self)
 
     @classmethod
     def memory(cls, *, redact: Callable[[Any], Any] | None = None) -> EffectLog:
@@ -169,8 +179,10 @@ class EffectLog:
         return cls(None, redact=redact, memory=True)
 
     def close(self) -> None:
-        """This log writes no more: its run is no longer this process's (crash recovery treats its open attempts as
-        a dead writer's), and its lock file is closed."""
+        """This log writes no more: the events it kept back are written first (``flush``, the C2 re-check's R3), then
+        its run is no longer this process's (crash recovery treats its open attempts as a dead writer's), and its lock
+        file is closed."""
+        self.flush()
         self._closing()
         with self._lock:
             if self._lock_file is not None:
@@ -201,6 +213,22 @@ class EffectLog:
             self.healthy = False
             return False
         self.events.append(event)
+        return self._put(event, durable)
+
+    def flush(self) -> bool:
+        """Write the events kept back now, synced, waiting for the locks within LOCK_WAIT: what ``close`` and the
+        process's normal end do, so a kept end does not go with its process (the C2 re-check's R3). Whether none is
+        left."""
+        with self._kept_lock:
+            if not self._kept:
+                return True
+        if self.path is not None and not self.path.parent.is_dir():
+            return False  # its folder is gone: there is nothing to write into
+        return self._put(None, True)
+
+    def _put(self, event: dict[str, object] | None, durable: bool) -> bool:
+        """The events kept back, then ``event`` (None: the kept ones alone), in one append under both locks, waited
+        for within LOCK_WAIT; then the syncs. What ``write`` and ``flush`` share."""
         deadline = time.monotonic() + LOCK_WAIT
         if not self._lock.acquire(timeout=LOCK_WAIT):
             # Another thread of this process held the log for the whole wait (itself waiting on another process).
@@ -208,7 +236,8 @@ class EffectLog:
         try:
             path = self.path
             if path is None:
-                self._number(event)
+                for each in self._batch(event)[0]:
+                    self._number(each)
                 if durable and not self._memory:
                     # No file was given: nothing can hold this record, so its effect must not start (C2-2).
                     self.healthy = False
@@ -216,7 +245,7 @@ class EffectLog:
                 return True
             try:
                 with self._interprocess(path, deadline):
-                    descriptor, new = self._append_kept(path, event)
+                    appended = self._append_kept(path, event)
             except TimeoutError:
                 return self._keep(event)
             except OSError:
@@ -224,11 +253,16 @@ class EffectLog:
                 return False
         finally:
             self._lock.release()
+        if appended is None:
+            return True  # nothing was left to write
+        descriptor, new, carried = appended
         # The disk's part, once both locks are let go, so no other writer (Stop's records among them) waits for it: the
         # fsync makes what this write appended durable in the file it went into, whatever another writer appended or
-        # renamed since.
+        # renamed since. A rotation that carried open attempts into a new file syncs it too: the file it replaced held
+        # their synced copy (the C2 re-check's R1).
+        synced = durable or carried
         try:
-            if durable:
+            if synced:
                 self._sync(descriptor)
             if new:
                 # A new file, or a rename at rotation, is kept only once its folder is synced (C2-8); a folder sync that
@@ -239,32 +273,55 @@ class EffectLog:
             return False
         finally:
             os.close(descriptor)
-        if durable:
+        if synced:
             # Only a synced write shows the disk keeps records again: an un-synced append can succeed while fsync fails
             # (a writeback error, C2-6).
             self.healthy = True
         return True
 
-    def _keep(self, event: dict[str, object]) -> bool:
-        """A lock was not free within LOCK_WAIT: ``event`` waits for the next write that gets it, and the log is
-        unhealthy until a synced write succeeds. False: not written."""
+    def _keep(self, event: dict[str, object] | None) -> bool:
+        """A lock was not free within LOCK_WAIT: ``event`` waits for the next write that gets it (past KEPT the oldest
+        kept one is dropped, and counted: the C2 re-check's R2), and the log is unhealthy until a synced write
+        succeeds. False: not written."""
         with self._kept_lock:
-            self._kept.append(event)
+            if event is not None:
+                if len(self._kept) == self._kept.maxlen:
+                    self._dropped += 1
+                self._kept.append(event)
         self.healthy = False
         return False
 
-    def _append_kept(self, path: Path, event: dict[str, object]) -> tuple[int, bool]:
-        """Append the events kept back, then ``event``, in one write, each numbered now; under both locks. A write that
-        fails keeps the earlier ones back still."""
+    def _batch(self, event: dict[str, object] | None) -> tuple[list[dict[str, object]], list[dict[str, object]], int]:
+        """Take the events kept back, then ``event``: (all of them, the kept ones, how many were dropped before them).
+        The first carries that count as ``lost`` (authz.LOST)."""
         with self._kept_lock:
             earlier = list(self._kept)
             self._kept.clear()
-        try:
-            for each in (*earlier, event):
-                self._number(each)
-            return self._append(path, b"".join(_event_line(each) for each in (*earlier, event)))
-        except OSError:
+            lost, self._dropped = self._dropped, 0
+        batch = [*earlier, *([] if event is None else [event])]
+        if lost and batch:
+            batch[0][LOST] = lost
+        elif lost:
             with self._kept_lock:
+                self._dropped += lost
+        return batch, earlier, lost
+
+    def _append_kept(self, path: Path, event: dict[str, object] | None) -> tuple[int, bool, bool] | None:
+        """Append the events kept back, then ``event``, in one write, each numbered now; under both locks. None when
+        there was nothing to write. A write that fails keeps the earlier ones back still, with the count of the
+        dropped ones."""
+        batch, earlier, lost = self._batch(event)
+        if not batch:
+            return None
+        try:
+            for each in batch:
+                self._number(each)
+            return self._append(path, b"".join(_event_line(each) for each in batch))
+        except OSError:
+            batch[0].pop(LOST, None)
+            with self._kept_lock:
+                room = (self._kept.maxlen or KEPT) - len(self._kept)
+                self._dropped += lost + max(0, len(earlier) - room)
                 self._kept.extendleft(reversed(earlier))
             raise
 
@@ -289,18 +346,39 @@ class EffectLog:
         against the lines written since it read them (both files again after a rotation), before it writes: two starts
         at once record one dead writer's attempt once (the C2 re-check's N2). A start that cannot get the locks within
         LOCK_WAIT records nothing; the next start does."""
+        return self._recover()[1]
+
+    def recover_once(self) -> list[dict[str, object]]:
+        """``recover``, until one has run for this log in this process; then nothing: one recovery per log, however
+        many gateways share it (the listen path makes one for each app it opens, the C2 re-check's N5). One that could
+        not get the locks in time has not run, so the next call tries again (the C2 re-check's R4)."""
+        if self._recovered:
+            return []
+        done, written = self._recover()
+        if done:
+            self._recovered = True
+        return written
+
+    @property
+    def recovered(self) -> bool:
+        """Whether a recovery of this log has run in this process (``recover_once``)."""
+        return self._recovered
+
+    def _recover(self) -> tuple[bool, list[dict[str, object]]]:
+        """``recover``'s work: (whether it ran, the events it wrote). It has not run when it could not get the
+        locks."""
         path = self.path
         if path is None:
-            return []
+            return True, []
         before = _end_of(path)
         # An attempt whose writer still runs is left: its end may yet come (C2-9).
         gone = [attempted for attempted in unfinished(self.read())
                 if not writer_alive(attempted.get("pid"), attempted.get("run"))]
         if not gone:
-            return []
+            return True, []
         deadline = time.monotonic() + LOCK_WAIT
         if not self._lock.acquire(timeout=LOCK_WAIT):
-            return []
+            return False, []
         try:
             with self._interprocess(path, deadline):
                 since = _written_since(path, before)
@@ -311,18 +389,11 @@ class EffectLog:
                     event = recovered(attempted) if id(attempted) in ours else None
                     if event is not None and self.write(event):
                         written.append(event)
-                return written
+                return True, written
         except OSError:
-            return []  # the lock was not free in time, or could not be taken
+            return False, []  # the lock was not free in time, or could not be taken
         finally:
             self._lock.release()
-
-    def recover_once(self) -> list[dict[str, object]]:
-        """``recover``, the first time a gateway asks it of this log; nothing after: a process recovers a log once,
-        however many gateways share it (the listen path makes one for each app it opens, the C2 re-check's N5)."""
-        with self._kept_lock:
-            first, self._recovered = not self._recovered, True
-        return self.recover() if first else []
 
     @contextmanager
     def _interprocess(self, path: Path, deadline: float) -> Iterator[None]:
@@ -384,24 +455,26 @@ class EffectLog:
         self._lock_file = (lock_path, descriptor)
         return descriptor
 
-    def _append(self, path: Path, line: bytes) -> tuple[int, bool]:
+    def _append(self, path: Path, line: bytes) -> tuple[int, bool, bool]:
         """Append ``line`` (rotating first when it would take the file past the limit), under both locks: the descriptor
-        it went through, left open for the syncs after the locks, and whether the file is new (its folder is synced)."""
+        it went through, left open for the syncs after the locks; whether the file is new (its folder is synced); and
+        whether the rotation carried open attempts into it (it is synced too, R1)."""
         private_dir(path.parent)
         try:
             size = os.lstat(path).st_size
             new = False
         except FileNotFoundError:
             size, new = 0, True
+        carried = False
         if size and size + len(line) > self.limit and self.rotated is not None:
             # The attempts with no end that only the file this rotation overwrites holds start the new file (the same
             # events, read once): a long action keeps its attempted however many rotations it outlasts (C2-14).
             older, newer = _events_of(self.rotated), _events_of(path)
             kept_there = {id(event) for event in older}
-            carried = [event for event in unfinished([*older, *newer]) if id(event) in kept_there]
-            line = b"".join(_event_line(event) for event in carried) + line
+            open_there = [event for event in unfinished([*older, *newer]) if id(event) in kept_there]
+            line = b"".join(_event_line(event) for event in open_there) + line
             os.replace(path, self.rotated)
-            new = True
+            new, carried = True, bool(open_there)
         descriptor = os.open(path, os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
                              0o600)
         try:
@@ -420,7 +493,7 @@ class EffectLog:
         except BaseException:
             os.close(descriptor)
             raise
-        return descriptor, new
+        return descriptor, new, carried
 
 
 def _event_line(event: Mapping[str, object]) -> bytes:
@@ -557,6 +630,15 @@ def now() -> str:
 
 # The runs of the logs open in this process (EffectLog.run): an attempt of one of them is not a dead writer's.
 _OPEN_RUNS: set[str] = set()
+# The logs of this process, so the events one kept back are written when the process ends (the C2 re-check's R3).
+_LOGS: weakref.WeakSet[EffectLog] = weakref.WeakSet()
+
+
+@atexit.register
+def _flush_at_exit() -> None:
+    """At the process's normal end (a kill skips it): each log's kept events, each within LOCK_WAIT."""
+    for log in list(_LOGS):
+        log.flush()
 
 
 def _boot() -> str:
@@ -784,6 +866,8 @@ class Gateway:
         stops = self._stops
         if self._unsettled or self._trail:
             self.write_stopped()  # a Stop whose caller raised between its two parts: its records come first
+        if not self.effects.recovered:
+            self.effects.recover_once()  # the start's recovery could not get the log's locks: tried again (R4)
         try:
             request = _contracted(request)
             # While the log is unhealthy, the request's own record is written synced: only that can show it healthy

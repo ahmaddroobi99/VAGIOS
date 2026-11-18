@@ -211,6 +211,11 @@ EVENT_FIELDS = ("schema", "ts", "seq", "pid", "run", "event", "event_id", "corre
                 "owner", "capability", "tier", "effects", "category", "reversible", "rollback", "verdict",
                 "authorization", "approval", "reason", "execution", "verification", "verify_level", "grant_id",
                 "recovers")
+# ``lost``, the writer's too, on one event only: the first a log writes after it had to drop events it kept back
+# (authgate.KEPT of them wait while its locks are not free; past that the oldest go), with how many it dropped since
+# the last event it wrote (the C2 re-check's R2). Not in EVENT_FIELDS, which every event has: absent otherwise, so a
+# reader that does not know it reads every event, and every outcome, as before, and the schema stays 2.
+LOST = "lost"
 EVENT_STATES: Mapping[str, str] = MappingProxyType({
     "requested": "ready", "authorized": "ready", "denied": "blocked", "attempted": "running",
     "completed": "verifying", "failed": "failed", "cancelled": "cancelled", "verified": "completed",

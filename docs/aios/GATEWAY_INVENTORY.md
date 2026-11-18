@@ -193,9 +193,11 @@ Schema `aios.effect-event/2`; the contract and its reader are `voice_os.authz` (
 - **No wait on another writer.** A write waits for the log's locks at most 0.2 s (`authgate.LOCK_WAIT`), however long
   another writer holds them (a process stopped part way through a write, a hung disk); then it fails closed: an
   `attempted` starts nothing, and an event is kept back (at most 256) and written, in its order, before the next one
-  that gets the locks, while the log reads unhealthy. Stop writes nothing before its safety actions: its first part
-  (`Gateway.stop_now`: the Stop count, the grants, what waits) is in memory, its records come after
-  (`Gateway.write_stopped`).
+  that gets the locks, while the log reads unhealthy; past 256 the oldest are dropped and the next event written
+  carries how many (`lost`), and kept events are written when the log is closed and when its process ends normally.
+  Stop writes no file before its safety actions: its first part (`Gateway.stop_now`: the Stop count, the grants, what
+  waits) is in memory, and its records and the approvals-trail lines of the drop come after
+  (`Gateway.write_stopped`); the trail, too, is written only into a regular file of this user, never waited on.
 - **Durability.** Only `attempted` is fsync'd, and the folder is fsync'd when the file is made and after the rename
   at a rotation; a power cut can lose later events, never the `attempted` of an effect that started. The fsyncs come
   after the locks are let go (on the descriptor the line went through), so no writer waits for another's disk.
@@ -210,8 +212,8 @@ Schema `aios.effect-event/2`; the contract and its reader are `voice_os.authz` (
   appends one `recovered_unknown` carrying that action's ids and contract. An attempt whose writer still runs (the
   window, while `voice-os run` starts) is left alone. Nothing is retried or undone.
 - **Retention.** Past 2,000,000 bytes the file is renamed to `effects.jsonl.1` (replacing an older one): at most
-  about 4 MB, the newest kept; the attempts with no end that only the replaced file held start the new one, so a long
-  action keeps its `attempted` through any number of rotations; recovery reads both. Mode 600 (a wider one is made
+  about 4 MB, the newest kept; the attempts with no end that only the replaced file held start the new one, which is
+  then synced, so a long action keeps its `attempted` through any number of rotations; recovery reads both. Mode 600 (a wider one is made
   600), folders 700; written and read only when a regular file of this user, never through a link and never waiting
   on a FIFO put in its place; with its lock file, an audit sink a restricted session may write (`policy.AUDIT_SINKS`).
 - **Redaction.** Every field is a name or an id of its own shape (a value of another shape, a sentence say, is left

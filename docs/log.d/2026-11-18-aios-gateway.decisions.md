@@ -372,3 +372,24 @@ source, the alternatives, the reason. "For Ahmad to confirm" marks a reading of 
       is as safe for H1 as Stop first (the reviewer's note): a step between its `attempted` and the Stop check sees the
       cancelled token, and the Stop count follows at once. `ptt.py` stays at 1,877 lines (the comment is a line shorter,
       the blank line after the local import is gone).
+32. **Review round 3, the effect log's last gaps** (the C2 re-check's R1, R2, R3, R4; the auth re-check's R2-3).
+    - **R3, kept events at close and at exit.** `EffectLog.flush` writes the events kept back, synced, within
+      `LOCK_WAIT`; `close()` flushes first, and every log of the process is flushed at its normal end
+      (`atexit`, a `WeakSet` of the logs). A kill still loses them, as it would an unsynced line; a log whose folder is
+      gone is not flushed (nothing to write into, and no folder is made at exit).
+    - **R1, the carried copy is synced.** `_append` reports whether a rotation carried open attempts into the new
+      file; the write then fsyncs that file before it returns (and a successful sync heals the log, as any synced
+      write), since the file it replaced held the attempts' synced copy.
+    - **R2 and R2-3, a trace of what the bound dropped: a field, not a marker event.** Past `KEPT` the oldest kept event
+      is still dropped, now counted; the first event the log writes after that carries `"lost": N`, the number it
+      dropped since its last written event (`authz.LOST`). Why a field and not a marker: a marker needs a new event
+      name in the closed set, a lifecycle meaning for the reader and its own ids, while a count is information about
+      the writer, as `seq`, `pid` and `run` are; and why not `dropped`: that is already a `reason` value (a question
+      Stop or a newer one dropped). The field is the writer's, present on that one event only, and not added to
+      `EVENT_FIELDS` (which every event has): a reader that does not know it reads every event and every outcome as
+      before, so the schema stays `aios.effect-event/2`. A write that fails puts the kept events back with their
+      count (and counts any that the bound pushes out then).
+    - **R4, a recovery that could not get the locks has not run.** `EffectLog.recover_once` marks the log recovered
+      only when its recovery ran (`_recover` says whether it got the locks); `EffectLog.recovered` tells the gateway,
+      whose `authorise` tries again when its start's recovery had not run, so the window, which makes one gateway for
+      its life, records a dead writer's attempt as unknown once the lock is free rather than at its next start.

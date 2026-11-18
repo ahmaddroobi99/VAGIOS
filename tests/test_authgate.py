@@ -1780,6 +1780,120 @@ class StopFirstPartTests(unittest.TestCase):
                          ["dropped"])
 
 
+# A Voice OS-like process whose last end is kept back while another process holds the log's lock, then which ends
+# (normally, or closing its log first) once the lock is free again (the C2 re-check's R3).
+KEEPER = """
+import sys, time, uuid
+from pathlib import Path
+from voice_os import authgate, authz
+path = Path(sys.argv[1])
+folder = path.parent
+log = authgate.EffectLog(path)
+
+
+def event(name):
+    return authz.effect_event(name, ts=authgate.now(), event_id=uuid.uuid4().hex, correlation_id="run1", attempt=1,
+                              capability="open_app", tier=1)
+
+
+def wait_for(name):
+    while not (folder / name).exists():
+        time.sleep(0.01)
+
+
+assert log.write(event("attempted"), durable=True)
+(folder / "attempted").write_text("1")
+wait_for("held")
+assert not log.write(event("completed"))
+(folder / "kept").write_text("1")
+wait_for("free")
+if sys.argv[2] == "close":
+    log.close()
+"""
+
+
+class KeptAndCarriedTests(unittest.TestCase):
+    """Review round 3: the C2 re-check's R3 (kept events written at close and at exit), R1 (a rotation that carries an
+    open attempt syncs the new file), R2 (events dropped past KEPT are counted on the next written event) and R4 (a
+    recovery that could not get the locks is tried again)."""
+
+    def _wait_for(self, marker: Path) -> None:
+        for _ in range(1200):
+            if marker.exists():
+                return
+            time.sleep(0.025)
+        self.fail(f"{marker.name} never came")
+
+    def _event(self, number: int, name: str = "requested") -> dict[str, object]:
+        return authz.effect_event(name, ts=authgate.now(), event_id=f"{number:032d}", correlation_id=f"c{number}")
+
+    def test_r3_events_kept_back_are_written_when_the_log_closes_or_its_process_ends(self):
+        for how in ("exit", "close"):
+            with self.subTest(how=how):
+                folder = _folder(self)
+                path = folder / authgate.EFFECTS_FILE
+                child = subprocess.Popen([sys.executable, "-c", KEEPER, str(path), how],
+                                         env={**os.environ, "PYTHONPATH": str(SRC.parent)})
+                self.addCleanup(lambda child=child: (child.poll() is None and child.kill(), child.wait(10)))
+                self._wait_for(folder / "attempted")
+                release = _hold_the_lock(self, folder)  # it says "held" once it holds the lock
+                self._wait_for(folder / "kept")
+                release()
+                (folder / "free").write_text("1")
+                self.assertEqual(child.wait(60), 0)
+                self.assertEqual(authz.outcomes(authgate.EffectLog(path).read())[0]["run1"], "completed")
+
+    def test_r1_a_rotation_that_carries_an_open_attempt_syncs_the_new_file(self):
+        path = _folder(self) / authgate.EFFECTS_FILE
+        synced: list[str] = []
+
+        def record(descriptor: int) -> None:
+            synced.append(os.readlink(f"/proc/self/fd/{descriptor}"))
+            os.fsync(descriptor)
+
+        log = authgate.EffectLog(path, limit=2_500, sync=record)
+        self.assertTrue(log.write(authz.effect_event("attempted", ts=authgate.now(), event_id="a" * 32,
+                                                     correlation_id="long", capability="run_tests", tier=2,
+                                                     attempt=1), durable=True))
+        synced.clear()
+        for number in range(40):
+            self.assertTrue(log.write(self._event(number)))  # never durable themselves
+        self.assertTrue(path.with_name("effects.jsonl.1").exists())
+        self.assertIn(str(path), synced, "the file a rotation carried the open attempt into was never synced")
+        self.assertIn("long", [event["correlation_id"] for event in log.read() if event["event"] == "attempted"])
+
+    def test_r2_events_dropped_past_the_bound_are_counted_on_the_next_written_event(self):
+        folder = _folder(self)
+        with mock.patch.object(authgate, "KEPT", 5), mock.patch.object(authgate, "LOCK_WAIT", 0.02):
+            log = authgate.EffectLog(folder / authgate.EFFECTS_FILE)
+            self.assertTrue(log.write(self._event(0)))
+            release = _hold_the_lock(self, folder)
+            written = [log.write(self._event(number)) for number in range(1, 9)]  # 8 kept back: room for 5
+            release()
+            self.assertTrue(log.write(self._event(9), durable=True))
+        self.assertEqual(written, [False] * 8)
+        events = log.read()
+        self.assertEqual([event["event_id"] for event in events],
+                         [f"{number:032d}" for number in (0, 4, 5, 6, 7, 8, 9)])
+        self.assertEqual([event.get("lost", 0) for event in events], [0, 3, 0, 0, 0, 0, 0])
+        self.assertTrue(log.healthy)
+
+    def test_r4_a_start_whose_recovery_could_not_get_the_lock_recovers_at_its_next_decision(self):
+        folder = _folder(self)
+        path = folder / authgate.EFFECTS_FILE
+        dead = authgate.EffectLog(path)
+        self.assertTrue(dead.write(authz.effect_event("attempted", ts=authgate.now(), event_id="d" * 32,
+                                                      correlation_id="gone", capability="open_app", tier=1,
+                                                      attempt=1), durable=True))
+        dead.close()
+        release = _hold_the_lock(self, folder)
+        gateway = _gateway(effects=authgate.EffectLog(path))  # its start's recovery cannot get the lock
+        self.assertEqual(authz.outcomes(authgate.EffectLog(path).read())[0]["gone"], "attempted")
+        release()
+        gateway.authorise(_request())  # the next decision tries again
+        self.assertEqual(authz.outcomes(authgate.EffectLog(path).read())[0]["gone"], "unknown")
+
+
 class GuardTests(unittest.TestCase):
     """M3 (auth review): the effect guard (RFC-01 §4.6) asks whether the grant is still live, holds no kind the grant
     does not declare, keeps nothing in a copied context after its block, and a refusal part way is never said as
