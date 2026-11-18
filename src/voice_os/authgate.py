@@ -63,13 +63,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
+from voice_os import authz
 from voice_os.approvals import GONE, PHRASE, Broker, Request, digest
 from voice_os.authz import (
     ALLOWED_SECONDS,
     MAX_USES,
     NEVER,
-    OWNER_CONTRACTS,
-    OWNER_TIERS,
     OWNERS,
     AuthorisationRequest,
     Decision,
@@ -329,6 +328,7 @@ class Gateway:
         (``request.ask_now``) or by ``ask`` once its caller has prepared what the question covers. An exception inside
         is a block ("error"). Every decision is recorded: ``requested``, then ``authorized`` or ``denied``."""
         decision_id = uuid.uuid4().hex[:16]
+        request = _contracted(request)
         self._write("requested", request, decision_id, tier=request.tier, verdict=_verdict_of(request),
                     digest=_digest(request.arguments))
         try:
@@ -476,16 +476,14 @@ class Gateway:
         if type(tier) is not int or not 0 <= tier <= NEVER or request.owner not in OWNERS:
             return Decision(Verdict.BLOCK, NEVER, "unknown", decision_id, asked=request)
         if request.tier_source == "code":
-            listed = OWNER_TIERS.get((request.owner, request.capability))
+            # Read where it is decided, as the owners read it (authz.owner_tier), so the one table is the one in force.
+            listed = authz.OWNER_TIERS.get((request.owner, request.capability))
             if listed is None or tier < listed:
                 return Decision(Verdict.BLOCK, NEVER if listed is None else listed, "owner_tier", decision_id,
                                 asked=request)
             registered = self.registry_tier(request.capability)
             if registered is not None:
                 tier = max(tier, registered)
-            effects, category, reversible = OWNER_CONTRACTS.get((request.owner, request.capability),
-                                                                (frozenset(), "", ""))
-            request = replace(request, effects=effects, category=category, reversible=reversible)
         elif request.tier_source != "registry" or self.registry_tier(request.capability) is None:
             return Decision(Verdict.BLOCK, tier, "unknown", decision_id, asked=request)
         if request.seconds not in ALLOWED_SECONDS:
@@ -649,6 +647,19 @@ class Gateway:
             self.effects.healthy = False
             return False
         return self.effects.write(event, durable=durable)
+
+
+def _contracted(request: AuthorisationRequest) -> AuthorisationRequest:
+    """A code request with its owner action's contract from the table (authz.OWNER_CONTRACTS), whatever the caller
+    passed: what it does, its category and whether it can be undone are the table's, as its tier is."""
+    try:
+        contract = authz.OWNER_CONTRACTS.get((request.owner, request.capability))
+    except TypeError:
+        return request
+    if request.tier_source != "code" or contract is None:
+        return request
+    effects, category, reversible = contract
+    return replace(request, effects=frozenset(effects), category=category, reversible=reversible)
 
 
 def _needs_record(tier: int, effects: frozenset[str]) -> bool:

@@ -42,18 +42,11 @@ from voice_os.cancel import CancelToken, Cancelled
 from voice_os.contracts import Capability
 
 # T1: the calls that change the broker directly (receiver named approvals or broker), outside authgate: 25 at A2, 21
-# after A3 took the runtime's four off. Each unit takes its own off (A4 the forms' seven, A5 the writer's three, A6 the
-# actor's, A10 the rest); a new one fails.
+# after A3 took the runtime's four off, 14 after A4 took the forms' seven. Each unit takes its own off (A5 the writer's
+# three, A6 the actor's, A10 the rest); a new one fails.
 LEGACY_BROKER_CALLS = {
     "actorschedules:ActorSchedules._fire:heard": 1,
     "engine:Engine._dispatch:cancel": 1,
-    "forms:FormSession._arm_submit:ask": 1,
-    "forms:FormSession._ask_fill:ask": 1,
-    "forms:FormSession._drop_expired:reject": 1,
-    "forms:FormSession.approve_fill:grant": 1,
-    "forms:FormSession.clear:reject": 1,
-    "forms:FormSession.confirm_submit:grant": 1,
-    "forms:FormSession.confirm_submit:reject": 1,
     "panel:Panel._speak:heard": 1,
     "ptt:Actor._answer_confirm:grant": 1,
     "ptt:Actor._answer_confirm:reject": 2,
@@ -613,6 +606,96 @@ class RuntimeTests(unittest.TestCase):
         self.assertFalse(getattr(outside.run, "_t6", False))
 
 
+class FormsTests(unittest.TestCase):
+    """A4: a form's fill and submit are decided, asked, confirmed and run through the gateway, with their events; the
+    words in read-only and dry-run mode are today's (BC-3 holds already: read-only refuses before the ask)."""
+
+    def _session(self, **mode: bool):
+        from tests.test_form_fill_target import _session
+
+        session, current, writes, audit = _session()
+        session.read_only, session.dry_run = mode.get("read_only", False), mode.get("dry_run", False)
+        return session, current, writes, audit
+
+    def _names(self, session) -> list[str]:
+        return [str(event["event"]) for event in session.gateway.effects.events]
+
+    def test_a_fill_runs_under_its_spoken_grant_and_records_each_step(self):
+        from tests.test_form_fill_target import FILL
+
+        session, current, writes, _audit = self._session()
+        held = []
+        field = current[0].fields[0]
+        setter = field.set_text
+        field.set_text = lambda text: held.append(authgate.current()) or setter(text)
+        self.assertIn("approve", session.handle(FILL).lower())
+        self.assertIs(session.fill_ticket, session.gateway.current)
+        self.assertEqual(session.approve_fill(), "Filled First name. I did not submit.")
+        self.assertEqual(writes, [("previewed", "First name", "Ada")])
+        self.assertEqual(held[0][0].scope.capability, "fill_form")
+        self.assertEqual(held[0][1], frozenset({"type"}))
+        self.assertEqual(self._names(session), ["requested", "authorized", "attempted", "completed", "verified"])
+        self.assertEqual({event["owner"] for event in session.gateway.effects.events}, {"forms"})
+        self.assertEqual(session.gateway.effects.events[0]["effects"], ["type"])
+
+    def test_restricted_modes_keep_their_words_ask_nothing_and_are_recorded(self):
+        from tests.test_form_fill_target import FILL
+
+        for mode, said, trail in (({"read_only": True}, "Read only mode will not fill the form.", "blocked"),
+                                  ({"dry_run": True}, "The form would not change.", "previewed")):
+            with self.subTest(mode=mode):
+                session, _current, writes, _audit = self._session(**mode)
+                self.assertIn(said, session.handle(FILL))
+                self.assertEqual((session.fill_ticket, session.gateway.current, writes), (None, None, []))
+                self.assertEqual(session.approvals.history[-1]["event"], trail)
+                self.assertEqual(self._names(session), ["requested", "denied"])
+
+    def test_a_submit_presses_under_its_grant_and_restricted_modes_keep_their_words(self):
+        for mode, said, trail in (({"read_only": True}, "Read only mode will not submit the form.", "blocked"),
+                                  ({"dry_run": True}, "The form would not be submitted.", "previewed")):
+            with self.subTest(mode=mode):
+                session, _current, _writes, _audit = self._session(**mode)
+                self.assertEqual(session.handle("submit"), said)
+                self.assertEqual((session.submit_ticket, session.gateway.current), (None, None))
+                self.assertEqual(session.approvals.history[-1]["event"], trail)
+        session, current, _writes, _audit = self._session()
+        held = []
+        current[0].buttons[0].press = lambda: held.append(authgate.current()) or True
+        self.assertEqual(session.handle("submit"), "Say approve submit to submit the form. I have not submitted it.")
+        session.confirm_submit()
+        self.assertEqual(held[0][0].scope.capability, "submit_form")
+        self.assertEqual(held[0][0].tier, 3)
+        self.assertEqual(self._names(session)[:4], ["requested", "authorized", "attempted", "completed"])
+        self.assertIn(self._names(session)[4], {"verified", "verification_failed"})
+
+    def test_a_form_that_changed_after_the_approval_is_not_attempted(self):
+        from dataclasses import replace
+
+        from tests.test_form_fill_target import FILL, _replacement
+
+        session, current, writes, _audit = self._session()
+        session.handle(FILL)
+        current[0] = replace(current[0], fields=_replacement(writes, Email=("text", False, "")))
+        self.assertIn("changed", session.approve_fill())
+        self.assertEqual(writes, [])
+        self.assertEqual(self._names(session), ["requested", "authorized"])
+        self.assertEqual(list(authz.outcomes(session.gateway.effects.events)[0].values()), ["not_attempted"])
+
+    def test_a_fill_whose_attempt_cannot_be_recorded_changes_nothing(self):
+        from tests.test_form_fill_target import FILL
+
+        session, _current, writes, _audit = self._session()
+        session.handle(FILL)
+        session.gateway.effects.path = _folder(self) / authgate.EFFECTS_FILE
+
+        def broken(_fd: int) -> None:
+            raise OSError("disk full")
+
+        session.gateway.effects._sync = broken
+        self.assertEqual(session.approve_fill(), authgate.UNRECORDED)
+        self.assertEqual(writes, [])
+
+
 def _capability(name: str, tier: int, run, *, effects: frozenset[str] = frozenset({"file_write"}),
                 rollback: str = "") -> Capability:
     return Capability(name, tier, 2.0, 0, False, frozenset(), run, lambda _a, _c, said: (bool(said), "seen"),
@@ -662,10 +745,13 @@ class StaticTests(unittest.TestCase):
         def voice_os_imports(path: Path) -> set[str]:
             found = set()
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-                if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("voice_os"):
-                    found.add((node.module or "").removeprefix("voice_os").lstrip(".") or "<package>")
+                if isinstance(node, ast.ImportFrom) and node.module == "voice_os":
+                    found.update(alias.name for alias in node.names)
+                elif isinstance(node, ast.ImportFrom) and (node.module or "").startswith("voice_os."):
+                    found.add((node.module or "").removeprefix("voice_os."))
                 elif isinstance(node, ast.Import):
-                    found.update(alias.name for alias in node.names if alias.name.startswith("voice_os"))
+                    found.update(alias.name.removeprefix("voice_os.") for alias in node.names
+                                 if alias.name.startswith("voice_os"))
             return found
 
         self.assertLessEqual(voice_os_imports(SRC / "authgate.py"), {"authz", "approvals", "paths"})

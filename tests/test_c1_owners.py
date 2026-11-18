@@ -51,8 +51,10 @@ READERS = frozenset({
     # RFC-01 A2: the gateway checks a code tier against the table (authgate.Gateway._decide).
     "authgate:Gateway._decide",
     "policy:question_refusal", "ptt:Actor._ask_confirm", "forms:FormSession._ask_fill", "forms:FormSession.approve_fill",
-    "forms:FormSession._arm_submit", "forms:FormSession.confirm_submit", "forms:FormSession._propose",
-    "forms:FormSession._change", "writing:Writer.propose_revision", "writing:Writer.approve_revision",
+    "forms:FormSession._arm_submit", "forms:FormSession.confirm_submit", "writing:Writer.propose_revision",
+    "writing:Writer.approve_revision",
+    # RFC-01 A4: FormSession._propose and _change no longer read the table themselves; the gateway refuses an unlisted
+    # pair where they ask (_ask_fill).
 })
 
 # ------------------------------------------------------------------------- the paths outside the runtime (test-held)
@@ -305,12 +307,17 @@ class OwnerTableTests(unittest.TestCase):
                         continue
                     readers.add(f"{module}:{scope}")
                 if module in {"forms", "writing", "ptt", "longtask", "actorschedules", "rewrite"} and isinstance(
-                        node, ast.Call) and isinstance(node.func, ast.Attribute):
+                        node, ast.Call) and isinstance(node.func, (ast.Attribute, ast.Name)):
+                    called = node.func.attr if isinstance(node.func, ast.Attribute) else node.func.id
                     tier = next((k.value for k in node.keywords if k.arg == "tier"), None)
-                    if node.func.attr == "grant" and len(node.args) >= 5:
+                    if called == "grant" and len(node.args) >= 5:
                         tier = node.args[4]
-                    if node.func.attr in {"ask", "grant", "_ask_confirm"} and isinstance(tier, ast.Constant):
-                        literals.append(f"{module}:{scope}:{node.func.attr}")
+                    if called == "confirm" and len(node.args) >= 4:
+                        tier = node.args[3]
+                    # RFC-01 A4–A6: the gateway's request and confirm carry the tier now.
+                    if called in {"ask", "grant", "_ask_confirm", "confirm", "AuthorisationRequest"} and isinstance(
+                            tier, ast.Constant):
+                        literals.append(f"{module}:{scope}:{called}")
         self.assertEqual(readers - {"<module>"} - {r for r in readers if r.endswith(":<module>")}, READERS)
         self.assertEqual(literals, [])
 

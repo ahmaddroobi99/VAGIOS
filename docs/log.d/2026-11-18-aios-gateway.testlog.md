@@ -32,3 +32,8 @@ the lock itself.
 | T6 fix | the suite list moved into `tests/conftest.py`, the helper imported only inside a T6 suite; `pytest tests/test_session_temp.py tests/test_m2.py tests/test_authgate.py` | PASS, 57 passed |
 | T6 fix, mutation check again | the scratch copy (executing deleted) with the fixed conftest, the ten T6 suites | FAIL as meant: 88 errors, 267 passed |
 | T6 fix | `scripts/gate.py` (every check; the reached tests run by hand above) | PASS (exit 0) |
+| A4, first run | `pytest tests/test_authgate.py` form_submit form_fill_target c0_ratchets c1_owners c1_contracts readonly_strict form_target | FAIL as found: 1 — the fill's `requested` had no effects (the owner contract was applied after it was written); applied first |
+| A4 | same | PASS, 209 passed, 1535 subtests |
+| A4 | `pytest tests/test_authgate.py` form_submit form_fill_target form_target c1_owners handsfree task_approvals layla | PASS, 227 passed, 345 subtests |
+| A4 | `mypy --strict src` | PASS |
+| A4 | `scripts/gate.py --targeted` | PASS (exit 0, every check) |

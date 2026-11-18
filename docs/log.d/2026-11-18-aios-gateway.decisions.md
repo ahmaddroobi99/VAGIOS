@@ -100,3 +100,16 @@ source, the alternatives, the reason. "For Ahmad to confirm" marks a reading of 
     `__post_init__`), has its `run` wrapped; a call without a grant for its own name at a tier at least its
     `tier_for` fails the test that made it. The suites are matched by file name (pytest imports test files as
     top-level modules: a first version keyed by `tests.<name>` matched nothing, found by the mutation check itself).
+12. **A4: the forms through the gateway.** `FormSession` asks `Gateway.authorise` for a fill (`_ask_fill`) and a
+    submit (`_arm_submit`) at the point where it decided before, confirms with `Gateway.confirm` (the tier still from
+    the owner table), presses the keys of a fill and the submit button only inside `Gateway.executing`, and records
+    the read-back of the fields, or of the form after the press, as `verified` / `verification_failed`. The words
+    are today's in every mode: the read-only and dry-run sentences come first, then `UNLISTED` (C1.3) for a pair the
+    table does not list, which the gateway now refuses (`_propose` and `_change` no longer read the table themselves;
+    `tests/test_c1_owners.py`'s readers follow). Choices: the form's target and the fill plan are computed before the
+    mode's words (both only read the form already read), so that the read-only refusal and the dry run's preview are
+    decisions the gateway records (BC-4: `blocked`, `previewed`); BC-3 needed no change (read-only already refused
+    before the ask). The gateway reads the owner table and `OWNER_CONTRACTS` where it decides (`authz.OWNER_TIERS`,
+    not a name bound at import), so the one table in force is the one the owners read; a code request takes its
+    contract from the table before its `requested` is written. The literal-tier ratchet of `tests/test_c1_owners.py`
+    now also checks `Gateway.confirm` and `AuthorisationRequest` calls.
