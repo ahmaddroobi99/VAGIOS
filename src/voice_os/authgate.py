@@ -3,6 +3,11 @@
 This module imports, of voice_os, only the leaf contract ``authz``, the broker ``approvals`` and ``paths`` (RFC-01 Q1,
 §4.1; tests/test_authgate.py pins the set), so it never joins the runtime's import tangle.
 
+``Gateway`` (unit A2) is the one place permission is decided: ``authorise`` (RFC-01 §4.3's fixed order, deny by
+default), ``ask`` and ``confirm`` (the broker's question and the person's words), ``executing`` (the only way to act,
+holding a grant), ``revoke`` and ``stop``. One gateway per process (I-A4): the actor makes it and hands it to the
+runtime, the forms and the writer. The effect guard (``current``, ``require``, ``MODE``, §4.6) is off until unit A8.
+
 The effect log (C2 audit completeness, Ahmad 2026-11-18): ``EffectLog`` writes the events of voice_os.authz's
 contract, schema ``aios.effect-event/1`` (the events, their fields, the lifecycle and what each event means as a
 lifecycle_states.State are documented there, with the reader ``authz.outcomes``). Its policies:
@@ -47,14 +52,36 @@ from __future__ import annotations
 import json
 import os
 import threading
+import time
 import uuid
 from collections import deque
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
-from voice_os.authz import effect_event, unfinished
+from voice_os.approvals import GONE, PHRASE, Broker, Request, digest
+from voice_os.authz import (
+    ALLOWED_SECONDS,
+    MAX_USES,
+    NEVER,
+    OWNER_CONTRACTS,
+    OWNER_TIERS,
+    OWNERS,
+    AuthorisationRequest,
+    Decision,
+    Grant,
+    Refusal,
+    Scope,
+    Verdict,
+    Via,
+    effect_event,
+    unfinished,
+    verdict_for,
+)
 from voice_os.paths import private_dir
 
 EFFECTS_FILE = "effects.jsonl"
@@ -177,3 +204,475 @@ def now() -> str:
     """The time an event is written: UTC, milliseconds."""
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
+
+
+# ------------------------------------------------------------------------------------------------- the effect guard
+#
+# RFC-01 §4.6: the grant a running effect holds, in a context variable that Gateway.executing sets. ``require`` is the
+# check an effect primitive makes; MODE says what it does when no grant (or none for that kind) is held: "off" nothing
+# (today), "observe" tell the observer and go on (unit A8, a measurement), "enforce" raise Unauthorised (unit A9,
+# BC-6, on Ahmad's word). No primitive calls it before A8; T6's sentinel (tests/test_authgate.py) reads ``current``.
+
+GuardMode = Literal["off", "observe", "enforce"]
+MODE: GuardMode = "off"
+# Effects that need no grant, by "module.function" (reviewed like OWNER_TIERS, RFC-01 I-A5): Stop's own safety actions.
+EXEMPT: frozenset[str] = frozenset({"desktop.Desktop.release_modifiers", "cancel.CancelToken.cancel",
+                                    "procctl.send_signal", "agentjobs.stop_all"})
+_CURRENT: ContextVar[tuple[Grant, frozenset[str]] | None] = ContextVar("voice_os_grant", default=None)
+# Told of an effect with no grant in observe mode: where, its kind, the owner of a grant held for another kind.
+observer: Callable[[dict[str, str]], None] | None = None
+
+
+class Refused(RuntimeError):
+    """An effect the gateway did not let start. ``evidence``: what the step's audit record says."""
+
+    evidence = "refused"
+
+
+class Unauthorised(Refused):
+    """No live grant covers the effect: never issued here, used up, expired or revoked."""
+
+    evidence = "no live grant"
+
+
+class Unrecorded(Refused):
+    """The effect's ``attempted`` event could not be written, so it does not start (C2)."""
+
+    evidence = "effect log unavailable"
+
+    def __init__(self) -> None:
+        super().__init__(UNRECORDED)
+
+
+def current() -> tuple[Grant, frozenset[str]] | None:
+    """The grant the running effect holds, with the effect kinds it permits; None outside Gateway.executing."""
+    return _CURRENT.get()
+
+
+def require(kind: str, where: str) -> None:
+    """An effect primitive's check (``where``: "module.function", never an argument's value)."""
+    if MODE == "off" or where in EXEMPT:
+        return
+    held = _CURRENT.get()
+    if held is not None and kind in held[1]:
+        return
+    if MODE == "enforce":
+        raise Unauthorised(f"{where}: {kind} without a grant")
+    told = observer
+    if told is not None:
+        told({"where": where, "kind": kind, "owner": held[0].owner if held is not None else ""})
+
+
+# ----------------------------------------------------------------------------------------------------- the gateway
+
+ASKS = frozenset({Verdict.ASK, Verdict.ASK_NAMED})
+# A grant lives this long past the time its caller says the action may take (``lifetime``), so it cannot be kept and
+# spent later (RFC-01 §4.2: "auto grants live for the step's timeout + the worker's grace").
+GRACE = 30.0
+
+
+@dataclass
+class _Live:
+    grant: Grant
+    uses: int
+
+
+class Gateway:
+    """The one place permission is decided and held (RFC-01 §4.3). Callers pass a request (``authorise``) and, when
+    the decision asks, the person's words (``confirm``); they act only inside ``executing``, with the grant they were
+    given. The spoken lines stay with the callers: the gateway returns decisions, never words.
+
+    ``broker``: the store of the question that waits (voice_os.approvals.Broker), which the window and hands-free read
+    (``waiting``, ``current``). ``registry_tier``: a registered capability's base tier, None for a name the registry
+    does not have, given where the gateway is made, so this module does not import the registry. ``redact``: the audit
+    log's secret predicate (voice_os.audit.redact), given the same way, for the effect log. The effect log lives beside
+    the broker's trail (``EffectLog``); when it has a file, the gateway records the actions a crash left unknown as it
+    starts (``EffectLog.recover``)."""
+
+    def __init__(self, broker: Broker, *, registry_tier: Callable[[str], int | None] = lambda _name: None,
+                 effects: EffectLog | None = None, redact: Callable[[Any], Any] | None = None,
+                 clock: Callable[[], float] = time.monotonic) -> None:
+        self.broker = broker
+        self.registry_tier = registry_tier
+        trail = broker.trail
+        self.effects = effects if effects is not None else EffectLog(
+            trail.with_name(EFFECTS_FILE) if trail is not None else None, redact=redact)
+        self.clock = clock
+        self._lock = threading.RLock()
+        self._live: dict[str, _Live] = {}
+        self._spent: deque[Grant] = deque(maxlen=256)
+        self._revoked: set[tuple[str | None, str | None]] = set()
+        # The decision behind each question that waits, by its request id (for confirm's and reject's events).
+        self._asked: dict[str, Decision] = {}
+        # Actions that completed and declare a rollback, newest last: (capability, correlation id), for rolled_back.
+        self._done: deque[tuple[str, str]] = deque(maxlen=64)
+        self.effects.recover()
+
+    # -- reading what waits (the window, hands-free, the actor)
+
+    @property
+    def current(self) -> Request | None:
+        return self.broker.current
+
+    def waiting(self, owner: str | None = None) -> Request | None:
+        return self.broker.waiting(owner)
+
+    def heard(self, request: Request | None) -> bool:
+        return self.broker.heard(request)
+
+    # -- deciding
+
+    def authorise(self, request: AuthorisationRequest) -> Decision:
+        """RFC-01 §4.3's order: an unknown tier, owner or capability, an owner pair the table does not list (or a code
+        tier below it), a time limit not in ALLOWED_SECONDS, a revoked scope, then the gate (verdict_for); and refused
+        while the effect log cannot be written (C2). An allow gets an auto grant; a decision that asks is asked now
+        (``request.ask_now``) or by ``ask`` once its caller has prepared what the question covers. An exception inside
+        is a block ("error"). Every decision is recorded: ``requested``, then ``authorized`` or ``denied``."""
+        decision_id = uuid.uuid4().hex[:16]
+        self._write("requested", request, decision_id, tier=request.tier, verdict=_verdict_of(request),
+                    digest=_digest(request.arguments))
+        try:
+            decision = self._decide(request, decision_id)
+        except Exception:
+            decision = Decision(Verdict.BLOCK, NEVER, "error", decision_id, asked=request)
+        if decision.grant is None and decision.request is None and decision.verdict not in ASKS:
+            self._refused(request, decision)
+        return decision
+
+    def ask(self, decision: Decision, *, arguments: Mapping[str, Any], summary: str,
+            on_drop: Callable[[], None] | None = None, project: str = "") -> Decision:
+        """For a decision that asks and was not asked yet (``ask_now`` False): a lease that covers it (a runtime step,
+        not a schedule's), else the question, bound to ``arguments`` (RFC-01 §4.3 steps 8 and 9). Anything else is
+        returned as it is."""
+        asked = decision.asked
+        if decision.verdict not in ASKS or asked is None or decision.request is not None or decision.grant is not None:
+            return decision
+        request = replace(asked, arguments=arguments, summary=summary, on_drop=on_drop, project=project)
+        try:
+            later = self._ask(request, decision)
+        except Exception:
+            later = replace(decision, verdict=Verdict.BLOCK, reason="error", asked=request)
+        if later.grant is None and later.request is None:
+            self._refused(request, later)
+        return later
+
+    def confirm(self, waiting: Decision | Request | None, phrase: str, arguments_now: Mapping[str, Any],
+                tier_now: int | None, capability_now: str | None = None) -> Grant | Refusal:
+        """The person's words for the question that waits: Broker.grant with what the caller prepared again now, the
+        arguments and the tier (RFC-01 §4.3; the capability too, when given); its refusal unchanged, or "revoked"; on
+        success a spoken grant. A question the gateway did not ask is gone (deny by default)."""
+        request = waiting.request if isinstance(waiting, Decision) else waiting
+        decision = self._asked.get(request.request_id) if request is not None else None
+        if request is None or decision is None or decision.asked is None:
+            return Refusal(GONE)
+        if self._is_revoked(request.capability, request.owner):
+            if self.broker.reject(request):
+                self._settle(request, "revoked")
+            return Refusal("revoked")
+        capability = capability_now if capability_now is not None else request.capability
+        problem = self.broker.grant(request, phrase, capability, arguments_now, tier_now)
+        if problem:
+            if problem != PHRASE:
+                self._settle(request, problem)
+            return Refusal(problem)
+        self._asked.pop(request.request_id, None)
+        return self._issue(decision.asked, decision.decision_id, request.tier, "spoken", _digest(arguments_now),
+                           verdict=decision.verdict, approval=request.request_id)
+
+    def reject(self, waiting: Decision | Request | None) -> bool:
+        """End the question that waits as rejected (expired, when its time ran out), as Broker.reject."""
+        request = waiting.request if isinstance(waiting, Decision) else waiting
+        expired = request is not None and request.expired()
+        done = self.broker.reject(request)
+        if done and request is not None:
+            self._settle(request, "expired" if expired else "rejected")
+        return done
+
+    # -- revoking
+
+    def revoke(self, *, capability: str | None = None, owner: str | None = None) -> int:
+        """Remove the live grants of ``capability`` and/or ``owner`` (both None: every one), drop a question of theirs
+        that waits, end a lease that covers the capability, and refuse their scope from now on, until ``stop``
+        (RFC-01 §4.5; no spoken phrase calls it, Q5). How many grants and questions it removed."""
+        with self._lock:
+            gone = [grant_id for grant_id, live in self._live.items()
+                    if (capability is None or live.grant.scope.capability == capability)
+                    and (owner is None or live.grant.owner == owner)]
+            for grant_id in gone:
+                del self._live[grant_id]
+            self._revoked.add((capability, owner))
+        removed = len(gone)
+        waiting = self.broker.current
+        if waiting is not None and (capability is None or waiting.capability == capability) and (
+                owner is None or waiting.owner == owner):
+            on_drop = waiting.on_drop
+            if self.broker.reject(waiting):
+                removed += 1
+                if on_drop is not None:
+                    on_drop()
+                self._settle(waiting, "revoked")
+        lease = self.broker.lease
+        if lease is not None and owner in {None, "runtime"} and (capability is None or capability in lease.capabilities):
+            self.broker.end_lease("revoked")
+        self.broker.note("revoked", owner=owner or "", capability=capability or "", tier=0)
+        return removed
+
+    def stop(self, reason: str = "stopped") -> None:
+        """Stop: what waits is dropped and its owner forgets it, the lease ends (Broker.cancel), every live grant is
+        removed, and the revoked scopes return to today's defaults (RFC-01 §4.5)."""
+        with self._lock:
+            self._live.clear()
+            self._revoked.clear()
+        self.broker.cancel(reason)
+
+    # -- acting
+
+    @contextmanager
+    def executing(self, grant: Grant | None, effect_scope: frozenset[str] = frozenset()) -> Iterator[None]:
+        """The only way to act (RFC-01 §4.3). The grant must be one this gateway issued and still live (not revoked,
+        not expired, a use left), else Unauthorised and a ``denied``; one use is spent; ``attempted`` is written and
+        fsync'd before the body runs, and when it cannot be the body does not run (Unrecorded, C2); the grant is held
+        with ``effect_scope`` for the effect guard while the body runs; then ``completed``, ``failed`` or
+        ``cancelled``."""
+        with self._lock:
+            reason = self._spend(grant)
+        if reason:
+            self._grant_write("denied", grant, reason, authorization="refused")
+            raise Unauthorised(f"grant {reason}")
+        assert isinstance(grant, Grant)
+        attempted = self._grant_write("attempted", grant, "ok", execution="started", durable=True)
+        if not attempted and _needs_record(grant.tier, grant.effects):
+            raise Unrecorded()
+        token = _CURRENT.set((grant, frozenset(effect_scope)))
+        try:
+            yield
+        except BaseException as error:
+            cancelled = _cancelled(error)
+            self._grant_write("cancelled" if cancelled else "failed", grant, "cancelled" if cancelled else "raised",
+                              execution="cancelled" if cancelled else "raised")
+            self._undo_ended(grant, proved=False, reason="cancelled" if cancelled else "raised")
+            raise
+        else:
+            self._grant_write("completed", grant, "ok", execution="returned")
+            if grant.rollback and grant.rollback != grant.scope.capability:
+                with self._lock:
+                    self._done.append((grant.scope.capability, grant.decision_id))
+        finally:
+            _CURRENT.reset(token)
+
+    def verified(self, grant: Grant | None, *, ok: bool, level: str) -> None:
+        """What the capability's own verify said after its run returned: ``verified`` or ``verification_failed``, with
+        its level; for an undo, then ``rolled_back`` or ``rollback_failed`` naming the action it undid, when known."""
+        if not isinstance(grant, Grant):
+            return
+        self._grant_write("verified" if ok else "verification_failed", grant, "ok" if ok else "not_verified",
+                          execution="returned", verification="proved" if ok else "not_proved", verify_level=level)
+        self._undo_ended(grant, proved=ok, reason="ok" if ok else "not_verified")
+
+    # -- inside
+
+    def _decide(self, request: AuthorisationRequest, decision_id: str) -> Decision:
+        tier = request.tier
+        if type(tier) is not int or not 0 <= tier <= NEVER or request.owner not in OWNERS:
+            return Decision(Verdict.BLOCK, NEVER, "unknown", decision_id, asked=request)
+        if request.tier_source == "code":
+            listed = OWNER_TIERS.get((request.owner, request.capability))
+            if listed is None or tier < listed:
+                return Decision(Verdict.BLOCK, NEVER if listed is None else listed, "owner_tier", decision_id,
+                                asked=request)
+            registered = self.registry_tier(request.capability)
+            if registered is not None:
+                tier = max(tier, registered)
+            effects, category, reversible = OWNER_CONTRACTS.get((request.owner, request.capability),
+                                                                (frozenset(), "", ""))
+            request = replace(request, effects=effects, category=category, reversible=reversible)
+        elif request.tier_source != "registry" or self.registry_tier(request.capability) is None:
+            return Decision(Verdict.BLOCK, tier, "unknown", decision_id, asked=request)
+        if request.seconds not in ALLOWED_SECONDS:
+            return Decision(Verdict.BLOCK, tier, "seconds", decision_id, asked=request)
+        if self._is_revoked(request.capability, request.owner):
+            return Decision(Verdict.BLOCK, tier, "revoked", decision_id, asked=request)
+        verdict = verdict_for(tier, read_only=request.read_only, dry_run=request.dry_run,
+                              stores="memory" in request.effects)
+        if verdict is Verdict.PREVIEW:
+            return Decision(verdict, tier, "dry_run", decision_id, asked=request)
+        if verdict is Verdict.BLOCK:
+            return Decision(verdict, tier, "tier4" if tier >= NEVER else "read_only", decision_id, asked=request)
+        if not self.effects.healthy and _needs_record(tier, request.effects):
+            return Decision(Verdict.BLOCK, tier, "unrecorded", decision_id, asked=request)
+        if verdict is Verdict.ALLOW:
+            grant = self._issue(request, decision_id, tier, "auto", _digest(request.arguments), verdict=verdict,
+                                approval="auto")
+            return Decision(verdict, tier, "ok", decision_id, grant=grant, asked=request)
+        decision = Decision(verdict, tier, "ok", decision_id, asked=request)
+        return self._ask(request, decision) if request.ask_now else decision
+
+    def _ask(self, request: AuthorisationRequest, decision: Decision) -> Decision:
+        tier = decision.tier
+        if self._is_revoked(request.capability, request.owner):
+            return replace(decision, verdict=Verdict.BLOCK, reason="revoked", asked=request)
+        if not self.effects.healthy and _needs_record(tier, request.effects):
+            return replace(decision, verdict=Verdict.BLOCK, reason="unrecorded", asked=request)
+        if decision.verdict is Verdict.ASK and request.owner == "runtime" and not request.unattended:
+            # A job approved as a whole (voice_os.autofix) may hold a lease for this tier-2 step in this project.
+            leased = self.broker.use_lease(request.capability, request.project, tier)
+            if leased:
+                digest = _digest(request.arguments)
+                grant = self._issue(request, decision.decision_id, tier, "lease", digest, verdict=decision.verdict,
+                                    approval=leased)
+                self.broker.note("granted_auto", owner=request.owner, capability=request.capability, tier=tier,
+                                 digest=digest, task=request.task_id, step=request.step_id, request=leased)
+                return replace(decision, verdict=Verdict.ALLOW, reason="lease", grant=grant, lease=leased,
+                               asked=request)
+        on_drop = request.on_drop
+        asked: list[Request] = []
+
+        def dropped() -> None:
+            if asked:
+                self._settle(asked[0], "dropped")
+            if on_drop is not None:
+                on_drop()
+
+        waiting = self.broker.ask(request.owner, capability=request.capability, arguments=request.arguments,
+                                  tier=tier, summary=request.summary, seconds=request.seconds, clock=request.clock,
+                                  task_id=request.task_id, step_id=request.step_id, on_drop=dropped)
+        asked.append(waiting)
+        waits = replace(decision, request=waiting, asked=request)
+        with self._lock:
+            self._asked[waiting.request_id] = waits
+        return waits
+
+    def _issue(self, request: AuthorisationRequest, decision_id: str, tier: int, via: Via, digest: str, *,
+               verdict: Verdict, approval: str) -> Grant:
+        uses = max(1, min(request.uses, MAX_USES)) if via == "auto" else 1
+        grant = Grant(uuid.uuid4().hex[:16], request.owner,
+                      Scope(request.capability, digest, request.target, request.project), tier, via,
+                      self.clock() + max(0.0, request.lifetime) + GRACE, uses, decision_id=decision_id,
+                      approval=approval, verdict=verdict, effects=frozenset(request.effects),
+                      category=request.category, reversible=request.reversible, rollback=request.rollback,
+                      undoes=frozenset(request.undoes), task_id=request.task_id, step_id=request.step_id,
+                      action_id=request.action_id)
+        with self._lock:
+            self._live[grant.grant_id] = _Live(grant, uses)
+        self._grant_write("authorized", grant, "lease" if via == "lease" else "spoken" if via == "spoken" else "ok")
+        return grant
+
+    def _spend(self, grant: Grant | None) -> str:
+        """Spend one use of ``grant``, or why it may not act ("forged", "used", "expired", "revoked"); under the
+        lock."""
+        live = self._live.get(grant.grant_id) if isinstance(grant, Grant) else None
+        if live is None or live.grant is not grant:
+            return "used" if any(spent is grant for spent in self._spent) else "forged"
+        assert grant is not None
+        if self.clock() > grant.expires_at:
+            del self._live[grant.grant_id]
+            return "expired"
+        if self._is_revoked(grant.scope.capability, grant.owner):
+            return "revoked"
+        live.uses -= 1
+        if live.uses <= 0:
+            del self._live[grant.grant_id]
+            self._spent.append(grant)
+        return ""
+
+    def _is_revoked(self, capability: str, owner: str) -> bool:
+        return any((scope_capability is None or scope_capability == capability)
+                   and (scope_owner is None or scope_owner == owner)
+                   for scope_capability, scope_owner in self._revoked)
+
+    def _undo_ended(self, grant: Grant, *, proved: bool, reason: str) -> None:
+        """An undo's run ended: ``rolled_back`` (proved) or ``rollback_failed``, naming the newest completed action of
+        a capability it is declared to undo, when this process completed one; nothing when it knows none."""
+        if not grant.undoes:
+            return
+        with self._lock:
+            original = next(((capability, correlation) for capability, correlation in reversed(self._done)
+                             if capability in grant.undoes), None)
+            if original is not None and proved:
+                self._done.remove(original)
+        if original is not None:
+            self._grant_write("rolled_back" if proved else "rollback_failed", grant, reason,
+                              execution="returned" if proved else "", verification="proved" if proved else "",
+                              recovers=original[1])
+
+    def _settle(self, request: Request, reason: str) -> None:
+        """A question that ended without a grant: its ``denied``."""
+        with self._lock:
+            decision = self._asked.pop(request.request_id, None)
+        asked = decision.asked if decision is not None else None
+        self._safe(lambda: effect_event(
+            "denied", ts=now(), event_id=uuid.uuid4().hex,
+            correlation_id=decision.decision_id if decision is not None else "", owner=request.owner,
+            capability=request.capability, tier=request.tier,
+            verdict=decision.verdict if decision is not None else "", authorization="refused",
+            approval=request.request_id, effects=asked.effects if asked else (),
+            category=asked.category if asked else "", reversible=asked.reversible if asked else "",
+            rollback=asked.rollback if asked else "", task_id=request.task_id, step_id=request.step_id,
+            action_id=asked.action_id if asked else "", digest=request.digest, reason=reason))
+
+    def _refused(self, request: AuthorisationRequest, decision: Decision) -> None:
+        """A decision with neither a grant nor a question (block, preview): ``denied``, and, as BC-4 records it,
+        ``blocked`` or ``previewed`` in the approvals trail (ids, owner, capability, tier, digest, reason only)."""
+        digest = _digest(request.arguments)
+        self._write("denied", request, decision.decision_id, tier=decision.tier, verdict=decision.verdict,
+                    digest=digest, reason=decision.reason, authorization="refused")
+        self.broker.note("previewed" if decision.verdict is Verdict.PREVIEW else "blocked", owner=request.owner,
+                         capability=request.capability, tier=decision.tier, digest=digest, task=request.task_id,
+                         step=request.step_id, reason=decision.reason)
+
+    def _write(self, event: str, request: AuthorisationRequest, decision_id: str, *, tier: object, verdict: object,
+               digest: str, reason: str = "ok", authorization: str = "") -> bool:
+        return self._safe(lambda: effect_event(
+            event, ts=now(), event_id=uuid.uuid4().hex, correlation_id=decision_id, owner=request.owner,
+            capability=request.capability, tier=tier, verdict=verdict, authorization=authorization,
+            effects=request.effects, category=request.category, reversible=request.reversible,
+            rollback=request.rollback, task_id=request.task_id, step_id=request.step_id,
+            action_id=request.action_id, digest=digest, reason=reason))
+
+    def _grant_write(self, event: str, grant: Grant | None, reason: str, *, durable: bool = False,
+                     authorization: str = "granted", **more: str) -> bool:
+        if not isinstance(grant, Grant):
+            return self._safe(lambda: effect_event(event, ts=now(), event_id=uuid.uuid4().hex, reason=reason,
+                                                   authorization=authorization))
+        return self._safe(lambda: effect_event(
+            event, ts=now(), event_id=uuid.uuid4().hex, correlation_id=grant.decision_id, grant_id=grant.grant_id,
+            owner=grant.owner, capability=grant.scope.capability, tier=grant.tier, verdict=grant.verdict,
+            authorization=authorization, approval=grant.approval, effects=grant.effects, category=grant.category,
+            reversible=grant.reversible, rollback=grant.rollback, task_id=grant.task_id, step_id=grant.step_id,
+            action_id=grant.action_id, digest=grant.scope.digest, reason=reason, **more), durable=durable)
+
+    def _safe(self, build: Callable[[], dict[str, object]], *, durable: bool = False) -> bool:
+        """Build an event and write it; a build that fails (a code change outside the contract) is a failed write."""
+        try:
+            event = build()
+        except Exception:
+            self.effects.healthy = False
+            return False
+        return self.effects.write(event, durable=durable)
+
+
+def _needs_record(tier: int, effects: frozenset[str]) -> bool:
+    """Whether an action may not run unrecorded: tier 1 or more, or any declared effect (C2)."""
+    return tier >= 1 or bool(effects)
+
+
+def _cancelled(error: BaseException) -> bool:
+    """Whether ``error`` is a cancel: voice_os.cancel.Cancelled or a subclass (NotesRevoked), known by its class's name
+    so this module need not import voice_os.cancel (RFC-01 T7)."""
+    return any(kind.__name__ == "Cancelled" for kind in type(error).__mro__)
+
+
+def _verdict_of(request: AuthorisationRequest) -> str:
+    """The verdict ``requested`` names: what the gate would say of its tier and mode (block for a tier not one)."""
+    tier = request.tier
+    if type(tier) is not int or not 0 <= tier <= NEVER:
+        return Verdict.BLOCK.value
+    return verdict_for(tier, read_only=request.read_only, dry_run=request.dry_run,
+                       stores="memory" in request.effects).value
+
+
+def _digest(arguments: Mapping[str, Any]) -> str:
+    try:
+        return digest(arguments)
+    except Exception:
+        return ""

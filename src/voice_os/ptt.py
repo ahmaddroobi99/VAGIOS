@@ -12,7 +12,8 @@ from typing import Any
 from voice_os import fuzzy
 from voice_os.agent import split_steps
 from voice_os.approvals import EXPIRED, PHRASES, Broker, Request
-from voice_os.audit import AuditLog
+from voice_os.audit import AuditLog, redact
+from voice_os.authgate import Gateway
 from voice_os.autopilot import Autopilot, Hooks as AutopilotHooks, explicit_goal
 from voice_os.awareness import open_windows
 from voice_os.report import is_cloud, load_settings as agent_settings
@@ -246,19 +247,14 @@ class Actor:
         self.last = ""
         self.heard = ""
         self.phase = "idle"
-        # One broker for every approval: runtime steps, forms, revisions and the actor's own questions.
+        # One gateway for every approval (voice_os.authgate, RFC-01 I-A4), given to the runtime, the forms and the writer;
+        # its broker (``approvals``, read by hands-free and the window) also holds the actor's own questions until A6.
         self.approvals = Broker(trail=approvals_log)
+        self.gateway = Gateway(self.approvals, registry_tier=lambda name: self.runtime.registry_tier(name),
+                               redact=redact)
         self.page = PageDraft(desktop, screen)
-        self.writer = Writer(
-            desktop,
-            dry_run=dry_run,
-            read_only=read_only,
-            command_line=command_line,
-            reader=reader,
-            clock=clock,
-            cancel=cancel,
-            approvals=self.approvals,
-        )
+        self.writer = Writer(desktop, dry_run=dry_run, read_only=read_only, command_line=command_line, reader=reader,
+                             clock=clock, cancel=cancel, gateway=self.gateway)
         self.field = FieldDictation(
             desktop,
             dry_run=dry_run,
@@ -285,7 +281,7 @@ class Actor:
             volume=volume,
             screen=screen,
             system=system,
-            approvals=self.approvals,
+            gateway=self.gateway,
         )
         # The approved send step reaches the field through the runtime.
         self.runtime.dictation = self.field
@@ -304,7 +300,7 @@ class Actor:
             drafts=drafts,
             profile=profile,
             desktop=desktop,
-            approvals=self.approvals, cancel=cancel,
+            gateway=self.gateway, cancel=cancel,
         )
         # Tasks of several steps, on disk for the window (state/tasks.sqlite3), in memory otherwise.
         self.tasks = TaskStore(tasks, persist=self.persist)
@@ -1073,8 +1069,9 @@ class Actor:
         self.forms.clear()
         self.runtime.pending = None
         self.autopilot.drop()
-        # Whatever waited for approval can never be granted after Stop, the actor's own questions included.
-        self.approvals.cancel("stopped")
+        # Whatever waited for approval can never be granted after Stop, the actor's own questions included, and no
+        # grant the gateway issued can start an effect (RFC-01 §4.5).
+        self.gateway.stop("stopped")
         self.confirm_wait = None
         self.confirm_ticket = None
         self.suggested = None

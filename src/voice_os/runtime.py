@@ -15,7 +15,8 @@ from typing import Any
 from voice_os import controls, packs
 from voice_os.apps import resolve_app
 from voice_os.approvals import EXPIRED, GONE, PHRASE, Broker, Request
-from voice_os.audit import AuditLog
+from voice_os.audit import AuditLog, redact
+from voice_os.authgate import Gateway
 from voice_os.commands import RUN_COMMAND, parse_line, spoken_line
 from voice_os.contextstore import ContextStore
 from voice_os.contracts import APPROVALS, STALE_SPEC, ActionSpec, contract_keys, expected, target_for
@@ -140,6 +141,7 @@ class Runtime:
         system: Any = None,
         approvals: Broker | None = None,
         memory: ContextStore | None = None,
+        gateway: Gateway | None = None,
     ) -> None:
         # Real players, volume, screen reading and system figures are passed in by
         # the window and the command line only, so tests never touch this machine.
@@ -207,8 +209,11 @@ class Runtime:
         self.pending_index = 0
         self.pending_mode = ""
         self.pending_echo = ""
-        # Every approval goes through one broker (voice_os.approvals); the actor shares its own.
-        self.approvals = approvals if approvals is not None else Broker()
+        # Every approval goes through one gateway (voice_os.authgate) and its broker (voice_os.approvals); the actor
+        # shares its own. One made here takes this runtime's registered tiers and the audit log's secret predicate.
+        self.gateway = gateway if gateway is not None else Gateway(
+            approvals if approvals is not None else Broker(), registry_tier=self.registry_tier, redact=redact)
+        self.approvals = self.gateway.broker
         self.ticket: Request | None = None
         # The stored spec of the task step about to run (hold): command() runs it, never plans its words again.
         self.held: ActionSpec | None = None
@@ -217,6 +222,12 @@ class Runtime:
         self.on_prepared: Callable[[ActionSpec], None] | None = None
         # The last snapshot of the desktop (voice_os.snapshot), reused only while young enough for the tier asking.
         self.seen: ContextSnapshot | None = None
+
+    def registry_tier(self, name: str) -> int | None:
+        """The base tier of ``name`` in this runtime's table, None when it has no such capability (the gateway's
+        registry_tier, voice_os.authgate)."""
+        capability = self.capabilities.get(name)
+        return None if capability is None else int(capability.tier)
 
     def _step_revoked(self) -> bool:
         """On a step's worker thread, whether that step's own token was cancelled; never elsewhere."""

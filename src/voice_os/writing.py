@@ -9,6 +9,7 @@ from typing import Any
 
 from voice_os import authz
 from voice_os.approvals import EXPIRED, Broker, Request
+from voice_os.authgate import Gateway
 from voice_os.policy import UNLISTED
 from voice_os.text import apply_punctuation
 from voice_os.revision import Revision, cleanup, replace_words
@@ -47,11 +48,13 @@ class Writer:
     """Type only when the active window id is a real Mousepad window."""
 
     def __init__(self, desktop: Any, *, dry_run: bool = False, read_only: bool = False, command_line: Any = None,
-                 reader: Any = None, clock: Any = None, cancel: Any = None, approvals: Broker | None = None):
+                 reader: Any = None, clock: Any = None, cancel: Any = None, approvals: Broker | None = None,
+                 gateway: Gateway | None = None):
         self.clock = clock or time.monotonic
         self.cancel = cancel
-        # Replacing the draft (tier 2) waits in the actor's shared broker (voice_os.approvals).
-        self.approvals = approvals if approvals is not None else Broker()
+        # Replacing the draft (tier 2) is decided by the actor's gateway (voice_os.authgate) and waits in its broker.
+        self.gateway = gateway if gateway is not None else Gateway(approvals if approvals is not None else Broker())
+        self.approvals = self.gateway.broker
         self.ticket: Request | None = None
         self.revision: Revision | None = None
         self.recovery: Revision | None = None

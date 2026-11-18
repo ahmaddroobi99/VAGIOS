@@ -33,9 +33,13 @@ MODES = frozenset({"read_only", "dry_run"})
 POLICY_API = frozenset({"gate", "question_refusal", "persists", "keeps"})
 # The Broker methods that change what waits for approval, or a lease.
 BROKER_CHANGES = frozenset({"ask", "grant", "reject", "cancel", "open_lease", "use_lease", "end_lease", "heard"})
+# RFC-01 A2: the gateway's methods that change what waits (voice_os.authgate.Gateway, which calls the broker's), counted
+# as broker changes where they are called, so a site keeps its place in these tables when it moves to the gateway.
+GATEWAY_CHANGES = frozenset({"authorise", "ask", "confirm", "reject", "heard", "stop", "revoke"})
 # Capabilities whose tier registry.tier_for computes from the arguments before it looks at tier_of.
 RAISED_BY_TIER_FOR = frozenset({CLICK, RUN_COMMAND})
-# Classes that make a broker of their own unless they are handed the actor's (approvals=, keyword-only).
+# Classes that make a broker of their own unless they are handed the actor's (approvals=, or since RFC-01 A2 its
+# gateway=, keyword-only).
 TAKE_A_BROKER = frozenset({"Runtime", "FormSession", "Writer"})
 
 # ------------------------------------------------------------------------------------------------ pinned at d57e031
@@ -43,9 +47,21 @@ TAKE_A_BROKER = frozenset({"Runtime", "FormSession", "Writer"})
 # The step gate is decided in one place.
 GATE_CALLERS = {"runtime:Runtime._begin_step": 1}
 
-# Calls that change the approval broker (C0_BASELINE §4: 26 in 7 modules). RFC-01 moves them behind one gateway.
+# Calls that change the approval broker (C0_BASELINE §4: 26 in 7 modules), directly or through the gateway's methods
+# (GATEWAY_CHANGES). RFC-01 moves them behind one gateway: its own calls of the broker are the boundary's nine (A2),
+# and Stop went through it (ptt:Actor.halt: cancel became stop). tests/test_authgate.py's T1 counts the direct calls
+# outside the gateway alone.
 BROKER_CALLS = {
     "actorschedules:ActorSchedules._fire:heard": 1,
+    "authgate:Gateway._ask:ask": 1,
+    "authgate:Gateway._ask:use_lease": 1,
+    "authgate:Gateway.confirm:grant": 1,
+    "authgate:Gateway.confirm:reject": 1,
+    "authgate:Gateway.heard:heard": 1,
+    "authgate:Gateway.reject:reject": 1,
+    "authgate:Gateway.revoke:end_lease": 1,
+    "authgate:Gateway.revoke:reject": 1,
+    "authgate:Gateway.stop:cancel": 1,
     "engine:Engine._dispatch:cancel": 1,
     "forms:FormSession._arm_submit:ask": 1,
     "forms:FormSession._ask_fill:ask": 1,
@@ -61,7 +77,7 @@ BROKER_CALLS = {
     "ptt:Actor._offer_fix_loop.job:end_lease": 1,
     "ptt:Actor._offer_fix_loop.job:open_lease": 1,
     "ptt:Actor._refuse:reject": 2,
-    "ptt:Actor.halt:cancel": 1,
+    "ptt:Actor.halt:stop": 1,
     "runtime:Runtime._begin_step:ask": 1,
     "runtime:Runtime._begin_step:use_lease": 1,
     "runtime:Runtime.approve:grant": 1,
@@ -270,7 +286,7 @@ def _attribute_of(node: ast.AST, names: frozenset[str]) -> bool:
     return (isinstance(node, ast.Attribute) and node.attr in names) or _getattr_of(node, names)
 
 
-AUDIT, BROKER = frozenset({"audit"}), frozenset({"approvals", "broker"})
+AUDIT, BROKER, GATEWAY = frozenset({"audit"}), frozenset({"approvals", "broker"}), frozenset({"gateway"})
 
 
 @functools.cache
@@ -325,8 +341,12 @@ def _gate_calls(module: str, _scope: str, node: ast.AST) -> list[str]:
 
 
 def _broker_calls(module: str, scope: str, node: ast.AST) -> list[str]:
-    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in BROKER_CHANGES:
-        if _is("broker", BROKER, node.func.value, module, scope):
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+        if node.func.attr in BROKER_CHANGES and _is("broker", BROKER, node.func.value, module, scope):
+            return [node.func.attr]
+        receiver = node.func.value
+        if node.func.attr in GATEWAY_CHANGES and (_attribute_of(receiver, GATEWAY) or (
+                isinstance(receiver, ast.Name) and receiver.id in GATEWAY)):
             return [node.func.attr]
     return []
 
@@ -344,7 +364,7 @@ def _private_brokers(_module: str, _scope: str, node: ast.AST) -> list[str]:
         return []
     func = node.func
     name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else ""
-    handed = any(keyword.arg in {"approvals", None} for keyword in node.keywords)
+    handed = any(keyword.arg in {"approvals", "gateway", None} for keyword in node.keywords)
     return [name] if name in TAKE_A_BROKER and not handed else []
 
 
@@ -581,7 +601,8 @@ class RatchetTests(unittest.TestCase):
                            "a step reaches the gate through Runtime._begin_step")
 
     def test_the_approval_broker_is_changed_only_where_it_is_today(self):
-        self.assertEqual(sum(BROKER_CALLS.values()), 26)
+        # 26 at d57e031; RFC-01 A2 added the gateway's nine calls of the broker (the boundary itself).
+        self.assertEqual(sum(BROKER_CALLS.values()), 35)
         self.assertRatchet(_count(_broker_calls), BROKER_CALLS, "change of the approval broker",
                            "ask, grant, reject and leases go through an existing site until RFC-01's gateway")
 

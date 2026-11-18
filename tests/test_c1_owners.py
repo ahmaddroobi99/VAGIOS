@@ -48,6 +48,8 @@ OWNER_TABLE = {
 HELD_PAIRS = {("field", "dictate_text"): 1}
 # The functions that read the owner table, and nothing else does: the lookup is where they ask.
 READERS = frozenset({
+    # RFC-01 A2: the gateway checks a code tier against the table (authgate.Gateway._decide).
+    "authgate:Gateway._decide",
     "policy:question_refusal", "ptt:Actor._ask_confirm", "forms:FormSession._ask_fill", "forms:FormSession.approve_fill",
     "forms:FormSession._arm_submit", "forms:FormSession.confirm_submit", "forms:FormSession._propose",
     "forms:FormSession._change", "writing:Writer.propose_revision", "writing:Writer.approve_revision",
@@ -213,6 +215,8 @@ WRITERS = frozenset({NONE, TRAIL, STEPS})
 # Sites of the four kinds that are no owner path: the runtime's own step path, the run functions of registered
 # capabilities (gated by the runtime before they run), and two that only choose words.
 RUNTIME_MODULE = "runtime"
+# RFC-01 A2: the gateway, whose broker calls are the boundary every path goes through, not a path of its own.
+BOUNDARY_MODULE = "authgate"
 CAPABILITY_RUNS = frozenset({"agents:run_open_agent", "appcatalog:launch", "apps:focus_or_launch", "sites:open_https"})
 NOT_A_PATH = {
     "__main__:main": "the command line's own flags: a subcommand that does not take --read-only or --dry-run refuses it",
@@ -434,7 +438,7 @@ class OwnerPathTableTests(unittest.TestCase):
         listed = {site for path in PATHS.values() for site in path.sites}
         listed |= {path.audit for path in PATHS.values()} - WRITERS
         unplaced = sorted(site for site in _sites() if site not in listed and site not in CAPABILITY_RUNS
-                          and site not in NOT_A_PATH and site.split(":")[0] != RUNTIME_MODULE)
+                          and site not in NOT_A_PATH and site.split(":")[0] not in {RUNTIME_MODULE, BOUNDARY_MODULE})
         self.assertEqual(unplaced, [], "a new broker change, actor question, hand-written audit record or mode check "
                                        "outside voice_os.policy: give its path an entry in PATHS (or route it through "
                                        "the runtime)")

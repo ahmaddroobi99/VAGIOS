@@ -25,6 +25,7 @@ from typing import Any
 
 from voice_os import authz
 from voice_os.approvals import EXPIRED, Broker, Request
+from voice_os.authgate import Gateway
 from voice_os.policy import UNLISTED
 from voice_os.cancel import CancelToken
 from voice_os.pagecontrol import page_name
@@ -247,6 +248,7 @@ class FormSession:
         approvals: Broker | None = None,
         cancel: CancelToken | None = None,
         sleep: Callable[[float], None] = time.sleep,
+        gateway: Gateway | None = None,
     ) -> None:
         self.audit = audit
         self.clock = clock
@@ -254,8 +256,10 @@ class FormSession:
         # and Stop after it ends the wait for what it did.
         self.cancel = cancel
         self.sleep = sleep
-        # Fill (tier 2) and submit (tier 3) wait in the actor's shared broker (voice_os.approvals).
-        self.approvals = approvals if approvals is not None else Broker()
+        # Fill (tier 2) and submit (tier 3) are decided by the actor's gateway (voice_os.authgate) and wait in its
+        # broker (voice_os.approvals).
+        self.gateway = gateway if gateway is not None else Gateway(approvals if approvals is not None else Broker())
+        self.approvals = self.gateway.broker
         self.fill_ticket: Request | None = None
         self.submit_ticket: Request | None = None
         self.dry_run = dry_run

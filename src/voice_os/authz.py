@@ -67,14 +67,19 @@ The gate's decision (RFC-01 unit A1): ``verdict_for`` is the rule voice_os.polic
 order, and ``Verdict`` its five answers, whose values are the gate's strings, so nothing stored or compared changes.
 
 The effect events (C2, below): the contract of what voice_os.authgate writes into state/effects.jsonl, and its reader.
+
+The gateway's types (RFC-01 A2, at the end): what voice_os.authgate.Gateway is asked (``AuthorisationRequest``) and
+answers (``Decision``, ``Grant``, ``Refusal``), with the owner actions' contracts for its events (``OWNER_CONTRACTS``).
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+import time
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
 from enum import Enum
 from types import MappingProxyType
-from typing import Literal, get_args
+from typing import Any, Literal, get_args
 
 EffectKind = Literal["keys", "pointer", "type", "clipboard", "spawn", "signal", "file_write", "cloud_send", "memory",
                      "network"]
@@ -91,8 +96,9 @@ REVERSIBLE: frozenset[str] = frozenset(get_args(Reversible))
 # 1: effects (C1.1). 2: category, rollback, reversible, and the audit record's step_tier (C1.2).
 CONTRACT_SCHEMA = 2
 
-# Who asks outside the runtime (RFC-01's Owner; runtime, field and engine join with the gateway's units A2, A3, A7).
-Owner = Literal["actor", "forms", "writer"]
+# Who asks (RFC-01's Owner): the three that ask outside the runtime, and the runtime, which joined with the gateway
+# (A2, A3); field and engine join with A7 and the listen path (Q2).
+Owner = Literal["actor", "forms", "writer", "runtime"]
 OWNER_TIERS: Mapping[tuple[Owner, str], int] = MappingProxyType({
     ("actor", "forget_tasks"): 3, ("actor", "create_schedule"): 2, ("actor", "lease"): 2,
     ("actor", "resume_task"): 2, ("actor", "run_plan"): 2, ("actor", "resume_plan"): 2,
@@ -340,3 +346,122 @@ def _name(value: object, most: int) -> str:
     if value is None:
         return ""
     return "".join(character if character in _NAME_CHARACTERS else "_" for character in str(value)[:most])
+
+
+# ------------------------------------------------------------------ RFC-01 A2: what the gateway is asked and gives
+#
+# voice_os.authgate.Gateway decides with these (RFC-01 §4.2). A ``Grant`` is made only there (an AST test, T3) and is
+# valid only by identity in its table: a copy is not the grant.
+
+TierSource = Literal["registry", "code"]
+Via = Literal["auto", "spoken", "lease"]
+OWNERS: frozenset[str] = frozenset(get_args(Owner))
+# How long a question may wait, in seconds: the runtime's, the forms' and the writer's 15, the actor's 30
+# (dictation.CONFIRM_SECONDS). A request with another value is refused, so the expiries stay constants of the code.
+# RFC-01 §4.2 also named 20, which no caller asks (ADR-0001: a member nothing produces is not added).
+ALLOWED_SECONDS: frozenset[float] = frozenset({15.0, 30.0})
+# The most uses an auto grant may have: a step of tier 0 or 1 that may be tried again (its retry limit, plus one).
+MAX_USES = 8
+# What an owner action does, for the effect events (C2): its effects, its category and whether it can be undone, as
+# tests/test_c1_owners.py's table of the paths declares the path that acts with its pair. A pair gains its entry with
+# its gateway unit (the forms A4, the writer A5; the actor's with A6).
+OWNER_CONTRACTS: Mapping[tuple[Owner, str], tuple[frozenset[EffectKind], str, Reversible]] = MappingProxyType({
+    ("forms", "fill_form"): (frozenset({"type"}), "browser-interaction", "partial"),
+    ("forms", "submit_form"): (frozenset({"network", "pointer"}), "browser-interaction", "no"),
+    ("writer", "replace_text"): (frozenset({"clipboard", "keys", "pointer", "type"}), "text-entry-dictation", "yes"),
+})
+
+
+@dataclass(frozen=True)
+class AuthorisationRequest:
+    """What a caller asks the gateway (RFC-01 §4.2). ``tier`` comes from voice_os.registry.tier_for (``tier_source``
+    "registry") or from OWNER_TIERS ("code"); ``arguments`` are digested (voice_os.approvals.digest), never kept or
+    written; ``summary`` is what the person hears, never kept or written. ``effects``, ``category``, ``reversible``,
+    ``rollback``: the capability's contract (a code request's come from OWNER_CONTRACTS); ``undoes``: the capabilities
+    that declare this one as their rollback. ``ask_now`` False: the caller prepares what the question covers after the
+    verdict and asks with Gateway.ask. ``uses``: the auto grant's uses (a step's tries); ``lifetime``: how long the
+    action may take, which the grant lives past by authgate.GRACE."""
+
+    owner: Owner
+    capability: str
+    tier: int | None
+    tier_source: TierSource
+    arguments: Mapping[str, Any]
+    summary: str
+    seconds: float
+    read_only: bool
+    dry_run: bool
+    effects: frozenset[str] = frozenset()
+    category: str = ""
+    reversible: str = ""
+    rollback: str = ""
+    undoes: frozenset[str] = frozenset()
+    task_id: str = ""
+    step_id: str = ""
+    action_id: str = ""
+    project: str = ""
+    target: str = ""
+    unattended: bool = False
+    ask_now: bool = True
+    uses: int = 1
+    lifetime: float = 0.0
+    on_drop: Callable[[], None] | None = None
+    clock: Callable[[], float] = time.monotonic
+
+
+@dataclass(frozen=True)
+class Scope:
+    """What a grant covers: one capability, the digest of one exact prepared action, and the target and project."""
+
+    capability: str
+    digest: str
+    target: str = ""
+    project: str = ""
+
+
+@dataclass(frozen=True, eq=False)
+class Grant:
+    """Permission to act once (``uses`` times for a step's tries), until ``expires_at`` (monotonic). Identity, not
+    equality: only the object the gateway issued is the grant. ``decision_id`` is its action's correlation id (C2),
+    ``approval`` the approvals request id, the lease id, or "auto"."""
+
+    grant_id: str
+    owner: Owner
+    scope: Scope
+    tier: int
+    via: Via
+    expires_at: float
+    uses: int = 1
+    decision_id: str = ""
+    approval: str = ""
+    verdict: Verdict = Verdict.ALLOW
+    effects: frozenset[str] = frozenset()
+    category: str = ""
+    reversible: str = ""
+    rollback: str = ""
+    undoes: frozenset[str] = frozenset()
+    task_id: str = ""
+    step_id: str = ""
+    action_id: str = ""
+
+
+@dataclass(frozen=True)
+class Decision:
+    """The gateway's answer: the verdict, the tier it applied, why (authz.REASONS), the action's id, and a grant (an
+    allow or a lease) or the question that waits (``request``, a voice_os.approvals.Request)."""
+
+    verdict: Verdict
+    tier: int
+    reason: str
+    decision_id: str = ""
+    grant: Grant | None = None
+    request: Any = None
+    asked: AuthorisationRequest | None = None
+    lease: str = ""
+
+
+@dataclass(frozen=True)
+class Refusal:
+    """Why words did not grant a question: approvals.GONE, EXPIRED, PHRASE, CHANGED, or "revoked"."""
+
+    why: str

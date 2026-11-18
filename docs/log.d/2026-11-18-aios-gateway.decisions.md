@@ -54,3 +54,31 @@ source, the alternatives, the reason. "For Ahmad to confirm" marks a reading of 
      owner named on 2026-11-14 for the two trails; this one follows from his C2 approval, **for him to confirm**;
    - redaction: `authgate` may not import `audit` (T7), so the composition roots pass `audit.redact` in; every field
      is also cut to name characters, so a sentence cannot reach the file through a name.
+9. **A2: the gateway as built, where it differs from RFC-01's sketch** (for Ahmad to confirm):
+   - **Two-step ask for the runtime** (`AuthorisationRequest.ask_now`, `Gateway.ask`). The runtime's verdict must come
+     before the target is located, the desktop seen and the preview made (a read-only step is refused before any of
+     them, with today's words), but the question is bound to the prepared spec's digest, which exists only after
+     them. So `authorise` gives the verdict and, for an ask, `ask` puts the question once the caller has prepared it.
+     Forms and the writer ask at once (the default).
+   - **A lease covers runtime steps only** (`owner == "runtime"`), as the one call site did; a schedule's step never
+     spends one (`unattended`).
+   - **`confirm` refuses a question it did not ask** (`gone`): deny by default; the actor's own questions still go
+     straight to the broker until A6 and are confirmed there.
+   - `ALLOWED_SECONDS = {15, 30}`: the RFC also named 20, which no caller asks (ADR-0001).
+   - `Owner` gains `runtime`; `OWNER_CONTRACTS` gives the forms' and the writer's pairs their effects, category and
+     reversibility for the events, as the test-held table declares them (the actor's pairs come with A6).
+   - The registry's tiers come from the runtime's own table (`Runtime.registry_tier`), so a runtime built with test
+     capabilities is judged by them; `authgate` never imports `registry` (T7).
+   - Stop goes through the gateway already in A2 (`Actor.halt`: `gateway.stop`, which is `Broker.cancel` and every
+     live grant removed), since "stop() refuses every live grant" is A2's acceptance; the line count is unchanged.
+   - `Broker.note` (new, public): the gateway's `blocked`, `previewed`, `revoked` and `granted_auto` lines in the
+     approvals trail, same fields plus `reason` (BC-4: keys only added).
+   - The effect guard: `current()` (read by T6), `require()` for the three modes, `MODE = "off"`, the exemptions of
+     RFC §4.6, an `observer` hook for A8. No primitive calls `require` yet.
+   - Ratchets: `tests/test_c0_ratchets.py` counts a call of the gateway's changing methods where a broker change was
+     (so a site keeps its row when it moves), adds the gateway's nine broker calls (35), and takes `gateway=` as
+     handing the actor's broker on; `tests/test_c1_owners.py` names `authgate:Gateway._decide` as an owner-table reader
+     and the `authgate` module as the boundary, not a path; T1 (`tests/test_authgate.py`) counts the direct broker
+     calls outside the gateway: 25 at A2, listed, to shrink with each unit.
+   - `ptt.py` 1,881 → 1,878 lines (the writer's construction on two lines); `tests/test_size_budget.py` lowered to
+     1,878 as its rule says.

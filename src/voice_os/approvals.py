@@ -205,6 +205,18 @@ class Broker:
         self._note_lease("lease_used", capability)
         return lease.lease_id
 
+    def note(self, event: str, *, owner: str, capability: str, tier: int, digest: str = "", task: str = "",
+             step: str = "", request: str = "", reason: str = "") -> None:
+        """A decision the gateway made that no request of this broker records (RFC-01 §4.7, BC-4): ``blocked``,
+        ``previewed``, ``revoked``, ``granted_auto`` (a leased step). The same fields as every line, ids, owner,
+        capability, tier and digest only, and a reason from voice_os.authz.REASONS (a key added, never a sentence)."""
+        line: dict[str, Any] = {"time": time.strftime("%Y-%m-%dT%H:%M:%S"), "event": event, "request": request,
+                                "owner": owner, "task": task, "step": step, "capability": capability, "tier": tier,
+                                "digest": digest}
+        if reason:
+            line["reason"] = reason
+        self._write(line)
+
     def end_lease(self, reason: str = "ended") -> None:
         if self.lease is not None:
             self._note_lease(f"lease_{reason}")
