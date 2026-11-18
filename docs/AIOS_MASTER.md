@@ -97,9 +97,11 @@ verified afterwards and logged ([SPEC](SPEC.md) §1, [README](../README.md)).
 > **Branch.** `feat/aios-general-os` (worktree `.claude/worktrees/aios`), base `main` `4cb28e9`, head `0139db7`: one
 > merge commit per workstream, then the integration's own commits and the review fixes. Not pushed, not merged, no PR
 > ([status.d/aios-general-os](status.d/aios-general-os.md), [log.d decisions](log.d/2026-11-18-aios-general-os.decisions.md)).
-> While this refresh was written the integrator went on past `0139db7`: `5d8a528` (the I-5 and I-3 addenda),
-> `544760c` and `8d67845` (fixes from a re-check of `0139db7`: NAV, Studio, `ptt`, Theater) and `c58b4c8` (the review
-> round's records), head `c58b4c8` at 06:03 MST. This document describes `0139db7` and does not cover them.
+> After `0139db7` the branch gained `5d8a528` (the I-5 and I-3 addenda), `544760c` and `8d67845` (fixes from the
+> re-check of `0139db7`: AI and MCP extension settings refused, borrowed object stores and stdin closed for git, the
+> Theater index rebuild loop, a sub-folder project test, "continue writing"), `c58b4c8` (the review round's records),
+> `91fe1c9` ([RC1 report](aios/RC1_REPORT.md)) and this refresh. **Whole suite at `c58b4c8`: 3133 passed, 0 failed,
+> 9016 subtests, 394 s** (`suite-c58b4c8.txt`); `ptt.py` is 1,881 lines there. Counts below were read at `0139db7`.
 >
 > **What each workstream delivered** (merge order; reports in the main checkout's untracked
 > `state/backups/program/aios-2026-11-17/`):
@@ -156,7 +158,7 @@ verification, target, contract flags, C1 fields) are over the registry's capabil
 |---|---|---|
 | Modules in `src/voice_os/` | 181, 74,331 lines (in main 131, 62,230): the flat package ([ADR-0003](gios/phase-b/adr/0003-modular-monolith-no-folder-moves.md)) plus four sub-packages on the branch, `console` (12 files), `nav` (6), `studio` (16), `theater` (13) | `find src/voice_os -name '*.py'` |
 | Test files | 153 `tests/test_*.py` (in main 129), plus `conftest.py`, fixtures, the benchmark suite | `ls tests/test_*.py` |
-| Whole suite | 3126 passed, 0 failed, 9013 subtests at `0139db7` (410.67 s); 3110 passed, 8971 subtests at `fb898c3`. In main: 2780 passed, 0 failed at `844fd50`; 2780 passed, 7027 subtests at `4cb28e9` (recorded in PR #63, not merged) | `state/backups/program/aios-2026-11-17/suite-0139db7.txt`; [log.d integration testlog](log.d/2026-11-18-aios-general-os.testlog.md); [log.d I-1 fix testlog](log.d/2026-11-16-i1-cloud-disclosure-fix.testlog.md) |
+| Whole suite | 3133 passed, 0 failed, 9016 subtests at `c58b4c8` (394.19 s); 3126 passed, 0 failed, 9013 subtests at `0139db7` (410.67 s); 3110 passed, 8971 subtests at `fb898c3`. In main: 2780 passed, 0 failed at `844fd50`; 2780 passed, 7027 subtests at `4cb28e9` (recorded in PR #63, not merged) | `state/backups/program/aios-2026-11-17/suite-0139db7.txt`; [log.d integration testlog](log.d/2026-11-18-aios-general-os.testlog.md); [log.d I-1 fix testlog](log.d/2026-11-16-i1-cloud-disclosure-fix.testlog.md) |
 | Static checks | `mypy --strict src` clean, `ruff` clean, catalogue current, the gate's `contracts` check (C1.5): each PASS in the gate run before this refresh's commit (base `4cb28e9`, head `0139db7` plus this document) | `scripts/gate.py` run before this refresh's commit ([log.d docs-refresh testlog](log.d/2026-11-18-aios-docs-refresh.testlog.md)) |
 | Capabilities | 159 in `voice_os.registry.CAPABILITIES`; 160 with `install_extension`, which `installcap.browser_capabilities()` adds (this explains the one-capability difference between [CAPABILITIES.md](CAPABILITIES.md) and the C1 inventory). In main 145 and 146; the branch adds `open_console` and NAV's 13 | introspection |
 | By base tier | 0: 71 · 1: 63 · 2: 19 · 3: 6, plus `install_extension` = 7 · 4: none registered (tier 4 means "never"). In main 64 · 60 · 15 · 7 | `Capability.tier` |
