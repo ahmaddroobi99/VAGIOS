@@ -9,16 +9,15 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from voice_os import fuzzy, questions
+from voice_os import consent, fuzzy, questions
 from voice_os.agent import split_steps
 from voice_os.approvals import PHRASES, Broker, Request
 from voice_os.audit import AuditLog, redact
 from voice_os.authgate import EffectLog, Gateway
 from voice_os.autopilot import Autopilot, Hooks as AutopilotHooks, explicit_goal
-from voice_os.awareness import open_windows
-from voice_os.report import is_cloud, load_settings as agent_settings
+from voice_os.report import load_settings as agent_settings
 from voice_os.cancel import CancelToken
-from voice_os.contextstore import ContextStore, planner_notes
+from voice_os.contextstore import ContextStore
 from voice_os.choose import liked
 from voice_os.recipes import recipe
 from voice_os.dictation import FieldDictation, Target, describe, window_in_use
@@ -339,7 +338,7 @@ class Actor:
         self.approving_task: Any = None
         # One spoken goal, observed and re-planned round by round (voice_os.autopilot).
         self.autopilot = (Autopilot if self.persist else SessionOnlyPilot)(
-            self.runtime.agent_model,
+            consent.gated(self, self.runtime.agent_model, "autopilot_round", None),
             AutopilotHooks(
                 plan=self._fixed_plan,
                 run_round=self._autopilot_round,
@@ -898,7 +897,8 @@ class Actor:
         from voice_os.llm import for_purpose
 
         code = _CODE_REQUEST.search(what) is not None
-        model: Any = for_purpose(self.runtime.agent_model or self.runtime.local_model, "code" if code else "summary")
+        model: Any = for_purpose(consent.gated(self, self.runtime.agent_model or self.runtime.local_model, "write_text"),
+                                 "code" if code else "summary")
         problem = "no model is set up." if model is None else str(model.ready() or "")
         if problem:
             return self._say(f"Writing that needs a language model: {problem}")
@@ -925,7 +925,7 @@ class Actor:
         """A model writes a short text on ``what``; it is typed into Mousepad and read back like dictation."""
         from voice_os.assistant import speakable
 
-        model = self.runtime.agent_model or self.runtime.local_model
+        model = consent.gated(self, self.runtime.agent_model or self.runtime.local_model, "compose_text")
         problem = "no model is set up." if model is None else str(model.ready() or "")
         if problem:
             return self._say(f"Writing that needs a language model: {problem}")
@@ -978,38 +978,8 @@ class Actor:
         return self._ask_confirm(question, action, "run_plan", {"plan": question})
 
     def _observe(self) -> str:
-        """What the autopilot may see now. Window titles always; the rest as config/agent.txt allows (planner_notes)."""
-        settings = agent_settings()
-        cloud = is_cloud(self.runtime.agent_model)
-        lines: list[str] = []
-        front = self._screen_note()
-        lines.append(f"Front window: {front or 'unknown'}")
-        try:
-            listed = open_windows(self.desktop)
-        except Exception:
-            listed = []
-        if listed:
-            lines.append("Open windows: " + ", ".join(listed[:12]))
-        notes = self.runtime.notes
-        lines += planner_notes(notes, self.memory, cloud=cloud, settings=settings)
-        command = notes.get("command")
-        if command is not None and hasattr(command, "observed") and (not cloud or settings.cloud_command_output):
-            lines.append(f"Last command, {command.command}, exit code {command.exit_code}:\n{command.observed()}")
-        if (not cloud or settings.cloud_screen_text) and self.runtime.screen is not None:
-            lines.append(self._screen_text())
-        return "\n".join(line for line in lines if line)
-
-    def _screen_text(self) -> str:
-        from voice_os.awareness import window_text
-
-        try:
-            target = window_in_use(self.desktop)
-            if target is None:
-                return ""
-            text = window_text(self.runtime.screen, target.wid)
-        except Exception:
-            return ""
-        return f"Text read on the front window: {text[:2500]}" if text else ""
+        """What the autopilot may see now, as config/agent.txt allows (voice_os.consent.observe, which keeps its kinds)."""
+        return consent.observe(self)
 
     def _model_plan(self, goal: str) -> str:
         """A request the fixed commands do not cover: autopilot when it is ready and allowed, else the local model's plan."""
@@ -1019,7 +989,7 @@ class Actor:
 
         if _QUESTION.match(goal):
             return self._answer(goal)
-        model = self.runtime.local_model
+        model = consent.gated(self, self.runtime.local_model, "plan_request", (consent.WORDS, consent.TITLE))
         if model is None:
             return "I did not catch that."
         try:
@@ -1045,7 +1015,7 @@ class Actor:
         from voice_os.assistant import speakable
         from voice_os.codehelp import ANSWER_SYSTEM
 
-        model = self.runtime.local_model
+        model = consent.gated(self, self.runtime.local_model, "answer_question")
         problem = "no local model is set up." if model is None else str(model.ready() or "")
         if problem:
             return f"No command does that, and answering questions needs a language model: {problem}"

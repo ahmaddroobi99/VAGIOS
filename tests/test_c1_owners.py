@@ -48,6 +48,9 @@ OWNER_TABLE = {
     ("page", "aim_field"): 1, ("page", "type_text"): 1,
     # RFC-01 Q2 (GATE-2): the listen path's prototype dictator, tier 1, new.
     ("engine", "dictate_text"): 1,
+    # GATE-2 step 4 (E2–E6): the model requests, tier 2, authorised by the configured consent (authz.CONSENT_PAIRS).
+    ("actor", "answer_question"): 2, ("actor", "compose_text"): 2, ("actor", "write_text"): 2,
+    ("actor", "plan_request"): 2, ("actor", "autopilot_round"): 2,
 }
 # Pairs that wait for their reader: none since A7 gave ("field", "dictate_text") one (voice_os.phrases).
 HELD_PAIRS: dict[tuple[str, str], int] = {}
@@ -60,6 +63,8 @@ READERS = frozenset({
     "forms:FormSession.approve_fill",
     # RFC-01 A7, A7+: each typing phrase reads its pair's tier where it asks (voice_os.phrases).
     "phrases:Phrases.run",
+    # GATE-2 step 4: each model request reads its consent pair's tier where it asks (voice_os.consent).
+    "consent:Gated.ask",
     "forms:FormSession._arm_submit", "forms:FormSession.confirm_submit", "writing:Writer.propose_revision",
     "writing:Writer.approve_revision",
     # RFC-01 A4: FormSession._propose and _change no longer read the table themselves; the gateway refuses an unlisted
@@ -68,13 +73,16 @@ READERS = frozenset({
 
 # ------------------------------------------------------------------------- the paths outside the runtime (test-held)
 
-OwnerPath = namedtuple("OwnerPath", "module category tier effects approval audit rollback reversible sites asks")
+# ``decides``: a pair a path is also decided with that asks nothing (GATE-2: a model request's consent pair, step 4; the
+# single schedule cancel's, step 5), beside the pair it asks with.
+OwnerPath = namedtuple("OwnerPath", "module category tier effects approval audit rollback reversible sites asks decides")
 
 
 def _p(module: str, category: str, tier: int, effects: str, approval: str, audit: str, rollback: str, reversible: str,
-       sites: tuple[str, ...] = (), asks: tuple[str, str] | None = None) -> OwnerPath:
+       sites: tuple[str, ...] = (), asks: tuple[str, str] | None = None,
+       decides: tuple[str, str] | None = None) -> OwnerPath:
     return OwnerPath(module, category, tier, frozenset(effects.split()), approval, audit, rollback, reversible, sites,
-                     asks)
+                     asks, decides)
 
 
 LOGGED, FORM_LOG, NONE, TRAIL, STEPS = "ptt:Actor._logged", "forms:FormSession._log", "none", "approvals trail", \
@@ -85,6 +93,8 @@ ASKED = ("questions:ask", "questions:answer")
 TYPED = "clipboard keys type"
 # Field dictation's pair, and the one place every typing phrase is decided (RFC-01 A7, voice_os.phrases).
 FIELD, PHRASE = ("field", "dictate_text"), "phrases:Phrases.run"
+# Where every model request of the actor is decided on the configured consent (GATE-2 step 4, voice_os.consent).
+SENT = "consent:Gated.ask"
 PATHS: dict[str, OwnerPath] = {
     # desktop input
     "draft-insert-button": _p("panel", "text-entry-dictation", 1, TYPED + " pointer", "none", LOGGED, "", "partial",
@@ -131,15 +141,15 @@ PATHS: dict[str, OwnerPath] = {
     # network and cloud
     "addon-lookup-at-plan": _p("amo", "search-information", 1, "network", "none", NONE, "", "partial"),
     "autopilot-goal": _p("autopilot", "agent-orchestration", 2, "cloud_send", "none", NONE, "", "partial",
-                         ("ptt:Actor._plan_confirm", *ASKED), ("actor", "run_plan")),
+                         ("ptt:Actor._plan_confirm", *ASKED, SENT), ("actor", "run_plan"), ("actor", "autopilot_round")),
     "compose-into-mousepad": _p("ptt", "text-entry-dictation", 2, TYPED + " cloud_send pointer", "none", LOGGED, "",
-                                "partial"),
+                                "partial", (SENT,), decides=("actor", "compose_text")),
     "free-question-answer": _p("ptt", "search-information", 2, "cloud_send", "none", "ptt:Actor._answer", "",
-                               "partial", ("ptt:Actor._answer",)),
+                               "partial", ("ptt:Actor._answer", SENT), decides=("actor", "answer_question")),
     "model-plan-local": _p("ptt", "agent-orchestration", 2, "cloud_send", "question", STEPS, "", "partial",
-                           ("ptt:Actor._model_plan", *ASKED), ("actor", "run_plan")),
+                           ("ptt:Actor._model_plan", *ASKED, SENT), ("actor", "run_plan"), ("actor", "plan_request")),
     "write-into-field-model": _p("ptt", "text-entry-dictation", 2, TYPED + " cloud_send", "none", LOGGED, "",
-                                 "partial"),
+                                 "partial", (SENT,), decides=("actor", "write_text")),
     "writer-rewrite-model": _p("rewrite", "text-entry-dictation", 2, "cloud_send", "question", LOGGED, "", "partial",
                                ("ptt:Actor._accept", *ASKED), ("actor", "rewrite_draft")),
     # file writes
@@ -216,10 +226,12 @@ PATHS: dict[str, OwnerPath] = {
 EXCEPTIONS = {
     "writer-revision-undo": "I-3 (C1 §5.3): the undo of an approved revision replaces the whole draft unasked",
     "schedule-cancel": "I-3 (C1 §5.3): cancelling a schedule asks nothing; creating one asks",
-    "autopilot-goal": "I-2 (C1 §5.3): under the default 'autonomy auto' the goal goes to the model chain unasked",
-    "compose-into-mousepad": "I-2 (C1 §5.3): the request goes to the configured model chain unasked",
-    "free-question-answer": "I-2 (C1 §5.3): the question goes to the configured model chain unasked",
-    "write-into-field-model": "I-2 (C1 §5.3): the request goes to the configured model chain unasked",
+    # GATE-2 step 4: no question, but each request is a gateway decision on the person's configured consent (its route
+    # and the content it sends, config/agent.txt; voice_os.consent); asking every time instead is Ahmad's open I-2.
+    "autopilot-goal": "I-2 (C1 §5.3): under 'autonomy auto' each round's request is sent on the configured consent",
+    "compose-into-mousepad": "I-2 (C1 §5.3): the request is sent on the configured consent, unasked",
+    "free-question-answer": "I-2 (C1 §5.3): the question is sent on the configured consent, unasked",
+    "write-into-field-model": "I-2 (C1 §5.3): the request is sent on the configured consent, unasked",
     "cli-install-autostart": "the person's own typed command (voice-os install, autostart on|off); no voice reaches it",
     "gui-autostart-launcher": "the person's own click in the window; an owner-allowed write (policy.py's exceptions)",
 }
@@ -300,7 +312,9 @@ class OwnerTableTests(unittest.TestCase):
         self.assertEqual(authz.NEVER, 4)
 
     def test_the_actor_s_pairs_are_its_classed_questions(self):
-        actor = {action for owner, action in authz.OWNER_TIERS if owner == "actor"}
+        # Besides its questions, the actor's model requests (GATE-2 step 4), which no question asks.
+        actor = {action for owner, action in authz.OWNER_TIERS if owner == "actor"
+                 and (owner, action) not in authz.CONSENT_PAIRS}
         self.assertEqual(actor, set(policy.ACTOR_QUESTIONS))
         self.assertEqual(policy.UNLISTED, "I cannot do that.")
 
@@ -323,7 +337,7 @@ class OwnerTableTests(unittest.TestCase):
                         continue
                     readers.add(f"{module}:{scope}")
                 if module in {"forms", "writing", "ptt", "longtask", "actorschedules", "rewrite", "questions",
-                              "phrases", "dictation", "sites"} and isinstance(
+                              "phrases", "dictation", "sites", "consent"} and isinstance(
                         node, ast.Call) and isinstance(node.func, (ast.Attribute, ast.Name)):
                     called = node.func.attr if isinstance(node.func, ast.Attribute) else node.func.id
                     tier = next((k.value for k in node.keywords if k.arg == "tier"), None)
@@ -452,6 +466,10 @@ class OwnerPathTableTests(unittest.TestCase):
                     table = OWNER_TABLE.get(path.asks, HELD_PAIRS.get(path.asks))
                     self.assertEqual(path.tier, table, f"{name} asks {path.asks} at tier {table}")
                     asked[path.asks] = name
+                if path.decides is not None:
+                    # A pair that asks nothing is never above the path's tier.
+                    self.assertLessEqual(OWNER_TABLE[path.decides], path.tier, name)
+                    asked[path.decides] = name
         self.assertEqual(set(asked), set(OWNER_TABLE) | set(HELD_PAIRS), "every owner pair is asked by a path")
 
     def test_each_owner_pair_s_contract_is_its_asking_paths_own(self):
@@ -461,7 +479,7 @@ class OwnerPathTableTests(unittest.TestCase):
         self.assertEqual(set(authz.OWNER_CONTRACTS), set(authz.OWNER_TIERS))
         for pair, (effects, category, reversible) in authz.OWNER_CONTRACTS.items():
             with self.subTest(pair=pair):
-                asking = [path for path in PATHS.values() if path.asks == pair]
+                asking = [path for path in PATHS.values() if pair in {path.asks, path.decides}]
                 self.assertTrue(asking, pair)
                 self.assertEqual({path.category for path in asking}, {category})
                 self.assertLessEqual(effects, frozenset().union(*(path.effects for path in asking)))

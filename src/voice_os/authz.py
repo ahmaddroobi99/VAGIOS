@@ -115,6 +115,10 @@ OWNER_TIERS: Mapping[tuple[Owner, str], int] = MappingProxyType({
     ("page", "aim_field"): 1, ("page", "type_text"): 1,
     # RFC-01 Q2 (GATE-2): the listen path's prototype dictator (voice_os.dictate), tier 1 from the code.
     ("engine", "dictate_text"): 1,
+    # GATE-2 step 4 (E2–E6): the actor's model requests, tier 2 as the same request sent to Claude is (I-1's
+    # route_tier); authorised by the person's configured consent (CONSENT_PAIRS), never asked.
+    ("actor", "answer_question"): 2, ("actor", "compose_text"): 2, ("actor", "write_text"): 2,
+    ("actor", "plan_request"): 2, ("actor", "autopilot_round"): 2,
 })
 # The tier nothing is ever allowed at (voice_os.policy.gate blocks it; voice_os.approvals never asks it).
 NEVER = 4
@@ -245,14 +249,14 @@ REASONS: frozenset[str] = frozenset({
     "ok", "lease", "spoken", "tier4", "unknown", "owner_tier", "seconds", "revoked", "read_only", "dry_run",
     "unrecorded", "error", "gone", "expired", "phrase", "changed", "rejected", "dropped", "forged", "used", "raised",
     "cancelled", "not_verified", "no_end", "stopped", "source", "scope", "interrupted", "released", "after_limit",
-    "timed_out",
+    "timed_out", "consent", "no_consent",
 })
 AUTHORIZATION: frozenset[str] = frozenset({"", "granted", "refused"})
 # ``not_started``: ``attempted`` was written, then Stop came before the effect began (Gateway.executing), so it did not
 # run.
 EXECUTION: frozenset[str] = frozenset({"", "started", "returned", "raised", "cancelled", "unknown", "not_started"})
 VERIFICATION: frozenset[str] = frozenset({"", "proved", "not_proved"})
-VIA: frozenset[str] = frozenset({"auto", "spoken", "lease"})
+VIA: frozenset[str] = frozenset({"auto", "spoken", "lease", "consent"})
 # The owner actions' categories that no registered capability has (C1 §3.3), as OWNER_CONTRACTS declares them.
 OWNER_CATEGORIES: frozenset[str] = frozenset({"text-entry-dictation", "task-scheduling"})
 # The events that end an attempt, and what a reader makes of an action (``outcomes``).
@@ -452,7 +456,7 @@ def _name(value: object, most: int, field: str) -> str:
 # valid only by identity in its table: a copy is not the grant.
 
 TierSource = Literal["registry", "code"]
-Via = Literal["auto", "spoken", "lease"]
+Via = Literal["auto", "spoken", "lease", "consent"]
 OWNERS: frozenset[str] = frozenset(get_args(Owner))
 # How long a question may wait, in seconds: the runtime's, the forms' and the writer's 15, the actor's 30
 # (dictation.CONFIRM_SECONDS). A request with another value is refused, so the expiries stay constants of the code.
@@ -484,7 +488,33 @@ OWNER_CONTRACTS: Mapping[tuple[Owner, str], tuple[frozenset[EffectKind], str, Re
     ("page", "aim_field"): (frozenset({"keys", "pointer"}), "browser-interaction", "yes"),
     ("page", "type_text"): (frozenset({"clipboard", "keys", "pointer", "type"}), "text-entry-dictation", "partial"),
     ("engine", "dictate_text"): (frozenset({"keys", "pointer", "type"}), "text-entry-dictation", "partial"),
+    # Step 4: what a model request does is send (what was sent cannot be taken back).
+    ("actor", "answer_question"): (frozenset({"cloud_send"}), "search-information", "partial"),
+    ("actor", "compose_text"): (frozenset({"cloud_send"}), "text-entry-dictation", "partial"),
+    ("actor", "write_text"): (frozenset({"cloud_send"}), "text-entry-dictation", "partial"),
+    ("actor", "plan_request"): (frozenset({"cloud_send"}), "agent-orchestration", "partial"),
+    ("actor", "autopilot_round"): (frozenset({"cloud_send"}), "agent-orchestration", "partial"),
 })
+# The model requests whose authorisation is the person's configured consent (GATE-2 step 4, Ahmad 2026-11-18): the
+# gateway grants one only for a Consent of the policy (voice_os.consent.decide) that names the request's route and
+# every kind of content it sends, and refuses nothing; asked in no mode, since the configuration decides in every mode
+# (the 2026-11-14 read-only rule concerns persistent changes). Reviewed like OWNER_TIERS.
+CONSENT_PAIRS: frozenset[tuple[str, str]] = frozenset({
+    ("actor", "answer_question"), ("actor", "compose_text"), ("actor", "write_text"), ("actor", "plan_request"),
+    ("actor", "autopilot_round")})
+
+
+@dataclass(frozen=True)
+class Consent:
+    """The person's configured consent for one model request (GATE-2 step 4), as the policy computed it at decision
+    time (voice_os.consent.decide, made only there): ``purpose``; the concrete ``route`` it may reach (llm.route_label,
+    "local" when nothing leaves); the ``kinds`` of content it sends; ``refused``, the kind its switch does not let go
+    ("" when every kind may)."""
+
+    purpose: str
+    route: str
+    kinds: frozenset[str]
+    refused: str = ""
 # Owner actions whose approve only hands steps to the runtime, which decides each of them in the session's own mode
 # (voice_os.policy.ACTOR_QUESTIONS' DELEGATED class): the gateway asks them in every mode, read-only and dry-run
 # included, as they were asked before it (RFC-01 §9, BC-1: "Resume / run-plan questions are still asked in read-only
@@ -528,6 +558,8 @@ class AuthorisationRequest:
     lifetime: float = 0.0
     on_drop: Callable[[], None] | None = None
     clock: Callable[[], float] = time.monotonic
+    # A model request's consent (CONSENT_PAIRS); None for every other request.
+    consent: Consent | None = None
 
 
 @dataclass(frozen=True)
@@ -564,6 +596,9 @@ class Grant:
     task_id: str = ""
     step_id: str = ""
     action_id: str = ""
+    # A consented model request's: the route it may reach and the kinds of content it may send (GATE-2 step 4).
+    route: str = ""
+    sends: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)

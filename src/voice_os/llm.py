@@ -753,7 +753,9 @@ def within_step(model: Any, ctx: Any, capability: str) -> Any:
 def for_purpose(model: Any, purpose: str) -> Any:
     """The model for one kind of request (voice_os.report.PURPOSES): a chain's route from config/agent.txt, or the
     model itself when it is not a chain (the local model alone, a test's stand-in)."""
-    return model.for_purpose(purpose) if isinstance(model, ModelChain) else model
+    # A sender's gated model (voice_os.consent.Gated) takes the purpose too, and keeps deciding each request.
+    takes = isinstance(model, ModelChain) or getattr(type(model), "takes_purpose", False) is True
+    return model.for_purpose(purpose) if takes else model
 
 
 def files_model(chain: Any) -> Any:

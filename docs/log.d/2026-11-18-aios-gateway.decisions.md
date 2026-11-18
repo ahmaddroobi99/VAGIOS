@@ -520,3 +520,48 @@ Each entry below that says "decided overnight" is for Ahmad to confirm, with the
       now gets the engine's dry run, and its typing is refused there ("I would write in the field." from the phrase
       refusal; it may still bring the window forward, as a part may before its own mode check). Not on the approved BC
       list (unreachable from the command line): the safer reading, for Ahmad to confirm.
+37. **Step 4: the model requests of I-2 (E2–E6) through the gateway, each on a real, scoped authorisation: the
+    person's configured consent** (Ahmad, 2026-11-18: conditionally approved; inventory rows 21 under `autonomy auto`,
+    22, 23, the request of 24, and 25).
+    - **The policy** (`voice_os.consent.decide`, the one function I-2 can replace): at decision time, from
+      config/agent.txt, the consent for one request: its purpose; the concrete route it may reach
+      (`llm.route_label`: "local" when nothing leaves, else every cloud model it may reach, bound as I-1's route); the
+      kinds of content it sends (`words`, `title`, `screen_text`, `command_output`, `results`, `page_text`, `files`),
+      each allowed by its switch (words and titles need none: "Titles are always shared"); and the first kind a switch
+      does not let go, if any. `authz.Consent` is made only there (a static test pins it).
+    - **The decision.** Each sender's model is wrapped (`consent.Gated`): the free question
+      (`("actor", "answer_question")`), compose (`compose_text`), "write … here" (`write_text`), the plan request
+      (`plan_request`) and the autopilot's rounds (`autopilot_round`; the autopilot the actor builds holds the gated
+      model, so `voice-os run`'s too). Five new pairs at tier 2 from the code (as the same request sent to Claude is,
+      I-1's `route_tier`), in `authz.CONSENT_PAIRS`, contracts {cloud_send}. The gateway (`Gateway._consented`) grants
+      one only for the policy's Consent that names the request's route and every kind it sends and refuses none;
+      `via` "consent", `approval` "consent"; never asked, in every mode. The grant carries the route and the kinds
+      (`Grant.route`, `Grant.sends`); the send uses `llm.bound_model` with that route, so it cannot reach a provider
+      outside it, and a route that changed since the decision sends nothing (`ROUTE_CHANGED`, I-1's D5; the unused
+      grant is released, `denied changed`). The request runs inside `Gateway.executing` with the actor's cancel token as
+      Stop. GATE-3 enforces that the provider asked is in the grant's route.
+    - **Stop.** `stop_now` removes the live grants, and the tasks whose requests a consent authorised since the last
+      Stop are stopped: a stopped task's next request (the autopilot plan's next round; its request carries the plan's
+      task id) is refused; a request the person makes after Stop is decided afresh (a new plan has a new id).
+    - **Effect log.** Refused while it is unhealthy (C2's rule: tier 2).
+    - **Modes.** Sends the configuration authorises go on in every mode, read-only and dry-run included (Ahmad's
+      2026-11-14 read-only rule concerns persistent changes; before, the models were only made quiet there). No reply
+      changes where a valid consent exists, and nothing new is asked.
+    - **BC-11 (conditionally approved): a request with no valid consent fails closed and says why**, after each
+      sender's own colon ("The model could not answer: …", "The model wrote nothing: …", the autopilot's "the model
+      could not answer: …"). The new words: "config/agent.txt does not let <what> go to cloud models, so I sent
+      nothing." (<what>: screen text, command output, search results, page text, project files), and, when Stop came
+      between the decision and the send or the request's task was stopped, "it was stopped, so I sent nothing.". The
+      others are existing sentences: `ROUTE_CHANGED` ("The cloud models changed since I asked, so I sent nothing. Say
+      it again."), C2's `UNRECORDED`, "I cannot do that." for a revoked owner. With "providers local", or no cloud
+      model ready for the purpose, the request runs on the local model with nothing sent (a valid consent, route
+      "local"), as before. In practice the content check refuses nothing today: the senders already leave out what
+      the switches forbid (the autopilot's observation, now `consent.observe`, which also says which kinds it holds).
+    - **Moved out of `ptt.py`:** the autopilot's observation (`consent.observe`), so `ptt.py` is 1,827 lines (budget
+      lowered). `llm.for_purpose` hands the purpose to a gated model as to a chain.
+    - **Open for I-2 (Ahmad's decision), listed here and in the report:** whether to ask every time instead of the
+      configured consent; the read-only and dry-run treatment (sends go on in both, as before); the window's kind and
+      title in the plan prompt (E5; titles always shared); the autopilot's screen text and command output under their
+      switches (E6). Decided overnight, for Ahmad to confirm: the five pair names and their tier 2; the consent as the
+      authorisation of a tier-2 send without a question (the brief's "a scoped standing consent the person
+      configured"); the content kinds and their switches; refusing a stopped task's later requests by task id.

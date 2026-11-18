@@ -843,6 +843,10 @@ class Gateway:
         # The broker's request behind each spoken grant, newest last: a lease is opened from the lease question's own
         # granted request (open_lease).
         self._granted: dict[str, Request] = {}
+        # The tasks whose model requests a consent authorised since the last Stop, and those a Stop ended: a stopped
+        # task's later request is refused (GATE-2 step 4: the autopilot's next round after Stop).
+        self._consented_tasks: set[str] = set()
+        self._stopped_tasks: deque[str] = deque(maxlen=256)
         self.effects.recover_once()
 
     # -- reading what waits (the window, hands-free, the actor)
@@ -1048,6 +1052,8 @@ class Gateway:
             self._stopped_grants.extend(live.grant for live in self._live.values())
             self._live.clear()
             self._revoked.clear()
+            self._stopped_tasks.extend(self._consented_tasks)
+            self._consented_tasks.clear()
         self._stopping.now = True
         held: list[dict[str, Any]] = []
         try:
@@ -1196,6 +1202,8 @@ class Gateway:
             return Decision(Verdict.BLOCK, tier, "seconds", decision_id, asked=request)
         if self._is_revoked(request.capability, request.owner):
             return Decision(Verdict.BLOCK, tier, "revoked", decision_id, asked=request)
+        if request.tier_source == "code" and (request.owner, request.capability) in authz.CONSENT_PAIRS:
+            return self._consented(request, decision_id, tier, stops)
         gated = _gated(request)
         verdict = verdict_for(tier, read_only=gated.read_only, dry_run=gated.dry_run, stores="memory" in request.effects)
         if verdict is Verdict.PREVIEW:
@@ -1212,6 +1220,33 @@ class Gateway:
             return Decision(verdict, tier, "ok", decision_id, grant=grant, asked=request)
         decision = Decision(verdict, tier, "ok", decision_id, asked=request)
         return self._ask(request, decision, stops) if request.ask_now else decision
+
+    def _consented(self, request: AuthorisationRequest, decision_id: str, tier: int, stops: int) -> Decision:
+        """A model request the person's configured consent authorises (authz.CONSENT_PAIRS, GATE-2 step 4): granted
+        only for the policy's Consent (authz.Consent) that names this request's route and every kind of content it
+        sends and refuses none; a task Stop ended is refused; never asked, in every mode (the configuration decides).
+        The grant carries the route and the kinds, so the send can be bound to them."""
+        consent = request.consent
+        sends = frozenset(kind for kind in str(request.arguments.get("sends", "")).split(",") if kind)
+        if tier >= NEVER:
+            return Decision(Verdict.BLOCK, tier, "tier4", decision_id, asked=request)
+        with self._lock:
+            stopped = bool(request.task_id) and request.task_id in self._stopped_tasks
+        if stopped:
+            return Decision(Verdict.BLOCK, tier, "stopped", decision_id, asked=request)
+        if (not isinstance(consent, authz.Consent) or consent.refused or not consent.route
+                or consent.route != request.arguments.get("route") or not sends or not sends <= consent.kinds):
+            return Decision(Verdict.BLOCK, tier, "no_consent", decision_id, asked=request)
+        if not self.effects.healthy and _needs_record(tier, request.effects):
+            return Decision(Verdict.BLOCK, tier, "unrecorded", decision_id, asked=request)
+        grant = self._issue(request, decision_id, tier, "consent", _digest(request.arguments), verdict=Verdict.ALLOW,
+                            approval="consent", stops=stops)
+        if grant is None:
+            return Decision(Verdict.BLOCK, tier, "stopped", decision_id, asked=request)
+        if request.task_id:
+            with self._lock:
+                self._consented_tasks.add(request.task_id)
+        return Decision(Verdict.ALLOW, tier, "consent", decision_id, grant=grant, asked=request)
 
     def _ask(self, request: AuthorisationRequest, decision: Decision, stops: int) -> Decision:
         tier = decision.tier
@@ -1260,7 +1295,8 @@ class Gateway:
                       approval=approval, verdict=verdict, effects=frozenset(request.effects),
                       category=request.category, reversible=request.reversible, rollback=request.rollback,
                       undoes_action=request.undoes_action, task_id=request.task_id, step_id=request.step_id,
-                      action_id=request.action_id)
+                      action_id=request.action_id, route=request.consent.route if request.consent else "",
+                      sends=request.consent.kinds if request.consent else frozenset())
         with self._lock:
             if self._stops != stops:
                 return None
@@ -1273,7 +1309,7 @@ class Gateway:
             # Grants nobody used before they ran out (L2): ended, so the table does not grow for the session.
             if live.attempts == 0:
                 self._grant_write("denied", live.grant, "expired", authorization="refused")
-        self._grant_write("authorized", grant, "lease" if via == "lease" else "spoken" if via == "spoken" else "ok")
+        self._grant_write("authorized", grant, via if via in {"lease", "spoken", "consent"} else "ok")
         return grant
 
     def _spend(self, grant: Grant | None, scope: frozenset[str] | None = None) -> tuple[str, _Live | None]:
@@ -1444,6 +1480,8 @@ def _gated(request: AuthorisationRequest) -> AuthorisationRequest:
 def _verdict_of(request: AuthorisationRequest) -> str:
     """The verdict ``requested`` names: what the gate would say of its tier and mode (block for a tier not one)."""
     request = _gated(request)
+    if request.tier_source == "code" and (request.owner, request.capability) in authz.CONSENT_PAIRS:
+        return Verdict.ALLOW.value if type(request.tier) is int and 0 <= request.tier < NEVER else Verdict.BLOCK.value
     tier = request.tier
     if type(tier) is not int or not 0 <= tier <= NEVER:
         return Verdict.BLOCK.value

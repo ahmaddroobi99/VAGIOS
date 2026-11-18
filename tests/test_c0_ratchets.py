@@ -58,6 +58,7 @@ GATE_CALLERS: dict[str, int] = {}
 BROKER_CALLS = {
     "actorschedules:ActorSchedules._fire:heard": 1,
     "authgate:Gateway._ask:ask": 1,
+    "consent:Gated.ask:authorise": 1,
     "authgate:Gateway._ask:use_lease": 1,
     "authgate:Gateway.confirm:grant": 1,
     "authgate:Gateway.confirm:reject": 1,
@@ -614,8 +615,8 @@ class RatchetTests(unittest.TestCase):
         # writer's question in two steps (authorise before Mousepad is touched, ask once the revision is known); A6
         # moved the actor's question to voice_os.questions (the same four calls, on the gateway) and the lease behind
         # the gateway (its two calls of the broker, open_lease and end_lease); A7 decides each typing phrase
-        # (voice_os.phrases).
-        self.assertEqual(sum(BROKER_CALLS.values()), 39)
+        # (voice_os.phrases); GATE-2 step 4 each model request (voice_os.consent).
+        self.assertEqual(sum(BROKER_CALLS.values()), 40)
         self.assertRatchet(_count(_broker_calls), BROKER_CALLS, "change of the approval broker",
                            "ask, grant, reject and leases go through an existing site until RFC-01's gateway")
 

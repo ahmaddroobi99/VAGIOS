@@ -704,8 +704,8 @@ class ObserveTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as debug, mock.patch("voice_os.paths.DEBUG", Path(debug)), \
                 mock.patch.object(Screen, "capture", capture), mock.patch("voice_os.screen.ocr", return_value=tsv), \
                 mock.patch("voice_os.screen._frame_origin", return_value=(0, 0)), \
-                mock.patch("voice_os.ptt.agent_settings", return_value=AgentSettings(cloud_screen_text=True)):
-            seen = actor._observe()
+                mock.patch("voice_os.report.load_settings", return_value=AgentSettings(cloud_screen_text=True)):
+            seen = actor._observe()  # GATE-2 step 4: the observation is voice_os.consent.observe, which reads it there
             left = [path for path in shots if path.exists()]
         self.assertIn("Text read on the front window: Account settings", seen)
         self.assertNotIn("hunter2", seen)

@@ -27,7 +27,6 @@ from voice_os.cancel import CancelToken
 from voice_os.contextstore import (
     OPENED_FILE, OPENED_PAGE, RETENTION_SECONDS, ContextStore, clean_link, clean_path, clean_text, opened_page,
 )
-from voice_os import ptt
 from voice_os.fileagent import run_forget_context, verify_forget_context
 from voice_os.options import place
 from voice_os.ptt import Actor
@@ -1317,9 +1316,9 @@ class PlannerNoteTests(unittest.TestCase):
         again = self._restarted()
         again.runtime.agent_model = Cloud()
         again.runtime.notes["summary"] = "A summary made in this session."
-        with mock.patch.object(ptt, "agent_settings", lambda: AgentSettings(cloud_page_text=False)):
+        with mock.patch("voice_os.report.load_settings", lambda: AgentSettings(cloud_page_text=False)):
             self.assertNotIn("summary", again._observe())
-        with mock.patch.object(ptt, "agent_settings", lambda: AgentSettings(cloud_page_text=True)):
+        with mock.patch("voice_os.report.load_settings", lambda: AgentSettings(cloud_page_text=True)):
             self.assertIn("Last page summary: A summary made in this session.", again._observe())
 
     def test_result_titles_reach_a_cloud_planner_as_choose_gives_them(self):
@@ -1329,7 +1328,7 @@ class PlannerNoteTests(unittest.TestCase):
         for page_text, choice_text, shown in ((False, False, False), (True, False, True), (False, True, True)):
             settings = AgentSettings(cloud_page_text=page_text, cloud_choice_text=choice_text)
             with self.subTest(page_text=page_text, choice_text=choice_text), \
-                    mock.patch.object(ptt, "agent_settings", lambda settings=settings: settings):
+                    mock.patch("voice_os.report.load_settings", lambda settings=settings: settings):
                 self.assertEqual("Kalman Filter Tutorial" in again._observe(), shown)
 
 

@@ -42,6 +42,9 @@ OWNER_TABLE = {
     ("page", "aim_field"): 1, ("page", "type_text"): 1,
     # RFC-01 Q2 (GATE-2): the listen path's prototype dictator, tier 1, new.
     ("engine", "dictate_text"): 1,
+    # GATE-2 step 4 (E2–E6): the model requests, tier 2, authorised by the configured consent (authz.CONSENT_PAIRS).
+    ("actor", "answer_question"): 2, ("actor", "compose_text"): 2, ("actor", "write_text"): 2,
+    ("actor", "plan_request"): 2, ("actor", "autopilot_round"): 2,
 }
 
 
