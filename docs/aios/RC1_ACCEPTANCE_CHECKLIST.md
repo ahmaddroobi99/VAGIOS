@@ -22,6 +22,7 @@ as PASS or FAIL with one line of what happened, in a new file `docs/log.d/<date>
 | 1.2 | I-1's four live checks (PR #63's testlog, [I1_CLOUD_DISCLOSURE](../gios/phase-c/I1_CLOUD_DISCLOSURE.md)) | a cloud send always asks, naming the provider |
 | 1.3 | I-5 §5 steps 1–2 ([I5_DICTATION_COMMANDS](../gios/phase-c/I5_DICTATION_COMMANDS.md)): "cancel the task" and "long task …" said while dictating | the words are typed; no task is cancelled or started |
 | 1.4 | Only then, hands-free on ("Layla, hands free on"): I-5 §5 step 3 and five ordinary commands without her name | commands below tier 3 act; a tier-3 request still needs her name or the button |
+| 1.5 | Hands-free on, Mousepad: "Layla, start writing", then "pause writing"; say "minimize this window" without her name; then "resume writing" | while paused, nothing acts without her name; "resume writing" resumes; "Layla, minimize this window" still acts |
 
 ## 2. Firefox Bridge and browsing (point 29)
 

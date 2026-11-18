@@ -66,6 +66,11 @@ _DISTINCT = frozenset({"ios", "aios"})
 _ASKS = re.compile(r"^(?:what|why|how|tell me|explain|define|describe)\b")
 # While paused, only her name with one of these resumes (a television saying "resume" does not).
 _RESUME = frozenset({"resume", "resume listening"})
+# What paused writing takes without her name: nothing is typed while it is paused, so other words are not dictation
+# and must not become commands (review of fb898c3: a bystander's "search the web for x" ran during paused Mousepad
+# writing, and tier 2 was approvable without the name).
+_WRITING_RESUME = frozenset({"resume", "resume writing", "resume dictation", "resume dictating", "continue writing",
+                             "continue dictation"})
 _RESUME_AFTER = frozenset({"resume layla", "resume listening layla"})
 # Grants tier 3, so it counts only with her name (or the button): Gate.admit.
 _TIER_3 = "approve submit"
@@ -333,6 +338,9 @@ class Gate:
                 self.talk_until = 0.0
                 self.follow_until = 0.0
             return None
+        if any(part.drafting and getattr(part, "paused", False) for part in (actor.field, actor.writer, actor.page)):
+            # Paused writing: only resuming (or a stop, above) is taken without her name; "Layla, …" still acts.
+            return text if text in _WRITING_RESUME else None
         if actor.field.drafting or actor.writer.drafting or actor.page.drafting:
             # Dictated words are typed, "that's all" too (it ends a conversation only when not dictating).
             return text
