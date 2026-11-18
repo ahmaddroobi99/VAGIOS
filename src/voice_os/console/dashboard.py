@@ -177,7 +177,7 @@ def audit_summary(records: Iterable[Mapping[str, Any]], now: datetime, *, hours:
 
 
 @contextmanager
-def read_only(path: Path) -> Iterator[sqlite3.Connection]:
+def readonly_connection(path: Path) -> Iterator[sqlite3.Connection]:
     """A read-only connection to the database at ``path``: the file itself (URI mode=ro), else a private copy of it
     (and of its WAL file) in a temporary folder that is removed afterwards."""
     db: sqlite3.Connection | None = None
@@ -221,7 +221,7 @@ def tasks_summary(path: Path) -> dict[str, Any]:
     if not path.is_file():
         return {"available": False, "error": "no task store yet"}
     try:
-        with read_only(path) as db:
+        with readonly_connection(path) as db:
             names = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
             if "tasks" not in names:
                 return {"available": False, "error": "the task store has no tasks table"}

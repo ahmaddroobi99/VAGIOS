@@ -8,6 +8,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from voice_os.paths import AUDIT
+
 
 @dataclass(frozen=True)
 class Sources:
@@ -17,8 +19,9 @@ class Sources:
 
     @property
     def audit(self) -> Path:
-        """Every step's record, one JSON object per line (voice_os.audit.AuditLog)."""
-        return self.state / "audit.jsonl"
+        """Every step's record, one JSON object per line (voice_os.audit.AuditLog). The name is the runtime's own
+        (voice_os.paths.AUDIT); the console only reads the file."""
+        return self.state / AUDIT.name
 
     @property
     def tasks(self) -> Path:

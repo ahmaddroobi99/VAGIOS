@@ -115,6 +115,9 @@ AUDIT_BY_HAND = {
 # Where the audit file itself is named: the two places that open the AuditLog on it, its path, and the sinks list.
 AUDIT_FILE_NAMED = {
     "__main__:<module>:paths.AUDIT": 1,
+    # The console reads the audit log (by the file name of paths.AUDIT, under the state folder it is given); it never
+    # writes it (voice_os.console, 2026-11-17).
+    "console.sources:<module>:paths.AUDIT": 1,
     "panel:<module>:paths.AUDIT": 1,
     "paths:<module>:'audit.jsonl'": 1,
     "policy:<module>:'audit.jsonl'": 1,
