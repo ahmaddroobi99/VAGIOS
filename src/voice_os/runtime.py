@@ -622,6 +622,7 @@ class Runtime:
             target = step.target or capability.locate(step.arguments, self)
             if isinstance(target, str):
                 task.status = "blocked"
+                self.gateway.release(decision.grant)
                 self._log(task, step, approval="rejected", outcome=target, verified=False, evidence="target unavailable")
                 return target
             step.target = target
@@ -633,6 +634,7 @@ class Runtime:
         shown, ready = self._preview(step) if decision.verdict in ASKS else ("", True)
         if not ready:
             task.status = "failed"
+            self.gateway.release(decision.grant)
             self._log(task, step, approval="not_required", outcome=shown, verified=False, evidence="nothing to do")
             return shown
         prepared = self._prepared_spec(task, step, tier, shown)
@@ -640,6 +642,7 @@ class Runtime:
                 and prepared.digest() != step.prepared.digest()):
             said = "That prepared action or preview changed, so I did nothing. Say the command again."
             task.status = "blocked"
+            self.gateway.release(decision.grant, "changed")
             self._log(task, step, approval="rejected", outcome=said, verified=False, evidence="target changed")
             return said
         step.prepared = prepared
@@ -828,6 +831,7 @@ class Runtime:
                 if step.prepared is not None and (self.spec_problem(step.prepared)
                                                   or dict(step.prepared.arguments) != step.arguments):
                     box["target_changed"] = "That action's contract changed, so I did nothing. Say it again."
+                    self.gateway.release(grant, "changed")
                     return
                 if step.target is not None:
                     from voice_os.targets import changed
@@ -835,11 +839,13 @@ class Runtime:
                     problem = changed(step.target, step.capability, step.arguments, self)
                     if problem:
                         box["target_changed"] = problem
+                        self.gateway.release(grant, "changed")
                         return
                 # After the target check, never instead of it: a tier 2 or 3 step runs only on the desktop it was
                 # asked about (voice_os.snapshot.drift).
                 if step.seen is not None and drift(step.seen, self.snapshot(3, step.seen.task_id), page=False):
                     box["stale"] = True
+                    self.gateway.release(grant, "changed")
                     return
                 token.check()
                 # The only place a capability acts, holding its grant (RFC-01 I-A3): the gateway records

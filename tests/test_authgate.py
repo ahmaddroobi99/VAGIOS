@@ -219,21 +219,22 @@ class ConfirmTests(unittest.TestCase):
         now = [0.0]
         gateway = _gateway()
         decision = self._asked(gateway, clock=lambda: now[0])
-        self.assertEqual(gateway.confirm(decision, "approve submit", {"app": "firefox"}, 2).why, approvals.PHRASE)
+        self.assertEqual(gateway.confirm(decision, "approve submit", {"app": "firefox"}, 2, "save_file").why,
+                         approvals.PHRASE)
         self.assertIs(gateway.broker.current, decision.request)
-        self.assertEqual(gateway.confirm(decision, "approve", {"app": "chrome"}, 2).why, approvals.CHANGED)
-        self.assertEqual(gateway.confirm(decision, "approve", {"app": "firefox"}, 2).why, approvals.GONE)
+        self.assertEqual(gateway.confirm(decision, "approve", {"app": "chrome"}, 2, "save_file").why, approvals.CHANGED)
+        self.assertEqual(gateway.confirm(decision, "approve", {"app": "firefox"}, 2, "save_file").why, approvals.GONE)
         decision = self._asked(gateway)
-        self.assertEqual(gateway.confirm(decision, "approve", {"app": "firefox"}, 3).why, approvals.CHANGED)
+        self.assertEqual(gateway.confirm(decision, "approve", {"app": "firefox"}, 3, "save_file").why, approvals.CHANGED)
         decision = self._asked(gateway, clock=lambda: now[0])
         now[0] = 100.0
-        self.assertEqual(gateway.confirm(decision, "approve", {"app": "firefox"}, 2).why, approvals.EXPIRED)
+        self.assertEqual(gateway.confirm(decision, "approve", {"app": "firefox"}, 2, "save_file").why, approvals.EXPIRED)
         self.assertEqual([event["reason"] for event in _events(gateway, "denied")], ["changed", "changed", "expired"])
 
     def test_the_right_words_give_a_spoken_grant_for_the_same_action(self):
         gateway = _gateway()
         decision = self._asked(gateway)
-        grant = gateway.confirm(decision.request, "approve", {"app": "firefox"}, 2)
+        grant = gateway.confirm(decision.request, "approve", {"app": "firefox"}, 2, "save_file")
         self.assertIsInstance(grant, Grant)
         self.assertEqual((grant.via, grant.approval, grant.decision_id), ("spoken", decision.request.request_id,
                                                                             decision.decision_id))
@@ -242,9 +243,9 @@ class ConfirmTests(unittest.TestCase):
     def test_a_question_the_gateway_did_not_ask_is_gone(self):
         gateway = _gateway()
         request = gateway.broker.ask("actor", capability="lease", arguments={}, tier=2, summary="x", seconds=30.0)
-        self.assertEqual(gateway.confirm(request, "approve", {}, 2).why, approvals.GONE)
+        self.assertEqual(gateway.confirm(request, "approve", {}, 2, "lease").why, approvals.GONE)
         self.assertIs(gateway.broker.current, request)
-        self.assertEqual(gateway.confirm(None, "approve", {}, 2).why, approvals.GONE)
+        self.assertEqual(gateway.confirm(None, "approve", {}, 2, "lease").why, approvals.GONE)
 
     def test_a_scope_revoked_while_it_waits_is_refused_and_its_owner_forgets_it(self):
         gateway = _gateway()
@@ -252,7 +253,7 @@ class ConfirmTests(unittest.TestCase):
         decision = self._asked(gateway, on_drop=lambda: dropped.append("dropped"))
         self.assertEqual(gateway.revoke(capability="save_file"), 1)
         self.assertEqual(dropped, ["dropped"])
-        self.assertEqual(gateway.confirm(decision, "approve", {"app": "firefox"}, 2).why, approvals.GONE)
+        self.assertEqual(gateway.confirm(decision, "approve", {"app": "firefox"}, 2, "save_file").why, approvals.GONE)
         self.assertEqual(gateway.broker.history[-1]["event"], "revoked")
 
     def test_reject_and_expiry_are_recorded(self):
@@ -558,7 +559,9 @@ class RuntimeTests(unittest.TestCase):
         with mock.patch("voice_os.runtime.drift", return_value=True):
             self.assertEqual(runtime.approve("approve"), STALE_LINE)
         self.assertEqual(ran, [])
-        self.assertEqual(self._names(runtime), ["requested", "authorized"])
+        # The grant it never used ends its action (the C2 review's C2-14; the auth review's L2).
+        self.assertEqual(self._names(runtime), ["requested", "authorized", "denied"])
+        self.assertEqual(runtime.gateway.effects.events[-1]["reason"], "changed")
         self.assertEqual(authz.outcomes(runtime.gateway.effects.events)[0].popitem()[1], "not_attempted")
 
     def test_no_record_no_effect_and_an_unhealthy_log_refuses_the_next_step_before_it_runs(self):
@@ -837,6 +840,147 @@ class GuardTests(unittest.TestCase):
                          ("failed", "interrupted"))
 
 
+class LowFindingTests(unittest.TestCase):
+    """The auth review's low findings L1–L8 and I2, each as it should be."""
+
+    def test_l1_a_revoked_or_stopped_grant_is_recorded_as_such_not_as_forged(self):
+        gateway = _gateway()
+        stopped = gateway.authorise(_request(capability="read_page", tier=0, effects=frozenset())).grant
+        revoked = gateway.authorise(_request()).grant
+        gateway.revoke(capability="open_app")
+        with self.assertRaises(authgate.Unauthorised), gateway.executing(revoked):
+            pass
+        gateway.stop()
+        with self.assertRaises(authgate.Stopped), gateway.executing(stopped):
+            pass
+        self.assertEqual([event["reason"] for event in _events(gateway, "denied")], ["revoked", "stopped"])
+
+    def test_l2_unused_and_expired_grants_are_released_with_an_end(self):
+        now = [0.0]
+        gateway = _gateway(clock=lambda: now[0])
+        for _ in range(50):
+            gateway.authorise(_request())
+        now[0] = 10_000.0
+        gateway.authorise(_request(capability="read_page", tier=0, effects=frozenset()))
+        self.assertEqual(len(gateway._live), 1)
+        self.assertEqual(len([event for event in _events(gateway, "denied") if event["reason"] == "expired"]), 50)
+        released = gateway.authorise(_request()).grant
+        gateway.release(released, "changed")
+        self.assertNotIn(released.grant_id, gateway._live)
+        self.assertEqual((_events(gateway)[-1]["event"], _events(gateway)[-1]["reason"]), ("denied", "changed"))
+        found, _conflicts = authz.outcomes(_events(gateway))
+        self.assertEqual(found[released.decision_id], "not_attempted")
+
+    def test_l2_a_runtime_step_that_returns_before_acting_releases_its_grant(self):
+        from tests.test_m1 import Desk
+        from voice_os.runtime import Runtime
+
+        capability = _capability("show_it", 1, lambda _a, _c: "Shown.")
+        object.__setattr__(capability, "target_kind", "window")
+        object.__setattr__(capability, "locate", lambda _a, _c: "There is no such window.")
+        runtime = Runtime(Desk(), CancelToken(), capabilities={capability.name: capability})
+        self.assertEqual(runtime.execute(_task("show_it", 1)), "There is no such window.")
+        self.assertEqual(runtime.gateway._live, {})
+        self.assertEqual((_events(runtime.gateway)[-1]["event"], _events(runtime.gateway)[-1]["reason"]),
+                         ("denied", "released"))
+
+    def test_l3_a_step_refused_at_the_effect_is_classed_blocked(self):
+        from tests.test_m1 import Desk
+        from voice_os.contracts import Outcome, classify
+        from voice_os.runtime import Runtime
+
+        ran: list[str] = []
+        capability = _capability("note_it", 1, lambda _a, _c: ran.append("ran") or "Noted.")
+        runtime = Runtime(Desk(), CancelToken(), capabilities={capability.name: capability})
+        runtime.gateway.effects.path = _folder(self) / authgate.EFFECTS_FILE
+
+        def broken(_fd: int) -> None:
+            raise OSError("disk full")
+
+        runtime.gateway.effects._sync = broken
+        self.assertEqual(runtime.execute(_task("note_it", 1)), authgate.UNRECORDED)
+        self.assertEqual(ran, [])
+        self.assertIs(classify(runtime.audit.records[-1]), Outcome.BLOCKED)
+        self.assertIs(classify({"approval": "spoken", "evidence": "no live grant", "verified": False}),
+                      Outcome.BLOCKED)
+
+    def test_l4_authorise_blocks_a_malformed_request_as_an_error(self):
+        gateway = _gateway()
+        decision = gateway.authorise(_request(effects=None))
+        self.assertEqual((decision.verdict, decision.reason, decision.grant), (Verdict.BLOCK, "error", None))
+
+    def test_l5_confirm_checks_the_tier_and_the_capability_it_is_given(self):
+        gateway = _gateway()
+        decision = gateway.authorise(_request(capability="send_message", tier=3))
+        self.assertEqual(gateway.confirm(decision, "approve submit", {"app": "firefox"}, None, "send_message"),
+                         authz.Refusal(approvals.CHANGED))
+        decision = gateway.authorise(_request(capability="save_file", tier=2))
+        with self.assertRaises(TypeError):
+            gateway.confirm(decision, "approve", {"app": "firefox"}, 2)  # type: ignore[call-arg]
+        self.assertEqual(gateway.confirm(decision, "approve", {"app": "firefox"}, 2, "open_app"),
+                         authz.Refusal(approvals.CHANGED))
+
+    def test_l6_a_code_tier_the_registry_raised_is_confirmed_at_the_raised_tier(self):
+        gateway = authgate.Gateway(Broker(), registry_tier=lambda name: 3 if name == "fill_form" else None)
+        decision = gateway.authorise(_request(owner="forms", capability="fill_form", tier_source="code", tier=2))
+        self.assertEqual((decision.verdict, decision.tier), (Verdict.ASK_NAMED, 3))
+        grant = gateway.confirm(decision, "approve submit", {"app": "firefox"}, authz.owner_tier("forms", "fill_form"),
+                                "fill_form")
+        self.assertIsInstance(grant, Grant)
+        self.assertEqual(grant.tier, 3)
+
+    def test_l7_a_deferred_decision_is_asked_once_and_never_after_stop(self):
+        broker = Broker()
+        lease_question = broker.ask("actor", capability="lease", arguments={}, tier=2, summary="fix", seconds=30.0)
+        broker.grant(lease_question, "approve", "lease", {}, 2)
+        broker.open_lease(lease_question, project="voice-os", capabilities=approvals.LEASABLE, uses=3, seconds=60.0)
+        gateway = authgate.Gateway(broker, registry_tier=lambda name: TIERS.get(name))
+        deferred = gateway.authorise(_request(capability="run_tests", tier=2, ask_now=False))
+        one = gateway.ask(deferred, arguments={"x": "1"}, summary="t", project="voice-os")
+        two = gateway.ask(deferred, arguments={"x": "2"}, summary="t", project="voice-os")
+        self.assertIsInstance(one.grant, Grant)
+        self.assertEqual((two.verdict, two.reason, two.grant), (Verdict.BLOCK, "used", None))
+        self.assertEqual(broker.lease.uses, 2)
+        gateway = _gateway()
+        deferred = gateway.authorise(_request(capability="save_file", tier=2, ask_now=False))
+        gateway.stop()
+        late = gateway.ask(deferred, arguments={"spec_digest": "x"}, summary="Save.")
+        self.assertEqual((late.verdict, late.reason, late.request), (Verdict.BLOCK, "stopped", None))
+        self.assertIsNone(gateway.broker.current)
+
+    def test_l8_the_holder_cannot_lengthen_its_grant_and_verified_takes_only_a_run(self):
+        import math
+
+        now = [0.0]
+        gateway = _gateway(clock=lambda: now[0])
+        grant = gateway.authorise(_request(lifetime=1.0)).grant
+        now[0] = 1_000.0
+        object.__setattr__(grant, "expires_at", math.inf)
+        with self.assertRaises(authgate.Unauthorised), gateway.executing(grant):
+            pass
+        self.assertEqual(_events(gateway, "denied")[-1]["reason"], "expired")
+        gateway = _gateway()
+        real = gateway.authorise(_request()).grant
+        with gateway.executing(real):
+            pass
+        forged = Grant("f" * 16, "runtime", Scope("open_app", "x"), 1, "auto", math.inf, decision_id=real.decision_id)
+        gateway.verified(forged, ok=True, level="effect")
+        gateway.verified(dataclasses.replace(real), ok=True, level="effect")
+        self.assertEqual(authz.outcomes(_events(gateway))[0][real.decision_id], "completed")
+        gateway.verified(real, ok=True, level="effect")
+        gateway.verified(real, ok=False, level="effect")
+        self.assertEqual(authz.outcomes(_events(gateway)), ({real.decision_id: "verified"}, {}))
+
+    def test_i2_revoking_a_waiting_question_ends_it_once(self):
+        gateway = _gateway()
+        dropped: list[str] = []
+        decision = gateway.authorise(_request(capability="save_file", tier=2, on_drop=lambda: dropped.append("x")))
+        gateway.revoke(capability="save_file")
+        denied = [(event["reason"], event["correlation_id"]) for event in _events(gateway, "denied")]
+        self.assertEqual(denied, [("revoked", decision.decision_id)])
+        self.assertEqual(dropped, ["x"])
+
+
 class FormsTests(unittest.TestCase):
     """A4: a form's fill and submit are decided, asked, confirmed and run through the gateway, with their events; the
     words in read-only and dry-run mode are today's (BC-3 holds already: read-only refuses before the ask)."""
@@ -909,7 +1053,8 @@ class FormsTests(unittest.TestCase):
         current[0] = replace(current[0], fields=_replacement(writes, Email=("text", False, "")))
         self.assertIn("changed", session.approve_fill())
         self.assertEqual(writes, [])
-        self.assertEqual(self._names(session), ["requested", "authorized"])
+        self.assertEqual(self._names(session), ["requested", "authorized", "denied"])
+        self.assertEqual(session.gateway.effects.events[-1]["reason"], "changed")
         self.assertEqual(list(authz.outcomes(session.gateway.effects.events)[0].values()), ["not_attempted"])
 
     def test_a_fill_whose_attempt_cannot_be_recorded_changes_nothing(self):

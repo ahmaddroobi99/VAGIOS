@@ -342,16 +342,20 @@ class FormSession:
             self._log("fill_form", 2, "The form was not changed.", False, f"approval {problem}", 0, "", "rejected")
             return "That approval is no longer valid. The form was not changed."
         if self.dry_run or self.read_only:
+            self.gateway.release(grant)
             self._log("fill_form", 2, "The form was not changed.", False, "not applied", 0, "", "rejected")
             return "Read only mode will not fill the form." if self.read_only else "The form would not change."
         try:
             current = self.inspect()
         except FormNote as exc:
+            self.gateway.release(grant)
             return exc.message
         if current.pid != proposal.pid or not pid_allowed(current.pid, self.command_line):
+            self.gateway.release(grant, "changed")
             self._log("fill_form", 2, "The form is not in focus.", False, "focus refused", 0, "", "rejected")
             return "The form is not in focus."
         if self._form_target(current) != proposal.target:
+            self.gateway.release(grant, "changed")
             self._log("fill_form", 2, "The form changed. I have not filled it.", False, "form target changed", 0, "",
                       "rejected")
             return _FILL_CHANGED
@@ -417,26 +421,32 @@ class FormSession:
             self._log("submit_form", 3, "The form was not submitted.", False, f"approval {problem}", 0, "", "rejected")
             return "That approval is no longer valid. I have not submitted the form."
         if self.dry_run or self.read_only:
+            self.gateway.release(grant)
             self._log("submit_form", 3, "The form was not submitted.", False, "not clicked", 0, "", "rejected")
             return "Read only mode will not submit the form." if self.read_only else "The form would not be submitted."
         try:
             current = self.inspect()
         except FormNote as exc:
+            self.gateway.release(grant)
             return exc.message
         if current.pid != pid or not pid_allowed(current.pid, self.command_line):
+            self.gateway.release(grant, "changed")
             self._log("submit_form", 3, "The form is not in focus.", False, "focus refused", 0, "", "rejected")
             return "The form is not in focus."
         if self._form_target(current) != target:
+            self.gateway.release(grant, "changed")
             self._log("submit_form", 3, "The form changed. I have not submitted it.", False,
                       "form target changed", 0, "", "rejected")
             return "The form changed. Ask to submit again so I can check the new form. I have not submitted it."
         button = _submit_button(current)
         if button is None or not callable(button.press):
+            self.gateway.release(grant, "changed")
             self._log("submit_form", 3, "There is no submit button.", False, "not clicked", 0, "", "rejected")
             return "There is no submit button."
         before = _Seen.of(current)
         if self._stopped():
             # Stop came while the form was read for the press: nothing is pressed, as dictation's Enter is not.
+            self.gateway.release(grant, "stopped")
             self._log("submit_form", 3, "Stopped. I have not submitted the form.", False, "cancelled", 0, "", "spoken")
             return "Stopped. I have not submitted the form."
         # Pressed once, holding its grant; whatever is seen afterwards, never again for this approval. Stop is looked

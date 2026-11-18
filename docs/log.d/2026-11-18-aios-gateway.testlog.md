@@ -59,3 +59,7 @@ the lock itself.
 | M3 | `pytest tests/test_authgate.py` form_submit form_fill_target revision m2 cancel_safety step_tokens c1_contracts supervise | PASS, 218 passed, 1318 subtests |
 | M3, against `b804423` | `GuardTests` copied into the export | FAIL as meant: 7 of 10 (the literal pin, the off-mode check and one test's parent pass there, as pins do) |
 | M3 | `scripts/gate.py --targeted` | PASS (exit 0, every check) |
+| lows | `pytest tests/test_authgate.py tests/test_effect_events.py` | PASS, 92 passed, 98 subtests (two earlier tests now expect the abandoned grant's `denied changed`) |
+| lows | the T6 suites and the reached ones (m2 … fileops, 23 files) | PASS, 602 passed, 1883 subtests |
+| lows, against `b804423` | `LowFindingTests` copied into the export | FAIL as meant: 10 of 10 |
+| lows | `scripts/gate.py --targeted` | PASS (exit 0, every check) |

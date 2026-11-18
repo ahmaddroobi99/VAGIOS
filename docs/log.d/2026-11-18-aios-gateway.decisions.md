@@ -156,3 +156,16 @@ source, the alternatives, the reason. "For Ahmad to confirm" marks a reading of 
     it may have been done. Check it before you ask again." Its evidence, "permission ended part way", is in
     `contracts._UNCONFIRMED` (an unknown outcome, never tried again); the writer keeps the revision for undo. `EXEMPT`
     is pinned by literal; `require` is tested in off, observe and enforce mode.
+17. **The low findings L1–L8 and I2, all fixed (L3 was small).** L1: grants removed by `revoke` and Stop are kept
+    (bounded) and refused as `revoked` / `stopped`, not `forged`. L2: `Gateway.release(grant, reason)` ends a grant its
+    caller will not use (the runtime's target unavailable, preview not ready, prepared spec, target or desktop
+    changed; the forms' form gone, out of focus, changed, no button, Stop before the press) with `denied` (`released`
+    or `changed`) when it never ran, and `_issue` sweeps expired grants, writing `denied expired`. L3: "no live grant"
+    and "effect log unavailable" join `contracts._NOT_RUN`, so such a step reads BLOCKED. L4: everything in
+    `authorise` is inside its `try` (a malformed request is `BLOCK error`). L5: `confirm`'s `capability_now` is
+    required, and a tier the caller could not compute is a changed action. L6: `confirm` raises the tier as the
+    decision did (to the registered tier), so a raised code tier can be confirmed. L7: a deferred decision is asked
+    once (`BLOCK used`) and never after a Stop since it was made (`Decision.generation`, `BLOCK stopped`). L8: the
+    gateway's own record (`_Live`) holds a grant's expiry, tier and effects, so changing the token changes nothing,
+    and `verified` writes only for a grant whose run this gateway completed (by identity). I2: `revoke` settles a
+    waiting question once (`revoked`), before its dropped hook, which then adds nothing.

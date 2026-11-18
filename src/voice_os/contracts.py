@@ -68,7 +68,10 @@ STALE_SPEC = "spec no longer matches the registry"
 STALE_CONTEXT = "context stale"
 _NOT_RUN = frozenset(
     {"dry run", "read only", "blocked", "unknown capability", "arguments do not match", "privileged argument",
-     STALE_SPEC, "target changed", "target unavailable", STALE_CONTEXT}
+     STALE_SPEC, "target changed", "target unavailable", STALE_CONTEXT,
+     # RFC-01's gateway refused it at the effect, before it began: no live grant, or no record of the attempt
+     # could be kept (voice_os.authgate.Unauthorised, Unrecorded; the auth review's L3).
+     "no live grant", "effect log unavailable"}
 )
 # The key may already have been pressed or the work may have started. A click after which its window was no longer
 # shown (voice_os.clicks) may have done anything.

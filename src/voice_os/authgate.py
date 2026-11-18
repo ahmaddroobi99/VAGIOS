@@ -306,8 +306,15 @@ GRACE = 30.0
 
 @dataclass
 class _Live:
+    """The gateway's own record of a live grant (the auth review's L8): its expiry, tier and effects are read from
+    here, never from the token its holder keeps, so changing the token's fields changes nothing."""
+
     grant: Grant
     uses: int
+    expires_at: float
+    tier: int
+    effects: frozenset[str]
+    attempts: int = 0
 
 
 class Gateway:
@@ -338,6 +345,12 @@ class Gateway:
         # last Stop issues nothing and starts nothing; and the grants Stop removed, so they are refused as stopped.
         self._stops = 0
         self._stopped_grants: deque[Grant] = deque(maxlen=256)
+        # The grants revoke removed (refused as revoked, the auth review's L1), the decisions already asked (a
+        # deferred decision is asked once, L7), and the grants whose run completed, which alone ``verified`` takes
+        # (L8).
+        self._revoked_grants: deque[Grant] = deque(maxlen=256)
+        self._asked_once: deque[str] = deque(maxlen=256)
+        self._ran: dict[str, Grant] = {}
         self._revoked: set[tuple[str | None, str | None]] = set()
         # The decision behind each question that waits, by its request id (for confirm's and reject's events).
         self._asked: dict[str, Decision] = {}
@@ -367,15 +380,18 @@ class Gateway:
         is a block ("error"). Every decision is recorded: ``requested``, then ``authorized`` or ``denied``."""
         decision_id = uuid.uuid4().hex[:16]
         stops = self._stops
-        request = _contracted(request)
-        self._write("requested", request, decision_id, tier=request.tier, verdict=_verdict_of(request),
-                    digest=_digest(request.arguments))
         try:
-            decision = self._decide(request, decision_id, stops)
+            request = _contracted(request)
+            self._write("requested", request, decision_id, tier=request.tier, verdict=_verdict_of(request),
+                        digest=_digest(request.arguments))
+            decision = replace(self._decide(request, decision_id, stops), generation=stops)
         except Exception:
-            decision = Decision(Verdict.BLOCK, NEVER, "error", decision_id, asked=request)
+            decision = Decision(Verdict.BLOCK, NEVER, "error", decision_id, asked=request, generation=stops)
         if decision.grant is None and decision.request is None and decision.verdict not in ASKS:
-            self._refused(request, decision)
+            try:
+                self._refused(request, decision)
+            except Exception:
+                self.effects.healthy = False
         return decision
 
     def ask(self, decision: Decision, *, arguments: Mapping[str, Any], summary: str,
@@ -387,8 +403,17 @@ class Gateway:
         if decision.verdict not in ASKS or asked is None or decision.request is not None or decision.grant is not None:
             return decision
         request = replace(asked, arguments=arguments, summary=summary, on_drop=on_drop, project=project)
+        with self._lock:
+            again = decision.decision_id in self._asked_once
+            self._asked_once.append(decision.decision_id)
+        if again or decision.generation != self._stops:
+            # Asked once only (two questions, or two lease uses, for one decision), and never after a Stop that came
+            # since it was decided (the auth review's L7).
+            later = replace(decision, verdict=Verdict.BLOCK, reason="used" if again else "stopped", asked=request)
+            self._refused(request, later)
+            return later
         try:
-            later = self._ask(request, decision, self._stops)
+            later = self._ask(request, decision, decision.generation)
         except Exception:
             later = replace(decision, verdict=Verdict.BLOCK, reason="error", asked=request)
         if later.grant is None and later.request is None:
@@ -396,10 +421,12 @@ class Gateway:
         return later
 
     def confirm(self, waiting: Decision | Request | None, phrase: str, arguments_now: Mapping[str, Any],
-                tier_now: int | None, capability_now: str | None = None) -> Grant | Refusal:
+                tier_now: int | None, capability_now: str) -> Grant | Refusal:
         """The person's words for the question that waits: Broker.grant with what the caller prepared again now, the
-        arguments and the tier (RFC-01 §4.3; the capability too, when given); its refusal unchanged, or "revoked"; on
-        success a spoken grant. A question the gateway did not ask is gone (deny by default)."""
+        arguments, the tier and the capability (RFC-01 §4.3); its refusal unchanged, or "revoked" or "stopped"; on
+        success a spoken grant. A question the gateway did not ask is gone (deny by default). A tier the caller could
+        not compute (None) is a changed action, never a tier left unchecked (the auth review's L5); a tier is raised as
+        the decision raised it: to the capability's registered tier (L6)."""
         stops = self._stops
         request = waiting.request if isinstance(waiting, Decision) else waiting
         decision = self._asked.get(request.request_id) if request is not None else None
@@ -409,19 +436,26 @@ class Gateway:
             if self.broker.reject(request):
                 self._settle(request, "revoked")
             return Refusal("revoked")
-        capability = capability_now if capability_now is not None else request.capability
-        problem = self.broker.grant(request, phrase, capability, arguments_now, tier_now)
+        tier = _NO_TIER if type(tier_now) is not int else tier_now
+        try:
+            registered = self.registry_tier(capability_now) if tier != _NO_TIER else None
+        except Exception:
+            tier, registered = _NO_TIER, None
+        if registered is not None:
+            tier = max(tier, registered)
+        problem = self.broker.grant(request, phrase, capability_now, arguments_now, tier)
         if problem:
             if problem != PHRASE:
                 self._settle(request, problem)
             return Refusal(problem)
-        self._asked.pop(request.request_id, None)
         grant = self._issue(decision.asked, decision.decision_id, request.tier, "spoken", _digest(arguments_now),
                             verdict=decision.verdict, approval=request.request_id, stops=stops)
         if grant is None:
             # Stop came while the words were granted: nothing is issued after it (RFC-01 §4.5).
             self._settle(request, "stopped")
             return Refusal("stopped")
+        with self._lock:
+            self._asked.pop(request.request_id, None)
         return grant
 
     def reject(self, waiting: Decision | Request | None) -> bool:
@@ -444,7 +478,7 @@ class Gateway:
                     if (capability is None or live.grant.scope.capability == capability)
                     and (owner is None or live.grant.owner == owner)]
             for grant_id in gone:
-                del self._live[grant_id]
+                self._revoked_grants.append(self._live.pop(grant_id).grant)
             self._revoked.add((capability, owner))
         removed = len(gone)
         waiting = self.broker.current
@@ -453,14 +487,29 @@ class Gateway:
             on_drop = waiting.on_drop
             if self.broker.reject(waiting):
                 removed += 1
+                # Its one end is revoked (the auth review's I2): settled first, so its dropped hook adds none.
+                self._settle(waiting, "revoked")
                 if on_drop is not None:
                     on_drop()
-                self._settle(waiting, "revoked")
         lease = self.broker.lease
         if lease is not None and owner in {None, "runtime"} and (capability is None or capability in lease.capabilities):
             self.broker.end_lease("revoked")
         self.broker.note("revoked", owner=owner or "", capability=capability or "", tier=0)
         return removed
+
+    def release(self, grant: Grant | None, reason: str = "released") -> None:
+        """Give up a grant its caller will not use (it returned before acting: a target gone or changed, a form not in
+        focus, …): removed from the table, and, when it never ran, its action ends with ``denied`` and ``reason``
+        ("released" or "changed"; the auth review's L2, the C2 review's C2-14)."""
+        if not isinstance(grant, Grant):
+            return
+        with self._lock:
+            live = self._live.get(grant.grant_id)
+            if live is None or live.grant is not grant:
+                return
+            del self._live[grant.grant_id]
+        if live.attempts == 0:
+            self._grant_write("denied", grant, reason, authorization="refused")
 
     def stop(self, reason: str = "stopped") -> None:
         """Stop: what waits is dropped and its owner forgets it, the lease ends (Broker.cancel), every live grant is
@@ -489,16 +538,16 @@ class Gateway:
         and recorded ``failed`` with reason ``interrupted``: part of the effect may have been done."""
         scope = None if effect_scope is None else frozenset(effect_scope)
         with self._lock:
-            reason = self._spend(grant, scope)
+            reason, record = self._spend(grant, scope)
             stops = self._stops
         if reason:
             self._grant_write("denied", grant, reason, authorization="refused")
             if reason == "stopped":
                 raise Stopped()
             raise Unauthorised(f"grant {reason}")
-        assert isinstance(grant, Grant)
+        assert isinstance(grant, Grant) and record is not None
         attempted = self._grant_write("attempted", grant, "ok", execution="started", durable=True)
-        if not attempted and _needs_record(grant.tier, grant.effects):
+        if not attempted and _needs_record(record.tier, record.effects):
             raise Unrecorded()
         with self._lock:
             moved = self._stops != stops or self._is_revoked(grant.scope.capability, grant.owner)
@@ -512,7 +561,7 @@ class Gateway:
             with self._lock:
                 return active[0] and self._stops == stops and not self._is_revoked(capability, owner)
 
-        token = _CURRENT.set(_Held(grant, grant.effects if scope is None else scope, live))
+        token = _CURRENT.set(_Held(grant, record.effects if scope is None else scope, live))
         try:
             yield
         except BaseException as error:
@@ -527,6 +576,10 @@ class Gateway:
             raise
         else:
             self._grant_write("completed", grant, "ok", execution="returned")
+            with self._lock:
+                self._ran[grant.grant_id] = grant
+                while len(self._ran) > 256:
+                    self._ran.pop(next(iter(self._ran)))
             if grant.rollback and grant.rollback != grant.scope.capability:
                 with self._lock:
                     self._done.append((grant.scope.capability, grant.decision_id))
@@ -539,6 +592,12 @@ class Gateway:
         its level; for an undo, then ``rolled_back`` or ``rollback_failed`` naming the action it undid, when known."""
         if not isinstance(grant, Grant):
             return
+        with self._lock:
+            ran = self._ran.get(grant.grant_id)
+            if ran is grant:
+                del self._ran[grant.grant_id]
+        if ran is not grant:
+            return  # not a run this gateway completed (a copy, a forgery, or verified already): nothing is recorded
         self._grant_write("verified" if ok else "verification_failed", grant, "ok" if ok else "not_verified",
                           execution="returned", verification="proved" if ok else "not_proved", verify_level=level)
         self._undo_ended(grant, proved=ok, reason="ok" if ok else "not_verified")
@@ -642,31 +701,43 @@ class Gateway:
         with self._lock:
             if self._stops != stops:
                 return None
-            self._live[grant.grant_id] = _Live(grant, uses)
+            now = self.clock()
+            expired = [live for live in self._live.values() if now > live.expires_at]
+            for live in expired:
+                del self._live[live.grant.grant_id]
+            self._live[grant.grant_id] = _Live(grant, uses, grant.expires_at, grant.tier, frozenset(grant.effects))
+        for live in expired:
+            # Grants nobody used before they ran out (L2): ended, so the table does not grow for the session.
+            if live.attempts == 0:
+                self._grant_write("denied", live.grant, "expired", authorization="refused")
         self._grant_write("authorized", grant, "lease" if via == "lease" else "spoken" if via == "spoken" else "ok")
         return grant
 
-    def _spend(self, grant: Grant | None, scope: frozenset[str] | None = None) -> str:
-        """Spend one use of ``grant``, or why it may not act ("forged", "used", "stopped", "expired", "revoked", or
-        "scope" for an effect scope wider than it declares, which spends nothing); under the lock."""
+    def _spend(self, grant: Grant | None, scope: frozenset[str] | None = None) -> tuple[str, _Live | None]:
+        """Spend one use of ``grant`` and give its record, or why it may not act ("forged", "used", "stopped",
+        "expired", "revoked", or "scope" for an effect scope wider than it declares, which spends nothing); under the
+        lock."""
         live = self._live.get(grant.grant_id) if isinstance(grant, Grant) else None
         if live is None or live.grant is not grant:
             if any(removed is grant for removed in self._stopped_grants):
-                return "stopped"
-            return "used" if any(spent is grant for spent in self._spent) else "forged"
+                return "stopped", None
+            if any(removed is grant for removed in self._revoked_grants):
+                return "revoked", None
+            return "used" if any(spent is grant for spent in self._spent) else "forged", None
         assert grant is not None
-        if self.clock() > grant.expires_at:
+        if self.clock() > live.expires_at:
             del self._live[grant.grant_id]
-            return "expired"
+            return "expired", None
         if self._is_revoked(grant.scope.capability, grant.owner):
-            return "revoked"
-        if scope is not None and not scope <= live.grant.effects:
-            return "scope"
+            return "revoked", None
+        if scope is not None and not scope <= live.effects:
+            return "scope", None
         live.uses -= 1
+        live.attempts += 1
         if live.uses <= 0:
             del self._live[grant.grant_id]
             self._spent.append(grant)
-        return ""
+        return "", live
 
     def _is_revoked(self, capability: str, owner: str) -> bool:
         return any((scope_capability is None or scope_capability == capability)
@@ -692,12 +763,14 @@ class Gateway:
         """A question that ended without a grant: its ``denied``."""
         with self._lock:
             decision = self._asked.pop(request.request_id, None)
-        asked = decision.asked if decision is not None else None
+        if decision is None:
+            return  # settled already (revoke's own end comes before its dropped hook), or never asked here
+        asked = decision.asked
         self._safe(lambda: effect_event(
             "denied", ts=now(), event_id=uuid.uuid4().hex,
-            correlation_id=decision.decision_id if decision is not None else "", owner=request.owner,
+            correlation_id=decision.decision_id, owner=request.owner,
             capability=request.capability, tier=request.tier,
-            verdict=decision.verdict if decision is not None else "", authorization="refused",
+            verdict=decision.verdict, authorization="refused",
             approval=request.request_id, effects=asked.effects if asked else (),
             category=asked.category if asked else "", reversible=asked.reversible if asked else "",
             rollback=asked.rollback if asked else "", task_id=request.task_id, step_id=request.step_id,
@@ -755,6 +828,10 @@ def _contracted(request: AuthorisationRequest) -> AuthorisationRequest:
         return request
     effects, category, reversible = contract
     return replace(request, effects=frozenset(effects), category=category, reversible=reversible)
+
+
+# A tier no capability has: what confirm hands the broker for a tier the caller could not compute, so it is CHANGED.
+_NO_TIER = -1
 
 
 def _needs_record(tier: int, effects: frozenset[str]) -> bool:
