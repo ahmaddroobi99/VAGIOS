@@ -16,6 +16,7 @@ from voice_os.listen import capture_devices, run_voice
 from voice_os.paths import AUDIT, COMMAND_MODEL, MODEL, SESSION
 from voice_os.speech import speak, voice_label
 from voice_os.stt import Transcriber, ensure_model
+from voice_os.theater import cli as theater_cli
 
 # "continue the plan" on the command line while the window keeps a plan.
 WINDOW_PLAN = ("The unfinished plan belongs to the Voice OS window. Say continue the plan there; the command line "
@@ -42,6 +43,8 @@ def main(argv: list[str] | None = None) -> int:
     pairing = sub.add_parser("bridge", help="The Voice OS Bridge add-on for Firefox pages: on, off, status, pair.")
     pairing.add_argument("choice", choices=("on", "off", "status", "pair"))
 
+    theater_cli.configure(sub.add_parser("theater", help=theater_cli.HELP, description=theater_cli.HELP))
+
     run = sub.add_parser("run", help="Run one phrase as if it had been spoken.")
     # SUPPRESS: a subcommand's own default would overwrite the flag given before "run", so
     # "voice-os --dry-run run …" acted on the real desktop until 2026-11-01.
@@ -65,6 +68,8 @@ def main(argv: list[str] | None = None) -> int:
             return _lifecycle(command, args)
         if command == "bridge":
             return _bridge(args.choice)
+        if command == "theater":
+            return theater_cli.run(args)
         if command == "run":
             return _run(
                 " ".join(args.phrase),
