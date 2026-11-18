@@ -24,8 +24,9 @@ STDLIB = frozenset(sys.stdlib_module_names)
 
 # What each package may import from Voice OS outside itself, by module (None: any module of the package).
 ALLOWED: dict[str, dict[str | None, frozenset[str]]] = {
-    "studio": {None: frozenset({"voice_os.paths"}), "web": frozenset({"voice_os.paths", "voice_os.files"})},
-    "theater": {None: frozenset({"voice_os.paths"})},
+    "studio": {None: frozenset({"voice_os.paths"}), "web": frozenset({"voice_os.paths", "voice_os.files"}),
+               "gitcmd": frozenset({"voice_os.paths", "voice_os.readgit"})},
+    "theater": {None: frozenset({"voice_os.paths"}), "source": frozenset({"voice_os.paths", "voice_os.readgit"})},
     "console": {None: frozenset({"voice_os.paths", "voice_os.contracts"}),
                 "catalog": frozenset({"voice_os.paths", "voice_os.contracts", "voice_os.packs",
                                       "voice_os.installcap"}),
@@ -114,15 +115,24 @@ class IsolationTests(unittest.TestCase):
                             calls += 1
         self.assertGreaterEqual(calls, 8, "the scan found the Studio's and the Theater's git commands")
 
-    def test_the_git_readers_refuse_remote_protocols_and_keep_the_working_tree(self) -> None:
-        studio = (SRC / "studio" / "gitcmd.py").read_text(encoding="utf-8")
-        self.assertIn('"protocol.allow=never"', studio)
-        self.assertIn('"core.fsmonitor=false"', studio)
-        theater = (SRC / "theater" / "source.py").read_text(encoding="utf-8")
-        self.assertIn('"core.fsmonitor=false"', theater)
-        for text in (studio, theater):
-            for verb in ("checkout", "reset", "clean", "stash", "fetch", "pull", "push", "commit", "merge"):
-                self.assertNotIn(f'"{verb}"', text)
+    def test_the_git_readers_go_through_the_hardened_reader(self) -> None:
+        # Review of fb898c3: a repository's own config ran a program (log.showSignature + gpg.program; a partial
+        # clone's lazy fetch through core.sshCommand). Both readers must use voice_os.readgit.prepare.
+        from voice_os import readgit
+
+        for where in ("studio/gitcmd.py", "theater/source.py"):
+            with self.subTest(module=where):
+                text = (SRC / where).read_text(encoding="utf-8")
+                self.assertIn("readgit.prepare(", text)
+                for verb in ("checkout", "reset", "clean", "stash", "fetch", "pull", "push", "commit", "merge"):
+                    self.assertNotIn(f'"{verb}"', text)
+        config = dict(readgit.SAFE_CONFIG)
+        for key, value in (("protocol.allow", "never"), ("core.fsmonitor", "false"), ("log.showSignature", "false"),
+                           ("gpg.program", "false"), ("core.sshCommand", "false"), ("core.hooksPath", "/dev/null")):
+            with self.subTest(key=key):
+                self.assertEqual(config.get(key), value)
+        self.assertEqual(readgit.environment({"GIT_DIR": "/elsewhere"}).get("GIT_NO_LAZY_FETCH"), "1")
+        self.assertNotIn("GIT_DIR", readgit.environment({"GIT_DIR": "/elsewhere"}))
 
     def test_the_console_answers_only_get(self) -> None:
         server = (SRC / "console" / "server.py").read_text(encoding="utf-8")

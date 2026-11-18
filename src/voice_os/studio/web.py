@@ -85,6 +85,10 @@ def checked_folder(raw: str, home: Path) -> Path:
         raise Refused(403, "only a folder inside the home folder can be analysed")
     if not resolved.is_dir():
         raise Refused(400, "not a folder")
+    from voice_os.studio import gitcmd
+
+    if gitcmd.git_outside(resolved, base):
+        raise Refused(403, "its git repository lives outside the home folder")
     return resolved
 
 

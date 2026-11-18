@@ -16,6 +16,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
+from voice_os import readgit
 from voice_os.theater.design import Design, Module
 
 HEX = re.compile(r"^[0-9a-f]{7,40}$")
@@ -68,16 +69,22 @@ class ProjectSource:
 
     def __init__(self, design: Design) -> None:
         self.design = design
+        # The root comes from a Studio snapshot in the private state folder; the Studio analyses only folders (and
+        # git folders) inside the home folder (voice_os.studio.web.checked_folder).
         self.root = Path(design.root) if design.root and Path(design.root).is_absolute() else None
         self.commit = design.version.commit
         self.mode = self._mode()
 
     def _git(self, *args: str) -> bytes | None:
+        """git through voice_os.readgit.prepare: nothing the project's configuration names runs, no transport, no
+        lazy fetch (review of fb898c3: a partial clone's fetch ran the repository's core.sshCommand)."""
         assert self.root is not None
-        environment = {**os.environ, "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0"}
+        prepared = readgit.prepare(self.root, args, os.environ)
+        if isinstance(prepared, str):
+            return None
         try:
-            done = subprocess.run(["git", "-C", str(self.root), "-c", "core.fsmonitor=false", *args],
-                                  capture_output=True, timeout=GIT_TIMEOUT, env=environment, check=False)
+            done = subprocess.run(prepared.argv, capture_output=True, timeout=GIT_TIMEOUT, env=prepared.env,
+                                  stdin=subprocess.DEVNULL, check=False)
         except (OSError, subprocess.SubprocessError):
             return None
         return done.stdout if done.returncode == 0 else None
@@ -143,7 +150,7 @@ class ProjectSource:
         text: str | None = None
         source = self.mode
         if self.mode == "git":
-            data = self._git("show", f"{self.commit}:{path}")
+            data = self._git("show", f"{self.commit}:./{path}")
             if data is not None:
                 text = _decode(data[:MAX_READ])
                 if text is None:
