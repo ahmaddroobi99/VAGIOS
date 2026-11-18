@@ -610,6 +610,7 @@ PACK = Pack(
             target_kind="window",
             expects="Where the {label} control is on the screen is said.",
             retry_limit=0,
+            effects=frozenset(),
         ),
     ),
     match=match,

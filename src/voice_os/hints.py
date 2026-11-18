@@ -652,6 +652,7 @@ PACK = Pack(
             target_kind="window",
             expects="Numbers are drawn over the controls of the window in use.",
             retry_limit=0,
+            effects=frozenset(),
         ),
         PackCapability(
             name="hide_hints",
@@ -668,6 +669,7 @@ PACK = Pack(
             target_kind="none",
             expects="No numbers are drawn or kept.",
             retry_limit=0,
+            effects=frozenset(),
         ),
         PackCapability(
             name="click_hint",
@@ -686,6 +688,7 @@ PACK = Pack(
             target_kind="window",
             expects="The control that number {number} stood for was clicked, and the window changed.",
             retry_limit=0,
+            effects=frozenset({"pointer"}),
         ),
     ),
     match=match,

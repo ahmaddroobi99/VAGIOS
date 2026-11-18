@@ -1162,6 +1162,7 @@ PACK = Pack(
             target_kind="window",
             expects="The options the window shows are said.",
             retry_limit=0,
+            effects=frozenset(),
         ),
         PackCapability(
             name="choose_option",
@@ -1184,6 +1185,7 @@ PACK = Pack(
             bind=sends_binder("choose_option"),
             tier_of=route_tier,
             bound_arguments=SENDS_BOUND,
+            effects=frozenset({"cloud_send", "pointer"}),
         ),
         PackCapability(
             name="theme_status",
@@ -1200,6 +1202,7 @@ PACK = Pack(
             target_kind="window",
             expects="VS Code's color theme is said.",
             retry_limit=0,
+            effects=frozenset(),
         ),
         PackCapability(
             name="open_best",
@@ -1221,6 +1224,7 @@ PACK = Pack(
             bind=sends_binder("open_best"),
             tier_of=route_tier,
             bound_arguments=SENDS_BOUND,
+            effects=frozenset({"cloud_send", "keys", "network", "pointer", "spawn"}),
         ),
         PackCapability(
             name="search_here",
@@ -1238,6 +1242,7 @@ PACK = Pack(
             target_kind="window",
             expects="VS Code's extensions list shows the search for {text}.",
             retry_limit=0,
+            effects=frozenset({"clipboard", "keys", "network", "pointer", "type"}),
         ),
         PackCapability(
             name="open_option",
@@ -1256,6 +1261,7 @@ PACK = Pack(
             target_kind="window",
             expects="The chosen item is open.",
             retry_limit=0,
+            effects=frozenset({"keys", "network", "pointer", "spawn"}),
         ),
         # Goals of tier 2 and 3 are read inside "Say approve to …", so they stay lower case.
         PackCapability(
@@ -1274,6 +1280,7 @@ PACK = Pack(
             target_kind="window",
             expects="The chosen VS Code extension shows as installed.",
             retry_limit=0,
+            effects=frozenset({"file_write", "network", "pointer"}),
         ),
         PackCapability(
             name="use_option",
@@ -1291,6 +1298,7 @@ PACK = Pack(
             target_kind="window",
             expects="The chosen theme is VS Code's color theme.",
             retry_limit=0,
+            effects=frozenset({"clipboard", "keys", "pointer", "type"}),
         ),
     ),
     match=match,

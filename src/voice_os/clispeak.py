@@ -507,6 +507,7 @@ PACK = Pack(
             target_kind="project",
             expects="The command's answer is said and its whole output is kept in a log.",
             retry_limit=0,
+            effects=frozenset({"spawn"}),
         ),
     ),
     match=match,

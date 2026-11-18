@@ -1550,6 +1550,7 @@ PACK = Pack(
             target_kind="window",
             expects="The app, file or page in use is said.",
             retry_limit=0,
+            effects=frozenset(),
         ),
         PackCapability(
             name="read_explorer",
@@ -1567,6 +1568,7 @@ PACK = Pack(
             target_kind="window",
             expects="The lines of VS Code's side bar are said.",
             retry_limit=0,
+            effects=frozenset(),
         ),
         PackCapability(
             name="read_status_bar",
@@ -1584,6 +1586,7 @@ PACK = Pack(
             target_kind="window",
             expects="The items of VS Code's status bar are said.",
             retry_limit=0,
+            effects=frozenset(),
         ),
         PackCapability(
             name="read_window_tabs",
@@ -1601,6 +1604,7 @@ PACK = Pack(
             target_kind="window",
             expects="The names of the tabs of the window in use are said.",
             retry_limit=0,
+            effects=frozenset(),
         ),
     ),
     match=match,

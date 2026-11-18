@@ -2,9 +2,9 @@
 
 Besides its tier, what a step or question changes decides what read-only and dry-run mode allow (F1, 2026-11-13):
 
-- A capability of tier 0 that changes what Voice OS keeps (``Capability.stores``: a memory forgotten or corrected) is
-  blocked in read-only mode like a step above tier 0, though it needs no approval in ordinary mode. A dry run
-  previews every step, so it runs none of them.
+- A capability of tier 0 that changes what Voice OS keeps (the ``memory`` effect of ``Capability.effects``: a memory
+  forgotten or corrected) is blocked in read-only mode like a step above tier 0, though it needs no approval in
+  ordinary mode. A dry run previews every step, so it runs none of them.
 - A question of the actor's own (``Actor._ask_confirm``) is classed in ``ACTOR_QUESTIONS``. One whose approve changes
   something itself (``EFFECT``: stored tasks deleted, a schedule kept, a leased job, a stopped task's record moved
   on, a draft sent to cloud models) is refused in both modes before it is asked. One whose approve only hands steps to the runtime, whose gate
@@ -69,7 +69,8 @@ ACTOR_QUESTIONS: dict[str, str] = {
 
 
 def gate(tier: int, *, read_only: bool, dry_run: bool, stores: bool = False) -> str:
-    """Return allow, preview, confirm, confirm_echo, or block. ``stores``: the step changes what Voice OS keeps."""
+    """Return allow, preview, confirm, confirm_echo, or block. ``stores``: the step changes what Voice OS keeps (its
+    capability declares the ``memory`` effect, voice_os.authz; Runtime._begin_step passes it)."""
     if tier >= 4:
         return "block"
     if dry_run:

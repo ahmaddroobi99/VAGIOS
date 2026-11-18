@@ -37,7 +37,7 @@ from voice_os.task import Task
 
 # The contract every capability states (voice_os.contracts); these fakes only stand in for one.
 FAKE_CONTRACT = {"verify_level": "self_reported", "method": "read", "target_kind": "none",
-                 "expects": "The fake step says what it did."}
+                 "expects": "The fake step says what it did.", "effects": frozenset()}
 
 # Found before any test narrows PATH (the app-menu fixture does).
 SLEEP = shutil.which("sleep") or "/bin/sleep"

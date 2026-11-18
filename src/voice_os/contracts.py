@@ -47,6 +47,8 @@ from enum import Enum
 from types import MappingProxyType
 from typing import Any
 
+from voice_os.authz import CONTRACT_SCHEMA, EFFECT_KINDS, EffectKind
+
 
 class Outcome(str, Enum):
     SUCCEEDED = "succeeded"
@@ -186,10 +188,16 @@ _PLACEHOLDER = re.compile(r"\{([a-z0-9_]+)\}")
 
 
 def contract_problem(tier: int, retry_limit: int, idempotent: object, verify_level: object, method: object,
-                     expects: object, target_kind: object, arguments: frozenset[str]) -> str:
+                     expects: object, target_kind: object, arguments: frozenset[str], *, effects: object) -> str:
     """Why a capability's contract cannot stand, or "": a value outside its closed set, no expected outcome, an
     outcome naming an argument the capability does not take, a tier 3 step marked idempotent (it submits, sends,
-    deletes, publishes or installs: never repeated), or retries for a step that is not idempotent or above tier 1."""
+    deletes, publishes or installs: never repeated), retries for a step that is not idempotent or above tier 1, or
+    effects that are not a frozenset of voice_os.authz's kinds (the empty set states it only reads or computes)."""
+    if not isinstance(effects, frozenset):
+        return "effects must be a frozenset of effect kinds (frozenset() for an action that only reads or computes)"
+    unknown_effects = sorted(str(kind) for kind in effects - EFFECT_KINDS)
+    if unknown_effects:
+        return f"effect {unknown_effects[0]!r} is not one of {sorted(EFFECT_KINDS)}"
     if not isinstance(idempotent, bool):
         return "idempotent must be true or false"
     if verify_level not in VERIFY_LEVELS:
@@ -231,6 +239,11 @@ class Capability:
     method: str = field(kw_only=True)
     expects: str = field(kw_only=True)
     target_kind: str = field(kw_only=True)
+    # What it does to the world (voice_os.authz.EffectKind, C1.1), every kind it may use for any arguments; the empty
+    # set states that it only reads or computes on this machine. ``memory``: it changes what Voice OS keeps about the
+    # person, so read-only mode blocks it even at tier 0 (voice_os.policy.gate). Runtime._log writes them into each
+    # record of its steps.
+    effects: frozenset[EffectKind] = field(kw_only=True)
 
     valid: Callable[[dict[str, str]], bool] | None = None
     goal: Callable[[dict[str, str]], str] | None = None
@@ -239,13 +252,10 @@ class Capability:
     private: bool = False
     # Additional fields a binder may supply; the spoken/parser arguments remain unchanged.
     bound_arguments: frozenset[str] = frozenset()
-    # It changes what Voice OS keeps (a memory forgotten or corrected), so read-only mode blocks it even at tier 0
-    # (voice_os.policy.gate). A step above tier 0 is blocked there anyway.
-    stores: bool = field(default=False, kw_only=True)
 
     def __post_init__(self) -> None:
         problem = contract_problem(self.tier, self.retry_limit, self.idempotent, self.verify_level, self.method,
-                                   self.expects, self.target_kind, self.arguments)
+                                   self.expects, self.target_kind, self.arguments, effects=self.effects)
         if problem:
             raise ValueError(f"{self.name}: {problem}")
 
@@ -254,6 +264,13 @@ class Capability:
         from voice_os.targets import locate
 
         return locate(self.name, self.target_kind, arguments, ctx)
+
+
+def contract_keys(capability: Capability) -> dict[str, Any]:
+    """The contract keys of each audit record of ``capability``'s step (C1 §9 Q2; voice_os.runtime.Runtime._log):
+    contract data only, never the person's words or a page's text. Keys are only added to the audit record, never
+    renamed (ADR-0009), so a reader of an older file finds every key it knew."""
+    return {"effects": sorted(capability.effects), "contract_schema": CONTRACT_SCHEMA}
 
 
 def expected(expects: str, arguments: Mapping[str, str]) -> str:

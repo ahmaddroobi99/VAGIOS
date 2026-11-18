@@ -445,7 +445,7 @@ class DirectPhraseTests(unittest.TestCase):
             for step in task.steps:
                 capability = table[step.capability]
                 bound_later = capability.bind is not None or bool(capability.bound_arguments)
-                if (step.capability in clicks or step.capability in changes_data or capability.stores
+                if (step.capability in clicks or step.capability in changes_data or "memory" in capability.effects
                         or (step.capability == "page_control" and step.arguments.get("action") == "close_tab")
                         or (capability.tier_of is not None and bound_later and step.capability not in keys_said)):
                     wrong.append(phrase)

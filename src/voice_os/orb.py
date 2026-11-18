@@ -907,6 +907,7 @@ PACK = Pack(
             target_kind="none",
             expects="Voice OS's details window is visible.",
             retry_limit=0,
+            effects=frozenset(),
         ),
         PackCapability(
             name="hide_details",
@@ -923,6 +924,7 @@ PACK = Pack(
             target_kind="none",
             expects="Voice OS's details window is hidden.",
             retry_limit=0,
+            effects=frozenset(),
         ),
     ),
     match=match,

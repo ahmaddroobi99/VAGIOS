@@ -782,6 +782,7 @@ PACK = Pack(
             target_kind="app",
             expects="Whether the app runs, and how busy it is, is said.",
             retry_limit=0,
+            effects=frozenset(),
         ),
         # Read inside "Say approve to ...", so these stay lower case.
         PackCapability(
@@ -800,6 +801,7 @@ PACK = Pack(
             target_kind="app",
             expects="The app's main processes have quit.",
             retry_limit=0,
+            effects=frozenset({"signal"}),
         ),
         PackCapability(
             name="force_stop_app",
@@ -818,6 +820,7 @@ PACK = Pack(
             target_kind="app",
             expects="The app's main processes are gone.",
             retry_limit=0,
+            effects=frozenset({"signal"}),
         ),
         PackCapability(
             name="restart_app",
@@ -835,6 +838,7 @@ PACK = Pack(
             target_kind="app",
             expects="The app's processes quit and it is open again.",
             retry_limit=0,
+            effects=frozenset({"pointer", "signal", "spawn"}),
         ),
     ),
     match=match,

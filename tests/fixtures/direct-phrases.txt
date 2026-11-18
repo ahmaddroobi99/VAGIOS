@@ -1,0 +1,406 @@
+always listen
+calendar week
+can you open browser
+can you open file manager
+can you open files
+can you open fire folks
+can you open fire fox
+can you open firefox
+can you open mousepad
+can you open mozilla
+can you open mozilla browser
+can you open mozilla firefox
+can you open task manager
+can you open terminal
+can you open text editor
+can you open visual studio
+can you open visual studio code
+can you open vs code
+can you open vscode
+close the editor
+close the menu
+compare the answers
+describe this window
+disable hands free
+disk space
+drive trash
+enable hands free
+explain the test results
+fast forward
+find my classroom os repository
+find the latest version of my thesis
+find the main python file
+focus browser
+focus explorer
+focus file manager
+focus files
+focus fire folks
+focus fire fox
+focus firefox
+focus mousepad
+focus mozilla
+focus mozilla browser
+focus mozilla firefox
+focus task manager
+focus terminal
+focus text editor
+focus the address bar
+focus visual studio
+focus visual studio code
+focus vs code
+focus vscode
+full screen
+git hub notifications
+gmail inbox
+gmail trash
+go back
+go back a folder
+go back a minute
+go back ten seconds
+go back thirty seconds
+go back to you tube
+go back two minutes
+go forward
+go hands free
+go into projects
+go to chat
+go to claude
+go to co lab
+go to definition
+go to docs
+go to git hub
+go to line
+go to rock
+go to tab three
+go to tab two
+go to workspace two
+go up a folder
+hands free mode
+hands free mode off
+hands free mode on
+hands free off
+hands free on
+help
+help with code
+help with everyday
+help with files
+help with sites
+help with video
+help with windows
+help with writing
+hey i can you open mozilla firefox
+hide numbers
+hide the details
+how long has the computer been on
+how much disk space do i have
+icon view
+is claude done
+is firefox responding
+is mousepad responding
+is vs code responding
+list the files here
+list the processes
+list view
+louder
+maximize it
+maximize the window
+memory usage
+minimize it
+minimize the window
+move the mouse to the center
+mute
+mute everything
+mute the sound
+my drive
+my playlist
+my playlists
+my repositories
+my subscriptions
+navigate back
+navigate forward
+new document
+new tab
+new terminal
+next editor
+next match
+next menu
+next tab
+next video
+next workspace
+oh been mozilla firefox
+open a private window
+open amazon
+open amazon science
+open anthropic
+open apple machine learning
+open archive
+open berkeley ai research
+open browser
+open calculator
+open calendar
+open carnegie mellon robotics
+open chat
+open chat gee pee tee
+open classroom os in vs code
+open claude
+open claude ai
+open co lab
+open coal lab
+open college lab
+open coursera
+open deep mind
+open discord
+open docs
+open drive
+open dropbox
+open facebook
+open file manager
+open files
+open fire folks
+open fire fox
+open firefox
+open gemini
+open git
+open git hub
+open github
+open gmail
+open google calendar
+open google doc
+open google docs
+open google drive
+open google maps
+open google news
+open google research
+open google scholar
+open google translate
+open grow rock
+open hacker news
+open harvard engineering
+open hugging face
+open instagram
+open it again
+open it in vs code
+open its read me
+open khan academy
+open linkedin
+open m i t computer science lab
+open m i t news
+open mail
+open maps
+open meta ai
+open microsoft research
+open mousepad
+open mozilla
+open mozilla browser
+open mozilla firefox
+open my classroom os repository
+open my documents folder
+open my downloads folder
+open my repositories
+open nature machine intelligence
+open netflix
+open notion
+open nvidia blog
+open nvidia developer blog
+open nvidia research
+open open ai
+open outlook
+open perplexity
+open reddit
+open rock
+open slack
+open spotify
+open stack overflow
+open stanford ai
+open task manager
+open terminal
+open text editor
+open that folder
+open the application menu
+open the browser
+open the calculator
+open the command palette
+open the edit menu
+open the file again
+open the file manager
+open the file menu
+open the file read me dot md
+open the files
+open the find bar
+open the fire folks
+open the fire fox
+open the firefox
+open the help menu
+open the mousepad
+open the mozilla
+open the mozilla browser
+open the mozilla firefox
+open the page again
+open the repository
+open the task manager
+open the terminal
+open the text editor
+open the view menu
+open the visual studio
+open the visual studio code
+open the vs code
+open the vscode
+open twitter
+open visual studio
+open visual studio code
+open vs code
+open vscode
+open wiki
+open wikipedia
+open you tube
+open youtube
+page down
+page up
+pause listening
+pause the video
+play
+play the video
+press control shift p
+press escape
+press tab
+previous editor
+previous match
+previous menu
+previous tab
+previous video
+previous workspace
+pull requests
+quick open
+quieter
+read more options
+read the explorer
+read the first five results
+read the first three results
+read the options
+read the results
+read the screen
+read the selection
+read the status bar
+read the tabs
+read this article
+read this page
+refresh the page
+reload the page
+reopen the tab
+reset the zoom
+restore the window
+resume the video
+return to git hub
+rewind
+scroll down
+scroll down five times
+scroll to the bottom
+scroll to the top
+scroll up
+search calendar
+search chat
+search claude
+search co lab
+search for themes
+search gmail
+search google docs
+search google drive
+search google maps
+search rock
+search the extensions for themes
+search the web for its documentation
+search themes
+search wikipedia
+search you tube
+select all
+show desktop
+show disk usage
+show hidden files
+show me its python files
+show me the python files in it
+show numbers
+show source control
+show the bookmarks
+show the change
+show the details
+show the extensions
+show the history
+show the last five commits
+show the output
+show the problems
+show the search view
+skip ahead
+skip ahead a minute
+skip ahead five minutes
+skip ahead ten minutes
+skip ahead ten seconds
+skip ahead thirty seconds
+skip ahead two minutes
+sound on
+split the editor
+stop the video
+switch window
+take a screenshot
+toggle the panel
+toggle the sidebar
+toggle the terminal
+turn it down
+turn it up
+turn the sound on
+un mute
+volume down
+volume to eighty percent
+volume to fifty percent
+volume to forty percent
+volume to ninety percent
+volume to one hundred percent
+volume to seventy percent
+volume to sixty percent
+volume to ten percent
+volume to thirty percent
+volume to twenty percent
+volume up
+watch later
+what are my options
+what are the agents doing
+what are the results
+what can i click
+what can i do here
+what can i say
+what changed in the project
+what did claude say
+what did codex say
+what did i download
+what did the pipeline find
+what did you do with my files
+what do you remember
+what do you remember about this task
+what failed
+what folders are here
+what folders are on my desktop
+what is inside lab projects
+what is my ip address
+what is on my desktop
+what is on my screen
+what is playing
+what is the volume
+what is using my memory
+what kernel am i running
+what technologies does it use
+what theme am i using
+what was i doing
+what windows are open
+where am i
+where is the file read me dot md
+where is the save button
+where is the search box
+which branch am i on
+which project contains my lidar code
+which python am i using
+which tests failed
+wikipedia contents
+you tube history
+you tube home
+you tube shorts
+zoom in
+zoom out

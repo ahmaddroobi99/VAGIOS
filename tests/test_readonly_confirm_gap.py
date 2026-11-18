@@ -11,7 +11,7 @@ then "approve submit" deleted the stored tasks in both; and the memory forgets (
 
 Fixed in one place each (voice_os.policy): an actor question is classed in policy.ACTOR_QUESTIONS, and one whose approve
 acts by itself (or one the table does not know) is not asked in either mode; a capability that changes what Voice OS
-keeps says so (Capability.stores), and policy.gate blocks it in read-only mode as it blocks a step above tier 0.
+keeps says so (the memory effect of Capability.effects), and policy.gate blocks it in read-only mode as it blocks a step above tier 0.
 
 Task stores, context stores and homes are temporary; nothing touches the real desktop.
 """
@@ -136,7 +136,7 @@ class StoresClassification(unittest.TestCase):
         self.assertEqual(policy.gate(0, read_only=True, dry_run=True, stores=True), "preview")
 
     def test_the_memory_forgets_and_corrections_are_the_storing_capabilities(self):
-        self.assertEqual(sorted(name for name, cap in CAPABILITIES.items() if cap.stores),
+        self.assertEqual(sorted(name for name, cap in CAPABILITIES.items() if "memory" in cap.effects),
                          ["clear_task_context", "correct_remembered_place", "correct_wrong_memory", "forget_context",
                           "forget_last", "forget_project_context"])
 
@@ -147,11 +147,11 @@ class StoresClassification(unittest.TestCase):
         for name, cap in CAPABILITIES.items():
             if cap.tier == 0 and cap.method == "file":
                 with self.subTest(name=name):
-                    self.assertTrue(cap.stores or name in session_only, name)
+                    self.assertTrue("memory" in cap.effects or name in session_only, name)
 
 
 class MemoryForgetsInRestrictedModes(MemoryTestCase):
-    """The memory forgets are tier 0; read-only mode blocks them (Capability.stores), a dry run previews them."""
+    """The memory forgets are tier 0; read-only mode blocks them (the memory effect), a dry run previews them."""
 
     PHRASES = ("forget that", "that is wrong", "clear this task context", "forget the context", "forget this project",
                "use the documents folder")

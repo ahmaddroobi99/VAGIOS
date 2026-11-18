@@ -154,6 +154,7 @@ PACK = Pack(
             target_kind="folder",
             expects="A file manager window shows the desktop folder, in front.",
             retry_limit=0,
+            effects=frozenset({"pointer", "spawn"}),
         ),
         PackCapability(
             name="list_desktop",
@@ -170,6 +171,7 @@ PACK = Pack(
             target_kind="folder",
             expects="The folders on the desktop are said.",
             retry_limit=0,
+            effects=frozenset(),
         ),
     ),
     match=match,
