@@ -160,7 +160,10 @@ Schema `aios.effect-event/1`; the contract and its reader are `voice_os.authz` (
 - **One action, one `correlation_id`** (the gateway's decision id), the same on every event of it. The lifecycle is
   conditional: `requested` → `authorized` | `denied` → `attempted` → `completed` | `failed` | `cancelled` →
   `verified` | `verification_failed` → `rolled_back` | `rollback_failed` (the last two on the undo's own chain, naming
-  the original in `recovers`); `recovered_unknown` is written by the next start for an `attempted` that has no end.
+  the original in `recovers`, and only for an undo whose caller names that action by its correlation id
+  (`undoes_action`) and which that action declared as its rollback: never inferred from capability names; no caller
+  in src names one yet, GATE-2's writer undo is the first); `recovered_unknown` is written by the next start for an
+  `attempted` that has no end.
 - **Fields** (every event has all of them, "" where they do not apply): `schema`, `ts` (UTC, ms), `seq` and `pid`,
   `event`, `event_id`, `correlation_id`, `task_id`, `step_id`, `action_id`, `owner`, `capability`, `tier`, `effects`,
   `category`, `reversible`, `rollback`, `verdict`, `authorization` (granted, refused), `approval` (the approvals

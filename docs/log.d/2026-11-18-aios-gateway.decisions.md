@@ -169,3 +169,9 @@ source, the alternatives, the reason. "For Ahmad to confirm" marks a reading of 
     gateway's own record (`_Live`) holds a grant's expiry, tier and effects, so changing the token changes nothing,
     and `verified` writes only for a grant whose run this gateway completed (by identity). I2: `revoke` settles a
     waiting question once (`revoked`), before its dropped hook, which then adds nothing.
+18. **C2-1: no rollback is inferred.** Entry 8's "the newest completed action the undo is declared for" is withdrawn:
+    `Capability.rollback` is per capability, not per use (`page_control` both undoes an opened site and scrolls), so
+    "open GitHub" then "scroll down" recorded GitHub as undone. `rolled_back` / `rollback_failed` are now written only
+    for a step whose caller names the action it undoes (`AuthorisationRequest.undoes_action`, its correlation id),
+    when this gateway completed that action and the action declared this step's capability as its rollback. No caller
+    names one yet, so src writes neither event; GATE-2's E7 (the writer's undo) is the first such caller.

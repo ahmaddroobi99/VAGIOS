@@ -76,7 +76,8 @@ def _request(**changes: object) -> AuthorisationRequest:
     return AuthorisationRequest(**base)  # type: ignore[arg-type]
 
 
-TIERS = {"open_app": 1, "read_page": 0, "save_file": 2, "send_message": 3, "run_tests": 2, "submit_form": 3}
+TIERS = {"open_app": 1, "read_page": 0, "save_file": 2, "send_message": 3, "run_tests": 2, "submit_form": 3,
+         "close_window": 1}
 
 
 def _gateway(case: unittest.TestCase | None = None, *, trail: Path | None = None, **kw: object) -> authgate.Gateway:
@@ -385,36 +386,49 @@ class ExecutingTests(unittest.TestCase):
             self.assertEqual(authz.outcomes(_events(gateway))[0][grant.decision_id], event)
             self.assertIsNone(authgate.current())
 
-    def test_verify_s_answer_and_an_undo_naming_the_action_it_undid(self):
+    def test_verify_s_answer_and_an_undo_that_names_exactly_the_action_it_undid(self):
+        # C2-1 (C2 review): a rollback is recorded only for an undo that names its action, which declared it.
         gateway = _gateway()
-        moved = gateway.authorise(_request(capability="open_app", rollback="close_window")).grant
-        with gateway.executing(moved):
-            pass
-        gateway.verified(moved, ok=True, level="effect")
-        undo = gateway.authorise(_request(capability="read_page", tier=0, undoes=frozenset({"open_app"}))).grant
+        first, second = (gateway.authorise(_request(capability="open_app", rollback="close_window")).grant
+                         for _ in range(2))
+        for grant in (first, second):
+            with gateway.executing(grant):
+                pass
+            gateway.verified(grant, ok=True, level="effect")
+        undo = gateway.authorise(_request(capability="close_window", undoes_action=first.decision_id)).grant
         with gateway.executing(undo):
             pass
         gateway.verified(undo, ok=True, level="effect")
         rolled = _events(gateway, "rolled_back")
         self.assertEqual([(event["correlation_id"], event["recovers"]) for event in rolled],
-                         [(undo.decision_id, moved.decision_id)])
+                         [(undo.decision_id, first.decision_id)])
         found, conflicts = authz.outcomes(_events(gateway))
-        self.assertEqual((found[moved.decision_id], found[undo.decision_id], conflicts), ("rolled_back", "verified", {}))
-        failed = gateway.authorise(_request(capability="read_page", tier=0, undoes=frozenset({"open_app"}))).grant
-        with gateway.executing(failed):
-            pass
-        gateway.verified(failed, ok=False, level="effect")
-        self.assertEqual(_events(gateway, "rolled_back", "rollback_failed")[-1]["event"], "rolled_back")
-        again = gateway.authorise(_request(capability="open_app", rollback="close_window")).grant
-        with gateway.executing(again):
-            pass
-        failing = gateway.authorise(_request(capability="read_page", tier=0, undoes=frozenset({"open_app"}))).grant
+        self.assertEqual((found[first.decision_id], found[second.decision_id], found[undo.decision_id], conflicts),
+                         ("rolled_back", "verified", "verified", {}))
+        failing = gateway.authorise(_request(capability="close_window", undoes_action=second.decision_id)).grant
         with gateway.executing(failing):
             pass
         gateway.verified(failing, ok=False, level="effect")
         last = _events(gateway)[-2:]
         self.assertEqual([event["event"] for event in last], ["verification_failed", "rollback_failed"])
-        self.assertEqual(last[1]["recovers"], again.decision_id)
+        self.assertEqual(last[1]["recovers"], second.decision_id)
+        self.assertEqual(authz.outcomes(_events(gateway))[0][second.decision_id], "verified")
+
+    def test_an_undo_that_names_an_action_it_does_not_undo_claims_nothing(self):
+        gateway = _gateway()
+        opened = gateway.authorise(_request(capability="open_app", rollback="close_window")).grant
+        with gateway.executing(opened):
+            pass
+        gateway.verified(opened, ok=True, level="effect")
+        for undo in (_request(capability="read_page", tier=0, effects=frozenset(), undoes_action=opened.decision_id),
+                     _request(capability="close_window", undoes_action="0" * 16),
+                     _request(capability="close_window")):
+            grant = gateway.authorise(undo).grant
+            with gateway.executing(grant):
+                pass
+            gateway.verified(grant, ok=True, level="effect")
+        self.assertEqual(_events(gateway, "rolled_back", "rollback_failed"), [])
+        self.assertEqual(authz.outcomes(_events(gateway))[0][opened.decision_id], "verified")
 
     def test_concurrent_actions_never_share_a_correlation_id(self):
         gateway = _gateway()
@@ -595,14 +609,20 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(partial, ["half"])
         self.assertEqual(self._names(runtime)[-2:], ["attempted", "cancelled"])
 
-    def test_an_undo_after_the_action_it_undoes_is_recorded_as_its_rollback(self):
-        runtime, _now = self._runtime(_capability("show_it", 1, lambda _a, _c: "Shown.", rollback="hide_it"),
-                                      _capability("hide_it", 1, lambda _a, _c: "Hidden.", rollback="show_it"))
-        runtime.execute(_task("show_it", 1))
-        runtime.execute(_task("hide_it", 1))
+    def test_a_step_whose_capability_is_another_s_rollback_rolls_nothing_back(self):
+        # C2-1 (C2 review): "open GitHub" then "scroll down" (page_control, open_site's declared rollback, which also
+        # scrolls) leaves the site verified; so does show then hide. No step names the action it undoes in src yet.
+        # (Named after them: the registry's own argument rules for page_control are not what this is about.)
+        runtime, _now = self._runtime(
+            _capability("open_page", 1, lambda _a, _c: "Opened GitHub.", rollback="move_page"),
+            _capability("move_page", 1, lambda _a, _c: "Scrolled down.", rollback="move_page"),
+            _capability("show_it", 1, lambda _a, _c: "Shown.", rollback="hide_it"),
+            _capability("hide_it", 1, lambda _a, _c: "Hidden.", rollback="show_it"))
+        for name in ("open_page", "move_page", "show_it", "hide_it"):
+            runtime.execute(_task(name, 1))
         found, conflicts = authz.outcomes(runtime.gateway.effects.events)
-        self.assertEqual(sorted(found.values()), ["rolled_back", "verified"])
-        self.assertEqual(conflicts, {})
+        self.assertEqual((sorted(found.values()), conflicts), (["verified"] * 4, {}))
+        self.assertEqual(_events(runtime.gateway, "rolled_back", "rollback_failed"), [])
 
     def test_the_t6_sentinel_sees_a_run_without_a_grant(self):
         from tests.gateway_sentinel import watching

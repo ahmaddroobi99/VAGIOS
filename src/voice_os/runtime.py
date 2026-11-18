@@ -687,8 +687,6 @@ class Runtime:
             summary=task.goal, seconds=_APPROVAL_SECONDS, read_only=self.read_only, dry_run=self.dry_run,
             effects=frozenset(capability.effects), category=str(getattr(capability, "category", "")),
             reversible=str(getattr(capability, "reversible", "")), rollback=str(getattr(capability, "rollback", "")),
-            undoes=frozenset(name for name, other in self.capabilities.items()
-                             if getattr(other, "rollback", "") == step.capability and name != step.capability),
             task_id=task.id, step_id=step.id, action_id=task.action_id,
             target=step.target.fingerprint() if step.target is not None else "", unattended=unattended,
             ask_now=False, uses=tries, lifetime=tries * (float(capability.timeout_s) + 0.4), clock=self.clock)

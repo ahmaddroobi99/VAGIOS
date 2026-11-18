@@ -354,8 +354,9 @@ class Gateway:
         self._revoked: set[tuple[str | None, str | None]] = set()
         # The decision behind each question that waits, by its request id (for confirm's and reject's events).
         self._asked: dict[str, Decision] = {}
-        # Actions that completed and declare a rollback, newest last: (capability, correlation id), for rolled_back.
-        self._done: deque[tuple[str, str]] = deque(maxlen=64)
+        # Actions that completed and declare a rollback: correlation id -> (capability, its rollback), newest last, for
+        # an undo that names one (rolled_back, the C2 review's C2-1).
+        self._completed: dict[str, tuple[str, str]] = {}
         self.effects.recover()
 
     # -- reading what waits (the window, hands-free, the actor)
@@ -580,9 +581,11 @@ class Gateway:
                 self._ran[grant.grant_id] = grant
                 while len(self._ran) > 256:
                     self._ran.pop(next(iter(self._ran)))
-            if grant.rollback and grant.rollback != grant.scope.capability:
+            if grant.rollback:
                 with self._lock:
-                    self._done.append((grant.scope.capability, grant.decision_id))
+                    self._completed[grant.decision_id] = (grant.scope.capability, grant.rollback)
+                    while len(self._completed) > 256:
+                        self._completed.pop(next(iter(self._completed)))
         finally:
             active[0] = False
             _CURRENT.reset(token)
@@ -696,7 +699,7 @@ class Gateway:
                       self.clock() + max(0.0, request.lifetime) + GRACE, uses, decision_id=decision_id,
                       approval=approval, verdict=verdict, effects=frozenset(request.effects),
                       category=request.category, reversible=request.reversible, rollback=request.rollback,
-                      undoes=frozenset(request.undoes), task_id=request.task_id, step_id=request.step_id,
+                      undoes_action=request.undoes_action, task_id=request.task_id, step_id=request.step_id,
                       action_id=request.action_id)
         with self._lock:
             if self._stops != stops:
@@ -745,19 +748,21 @@ class Gateway:
                    for scope_capability, scope_owner in self._revoked)
 
     def _undo_ended(self, grant: Grant, *, proved: bool, reason: str) -> None:
-        """An undo's run ended: ``rolled_back`` (proved) or ``rollback_failed``, naming the newest completed action of
-        a capability it is declared to undo, when this process completed one; nothing when it knows none."""
-        if not grant.undoes:
+        """An undo's run ended: ``rolled_back`` (proved) or ``rollback_failed``, naming in ``recovers`` the action its
+        caller said it undoes (``undoes_action``), when this gateway completed that action and the action declared
+        this capability as its rollback; nothing otherwise, and never for a step that names none (C2-1)."""
+        target = grant.undoes_action
+        if not target:
             return
         with self._lock:
-            original = next(((capability, correlation) for capability, correlation in reversed(self._done)
-                             if capability in grant.undoes), None)
-            if original is not None and proved:
-                self._done.remove(original)
-        if original is not None:
-            self._grant_write("rolled_back" if proved else "rollback_failed", grant, reason,
-                              execution="returned" if proved else "", verification="proved" if proved else "",
-                              recovers=original[1])
+            original = self._completed.get(target)
+            if original is None or original[1] != grant.scope.capability:
+                return
+            if proved:
+                del self._completed[target]
+        self._grant_write("rolled_back" if proved else "rollback_failed", grant, reason,
+                          execution="returned" if proved else "", verification="proved" if proved else "",
+                          recovers=target)
 
     def _settle(self, request: Request, reason: str) -> None:
         """A question that ended without a grant: its ``denied``."""

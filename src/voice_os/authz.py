@@ -168,9 +168,14 @@ def verdict_for(tier: int, *, read_only: bool, dry_run: bool, stores: bool = Fal
 #   cancelled            the run ended by Stop or its own time limit           CANCELLED
 #   verified             the capability's own verify proved it                 COMPLETED (record_completed's rule)
 #   verification_failed  its verify did not prove it                           FAILED
-#   rolled_back          an action declared as this one's undo ran and was     — : written on the undo's own chain,
-#                        verified; ``recovers`` names this one's correlation    naming the original in ``recovers``;
+#   rolled_back          an undo that names this action (AuthorisationRequest — : written on the undo's own chain,
+#                        .undoes_action) ran and was verified                   naming the original in ``recovers``;
 #   rollback_failed      that undo raised, was cancelled or not verified        the original's State stays as it was
+#
+# An undo is never inferred from capability names (``Capability.rollback`` is declared per capability, not per use:
+# ``page_control`` both undoes an opened site and scrolls; the C2 review's C2-1). The two rollback events are written
+# only for a step whose caller names the action it undoes by its correlation id, and only when that action declared
+# this step's capability as its rollback; no caller in src names one yet (GATE-2's E7, the writer's undo, is the first).
 #   recovered_unknown    a later start found its ``attempted`` with no end     UNCONFIRMED: may have happened
 #
 # "completed" never comes from a request or an authorisation, only from a run that returned; "verified" only from the
@@ -384,8 +389,8 @@ class AuthorisationRequest:
     "registry", the runtime's steps only, never below the capability's registered tier) or from OWNER_TIERS ("code",
     never below the table's tier); ``arguments`` are digested (voice_os.approvals.digest), never kept or
     written; ``summary`` is what the person hears, never kept or written. ``effects``, ``category``, ``reversible``,
-    ``rollback``: the capability's contract (a code request's come from OWNER_CONTRACTS); ``undoes``: the capabilities
-    that declare this one as their rollback. ``ask_now`` False: the caller prepares what the question covers after the
+    ``rollback``: the capability's contract (a code request's come from OWNER_CONTRACTS); ``undoes_action``: the
+    correlation id of the one action this one undoes, when its caller names it (never inferred). ``ask_now`` False: the caller prepares what the question covers after the
     verdict and asks with Gateway.ask. ``uses``: the auto grant's uses (a step's tries); ``lifetime``: how long the
     action may take, which the grant lives past by authgate.GRACE."""
 
@@ -402,7 +407,7 @@ class AuthorisationRequest:
     category: str = ""
     reversible: str = ""
     rollback: str = ""
-    undoes: frozenset[str] = frozenset()
+    undoes_action: str = ""
     task_id: str = ""
     step_id: str = ""
     action_id: str = ""
@@ -446,7 +451,7 @@ class Grant:
     category: str = ""
     reversible: str = ""
     rollback: str = ""
-    undoes: frozenset[str] = frozenset()
+    undoes_action: str = ""
     task_id: str = ""
     step_id: str = ""
     action_id: str = ""

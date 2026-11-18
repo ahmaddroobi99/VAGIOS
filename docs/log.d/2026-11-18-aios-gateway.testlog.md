@@ -63,3 +63,6 @@ the lock itself.
 | lows | the T6 suites and the reached ones (m2 … fileops, 23 files) | PASS, 602 passed, 1883 subtests |
 | lows, against `b804423` | `LowFindingTests` copied into the export | FAIL as meant: 10 of 10 |
 | lows | `scripts/gate.py --targeted` | PASS (exit 0, every check) |
+| C2-1 | `pytest tests/test_authgate.py tests/test_effect_events.py` | PASS, 93 passed, 98 subtests |
+| C2-1, against `b804423` | the three new tests | FAIL as meant: 3 of 3 (the scroll rolled the site back; an undo named nothing) |
+| C2-1 | `scripts/gate.py --targeted` | PASS (exit 0, every check) |
