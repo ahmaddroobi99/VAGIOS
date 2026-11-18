@@ -165,7 +165,11 @@ def verdict_for(tier: int, *, read_only: bool, dry_run: bool, stores: bool = Fal
 #   attempted            the effect starts next; written and fsync'd first     RUNNING: from here it may have happened
 #   completed            the run returned without raising                      VERIFYING: done, not yet proved
 #   failed               the run raised                                        FAILED
-#   cancelled            the run ended by Stop or its own time limit           CANCELLED
+#   cancelled            the run ended by Stop or its own time limit           CANCELLED (UNCONFIRMED for execution
+#                        (execution: not_started, the effect never began;      unknown); after ``attempted`` it may
+#                        cancelled, it may have partly happened; unknown, its  have partly happened, unless
+#                        work may have been done after its limit)              not_started: it is never "did not
+#                                                                              happen" otherwise
 #   verified             the capability's own verify proved it                 COMPLETED (record_completed's rule)
 #   verification_failed  its verify did not prove it                           FAILED
 #   rolled_back          an undo that names this action (AuthorisationRequest — : written on the undo's own chain,
@@ -214,14 +218,15 @@ EVENT_STATES: Mapping[str, str] = MappingProxyType({
 # unrecorded (the effect log cannot be written), error (the decision itself raised). A question's or grant's end:
 # approvals' gone, expired, phrase, changed; rejected; dropped (Stop, or a newer question); forged (not a grant the
 # gateway issued); used (no use left); stopped (Stop came first: the grant was removed, or the effect had not started
-# when it came); source (a registry tier asked by an owner other than the runtime); scope (an effect scope wider than
+# when it came); after_limit (a run that did its work after its time limit and was then refused its record, so its
+# outcome is unknown, C2-5); source (a registry tier asked by an owner other than the runtime); scope (an effect scope wider than
 # the grant's declared effects). A run's: raised, cancelled, not_verified, interrupted (refused part way by the effect
 # guard: its grant ended while it ran). A grant given up unused: released (its caller returned before acting),
 # changed (what it was for changed before it ran: its target, the desktop, its prepared spec). A recovery's: no_end.
 REASONS: frozenset[str] = frozenset({
     "ok", "lease", "spoken", "tier4", "unknown", "owner_tier", "seconds", "revoked", "read_only", "dry_run",
     "unrecorded", "error", "gone", "expired", "phrase", "changed", "rejected", "dropped", "forged", "used", "raised",
-    "cancelled", "not_verified", "no_end", "stopped", "source", "scope", "interrupted", "released",
+    "cancelled", "not_verified", "no_end", "stopped", "source", "scope", "interrupted", "released", "after_limit",
 })
 AUTHORIZATION: frozenset[str] = frozenset({"", "granted", "refused"})
 # ``not_started``: ``attempted`` was written, then Stop came before the effect began (Gateway.executing), so it did not
@@ -240,6 +245,8 @@ OUTCOMES = ("not_attempted", "attempted", "unknown", "completed", "failed", "can
 def event_state(event: Mapping[str, object]) -> str:
     """The lifecycle_states.State value an event means for its action ("" for the rollback events)."""
     name = str(event.get("event", ""))
+    if name == "cancelled" and event.get("execution") == "unknown":
+        return "unconfirmed"
     if name == "requested" and event.get("verdict") in {Verdict.ASK.value, Verdict.ASK_NAMED.value}:
         return "waiting_approval"
     if name == "denied" and event.get("verdict") == Verdict.PREVIEW.value:
@@ -307,7 +314,8 @@ def outcomes(events: Iterable[Mapping[str, object]]) -> tuple[dict[str, str], di
     An event_id seen twice is read once (a copied line). An action is "rolled_back" when an undo's ``rolled_back``
     names it in ``recovers``. Otherwise its outcome is its last try's (the highest ``attempt``; a step tried again
     after "did not open." has two, C2-3): "verified" or "verification_failed" by its verify; else "failed",
-    "cancelled" or "completed" by its run; else "unknown" when a later start recorded ``recovered_unknown`` for it;
+    "cancelled" or "completed" by its run, a ``cancelled`` whose execution is unknown (work done after its time limit,
+    C2-5) reading "unknown"; else "unknown" when a later start recorded ``recovered_unknown`` for it;
     else "attempted" when its effect started and no end was recorded (the run may still be going, or its end was not
     written: it may have happened); and "not_attempted" for an action no try of which began. A second end of one try
     (two of completed, failed, cancelled and recovered_unknown, or verified and verification_failed both, with the
@@ -326,12 +334,15 @@ def outcomes(events: Iterable[Mapping[str, object]]) -> tuple[dict[str, str], di
         if name == "rolled_back" and event.get("recovers"):
             rolled_back.add(str(event["recovers"]))
         if correlation:
-            tries.setdefault(correlation, {}).setdefault(_attempt_of(event), []).append(name)
+            unknown_end = name == "cancelled" and event.get("execution") == "unknown"
+            tries.setdefault(correlation, {}).setdefault(_attempt_of(event), []).append(
+                "cancelled_unknown" if unknown_end else name)
     found: dict[str, str] = {}
     conflicts: dict[str, list[str]] = {}
     for correlation, by_try in tries.items():
         for names in by_try.values():
-            ends = [name for name in names if name in ENDS]
+            ends = [name.removesuffix("_unknown") if name == "cancelled_unknown" else name for name in names
+                    if name in ENDS or name == "cancelled_unknown"]
             checks = [name for name in names if name in {"verified", "verification_failed"}]
             if len(ends) > 1 or len(checks) > 1:
                 conflicts.setdefault(correlation, []).extend(ends + checks)
@@ -339,8 +350,9 @@ def outcomes(events: Iterable[Mapping[str, object]]) -> tuple[dict[str, str], di
         found[correlation] = next((outcome for outcome, present in (
             ("rolled_back", correlation in rolled_back), ("verified", "verified" in last),
             ("verification_failed", "verification_failed" in last), ("failed", "failed" in last),
-            ("cancelled", "cancelled" in last), ("completed", "completed" in last),
-            ("unknown", "recovered_unknown" in last), ("attempted", "attempted" in last)) if present),
+            ("unknown", "cancelled_unknown" in last), ("cancelled", "cancelled" in last),
+            ("completed", "completed" in last), ("unknown", "recovered_unknown" in last),
+            ("attempted", "attempted" in last)) if present),
             "not_attempted")
     return found, conflicts
 

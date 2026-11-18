@@ -195,3 +195,10 @@ source, the alternatives, the reason. "For Ahmad to confirm" marks a reading of 
     end of a first try never ends a second: a retried launch reads `verified` with no conflict, and a process killed
     in the second try reads `unknown` and is recovered once. Part of schema 2 (with `run`); a line with no attempt
     (schema 1) reads as try 1.
+21. **C2-4, C2-5: a torn line loses nothing; work after the time limit reads unknown.** `_append` opens the file
+    read-write, and when its last byte is not a newline (half a line left by a short write) starts its own line with
+    one; after a short write it ends the half line as best it can; the reader takes every whole event out of a line
+    that holds a fragment (`json.JSONDecoder.raw_decode` from each brace). A run whose cancel says it may have acted
+    (`runtime.NotesRevoked.may_have_acted`: its work was done after its limit, then its notes write was refused) ends
+    `cancelled` with execution `unknown` and reason `after_limit`, read as "unknown" (State UNCONFIRMED). The contract
+    now states that a `cancelled` after `attempted` may have partly happened unless its execution is `not_started`.

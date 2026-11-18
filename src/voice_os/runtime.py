@@ -57,7 +57,10 @@ OVERDUE_FACTOR = 10.0
 
 class NotesRevoked(Cancelled):
     """A timed-out or stopped step's worker tried to write the runtime's notes (StepNotes). Unlike its token check
-    before acting, this comes after the step did its work, so what it did may have happened (Runtime._late)."""
+    before acting, this comes after the step did its work, so what it did may have happened (Runtime._late); the
+    gateway records its end as unknown, never as cancelled (``may_have_acted``, the C2 review's C2-5)."""
+
+    may_have_acted = True
 
 
 class StepNotes(dict[str, Any]):

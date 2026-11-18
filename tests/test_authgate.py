@@ -713,6 +713,79 @@ class AttemptTests(unittest.TestCase):
                                                                          event("attempted", 2)])], [2])
 
 
+class TornLineTests(unittest.TestCase):
+    """C2-4 (C2 review): half a line left by a short write never swallows the next event, and the reader finds a
+    whole event glued to a fragment."""
+
+    def test_a_durable_attempted_after_a_torn_line_is_seen_and_recovered(self):
+        folder = _folder(self)
+        first = _gateway(trail=folder / "approvals.jsonl")
+        grant = first.authorise(_request()).grant
+        real_write = os.write
+        calls: list[int] = []
+
+        def short_once(descriptor: int, data: bytes) -> int:
+            if not calls:
+                calls.append(1)
+                return real_write(descriptor, data[: len(data) // 2])
+            return real_write(descriptor, data)
+
+        with mock.patch("os.write", side_effect=short_once):
+            # Another thread's event hits a short write (ENOSPC part way): half a line is left in the file.
+            self.assertFalse(first.effects.write(authz.effect_event(
+                "completed", ts=authgate.now(), event_id=os.urandom(16).hex(), correlation_id="other")))
+        with self.assertRaises(KeyboardInterrupt), first.executing(grant):
+            # The effect has started after its durable attempted; then the process dies before its end.
+            first.effects._append = mock.Mock(side_effect=OSError("killed"))  # type: ignore[method-assign]
+            raise KeyboardInterrupt
+        first.effects.close()
+        second = _gateway(trail=folder / "approvals.jsonl")
+        self.assertIn(grant.decision_id, [event["correlation_id"] for event in _events(second, "recovered_unknown")])
+        self.assertEqual(authz.outcomes(second.effects.read())[0][grant.decision_id], "unknown")
+
+    def test_the_reader_finds_a_whole_event_after_a_fragment_and_a_write_after_one_starts_a_line(self):
+        path = _folder(self) / authgate.EFFECTS_FILE
+        whole = authz.effect_event("attempted", ts=authgate.now(), event_id="a" * 32, correlation_id="c1", attempt=1)
+        path.write_text('{"schema":"aios.effect-event/2","event":"comp' + json.dumps(whole) + "\n")
+        self.assertEqual([event["event_id"] for event in authgate.EffectLog(path).read()], ["a" * 32])
+        path.write_text('{"schema":"aios.effect-event/2","event":"comp')
+        log = authgate.EffectLog(path)
+        self.assertTrue(log.write(whole))
+        self.assertEqual(path.read_text().splitlines()[1], json.dumps(log.events[-1], separators=(",", ":")))
+        self.assertEqual([event["event_id"] for event in log.read()], ["a" * 32])
+
+
+class AfterTheLimitTests(unittest.TestCase):
+    """C2-5 (C2 review): work done after the time limit reads unknown, and a cancel after an attempt is never read as
+    "did not happen" (cancelled: it may have partly happened; not_started only when it never began)."""
+
+    def test_work_done_after_the_time_limit_reads_unknown_not_cancelled(self):
+        from tests.test_m1 import Desk
+        from voice_os.runtime import Runtime
+
+        def run(_arguments, ctx):
+            time.sleep(0.35)  # past the 0.2 s limit, within the 0.4 s grace
+            ctx.notes["done"] = True  # the work happened; this write raises NotesRevoked
+            return "Done."
+
+        slow = Capability("slow_it", 1, 0.2, 0, False, frozenset(), run, lambda _a, _c, said: (bool(said), "seen"),
+                          verify_level="effect", method="read", target_kind="none", expects="done",
+                          effects=frozenset({"file_write"}), category="filesystem", rollback="", reversible="no")
+        runtime = Runtime(Desk(), CancelToken(), capabilities={"slow_it": slow}, clock=lambda: 0.0)
+        said = runtime.execute(_task("slow_it", 1))
+        self.assertIn("may have finished", said)
+        end = _events(runtime.gateway)[-1]
+        self.assertEqual((end["event"], end["execution"], end["reason"]), ("cancelled", "unknown", "after_limit"))
+        self.assertEqual(authz.event_state(end), "unconfirmed")
+        self.assertEqual(list(authz.outcomes(_events(runtime.gateway))[0].values()), ["unknown"])
+
+    def test_a_cancel_part_way_and_one_before_the_effect_are_told_apart(self):
+        part_way = authz.effect_event("cancelled", execution="cancelled", reason="cancelled")
+        before = authz.effect_event("cancelled", execution="not_started", reason="stopped")
+        self.assertEqual((authz.event_state(part_way), authz.event_state(before)), ("cancelled", "cancelled"))
+        self.assertNotEqual(part_way["execution"], before["execution"])
+
+
 class TrailTests(unittest.TestCase):
     """BC-4: blocked and previewed decisions in state/approvals.jsonl, keys only added, no argument or summary."""
 

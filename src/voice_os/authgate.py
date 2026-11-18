@@ -56,6 +56,7 @@ lifecycle_states.State are documented there, with the reader ``authz.outcomes``)
 
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import json
 import os
@@ -173,7 +174,8 @@ class EffectLog:
             return True
 
     def read(self) -> list[dict[str, object]]:
-        """Every event in the rotated file, then the file, in their order; unreadable lines skipped."""
+        """Every event in the rotated file, then the file, in their order. A line that is not one whole event (half a
+        line left by a short write, with the next event glued to it, C2-4) is searched for every whole event in it."""
         found: list[dict[str, object]] = []
         for path in (self.rotated, self.path):
             if path is None:
@@ -183,12 +185,7 @@ class EffectLog:
             except OSError:
                 continue
             for line in lines:
-                try:
-                    event = json.loads(line)
-                except ValueError:
-                    continue
-                if isinstance(event, dict):
-                    found.append(event)
+                found.extend(_events_in(line))
         return found
 
     def recover(self) -> list[dict[str, object]]:
@@ -233,16 +230,47 @@ class EffectLog:
             size = 0
         if size and size + len(line) > self.limit and self.rotated is not None:
             os.replace(path, self.rotated)
-        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+        descriptor = os.open(path, os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
         try:
+            # A file that does not end in a newline holds half a line (a short write before, C2-4): this line starts
+            # on a line of its own, so the half line can never swallow it.
+            end = os.fstat(descriptor).st_size
+            if end and os.pread(descriptor, 1, end - 1) != b"\n":
+                line = b"\n" + line
             # One write of the whole line: with O_APPEND it lands after every line before it, never inside one.
             written = os.write(descriptor, line)
             if written != len(line):
+                with contextlib.suppress(OSError):
+                    os.write(descriptor, b"\n")  # end the half line, as best it can be
                 raise OSError("short write to the effect log")
             if durable:
                 self._sync(descriptor)
         finally:
             os.close(descriptor)
+
+
+def _events_in(line: str) -> list[dict[str, object]]:
+    """The events in one line of the file: the line itself when it is one, else every whole JSON object found in it
+    from one of its braces (a reader resynchronises after half a line, C2-4)."""
+    try:
+        event = json.loads(line)
+    except ValueError:
+        event = None
+    if isinstance(event, dict):
+        return [event]
+    decoder = json.JSONDecoder()
+    found: list[dict[str, object]] = []
+    start = line.find("{")
+    while start != -1:
+        try:
+            item, end = decoder.raw_decode(line, start)
+        except ValueError:
+            start = line.find("{", start + 1)
+            continue
+        if isinstance(item, dict) and "event" in item:
+            found.append(item)
+        start = line.find("{", end)
+    return found
 
 
 def recovered(attempted: Mapping[str, object]) -> dict[str, object] | None:
@@ -675,6 +703,9 @@ class Gateway:
             if isinstance(error, Refused):
                 error.part_way = True
                 self._grant_write("failed", grant, "interrupted", execution="raised", attempt=attempt)
+            elif cancelled and getattr(error, "may_have_acted", False):
+                # Its work may have been done after its time limit (runtime.NotesRevoked): unknown, not cancelled.
+                self._grant_write("cancelled", grant, "after_limit", execution="unknown", attempt=attempt)
             else:
                 self._grant_write("cancelled" if cancelled else "failed", grant,
                                   "cancelled" if cancelled else "raised", execution="cancelled" if cancelled else "raised",
