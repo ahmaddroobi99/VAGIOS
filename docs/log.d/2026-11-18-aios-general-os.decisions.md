@@ -33,3 +33,39 @@ Integrator's decisions while merging the seven workstreams of the 2026-11-17 pro
    Phase 6 asks for the package refactor "on a separate branch". Read as: his newer instruction supersedes ADR-0003
    for that branch only; the feature branch keeps the flat layout (its new code is in sub-packages, as the design
    says). A new ADR goes with the refactor branch.
+
+## Review round (Phase 4), 2026-11-18
+
+Four independent reviewers read `fb898c3` (authorisation and effects; the local web surface; editor and desktop
+settings; architecture and maintainability), then re-checked their own findings at `0139db7`. Reports:
+`state/backups/program/aios-2026-11-17/review-{auth,web,nav,arch}.md` (each with its "Re-check of 0139db7").
+
+10. **Fixed (high):** agent and security editor settings by voice (7df8322, then AI/Chat-category extensions,
+    MCP/agent/skill words and the full description in 544760c); an analysed or played repository ran a program its
+    git config named (484db2d: both readers through `readgit.prepare`, which gains `protocol.allow=never`,
+    `core.sshCommand=false`, an empty credential helper and `GIT_NO_LAZY_FETCH=1`); the Theater got 401 from the
+    console's navigation (6907ca3); paused writing let unnamed words act, pre-existing (e3b6e64).
+11. **Fixed (medium/low):** manifest number overflow, presentation mode never set by voice, "may have changed"
+    outcomes (7df8322, 544760c); console connection cap and private launch file (cea2fba); memory index under a file
+    lock, no rebuild loop (cea2fba, 8d67845); sub-folder projects (484db2d, 8d67845); git dir, common dir and
+    alternates inside home, closed stdin (484db2d, 544760c); end-to-end Studio → Theater tests (0139db7, 8d67845);
+    "continue writing" resumes (544760c).
+12. **Left open for Ahmad (each acceptable to its reviewer):**
+    - auth 4: some declarations differ from authz's own definitions (searches "yes" vs "partial"; window raises
+      without `pointer`; `submit_form` reads back through the clipboard; the two desktop-setting reads start a helper
+      without `spawn`, by integration decision 3). Nothing that decides reads those kinds; suggested: an AST test of
+      each run function's calls against its declared kinds.
+    - auth 5: the fix-job lease checks a literal tier 2 (`approvals.py`); reading `authz.owner_tier` there fails C1's
+      pinned list of owner-table readers (`tests/test_c1_owners.py` READERS), so it needs a reviewed test change. It
+      fails closed (a ValueError, nothing runs).
+    - auth 2, 3 (pre-existing): unnamed "compose …" during Mousepad dictation (decide with I-2); "clear this field" at
+      tier 1 (recommend 2). Recorded in the I-5 and I-3 addenda.
+    - web: 32 idle local connections can hold the console's page out until they end (no head deadline); analysis runs
+      on the request thread (inside Voice OS when embedded); the dashboard reads the whole audit log per request;
+      `follow.tail` is quadratic on a file without newlines.
+    - nav lows: CRLF mixing on an added key; the BOM/empty refusal's reason; "Remote - SSH" page never confirmed;
+      a chord starting with Ctrl+, not seen as a rebind; one journal for all editor forks; no undo age limit; settings
+      backups never pruned; a FIFO reported as a link.
+    - arch lows L1–L10 (performance of the dashboard and tail, the stream slot after a closed tab, Studio CPU inside
+      Voice OS, old snapshots never deleted, web plumbing copied three times, error reporting, the Studio CLI without
+      `--state`, the NAV decisions file's spawn wording, small dead code).
