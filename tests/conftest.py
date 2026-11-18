@@ -77,14 +77,23 @@ def _own(path: str) -> None:
                 os.chmod(path, 0o700)
 
 
+# RFC-01's T6 runs over the runtime's suites (RFC-01 §6, A3) and the ones that drive Stop, approvals and steps through
+# it, by file name: pytest imports the test files as top-level modules (tests/ is no package). Named here, so a run of
+# this file alone elsewhere (tests/test_session_temp.py copies it) never imports the sentinel.
+T6_SUITES = frozenset({
+    "test_m2", "test_task_approvals", "test_prepared_specs", "test_target_binding", "test_autonomy", "test_schedules",
+    "test_approvals", "test_cancel_safety", "test_step_tokens", "test_controls",
+})
+
+
 @pytest.fixture(scope="module", autouse=True)
 def _gateway_sentinel(request: pytest.FixtureRequest) -> Any:
     """RFC-01's T6 (tests/gateway_sentinel.py): in the runtime's suites, every capability's run must hold a grant."""
-    from tests.gateway_sentinel import SUITES, watching
-
-    if Path(str(request.module.__file__)).stem not in SUITES:
+    if Path(str(request.module.__file__)).stem not in T6_SUITES:
         yield None
         return
+    from tests.gateway_sentinel import watching
+
     with watching() as sentinel:
         yield sentinel
 

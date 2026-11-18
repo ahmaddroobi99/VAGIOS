@@ -1,10 +1,11 @@
 """RFC-01's T6 (§7): a sentinel around every capability's run, over the runtime's suites.
 
-While a suite of SUITES runs, every ``voice_os.contracts.Capability`` alive (the registry's, the packs', a test's own)
-and every one made meanwhile (``dataclasses.replace`` included) has its ``run`` wrapped: a call is a violation unless
-the gateway's effect guard holds a grant (``voice_os.authgate.current``) for that capability's own name, at a tier at
-least its ``registry.tier_for`` for those arguments (RFC-01 I-A3: ``capability.run`` only inside
-``Gateway.executing``). tests/conftest.py fails a test that made one. The wrappers come off when the suite ends.
+While a suite of tests/conftest.py's T6_SUITES runs, every ``voice_os.contracts.Capability`` alive (the registry's,
+the packs', a test's own) and every one made meanwhile (``dataclasses.replace`` included) has its ``run`` wrapped: a
+call is a violation unless the gateway's effect guard holds a grant (``voice_os.authgate.current``) for that
+capability's own name, at a tier at least its ``registry.tier_for`` for those arguments (RFC-01 I-A3:
+``capability.run`` only inside ``Gateway.executing``). tests/conftest.py fails a test that made one. The wrappers come
+off when the suite ends.
 
 A mutation check (A3's acceptance, the testlog): with the ``executing`` wrapper deleted from voice_os.runtime in a
 scratch copy, these suites fail here.
@@ -20,14 +21,6 @@ from typing import Any
 
 from voice_os import authgate
 from voice_os.contracts import Capability
-
-# The runtime's suites (RFC-01 §6, A3), and the ones that drive Stop, approvals and steps through it.
-# By file name: pytest imports the test files as top-level modules (tests/ is no package).
-SUITES = frozenset({
-    "test_m2", "test_task_approvals", "test_prepared_specs", "test_target_binding", "test_autonomy", "test_schedules",
-    "test_approvals", "test_cancel_safety", "test_step_tokens", "test_controls",
-})
-
 
 class Sentinel:
     def __init__(self) -> None:

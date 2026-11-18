@@ -28,3 +28,7 @@ the lock itself.
 | A3 | `pytest tests/test_authgate.py` (with the runtime's tests: allowed step, asked step, expiry before execution, a desktop changed after approval, no record no effect, unhealthy log, stop part way, undo after its action, the sentinel itself) | PASS, 36 passed, 35 subtests |
 | A3 | `pytest` readonly_strict handsfree longtask form_submit form_fill_target revision autofix fileops send_verification dictation engine c0_ratchets c1_owners c1_contracts lifecycle_states audit_log size_budget | PASS, 437 passed, 1704 subtests |
 | A3 | `scripts/gate.py --targeted` | PASS (exit 0, every check) |
+| **whole suite at 46cfaff (A3)** | `/usr/bin/time -v flock … pytest -q -p no:cacheprovider` | **FAIL: 1 failed, 3193 passed, 9170 subtests, 408 s**; peak RSS 1,089,264 KiB; output `state/backups/program/aios-2026-11-18-phase3/suite-46cfaff.txt`. The failure is mine: `tests/test_session_temp.py` runs a copy of `tests/conftest.py` alone, where the T6 fixture's `from tests.gateway_sentinel import …` cannot import (`No module named 'tests'`) |
+| T6 fix | the suite list moved into `tests/conftest.py`, the helper imported only inside a T6 suite; `pytest tests/test_session_temp.py tests/test_m2.py tests/test_authgate.py` | PASS, 57 passed |
+| T6 fix, mutation check again | the scratch copy (executing deleted) with the fixed conftest, the ten T6 suites | FAIL as meant: 88 errors, 267 passed |
+| T6 fix | `scripts/gate.py` (every check; the reached tests run by hand above) | PASS (exit 0) |
