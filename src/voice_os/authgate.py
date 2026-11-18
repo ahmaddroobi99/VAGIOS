@@ -341,10 +341,11 @@ class EffectLog:
 
     def _take(self, lock_path: Path, deadline: float) -> None:
         """``flock`` ``lock_path`` for this log, trying without blocking until ``deadline`` (a blocking ``flock`` takes
-        no time limit). Its descriptor is kept between writes, and holds the lock only while it is the file at the
-        path: one removed or replaced since it was opened locks nothing another writer opening the path locks, so it
-        is opened again (the C2 re-check's N7)."""
-        pause = 0.0005
+        no time limit): every 0.1 ms at first, never less often than every 2 ms, since a waiter that sleeps longer lets
+        a busy writer take the lock again and again. Its descriptor is kept between writes, and holds the lock only
+        while it is the file at the path: one removed or replaced since it was opened locks nothing another writer
+        opening the path locks, so it is opened again (the C2 re-check's N7)."""
+        pause = 0.0001
         for _try in range(1000):  # bounded even if the clock stands still
             descriptor = self._lock_descriptor(lock_path)
             try:
@@ -354,7 +355,7 @@ class EffectLog:
                 if left <= 0:
                     break
                 time.sleep(min(pause, left))
-                pause = min(pause * 2, 0.01)
+                pause = min(pause * 1.25, 0.002)
                 continue
             if _same_file(descriptor, lock_path):
                 return

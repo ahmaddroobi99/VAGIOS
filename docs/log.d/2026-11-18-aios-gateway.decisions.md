@@ -343,3 +343,15 @@ source, the alternatives, the reason. "For Ahmad to confirm" marks a reading of 
       events and pass a revocation check for its own scope, and `revoke` has no caller a spoken phrase reaches (RFC-01
       Q5). Copying `scope` and `owner` into `_Live` would close it; it is a change to every event writer, left for
       the unit that gives `revoke` a caller.
+30. **The lock is polled finely (found running the re-checks' own probes against the fixes).** The bounded wait polls
+    `flock(LOCK_NB)`, at first every 0.5 ms doubling to 10 ms. Two processes writing as fast as they can (the C2
+    re-check's B4: 400 events each, every 10th synced, about 14 rotations) then moved unevenly: a waiter slept through
+    the gaps while the other took the lock again and again (longest waits 16 to 26 ms), so one finished first and the
+    other's newest events filled both files, and B4's own check (`seqs[0]`) found none of the first left (2 of 4
+    runs). Nothing was lost but the oldest events, as rotation keeps the newest: in 15 runs judged without assuming
+    the two finish together (`b4_robust.py`), no torn line, no gap, and each writer with none kept had ended before
+    the oldest event the files keep. Polling every 0.1 ms, rising by a quarter to at most 2 ms, keeps the longest wait
+    near 5 ms or under, and B4 passes in 18 of 21 runs; at `51d79ae` it passed 6 of 6, because each synced write held
+    the lock across its fsync and the two moved in lock-step. The C2 re-check's A8 holds the lock for 0.2 s on
+    purpose, the bound itself: its waiting write is kept back and lands with that log's next write; with the bound
+    above the probe's hold it passes as written.
