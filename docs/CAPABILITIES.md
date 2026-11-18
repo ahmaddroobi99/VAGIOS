@@ -15,7 +15,7 @@ A phrase's tier can be higher than its capability's base tier (a click on "send"
 "No recorded phrase" means the capability is reached through the actor (approvals, follow-ups, intents)
 or the model planner, not through a phrase in the recorded set. The planner may only name these capabilities.
 
-145 capabilities, 70 of them from capability packs.
+158 capabilities, 83 of them from capability packs.
 
 | Capability | Base tier | Repeat-safe | Timeout | Target | Method | Verification | Arguments | Pack | Example phrases (tier) |
 |---|---|---|---|---|---|---|---|---|---|
@@ -28,7 +28,10 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `compare_agent_answers` | 0 | yes | 8 s | job | read | self_reported | none | coding-agent pipelines and the board of agent jobs | compare the answers (0) |
 | `correct_remembered_place` | 0 | yes | 5 s | none | file | effect | phrase | remembered context | no recorded phrase |
 | `correct_wrong_memory` | 0 | no | 5 s | none | file | effect | none | remembered context | no recorded phrase |
+| `describe_editor_extension` | 0 | yes | 30 s | none | read | self_reported | editor, name | editor extensions | describe extension python (0) |
 | `discard_change` | 0 | yes | 5 s | none | file | effect | none |  | discard the change (0) |
+| `editor_extension_commands` | 0 | yes | 30 s | none | read | self_reported | editor, name | editor extensions | show the commands of extension python (0) |
+| `editor_extension_settings` | 0 | yes | 30 s | none | read | self_reported | editor, name | editor extensions | show the settings of extension python (0) |
 | `explain_failures` | 0 | no | 170 s | none | model | self_reported | none |  | why did the tests fail (0) |
 | `explain_file` | 0 | no | 170 s | window | model | self_reported | file, project |  | explain this file (0) |
 | `explain_project` | 0 | yes | 5 s | project | read | effect | project |  | no recorded phrase |
@@ -45,10 +48,12 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `latest_file` | 0 | yes | 20 s | project | read | self_reported | words | files by meaning | find the latest version of my thesis (0) |
 | `list_controls` | 0 | yes | 45 s | window | read | self_reported | none |  | what can i click (0) |
 | `list_desktop` | 0 | yes | 5 s | folder | read | self_reported | none | desktop folders | what folders are on my desktop (0); what is on my desktop (0) |
+| `list_editor_extensions` | 0 | yes | 30 s | none | read | self_reported | editor | editor extensions | list my editor extensions (0); which editor extensions do i have (0) |
 | `list_files` | 0 | yes | 15 s | project | read | self_reported | kind, where | files by meaning | show me its python files (0); show me the python files in it (0) |
 | `list_first_results` | 0 | yes | 30 s | tab | read | self_reported | count | results by count | read the first five results (0); read the first three results (0) |
 | `list_here` | 0 | yes | 10 s | folder | read | self_reported | none | folders by meaning | what folders are here (0) |
 | `list_key_actions` | 0 | yes | 5 s | window | speech | self_reported | page | keys and pointer | what can i do here (0) |
+| `list_os_settings` | 0 | yes | 15 s | none | subprocess | self_reported | channel | desktop settings | list the appearance settings (0); list the notification settings (0) |
 | `list_results` | 0 | yes | 20 s | tab | read | self_reported | none |  | read the options (0); read the results (0); what are the results (0) |
 | `list_subfolders` | 0 | yes | 10 s | folder | read | self_reported | name | folders by meaning | what is inside lab projects (0) |
 | `list_windows` | 0 | yes | 10 s | none | read | self_reported | none |  | what windows are open (0) |
@@ -60,8 +65,10 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `project_changes` | 0 | yes | 25 s | project | read | self_reported | project |  | what changed in the project (0) |
 | `project_tech` | 0 | yes | 15 s | project | read | self_reported | none | files by meaning | what technologies does it use (0) |
 | `read_document` | 0 | yes | 5 s | file | read | effect | path, project |  | no recorded phrase |
+| `read_editor_setting` | 0 | yes | 30 s | none | read | self_reported | editor, key | editor extensions | what is the editor setting type checking mode (0) |
 | `read_explorer` | 0 | yes | 30 s | window | read | self_reported | none | where am i | read the explorer (0) |
 | `read_options` | 0 | yes | 12 s | window | read | self_reported | start | choose in apps | read more options (0); what are my options (0) |
+| `read_os_setting` | 0 | yes | 15 s | none | subprocess | self_reported | setting | desktop settings | are notifications on (0); is dark mode on (0); is night light on (0); what is my default browser (0) |
 | `read_page` | 0 | yes | 20 s | tab | read | self_reported | none |  | read this article (0); read this page (0) |
 | `read_report` | 0 | yes | 3 s | none | read | self_reported | none |  | no recorded phrase |
 | `read_selection` | 0 | yes | 4 s | none | read | self_reported | none |  | read the selection (0) |
@@ -107,6 +114,8 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `open_best` | 1 | no | 90 s | window | atspi | self_reported | want | choose in apps | open the one about robots (1); play the one about robots (1) |
 | `open_coding_agent` | 1 | no | 20 s | app | subprocess | effect | agent |  | open claude code (1); open copilot chat (1) |
 | `open_desktop_folder` | 1 | no | 15 s | folder | subprocess | effect | name | desktop folders | open the lab projects folder on my desktop (1) |
+| `open_editor_settings` | 1 | yes | 15 s | window | keys | effect | editor | editor extensions | show the editor settings (1); show the vs code settings (1) |
+| `open_extension_page` | 1 | no | 40 s | app | subprocess | effect | editor, name | editor extensions | show the page of extension python (1) |
 | `open_file` | 1 | no | 40 s | project | subprocess | effect | file, line, project |  | open the file read me dot md (1) |
 | `open_file_here` | 1 | yes | 20 s | project | subprocess | self_reported | none | files by meaning | no recorded phrase |
 | `open_folder` | 1 | no | 15 s | folder | subprocess | effect | folder |  | open my documents folder (1); open my downloads folder (1); open that folder (1) |
@@ -154,9 +163,13 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `restart_app` | 2 | no | 50 s | app | subprocess | effect | app | process control | restart firefox (2); restart mousepad (2) |
 | `run_tests` | 2 | no | 620 s | project | subprocess | effect | project |  | run its tests (2); run the tests (2) |
 | `save_summary_file` | 2 | no | 5 s | folder | file | effect | name, where |  | save that summary (2) |
+| `set_editor_setting` | 2 | no | 30 s | file | file | effect | digest, editor, key, value | editor extensions | set editor setting type checking mode to strict (2) |
+| `set_os_setting` | 2 | no | 30 s | none | subprocess | effect | seen, setting, value | desktop settings | set the cursor size to thirty two (2); set the key repeat delay to five hundred (2); turn off do not disturb (2); turn on dark mode (2) |
 | `stop_app` | 2 | no | 15 s | app | subprocess | effect | app | process control | quit firefox (2); quit mousepad (2) |
 | `undo_change` | 2 | no | 10 s | file | file | effect | none |  | undo the change (2) |
+| `undo_editor_setting` | 2 | no | 30 s | file | file | effect | entry | editor extensions | put the editor setting back (2); undo the editor setting (2) |
 | `undo_files` | 2 | no | 120 s | folder | file | effect | digest, plan | file changes | put everything back (2); undo the file changes (2) |
+| `undo_os_setting` | 2 | no | 30 s | none | subprocess | effect | entry | desktop settings | put the system setting back (2); undo the system setting (2) |
 | `use_option` | 2 | yes | 25 s | window | atspi | self_reported | kind, name, option, window | choose in apps | set it as my theme (2); use it (2); use that theme (2) |
 | `force_stop_app` | 3 | no | 13 s | app | subprocess | effect | app | process control | force quit firefox (3); force quit mousepad (3) |
 | `install_option` | 3 | no | 90 s | window | atspi | self_reported | kind, name, option, window | choose in apps | install it (3) |
