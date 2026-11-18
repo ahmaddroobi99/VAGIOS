@@ -137,3 +137,15 @@ dictation, hands-free, supervision, long tasks, task approvals, the orchestrator
 size budget; the whole suite; ruff, `mypy --strict` and the gate.
 
 **Live checks:** the three of §5 stay MANUAL-PENDING.
+
+## Addendum (2026-11-18, integration review of fb898c3)
+
+Found by the independent review, both present at `4cb28e9` too; open for Ahmad:
+
+- **Fixed on the branch (e3b6e64):** while Mousepad, page or field writing was *paused*, hands-free admitted every
+  word and the actor ran it as a command, so a bystander could act (and approve tier 2) without her name. Paused
+  writing now takes only the resume words and stop without her name. Live check: RC1 checklist 1.5.
+- **Not changed, for Ahmad with I-2:** "compose a short note about robots", said without her name during Mousepad
+  dictation (`ptt.py` compose branch), sends the words to the configured, cloud-first model chain with no question
+  and types the reply into the draft. Add it to §3's leftover list; decide it with I-2 (the person's words to the
+  chain).
