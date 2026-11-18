@@ -88,3 +88,6 @@ the lock itself.
 | C2 lows, against `b804423` | `LowRecordTests`, `ChildProcessTests` copied into the export | `LowRecordTests` FAIL as meant, 4 of 4 (the start hung on a FIFO, a sentence kept as words, an attempt lost in two rotations, recovery reported an event it had not written); `ChildProcessTests` pass there too (the coverage C2-13 asked for) |
 | C2 lows | `scripts/gate.py` (the full default gate, before the last commit) | PASS (exit 0, every check) |
 | C2 lows | `scripts/gate.py --targeted` | PASS (exit 0, every check) |
+| after the last fix (`e0372ba`) | `pytest` the touched modules' suites and the T6 suites (32 files) | PASS, 823 passed, 2092 subtests |
+| **whole suite at `e0372ba`** | `/usr/bin/time -v flock … pytest -q -p no:cacheprovider` | **PASS: 3256 passed, 0 failed, 9177 subtests, 422.9 s** (3202 before the review round + 54 new tests); peak RSS 1,152,460 KiB, wall 7:13; output `state/backups/program/aios-2026-11-18-phase3/suite-e0372ba.txt` |
+| records | `scripts/gate.py` (every check) | PASS (exit 0) |
