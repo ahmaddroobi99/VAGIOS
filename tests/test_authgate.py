@@ -37,6 +37,7 @@ import time
 import unittest
 from collections import Counter
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 from tests.test_c0_ratchets import BROKER, BROKER_CHANGES, SRC, _count, _is
@@ -632,6 +633,84 @@ class DurableLogTests(unittest.TestCase):
                 handle.write(line + "\n")
         self.assertEqual(sorted(event["correlation_id"] for event in authgate.EffectLog(path).recover()),
                          ["another", "reused", "unnamed"])
+
+
+class AttemptTests(unittest.TestCase):
+    """C2-3 (C2 review): each try of a step is its own attempt, so a retried step is no conflict, and a crash in its
+    second try reads unknown and is recovered."""
+
+    @staticmethod
+    def _launcher(runs: list[str]) -> Capability:
+        """As registry.launch_application: tier 1, idempotent, one retry; the first run "did not open." """
+
+        def run(_arguments, _ctx):
+            runs.append("spawn")
+            return "Firefox did not open." if len(runs) == 1 else "Opened Firefox."
+
+        return Capability("launch_application", 1, 2.0, 1, True, frozenset(), run,
+                          lambda _a, _c, said: (said == "Opened Firefox.", "seen"), verify_level="effect",
+                          method="read", target_kind="none", expects="It is open.", effects=frozenset({"spawn"}),
+                          category="desktop-app-control", rollback="", reversible="yes")
+
+    @staticmethod
+    def _retried() -> Any:
+        from voice_os.task import Step, Task
+
+        return Task("launch", "launch firefox", 1, [Step(id="launch-1", capability="launch_application",
+                                                        arguments={}, expects="open", timeout_s=2, retry_limit=1,
+                                                        idempotent=True, recovery="Stop.", on_cancel="Stop.")])
+
+    def _runtime(self, runs: list[str], path: Path | None = None):
+        from tests.test_m1 import Desk
+        from voice_os.runtime import Runtime
+
+        effects = authgate.EffectLog(path) if path is not None else None
+        return Runtime(Desk(), CancelToken(), capabilities={"launch_application": self._launcher(runs)},
+                       effects=effects)
+
+    def test_a_retried_step_is_two_attempts_and_no_conflict(self):
+        runs: list[str] = []
+        runtime = self._runtime(runs)
+        self.assertEqual(runtime.execute(self._retried()), "Opened Firefox.")
+        self.assertEqual(runs, ["spawn", "spawn"])
+        events = list(runtime.gateway.effects.events)
+        self.assertEqual([(event["event"], event["attempt"]) for event in events], [
+            ("requested", 0), ("authorized", 0), ("attempted", 1), ("completed", 1), ("verification_failed", 1),
+            ("attempted", 2), ("completed", 2), ("verified", 2)])
+        self.assertEqual(authz.outcomes(events), ({events[0]["correlation_id"]: "verified"}, {}))
+
+    def test_a_crash_during_the_second_try_reads_unknown_and_is_recovered(self):
+        runs: list[str] = []
+        folder = _folder(self)
+        runtime = self._runtime(runs, folder / authgate.EFFECTS_FILE)
+        runtime.execute(self._retried())
+        runtime.gateway.effects.close()  # the process that wrote it is gone
+        lines = (folder / authgate.EFFECTS_FILE).read_text().splitlines()
+        second = [index for index, line in enumerate(lines) if json.loads(line)["event"] == "attempted"][1]
+        crashed = _folder(self)
+        # What a process killed during the second try leaves: everything up to that try's durable attempted.
+        (crashed / authgate.EFFECTS_FILE).write_text("\n".join(lines[: second + 1]) + "\n")
+        restarted = _gateway(trail=crashed / "approvals.jsonl")
+        correlation = json.loads(lines[second])["correlation_id"]
+        recovered = _events(restarted, "recovered_unknown")
+        self.assertEqual([(event["correlation_id"], event["attempt"]) for event in recovered], [(correlation, 2)])
+        self.assertEqual(authz.outcomes(restarted.effects.read()), ({correlation: "unknown"}, {}))
+
+    def test_two_ends_of_one_attempt_are_a_conflict_and_ends_of_two_are_not(self):
+        def event(name: str, attempt: int) -> dict[str, object]:
+            return authz.effect_event(name, ts=authgate.now(), event_id=os.urandom(16).hex(), correlation_id="c1",
+                                      attempt=attempt)
+
+        found, conflicts = authz.outcomes([event("attempted", 1), event("completed", 1), event("failed", 1)])
+        self.assertEqual(conflicts, {"c1": ["completed", "failed"]})
+        found, conflicts = authz.outcomes([event("attempted", 1), event("failed", 1), event("attempted", 2),
+                                           event("completed", 2), event("verified", 2)])
+        self.assertEqual((found, conflicts), ({"c1": "verified"}, {}))
+        found, _conflicts = authz.outcomes([event("attempted", 1), event("completed", 1), event("verified", 1),
+                                            event("attempted", 2)])
+        self.assertEqual(found, {"c1": "attempted"})
+        self.assertEqual([item["attempt"] for item in authz.unfinished([event("attempted", 1), event("completed", 1),
+                                                                         event("attempted", 2)])], [2])
 
 
 class TrailTests(unittest.TestCase):

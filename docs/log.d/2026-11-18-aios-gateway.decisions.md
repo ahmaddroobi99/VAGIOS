@@ -189,3 +189,9 @@ source, the alternatives, the reason. "For Ahmad to confirm" marks a reading of 
     gone: another process whose pid no longer runs with that start time in this boot, or a log of this process that
     was closed (`EffectLog.close`), which is how a test stands for a restart. A reused pid is therefore never taken for
     the writer (C2-14). `recover()` reports only the events it wrote (C2-14).
+20. **C2-3: each try is an attempt.** `attempt` (from 1) is on every event of one try: its `attempted`, its end, its
+    verify and an undo's rollback event; the decision's events carry 0. `authz.outcomes` reads an action by its last
+    try, a conflict is two ends (or two verdicts) of one try, and `unfinished` and recovery work per try, so the
+    end of a first try never ends a second: a retried launch reads `verified` with no conflict, and a process killed
+    in the second try reads `unknown` and is recovered once. Part of schema 2 (with `run`); a line with no attempt
+    (schema 1) reads as try 1.

@@ -257,8 +257,8 @@ def recovered(attempted: Mapping[str, object]) -> dict[str, object] | None:
 
 
 # What a recovered_unknown keeps of its attempted event.
-_CARRIED = ("correlation_id", "task_id", "step_id", "action_id", "owner", "capability", "tier", "effects", "category",
-            "reversible", "rollback", "verdict", "approval", "digest", "grant_id")
+_CARRIED = ("correlation_id", "attempt", "task_id", "step_id", "action_id", "owner", "capability", "tier", "effects",
+            "category", "reversible", "rollback", "verdict", "approval", "digest", "grant_id")
 
 
 def now() -> str:
@@ -453,6 +453,8 @@ class Gateway:
         self._revoked_grants: deque[Grant] = deque(maxlen=256)
         self._asked_once: deque[str] = deque(maxlen=256)
         self._ran: dict[str, Grant] = {}
+        # The try each completed run was (C2-3), for its verify's event.
+        self._attempt_ran: dict[str, int] = {}
         self._revoked: set[tuple[str | None, str | None]] = set()
         # The decision behind each question that waits, by its request id (for confirm's and reject's events).
         self._asked: dict[str, Decision] = {}
@@ -649,13 +651,14 @@ class Gateway:
                 raise Stopped()
             raise Unauthorised(f"grant {reason}")
         assert isinstance(grant, Grant) and record is not None
-        attempted = self._grant_write("attempted", grant, "ok", execution="started", durable=True)
+        attempt = record.attempts  # this try's number (C2-3): every event of the try carries it
+        attempted = self._grant_write("attempted", grant, "ok", execution="started", durable=True, attempt=attempt)
         if not attempted and _needs_record(record.tier, record.effects):
             raise Unrecorded()
         with self._lock:
             moved = self._stops != stops or self._is_revoked(grant.scope.capability, grant.owner)
         if moved or (stopped is not None and stopped()):
-            self._grant_write("cancelled", grant, "stopped", execution="not_started")
+            self._grant_write("cancelled", grant, "stopped", execution="not_started", attempt=attempt)
             raise Stopped()
         active = [True]
         capability, owner = grant.scope.capability, grant.owner
@@ -671,18 +674,20 @@ class Gateway:
             cancelled = _cancelled(error)
             if isinstance(error, Refused):
                 error.part_way = True
-                self._grant_write("failed", grant, "interrupted", execution="raised")
+                self._grant_write("failed", grant, "interrupted", execution="raised", attempt=attempt)
             else:
                 self._grant_write("cancelled" if cancelled else "failed", grant,
-                                  "cancelled" if cancelled else "raised", execution="cancelled" if cancelled else "raised")
-            self._undo_ended(grant, proved=False, reason="cancelled" if cancelled else "raised")
+                                  "cancelled" if cancelled else "raised", execution="cancelled" if cancelled else "raised",
+                                  attempt=attempt)
+            self._undo_ended(grant, proved=False, reason="cancelled" if cancelled else "raised", attempt=attempt)
             raise
         else:
-            self._grant_write("completed", grant, "ok", execution="returned")
+            self._grant_write("completed", grant, "ok", execution="returned", attempt=attempt)
             with self._lock:
                 self._ran[grant.grant_id] = grant
+                self._attempt_ran[grant.grant_id] = attempt
                 while len(self._ran) > 256:
-                    self._ran.pop(next(iter(self._ran)))
+                    self._attempt_ran.pop(self._ran.pop(next(iter(self._ran))).grant_id, None)
             if grant.rollback:
                 with self._lock:
                     self._completed[grant.decision_id] = (grant.scope.capability, grant.rollback)
@@ -701,11 +706,13 @@ class Gateway:
             ran = self._ran.get(grant.grant_id)
             if ran is grant:
                 del self._ran[grant.grant_id]
+            attempt = self._attempt_ran.pop(grant.grant_id, 0) if ran is grant else 0
         if ran is not grant:
             return  # not a run this gateway completed (a copy, a forgery, or verified already): nothing is recorded
         self._grant_write("verified" if ok else "verification_failed", grant, "ok" if ok else "not_verified",
-                          execution="returned", verification="proved" if ok else "not_proved", verify_level=level)
-        self._undo_ended(grant, proved=ok, reason="ok" if ok else "not_verified")
+                          execution="returned", verification="proved" if ok else "not_proved", verify_level=level,
+                          attempt=attempt)
+        self._undo_ended(grant, proved=ok, reason="ok" if ok else "not_verified", attempt=attempt)
 
     # -- inside
 
@@ -849,7 +856,7 @@ class Gateway:
                    and (scope_owner is None or scope_owner == owner)
                    for scope_capability, scope_owner in self._revoked)
 
-    def _undo_ended(self, grant: Grant, *, proved: bool, reason: str) -> None:
+    def _undo_ended(self, grant: Grant, *, proved: bool, reason: str, attempt: int = 0) -> None:
         """An undo's run ended: ``rolled_back`` (proved) or ``rollback_failed``, naming in ``recovers`` the action its
         caller said it undoes (``undoes_action``), when this gateway completed that action and the action declared
         this capability as its rollback; nothing otherwise, and never for a step that names none (C2-1)."""
@@ -864,7 +871,7 @@ class Gateway:
                 del self._completed[target]
         self._grant_write("rolled_back" if proved else "rollback_failed", grant, reason,
                           execution="returned" if proved else "", verification="proved" if proved else "",
-                          recovers=target)
+                          recovers=target, attempt=attempt)
 
     def _settle(self, request: Request, reason: str) -> None:
         """A question that ended without a grant: its ``denied``."""
@@ -903,7 +910,7 @@ class Gateway:
             action_id=request.action_id, digest=digest, reason=reason))
 
     def _grant_write(self, event: str, grant: Grant | None, reason: str, *, durable: bool = False,
-                     authorization: str = "granted", **more: str) -> bool:
+                     authorization: str = "granted", attempt: int = 0, **more: str) -> bool:
         if not isinstance(grant, Grant):
             return self._safe(lambda: effect_event(event, ts=now(), event_id=uuid.uuid4().hex, reason=reason,
                                                    authorization=authorization))
@@ -912,7 +919,8 @@ class Gateway:
             owner=grant.owner, capability=grant.scope.capability, tier=grant.tier, verdict=grant.verdict,
             authorization=authorization, approval=grant.approval, effects=grant.effects, category=grant.category,
             reversible=grant.reversible, rollback=grant.rollback, task_id=grant.task_id, step_id=grant.step_id,
-            action_id=grant.action_id, digest=grant.scope.digest, reason=reason, **more), durable=durable)
+            action_id=grant.action_id, digest=grant.scope.digest, reason=reason, attempt=attempt, **more),
+            durable=durable)
 
     def _safe(self, build: Callable[[], dict[str, object]], *, durable: bool = False) -> bool:
         """Build an event and write it; a build that fails (a code change outside the contract) is a failed write."""

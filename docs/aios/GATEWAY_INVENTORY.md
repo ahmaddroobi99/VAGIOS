@@ -157,7 +157,9 @@ A6 11, A7 5, A7+ 6 (1, 13, 14, 15, 18, 19), A8 4 (12, 29, 32, 53), I-2 3 (22, 23
 Schema `aios.effect-event/2`; the contract and its reader are `voice_os.authz` (`effect_event`, `outcomes`,
 `unfinished`), the writer `voice_os.authgate.EffectLog`; both module docstrings hold the full text.
 
-- **One action, one `correlation_id`** (the gateway's decision id), the same on every event of it. The lifecycle is
+- **One action, one `correlation_id`** (the gateway's decision id), the same on every event of it; each try of it
+  (a step tried again after "did not open.") is one `attempt`, numbered from 1, on the try's `attempted`, its end,
+  its verify and an undo's rollback event; the decision's events carry 0. The lifecycle is
   conditional: `requested` → `authorized` | `denied` → `attempted` → `completed` | `failed` | `cancelled` →
   `verified` | `verification_failed` → `rolled_back` | `rollback_failed` (the last two on the undo's own chain, naming
   the original in `recovers`, and only for an undo whose caller names that action by its correlation id
@@ -169,14 +171,14 @@ Schema `aios.effect-event/2`; the contract and its reader are `voice_os.authz` (
   forgotten file fails closed); only `EffectLog.memory()`, the parts' test-only defaults, runs effects with events in
   memory, and a test pins that no production composition root relies on it.
 - **Fields** (every event has all of them, "" where they do not apply): `schema`, `ts` (UTC, ms), `seq`, `pid` and
-  `run` (the writer: boot, process start, a nonce of the log),
+  `run` (the writer: boot, process start, a nonce of the log), `attempt`,
   `event`, `event_id`, `correlation_id`, `task_id`, `step_id`, `action_id`, `owner`, `capability`, `tier`, `effects`,
   `category`, `reversible`, `rollback`, `verdict`, `authorization` (granted, refused), `approval` (the approvals
   request id, the lease id, or "auto"), `reason` (a closed set), `execution` (started, returned, raised, cancelled,
   unknown), `verification` (proved, not proved), `verify_level`, `digest` (the approvals digest of the arguments),
   `grant_id`, `recovers`. Never arguments, summaries, dictated or page text, tokens, or a verify's evidence string.
-- **Outcomes a reader tells apart** (`authz.outcomes`): not attempted, attempted, unknown, completed, failed,
-  cancelled, verification failed, verified, rolled back. "Attempted" is an effect that started with no end recorded
+- **Outcomes a reader tells apart** (`authz.outcomes`), read from an action's last try: not attempted, attempted,
+  unknown, completed, failed, cancelled, verification failed, verified, rolled back. "Attempted" is an effect that started with no end recorded
   (still running, or its end was not written: it may have happened); "unknown" is the same after a later start
   recorded it. A failed acknowledgement is never read as "the effect did not happen".
 - **Persistence failure.** `attempted` is written and fsync'd before the effect; if it cannot be, the effect does not
@@ -190,8 +192,8 @@ Schema `aios.effect-event/2`; the contract and its reader are `voice_os.authz` (
   `flock` on `effects.jsonl.lock` (mode 600) held across the size check, the rotation and the append: two processes
   never interleave lines or lose each other's rotation; `seq` follows the file for one log.
 - **Ordering.** (pid, seq) orders one process's events exactly; `ts` orders processes.
-- **Duplicates.** Each event has a random `event_id`; a reader reads a repeated one once. A second end for one action
-  is never written over (append only) and is listed by the reader as a conflict.
+- **Duplicates.** Each event has a random `event_id`; a reader reads a repeated one once. A second end of one try
+  is never written over (append only) and is listed by the reader as a conflict; ends of two tries are none.
 - **Crash recovery.** A gateway with a file reads it at start; for each `attempted` with no end whose writer is gone
   (its pid no longer runs the process its `run` names: another start time or boot; in this process, a closed log) it
   appends one `recovered_unknown` carrying that action's ids and contract. An attempt whose writer still runs (the

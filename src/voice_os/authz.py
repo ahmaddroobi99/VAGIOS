@@ -186,7 +186,7 @@ def verdict_for(tier: int, *, read_only: bool, dry_run: bool, stores: bool = Fal
 # No field holds arguments, a summary, dictated or page text, a token or a verify's evidence string: only names from
 # the code, ids, closed sets and the approvals digest of the arguments (voice_os.approvals.digest).
 
-# 2: the writer's ``run`` (C2-9); see EVENT_FIELDS.
+# 2: the writer's ``run`` (C2-9) and each try's ``attempt`` (C2-3); see EVENT_FIELDS.
 EFFECT_EVENT_SCHEMA = "aios.effect-event/2"
 EffectEvent = Literal["requested", "authorized", "denied", "attempted", "completed", "failed", "cancelled", "verified",
                       "verification_failed", "rolled_back", "rollback_failed", "recovered_unknown"]
@@ -196,8 +196,11 @@ EFFECT_EVENTS: frozenset[str] = frozenset(get_args(EffectEvent))
 # events exactly; across processes, ``ts`` (UTC, milliseconds) orders them. ``run`` names the writer for crash
 # recovery: the boot, the process's start and a nonce of the log (authgate.EffectLog), so an attempt is called
 # unknown only when the process that wrote it is gone, and a reused pid is never taken for it.
-EVENT_FIELDS = ("schema", "ts", "seq", "pid", "run", "event", "event_id", "correlation_id", "task_id", "step_id",
-                "action_id",
+# ``attempt`` numbers the tries of one action from 1 (a step that may be tried again, the runtime's _attempts): its
+# attempted, its end (completed, failed, cancelled, recovered_unknown), its verify and an undo's rollback event carry
+# it; the decision's events (requested, authorized, denied) carry 0.
+EVENT_FIELDS = ("schema", "ts", "seq", "pid", "run", "event", "event_id", "correlation_id", "attempt", "task_id",
+                "step_id", "action_id",
                 "owner", "capability", "tier", "effects", "category", "reversible", "rollback", "verdict",
                 "authorization", "approval", "reason", "execution", "verification", "verify_level", "digest",
                 "grant_id", "recovers")
@@ -260,6 +263,7 @@ def effect_event(event: str, **fields: object) -> dict[str, object]:
         "event": event,
         "event_id": _name(fields.get("event_id"), 32),
         "correlation_id": _name(fields.get("correlation_id"), 32),
+        "attempt": attempt if type(attempt := fields.get("attempt")) is int and attempt >= 0 else 0,
         "task_id": _name(fields.get("task_id"), 80),
         "step_id": _name(fields.get("step_id"), 80),
         "action_id": _name(fields.get("action_id"), 80),
@@ -283,19 +287,34 @@ def effect_event(event: str, **fields: object) -> dict[str, object]:
     }
 
 
+# The events that belong to one try of an action (``attempt`` from 1); the others are its decision's (attempt 0).
+ATTEMPT_EVENTS: frozenset[str] = frozenset({"attempted", "completed", "failed", "cancelled", "verified",
+                                            "verification_failed", "recovered_unknown"})
+
+
+def _attempt_of(event: Mapping[str, object]) -> int:
+    """The try an event belongs to: its ``attempt``; 1 for a try's event that has none (schema 1)."""
+    attempt = event.get("attempt")
+    if type(attempt) is int and attempt >= 1:
+        return attempt
+    return 1 if event.get("event") in ATTEMPT_EVENTS else 0
+
+
 def outcomes(events: Iterable[Mapping[str, object]]) -> tuple[dict[str, str], dict[str, list[str]]]:
     """What a reader makes of a log: the outcome of each action (by ``correlation_id``, one of OUTCOMES), and the
     actions whose events conflict, with the events in conflict.
 
     An event_id seen twice is read once (a copied line). An action is "rolled_back" when an undo's ``rolled_back``
-    names it in ``recovers``; else "verified" or "verification_failed" by its verify; else "failed", "cancelled" or
-    "completed" by its run; else "unknown" when a later start recorded ``recovered_unknown`` for it; else "attempted"
-    when its effect started and no end was recorded (the run may still be going, or its end was not written: it may
-    have happened); else "not_attempted". A second end of one action (two of completed, failed, cancelled and
-    recovered_unknown, or verified and verification_failed both) is a conflict: listed, never resolved by overwriting,
-    and the outcome is read by the order above."""
+    names it in ``recovers``. Otherwise its outcome is its last try's (the highest ``attempt``; a step tried again
+    after "did not open." has two, C2-3): "verified" or "verification_failed" by its verify; else "failed",
+    "cancelled" or "completed" by its run; else "unknown" when a later start recorded ``recovered_unknown`` for it;
+    else "attempted" when its effect started and no end was recorded (the run may still be going, or its end was not
+    written: it may have happened); and "not_attempted" for an action no try of which began. A second end of one try
+    (two of completed, failed, cancelled and recovered_unknown, or verified and verification_failed both, with the
+    same ``attempt``) is a conflict: listed, never resolved by overwriting, and the outcome is read by the order
+    above. Ends of different tries are no conflict."""
     seen: set[str] = set()
-    by_action: dict[str, list[str]] = {}
+    tries: dict[str, dict[int, list[str]]] = {}
     rolled_back: set[str] = set()
     for event in events:
         event_id = str(event.get("event_id", ""))
@@ -307,35 +326,38 @@ def outcomes(events: Iterable[Mapping[str, object]]) -> tuple[dict[str, str], di
         if name == "rolled_back" and event.get("recovers"):
             rolled_back.add(str(event["recovers"]))
         if correlation:
-            by_action.setdefault(correlation, []).append(name)
+            tries.setdefault(correlation, {}).setdefault(_attempt_of(event), []).append(name)
     found: dict[str, str] = {}
     conflicts: dict[str, list[str]] = {}
-    for correlation, names in by_action.items():
-        ends = [name for name in names if name in ENDS]
-        checks = [name for name in names if name in {"verified", "verification_failed"}]
-        if len(ends) > 1 or len(checks) > 1:
-            conflicts[correlation] = ends + checks
+    for correlation, by_try in tries.items():
+        for names in by_try.values():
+            ends = [name for name in names if name in ENDS]
+            checks = [name for name in names if name in {"verified", "verification_failed"}]
+            if len(ends) > 1 or len(checks) > 1:
+                conflicts.setdefault(correlation, []).extend(ends + checks)
+        last = by_try[max(by_try)] if max(by_try) >= 1 else []
         found[correlation] = next((outcome for outcome, present in (
-            ("rolled_back", correlation in rolled_back), ("verified", "verified" in names),
-            ("verification_failed", "verification_failed" in names), ("failed", "failed" in names),
-            ("cancelled", "cancelled" in names), ("completed", "completed" in names),
-            ("unknown", "recovered_unknown" in names), ("attempted", "attempted" in names)) if present),
+            ("rolled_back", correlation in rolled_back), ("verified", "verified" in last),
+            ("verification_failed", "verification_failed" in last), ("failed", "failed" in last),
+            ("cancelled", "cancelled" in last), ("completed", "completed" in last),
+            ("unknown", "recovered_unknown" in last), ("attempted", "attempted" in last)) if present),
             "not_attempted")
     return found, conflicts
 
 
 def unfinished(events: Iterable[Mapping[str, object]]) -> list[Mapping[str, object]]:
-    """The ``attempted`` events whose action has no end (ENDS) in ``events``: in a log a crashed process left, the
-    actions whose outcome is unknown."""
-    attempted: dict[str, Mapping[str, object]] = {}
-    ended: set[str] = set()
+    """The ``attempted`` events whose try has no end (ENDS) in ``events``: in a log a crashed process left, the tries
+    whose outcome is unknown. A try is its action's ``correlation_id`` and its ``attempt``, so the end of a first try
+    never ends the second (C2-3)."""
+    attempted: dict[tuple[str, int], Mapping[str, object]] = {}
+    ended: set[tuple[str, int]] = set()
     for event in events:
-        correlation = str(event.get("correlation_id", ""))
-        if event.get("event") == "attempted" and correlation:
-            attempted.setdefault(correlation, event)
+        key = (str(event.get("correlation_id", "")), _attempt_of(event))
+        if event.get("event") == "attempted" and key[0]:
+            attempted.setdefault(key, event)
         elif event.get("event") in ENDS:
-            ended.add(correlation)
-    return [event for correlation, event in attempted.items() if correlation not in ended]
+            ended.add(key)
+    return [event for key, event in attempted.items() if key not in ended]
 
 
 def _closed(value: object, allowed: frozenset[str] | set[str], what: str) -> str:
