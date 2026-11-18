@@ -2,11 +2,15 @@
 
 Branch `feat/aios-gateway` (worktree `.claude/worktrees/aios-gateway`), base `3651fb2`. Not pushed, not merged.
 
-- [x] 0. Inventory: `docs/aios/GATEWAY_INVENTORY.md` (66 paths; 60 of C1 plus 6 new).
-- [ ] A1. `Verdict`, `verdict_for`; `policy.gate` delegates.
-- [ ] C2. The effect-event contract and its writer (`state/effects.jsonl`).
-- [ ] A2. `authgate.Gateway`, one per actor.
-- [ ] A3. The runtime through the gateway; T6 sentinel; mutation check.
-- [ ] A4, A5. Forms and the writer's revision through the gateway.
+- [x] 0. Inventory `ccbf646`: `docs/aios/GATEWAY_INVENTORY.md`, 66 paths (C1's 60 plus 6 new); finding F-1.
+- [x] A1 `fecddea`: `authz.Verdict`, `verdict_for`; `policy.gate` delegates.
+- [x] C2 `b6466f6`: the effect-event contract and reader (`authz`), the writer (`authgate.EffectLog`,
+  `state/effects.jsonl`).
+- [x] A2 `a33f796`: `authgate.Gateway`, one per actor; Stop through it; BC-4 lines in the approvals trail.
+- [x] A3 `46cfaff` (+ `472926a`): the runtime through the gateway; T6 sentinel; mutation check 88 errors.
+- [x] A4 `ddc13d4`, A5 `c807252`: forms and the writer's revision through the gateway.
+- Whole suite at `c807252`: 3202 passed, 0 failed, 9176 subtests, 423 s, runner peak RSS 1.09 GB.
+- `ptt.py` 1,878 lines (budget 1,878). T1: 11 direct broker calls left outside the gateway (actor, window, listen path).
 
-Next: A1.
+Next (second agent): A6 actor (E4 test first; BC-1/BC-2 are F1's words), A7 field, Q2 listen path (BC-5), A8 observe,
+A9 enforce (BC-6, Ahmad's word), A10 fallbacks. Live checks MANUAL-PENDING (testlog). Merge on Ahmad's word only.

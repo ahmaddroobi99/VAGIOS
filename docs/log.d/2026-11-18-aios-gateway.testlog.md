@@ -41,3 +41,6 @@ the lock itself.
 | A5 | `pytest tests/test_authgate.py` revision c0_ratchets c1_owners c1_contracts readonly_strict | PASS, 151 passed, 1527 subtests |
 | A5 | `pytest` cloud_route readonly_confirm_gap autonomy m4 layla draft handsfree size_budget | PASS, 192 passed, 340 subtests |
 | A5 | `scripts/gate.py --targeted` | PASS (exit 0, every check) |
+| **whole suite at c807252 (A5, the head)** | `/usr/bin/time -v flock … pytest -q -p no:cacheprovider` | **PASS: 3202 passed, 0 failed, 9176 subtests, 422.6 s** (base 3133 + the 69 new tests); peak RSS 1,093,456 KiB, wall 7:09; output `state/backups/program/aios-2026-11-18-phase3/suite-c807252.txt` |
+| live checks | microphone, the real window, Mousepad, Firefox forms, a real disk failure | MANUAL-PENDING: none of these units changes a spoken line, but the gateway sits under every approval; Ahmad's live run of an approve, an approve submit, a form fill and a proofread after merge |
+| records | `scripts/gate.py` (every check) | PASS (exit 0) |
