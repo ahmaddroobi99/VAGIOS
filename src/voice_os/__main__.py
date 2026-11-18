@@ -11,6 +11,7 @@ from typing import Any
 from voice_os.llm import agent_chain, files_model
 from voice_os.audit import AuditLog
 from voice_os.autopilot import Autopilot
+from voice_os.console import cli as console_cli
 from voice_os.engine import Engine
 from voice_os.listen import capture_devices, run_voice
 from voice_os.paths import AUDIT, COMMAND_MODEL, MODEL, SESSION
@@ -42,6 +43,8 @@ def main(argv: list[str] | None = None) -> int:
     login.add_argument("choice", choices=("on", "off", "status"))
     pairing = sub.add_parser("bridge", help="The Voice OS Bridge add-on for Firefox pages: on, off, status, pair.")
     pairing.add_argument("choice", choices=("on", "off", "status", "pair"))
+    console_cli.add_arguments(sub.add_parser(
+        "console", help="Open the local dashboard and live action log in the browser. It only reads."))
 
     studio = sub.add_parser("studio", help="System design of a project per version: snapshots and an HTML report.")
     studio.add_argument("path")
@@ -78,6 +81,8 @@ def main(argv: list[str] | None = None) -> int:
             return run_studio(args.path, history=args.history, out=args.out)
         if command == "theater":
             return theater_cli.run(args)
+        if command == "console":
+            return console_cli.run(args)
         if command == "run":
             return _run(
                 " ".join(args.phrase),
