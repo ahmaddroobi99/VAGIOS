@@ -124,3 +124,5 @@ the lock itself.
 | lock polling | `pytest tests/test_authgate.py tests/test_effect_events.py` | PASS, 132 passed, 109 subtests |
 | lock polling | `scripts/gate.py --targeted` | PASS (exit 0, every check) |
 | lock polling | `scripts/gate.py` (the full default gate, before the last code commit) | PASS (exit 0, every check) |
+| **whole suite at `749bd61`** (the last code commit) | `/usr/bin/time -v flock … pytest -q -p no:cacheprovider` | **PASS: 3270 passed, 0 failed, 9189 subtests, 425.6 s** (3256 before round 2 + 14 new tests); peak RSS 1,256,068 KiB, wall 7:16; output `state/backups/program/aios-2026-11-18-phase3/suite-749bd61.txt` |
+| records | `scripts/gate.py` (every check) | PASS (exit 0) |

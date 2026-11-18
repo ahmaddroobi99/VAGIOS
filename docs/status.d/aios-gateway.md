@@ -17,5 +17,15 @@ Branch `feat/aios-gateway` (worktree `.claude/worktrees/aios-gateway`), base `36
   `e0372ba`: 3256 passed, 0 failed, 9177 subtests, 423 s, runner peak RSS 1.15 GB. New sentence BC-12 (enforce mode
   only). Effect events schema `aios.effect-event/2`. For Ahmad: I1 (`effects.jsonl`, `.1` and `.lock` as audit sinks).
 
+- [x] Review round 2 (2026-11-18): both re-checks at `51d79ae` failed (C2 N1 = auth N3, blocking: Stop waited on the
+  effect log's lock; auth L6, blocking, latent). Fixed in five commits `c8e67da`..`749bd61`, each gated: Stop in two
+  parts (in memory first, its records after), every wait for the log's locks bounded (0.2 s, then fail closed with
+  the event kept back), fsync after the locks, the lock polled finely; the auth items (L6 pinned, N1, N2, N4
+  `timed_out`, M1's pin by position); the C2 lows N2–N8 (recovery under the lock and once per log, the scripts'
+  real-desktop parts on the durable log, shapes pinned, a failed folder sync fails the write, the lock file checked
+  against its path). One reply changed (a Stop before the writer's question: "Stopped."). `PART_WAY` renumbered BC-12.
+  `ptt.py` 1,877 lines (budget 1,877). Whole suite at `749bd61`: 3270 passed, 0 failed, 9189 subtests, 426 s, runner
+  peak RSS 1.26 GB. Residuals: decisions entry 29. GATE-2 not started.
+
 Next (second agent): A6 actor (E4 test first; BC-1/BC-2 are F1's words), A7 field, Q2 listen path (BC-5), A8 observe,
 A9 enforce (BC-6, Ahmad's word), A10 fallbacks. Live checks MANUAL-PENDING (testlog). Merge on Ahmad's word only.
