@@ -450,20 +450,55 @@ def _owner(ctx: Any, editor: str, setting: Declared) -> str:
     return setting.extension
 
 
-# Settings never changed by voice: what they decide could weaken security, run a program, read or send elsewhere.
+# Settings never changed by voice, refused in three ways, each failing closed (review of fb898c3: a deny-list of a few
+# words let "set editor setting initial permission mode to bypass permissions" turn off a coding agent's prompts):
+# 1. a key whose words name security, credentials, a program, a path, the network, approvals or what leaves this
+#    computer;
+# 2. a declaration whose description says so (the key may not: "claudeCode.initialPermissionMode");
+# 3. any setting of a coding agent or AI assistant extension: those run commands and send code on their own, so
+#    every one of their settings is the person's to change in the editor.
 _GUARDED = re.compile(r"\b(?:trust|trusted|security|secure|proxy|ssl|tls|certificate|certificates|cert|auth|"
                       r"authentication|token|tokens|password|passwords|secret|secrets|credential|credentials|api key|"
                       r"apikey|key file|unsafe|insecure|force|path|paths|command|commands|executable|exe|args|"
                       r"arguments|argv|env|environment|shell|interpreter|url|urls|uri|endpoint|telemetry|"
-                      r"crash reporter|sync)\b")
+                      r"crash reporter|sync|permission|permissions|bypass|danger|dangerous|dangerously|skip|sandbox|"
+                      r"sandboxed|approval|approvals|approve|autoapprove|confirm|confirmation|confirmations|guest|"
+                      r"access|verify|verification|remote|debug|debugging|tunnel|tunnels|autorun|auto run|yolo|"
+                      r"allow|allowed|allowlist|denylist|blocklist|execute|execution|exec|run|runs|script|scripts|"
+                      r"hook|hooks|terminal|install|download|update|updates|server|host|hosts|port|ports|share|"
+                      r"liveshare|deploy|publish|upload|privacy|policy|policies|signing|gpg|ssh|network|internet|"
+                      r"online|account|login|signin|cloud|privileged|admin|root|sudo)\b")
+_RISKY_DESCRIPTION = re.compile(r"\b(?:danger|dangerous|dangerously|security|insecure|unsafe|permission|permissions|"
+                                r"bypass|sandbox|trust|trusted|credential|credentials|token|password|secret|"
+                                r"remote|arbitrary|execute|executes|execution|without (?:asking|confirmation|"
+                                r"prompting|approval)|auto(?:matically)? (?:approve|run|execute|accept))\b")
+# Coding agents and AI assistants by extension id and by setting prefix (lower case).
+_AGENT_EXTENSIONS = re.compile(r"^(?:anthropic\.|openai\.|github\.copilot|continue\.|saoudrizwan\.|"
+                               r"rooveterinaryinc\.|kilocode\.|codeium\.|tabnine\.|sourcegraph\.|"
+                               r"amazonwebservices\.|google\.gemini|googlecloudtools\.|windsurf|zencoder|augment|"
+                               r"blackboxapp\.|qodo|cline|cursor|aws-?toolkit)")
+_AGENT_KEYS = re.compile(r"^(?:claude|claudecode|chatgpt|codex|openai|copilot|github\.copilot|continue|cline|roo|"
+                         r"cody|codeium|tabnine|gemini|amazonq|aws|augment|windsurf|cursor)[.\-]")
 GUARDED = ("decides about security, credentials, a program to run, a path or what leaves this computer, so I do not "
            "change it by voice. Change it in the settings editor yourself.")
+AGENT = ("belongs to a coding agent or AI assistant, which runs commands and sends code on its own, so I do not "
+         "change its settings by voice. Change it in the settings editor yourself.")
 _ON = frozenset({"on", "true", "yes", "enabled", "enable"})
 _OFF = frozenset({"off", "false", "no", "disabled", "disable"})
 
 
 def guarded(key: str) -> bool:
+    """Whether a key's own words name something never changed by voice (layer 1)."""
     return _GUARDED.search(words(key)) is not None
+
+
+def guard(setting: Declared) -> str:
+    """Why a declared setting is never changed by voice, or "" when it may be (all three layers)."""
+    if _AGENT_EXTENSIONS.match(setting.extension.casefold()) or _AGENT_KEYS.match(setting.key.casefold()):
+        return AGENT
+    if guarded(setting.key) or _RISKY_DESCRIPTION.search(words(setting.description)):
+        return GUARDED
+    return ""
 
 
 def _number(heard: str) -> float | None:
@@ -572,8 +607,9 @@ def _plan(arguments: dict[str, str], ctx: Any) -> Planned | str:
     setting = declared_key(arguments["key"], table, ctx, editor)
     if isinstance(setting, str):
         return setting
-    if guarded(setting.key):
-        return f"{setting.key} {GUARDED}"
+    refusal = guard(setting)
+    if refusal:
+        return f"{setting.key} {refusal}"
     ok, value, problem = value_for(setting, arguments["value"])
     if not ok:
         return problem
@@ -660,18 +696,45 @@ def run_set(arguments: dict[str, str], ctx: Any) -> str:
         journal.append(folder, "failed", entry_id, why="stopped before the file was replaced")
         raise
     except (jsonsettings.Changed, jsonsettings.NotPlain, OSError) as why:
-        journal.append(folder, "failed", entry_id, why=str(why))
-        return f"I changed nothing: {why}."
+        # The rename may have happened before the error (a folder sync after it): the file says what is true.
+        outcome, digest = _settled(planned.path, key, value, loaded.digest)
+        if outcome == "failed":
+            journal.append(folder, "failed", entry_id, why=str(why))
+            return f"I changed nothing: {why}."
+        if outcome == "open":
+            return _may_have_changed(key, label, str(why))
+        after = digest
     seen = _read_back(planned.path, key)
-    good = _held(seen, (True, value))
-    journal.append(folder, "done" if good else "failed", entry_id, after=after,
-                   **({} if good else {"why": "read back differs"}))
+    if not _held(seen, (True, value)):
+        outcome, _digest = _settled(planned.path, key, value, loaded.digest)
+        if outcome == "failed":
+            journal.append(folder, "failed", entry_id, why="read back shows the file as it was")
+            return f"I changed nothing: reading {label}'s settings.json back showed it as it was."
+        # Neither the old file nor the new value: the intent stays open, so undo reports it and never guesses.
+        return _may_have_changed(key, label, "reading the file back did not show the new value")
+    journal.append(folder, "done", entry_id, after=after)
     ctx.notes[RAN] = {"kind": "set", "path": str(planned.path), "key": key, "present": True, "value": value,
                       "entry": entry_id}
     was = _shown(old) if present else "not set"
-    if not good:
-        return f"I wrote {key}, but reading the file back did not show {_shown(value)}."
     return f"{key} is now {_shown(value)} in {label}'s settings; it was {was}. Say undo the editor setting to put it back."
+
+
+def _settled(path: Path, key: str, value: Any, before: str) -> tuple[str, str]:
+    """After a write that reported a problem, what the file shows: "failed" (exactly as before), "done" (the new
+    value is there) or "open" (neither, or unreadable); with the file's digest now. Review of fb898c3: a change that
+    may have happened was journaled as failed, so "I changed nothing" was said and undo skipped it."""
+    try:
+        now = jsonsettings.load(path)
+    except (jsonsettings.NotPlain, OSError):
+        return "open", ""
+    if now.digest == before:
+        return "failed", now.digest
+    return ("done" if _held(_read_back(path, key), (True, value)) else "open"), now.digest
+
+
+def _may_have_changed(key: str, label: str, why: str) -> str:
+    return (f"{key} may have changed in {label}'s settings.json ({why}). Look at the file before you change it again; "
+            "undo will not put back a change it cannot be sure of.")
 
 
 def same_value(left: Any, right: Any) -> bool:

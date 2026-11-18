@@ -522,3 +522,66 @@ class RuntimeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PresentationModeTests(unittest.TestCase):
+    """Review of fb898c3: presentation mode stops the screensaver, so it is read but never changed by voice."""
+
+    def test_presentation_mode_is_refused_before_anything_is_read_or_written(self):
+        place = Place(self)
+        ctx = place.ctx()
+        said = ossettings.bind_set({"setting": "presentation_mode", "value": "on", "seen": "new"}, ctx)
+        self.assertEqual(said, ossettings.NOT_BY_VOICE["presentation_mode"])
+        self.assertEqual(place.tools.writes(), [])
+
+
+class UnsureOutcomeTests(unittest.TestCase):
+    """Review of fb898c3: a tool that applied the value and then timed out was journaled "failed", so Voice OS said
+    "I changed nothing" and undo skipped the change and put back an older one."""
+
+    def setUp(self) -> None:
+        self.place = Place(self)
+        self.tools = self.place.tools
+        self.ctx = self.place.ctx()
+
+    def test_applied_then_timed_out_is_done_when_the_read_back_shows_it(self):
+        arguments = _bound({"setting": "do_not_disturb", "value": "on", "seen": "new"}, self.ctx)
+        real = self.tools.xfconf_query
+
+        def applies_then_times_out(argv: tuple[str, ...]) -> tuple[int, str]:
+            status, output = real(argv)
+            return (124, "") if "-s" in argv else (status, output)
+
+        self.tools.xfconf_query = applies_then_times_out  # type: ignore[method-assign]
+        said = ossettings.run_set(dict(arguments), self.ctx)
+        self.assertEqual(said, "Do not disturb is now on; it was off. Say undo the system setting to put it back.")
+        entry = journal.latest(self.place.state / "os-settings.jsonl")
+        assert entry is not None
+        self.assertEqual(entry.state, "done")
+
+    def test_an_unreadable_outcome_is_said_as_may_have_changed_and_never_undone_blindly(self):
+        older = _bound({"setting": "notification_fade", "value": "off", "seen": "new"}, self.ctx)
+        ossettings.run_set(dict(older), self.ctx)
+        arguments = _bound({"setting": "do_not_disturb", "value": "on", "seen": "new"}, self.ctx)
+        real = self.tools.xfconf_query
+        state = {"after_set": False}
+
+        def times_out_then_cannot_read(argv: tuple[str, ...]) -> tuple[int, str]:
+            if "-s" in argv:
+                state["after_set"] = True
+                return 124, ""
+            if state["after_set"]:
+                return 124, ""
+            return real(argv)
+
+        self.tools.xfconf_query = times_out_then_cannot_read  # type: ignore[method-assign]
+        said = ossettings.run_set(dict(arguments), self.ctx)
+        self.assertTrue(said.startswith("Do not disturb may have changed"), said)
+        self.assertNotIn("I changed nothing", said)
+        entry = journal.latest(self.place.state / "os-settings.jsonl")
+        assert entry is not None
+        self.assertEqual((entry.state, entry.record["setting"]), ("intent", "do_not_disturb"))
+        self.tools.xfconf_query = real  # type: ignore[method-assign]
+        refusal = ossettings.bind_undo({"entry": "new"}, self.ctx)
+        self.assertNotEqual(refusal, "", "undo must not skip the unsure change and put back the older one")
+        self.assertEqual(self.tools.xfconf["xfce4-notifyd"]["/do-fadeout"], "false")

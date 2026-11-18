@@ -612,3 +612,70 @@ class RuntimeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class GuardTests(unittest.TestCase):
+    """Review of fb898c3, high: voice could turn off a coding agent's permission prompts with one approval."""
+
+    @staticmethod
+    def declared(key: str, extension: str, description: str = "", types: tuple[str, ...] = ("boolean",)
+                 ) -> manifests.Declared:
+        return manifests.Declared(key, types, (), True, False, "", description, None, None, False, extension)
+
+    def test_the_settings_the_review_changed_by_voice_are_refused(self):
+        # Keys as the real manifests on Ahmad's machine declare them (Claude Code 2.1.327, Copilot Chat, GitLens, Git,
+        # Azure Functions, App Service, js-debug).
+        cases = {
+            ("claudeCode.initialPermissionMode", "anthropic.claude-code"): editorext.AGENT,
+            ("claudeCode.allowDangerouslySkipPermissions", "anthropic.claude-code"): editorext.AGENT,
+            ("github.copilot.chat.cli.sandbox.enabled", "github.copilot-chat"): editorext.AGENT,
+            ("chatgpt.openOnStartup", "openai.chatgpt"): editorext.AGENT,
+            ("gitlens.liveshare.allowGuestAccess", "eamodio.gitlens"): editorext.GUARDED,
+            ("git.allowNoVerifyCommit", "vscode.git"): editorext.GUARDED,
+            ("azureFunctions.enableRemoteDebugging", "ms-azuretools.vscode-azurefunctions"): editorext.GUARDED,
+            ("appService.showDeployConfirmation", "ms-azuretools.vscode-azureappservice"): editorext.GUARDED,
+            ("debug.javascript.automaticallyTunnelRemoteServer", "ms-vscode.js-debug"): editorext.GUARDED,
+        }
+        for (key, extension), refusal in cases.items():
+            with self.subTest(key=key):
+                self.assertEqual(editorext.guard(self.declared(key, extension)), refusal)
+
+    def test_a_harmless_key_whose_description_says_it_is_risky_is_refused(self):
+        for description in ("Start in this mode. bypassPermissions skips every prompt.",
+                            "Run the tool's commands without asking.", "Dangerous: use only in a sandbox.",
+                            "Automatically approve file edits.", "Lets a remote machine attach."):
+            with self.subTest(description=description):
+                self.assertEqual(editorext.guard(self.declared("tool.startMode", "some.tool", description)),
+                                 editorext.GUARDED)
+
+    def test_ordinary_settings_stay_changeable(self):
+        for key, extension in (("python.analysis.typeCheckingMode", "ms-python.vscode-pylance"),
+                               ("python.analysis.indexing", "ms-python.vscode-pylance"),
+                               ("git.autofetch", "vscode.git"), ("gitlens.codeLens.enabled", "eamodio.gitlens")):
+            with self.subTest(key=key):
+                self.assertEqual(editorext.guard(self.declared(key, extension, "How strict type checks are.")), "")
+
+    def test_an_agent_setting_is_refused_before_anything_is_asked_or_written(self):
+        tree = Tree(self)
+        tree.standard()
+        tree.extension("anthropic.claude-code-2.1.327", publisher="anthropic", name="claude-code",
+                       displayName="Claude Code", contributes={"configuration": {"properties": {
+                           "claudeCode.initialPermissionMode": {
+                               "type": "string", "enum": ["default", "acceptEdits", "plan", "bypassPermissions"],
+                               "default": "default", "description": "The permission mode new sessions start in."},
+                           "claudeCode.allowDangerouslySkipPermissions": {"type": "boolean", "default": False}}}})
+        manifests._CACHE.clear()
+        original = '{\n    "editor.fontSize": 14\n}\n'
+        path = tree.settings(original)
+        ctx = tree.ctx()
+        for key, value in (("initial permission mode", "bypass permissions"),
+                           ("allow dangerously skip permissions", "on")):
+            with self.subTest(key=key):
+                said = editorext.bind_set({"editor": "code", "key": key, "value": value, "digest": "new"}, ctx)
+                self.assertIn(editorext.AGENT, said)
+        self.assertEqual(path.read_text(encoding="utf-8"), original)
+        manifests._CACHE.clear()
+
+    def test_a_number_too_large_for_a_float_is_no_bound_not_a_crash(self):
+        self.assertIsNone(manifests._number(10 ** 400))
+        self.assertEqual(manifests._number(5), 5.0)

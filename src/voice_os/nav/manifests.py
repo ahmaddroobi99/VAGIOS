@@ -234,7 +234,11 @@ def _count(value: Any) -> int:
 def _number(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    return float(value) if math.isfinite(float(value)) else None
+    try:
+        number = float(value)
+    except OverflowError:  # an int too large for a float (review of fb898c3): no bound, never a crash
+        return None
+    return number if math.isfinite(number) else None
 
 
 def _types(spec: dict[str, Any], enum: tuple[Any, ...]) -> tuple[str, ...]:

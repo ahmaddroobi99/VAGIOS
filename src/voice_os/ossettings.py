@@ -51,6 +51,10 @@ ABSENT = "absent"
 MAX_SAID = 12
 # Settings that are only read: what they are, and how.
 READ_ONLY = frozenset({"keyboard_layout", "brightness", "night_light", "default_browser"})
+# On the allow-list for reading, never changed by voice: presentation mode stops the screensaver, so the screen no
+# longer locks on its own (review of fb898c3; the design refuses changes to locking).
+NOT_BY_VOICE = {"presentation_mode": "Presentation mode keeps the screen from locking on its own, so I do not turn it "
+                                     "on or off by voice. Change it in the power manager yourself."}
 
 # --- phrases ---
 
@@ -334,6 +338,8 @@ def _seen(found: Reading) -> str:
 def _planned(arguments: dict[str, str], ctx: Any) -> tuple[Setting, Reading, str] | str:
     """The setting, what it holds now, and the checked new value; or what to say instead."""
     setting = BY_ID[arguments["setting"]]
+    if setting.id in NOT_BY_VOICE:
+        return NOT_BY_VOICE[setting.id]
     found = read(setting, _runner(ctx), ctx.cancel)
     if not found.ok:
         return f"I could not read {setting.label}, so I changed nothing: {found.why}."
@@ -392,14 +398,21 @@ def run_set(arguments: dict[str, str], ctx: Any) -> str:
                    key=setting.key, old_present=found.present, old=found.value if found.present else None, new=value)
     # Stop part way leaves the intent with no outcome: the change may have happened, and undo says so.
     problem = write(setting, value, found.present, run, ctx.cancel)
-    if problem:
-        journal.append(folder, "failed", entry_id, why=problem)
-        return f"I changed nothing: {problem}."
     back = read(setting, run, ctx.cancel)
     good = back.ok and back.present and same(setting, back.value, value)
-    journal.append(folder, "done" if good else "failed", entry_id, **({} if good else {"why": "read back differs"}))
     if not good:
-        return f"I set {setting.label}, but reading it back did not show {said_value(setting, value)}."
+        # Review of fb898c3: a tool that timed out may still have applied the value. Only a read-back that shows the
+        # old value proves nothing changed; anything else leaves the intent open, which undo reports and never
+        # guesses at.
+        unchanged = back.ok and back.present == found.present and (
+            not found.present or same(setting, back.value, found.value))
+        if unchanged:
+            journal.append(folder, "failed", entry_id, why=problem or "read back shows the old value")
+            return f"I changed nothing: {problem or 'reading it back showed the old value'}."
+        return (f"{_capital(setting.label)} may have changed ({problem or 'reading it back showed neither value'}). "
+                "Look at it in the settings before you change it again; undo will not put back a change it cannot "
+                "be sure of.")
+    journal.append(folder, "done", entry_id)
     ctx.notes[RAN] = {"setting": setting.id, "present": True, "value": value}
     return (f"{_capital(setting.label)} is now {said_value(setting, value)}; it was "
             f"{said_value(setting, found.value, found.present)}. Say undo the system setting to put it back.")
