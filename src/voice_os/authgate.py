@@ -9,13 +9,16 @@ holding a grant), ``revoke`` and ``stop``. One gateway per process (I-A4): the a
 runtime, the forms and the writer. The effect guard (``current``, ``require``, ``MODE``, §4.6) is off until unit A8.
 
 The effect log (C2 audit completeness, Ahmad 2026-11-18): ``EffectLog`` writes the events of voice_os.authz's
-contract, schema ``aios.effect-event/1`` (the events, their fields, the lifecycle and what each event means as a
+contract, schema ``aios.effect-event/2`` (the events, their fields, the lifecycle and what each event means as a
 lifecycle_states.State are documented there, with the reader ``authz.outcomes``). Its policies:
 
-- **File.** ``state/effects.jsonl``, beside the approvals trail (``Gateway`` puts it next to its broker's trail; a
-  broker without a trail, as in the tests, keeps the events in memory only: ``EffectLog.events``). Created mode 600 in
-  folders made 700 (voice_os.paths.private_dir), opened with O_APPEND and O_NOFOLLOW, one JSON object per line, never
-  rewritten or truncated. Read-only and dry-run sessions write it too: it is an audit sink (policy.AUDIT_SINKS).
+- **File.** ``state/effects.jsonl``. Every production composition root passes it: the window (voice_os.panel),
+  ``voice-os run`` (__main__.build_actor) and ``voice-os listen`` (voice_os.engine.Engine), so the window and the
+  command line share it (the lock below). A log made with no file fails every durable write, so an effect then does
+  not start (C2-2: a forgotten file fails closed); only ``EffectLog.memory()``, the parts' test-only defaults, keeps
+  its events in memory (``EffectLog.events``) and lets effects run. Created mode 600 in folders made 700
+  (voice_os.paths.private_dir), opened with O_APPEND and O_NOFOLLOW, one JSON object per line, never rewritten or
+  truncated. Read-only and dry-run sessions write it too: it is an audit sink (policy.AUDIT_SINKS).
 - **Persistence failure.** ``attempted`` is written and fsync'd before its effect starts; when it cannot be, the effect
   does not start and the step fails closed, saying ``UNRECORDED``. A failed write of any other event marks the log
   unhealthy (the effect, if any, has happened: a failed acknowledgement never means it did not), and the gateway then
@@ -25,20 +28,24 @@ lifecycle_states.State are documented there, with the reader ``authz.outcomes``)
 - **Durability.** Only ``attempted`` is fsync'd; the other events are appended without one, so a power cut can lose
   the last of them, never the ``attempted`` of an effect that started. Such an action then reads as "attempted", and
   as "unknown" after the next start (below).
-- **Concurrency.** One process: every write is one ``os.write`` of one whole line under the log's lock, through
-  O_APPEND, so lines never interleave; a step's worker thread and the request's thread share the log. ``seq`` is
-  given under the same lock, so it follows the file's order.
+- **Concurrency.** Every write is one ``os.write`` of one whole line, through O_APPEND, under the log's own lock (its
+  threads: a step's worker and the request's thread) and an inter-process lock, ``fcntl.flock`` on
+  ``effects.jsonl.lock`` beside the file (mode 600), held across the size check, the rotation and the append (C2-9),
+  so two processes never interleave lines or lose each other's rotation. ``seq`` is given under the log's lock, so it
+  follows the file's order for one log.
 - **Ordering.** ``seq`` counts up by one per event in a process (from 1 at its start) and ``pid`` names the process:
   (pid, seq) orders one process's events exactly; ``ts`` (UTC, milliseconds) orders processes. A reader must not
   rely on line order across a rotation.
 - **Duplicates.** Every event has its own ``event_id`` (a random UUID); a reader collapses a repeated ``event_id``
   (a copied line). A second end for one ``correlation_id`` is never written over: the writer only appends, and
   ``authz.outcomes`` lists it as a conflict.
-- **Crash recovery.** A gateway whose log has a file reads it when it starts (``EffectLog.recover``): every
-  ``attempted`` with no end (completed, failed, cancelled, or an earlier ``recovered_unknown``) belongs to a process
-  that died or was killed while its effect may have been happening; for each, one ``recovered_unknown`` event is
-  appended with that action's ids and contract, so its outcome reads "unknown" and the next start does not report it
-  again. Nothing is retried or undone.
+- **Crash recovery.** A gateway whose log has a file reads it when it starts (``EffectLog.recover``). An ``attempted``
+  with no end (completed, failed, cancelled, or an earlier ``recovered_unknown``) whose writer is gone (its ``pid`` no
+  longer runs the process ``run`` names: another start time or boot, or, in this process, a log that was closed)
+  belonged to a process that died or was killed while its effect may have been happening: one ``recovered_unknown``
+  event is appended for it, with that action's ids and contract, so its outcome reads "unknown" and the next start
+  does not report it again. An attempt whose writer still runs (the window, while ``voice-os run`` starts) is left
+  alone (C2-9). Nothing is retried or undone.
 - **Retention.** When a write would take the file past ``EFFECTS_LIMIT`` (2,000,000 bytes, about 4,000 events) it is
   renamed to ``effects.jsonl.1``, replacing the one before, and a new file begins: at most about 4 MB on disk, the
   newest events kept. Recovery reads both files.
@@ -49,11 +56,13 @@ lifecycle_states.State are documented there, with the reader ``authz.outcomes``)
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import threading
 import time
 import uuid
+import weakref
 from collections import deque
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
@@ -90,10 +99,11 @@ UNRECORDED = "I cannot keep a record of actions right now, so I will not act."
 
 
 class EffectLog:
-    """Append effect events to ``path`` (None: in memory only)."""
+    """Append effect events to ``path``. With no path, durable writes fail (an effect does not start), unless the log
+    was made with ``memory()`` for the tests."""
 
     def __init__(self, path: Path | None, *, limit: int = EFFECTS_LIMIT, sync: Callable[[int], None] = os.fsync,
-                 redact: Callable[[Any], Any] | None = None) -> None:
+                 redact: Callable[[Any], Any] | None = None, memory: bool = False) -> None:
         self.path = path
         self.limit = limit
         self.healthy = True
@@ -101,8 +111,31 @@ class EffectLog:
         self.events: deque[dict[str, object]] = deque(maxlen=1000)
         self._sync = sync
         self._redact = redact
+        self._memory = memory
         self._seq = 0
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
+        # Who writes: this process, by its boot and start, and this log (crash recovery, C2-9). Open while the log is.
+        self.run = _new_run()
+        _OPEN_RUNS.add(self.run)
+        self._closing = weakref.finalize(self, _OPEN_RUNS.discard, self.run)
+        self._lock_file: tuple[Path, int] | None = None
+        self._held = 0
+
+    @classmethod
+    def memory(cls, *, redact: Callable[[Any], Any] | None = None) -> EffectLog:
+        """A log that keeps its events in memory only and still lets effects run: for the tests, and the parts'
+        test-only defaults (an actor, a runtime, a form or a writer built with no gateway or file; tests pin that no
+        production composition root relies on them)."""
+        return cls(None, redact=redact, memory=True)
+
+    def close(self) -> None:
+        """This log writes no more: its run is no longer this process's (crash recovery treats its open attempts as
+        a dead writer's), and its lock file is closed."""
+        self._closing()
+        with self._lock:
+            if self._lock_file is not None:
+                os.close(self._lock_file[1])
+                self._lock_file = None
 
     @property
     def rotated(self) -> Path | None:
@@ -110,11 +143,12 @@ class EffectLog:
         return None if self.path is None else self.path.with_name(self.path.name + ".1")
 
     def write(self, event: dict[str, object], *, durable: bool = False) -> bool:
-        """Append ``event`` (its ``seq`` and ``pid`` given here) as one line; with ``durable``, fsync'd before this
-        returns. Whether it reached the file (always True in memory). Never raises."""
+        """Append ``event`` (its ``seq``, ``pid`` and ``run`` given here) as one line; with ``durable``, fsync'd before
+        this returns. Whether it reached the file (in memory: True, but False for a durable write to a log with no
+        file not made for tests). Never raises."""
         with self._lock:
             self._seq += 1
-            event = {**event, "seq": self._seq, "pid": os.getpid()}
+            event = {**event, "seq": self._seq, "pid": os.getpid(), "run": self.run}
             try:
                 if self._redact is not None:
                     event = self._redact(event)
@@ -124,9 +158,14 @@ class EffectLog:
                 return False
             self.events.append(event)
             if self.path is None:
+                if durable and not self._memory:
+                    # No file was given: nothing can hold this record, so its effect must not start (C2-2).
+                    self.healthy = False
+                    return False
                 return True
             try:
-                self._append(self.path, line, durable)
+                with self._interprocess(self.path):
+                    self._append(self.path, line, durable)
             except OSError:
                 self.healthy = False
                 return False
@@ -157,11 +196,34 @@ class EffectLog:
         above). The events written."""
         written = []
         for attempted in unfinished(self.read()):
+            if writer_alive(attempted.get("pid"), attempted.get("run")):
+                continue  # its writer still runs: its end may yet come (C2-9)
             event = recovered(attempted)
-            if event is not None:
-                self.write(event)
-                written.append(event)
+            if event is not None and self.write(event):
+                written.append(event)  # only what reached the file (C2-14)
         return written
+
+    @contextmanager
+    def _interprocess(self, path: Path) -> Iterator[None]:
+        """The lock every writer of ``path`` holds across a size check, a rotation and an append (C2-9): an exclusive
+        ``flock`` on ``<path>.lock`` (mode 600, never through a link). Re-entrant within this log."""
+        with self._lock:
+            if self._held == 0:
+                lock_path = path.with_name(path.name + ".lock")
+                if self._lock_file is None or self._lock_file[0] != lock_path:
+                    if self._lock_file is not None:
+                        os.close(self._lock_file[1])
+                    private_dir(lock_path.parent)
+                    self._lock_file = (lock_path, os.open(
+                        lock_path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600))
+                fcntl.flock(self._lock_file[1], fcntl.LOCK_EX)
+            self._held += 1
+            try:
+                yield
+            finally:
+                self._held -= 1
+                if self._held == 0 and self._lock_file is not None:
+                    fcntl.flock(self._lock_file[1], fcntl.LOCK_UN)
 
     def _append(self, path: Path, line: bytes, durable: bool) -> None:
         private_dir(path.parent)
@@ -202,6 +264,47 @@ _CARRIED = ("correlation_id", "task_id", "step_id", "action_id", "owner", "capab
 def now() -> str:
     """The time an event is written: UTC, milliseconds."""
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+# The runs of the logs open in this process (EffectLog.run): an attempt of one of them is not a dead writer's.
+_OPEN_RUNS: set[str] = set()
+
+
+def _boot() -> str:
+    """This boot's id (Linux), short; "" when it cannot be read."""
+    try:
+        return Path("/proc/sys/kernel/random/boot_id").read_text(encoding="ascii").strip().replace("-", "")[:12]
+    except OSError:
+        return ""
+
+
+def _started(pid: int) -> str:
+    """When process ``pid`` started, in clock ticks since boot (proc_pid_stat(5), field 22); "" when it is gone."""
+    try:
+        stat = Path(f"/proc/{pid}/stat").read_text(encoding="ascii", errors="replace")
+    except OSError:
+        return ""
+    fields = stat[stat.rfind(")") + 2:].split()
+    return fields[19] if len(fields) > 19 else ""
+
+
+def _new_run() -> str:
+    """A writer's name: this boot, this process's start, and a nonce of the log."""
+    return f"{_boot()}-{_started(os.getpid())}-{uuid.uuid4().hex[:8]}"
+
+
+def writer_alive(pid: object, run: object) -> bool:
+    """Whether the writer of an event (its ``pid`` and ``run``) still runs: this process with that log open, or
+    another process with that pid that started at that time in this boot. An event with no run (schema 1), or whose
+    process cannot be read, is a gone writer's."""
+    if type(pid) is not int or not isinstance(run, str) or run.count("-") < 2:
+        return False
+    boot, start, _nonce = run.split("-", 2)
+    if boot != _boot() or not start:
+        return False
+    if pid == os.getpid():
+        return run in _OPEN_RUNS
+    return _started(pid) == start
 
 
 
@@ -325,18 +428,17 @@ class Gateway:
     ``broker``: the store of the question that waits (voice_os.approvals.Broker), which the window and hands-free read
     (``waiting``, ``current``). ``registry_tier``: a registered capability's base tier, None for a name the registry
     does not have, given where the gateway is made, so this module does not import the registry. ``redact``: the audit
-    log's secret predicate (voice_os.audit.redact), given the same way, for the effect log. The effect log lives beside
-    the broker's trail (``EffectLog``); when it has a file, the gateway records the actions a crash left unknown as it
-    starts (``EffectLog.recover``)."""
+    log's secret predicate (voice_os.audit.redact), given the same way, for a default effect log. ``effects``: the effect
+    log the composition root gives (state/effects.jsonl; with none, no effect can start); when it has a file, the
+    gateway records the actions a crash left unknown as it starts (``EffectLog.recover``)."""
 
     def __init__(self, broker: Broker, *, registry_tier: Callable[[str], int | None] = lambda _name: None,
                  effects: EffectLog | None = None, redact: Callable[[Any], Any] | None = None,
                  clock: Callable[[], float] = time.monotonic) -> None:
         self.broker = broker
         self.registry_tier = registry_tier
-        trail = broker.trail
-        self.effects = effects if effects is not None else EffectLog(
-            trail.with_name(EFFECTS_FILE) if trail is not None else None, redact=redact)
+        # The effect log the composition root gives; none given: a log with no file, which lets no effect start.
+        self.effects = effects if effects is not None else EffectLog(None, redact=redact)
         self.clock = clock
         self._lock = threading.RLock()
         self._live: dict[str, _Live] = {}

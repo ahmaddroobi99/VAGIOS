@@ -13,7 +13,7 @@ from voice_os import fuzzy
 from voice_os.agent import split_steps
 from voice_os.approvals import EXPIRED, PHRASES, Broker, Request
 from voice_os.audit import AuditLog, redact
-from voice_os.authgate import Gateway
+from voice_os.authgate import EffectLog, Gateway
 from voice_os.autopilot import Autopilot, Hooks as AutopilotHooks, explicit_goal
 from voice_os.awareness import open_windows
 from voice_os.report import is_cloud, load_settings as agent_settings
@@ -222,6 +222,7 @@ class Actor:
         agent_model: Any = None,
         tasks: Path | None = None,
         approvals_log: Path | None = None,
+        effects: EffectLog | None = None,
         context: Path | None = None,
         schedules: Path | None = None,
         schedule_clock: ScheduleClock | None = None,
@@ -251,7 +252,7 @@ class Actor:
         # its broker (``approvals``, read by hands-free and the window) also holds the actor's own questions until A6.
         self.approvals = Broker(trail=approvals_log)
         self.gateway = Gateway(self.approvals, registry_tier=lambda name: self.runtime.registry_tier(name),
-                               redact=redact)
+                               effects=effects or EffectLog.memory(redact=redact))
         self.page = PageDraft(desktop, screen)
         self.writer = Writer(desktop, dry_run=dry_run, read_only=read_only, command_line=command_line, reader=reader,
                              clock=clock, cancel=cancel, gateway=self.gateway)
@@ -300,8 +301,7 @@ class Actor:
             drafts=drafts,
             profile=profile,
             desktop=desktop,
-            gateway=self.gateway, cancel=cancel,
-        )
+            gateway=self.gateway, cancel=cancel)
         # Tasks of several steps, on disk for the window (state/tasks.sqlite3), in memory otherwise.
         self.tasks = TaskStore(tasks, persist=self.persist)
         self.interrupted_at_start = self.tasks.interrupt_open() if tasks is not None else 0

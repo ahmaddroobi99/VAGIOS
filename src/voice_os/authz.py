@@ -186,14 +186,18 @@ def verdict_for(tier: int, *, read_only: bool, dry_run: bool, stores: bool = Fal
 # No field holds arguments, a summary, dictated or page text, a token or a verify's evidence string: only names from
 # the code, ids, closed sets and the approvals digest of the arguments (voice_os.approvals.digest).
 
-EFFECT_EVENT_SCHEMA = "aios.effect-event/1"
+# 2: the writer's ``run`` (C2-9); see EVENT_FIELDS.
+EFFECT_EVENT_SCHEMA = "aios.effect-event/2"
 EffectEvent = Literal["requested", "authorized", "denied", "attempted", "completed", "failed", "cancelled", "verified",
                       "verification_failed", "rolled_back", "rollback_failed", "recovered_unknown"]
 EFFECT_EVENTS: frozenset[str] = frozenset(get_args(EffectEvent))
-# Every event has every field ("" where it does not apply; ``tier`` None for a tier that was not one). ``seq`` and
-# ``pid`` are the writer's: ``seq`` counts up by one per event in one process, so (pid, seq) orders one process's
-# events exactly; across processes, ``ts`` (UTC, milliseconds) orders them.
-EVENT_FIELDS = ("schema", "ts", "seq", "pid", "event", "event_id", "correlation_id", "task_id", "step_id", "action_id",
+# Every event has every field ("" where it does not apply; ``tier`` None for a tier that was not one). ``seq``, ``pid``
+# and ``run`` are the writer's: ``seq`` counts up by one per event of one log, so (pid, seq) orders one process's
+# events exactly; across processes, ``ts`` (UTC, milliseconds) orders them. ``run`` names the writer for crash
+# recovery: the boot, the process's start and a nonce of the log (authgate.EffectLog), so an attempt is called
+# unknown only when the process that wrote it is gone, and a reused pid is never taken for it.
+EVENT_FIELDS = ("schema", "ts", "seq", "pid", "run", "event", "event_id", "correlation_id", "task_id", "step_id",
+                "action_id",
                 "owner", "capability", "tier", "effects", "category", "reversible", "rollback", "verdict",
                 "authorization", "approval", "reason", "execution", "verification", "verify_level", "digest",
                 "grant_id", "recovers")
@@ -241,12 +245,12 @@ def event_state(event: Mapping[str, object]) -> str:
 
 
 def effect_event(event: str, **fields: object) -> dict[str, object]:
-    """One event with every field of EVENT_FIELDS but the writer's ``seq`` and ``pid``. The closed sets are checked
+    """One event with every field of EVENT_FIELDS but the writer's ``seq``, ``pid`` and ``run``. The closed sets are checked
     (ValueError on a value outside them, which only a change to the code can produce); names and ids are cut to the
     characters a name has (letters, digits, _ . : + -), so no sentence, page text or argument reaches the file."""
     if event not in EFFECT_EVENTS:
         raise ValueError(f"not an effect event: {event!r}")
-    unknown = set(fields) - set(EVENT_FIELDS) - {"seq", "pid"}
+    unknown = set(fields) - set(EVENT_FIELDS) - {"seq", "pid", "run"}
     if unknown:
         raise ValueError(f"not effect event fields: {sorted(unknown)}")
     tier = fields.get("tier")

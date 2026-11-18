@@ -66,3 +66,8 @@ the lock itself.
 | C2-1 | `pytest tests/test_authgate.py tests/test_effect_events.py` | PASS, 93 passed, 98 subtests |
 | C2-1, against `b804423` | the three new tests | FAIL as meant: 3 of 3 (the scroll rolled the site back; an undo named nothing) |
 | C2-1 | `scripts/gate.py --targeted` | PASS (exit 0, every check) |
+| C2-2, C2-9, first run | `pytest tests/test_authgate.py tests/test_effect_events.py` | FAIL as found: import cycle (`audit` → `files` → … → `forms` → `audit.redact`); `redact` now imported where the default is built. Then 1 failed: the old "synced before the body" test built an unbound log, which now fails closed; it now asserts the fsync order (C2-13) |
+| C2-2, C2-9 | same | PASS, 100 passed, 98 subtests |
+| C2-2, C2-9 | `pytest` m1 m2 voice_os addon_prompt autonomy readonly_strict c0_ratchets c1_owners c1_contracts cli_flags controls handsfree task_approvals prepared_specs target_binding schedules approvals cancel_safety step_tokens form_submit form_fill_target revision engine session_temp size_budget | PASS, 589 passed, 1900 subtests |
+| C2-2, C2-9, against `b804423` | `DurableLogTests` copied into the export | FAIL as meant: 7 of 7 (the effect ran with no file, the roots gave none, the second writer's rotation lost the first's file, a live writer's attempt was recovered) |
+| C2-2, C2-9 | `scripts/gate.py --targeted` | PASS (exit 0, every check) |

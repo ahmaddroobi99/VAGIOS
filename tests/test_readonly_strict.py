@@ -351,7 +351,7 @@ class PolicyTests(unittest.TestCase):
     def test_the_audit_sinks_are_named_and_only_ordinary_mode_persists(self):
         # The approvals trail is moved to approvals.old.jsonl when it grows past approvals.TRAIL_LIMIT.
         self.assertEqual(policy.AUDIT_SINKS, ("audit.jsonl", "approvals.jsonl", "approvals.old.jsonl",
-                                              "effects.jsonl", "effects.jsonl.1"))
+                                              "effects.jsonl", "effects.jsonl.1", "effects.jsonl.lock"))
         self.assertTrue(policy.persists(read_only=False, dry_run=False))
         for read_only, dry_run in ((True, False), (False, True), (True, True)):
             self.assertFalse(policy.persists(read_only=read_only, dry_run=dry_run))

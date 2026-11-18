@@ -175,3 +175,17 @@ source, the alternatives, the reason. "For Ahmad to confirm" marks a reading of 
     for a step whose caller names the action it undoes (`AuthorisationRequest.undoes_action`, its correlation id),
     when this gateway completed that action and the action declared this step's capability as its rollback. No caller
     names one yet, so src writes neither event; GATE-2's E7 (the writer's undo) is the first such caller.
+19. **C2-2, C2-9: one durable file for every production root, shared under a lock; recovery only for gone writers.**
+    The effect log's file no longer follows the broker's trail: the window (`panel`), `voice-os run`
+    (`build_actor`, on the real desktop) and `voice-os listen` (`Engine`, for its runtimes; the rest of Q2/BC-5 stays
+    GATE-2's) each pass `EffectLog(STATE / "effects.jsonl", redact=audit.redact)`. A log with no file fails every
+    durable write (no effect starts, the log is unhealthy); `EffectLog.memory()` is the tests' and the parts' default
+    when built alone (an actor, an engine, a runtime, a form, a writer), and an AST test pins that every production
+    call passes a file or a gateway and that only those five constructors use `memory()`. The forms' and the writer's
+    defaults keep `audit.redact` (imported where they build it: `audit`'s own imports reach them). Writers share
+    `effects.jsonl.lock` (`fcntl.flock`, mode 600, a new audit sink) across the size check, the rotation and the
+    append. Every event names its writer (`run`: boot id, the process's start time in clock ticks, a nonce of the
+    log; schema `aios.effect-event/2`), and recovery marks an unfinished attempt unknown only when that writer is
+    gone: another process whose pid no longer runs with that start time in this boot, or a log of this process that
+    was closed (`EffectLog.close`), which is how a test stands for a restart. A reused pid is therefore never taken for
+    the writer (C2-14). `recover()` reports only the events it wrote (C2-14).

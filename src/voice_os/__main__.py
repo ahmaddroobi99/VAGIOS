@@ -214,8 +214,13 @@ def _panel(read_only: bool = False) -> int:
 
 
 def _listen(profile: str | None, read_only: bool = False) -> int:
+    from voice_os.audit import redact
+    from voice_os.authgate import EFFECTS_FILE, EffectLog
+    from voice_os.paths import STATE
+
     ensure_model()
-    engine = Engine(_speak, profile=profile, read_only=read_only)
+    # Every effect of the listen path is recorded in state/effects.jsonl first (C2-2).
+    engine = Engine(_speak, profile=profile, read_only=read_only, effects=EffectLog(STATE / EFFECTS_FILE, redact=redact))
     run_voice(engine, Transcriber(), _speak)
     return 0
 
@@ -254,6 +259,8 @@ def build_actor(
 ) -> Any:
     """The actor the window uses, on the real desktop unless ``desktop`` is given, for typed phrases and scripts."""
     from voice_os.a11y import focused_in
+    from voice_os.audit import redact
+    from voice_os.authgate import EFFECTS_FILE, EffectLog
     from voice_os.cancel import CancelToken
     from voice_os.desktop import Desktop
     from voice_os.assistant import Assistant
@@ -292,6 +299,8 @@ def build_actor(
         # One model chain (config/agent.txt); project files reach it only while cloud_files allows.
         local_model=files_model(brain) if brain is not None else None,
         agent_model=brain,
+        # On the real desktop its effects are recorded in state/effects.jsonl first, the file the window shares (C2-2).
+        effects=EffectLog(STATE / EFFECTS_FILE, redact=redact) if real else None,
     )
     actor.runtime.addon_stash = planner.stash
     if real:

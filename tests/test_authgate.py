@@ -26,9 +26,14 @@ from __future__ import annotations
 import ast
 import dataclasses
 import json
+import os
 import shutil
+import signal
+import subprocess
+import sys
 import tempfile
 import threading
+import time
 import unittest
 from collections import Counter
 from pathlib import Path
@@ -81,6 +86,10 @@ TIERS = {"open_app": 1, "read_page": 0, "save_file": 2, "send_message": 3, "run_
 
 
 def _gateway(case: unittest.TestCase | None = None, *, trail: Path | None = None, **kw: object) -> authgate.Gateway:
+    """A gateway with the test tiers; its effect log beside ``trail`` (a file), else the tests' memory log."""
+    if "effects" not in kw:
+        kw["effects"] = (authgate.EffectLog(trail.with_name(authgate.EFFECTS_FILE)) if trail is not None
+                         else authgate.EffectLog.memory())
     return authgate.Gateway(Broker(trail=trail), registry_tier=lambda name: TIERS.get(name), **kw)  # type: ignore[arg-type]
 
 
@@ -322,15 +331,18 @@ class GrantTests(unittest.TestCase):
 
 class ExecutingTests(unittest.TestCase):
     def test_attempted_is_synced_before_the_body_and_the_grant_is_held_only_inside(self):
+        # C2-13 (C2 review): the attempted line is on the disk and synced before the body runs, and only it is synced.
         order: list[str] = []
-        gateway = _gateway(effects=authgate.EffectLog(None))
+        path = _folder(self) / authgate.EFFECTS_FILE
+        gateway = _gateway(effects=authgate.EffectLog(path, sync=lambda _fd: order.append(
+            "synced " + json.loads(path.read_text().splitlines()[-1])["event"])))
         grant = gateway.authorise(_request()).grant
-        gateway.effects._sync = lambda _fd: order.append("synced")
         self.assertIsNone(authgate.current())
         with gateway.executing(grant, frozenset({"spawn"})):
             order.append("body")
             self.assertEqual(authgate.current(), (grant, frozenset({"spawn"})))
             self.assertEqual(_events(gateway)[-1]["event"], "attempted")
+        self.assertEqual(order, ["synced attempted", "body"])
         self.assertIsNone(authgate.current())
         self.assertEqual([event["event"] for event in _events(gateway)],
                          ["requested", "authorized", "attempted", "completed"])
@@ -462,6 +474,7 @@ class ExecutingTests(unittest.TestCase):
         with self.assertRaises(KeyboardInterrupt), first.executing(grant):
             first.effects._append = mock.Mock(side_effect=OSError("killed"))  # type: ignore[method-assign]
             raise KeyboardInterrupt
+        first.effects.close()  # the process that wrote it is gone (C2-9: recovery takes a gone writer's attempts only)
         path = folder / authgate.EFFECTS_FILE
         lines = path.read_text().splitlines()
         path.write_text("\n".join([*lines, lines[-1]]) + "\n")
@@ -471,6 +484,154 @@ class ExecutingTests(unittest.TestCase):
         self.assertEqual(authz.outcomes(second.effects.read()), ({grant.decision_id: "unknown"}, {}))
         third = _gateway(trail=folder / "approvals.jsonl")
         self.assertFalse([event for event in third.effects.events if event["event"] == "recovered_unknown"])
+
+
+CHILD_WRITER = """
+import os, sys, time
+from pathlib import Path
+from voice_os import authgate, authz
+from voice_os.approvals import Broker
+log = authgate.EffectLog(Path(sys.argv[1]))
+gateway = authgate.Gateway(Broker(), registry_tier=lambda name: 1, effects=log)
+grant = gateway.authorise(authz.AuthorisationRequest(owner="runtime", capability="open_app", tier=1,
+    tier_source="registry", arguments={"app": "x"}, summary="", seconds=15.0, read_only=False, dry_run=False,
+    effects=frozenset({"spawn"}), category="desktop-app-control", reversible="yes")).grant
+with gateway.executing(grant):
+    Path(sys.argv[2]).write_text(grant.decision_id)
+    time.sleep(60)
+"""
+
+
+def _child_inside_executing(case: unittest.TestCase, folder: Path) -> tuple[subprocess.Popen[bytes], str]:
+    """A Voice OS-like process inside Gateway.executing, its attempted written; and its action's correlation id."""
+    marker = folder / "marker"
+    child = subprocess.Popen([sys.executable, "-c", CHILD_WRITER, str(folder / authgate.EFFECTS_FILE), str(marker)],
+                             env={**os.environ, "PYTHONPATH": str(SRC.parent)})
+    case.addCleanup(lambda: (child.poll() is None and child.kill(), child.wait(10)))
+    for _ in range(400):
+        if marker.exists() and marker.read_text():
+            break
+        time.sleep(0.05)
+    return child, marker.read_text()
+
+
+class DurableLogTests(unittest.TestCase):
+    """C2-2 and C2-9 (C2 review): every production composition root records effects in a file, and only the tests'
+    memory log lets an effect run without one; every writer of the file holds one lock; recovery takes the attempts
+    of a writer that is gone, never of one that still runs."""
+
+    def test_a_gateway_given_no_effect_log_lets_no_effect_start(self):
+        gateway = authgate.Gateway(Broker(), registry_tier=lambda name: TIERS.get(name))
+        grant = gateway.authorise(_request()).grant
+        ran: list[str] = []
+        with self.assertRaises(authgate.Unrecorded), gateway.executing(grant):
+            ran.append("ran")
+        self.assertEqual(ran, [])
+        self.assertFalse(authgate.EffectLog(None).write(authz.effect_event("attempted"), durable=True))
+        self.assertTrue(authgate.EffectLog.memory().write(authz.effect_event("attempted"), durable=True))
+
+    def test_every_production_composition_root_gives_a_durable_effect_log(self):
+        need = {"Actor": {"effects"}, "Engine": {"effects"}, "Runtime": {"gateway", "effects"},
+                "FormSession": {"gateway"}, "Writer": {"gateway"}}
+        missing, memory = [], set()
+        for module, tree in _MODULES:
+            for node in ast.walk(tree):
+                if not isinstance(node, ast.Call):
+                    continue
+                name = getattr(node.func, "id", getattr(node.func, "attr", ""))
+                keywords = {keyword.arg for keyword in node.keywords}
+                if name in need and not need[name] & keywords and None not in keywords:
+                    missing.append(f"{module}:{node.lineno}:{name}")
+                if name == "memory" and getattr(node.func, "value", None) is not None and getattr(
+                        node.func.value, "id", "") == "EffectLog":
+                    memory.add(module)
+        self.assertEqual(missing, [], "pass the composition root's EffectLog(state/effects.jsonl) or its gateway")
+        # The test-only defaults, each the constructor of a part a test builds alone (pinned: no other caller).
+        self.assertEqual(memory, {"engine", "forms", "ptt", "runtime", "writing"})
+
+    def test_the_command_line_and_the_listen_path_write_the_state_folder_s_file(self):
+        from tests.test_autonomy import _command_line, cli
+        from tests.test_browse import BrowserDesk
+        from voice_os.engine import Engine
+        from voice_os.session import Session
+
+        state = _folder(self)
+        with _command_line(state, BrowserDesk(["New Tab"])):
+            actor = cli.build_actor()
+        self.assertEqual(actor.gateway.effects.path, state / authgate.EFFECTS_FILE)
+        log = authgate.EffectLog(state / authgate.EFFECTS_FILE)
+        engine = Engine(lambda _text: None, desktop=object(), session=Session.load(state / "session.json"), a11y=None,
+                        screen=object(), installer=object(), effects=log)
+        self.assertIs(engine._actions().gateway.effects, log)
+
+    def test_two_writers_rotating_at_once_keep_the_rotated_file(self):
+        path = _folder(self) / authgate.EFFECTS_FILE
+        first, second = authgate.EffectLog(path), authgate.EffectLog(path)
+
+        def event(number: int) -> dict[str, object]:
+            return authz.effect_event("requested", ts=authgate.now(), event_id=f"{number:032d}",
+                                      correlation_id=f"c{number}")
+
+        for number in range(4):
+            self.assertTrue(first.write(event(number)))
+        first.limit = second.limit = path.stat().st_size + 100
+        before = len(first.read())
+        real_lstat = os.lstat
+        paused, go = threading.Event(), threading.Event()
+
+        def lstat(target, *args, **kwargs):
+            found = real_lstat(target, *args, **kwargs)
+            if threading.current_thread().name == "second" and not paused.is_set():
+                paused.set()
+                go.wait(5)
+            return found
+
+        big = {**event(10_001), "task_id": "t" * 80, "step_id": "s" * 80, "action_id": "a" * 80}
+        with mock.patch("os.lstat", side_effect=lstat):
+            other = threading.Thread(target=lambda: second.write({**big, "event_id": "b" * 32}), name="second")
+            other.start()
+            paused.wait(5)
+            mine = threading.Thread(target=lambda: first.write({**big, "event_id": "a" * 32}))
+            mine.start()
+            time.sleep(0.2)  # without the shared lock, the first writer would rotate here, under the second
+            go.set()
+            other.join(5)
+            mine.join(5)
+        self.assertGreaterEqual(len(first.read()), before + 2)
+
+    def test_a_second_gateway_leaves_a_running_action_alone(self):
+        folder = _folder(self)
+        live = _gateway(trail=folder / "approvals.jsonl")
+        grant = live.authorise(_request()).grant
+        with live.executing(grant):
+            other = _gateway(trail=folder / "approvals.jsonl")
+            self.assertEqual(_events(other, "recovered_unknown"), [])
+        self.assertEqual(authz.outcomes(live.effects.read()), ({grant.decision_id: "completed"}, {}))
+
+    def test_another_process_s_attempt_is_left_while_it_runs_and_recovered_once_it_is_killed(self):
+        folder = _folder(self)
+        child, correlation = _child_inside_executing(self, folder)
+        self.assertEqual(authgate.EffectLog(folder / authgate.EFFECTS_FILE).recover(), [])
+        os.kill(child.pid, signal.SIGKILL)
+        child.wait(10)
+        recovered = authgate.EffectLog(folder / authgate.EFFECTS_FILE).recover()
+        self.assertEqual([event["correlation_id"] for event in recovered], [correlation])
+        self.assertEqual(authz.outcomes(authgate.EffectLog(folder / authgate.EFFECTS_FILE).read())[0][correlation],
+                         "unknown")
+
+    def test_a_reused_pid_or_an_attempt_with_no_writer_name_is_a_gone_writer_s(self):
+        path = _folder(self) / authgate.EFFECTS_FILE
+        log = authgate.EffectLog(path)
+        boot = log.run.split("-")[0]
+        for correlation, pid, run in (("reused", os.getpid(), f"{boot}-1-0000beef"),
+                                      ("another", 1, f"{boot}-999999999-0000beef"), ("unnamed", os.getpid(), "")):
+            event = authz.effect_event("attempted", ts=authgate.now(), event_id=os.urandom(16).hex(),
+                                       correlation_id=correlation, capability="open_app", tier=1)
+            line = json.dumps({**event, "seq": 1, "pid": pid, "run": run})
+            with open(path, "a", encoding="ascii") as handle:
+                handle.write(line + "\n")
+        self.assertEqual(sorted(event["correlation_id"] for event in authgate.EffectLog(path).recover()),
+                         ["another", "reused", "unnamed"])
 
 
 class TrailTests(unittest.TestCase):

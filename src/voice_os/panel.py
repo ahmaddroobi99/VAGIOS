@@ -21,7 +21,8 @@ from voice_os.llm import agent_chain, files_model, last_use_line
 from voice_os.a11y import focused_in
 from voice_os.agent import is_step, split_steps
 from voice_os.assistant import Assistant
-from voice_os.audit import AuditLog
+from voice_os.audit import AuditLog, redact
+from voice_os.authgate import EFFECTS_FILE, EffectLog
 from voice_os.cancel import CancelToken
 from voice_os.desktop import Desktop
 from voice_os.lifecycle import (
@@ -343,6 +344,8 @@ class Panel:
             # Only the window keeps tasks on disk: it is the one instance, so it alone may mark open tasks interrupted.
             tasks=STATE / "tasks.sqlite3",
             approvals_log=STATE / "approvals.jsonl",
+            # Every effect is recorded here first (C2): the file the command line shares.
+            effects=EffectLog(STATE / EFFECTS_FILE, redact=redact),
             # What "it", the page opened and the summary were, kept across a restart (voice_os.contextstore).
             context=STATE / "context.sqlite3",
             # Schedules and the download trigger, run by this window only while it runs (voice_os.schedules).

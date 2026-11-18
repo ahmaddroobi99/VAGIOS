@@ -9,7 +9,7 @@ from typing import Any
 
 from voice_os import authz
 from voice_os.approvals import EXPIRED, Broker, Request
-from voice_os.authgate import ASKS, PART_WAY, UNRECORDED, Gateway, Refused, Stopped, Unrecorded
+from voice_os.authgate import ASKS, PART_WAY, UNRECORDED, EffectLog, Gateway, Refused, Stopped, Unrecorded
 from voice_os.authz import AuthorisationRequest, Refusal
 from voice_os.policy import UNLISTED
 from voice_os.text import apply_punctuation
@@ -56,7 +56,14 @@ class Writer:
         self.clock = clock or time.monotonic
         self.cancel = cancel
         # Replacing the draft (tier 2) is decided by the actor's gateway (voice_os.authgate) and waits in its broker.
-        self.gateway = gateway if gateway is not None else Gateway(approvals if approvals is not None else Broker())
+        # Built alone (the tests), with the tests' memory log and the audit log's secret predicate (imported here:
+        # voice_os.audit's own imports reach this module).
+        if gateway is None:
+            from voice_os.audit import redact
+
+            gateway = Gateway(approvals if approvals is not None else Broker(), redact=redact,
+                              effects=EffectLog.memory(redact=redact))
+        self.gateway = gateway
         self.approvals = self.gateway.broker
         self.ticket: Request | None = None
         self.revision: Revision | None = None

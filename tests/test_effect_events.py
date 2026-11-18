@@ -50,8 +50,8 @@ class ContractTests(unittest.TestCase):
         for name in sorted(authz.EFFECT_EVENTS):
             with self.subTest(event=name):
                 event = authz.effect_event(name)
-                self.assertEqual(set(event), set(authz.EVENT_FIELDS) - {"seq", "pid"})
-                self.assertEqual(event["schema"], "aios.effect-event/1")
+                self.assertEqual(set(event), set(authz.EVENT_FIELDS) - {"seq", "pid", "run"})
+                self.assertEqual(event["schema"], "aios.effect-event/2")
                 self.assertEqual(event["event"], name)
         log = authgate.EffectLog(None)
         log.write(authz.effect_event("requested"))
@@ -162,6 +162,7 @@ class WriterTests(unittest.TestCase):
             self.assertTrue(log.write(_event(name)))
         self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
         self.assertEqual(stat.S_IMODE(path.parent.stat().st_mode), 0o700)
+        self.assertEqual(stat.S_IMODE(path.with_name("effects.jsonl.lock").stat().st_mode), 0o600)
         lines = path.read_text(encoding="ascii").splitlines()
         events = [json.loads(line) for line in lines]
         self.assertEqual([event["event"] for event in events], ["requested", "authorized", "attempted"])
@@ -244,6 +245,7 @@ class WriterTests(unittest.TestCase):
     def test_the_effect_log_is_an_audit_sink_a_restricted_session_writes(self):
         self.assertIn("effects.jsonl", policy.AUDIT_SINKS)
         self.assertIn("effects.jsonl.1", policy.AUDIT_SINKS)
+        self.assertIn("effects.jsonl.lock", policy.AUDIT_SINKS)
 
 
 CHILD = """

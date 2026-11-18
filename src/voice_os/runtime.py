@@ -16,7 +16,7 @@ from voice_os import controls, packs
 from voice_os.apps import resolve_app
 from voice_os.approvals import EXPIRED, GONE, PHRASE, Broker, Request
 from voice_os.audit import AuditLog, redact
-from voice_os.authgate import ASKS, PART_WAY, UNRECORDED, Gateway, Refused, Stopped, Unrecorded
+from voice_os.authgate import ASKS, PART_WAY, UNRECORDED, EffectLog, Gateway, Refused, Stopped, Unrecorded
 from voice_os.authz import AuthorisationRequest, Decision, Grant, Refusal, Verdict
 from voice_os.commands import RUN_COMMAND, parse_line, spoken_line
 from voice_os.contextstore import ContextStore
@@ -142,6 +142,7 @@ class Runtime:
         approvals: Broker | None = None,
         memory: ContextStore | None = None,
         gateway: Gateway | None = None,
+        effects: EffectLog | None = None,
     ) -> None:
         # Real players, volume, screen reading and system figures are passed in by
         # the window and the command line only, so tests never touch this machine.
@@ -210,9 +211,11 @@ class Runtime:
         self.pending_mode = ""
         self.pending_echo = ""
         # Every approval goes through one gateway (voice_os.authgate) and its broker (voice_os.approvals); the actor
-        # shares its own. One made here takes this runtime's registered tiers and the audit log's secret predicate.
+        # shares its own. One made here takes this runtime's registered tiers, the audit log's secret predicate and
+        # ``effects``, the effect log its maker gives (the listen path's); with none, the tests' memory log.
         self.gateway = gateway if gateway is not None else Gateway(
-            approvals if approvals is not None else Broker(), registry_tier=self.registry_tier, redact=redact)
+            approvals if approvals is not None else Broker(), registry_tier=self.registry_tier, redact=redact,
+            effects=effects if effects is not None else EffectLog.memory(redact=redact))
         self.approvals = self.gateway.broker
         self.ticket: Request | None = None
         # The gateway's decision for the step whose question waits (its request is ``ticket``).

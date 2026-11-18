@@ -25,7 +25,7 @@ from typing import Any
 
 from voice_os import authz
 from voice_os.approvals import EXPIRED, Broker, Request
-from voice_os.authgate import PART_WAY, UNRECORDED, Gateway, Refused, Stopped, Unrecorded
+from voice_os.authgate import PART_WAY, UNRECORDED, EffectLog, Gateway, Refused, Stopped, Unrecorded
 from voice_os.authz import AuthorisationRequest, Decision, Grant, Refusal
 from voice_os.policy import UNLISTED
 from voice_os.cancel import CancelToken
@@ -264,7 +264,14 @@ class FormSession:
         self.sleep = sleep
         # Fill (tier 2) and submit (tier 3) are decided by the actor's gateway (voice_os.authgate) and wait in its
         # broker (voice_os.approvals).
-        self.gateway = gateway if gateway is not None else Gateway(approvals if approvals is not None else Broker())
+        # Built alone (the tests), with the tests' memory log and the audit log's secret predicate (imported here:
+        # voice_os.audit's own imports reach this module).
+        if gateway is None:
+            from voice_os.audit import redact
+
+            gateway = Gateway(approvals if approvals is not None else Broker(), redact=redact,
+                              effects=EffectLog.memory(redact=redact))
+        self.gateway = gateway
         self.approvals = self.gateway.broker
         self.fill_ticket: Request | None = None
         self.submit_ticket: Request | None = None

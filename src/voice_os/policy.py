@@ -29,8 +29,10 @@ from voice_os.authz import NEVER, owner_tier as owner_tier, verdict_for
 # and how it ended), which is moved to approvals.old.jsonl when it passes approvals.TRAIL_LIMIT. Authorised by the
 # owner, 2026-11-14, as a separate audit sink; no voice command writes anything else. The effect log
 # (voice_os.authgate.EffectLog: every decision and effect of the gateway, C2), moved to effects.jsonl.1 at its limit,
-# is the same kind of sink (C2 audit completeness, the owner's approval of 2026-11-18).
-AUDIT_SINKS = ("audit.jsonl", "approvals.jsonl", "approvals.old.jsonl", "effects.jsonl", "effects.jsonl.1")
+# with the lock its writers share (effects.jsonl.lock), is the same kind of sink (C2 audit completeness, the owner's
+# approval of 2026-11-18).
+AUDIT_SINKS = ("audit.jsonl", "approvals.jsonl", "approvals.old.jsonl", "effects.jsonl", "effects.jsonl.1",
+               "effects.jsonl.lock")
 
 # Also written in every mode, outside voice commands, allowed by the owner (2026-11-14) as named exceptions because
 # they keep the app working or are the person's own choice in the window, not a voice operation: the single-instance

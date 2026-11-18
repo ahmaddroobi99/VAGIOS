@@ -8,6 +8,8 @@ from typing import Any
 
 from voice_os.a11y import A11y
 from voice_os.amo import choose
+from voice_os.audit import redact
+from voice_os.authgate import EffectLog
 from voice_os.appcatalog import REMOTE, SESSION, SHARING, SYSTEM
 from voice_os.desktop import Desktop
 from voice_os.dictate import Dictator
@@ -64,8 +66,12 @@ class Engine:
         installer: Any = None,
         a11y: Any = None,
         screen: Screen | None = None,
+        effects: EffectLog | None = None,
     ) -> None:
         self.speaker = speaker
+        # The listen path's effect log (C2-2): state/effects.jsonl from ``voice-os listen``, shared by every runtime it
+        # makes; the tests' memory log when none is given.
+        self.effects = effects if effects is not None else EffectLog.memory(redact=redact)
         self.session = session or Session.load()
         self.desktop = desktop or Desktop()
         self.a11y = a11y if a11y is not None else A11y()
@@ -187,6 +193,7 @@ class Engine:
             audit=self.audit if self.audit is not None else AuditLog(),
             dry_run=self.dry_run,
             read_only=self.read_only,
+            effects=self.effects,
         )
         if command.name != "open_app":
             return runtime.command(command.text)
@@ -227,6 +234,7 @@ class Engine:
             read_only=self.read_only,
             capabilities=browser_capabilities(),
             planner=planner,
+            effects=self.effects,
         )
         runtime.installer = self.installer
         runtime.speaker = self.speaker
