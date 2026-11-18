@@ -21,6 +21,10 @@
     if (given) {
       memoryToken = given;
       try { window.sessionStorage.setItem(KEY, given); } catch (_e) { /* kept in memory */ }
+      // Out of the address bar and the history, as the console does: the tab keeps it (review of fb898c3).
+      params.delete("t");
+      const rest = params.toString();
+      window.history.replaceState(null, "", window.location.pathname + (rest ? "?" + rest : "") + window.location.hash);
       return given;
     }
     if (!memoryToken) {
@@ -211,8 +215,8 @@
     $("v-date").textContent = entry.date;
     $("v-subject").textContent = entry.subject;
     $("v-author").textContent = entry.author ? "· " + entry.author : "";
+    // No token in the link: the Theater reads it from this tab's sessionStorage (review of fb898c3).
     const watch = new URLSearchParams({ project: state.project, version: entry.commit });
-    if (token()) watch.set("t", token());
     $("watch").href = "/apps/theater/?" + watch.toString();
     $("diff-b").value = entry.commit;
     $("diff-a").value = versions[Math.max(at - 1, 0)].commit;
@@ -538,7 +542,7 @@
     });
     $("component").addEventListener("change", () => { fillModules(); renderTab(); });
     ["module", "sequence", "all-deps", "diff-a", "diff-b"].forEach((id) => $(id).addEventListener("change", renderTab));
-    if (token()) $("home-link").href = "/?t=" + encodeURIComponent(token());
+    token();
     wirePanZoom();
     window.addEventListener("resize", () => { if (state.svg) fit(); });
   }

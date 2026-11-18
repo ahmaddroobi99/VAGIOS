@@ -63,7 +63,9 @@
 
   // ------------------------------------------------------------------------------------ loading
 
-  var TOKEN_KEY = "theater-token";
+  // The console's key: the console, the Studio and the Theater share one token per tab (review of fb898c3: a key
+  // of its own left the Theater without a token when opened from the console's navigation).
+  var TOKEN_KEY = "voice-os-console-token";
   var params = new URLSearchParams(location.search);
   var token = "";
   try {

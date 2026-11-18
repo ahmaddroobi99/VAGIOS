@@ -166,3 +166,17 @@ def test_the_real_apps_read_the_consoles_state_folder(tmp_path: Path) -> None:
     assert status == 200 and b"memories" in body
     studio = find(apps, "studio")
     assert studio is not None and studio.routes["projects"]({})[0] == 200
+
+
+def test_the_console_and_its_apps_share_one_token_key_and_keep_it_out_of_links() -> None:
+    # Review of fb898c3: the Theater kept the token under a key of its own, so opened from the console's navigation
+    # every call got 401; the Studio put the token back into its links and its address bar.
+    root = Path(__file__).resolve().parents[1] / "src" / "voice_os"
+    pages = {"console": root / "console" / "static" / "console.js", "studio": root / "studio" / "static" / "studio.js",
+             "theater": root / "theater" / "static" / "player.js"}
+    for name, path in pages.items():
+        text = path.read_text(encoding="utf-8")
+        assert '"voice-os-console-token"' in text, f"{name} must keep the token under the console's key"
+        assert "replaceState" in text, f"{name} must take ?t= out of the address bar"
+        for leak in ('set("t"', "?t=\" +", "'?t=' +", '"/?t="'):
+            assert leak not in text, f"{name} writes the token into a link: {leak}"
